@@ -16,6 +16,7 @@
 import { open } from 'node:fs/promises';
 import { formatDefects, StrictPolicyEngine, validatePolicyDocument, type Policy } from '@olympus-ai/core';
 import { Parser, parseDocument } from 'yaml';
+import { SCANNERS } from './security.js';
 
 export interface PolicyFileLimits {
   readonly maxBytes: number;
@@ -103,7 +104,29 @@ export function parsePolicyYaml(bytes: Uint8Array, limits: PolicyFileLimits = PO
   }
   const checked = validatePolicyDocument(value);
   if (!checked.ok) return { ok: false, code: 'invalid-policy', message: formatDefects(checked.defects) };
-  return { ok: true, policy: new StrictPolicyEngine().resolvePolicy(checked.document) };
+  const policy = new StrictPolicyEngine().resolvePolicy(checked.document);
+  const empty = emptyNightlyRules(policy);
+  if (empty !== null) return { ok: false, code: 'invalid-policy', message: empty };
+  return { ok: true, policy };
+}
+
+/**
+ * The nightly sweep's scanners, each held to rules with at least one rule
+ * (R47). The policy's validator reads rules as text and has no parser for a
+ * scanner's format; the scanners' declarations do, so a policy file is held
+ * to them here, where it is loaded. The sweep holds a policy that came by
+ * another way to the same check before it scans.
+ */
+function emptyNightlyRules(policy: Policy): string | null {
+  for (const [index, selected] of (policy.triggers.nightly?.scanners ?? []).entries()) {
+    if (selected.config === null) continue;
+    const scanner = selected.kind === 'secret-scan' ? SCANNERS.secretScan : SCANNERS.staticAnalysis;
+    const problem = scanner.rulesProblem(selected.config);
+    if (problem !== null) {
+      return `triggers.nightly.scanners[${String(index)}].config: its rules ${problem}; a ${selected.kind} scan that runs no rule would record nothing found`;
+    }
+  }
+  return null;
 }
 
 /** Reads at most one byte past the cap, so an oversized file is refused without being read whole. */

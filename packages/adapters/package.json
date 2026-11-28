@@ -30,7 +30,8 @@
     "picomatch": "4.0.7",
     "smol-toml": "1.9.1",
     "tinyglobby": "0.2.17",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/picomatch": "^4.0.3",

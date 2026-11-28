@@ -75,7 +75,11 @@ text in R13b (D-A-NR-01).
   That sandbox's egress is granted only to the advisory host the policy names,
   and the audit image is pinned by digest. If the host is unreachable, the
   lockfile is missing, or the stack is unsupported, the job records a refusal
-  with that cause, never "no findings" (I5).
+  with that cause, never "no findings" (I5). Four lockfiles are audited:
+  `package-lock.json` and `pnpm-lock.yaml` against `registry.npmjs.org`, and
+  `uv.lock` and a hashed `requirements.txt` against `api.osv.dev` (R47). Each
+  auditor declares its host, and an audit whose policy names another host is
+  refused before its sandbox exists.
 - **Findings become candidates.** Each security or audit finding becomes an
   `intake` candidate. Its typed fields are the scanner, the rule, the path, and
   the line, under a new field schema, `nightly-finding`. A human admits it like

@@ -3309,10 +3309,32 @@ dependency audit, the follow-on to R13a and R29 (#120). And a security
 scanner declared with `rules: []` validates, because rules are not checked
 for effective content (#97).
 
-- A Python dependency audit, at the same gate as the TypeScript one.
+- A Python dependency audit, at the same gate as the TypeScript one. That
+  gate is the nightly sweep: no dependency audit runs at `verify`
+  (D-A-SC-03). It reads `uv.lock` and a hashed `requirements.txt`, the two
+  lockfiles R34 installs from, with osv-scanner pinned by digest against
+  `api.osv.dev`.
 - A scanner whose rules have no effective content is refused at admission.
+  No effective content is zero rules, as the scanner's own format counts
+  them, checked for a manifest's security checks at admission and for a
+  policy's nightly scanners at load and again before the sweep scans.
 
-**Out of scope:** scanners for languages without an adapter set.
+**Contract changes it opens with** (A-R47-01, confirmed 2026-11-28):
+`AuditStack` and the nightly record's audited stack gain `uv` and `pip`;
+`DependencyAuditor` declares the one advisory host its audit reads; the
+advisory hosts a policy may name gain `api.osv.dev`.
+
+**Done when:** a known advisory is found in a `uv.lock` and in a hashed
+`requirements.txt` through the real image, by GHSA id and lockfile line; an
+unreachable host, a report whose exit code disagrees with its findings, and a
+report that omits a pinned package are each a refusal; a policy naming
+another auditor's host is refused before any sandbox; both empty-rules
+shapes are refused at each admission point, and the real scanners show why.
+
+**Out of scope:** scanners for languages without an adapter set; lockfiles
+R34 does not install from (`poetry.lock`, `Pipfile.lock` and `pdm.lock` stay
+`unsupported-stack`); a dependency audit at `verify`; a rule set whose rules
+cover nothing in the tree.
 
 ### R48 — Code-scanning alerts as a bug-fix intake source
 

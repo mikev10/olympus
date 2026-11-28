@@ -371,7 +371,8 @@ function securityFieldProblems(c: Partial<Record<keyof SecurityCheckSpec, unknow
  * `secret-scan` check of the secret scanner's image, and, where the stack
  * has a static-analysis scanner, a `static-analysis` check of its image,
  * each refused naming the kind (I5). A check pins no rules only where its
- * scanner has rules of its own.
+ * scanner has rules of its own, and rules it does pin hold at least one
+ * rule, as its scanner counts them (R47).
  */
 export function securityProblems(
   checks: readonly CheckSpec[],
@@ -397,6 +398,11 @@ export function securityProblems(
     }
     if (check.config === null && scanner.defaultConfig === null) {
       report(`${at}.config`, 'not-config', `${at}.config is null, and the ${check.kind} scanner has no rules of its own; the check must pin them`);
+    }
+    // Rules that hold none: the scan would find nothing whatever the tree holds, and read as clean (I5, R47).
+    const empty = typeof check.config === 'string' ? scanner.rulesProblem(check.config) : null;
+    if (empty !== null) {
+      report(`${at}.config`, 'not-config', `${at}.config pins the ${check.kind} scanner's rules, and its rules ${empty}; a scan that runs no rule finds nothing whatever the tree holds`);
     }
   });
   for (const kind of ['secret-scan', 'static-analysis'] as const) {
