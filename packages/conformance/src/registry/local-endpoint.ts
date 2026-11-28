@@ -16,7 +16,7 @@ import type { AddressInfo } from 'node:net';
 import { promisify } from 'node:util';
 import type { LocalDockerProvider, RelayMeter, RelaySpec, SandboxHandle } from '@olympus-ai/sandbox';
 import { runtime } from '../kit/assert.js';
-import { dockerHas, refusalFrom, specFor, withSandboxDirs } from './local-sandbox.js';
+import { dockerHas, fixtureLabel, refusalFrom, specFor, withSandboxDirs } from './local-sandbox.js';
 
 const docker = promisify(execFile);
 
@@ -139,7 +139,7 @@ async function engineHostEndpoint(image: string): Promise<{ port: number; addres
   const port = 20_000 + Math.floor(Math.random() * 10_000);
   const name = `engine-host-endpoint-${String(process.pid)}-${String(port)}`;
   const server = `require('node:http').createServer((q, s) => s.end('engine host')).listen(${String(port)}, '0.0.0.0')`;
-  await docker('docker', ['run', '--detach', '--rm', '--name', name, '--network', 'host', image, 'node', '--eval', server]);
+  await docker('docker', ['run', '--detach', '--rm', '--name', name, ...(await fixtureLabel()), '--network', 'host', image, 'node', '--eval', server]);
   const list = "console.log(Object.values(require('node:os').networkInterfaces()).flat().filter((i) => i.family === 'IPv4').map((i) => i.address).join(' '))";
   const { stdout } = await docker('docker', ['run', '--rm', '--network', 'host', image, 'node', '--eval', list]);
   return {
