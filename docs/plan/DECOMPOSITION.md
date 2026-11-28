@@ -640,7 +640,7 @@ order between them is settled before any of them is picked up.
 | R41 | The enforcement record: order, completeness, and what it may hold ([#164](https://github.com/mikev10/olympus/issues/164), [#24](https://github.com/mikev10/olympus/issues/24), [#59](https://github.com/mikev10/olympus/issues/59), [#44](https://github.com/mikev10/olympus/issues/44)) | M2 | P1, P14, R2, R37 | — |
 | R42 | Getting-started docs and readable readiness ([#147](https://github.com/mikev10/olympus/issues/147), [#144](https://github.com/mikev10/olympus/issues/144), [#142](https://github.com/mikev10/olympus/issues/142), [#140](https://github.com/mikev10/olympus/issues/140), [#135](https://github.com/mikev10/olympus/issues/135), [#133](https://github.com/mikev10/olympus/issues/133), [#122](https://github.com/mikev10/olympus/issues/122)) | M2 | R35, R36b | — |
 | R43 | Readiness installs from manifests, with granted hosts ([#160](https://github.com/mikev10/olympus/issues/160), [#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R1, R29, R34, R40 | — |
-| R44 | Drafting and judging findings from the benchmark ([#73](https://github.com/mikev10/olympus/issues/73), [#72](https://github.com/mikev10/olympus/issues/72), [#67](https://github.com/mikev10/olympus/issues/67), [#66](https://github.com/mikev10/olympus/issues/66), [#103](https://github.com/mikev10/olympus/issues/103)) | M2 | P7, R7, R8b, R19 | — |
+| R44 | Drafting and judging findings from the benchmark ([#73](https://github.com/mikev10/olympus/issues/73), [#72](https://github.com/mikev10/olympus/issues/72), [#67](https://github.com/mikev10/olympus/issues/67), [#66](https://github.com/mikev10/olympus/issues/66), [#103](https://github.com/mikev10/olympus/issues/103), [#286](https://github.com/mikev10/olympus/issues/286)) | M2 | P7, R7, R8b, R19, R60 | — |
 | R45 | Workspace repositories install ([#138](https://github.com/mikev10/olympus/issues/138)) | M2 | R34, R29 | — |
 | R46 | Release setup for the first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R35, R36b | — |
 | R47 | Security scanning beyond TypeScript ([#120](https://github.com/mikev10/olympus/issues/120), [#97](https://github.com/mikev10/olympus/issues/97)) | M2 | R13a, R17, R29 | — |
@@ -3254,8 +3254,9 @@ Issues [#73](https://github.com/mikev10/olympus/issues/73),
 [#72](https://github.com/mikev10/olympus/issues/72),
 [#67](https://github.com/mikev10/olympus/issues/67),
 [#66](https://github.com/mikev10/olympus/issues/66),
-[#103](https://github.com/mikev10/olympus/issues/103). Found by R7's
-benchmark and R19's review:
+[#103](https://github.com/mikev10/olympus/issues/103),
+[#286](https://github.com/mikev10/olympus/issues/286). Found by R7's
+benchmark, R19's review and R60's review:
 
 - R19's critic sends back sound drafts, five of six in R7's runs (#73).
 - P7 refuses a tightened assertion (`toBe` to `toStrictEqual`) as
@@ -3266,6 +3267,15 @@ benchmark and R19's review:
 - No drafting assertion stops the process between persistence steps (#66,
   D-R19-22).
 - A drafted observation plan can name only checks the spec states (#103).
+- A drafted behavioral check, and a property check, declared to fail on the
+  base are accepted on a non-zero exit alone, so a file that never loaded
+  counts as failing (#286, D-R60-05). R60 ended that reading for acceptance
+  checks by reading the runner's own report. A drafter chooses the
+  behavioral kind by writing `command`. What such a check must show on the
+  base is a design decision this unit makes at its start, with the
+  maintainer: a check that passes for a reason other than the one it
+  declares is a missing check, and the line refuses on a missing check
+  rather than continue (I5).
 
 **Out of scope:** the benchmark corpus itself.
 
