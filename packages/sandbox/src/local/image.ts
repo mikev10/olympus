@@ -164,6 +164,15 @@ function running(pid: number): boolean {
   }
 }
 
+/** A holder file's text as what it names, or null for text that is not yet whole JSON. Only the parse is caught: a read that fails is the caller's. */
+function parsedHolder(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Run `work` as the only caller holding `tag`'s lock under `records`
  * (A-R53-02).
@@ -194,8 +203,8 @@ async function withTagLock<T>(records: string, tag: string, waitMs: number, work
       },
     );
     if (made) break;
-    // Unreadable while its holder is between making the lock and naming itself: waited on like any other.
-    const holder: unknown = await readFile(holderFile, 'utf8').then((text) => JSON.parse(text) as unknown, () => null);
+    // Absent, empty, or part written while its holder is between making the lock and naming itself: waited on like any other (#253).
+    const holder = await readFile(holderFile, 'utf8').then(parsedHolder, () => null);
     if (isObject(holder) && holder.host === hostname() && typeof holder.pid === 'number' && !running(holder.pid)) {
       refuse(
         'image',
