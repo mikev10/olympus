@@ -115,5 +115,6 @@ node scripts/unit-status.ts
 | R74 | A run can start from a spec a person already approved | M3 | R11, R19 | **open** |
 | R75 | A spec for a UI change carries a mockup | M3 | R3, R19 | **open** |
 | R76 | The line runs behavioral scenarios from the locked manifest | M3 | P6, P11, R3 | **open** |
-| R77 | Test runs are deterministic and leave nothing behind | M2 | P1, P2, R53 | **open** |
+| R77 | Test runs are deterministic and leave nothing behind | M2 | P1, P2, R53 | done |
 | R78 | The registry shards across runners, and the paid suites run side by side | M2 | F3, P5, R26, I1a | **open** |
+| R79 | The sweep keeps what a live owner still holds | M2 | R77 | **open** |

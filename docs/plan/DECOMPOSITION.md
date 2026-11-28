@@ -675,6 +675,7 @@ order between them is settled before any of them is picked up.
 | R76 | The line runs behavioral scenarios from the locked manifest (opens with a contract amendment) | M3 | P6, P11, R3 | — |
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
 | R78 | The registry shards across runners, and the paid suites run side by side ([#268](https://github.com/mikev10/olympus/issues/268), [#267](https://github.com/mikev10/olympus/issues/267)) | M2 | F3, P5, R26, I1a | — |
+| R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284)) | M2 | R77 | — |
 
 ### R1 — Readiness
 
@@ -4087,6 +4088,29 @@ and its pull request carries the `gate-change` label.
   after its suite passed are kept. A key reaches only the step that calls
   the model, and without the label the tests that call no model still run.
 
+### R79 — The sweep keeps what a live owner still holds
+
+Issue [#284](https://github.com/mikev10/olympus/issues/284), found by R77's external review (codex-2, codex-3) and
+recorded there as a known limit. R77's ownership label names the provider
+that made a container or network, not the run or process that owns it, so
+the sweep takes thirty minutes of being dead as proof the owner is gone.
+
+- The ownership label carries an owner a sweep can test for life, such as
+  the owning process and its host.
+- A labelled object whose owner is alive is kept at any age. A test that
+  holds one past the age with its owner running fails first.
+- A labelled object whose owner cannot be established is still held to the
+  age, never removed sooner: an owner the sweep cannot read is a reason to
+  wait, not to remove.
+- The sweep still finds objects by the label alone, never removes a running
+  container, and never forces a removal.
+
+**Out of scope:** removing a running container; anything unlabelled;
+images and build cache; a removal conditional on a finish time, which
+Docker does not offer, so a container restarted and stopped between the
+sweep's look and its removal is closed only as far as the owner test
+closes it.
+
 ### The order to daily use
 
 Set on 2026-11-28 (D-A-DU-01). "Daily use" is the first v2 publish, R46: a
@@ -4122,7 +4146,9 @@ table says so.
 saving, measured by R59's report), R70 and R71 (the benchmark's critic arm,
 and a result bound to its run: maintainer tooling, on no operator's path),
 R72 (the Codex tier map: it changes which model a seat gets, never whether
-the gate holds). The M3 units follow as the dependency table orders them.
+the gate holds), R79 (the sweep's owner test: it guards a shared local
+daemon against a stall no step makes today, added on 2026-11-28 when R77
+merged). The M3 units follow as the dependency table orders them.
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
