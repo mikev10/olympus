@@ -1,3 +1,40 @@
+# External review of R63, codex, 2026-11-28
+
+An external review of R63 (a run's locked artifacts held and verified in its
+own base and never written into the working copy, and drafted acceptance tests
+pushed with the change as a commit of their own), as the runner wrote it. What
+was done about each finding is in `2026-11-28-R63-drafted-files-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex.
+  A headless `codex exec` run under a read-only sandbox, with recorded
+  approval policy `never`, in an empty scratch working directory and a scratch
+  config home holding only `auth.json`, with an environment of `CODEX_HOME`
+  alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 was raised by Gemini too, as gemini-1:
+  the collision check in `lockApproved` ran after the draft lock was recorded.
+  codex-2 was raised by Codex alone.
+- **Date:** 2026-11-28
+- **Bundle:** `2026-11-28-R63-drafted-files-review-bundle.txt`, SHA-256
+  `381e8ac8bc9bfbcac9a6bf36e3aaef5c8f0f1b36a4599090a3f45f84ef62b848`, base
+  `reviewed/R60`, head `db37bd1` (the unit branch after `v2` was merged into
+  it, before any review fix). It held every changed file outside
+  `docs/decisions/`, `docs/reviews/`, `docs/plan/`, and `pnpm-lock.yaml`: new
+  files in full, modified files as diffs with each changed function whole.
+  Prompt: `2026-11-28-R63-drafted-files-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior project
+  context and performed no external lookups, and that it could not read the
+  local filesystem. That is its own report and cannot be checked.
+- **Coverage, and any gap:** items 1 and 2 were answered with a finding each.
+  Item 4 was answered (no actionable escape hatch), item 6 (four mechanisms
+  judged sound, and one it said the bundle did not let it judge: whether
+  `contains` and `artifactRoot` treat symlink and junction aliases), and item
+  7 (the framing fits, with a question it would add). Items 3 and 5 were not
+  answered under their own numbers.
+- **Citations:** line numbers refer to positions in the bundle's diffs, not
+  to the repository, and were treated as hints to the function named.
+
 BASE: reviewed/R60  
 HEAD: db37bd1  
 packages/vault/test/local.test.ts  

@@ -1,3 +1,36 @@
+# External review of R63, gemini, 2026-11-28
+
+An external review of R63 (a run's locked artifacts held and verified in its
+own base and never written into the working copy, and drafted acceptance tests
+pushed with the change as a commit of their own), as the runner wrote it. What
+was done about each finding is in `2026-11-28-R63-drafted-files-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-3.1-pro-preview. Family: gemini.
+  A direct `generateContent` API call to `gemini-3.1-pro-preview`, offering no
+  tools. `cleanRoom` is `null` because an API call loads no local
+  configuration.
+- **Cross-family agreement:** gemini-1, this review's one finding, was raised
+  by Codex too, as codex-1. Gemini did not raise codex-2.
+- **Date:** 2026-11-28
+- **Bundle:** `2026-11-28-R63-drafted-files-review-bundle.txt`, SHA-256
+  `381e8ac8bc9bfbcac9a6bf36e3aaef5c8f0f1b36a4599090a3f45f84ef62b848`, base
+  `reviewed/R60`, head `db37bd1` (the unit branch after `v2` was merged into
+  it, before any review fix). It held every changed file outside
+  `docs/decisions/`, `docs/reviews/`, `docs/plan/`, and `pnpm-lock.yaml`: new
+  files in full, modified files as diffs with each changed function whole.
+  Prompt: `2026-11-28-R63-drafted-files-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context
+  and performed no lookups. That is its own report and cannot be checked.
+- **Coverage, and any gap:** item 1 was answered with one finding, item 6
+  with three mechanisms judged sound, and item 7 in one sentence (the framing
+  is right). Items 2, 3, 4, and 5 were left empty: nothing was said about
+  tautological checks, failing open, language escape hatches, or
+  configuration. That silence clears none of them.
+- **Citations:** line numbers refer to positions in the bundle's diffs, not
+  to the repository, and were treated as hints to the function named.
+
 BASE: reviewed/R60
 HEAD: db37bd1
 packages/vault/test/local.test.ts
