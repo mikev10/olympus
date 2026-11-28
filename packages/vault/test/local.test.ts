@@ -385,11 +385,22 @@ describe('enforcement decisions (A-P14-01)', () => {
       expect((await new LocalVault({ store, artifacts }).readDecisions(runId)).map((r) => r.hash)).toEqual(written);
     });
 
-    test('decisions written at once each take a place of their own', async () => {
-      const refs = await Promise.all(Array.from({ length: 16 }, (_, n) => vault.recordDecision({ ...decision, occurrence: `at-once-${String(n)}` })));
+    test('decisions written at once each take a place of their own, and no reader sees the list change behind it', async () => {
+      // Codex-1: a place claimed before its record was stored let an earlier entry appear behind a later one.
+      const reads: string[][] = [];
+      const writers = { running: true };
+      const reader = (async (): Promise<void> => {
+        while (writers.running) reads.push((await vault.readDecisions(runId)).map((r) => r.hash));
+      })();
+      const refs = await Promise.all(Array.from({ length: 24 }, (_, n) => vault.recordDecision({ ...decision, occurrence: `at-once-${String(n)}` })));
+      writers.running = false;
+      await reader;
       const listed = (await vault.readDecisions(runId)).map((r) => r.hash);
       expect([...listed].sort()).toEqual(refs.map((r) => r.hash).sort());
-      expect(await readdir(orderDir())).toHaveLength(16);
+      reads.push(listed);
+      // Every read is the start of every later read: nothing is ever inserted before what a reader already saw.
+      for (let i = 1; i < reads.length; i += 1) expect(reads[i]?.slice(0, reads[i - 1]?.length)).toEqual(reads[i - 1]);
+      expect((await readdir(orderDir())).filter((name) => /^[0-9]+$/.test(name))).toHaveLength(24);
       const after = await vault.recordDecision({ ...decision, occurrence: 'afterwards' });
       expect((await vault.readDecisions(runId)).at(-1)?.hash).toBe(after.hash);
     });
@@ -411,26 +422,52 @@ describe('enforcement decisions (A-P14-01)', () => {
       expect((await vault.readDecisions(runId)).map((r) => r.hash)).toEqual([first.hash, second.hash]);
     });
 
-    test('a place claimed by a writer that stored nothing is passed over', async () => {
-      const first = await vault.recordDecision(decision);
-      // One stopped after naming its decision and before storing it, one before naming it.
-      await mkdir(join(orderDir(), '2'));
-      await writeFile(join(orderDir(), '2', 'f'.repeat(64)), '');
-      await mkdir(join(orderDir(), '3'));
-      const next = await vault.recordDecision({ ...decision, occurrence: 'next' });
-      expect((await vault.readDecisions(runId)).map((r) => r.hash)).toEqual([first.hash, next.hash]);
-      expect((await readdir(orderDir())).sort()).toEqual(['1', '2', '3', '4']);
+    test('a decision whose writer stopped before giving it a place is not listed, and its retry is listed last', async () => {
+      // Codex-1: the writer marks the decision as its own and stores it, then stops. Nothing was returned, so nothing is listed.
+      const bytes = new TextEncoder().encode(JSON.stringify({ ...decision, occurrence: 'stopped' }));
+      await mkdir(join(orderDir(), 'pending'), { recursive: true });
+      await writeFile(join(orderDir(), 'pending', sha(bytes)), '');
+      await mkdir(join(store, 'runs', runId, 'objects', 'decision'), { recursive: true });
+      await writeFile(join(store, 'runs', runId, 'objects', 'decision', `${sha(bytes)}.json`), bytes);
+      expect(await vault.readDecisions(runId)).toEqual([]);
+      const other = await vault.recordDecision(decision);
+      expect((await vault.readDecisions(runId)).map((r) => r.hash)).toEqual([other.hash]);
+      // The retry writes the same bytes. It is the later write, so it is the later entry.
+      const retried = await vault.recordDecision({ ...decision, occurrence: 'stopped' });
+      expect(retried.hash).toBe(sha(bytes));
+      expect((await vault.readDecisions(runId)).map((r) => r.hash)).toEqual([other.hash, retried.hash]);
     });
 
-    test('a place that holds anything but one hash is refused, not skipped', async () => {
+    test('a record from before the order was kept stays listed while it is recorded again', async () => {
+      const bytes = new TextEncoder().encode(JSON.stringify({ ...decision, occurrence: 'old' }));
+      await mkdir(join(store, 'runs', runId, 'objects', 'decision'), { recursive: true });
+      await writeFile(join(store, 'runs', runId, 'objects', 'decision', `${sha(bytes)}.json`), bytes);
       const first = await vault.recordDecision(decision);
-      await mkdir(join(orderDir(), '2'));
-      await writeFile(join(orderDir(), '2', 'not-a-hash'), '');
-      await expect(vault.readDecisions(runId)).rejects.toThrow(/order/);
-      await rm(join(orderDir(), '2', 'not-a-hash'));
-      await writeFile(join(orderDir(), '1', 'e'.repeat(64)), '');
-      await expect(vault.readDecisions(runId)).rejects.toThrow(/order/);
-      await rm(join(orderDir(), '1', 'e'.repeat(64)));
+      expect((await vault.readDecisions(runId)).map((r) => r.hash)).toEqual([sha(bytes), first.hash]);
+      await vault.recordDecision({ ...decision, occurrence: 'old' });
+      expect(await readdir(join(orderDir(), 'pending'))).toEqual([first.hash]);
+      expect((await vault.readDecisions(runId)).map((r) => r.hash)).toEqual([first.hash, sha(bytes)]);
+    });
+
+    test('a place that holds anything but one stored decision is refused, not skipped', async () => {
+      const first = await vault.recordDecision(decision);
+      const place = join(orderDir(), '2');
+      await mkdir(place);
+      await expect(vault.readDecisions(runId), 'an empty place').rejects.toThrow(/order/);
+      await writeFile(join(place, 'not-a-hash'), '');
+      await expect(vault.readDecisions(runId), 'a name that is no hash').rejects.toThrow(/order/);
+      await rm(join(place, 'not-a-hash'));
+      await writeFile(join(place, 'f'.repeat(64)), '');
+      await expect(vault.readDecisions(runId), 'a hash nothing is stored under').rejects.toThrow(/order/);
+      await writeFile(join(place, first.hash), '');
+      await expect(vault.readDecisions(runId), 'two names').rejects.toThrow(/order/);
+      await rm(join(place, 'f'.repeat(64)));
+      expect((await vault.readDecisions(runId)).map((r) => r.hash)).toEqual([first.hash]);
+    });
+
+    test('a place past a missing number is not read: places are given out with no gaps', async () => {
+      const first = await vault.recordDecision(decision);
+      await mkdir(join(orderDir(), '3'));
       expect((await vault.readDecisions(runId)).map((r) => r.hash)).toEqual([first.hash]);
     });
 
