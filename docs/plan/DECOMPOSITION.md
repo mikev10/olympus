@@ -672,10 +672,12 @@ order between them is settled before any of them is picked up.
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14 | — |
 | R74 | A run can start from a spec a person already approved ([#182](https://github.com/mikev10/olympus/issues/182)) | M3 | R11, R19 | — |
 | R75 | A spec for a UI change carries a mockup ([#191](https://github.com/mikev10/olympus/issues/191)) | M3 | R3, R19 | — |
-| R76 | The line runs behavioral scenarios from the locked manifest (opens with a contract amendment) | M3 | P6, P11, R3 | — |
+| R76 | The line runs behavioral scenarios from the locked manifest ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | P6, P11, R3 | — |
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
 | R78 | The registry shards across runners, and the paid suites run side by side ([#268](https://github.com/mikev10/olympus/issues/268), [#267](https://github.com/mikev10/olympus/issues/267)) | M2 | F3, P5, R26, I1a | — |
 | R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284)) | M2 | R77 | — |
+| R80 | A security scan that could find nothing is refused ([#294](https://github.com/mikev10/olympus/issues/294), [#297](https://github.com/mikev10/olympus/issues/297)) | M2 | R47 | — |
+| R81 | The registry's reports are read where a change cannot write them, and kept for the merge ([#298](https://github.com/mikev10/olympus/issues/298), [#299](https://github.com/mikev10/olympus/issues/299)) | M2 | R78 | — |
 
 ### R1 — Readiness
 
@@ -4006,6 +4008,13 @@ to I1, and I1 did not take it.
   reach the sandbox from the Vault and never from the tree the agent wrote.
 - It pays the assertion D-P11-07 left owed: two scenarios never share a
   handle.
+- Before the line relies on a browser observation's `visible`, the unit
+  decides what it promises ([#252](https://github.com/mikev10/olympus/issues/252), D-R3-16). Today it is true for an
+  element that is clipped away, covered by another, or off screen, so a
+  page can serve the expected text where nobody can see it. Fixtures hold
+  clipped, covered, and off-screen content to the meaning chosen, and a
+  change to what `visible` means in `BrowseObservation` rides the unit's
+  contract amendment.
 
 **Why M3:** until it lands, `behavioral:cli`, `behavioral:http`, and
 `behavioral:browser` are unavailable on every real run, which is one of the
@@ -4143,6 +4152,125 @@ Docker does not offer, so a container restarted and stopped between the
 sweep's look and its removal is closed only as far as the owner test
 closes it.
 
+### The backlog after R77: every open issue has a home
+
+Placed on 2026-11-28, after R77 merged (#283). Five open issues named no
+unit: one found by R3's external review, two by R47's work and review, and
+two by R78's review. Each is now named by a unit below or folded into an
+existing unit (D-A-BL-01). As with the backlogs before it, each section
+restates its issues, and the spec is written when the unit starts and
+verified against the code then.
+
+**Folded into an existing unit:**
+- [#252](https://github.com/mikev10/olympus/issues/252) (a browser observation reads a clipped or covered element as
+  visible) joins R76, which is the first unit where the line relies on
+  `visible`. R3 recorded that R76 owns it (D-R3-16).
+
+**New units:** R80 ([#294](https://github.com/mikev10/olympus/issues/294), [#297](https://github.com/mikev10/olympus/issues/297)) and R81 ([#298](https://github.com/mikev10/olympus/issues/298), [#299](https://github.com/mikev10/olympus/issues/299)).
+
+**Already placed outside these tables:** [#289](https://github.com/mikev10/olympus/issues/289) (preflight chooses
+the registry entries a changed package can affect) is maintainer tooling in
+`scripts/local-check.ts`, goes through its own pull request, and waits for
+R78 (D-R77-09).
+
+**Re-placed, because the unit that held each merged without closing it:**
+- [#37](https://github.com/mikev10/olympus/issues/37) (rolled yield is build-only until review records attempts)
+  was given to R28, and R28's record does not take it up. It joins R11,
+  the first reader of a yield rolled across stations, as #232 did.
+- [#260](https://github.com/mikev10/olympus/issues/260) (containers and networks left behind by an interrupted test
+  run) was delivered by R77, all but one line: a killed run's containers
+  that are still running stay until they stop, because a running container
+  is never removed (D-R77-03). That line joins R79. Once the label names an
+  owner a sweep can test for life, R79 decides at start whether a running
+  container whose owner is proved gone may be stopped, or records the limit
+  as permanent and closes the issue. R79's out-of-scope list stands until
+  then.
+
+**Closed while placing, each with its evidence on the issue:** #71 (R25's
+property checks catch `hard-coded-output`, `docs/benchmark/v2-deterministic.json`),
+#238 (answered by R3's spec, "What a sandboxed browser cannot reach"), and
+#254 (the same fault as #253, fixed by R77; its one recurrence was on a
+tree without the fix). Two that were never one fix moved to Discussions:
+#197, the token-efficiency list (discussion #302), and #173, a question
+about the review runner's model (discussion #303). The watch item the
+backlog after R57 kept for #197 ends here: new ideas go on the discussion,
+and each that becomes work gets a unit.
+
+### R80 — A security scan that could find nothing is refused
+
+Issues [#294](https://github.com/mikev10/olympus/issues/294), [#297](https://github.com/mikev10/olympus/issues/297). The first was found while R47 was built, the
+second by R47's external review (codex-1) and confirmed by running it. R47
+refuses a pinned scanner declared with no rule. It does not judge what the
+rules can find, so two scans still read as clean having been unable to
+find anything:
+
+- Semgrep, given rules whose `languages` cover no file in the tree, exits 0
+  with nothing scanned, and the report is read as nothing found.
+- gitleaks, given a config that holds rules and an allowlist matching
+  everything, exits 0 with no finding over a tree that holds a token the
+  default rules report.
+
+What the unit delivers:
+
+- A static-analysis scan that scanned no file, in a tree that holds source
+  of the stack the adapter set detected, is refused. That is read from the
+  scanner's own report of what it scanned, never from its exit code.
+- A pinned secret-scan config is proved able to find before it is trusted:
+  the runtime runs the pinned scanner with the pinned config over a tree it
+  seeds with a secret the default rules report, and refuses the run when
+  the secret is not found. Whether every config must extend the default
+  rule set, so that the proof covers all of them, is decided at start; the
+  issue leans that way.
+- Each refusal names the scanner and the reason. Neither is a warning.
+
+**Out of scope:** judging whether a rule is any good; inline
+`gitleaks:allow` comments, which the runtime's arguments already ignore;
+scanners R47 does not pin.
+
+**Why M2, and before the publish:** it is the gap that moved R47 before the
+publish (D-A-DU-01), one step further in. A scan that looked at nothing
+reads as a clean scan, which is a missing check passing where it must
+refuse. The config is text locked in the Vault and written by the manifest
+or policy author, so no agent can reach it: what this closes is an
+operator's mistake reading as a pass.
+
+### R81 — The registry's reports are read where a change cannot write them, and kept for the merge
+
+Issues [#298](https://github.com/mikev10/olympus/issues/298), [#299](https://github.com/mikev10/olympus/issues/299), found by R78's external review (codex-1 and
+gemini-1; codex-4) and verified against the code. Both are about the
+reports the conformance jobs pass from the step that runs to the step
+that reads, and both change the gate's workflow, as R78 did.
+
+- The process that evaluates the registry loads application code:
+  `packages/conformance/vitest.config.ts` runs
+  `packages/sandbox/test/sweep-setup.ts` as `globalSetup`, and the
+  registry's modules import the application packages. Since R78 the shard
+  reports and the suites' reports are on disk before that process starts,
+  so code in a pull request to an application package could rewrite a
+  report before it is read. R78 recorded it as a known limit (D-R78-09).
+  The unit makes the evaluation read reports that no code from the change
+  could have written. Three routes are in the issue and one is chosen at
+  start: protect the setup file, evaluate from a registry description that
+  loads no application code, or have each shard job publish its report's
+  digest and refuse a report that differs.
+- A labelled pull request run that holds a usable report uploads the merge
+  artifact whether the report came from the cache or from a fresh run.
+  Today the upload runs only when the cache missed, so a re-run after a
+  cancelled or failed run goes green on the cached report and the merge
+  pays for the suite again.
+- `executionInputs` in `packages/conformance/src/kit/run-report.ts` says
+  the lockfile is hashed as a root input, and no root file is hashed.
+  Either it is hashed or the comment is corrected.
+
+**Out of scope:** what the registry asserts; the shard layout R78 set; the
+benchmark's results, which R71 binds to their run.
+
+**Why after the publish:** this is the repository's own CI, and no
+operator's run passes through it. Forging a report needs deliberate
+tampering in a pull request the maintainer reads, every shard job must
+still be green, and the missed upload costs one paid run and turns nothing
+green that should be red.
+
 ### The order to daily use
 
 Set on 2026-11-28 (D-A-DU-01). "Daily use" is the first v2 publish, R46: a
@@ -4167,7 +4295,9 @@ table says so.
    maintainer's design at start), R68 (instruction files loaded during tool
    use), R41 (the enforcement record's order and completeness), R65 (a
    rejected key found at start-up, not mid-run), R47 (no dependency audit for
-   Python, and a scanner with no rules validates).
+   Python, and a scanner with no rules validates), R80 (a scan that could
+   find nothing reads as clean; added on 2026-11-28, D-A-BL-01, which makes
+   eighteen before the publish).
 3. **Repositories that are refused or slow today:** R45 (npm and pnpm
    workspaces), R43 (readiness installs, with granted hosts), R62 (the base
    install reused), R69 (a Python build runs its tests).
@@ -4180,7 +4310,9 @@ and a result bound to its run: maintainer tooling, on no operator's path),
 R72 (the Codex tier map: it changes which model a seat gets, never whether
 the gate holds), R79 (the sweep's owner test: it guards a shared local
 daemon against a stall no step makes today, added on 2026-11-28 when R77
-merged). The M3 units follow as the dependency table orders them.
+merged), R81 (the registry's reports: this repository's own CI, on no
+operator's path; added on 2026-11-28, D-A-BL-01). The M3 units follow as
+the dependency table orders them.
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
