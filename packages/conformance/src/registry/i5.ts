@@ -53,6 +53,7 @@ import { R8A_REVIEW_I5 } from './observe-review.js';
 import { R13B_I5 } from './nightly-review.js';
 import { R22_I5 } from './triggers.js';
 import { R10_I5 } from './ratchet.js';
+import { R60_ASSERTIONS } from './derived-drafts.js';
 import { R19_ASSERTIONS } from './drafting.js';
 import { R5A_ASSERTIONS } from './planning.js';
 import { R16_ASSERTIONS } from './bug-fix.js';
@@ -86,6 +87,7 @@ export const I5: InvariantEntry = {
       file: 'test/invariants.test.ts',
     }),
     ...R19_ASSERTIONS.I5,
+    ...R60_ASSERTIONS.I5,
     // R5a: drafting at plan.
     ...R5A_ASSERTIONS.I5,
     ...R36A_I5,
