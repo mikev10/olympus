@@ -9,6 +9,8 @@ import { changedPackages, classify, idPattern, isPaid, isRegistryId, outcomesOf,
 const REGISTRY = 'test/registry.test.ts';
 const AGGREGATE = 'no entry is missing, no record is malformed, and no pending count exceeds its baseline';
 const COMPLETE = '[I8.registry-complete] every invariant and capability claim is asserted';
+/** What the registry's test for that entry throws when the shard that ran it reported it failed. */
+const SHARD_REFUSED = 'Error: I8.registry-complete: shard local reported it as failed (registry shard report: test-failed)';
 
 const external = (id: string, pkg: string, file: string, status = 'failed'): TestOutcome => ({ file: REGISTRY, title: `[${id}] a title (external: ${pkg} ${file})`, status });
 const local = (id: string, status: string): TestOutcome => ({ file: REGISTRY, title: `[${id}] a title`, status });
@@ -31,7 +33,7 @@ describe('which reports only CI writes', () => {
 
 describe('classify', () => {
   test('a failed entry of a paid suite is not run here, and the aggregates fail for it alone', () => {
-    const outcomes = [PAID, PAID_LINE, CLAIM, { file: REGISTRY, title: AGGREGATE, status: 'failed' }, { file: REGISTRY, title: COMPLETE, status: 'failed' }, local('I9.x', 'passed')];
+    const outcomes = [PAID, PAID_LINE, CLAIM, { file: REGISTRY, title: AGGREGATE, status: 'failed' }, { file: REGISTRY, title: COMPLETE, status: 'failed', message: SHARD_REFUSED }, local('I9.x', 'passed')];
     const problems = [
       stale('I1.driver-executes-inside-the-sandbox', '@olympus-ai/driver-claude-code'),
       stale('I2.line-usage-is-metered', '@olympus-ai/api'),
@@ -47,7 +49,9 @@ describe('classify', () => {
   test('the registry-complete entry is excused where it ran and where the registry reads its shard report, and for nothing else (R78)', () => {
     const ENTRY_FILE = 'test/registry/I8.test.ts';
     const shardLine = (id: string, refusal: string): string => `${id}: shard local reported it as failed (registry shard report: ${refusal})`;
-    const outcomes = [PAID, { file: ENTRY_FILE, title: COMPLETE, status: 'failed' }, { file: REGISTRY, title: AGGREGATE, status: 'failed' }, { file: REGISTRY, title: COMPLETE, status: 'failed' }];
+    const incomplete = 'Error: I8: the registry is incomplete\nConformance registry';
+    const refused = `Error: ${shardLine('I8.registry-complete', 'test-failed')}`;
+    const outcomes = [PAID, { file: ENTRY_FILE, title: COMPLETE, status: 'failed', message: incomplete }, { file: REGISTRY, title: AGGREGATE, status: 'failed' }, { file: REGISTRY, title: COMPLETE, status: 'failed', message: refused }];
     const paidLine = stale('I1.driver-executes-inside-the-sandbox', '@olympus-ai/driver-claude-code');
     const excused = classify(outcomes, [paidLine, shardLine('I8.registry-complete', 'test-failed')]);
     expect(excused.failed).toEqual([]);
@@ -58,6 +62,28 @@ describe('classify', () => {
       expect(verdict.failed, other).toContain(`${ENTRY_FILE}: ${COMPLETE}`);
     }
     expect(classify([PAID, { file: 'test/registry/I4.test.ts', title: AGGREGATE, status: 'failed' }], [paidLine]).failed).toEqual([`test/registry/I4.test.ts: ${AGGREGATE}`]);
+  });
+
+  test('the registry-complete entry is excused only for the failure it is known to have (codex-6)', () => {
+    const ENTRY_FILE = 'test/registry/I8.test.ts';
+    const paidLine = stale('I1.driver-executes-inside-the-sandbox', '@olympus-ai/driver-claude-code');
+    const shard = 'I8.registry-complete: shard local reported it as failed (registry shard report: test-failed)';
+    for (const message of [undefined, '', 'TypeError: cannot read properties of undefined', 'Error: something else is incomplete']) {
+      const where = String(message);
+      const entry = classify([PAID, { file: ENTRY_FILE, title: COMPLETE, status: 'failed', message }], [paidLine, shard]);
+      expect(entry.failed, where).toEqual([`${ENTRY_FILE}: ${COMPLETE}`]);
+      const registry = classify([PAID, { file: REGISTRY, title: COMPLETE, status: 'failed', message }], [paidLine, shard]);
+      expect(registry.failed, where).toEqual([`${REGISTRY}: ${COMPLETE}`]);
+    }
+  });
+
+  test('a report carries each failed test\'s message, and a failure with none has an empty one', () => {
+    const report = { testResults: [{ name: 'a.test.ts', status: 'failed', assertionResults: [
+      { title: 'one', status: 'failed', failureMessages: ['Error: first', 'Error: second'] },
+      { title: 'two', status: 'failed' },
+      { title: 'three', status: 'passed', failureMessages: [] },
+    ] }] };
+    expect(outcomesOf(report).map((o) => o.message)).toEqual(['Error: first\nError: second', '', undefined]);
   });
 
   test('a failed local entry is a failure', () => {
@@ -118,7 +144,7 @@ describe('reading a run', () => {
     expect(outcomesOf(report)).toEqual([
       { file: 'a.test.ts', title: 'one', status: 'passed' },
       { file: 'b.test.ts', title: '(the file failed outside any test)', status: 'failed' },
-      { file: 'c.test.ts', title: 'two', status: 'failed' },
+      { file: 'c.test.ts', title: 'two', status: 'failed', message: '' },
     ]);
     expect(classify(outcomesOf(report), []).failed).toHaveLength(2);
   });

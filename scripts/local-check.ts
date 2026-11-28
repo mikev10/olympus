@@ -61,6 +61,8 @@ export interface TestOutcome {
   /** The test's own title, without its describe blocks. */
   readonly title: string;
   readonly status: string;
+  /** What a failed test threw, as the reporter recorded it; absent for a test that did not fail. */
+  readonly message?: string | undefined;
 }
 
 export interface Verdict {
@@ -93,14 +95,26 @@ const META_ENTRY_FILE = 'test/registry/I8.test.ts';
 /** How the registry ends the problem line of an entry whose shard reported it failed. */
 const SHARD_FAILED = '(registry shard report: test-failed)';
 
+/** What the registry-complete entry throws when the registry it evaluated has a problem or a missing entry. */
+const META_INCOMPLETE = 'I8: the registry is incomplete';
+
 /**
  * The tests that fail whenever any entry is unreconciled: the registry's own
  * aggregate, and the registry-complete entry, which fails in the entry file
  * that runs it and again where the registry reads that file's shard report.
+ *
+ * The entry is one only when it failed the way that cause makes it fail:
+ * with its own "incomplete" error where it ran, and as a shard-reported
+ * failure where the registry read the report. Anything else it threw is a
+ * failure of its own, whatever else is not run here.
  */
 function isAggregate(outcome: TestOutcome): boolean {
   const file = outcome.file.replaceAll('\\', '/');
-  if (outcome.title.startsWith(`${META_ID} `)) return file.endsWith(REGISTRY_FILE) || file.endsWith(META_ENTRY_FILE);
+  if (outcome.title.startsWith(`${META_ID} `)) {
+    const message = outcome.message ?? '';
+    if (file.endsWith(META_ENTRY_FILE)) return message.includes(META_INCOMPLETE);
+    return file.endsWith(REGISTRY_FILE) && message.includes(SHARD_FAILED);
+  }
   return file.endsWith(REGISTRY_FILE) && META_TITLES.includes(outcome.title);
 }
 
@@ -173,10 +187,11 @@ export function outcomesOf(report: unknown): TestOutcome[] {
     if (typeof name !== 'string' || !Array.isArray(assertionResults)) throw new Error('local-check: a test file in the report is malformed');
     let failedTests = 0;
     for (const result of assertionResults as unknown[]) {
-      const { title, status: testStatus } = result as { title?: unknown; status?: unknown };
+      const { title, status: testStatus, failureMessages } = result as { title?: unknown; status?: unknown; failureMessages?: unknown };
       if (typeof title !== 'string' || typeof testStatus !== 'string') throw new Error(`local-check: a test in ${name} is malformed`);
       if (testStatus === 'failed') failedTests += 1;
-      out.push({ file: name, title, status: testStatus });
+      const messages = Array.isArray(failureMessages) ? (failureMessages as unknown[]).filter((m): m is string => typeof m === 'string') : [];
+      out.push(testStatus === 'failed' ? { file: name, title, status: testStatus, message: messages.join('\n') } : { file: name, title, status: testStatus });
     }
     // A file that failed with no failed test failed outside one: a broken import, a thrown hook.
     if (status === 'failed' && failedTests === 0) out.push({ file: name, title: '(the file failed outside any test)', status: 'failed' });
