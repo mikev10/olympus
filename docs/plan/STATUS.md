@@ -85,7 +85,7 @@ node scripts/unit-status.ts
 | R44 | Drafting and judging findings from the benchmark | M2 | P7, R7, R8b, R19 | **open** |
 | R45 | Workspace repositories install | M2 | R34, R29 | **open** |
 | R46 | Release setup for the first v2 publish | M2 | R35, R36b | **open** |
-| R47 | Security scanning beyond TypeScript | M2 | R13a, R17, R29 | **open** |
+| R47 | Security scanning beyond TypeScript | M2 | R13a, R17, R29 | done |
 | R48 | Code-scanning alerts as a bug-fix intake source | M3 | R16, R22 | **open** |
 | R49 | The store authenticates its own history | M3 | R13a, R41 | **open** |
 | R50 | A runner the change cannot reach | M3 | R15, R29 | **open** |
