@@ -1,3 +1,19 @@
+# External review of R78, gemini, 2026-11-28
+
+A review of R78, which splits the conformance registry's own entries across CI runners behind shard reports and gives each report-writing suite a job of its own. The triage is `2026-11-28-R78-registry-shards-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-3.1-pro-preview. Family: gemini. A direct `generateContent` API call to `gemini-3.1-pro-preview`, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration.
+- **Cross-family agreement:** codex raised two of these three too: gemini-1 (application setup code runs in the evaluating process; codex-1) and gemini-3 (the workspace hash leaves out root files; codex-3). gemini-2 was raised by gemini alone. The reply does not number its findings; they are numbered here in the order it gives them.
+- **Date:** 2026-11-28
+- **Bundle:** `2026-11-28-R78-registry-shards-review-bundle.txt`, SHA-256 `cdf59a10da14802da8eca0e37b29ebd353602bd8e05a6b3f407e68571f389bad`, base `d160cc7` (`reviewed/R60`), head `f8c64a2` (the unit branch after the unlabelled run was recorded). It held every new file in full and every modified file as a function-context diff, 28 sections. `docs/decisions/`, `docs/reviews/`, `docs/plan/`, and `pnpm-lock.yaml` were excluded. Prompt: `2026-11-28-R78-registry-shards-review-prompt.txt`.
+- **Prior context and lookups:** it stated that it has prior context about the project's structure from earlier conversations, that it set it aside, and that it performed no lookups. A self-report, not independently verifiable; an API call carries no conversation history, so what the first clause refers to is unknown.
+- **Coverage, and any gap:** items 1, 5, 6, and 7 are answered under their own headings. Items 2 (tautological checks), 3 (fails open), and 4 (language escape hatches) came back empty: the reply has no section for them and says nothing was found or looked for.
+- **Citations:** line numbers refer to the bundle's diffs, not located in the repository; each finding was checked against the construct it names.
+
+---
+
 BASE: reviewed/R60
 HEAD: f8c64a2
 ===== scripts/test/local-check.test.ts =====

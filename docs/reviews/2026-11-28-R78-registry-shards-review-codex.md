@@ -1,3 +1,19 @@
+# External review of R78, codex, 2026-11-28
+
+A review of R78, which splits the conformance registry's own entries across CI runners behind shard reports and gives each report-writing suite a job of its own. The triage is `2026-11-28-R78-registry-shards-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** gemini raised two of these six too: codex-1 (application setup code runs in the evaluating process; gemini-1) and codex-3 (the workspace hash leaves out root files; gemini-3). codex-2, codex-4, codex-5, and codex-6 were raised by codex alone.
+- **Date:** 2026-11-28
+- **Bundle:** `2026-11-28-R78-registry-shards-review-bundle.txt`, SHA-256 `cdf59a10da14802da8eca0e37b29ebd353602bd8e05a6b3f407e68571f389bad`, base `d160cc7` (`reviewed/R60`), head `f8c64a2` (the unit branch after the unlabelled run was recorded). It held every new file in full and every modified file as a function-context diff, 28 sections. `docs/decisions/`, `docs/reviews/`, `docs/plan/`, and `pnpm-lock.yaml` were excluded. Prompt: `2026-11-28-R78-registry-shards-review-prompt.txt`.
+- **Prior context and lookups:** it stated no prior project context and no external lookups, and that it ran no tests. A self-report, not independently verifiable.
+- **Coverage, and any gap:** the reply is not laid out under the prompt's seven items. Items 1, 3, and 5 are answered by the six findings; item 2 by one sentence on the empty-group test; item 4 by a sentence saying it found no language escape hatch; items 6 and 7 by the closing three paragraphs.
+- **Citations:** line numbers refer to the bundle's diffs, not located in the repository; each finding was checked against the construct it names.
+
+---
+
 BASE: reviewed/R60  
 HEAD: f8c64a2  
 scripts/test/local-check.test.ts  
