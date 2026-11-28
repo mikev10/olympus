@@ -1,25 +1,30 @@
 /**
- * The meta-test. It reads the registry, runs every local assertion as its own
- * test, reconciles every external assertion against the owning package's own
- * run report and fails the ones that did not run and pass, and fails when any
+ * The meta-test. It evaluates the registry once: it reconciles every local
+ * assertion against the report of the shard that ran it (the entry files
+ * under `test/registry/`, R78), reconciles every external assertion against
+ * the owning package's own run report, fails the ones that did not run and
+ * pass, and fails when any
  * invariant or capability claim is `missing`, any record is malformed, or any
  * entry's pending count exceeds the committed baseline
  * (pending-baseline.json). The report it prints is the CI artifact: every
  * pending entry with the unit that owes it and the delta against the
  * baseline, so owed work is visible and cannot quietly grow.
  *
- * An external assertion is never re-run here. This file's test for one says
- * where it ran and that it passed; the assertion itself belongs to the suite
- * that owns it, and running it twice would be a second bill for P5's model
- * calls and a second daemon for P2's containers.
+ * No assertion runs here. This file's test for one says where it ran and that
+ * it passed. A local assertion runs in an entry file, on whichever runner was
+ * given that file, so this file must run after every one of them and with
+ * their reports in place. An external assertion belongs to the suite that
+ * owns it, and running it twice would be a second bill for P5's model calls
+ * and a second daemon for P2's containers.
  */
 import { afterAll, describe, expect, test } from 'vitest';
 import { readPendingBaseline } from '../src/kit/baseline.js';
-import { EXTERNAL_RECONCILIATION_ID, evaluateRegistry, formatReport } from '../src/kit/registry.js';
+import { localReconciler } from '../src/kit/reconcile.js';
+import { EXTERNAL_RECONCILIATION_ID, LOCAL_RECONCILIATION_LABEL, evaluateRegistry, formatReport } from '../src/kit/registry.js';
 import { INVARIANT_IDS, INVARIANTS } from '../src/kit/types.js';
 import { REGISTRY } from '../src/registry/index.js';
 
-const evaluation = evaluateRegistry(REGISTRY, { baseline: readPendingBaseline() });
+const evaluation = evaluateRegistry(REGISTRY, { baseline: readPendingBaseline(), reconcileLocal: localReconciler() });
 
 describe('registry', () => {
   test('every invariant I1-I10 is registered under its spine title', () => {
@@ -61,9 +66,13 @@ for (const report of [...evaluation.invariants, ...evaluation.claims]) {
     }
     for (const assertion of report.assertions) {
       if (assertion.kind === 'local') {
-        test(`[${assertion.id}] ${assertion.title}`, async () => {
-          await assertion.run();
-        }, assertion.timeoutMs);
+        test(`[${assertion.id}] ${assertion.title}`, () => {
+          const verdict = evaluation.local.get(assertion.id);
+          if (verdict === undefined) {
+            throw new Error(`${assertion.id}: the evaluation recorded no verdict from a shard report (${LOCAL_RECONCILIATION_LABEL})`);
+          }
+          if (!verdict.ok) throw new Error(`${verdict.detail} (${LOCAL_RECONCILIATION_LABEL}: ${verdict.refusal})`);
+        });
       } else {
         test(`[${assertion.id}] ${assertion.title} (external: ${assertion.package} ${assertion.file})`, () => {
           const verdict = evaluation.external.get(assertion.id);

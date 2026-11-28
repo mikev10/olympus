@@ -13,6 +13,11 @@
  * package last, as CI orders it (D-R6-08). Run it once, on code `preflight`
  * passed.
  *
+ * The registry is two runs (R78): its entry files under `test/registry/`,
+ * which write a shard report, and then `test/registry.test.ts`, which
+ * evaluates the registry against that report. Both sizes run them in that
+ * order and judge the two together.
+ *
  * Some registry entries cannot pass in a checkout: they reconcile against a
  * report only CI's paid suites write (D-A-CI-07). This script names those as
  * NOT RUN HERE and never as passed. Its exit status says that nothing else
@@ -69,11 +74,34 @@ export interface Verdict {
 
 const EXTERNAL_TITLE = /^\[([^\]\s]+)\] [\s\S]* \(external: (\S+) (\S+)\)$/u;
 const META_TITLES = ['no entry is missing, no record is malformed, and no pending count exceeds its baseline'];
-const META_ID = '[I8.registry-complete]';
+const META_ENTRY = 'I8.registry-complete';
+const META_ID = `[${META_ENTRY}]`;
 
+/** The vitest configuration the registry's entry files run under, relative to the conformance package. */
+export const ENTRIES_CONFIG = 'vitest.config.entries.ts';
+/**
+ * The reporter that configuration names to write the shard report. Reporters
+ * given on the command line replace a configuration's, and this script gives
+ * two, so an entries run names this one again or it would write no report.
+ */
+const SHARD_REPORTER = './src/kit/shard-reporter.ts';
+/** The arguments of a run of the registry's entry files. */
+const ENTRIES_RUN: readonly string[] = ['--config', ENTRIES_CONFIG, `--reporter=${SHARD_REPORTER}`];
+/** The file that evaluates the registry, and the file the aggregate entry runs in. */
+const REGISTRY_FILE = 'test/registry.test.ts';
+const META_ENTRY_FILE = 'test/registry/I8.test.ts';
+/** How the registry ends the problem line of an entry whose shard reported it failed. */
+const SHARD_FAILED = '(registry shard report: test-failed)';
+
+/**
+ * The tests that fail whenever any entry is unreconciled: the registry's own
+ * aggregate, and the registry-complete entry, which fails in the entry file
+ * that runs it and again where the registry reads that file's shard report.
+ */
 function isAggregate(outcome: TestOutcome): boolean {
-  return outcome.file.replaceAll('\\', '/').endsWith('test/registry.test.ts')
-    && (META_TITLES.includes(outcome.title) || outcome.title.startsWith(`${META_ID} `));
+  const file = outcome.file.replaceAll('\\', '/');
+  if (outcome.title.startsWith(`${META_ID} `)) return file.endsWith(REGISTRY_FILE) || file.endsWith(META_ENTRY_FILE);
+  return file.endsWith(REGISTRY_FILE) && META_TITLES.includes(outcome.title);
 }
 
 /**
@@ -114,22 +142,24 @@ export function classify(outcomes: readonly TestOutcome[], problems: readonly st
     const claim = m?.[1];
     return claim !== undefined && [...excusedClaims].some((id) => id === claim || id.startsWith(`${claim}.`));
   };
-  const unexplained = problems.filter((line) => !reconciled(line) && !missing(line));
+  // The registry-complete entry's own shard line says only that the entry failed where it ran; why is in the other lines.
+  const aggregateShard = (line: string): boolean => idOf(line) === META_ENTRY && line.endsWith(SHARD_FAILED);
+  const unexplained = problems.filter((line) => !reconciled(line) && !missing(line) && !aggregateShard(line));
 
   const verdict: Verdict = { failed: [], notRunHere: [], aggregates: [] };
+  const excused: TestOutcome[] = [];
   for (const outcome of outcomes) {
     if (outcome.status !== 'failed') continue;
     const m = EXTERNAL_TITLE.exec(outcome.title);
     if (m?.[1] !== undefined && paidIds.has(m[1])) verdict.notRunHere.push(m[1]);
-    else if (isAggregate(outcome) && problems.length > 0 && unexplained.length === 0) verdict.aggregates.push(outcome.title);
+    else if (isAggregate(outcome) && problems.length > 0 && unexplained.length === 0) excused.push(outcome);
     else verdict.failed.push(`${outcome.file}: ${outcome.title}`);
   }
   // A problem line with no excuse is a failure even if no test carried it.
   for (const line of unexplained) verdict.failed.push(`registry problem: ${line}`);
   // An aggregate can only be excused by entries that were in fact not run.
-  if (verdict.aggregates.length > 0 && verdict.notRunHere.length === 0) {
-    verdict.failed.push(...verdict.aggregates.splice(0).map((title) => `test/registry.test.ts: ${title}`));
-  }
+  if (verdict.notRunHere.length === 0) verdict.failed.push(...excused.map((outcome) => `${outcome.file}: ${outcome.title}`));
+  else verdict.aggregates.push(...excused.map((outcome) => outcome.title));
   return verdict;
 }
 
@@ -352,11 +382,15 @@ async function preflight(base: string, ids: readonly string[], steps: Step[]): P
   }
   const wanted = [...new Set([...ALWAYS_IDS, ...ids])];
   await step(steps, `registry: ${wanted.join(', ')}`, async () => {
-    const ran = await conformance(['test/registry.test.ts', '-t', idPattern(wanted)]);
+    // The named entries run, then the registry reads the report that run wrote: a
+    // local entry passes in both, and an external one appears only in the second.
+    const entries = await conformance([...ENTRIES_RUN, '-t', idPattern(wanted)]);
+    const registry = await conformance([REGISTRY_FILE, '-t', idPattern(wanted)]);
+    const ran = { outcomes: [...entries.outcomes, ...registry.outcomes], runner: [...entries.runner, ...registry.runner] };
     // Only the named entries are judged: the registry's problem list covers packages this run did not test.
     const verdict = classify(ran.outcomes, []);
     verdict.failed.push(...ran.runner);
-    const absent = unproven(wanted, ran.outcomes).filter((id) => !verdict.notRunHere.includes(id));
+    const absent = unproven(wanted, registry.outcomes).filter((id) => !verdict.notRunHere.includes(id));
     if (absent.length > 0) return { ok: false, note: `no passed test carried: ${absent.join(', ')}` };
     return { ok: verdict.failed.length === 0, note: describeVerdict(verdict) };
   });
@@ -371,9 +405,12 @@ async function full(steps: Step[]): Promise<void> {
   }
   // Last, as in CI: its registry reads the reports the runs above wrote (D-R6-08).
   await step(steps, `tests: ${CONFORMANCE}`, async () => {
-    const ran = await conformance([]);
-    const verdict = classify(ran.outcomes, ran.problems);
-    verdict.failed.push(...ran.runner, ...unexecuted(ran.outcomes));
+    // The entry files first: the registry in the second run reads the shard report they write (R78).
+    const entries = await conformance(ENTRIES_RUN);
+    const rest = await conformance([]);
+    const outcomes = [...entries.outcomes, ...rest.outcomes];
+    const verdict = classify(outcomes, rest.problems);
+    verdict.failed.push(...entries.runner, ...rest.runner, ...unexecuted(entries.outcomes), ...unexecuted(rest.outcomes));
     return { ok: verdict.failed.length === 0, note: describeVerdict(verdict) };
   });
 }

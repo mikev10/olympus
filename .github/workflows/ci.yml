@@ -20,11 +20,12 @@ permissions:
   actions: read
 
 jobs:
-  # The checks are four jobs that run side by side, and the one required
-  # status check is the gate at the end, which passes only when all four did
-  # (D-TOOLING-15). Every check still runs, each exactly once; what changed is
-  # that the sandbox suite, the other packages' suites, and the registry no
-  # longer wait for one another.
+  # The checks are jobs that run side by side, and the one required status
+  # check is the gate at the end, which passes only when every one of them
+  # did (D-TOOLING-15). Every check still runs, each exactly once; what changed
+  # is that the sandbox suite, the other packages' suites, the suites that
+  # write a run report, and the registry's entries no longer wait for one
+  # another (R78).
 
   # Repository hygiene, typecheck, lint, and the tooling outside the workspace.
   static:
@@ -155,17 +156,28 @@ jobs:
         run: pnpm -r --filter '!@olympus-ai/sandbox' --filter '!@olympus-ai/driver-claude-code' --filter '!@olympus-ai/driver-codex' --filter '!@olympus-ai/driver-openai-compatible' --filter '!@olympus-ai/conformance' test
 
       # The conformance package's own suite, without the registry meta-test,
-      # which the conformance job runs once against the drivers' reports.
+      # which the registry job runs once against every report. The registry's
+      # entry files are left out by the package's configuration.
       - name: Conformance package tests
         run: pnpm --filter @olympus-ai/conformance exec vitest run --exclude test/registry.test.ts
 
-  # The drivers' and the line's run reports, then the registry over them.
-  conformance:
-    name: conformance registry
+  # The registry is three kinds of job (R78). Four write the run reports its
+  # external entries are reconciled against, each on its own runner: the three
+  # suites that call a model, and the third driver's, which calls none. Four
+  # more run the registry's own entries, a share each, and write a shard
+  # report. One last job collects every report, evaluates the registry once,
+  # and prints the summary. Nothing here is counted on a job's status: the
+  # last job counts an entry only when a report for these exact bytes says it
+  # ran and passed, so a suite or a shard that did not run is refused there
+  # for want of a report, and the gate below needs every one of them besides.
+
+  # The Claude Code driver's suite, which writes the run report the registry
+  # reconciles its external entries against. A job of its own, beside the
+  # other two paid suites, where the three used to run one after another (#267).
+  claude-code-report:
+    name: Claude Code driver suite
     runs-on: ubuntu-latest
-    # Raised from 20 by R26 for the second driver's suite; the paid suites
-    # and the registry are now this job's whole critical path.
-    timeout-minutes: 35
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
 
@@ -192,11 +204,10 @@ jobs:
           docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
           docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
 
-      # Before the recursive test command, and the order is not incidental
-      # (D-P5-23). The registry reconciles this package's external assertions
-      # against a run report only this suite writes, and the recursive run
-      # below tests conformance but not the driver. From a cold checkout there
-      # would be no report, all nine would refuse, and nothing would write one.
+      # Before the registry job, and the order is not incidental (D-P5-23).
+      # The registry reconciles this package's external assertions against a
+      # run report only this suite writes. From a cold checkout there would be
+      # no report, every one would refuse, and nothing would write one.
       #
       # These assertions call a real model and refuse rather than skip without
       # a credential (I5). A fork pull request has no secret and fails here,
@@ -214,8 +225,9 @@ jobs:
       # which the maintainer adds when it is ready to merge (D-A-CI-05). A push
       # to v2 reuses a merged pull request's report for the same tree
       # (D-A-CI-06). Without the label and without a report for this
-      # tree, every free step still runs, the registry does not, and the job
-      # ends red saying why: an unproven tree never goes green.
+      # tree, every free step still runs, the registry refuses this suite's
+      # entries, and this job ends red saying why: an unproven tree never
+      # goes green.
       - name: Driver tree hash
         id: driver-tree
         run: echo "hash=$(node scripts/driver-report-key.ts packages/drivers/claude-code)" >> "$GITHUB_OUTPUT"
@@ -293,6 +305,65 @@ jobs:
           # The report lives under a dot-directory, which upload-artifact skips by default.
           include-hidden-files: true
           retention-days: 30
+
+      # To the registry job of this run, whichever way the report got here: a
+      # cache, the merged pull request's run, or the suite above. Not after a
+      # failed step, so a failing suite hands over nothing and the registry
+      # refuses its entries as having no report.
+      - name: Whether there is a driver report to hand over
+        id: handoff
+        run: |
+          if [ -f packages/drivers/claude-code/.conformance/run.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Hand the driver report to the registry job
+        if: steps.handoff.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-input-claude-code
+          path: packages/drivers/claude-code/.conformance/run.json
+          # The report lives under a dot-directory, which upload-artifact skips by default.
+          include-hidden-files: true
+          if-no-files-found: error
+          # A re-run of this job replaces what its earlier attempt handed over.
+          overwrite: true
+          retention-days: 1
+
+      - name: Driver suite not yet run for this tree
+        if: ${{ !cancelled() && steps.driver-report.outputs.cache-hit != 'true' && !(github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver')) }}
+        run: |
+          echo "::error::the driver's real-model assertions have not run for tree ${{ steps.driver-tree.outputs.hash }}, so the conformance registry cannot count them. Add the run-driver label to this pull request when it is ready to merge; that run calls the model once."
+          exit 1
+
+  # The Codex driver's suite and its run report.
+  codex-report:
+    name: Codex driver suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The sandbox package and the I1 registry assertions provision real Linux
+      # containers: the mount layer is where I1 is enforced, and an assertion
+      # that skipped itself without a daemon would report green having proved
+      # nothing about it. Checked here so a missing daemon fails with this
+      # message, and the image is pulled here so a cold-cache pull is never
+      # timed against a wall-clock assertion.
+      - name: Docker daemon and the pinned test images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
 
       # The Codex driver's paid assertions (R26), under the same rules as the
       # Claude Code driver's above: the run-driver label, one run per tree, a
@@ -378,6 +449,64 @@ jobs:
           include-hidden-files: true
           retention-days: 30
 
+      # To the registry job of this run, whichever way the report got here: a
+      # cache, the merged pull request's run, or the suite above. Not after a
+      # failed step, so a failing suite hands over nothing and the registry
+      # refuses its entries as having no report.
+      - name: Whether there is a Codex driver report to hand over
+        id: handoff
+        run: |
+          if [ -f packages/drivers/codex/.conformance/run.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Hand the Codex driver report to the registry job
+        if: steps.handoff.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-input-codex
+          path: packages/drivers/codex/.conformance/run.json
+          # The report lives under a dot-directory, which upload-artifact skips by default.
+          include-hidden-files: true
+          if-no-files-found: error
+          # A re-run of this job replaces what its earlier attempt handed over.
+          overwrite: true
+          retention-days: 1
+
+      - name: Codex driver suite not yet run for this tree
+        if: ${{ !cancelled() && steps.codex-report.outputs.cache-hit != 'true' && !(github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver')) }}
+        run: |
+          echo "::error::the Codex driver's real-model assertions have not run for tree ${{ steps.codex-tree.outputs.hash }}, so the conformance registry cannot count them. Add the run-driver label to this pull request when it is ready to merge."
+          exit 1
+
+  # The composed line's paid suite and the api package's run report.
+  line-report:
+    name: composed line suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The sandbox package and the I1 registry assertions provision real Linux
+      # containers: the mount layer is where I1 is enforced, and an assertion
+      # that skipped itself without a daemon would report green having proved
+      # nothing about it. Checked here so a missing daemon fails with this
+      # message, and the image is pulled here so a cold-cache pull is never
+      # timed against a wall-clock assertion.
+      - name: Docker daemon and the pinned test images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
 
       # The composed line's paid assertions (D-I1a-07): one L2 run on the
       # production composition, under the same rules as the driver's above —
@@ -436,48 +565,274 @@ jobs:
           include-hidden-files: true
           retention-days: 30
 
-      # The third driver's suite, which calls no model and writes the run
-      # report the registry reconciles its external assertions against. Here
-      # and not in the packages job, because the registry below reads it.
-      - name: openai-compatible driver tests, which write its conformance run report
-        run: pnpm --filter @olympus-ai/driver-openai-compatible test
-
-      # The registry meta-test, once (D-TOOLING-15). It used to run twice: as
-      # one file of the conformance package's own suite and again here, the
-      # same file over the same tree. Its report is the last thing in the log:
-      # every invariant's state, every pending entry, and the unit that owes
-      # it. A `missing` invariant fails this step. It runs with or without the
-      # run-driver label, as the package suite's copy did, so its local
-      # assertions report on every push; without a report for this tree its
-      # external assertions refuse, and the steps below say which suite is owed.
-      - name: Conformance registry
-        run: pnpm conformance
-
-      - name: Driver suite not yet run for this tree
-        if: ${{ !cancelled() && steps.driver-report.outputs.cache-hit != 'true' && !(github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver')) }}
+      # To the registry job of this run, whichever way the report got here: a
+      # cache, the merged pull request's run, or the suite above. Not after a
+      # failed step, so a failing suite hands over nothing and the registry
+      # refuses its entries as having no report.
+      - name: Whether there is a line report to hand over
+        id: handoff
         run: |
-          echo "::error::the driver's real-model assertions have not run for tree ${{ steps.driver-tree.outputs.hash }}, so the conformance registry was not evaluated. Add the run-driver label to this pull request when it is ready to merge; that run calls the model once."
-          exit 1
+          if [ -f packages/api/.conformance/run.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
 
-      - name: Codex driver suite not yet run for this tree
-        if: ${{ !cancelled() && steps.codex-report.outputs.cache-hit != 'true' && !(github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver')) }}
-        run: |
-          echo "::error::the Codex driver's real-model assertions have not run for tree ${{ steps.codex-tree.outputs.hash }}, so the conformance registry was not evaluated. Add the run-driver label to this pull request when it is ready to merge."
-          exit 1
+      - name: Hand the line report to the registry job
+        if: steps.handoff.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-input-line
+          path: packages/api/.conformance/run.json
+          # The report lives under a dot-directory, which upload-artifact skips by default.
+          include-hidden-files: true
+          if-no-files-found: error
+          # A re-run of this job replaces what its earlier attempt handed over.
+          overwrite: true
+          retention-days: 1
 
       - name: Line suite not yet run for this tree
         if: ${{ !cancelled() && steps.line-report.outputs.cache-hit != 'true' && !(github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver')) }}
         run: |
-          echo "::error::the composed line's real-model assertions have not run for tree ${{ steps.line-tree.outputs.hash }}, so the conformance registry was not evaluated. Add the run-driver label to this pull request when it is ready to merge; that run calls the model twice."
+          echo "::error::the composed line's real-model assertions have not run for tree ${{ steps.line-tree.outputs.hash }}, so the conformance registry cannot count them. Add the run-driver label to this pull request when it is ready to merge; that run calls the model twice."
           exit 1
 
-  # The required status check. It runs whatever the four jobs did and passes
-  # only when every one succeeded: a failed, cancelled, or skipped job fails
+  # The third driver's suite and its run report.
+  openai-compatible-report:
+    name: openai-compatible driver suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The sandbox package and the I1 registry assertions provision real Linux
+      # containers: the mount layer is where I1 is enforced, and an assertion
+      # that skipped itself without a daemon would report green having proved
+      # nothing about it. Checked here so a missing daemon fails with this
+      # message, and the image is pulled here so a cold-cache pull is never
+      # timed against a wall-clock assertion.
+      - name: Docker daemon and the pinned test images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
+
+      # The third driver's suite, which calls no model and writes the run
+      # report the registry reconciles its external assertions against. Here
+      # and not in the packages job, because the registry job reads it. No
+      # credential: a test that starts to call a model should refuse loudly.
+      - name: openai-compatible driver tests, which write its conformance run report
+        run: pnpm --filter @olympus-ai/driver-openai-compatible test
+
+      # To the registry job of this run, whichever way the report got here: a
+      # cache, the merged pull request's run, or the suite above. Not after a
+      # failed step, so a failing suite hands over nothing and the registry
+      # refuses its entries as having no report.
+      - name: Whether there is an openai-compatible driver report to hand over
+        id: handoff
+        run: |
+          if [ -f packages/drivers/openai-compatible/.conformance/run.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Hand the openai-compatible driver report to the registry job
+        if: steps.handoff.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-input-openai-compatible
+          path: packages/drivers/openai-compatible/.conformance/run.json
+          # The report lives under a dot-directory, which upload-artifact skips by default.
+          include-hidden-files: true
+          if-no-files-found: error
+          # A re-run of this job replaces what its earlier attempt handed over.
+          overwrite: true
+          retention-days: 1
+
+  # The registry's own entries, one share to a runner (#268). The shares are
+  # packed by what each group took in run 46181250672, about two minutes
+  # each; a fifth would win nothing while the sandbox job takes longer than
+  # these and the registry job together. I8's entries are in no share: one of
+  # them evaluates the registry against the four suites' reports, so the
+  # registry job runs them, where those reports are. A file that is in no
+  # share is not a risk this list has to guard: its entries reach the registry
+  # job in no report, and it refuses them by name.
+  registry-shards:
+    name: registry entries (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # Every share runs to the end, so one failure does not hide another's.
+      fail-fast: false
+      matrix:
+        include:
+          - shard: shard-1
+            files: test/registry/I4.test.ts test/registry/I7.test.ts
+          - shard: shard-2
+            files: test/registry/I5.test.ts test/registry/I1.test.ts test/registry/I6.test.ts test/registry/I10.test.ts test/registry/claims.test.ts
+          - shard: shard-3
+            files: test/registry/I9.test.ts test/registry/I2.test.ts
+          - shard: shard-4
+            files: test/registry/I3.test.ts
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The sandbox package and the I1 registry assertions provision real Linux
+      # containers: the mount layer is where I1 is enforced, and an assertion
+      # that skipped itself without a daemon would report green having proved
+      # nothing about it. Checked here so a missing daemon fails with this
+      # message, and the image is pulled here so a cold-cache pull is never
+      # timed against a wall-clock assertion.
+      - name: Docker daemon and the pinned test images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
+
+      - name: Registry entries
+        env:
+          CONFORMANCE_SHARD: ${{ matrix.shard }}
+        run: pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.entries.ts ${{ matrix.files }}
+
+      # After a failed entry too: the registry job then names the entry as
+      # failed, where without the report it could only say nothing ran it.
+      - name: Hand the shard report to the registry job
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-shard-${{ matrix.shard }}
+          path: packages/conformance/.conformance/registry/${{ matrix.shard }}.json
+          # The report lives under a dot-directory, which upload-artifact skips by default.
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  # The registry, evaluated once (D-TOOLING-15, R78). It runs whatever the jobs
+  # before it did, so its report prints on every push: with or without the
+  # run-driver label, and after a failed suite or shard, when what it prints
+  # is which entries are owed. The baseline check and both reconciliations
+  # happen here and nowhere else.
+  registry:
+    name: conformance registry
+    if: ${{ !cancelled() }}
+    needs: [claude-code-report, codex-report, line-report, openai-compatible-report, registry-shards]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The sandbox package and the I1 registry assertions provision real Linux
+      # containers: the mount layer is where I1 is enforced, and an assertion
+      # that skipped itself without a daemon would report green having proved
+      # nothing about it. Checked here so a missing daemon fails with this
+      # message, and the image is pulled here so a cold-cache pull is never
+      # timed against a wall-clock assertion.
+      - name: Docker daemon and the pinned test images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
+
+      # A report that is not there is not an error to stop on here. The
+      # registry below refuses every entry it would have vouched for, by name,
+      # which says more than a failed download and is the check that counts.
+      - name: Shard reports
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-shard-*
+          path: packages/conformance/.conformance/registry
+          merge-multiple: true
+
+      - name: Claude Code driver report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-input-claude-code
+          path: packages/drivers/claude-code/.conformance
+          merge-multiple: true
+
+      - name: Codex driver report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-input-codex
+          path: packages/drivers/codex/.conformance
+          merge-multiple: true
+
+      - name: Line report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-input-line
+          path: packages/api/.conformance
+          merge-multiple: true
+
+      - name: openai-compatible driver report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-input-openai-compatible
+          path: packages/drivers/openai-compatible/.conformance
+          merge-multiple: true
+
+      # I8's entries, here because I8.registry-complete evaluates the registry
+      # against the reports downloaded above. They write a shard report of
+      # their own, beside the four the runners handed over.
+      - name: Registry entries that read the suites' reports
+        if: ${{ !cancelled() }}
+        env:
+          CONFORMANCE_SHARD: after-reports
+        run: pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.entries.ts test/registry/I8.test.ts
+
+      # The registry meta-test, once. Its report is the last thing in the log:
+      # every invariant's state, every pending entry, and the unit that owes
+      # it. A `missing` invariant fails this step, and so does an entry no
+      # report vouches for. After a failed step above too, so the report says
+      # what is owed.
+      - name: Conformance registry
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @olympus-ai/conformance exec vitest run test/registry.test.ts --reporter=verbose
+
+  # The required status check. It runs whatever the jobs before it did and
+  # passes only when every one succeeded: a failed, cancelled, or skipped job fails
   # it, so a job that never ran can never count as green (I5).
   gate:
     name: typecheck, lint, test, conformance
     if: always()
-    needs: [static, sandbox, packages, conformance]
+    needs: [static, sandbox, packages, claude-code-report, codex-report, line-report, openai-compatible-report, registry-shards, registry]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

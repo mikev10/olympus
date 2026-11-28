@@ -44,6 +44,22 @@ describe('classify', () => {
     expect(verdict.aggregates).toEqual([AGGREGATE, COMPLETE]);
   });
 
+  test('the registry-complete entry is excused where it ran and where the registry reads its shard report, and for nothing else (R78)', () => {
+    const ENTRY_FILE = 'test/registry/I8.test.ts';
+    const shardLine = (id: string, refusal: string): string => `${id}: shard local reported it as failed (registry shard report: ${refusal})`;
+    const outcomes = [PAID, { file: ENTRY_FILE, title: COMPLETE, status: 'failed' }, { file: REGISTRY, title: AGGREGATE, status: 'failed' }, { file: REGISTRY, title: COMPLETE, status: 'failed' }];
+    const paidLine = stale('I1.driver-executes-inside-the-sandbox', '@olympus-ai/driver-claude-code');
+    const excused = classify(outcomes, [paidLine, shardLine('I8.registry-complete', 'test-failed')]);
+    expect(excused.failed).toEqual([]);
+    expect(excused.aggregates).toEqual([COMPLETE, AGGREGATE, COMPLETE]);
+    for (const other of [shardLine('I8.registry-complete', 'id-not-run'), shardLine('I4.something', 'test-failed'), shardLine('I4.something', 'tree-changed')]) {
+      const verdict = classify(outcomes, [paidLine, other]);
+      expect(verdict.failed, other).toContain(`registry problem: ${other}`);
+      expect(verdict.failed, other).toContain(`${ENTRY_FILE}: ${COMPLETE}`);
+    }
+    expect(classify([PAID, { file: 'test/registry/I4.test.ts', title: AGGREGATE, status: 'failed' }], [paidLine]).failed).toEqual([`test/registry/I4.test.ts: ${AGGREGATE}`]);
+  });
+
   test('a failed local entry is a failure', () => {
     expect(classify([local('I9.draft-is-read-through-the-api', 'failed')], []).failed).toEqual([`${REGISTRY}: [I9.draft-is-read-through-the-api] a title`]);
   });
