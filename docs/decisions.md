@@ -15339,3 +15339,82 @@ built. Options, each checked against the code:
 The same answer settles the gate paths the entry should declare
 (`packages/conformance/`, `packages/vault/src/types.ts`, and
 `vitest.config.*` if the sweep runs from a `globalSetup`).
+
+### D-R77-06: the maintainer's answers to D-R77-05
+
+Confirmed on 2026-11-28, before any of what follows was built:
+
+- **#259 takes option A**, recorded as A-R77-01 below.
+- **The sweep runs from a vitest `globalSetup`** in every package whose
+  tests start containers, so any way of starting tests sweeps first.
+- **The entry declares what it lacked.** `docs/plan/DECOMPOSITION.md` now
+  carries R77's out-of-scope list, its done-when, and its gate paths:
+  `packages/conformance/`, `packages/vault/src/types.ts`, and
+  `vitest.config.*`. The line about running containers stands: the entry's
+  rule governs, and issue #260's second done-when is met only for what has
+  stopped.
+
+### A-R77-01: `readDecisions` lists a run's decisions in the order recorded
+
+- **What changes in the contract.** `Vault.readDecisions` was documented as
+  "in no promised order". It now promises the order recorded: a later
+  `recordDecision` is listed after an earlier one. `EnforcementDecision`
+  gains no field, so a record's bytes and hash are what they were.
+  `readUsage` keeps its wording; nothing reads usage for a latest.
+- **Why a promise and not a field.** The fail-closed rule (I5) is the
+  stake: a refusal is the run's standing only while it is the latest
+  decision, and "latest" was decided by content hash whenever two records
+  shared a millisecond, so a refused run could read as open. Order is a
+  fact about the store, known only to whoever serializes the writes, and
+  that is the Vault.
+- **How `LocalVault` keeps it.** Before it stores a decision it claims the
+  next number under `runs/<id>/order/decision/<n>.json` by exclusive
+  create, the control every record in the store already uses, and writes
+  the decision's hash there. Two writers, in one process or two, cannot
+  claim one number. `readDecisions` lists by those numbers.
+  - A record with no order entry was stored before the change. Those are
+    listed first, by hash as before, so an old store reads as it did and
+    everything recorded since follows it.
+  - An entry naming no stored record is a writer that stopped between the
+    two writes. It is skipped: `recordDecision` never returned, so nothing
+    was promised.
+  - The same record stored twice keeps its first place.
+  - An entry that is not a hash is refused, not skipped: an order the
+    Vault cannot read is not an order it may guess (I5).
+  - The entry is claimed first and the record stored second, so no reader
+    sees a new record without its place.
+- **`StubVault`** already lists in insertion order and needs no change.
+- **Readers need no change.** `run.ts:2107`, `:2145` and `line.ts:899`
+  keep the later of two equal times by `>=`, and `outcomes.ts:315` uses a
+  stable sort, so each resolves a tie to the later write once the list is
+  in order.
+- **Rejected:** a `sequence` field the runtime assigns (two processes
+  writing for one run pick the same number), a sequence the Vault writes
+  into the record (it would alter content addressed by hash), and a
+  strictly increasing `decidedAt` (it misses `nightly.ts:328` and
+  `observe.ts:379`, and cannot pass the entry's fixed-time run).
+- **Reverse** by restoring the sentence in `packages/vault/src/types.ts`
+  and dropping the order entries; `#objects` then lists by hash again.
+
+### D-R77-07: where the sweep runs, and what it does on failure
+
+- **One setup file, named by each config.**
+  `packages/sandbox/test/sweep-setup.ts` is the `globalSetup` of every
+  vitest config whose tests start containers: `sandbox`, `conformance`,
+  `adapters`, `api` (both configs), `benchmark` (all three), `readiness`,
+  and the three drivers. A config names it by path; no package imports
+  another's source, and the sandbox package's public surface gains nothing
+  for tests alone. Rejected: a copy per package (nine copies to keep in
+  step), and an export from the sandbox package (a published entry point
+  that exists only for this repository's tests).
+- **A sweep that cannot run does not stop the tests.** With no daemon, or
+  one that refuses a listing, the setup writes one line to stderr and the
+  tests start. The sweep is housekeeping, not a check: nothing passes
+  because of it, and a suite that needs Docker still fails on its own
+  without one. Stopping here would fail every Docker-free test in those
+  packages on a host with no daemon. What the sweep removed, and what it
+  tried and could not, is written to stderr.
+- **Fixture containers carry the label key with their own value.** The
+  containers the conformance fixtures start with `docker run` take
+  `factory-sandbox.owner=conformance-fixture`. The sweep finds by key, so
+  it covers them, and the value still says who made them.

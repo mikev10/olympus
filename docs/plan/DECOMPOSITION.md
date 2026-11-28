@@ -3998,6 +3998,36 @@ containers a killed run leaves behind.
   resources, and never touches a running container, since parallel
   sessions share one daemon.
 
+**Contract amendment (A-R77-01):** `readDecisions` promises the order
+recorded. The decision record gains no field; the local Vault keeps the
+order beside the records, and one stored before it is listed first.
+
+**Out of scope:**
+
+- removing a running container, whoever owned it. A run killed while its
+  containers still run leaves them until they stop, so #260's "killing a
+  run and starting a new one leaves no orphans" is met only for what has
+  stopped
+- matching by name prefix, `docker network prune`, and anything unlabelled,
+  including what earlier runs left before the label existed
+- images and build cache
+- #254, a second tag-lock failure, unless the #253 fix proves to be the
+  same fault
+- any change to what a decision record holds
+- CI workflows. Runners start clean; the sweep is for a shared local daemon
+
+**Done when:** `node scripts/local-check.ts full` passes, and within it
+`packages/sandbox/test/image-lock.test.ts` (the empty-holder cases),
+`packages/sandbox/test/sweep.test.ts`, the ordering cases in
+`packages/vault/test/local.test.ts`, and `I2.refused-run-reads-refused`
+run with one fixed `decidedAt`, each seen failing on the old code first.
+
+**Gate paths:** `packages/conformance/`, for the entry and for labelling
+the containers its fixtures start; `packages/vault/src/types.ts`
+(A-R77-01); and `vitest.config.*`, where each package that starts
+containers runs the sweep before its tests. The pull request carries the
+`gate-change` label.
+
 ### R78 — The registry shards across runners, and the paid suites run side by side
 
 Issues [#268](https://github.com/mikev10/olympus/issues/268), [#267](https://github.com/mikev10/olympus/issues/267). After #266, the `conformance` job is CI's

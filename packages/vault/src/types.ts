@@ -1468,7 +1468,14 @@ export interface Vault {
    * nothing else is written for it (D-P14-01).
    */
   recordDecision(d: EnforcementDecision): Promise<VaultRef>;
-  /** Every decision recorded for a run, in no promised order; empty for a run with none (D-P14-02). */
+  /**
+   * Every decision recorded for a run, in the order recorded: a later
+   * `recordDecision` is listed after an earlier one, so of two decisions
+   * carrying the same `decidedAt` the later in the list was written last
+   * (A-R77-01). A record stored before the order was kept is listed before
+   * every one stored since, in no promised order among its like. Empty for a
+   * run with none (D-P14-02).
+   */
   readDecisions(runId: RunId): Promise<readonly VaultRef[]>;
   /**
    * Every usage record stored for a run, in no promised order, whether or not
