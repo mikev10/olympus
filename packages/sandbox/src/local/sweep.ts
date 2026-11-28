@@ -67,6 +67,21 @@ function timeOf(text: string): number | null {
   return Number.isFinite(at) && at > 0 ? at : null;
 }
 
+/**
+ * Since when a container that is not running has been dead, in milliseconds,
+ * or null when that cannot be read. One that was created and never started
+ * has no finish time, and is as old as its creation. One that ran is as old
+ * as its end, and only as its end: with no finish time that reads, how long
+ * it has been stopped is unknown, and its creation time says nothing of it.
+ */
+export function deadSince(status: string, created: string, finished: string): number | null {
+  const madeAt = timeOf(created);
+  if (madeAt === null) return null;
+  if (status === 'created') return madeAt;
+  const endedAt = timeOf(finished);
+  return endedAt === null ? null : Math.max(madeAt, endedAt);
+}
+
 /** `sweepLeftovers` for any label key. Not exported from the package: its tests sweep under keys of their own. */
 export async function sweepLabelled(key: string, options: SweepOptions = {}): Promise<SweepReport> {
   const staleMs = options.staleMs ?? SWEEP_STALE_MS;
@@ -99,13 +114,12 @@ export async function sweepLabelled(key: string, options: SweepOptions = {}): Pr
       kept.push({ ...object, why: 'live' });
       continue;
     }
-    const madeAt = timeOf(created);
-    if (madeAt === null) {
+    const since = deadSince(status, created, finished);
+    if (since === null) {
       kept.push({ ...object, why: 'unreadable' });
       continue;
     }
-    // The later of the two: a container that never ran has no finish time, and one that ran is as old as its end.
-    if (!stale(Math.max(madeAt, timeOf(finished) ?? madeAt))) {
+    if (!stale(since)) {
       kept.push({ ...object, why: 'fresh' });
       continue;
     }

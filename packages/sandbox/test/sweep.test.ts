@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, describe, expect, test } from 'vitest';
 import { LocalDockerProvider, OWNER_LABEL_KEY, OWNER_LABEL_VALUE, SWEEP_STALE_MS, SandboxRefusal, sweepLeftovers } from '../src/index.js';
-import { sweepLabelled } from '../src/local/sweep.js';
+import { deadSince, sweepLabelled } from '../src/local/sweep.js';
 import { TEST_IMAGE } from './image.js';
 
 const run = promisify(execFile);
@@ -161,6 +161,35 @@ describe('the sweep removes only what is labelled and safely dead (#260)', () =>
     for (const staleMs of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
       await expect(sweepLabelled(ownKey(), { staleMs }), String(staleMs)).rejects.toThrow(/staleMs/);
     }
+  });
+});
+
+describe('how long a container has been dead is read, never assumed (#260)', () => {
+  const CREATED = '2026-11-28T10:00:00.000000000Z';
+  const FINISHED = '2026-11-28T11:00:00.123456789Z';
+  // What Docker writes for a time that never happened.
+  const NEVER = '0001-01-01T00:00:00Z';
+
+  test('a container that ran is as old as its end', () => {
+    expect(deadSince('exited', CREATED, FINISHED)).toBe(Date.parse(FINISHED));
+    expect(deadSince('dead', CREATED, FINISHED)).toBe(Date.parse(FINISHED));
+  });
+
+  test('a container that never started is as old as its creation', () => {
+    expect(deadSince('created', CREATED, NEVER)).toBe(Date.parse(CREATED));
+  });
+
+  test('a container that ran and has no finish time that reads has no age, however old its creation', () => {
+    // Codex-5: its creation time stood in for the missing end, so an old container with an unknown end was removed.
+    for (const status of ['exited', 'dead']) {
+      for (const finished of [NEVER, '', 'not a time']) {
+        expect(deadSince(status, CREATED, finished), `${status} ${JSON.stringify(finished)}`).toBeNull();
+      }
+    }
+  });
+
+  test('a container whose creation time does not read has no age', () => {
+    for (const status of ['created', 'exited', 'dead']) expect(deadSince(status, 'not a time', FINISHED), status).toBeNull();
   });
 });
 
