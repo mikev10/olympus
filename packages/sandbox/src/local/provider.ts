@@ -24,7 +24,7 @@ import { checkProbeRequest, probeRunArgs, readProbeOutput } from './probe.js';
 import { imageId } from './image.js';
 import { BROWSER_IMAGE, browseProgram, browseRunArgs, checkBrowseRequest, readBrowseOutput } from './browse.js';
 import { EGRESS_PROXY_IMAGE, PROXY_ALIAS, PROXY_PORT, readEgress, startProxy, stopProxy, type AppliedProxy, type ProxyOptions } from './proxy.js';
-import { labelArgs } from './labels.js';
+import { labelArgs, ownerLabelArgs } from './labels.js';
 import { refuse, SandboxRefusal, withLeftovers } from './refusal.js';
 import {
   CREDENTIAL_NAME,
@@ -105,7 +105,8 @@ export interface LocalDockerOptions {
    * a run leaves when its teardown never ran is found by them, not by a name
    * prefix a neighbour shares. A key outside Docker's lower-case reverse-DNS
    * form, under a prefix Docker reserves, or a value with a control character
-   * is refused at construction. Absent means no labels.
+   * is refused at construction. Absent means none but the provider's own
+   * ownership label, which every object carries and no caller may set (#260).
    */
   readonly labels?: Readonly<Record<string, string>>;
 }
@@ -460,7 +461,8 @@ export class LocalDockerProvider implements SandboxProvider {
    * guess, and every assertion built on it would be asserting the guess.
    */
   static async create(options: LocalDockerOptions): Promise<LocalDockerProvider> {
-    const labels = labelArgs(options.labels);
+    // The ownership label is on everything, asked or not: a run killed before its teardown is found by it (#260).
+    const labels = Object.freeze([...ownerLabelArgs(), ...labelArgs(options.labels)]);
     const executable = options.executable ?? 'docker';
     const daemon = await probeDaemon(executable);
     const credentials = heldCredentials(options.credentials);
