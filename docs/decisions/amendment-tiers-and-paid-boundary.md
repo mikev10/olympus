@@ -61,3 +61,16 @@ package changes; the amendment adds R14 and extends R8 and R2.
 - **Also chosen:** R12 may still ship a reference dashboard definition for a backend the operator already runs. No local dashboard or report page ships here; the CLI's text output serves a single user.
 - **Reverse:** none intended.
 - **Confirmed** by the maintainer, 2026-09-29.
+
+## Amendment: a shared canvas is interface
+
+### D-A-BR-09: a shared canvas is paid interface over free records, and an edit on it is an approval
+
+- **Problem:** editors now ship canvases that a person and an agent both edit, such as a board of a run's tasks. The paid-boundary entry above (D-A-BR-05 in this file) lists what the control plane sells and does not name a live, editable view of a run, so nothing said which side it falls on or what an edit on it may do.
+- **Chosen:** a live view of a run's task graph and progress is interface, and belongs to the control plane. No canvas ships in this repository.
+- **Must hold:** three rules bind any canvas. The data behind it (the task graph, progress, and decisions) is readable through this repository's API and CLI without it. A person's edit on a canvas is a policy-gated action, recorded like any other approval, and never a direct write to run state or to the Vault. A canvas never edits a locked spec or locked acceptance tests while a run is in progress; a changed requirement is a new run.
+- **Why:** the first rule is the paid boundary's own: a view that held data readable nowhere else would make the evidence depend on the paid product. The second keeps one way to change a run, the one policy decides and the record shows; a direct write would be a second way that neither sees. The third is I3, which says work may not be judged by something its author can change: the spec and the acceptance tests are hashed before build, and an edit during the run would swap the judge after the work had started.
+- **Not chosen:** a local canvas or board page here. The paid-boundary entry already rules out a local dashboard, and the CLI's text output serves a single user.
+- **Id:** numbered 09 because D-A-BR-05 to D-A-BR-08 are also used in `R3.md`.
+- **Reverse:** delete this entry. The paid boundary stands without it, and a canvas would then be decided when the control plane first builds one.
+- **Confirmed** by the maintainer: the direction on 2026-10-21, recording it on 2026-11-28.
