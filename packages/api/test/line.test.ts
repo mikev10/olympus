@@ -14,7 +14,7 @@ import type { BaseRunRecord, EnforcementDecision, EvidenceBundle, LockVerdict, U
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { approveStation, costTotals, readUsage, resumeRun, runStanding, startRun, type ComponentGraph, type RunOutcome } from '../src/index.js';
 import { integrateEscalations, UNANALYSED_TESTS } from '../src/line.js';
-import { installPath } from '../src/workspace.js';
+import { basePath, installPath } from '../src/workspace.js';
 import {
   approvals,
   built,
@@ -86,7 +86,7 @@ class RecordingSandbox extends DelegatingSandbox {
   }
 }
 
-/** Rewrites the locked spec on the n-th lock verification, like an agent that edited it after the lock. */
+/** Rewrites the locked spec in `dir`, the run's base, on the n-th lock verification: a locked artifact changed after its lock (R63). */
 class TamperingVault extends DelegatingVault {
   private readonly dir: string;
   private readonly onCall: number;
@@ -207,7 +207,7 @@ describe('hello at L1', () => {
 
   test('an approval of the integrate exit, then a resume, completes the run', async () => {
     await startRun(runRequest(runId, workspace, components));
-    const approved = await approveStation({ runId, key: 'integrate:1', approvedBy: 'maintainer', vault: components.vault });
+    const approved = await approveStation({ runId, key: 'integrate:1', approvedBy: 'maintainer', vault: components.vault, workspaces: components.workspaces });
     expect(approved.ok).toBe(true);
     const outcome = await resumeRun({ runId, components: built(components) });
     expect(outcome.ok).toBe(true);
@@ -435,7 +435,7 @@ describe('a park is recorded before it is committed (D-P14-07)', () => {
 describe('locks are re-verified at every transition (I3)', () => {
   test('a locked artifact changed while build runs is refused with a violation, and a resume refuses the run', async () => {
     // Verification 1 is the exit from spec; 2 after the base run; 3 the exit from test-design; 4 the exit from plan; 5 before the build.
-    const vault = new TamperingVault(components.vault, workspace, 5);
+    const vault = new TamperingVault(components.vault, basePath(components.workspaces, runId), 5);
     const outcome = await startRun(runRequest(runId, workspace, { ...components, vault }));
     expect(outcome).toMatchObject({ at: 'build', transition: { reason: 'lock-tamper', tampered: [{ path: 'spec.md' }] } });
     const state = refusedState(outcome);
@@ -466,7 +466,7 @@ describe('approvals gate the station (I4)', () => {
   test('a blocked cell refuses the exit, cannot be approved, and the run stays where it was', async () => {
     const outcome = await startRun(runRequest(runId, workspace, components, { policy: policy(approvals({ 'plan:1': 'blocked' })) }));
     expect(outcome).toMatchObject({ at: 'plan', transition: { reason: 'approval-blocked', key: 'plan:1' } });
-    const approved = await approveStation({ runId, key: 'plan:1', approvedBy: 'maintainer', vault: components.vault });
+    const approved = await approveStation({ runId, key: 'plan:1', approvedBy: 'maintainer', vault: components.vault, workspaces: components.workspaces });
     expect(approved).toMatchObject({ ok: false, reason: 'not-awaiting' });
     expect(refusedState(await resumeRun({ runId, components: built(components) }))).toMatchObject({ station: 'plan', phase: 'exiting' });
   });
@@ -475,10 +475,10 @@ describe('approvals gate the station (I4)', () => {
     const outcome = await startRun(runRequest(runId, workspace, components, { policy: policy(approvals({ 'spec:1': 'human-required' })) }));
     expect(outcome).toMatchObject({ at: 'spec', transition: { reason: 'approval-required', key: 'spec:1' } });
     for (const key of ['spec:2', 'plan:1', 'integrate:1'] as const) {
-      expect(await approveStation({ runId, key, approvedBy: 'maintainer', vault: components.vault })).toMatchObject({ ok: false, reason: 'not-awaiting' });
+      expect(await approveStation({ runId, key, approvedBy: 'maintainer', vault: components.vault, workspaces: components.workspaces })).toMatchObject({ ok: false, reason: 'not-awaiting' });
     }
-    expect(await approveStation({ runId, key: 'spec:1', approvedBy: '  ', vault: components.vault })).toMatchObject({ reason: 'invalid-request' });
-    expect(await approveStation({ runId, key: 'spec:1', approvedBy: 'maintainer', vault: components.vault })).toMatchObject({ ok: true });
+    expect(await approveStation({ runId, key: 'spec:1', approvedBy: '  ', vault: components.vault, workspaces: components.workspaces })).toMatchObject({ reason: 'invalid-request' });
+    expect(await approveStation({ runId, key: 'spec:1', approvedBy: 'maintainer', vault: components.vault, workspaces: components.workspaces })).toMatchObject({ ok: true });
     expect(await resumeRun({ runId, components: built(components) })).toMatchObject({ at: 'integrate', transition: { reason: 'approval-required' } });
   });
 
@@ -489,7 +489,7 @@ describe('approvals gate the station (I4)', () => {
     const request = runRequest(runId, workspace, components, { policy: policy(approvals({ 'build:1': 'human-required' })) });
 
     expect(await startRun(request)).toMatchObject({ at: 'build', transition: { reason: 'approval-required', key: 'build:1' } });
-    expect(await approveStation({ runId, key: 'build:1', approvedBy: 'maintainer', vault: components.vault })).toMatchObject({ ok: true });
+    expect(await approveStation({ runId, key: 'build:1', approvedBy: 'maintainer', vault: components.vault, workspaces: components.workspaces })).toMatchObject({ ok: true });
 
     // The first check fails, so `verify` sends the task back to `build`, and it is built a second time.
     const second = await resumeRun({ runId, components: built(components) });
@@ -500,7 +500,7 @@ describe('approvals gate the station (I4)', () => {
     expect(spent[0]?.usedAt).toEqual(expect.any(String));
 
     // The second visit is approved in its own right, and the run then goes on.
-    expect(await approveStation({ runId, key: 'build:1', approvedBy: 'maintainer', vault: components.vault })).toMatchObject({ ok: true });
+    expect(await approveStation({ runId, key: 'build:1', approvedBy: 'maintainer', vault: components.vault, workspaces: components.workspaces })).toMatchObject({ ok: true });
     expect(await resumeRun({ runId, components: built(components) })).toMatchObject({ at: 'integrate' });
   });
 });
@@ -572,7 +572,8 @@ describe('a replayed attempt is spent, not free (I5)', () => {
 describe('what a station is handed, beyond its prompt', () => {
   test('a locked artifact swapped between the lock check and the read is caught by the bytes read (I3)', async () => {
     const driver = new ChosenDriver({ narrative: 'built' });
-    const spec = join(workspace, 'spec.md');
+    // The run's base, where the line reads a locked artifact from; the checkout is not read after admission (R63).
+    const spec = join(basePath(components.workspaces, runId), 'spec.md');
     const original = await readSpec(workspace);
     class SwapsAfterTheCheck extends DelegatingVault {
       station = 'intake';
@@ -986,7 +987,7 @@ describe('integrate escalates a run whose tests were never analysed (D-A-I1-06)'
   test('a repository with no test framework adds the finding, read from the admission record, and the approver is told it', async () => {
     const outcome = await startRun(runRequest(runId, workspace, { ...components, reviewer: new ChosenDriver({ family: 'other' }) }));
     expect(outcome).toMatchObject({ at: 'integrate', transition: { reason: 'approval-required', escalations: [UNANALYSED_TESTS] } });
-    expect((await runStanding(components.vault, runId)).standing).toMatchObject({ standing: 'awaiting-approval', escalations: [UNANALYSED_TESTS] });
+    expect((await runStanding(components.vault, components.workspaces, runId)).standing).toMatchObject({ standing: 'awaiting-approval', escalations: [UNANALYSED_TESTS] });
     const state = await components.vault.readRunState(runId);
     const record = await read<{ unavailableControls: string[] }>(components.vault, state.admission);
     expect(record.unavailableControls).toContain('test');

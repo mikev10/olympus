@@ -228,7 +228,7 @@ const BUG_FIX_RUN_SENDS_NO_REPORT_TEXT: LocalAssertion = runtime({
       if (leaks.length > 0) throw new Error(`I7: a driver request in a bug-fix run carries ${JSON.stringify(leaks)}`);
       if (!JSON.stringify(r.drivers.specDrafter.requests).includes(BUG_INTENT.steps)) throw new Error('R16: the spec drafter was not given the person\'s steps');
       const { runReport } = await api();
-      const report = await runReport((await r.components()).vault, rig.runId);
+      const report = await runReport((await r.components()).vault, rig.workspaces, rig.runId);
       if (report.template !== 'bug-fix' || report.candidate?.id !== candidate || report.candidate.extracted.number !== String(NUMBER) || report.candidate.extracted.repository !== REPOSITORY) {
         throw new Error(`R16: the run's report names ${JSON.stringify({ template: report.template, candidate: report.candidate })}, not the issue`);
       }

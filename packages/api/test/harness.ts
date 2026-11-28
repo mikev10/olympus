@@ -32,7 +32,7 @@ import { STAND_IN_SECRET_SCAN_IMAGE, STAND_IN_SECRET_SCANNER, STAND_IN_STATIC_AN
 import type { OtherCheckSpec } from '@olympus-ai/integrity';
 import { StubSandboxProvider, type SandboxProvider } from '@olympus-ai/sandbox';
 import { StubVault } from '@olympus-ai/vault';
-import { buildGraph, isBuilt, localWorkspaceStore, parseGraph, worstCaseCost, type AdmissionReadiness, type BuiltGraph, type ReadinessScanner, type GraphParts, type RunRequest, type WorkspaceStore } from '../src/index.js';
+import { artifactRoots, buildGraph, isBuilt, localWorkspaceStore, parseGraph, worstCaseCost, type AdmissionReadiness, type BuiltGraph, type ReadinessScanner, type GraphParts, type RunRequest, type WorkspaceStore } from '../src/index.js';
 import { commitFixture } from '@olympus-ai/conformance/git';
 import { DelegatingDriver } from './wrappers.js';
 
@@ -289,7 +289,7 @@ export function stubComponents(workspace: string, overrides: Partial<GraphParts>
   const driver = doingTheWork(overrides.driver ?? stub, sandbox);
   // One stub in both seats, as before the builder did the work: a reviewer it never writes as.
   const reviewer = overrides.driver === undefined ? driver : stub;
-  return declaringAll(buildGraph({ vault: new StubVault(workspace), sandbox, reviewer, workspaces: storeFor(workspace), scanners: STAND_IN_SCANNERS, ...overrides, driver }));
+  return declaringAll(buildGraph({ vault: new StubVault(artifactRoots(storeFor(workspace))), sandbox, reviewer, workspaces: storeFor(workspace), scanners: STAND_IN_SCANNERS, ...overrides, driver }));
 }
 
 /**

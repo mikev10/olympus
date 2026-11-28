@@ -1,11 +1,12 @@
-import { cp, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RunId } from '@olympus-ai/core';
 import { withFakeGitHub, type FakeGitHub } from '@olympus-ai/conformance/fake-github';
 import type { IntegrationOpened } from '@olympus-ai/vault';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { baseMismatches, GitHubIntegrator, gitBlobSha, reachesRemote } from '../src/index.js';
+import { baseMismatches, GitHubIntegrator, gitBlobSha, reachesRemote, type LockedTest, type OpenRequest } from '../src/index.js';
 
 let root: string;
 
@@ -101,7 +102,7 @@ describe('GitHubIntegrator against a GitHub server', () => {
       await writeFile(join(tree, 'feature.txt'), 'feature\n');
       return await withFakeGitHub(base, { token }, async (github, baseCommit) => {
         const integrator = new GitHubIntegrator({ repository: github.repository, baseBranch: github.baseBranch, token, apiBase: github.apiBase });
-        const reopen = async (): Promise<IntegrationOpened> => integrator.open({ runId, baseCommit, base, tree, diff: [{ path: 'feature.txt', change: 'added', sha256: null }], admittedAt: new Date(0).toISOString() });
+        const reopen = async (): Promise<IntegrationOpened> => integrator.open({ runId, baseCommit, base, tree, diff: [{ path: 'feature.txt', change: 'added', sha256: null }], admittedAt: new Date(0).toISOString(), lockedTests: [] });
         const record = await reopen();
         return body(github, integrator, record, reopen);
       });
@@ -142,7 +143,7 @@ describe('GitHubIntegrator against a GitHub server', () => {
       await writeFile(join(tree, 'config'), 'staging');
       await withFakeGitHub(base, { token }, async (github, baseCommit) => {
         const integrator = new GitHubIntegrator({ repository: github.repository, baseBranch: github.baseBranch, token, apiBase: github.apiBase });
-        const record = await integrator.open({ runId, baseCommit, base, tree, diff: [{ path: 'config', change: 'modified', sha256: null }], admittedAt: new Date(0).toISOString() });
+        const record = await integrator.open({ runId, baseCommit, base, tree, diff: [{ path: 'config', change: 'modified', sha256: null }], admittedAt: new Date(0).toISOString(), lockedTests: [] });
         expect(github.files(record.commit).get('config')?.mode).toBe('100644');
       });
     } finally {
@@ -157,6 +158,100 @@ describe('GitHubIntegrator against a GitHub server', () => {
       await expect(reopen()).rejects.toThrow(/targets elsewhere, not main/u);
       await expect(integrator.merge(record)).rejects.toThrow(/targets elsewhere, not main/u);
       expect(github.pulls()[0]?.merged).toBe(false);
+    });
+  });
+});
+
+describe('the acceptance tests a run locked ship with its change (R63)', () => {
+  const token = 'integrate-tests-token';
+  const runId = 'run-ships-tests' as RunId;
+  const TEST = 'checks/feature.check.cjs';
+  const BYTES = 'process.exit(0);';
+  const locked: LockedTest = { path: TEST, sha256: createHash('sha256').update(BYTES).digest('hex'), lockedBy: 'test-design' };
+
+  /**
+   * A base commit of `hello.txt`, the run's base and verified tree with the
+   * locked test written in by the runtime, and a build that adds
+   * `feature.txt`. `committed` puts the test in the base commit too.
+   */
+  async function shipping<T>(body: (github: FakeGitHub, open: (over?: Partial<OpenRequest>) => Promise<IntegrationOpened>, tree: string, baseCommit: string) => Promise<T>, committed = false): Promise<T> {
+    const base = await mkdtemp(join(tmpdir(), 'integrate-base-'));
+    const tree = await mkdtemp(join(tmpdir(), 'integrate-tree-'));
+    const lay = async (): Promise<void> => {
+      await mkdir(join(base, 'checks'), { recursive: true });
+      await writeFile(join(base, ...TEST.split('/')), BYTES);
+    };
+    try {
+      await writeFile(join(base, 'hello.txt'), 'hello');
+      if (committed) await lay();
+      return await withFakeGitHub(base, { token }, async (github, baseCommit) => {
+        await lay();
+        await cp(base, tree, { recursive: true });
+        await writeFile(join(tree, 'feature.txt'), 'feature');
+        const integrator = new GitHubIntegrator({ repository: github.repository, baseBranch: github.baseBranch, token, apiBase: github.apiBase });
+        const open = async (over: Partial<OpenRequest> = {}): Promise<IntegrationOpened> => integrator.open({
+          runId, baseCommit, base, tree, diff: [{ path: 'feature.txt', change: 'added', sha256: null }], admittedAt: new Date(0).toISOString(), lockedTests: [locked], ...over,
+        });
+        return body(github, open, tree, baseCommit);
+      });
+    } finally {
+      await rm(base, { recursive: true, force: true });
+      await rm(tree, { recursive: true, force: true });
+    }
+  }
+
+  const writes = (github: FakeGitHub): number => github.requests.filter((r) => r.method !== 'GET').length;
+
+  test('the tests are a commit of their own on the base commit, the change is the commit over it, and the description names both', async () => {
+    await shipping(async (github, open, _tree, baseCommit) => {
+      const record = await open();
+      const [testsCommit] = github.parents(record.commit);
+      expect(github.parents(record.commit)).toHaveLength(1);
+      expect(github.parents(testsCommit ?? '')).toEqual([baseCommit]);
+      expect([...github.files(testsCommit ?? '').keys()].sort()).toEqual([TEST, 'hello.txt']);
+      expect([...github.files(record.commit).keys()].sort()).toEqual([TEST, 'feature.txt', 'hello.txt']);
+      expect(new TextDecoder().decode(github.files(record.commit).get(TEST)?.bytes)).toBe(BYTES);
+      const body = github.pulls()[0]?.body ?? '';
+      for (const named of [testsCommit ?? 'no tests commit', TEST, locked.sha256, 'test-design']) expect(body).toContain(named);
+      // A resume builds the same two commits and opens nothing again.
+      expect((await open()).commit).toBe(record.commit);
+      expect(github.pulls()).toHaveLength(1);
+    });
+  });
+
+  test('a test the base commit already holds with the locked bytes is not pushed again, and the description says so', async () => {
+    await shipping(async (github, open, _tree, baseCommit) => {
+      const record = await open();
+      expect(github.parents(record.commit)).toEqual([baseCommit]);
+      const body = github.pulls()[0]?.body ?? '';
+      expect(body).toContain(TEST);
+      expect(body).toContain('already holds each');
+    }, true);
+  });
+
+  test('a locked test whose bytes in the verified tree are not the locked ones stops the push before anything is written (I5)', async () => {
+    await shipping(async (github, open, tree) => {
+      await writeFile(join(tree, ...TEST.split('/')), 'process.exit(1);');
+      await expect(open()).rejects.toThrow(/not the [0-9a-f]{64} the run locked/u);
+      expect(writes(github)).toBe(0);
+    });
+  });
+
+  test('a locked test absent from the verified tree, or one the accepted diff changes, stops the push (I3)', async () => {
+    await shipping(async (github, open, tree) => {
+      await expect(open({ diff: [{ path: 'feature.txt', change: 'added', sha256: null }, { path: TEST, change: 'modified', sha256: null }] })).rejects.toThrow(/the accepted diff changes it/u);
+      await rm(join(tree, ...TEST.split('/')));
+      await expect(open()).rejects.toThrow(/is not in the tree the change was verified over/u);
+      expect(github.pulls()).toHaveLength(0);
+    });
+  });
+
+  test('a run that locked no tests of its own pushes one commit and says nothing of tests', async () => {
+    await shipping(async (github, open, _tree, baseCommit) => {
+      const record = await open({ lockedTests: [] });
+      expect(github.parents(record.commit)).toEqual([baseCommit]);
+      expect(github.files(record.commit).has(TEST)).toBe(false);
+      expect(github.pulls()[0]?.body ?? '').not.toContain('acceptance tests');
     });
   });
 });

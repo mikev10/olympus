@@ -129,6 +129,7 @@ import type { EgressPolicy, ExecResult, RelayMeter, SandboxHandle, SandboxSpec, 
 import { splitFrontMatter } from '@olympus-ai/compiler';
 import type { AdmissionRecord, AdmittedArtifact, AttemptFailure, BaseRunRecord, RepoInstructionFile, CallTiming, DiffEntry, EnforcementDecision, EvidenceBundle, HarnessImage, IntegrationOpened, IntegrationRecord, UnstartedCheck, UsageReading, UsageRecord, Vault } from '@olympus-ai/vault';
 import { draftFloorOf, draftStation, isDrafted, lockApproved, testDraftOf, type DraftingContext } from './drafting.js';
+import type { LockedTest } from './integrate.js';
 import { seatedRolesOf } from './planning.js';
 import type { RunRequirements } from './spec-parts.js';
 import { imageFor, type BuiltGraph } from './graph.js';
@@ -922,7 +923,7 @@ export async function readText(ctx: LineContext, artifacts: readonly AdmittedArt
   for (const artifact of artifacts) {
     let bytes: Uint8Array;
     try {
-      bytes = await readFile(resolve(ctx.run.repo, artifact.path));
+      bytes = await readFile(resolve(basePath(ctx.components.workspaces, ctx.run.id), artifact.path));
     } catch {
       tampered.push({ path: artifact.path, expected: artifact.sha256, actual: 'missing' });
       continue;
@@ -1447,8 +1448,27 @@ async function openAccepted(ctx: LineContext): Promise<void> {
     tree,
     diff,
     admittedAt: ctx.run.createdAt,
+    lockedTests: await draftedTests(ctx),
   });
   await vault.recordIntegration(opened);
+}
+
+/**
+ * The acceptance tests the run drafted, as the lock manifest holds them: what
+ * `integrate` pushes beside the accepted change (R63). The manifest and the
+ * observation plan are locked with them and are not tests. A run admitted
+ * with its tests has none here: those are the person's own files, which they
+ * hold already. A drafted test the manifest does not hold is a throw, since
+ * a run cannot have built against a test nothing locked (I3).
+ */
+async function draftedTests(ctx: LineContext): Promise<LockedTest[]> {
+  if (!ctx.drafting.drafted['test-design']) return [];
+  const manifest = await ctx.components.vault.readLocks(ctx.run.id);
+  return ctx.artifacts.acceptanceTests.map((test) => {
+    const entry = manifest?.entries.find((e) => e.path === test.path);
+    if (entry === undefined) throw new Error(`line: run ${ctx.run.id} drafted ${test.path} as an acceptance test and its lock manifest does not hold it`);
+    return { path: test.path, sha256: entry.sha256, lockedBy: entry.lockedBy };
+  });
 }
 
 /** After the integrate approval: the pull request `integrate` opened, merged by the runtime (D-I1b-01). A failure throws, and the run halts (D-I1b-04). */

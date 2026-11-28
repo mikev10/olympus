@@ -116,7 +116,7 @@ invariantTest(
     expect(outcome).toMatchObject({ ok: false, reason: 'refused', at: 'integrate', transition: { reason: 'approval-required', key: 'integrate:2' } });
     if (outcome.ok || outcome.reason !== 'refused' || outcome.transition.reason !== 'approval-required') return;
     expect(outcome.transition.escalations).toContain(UNANALYSED_TESTS);
-    expect((await runStanding(components.vault, runId)).standing).toMatchObject({ standing: 'awaiting-approval', escalations: expect.arrayContaining([UNANALYSED_TESTS]) as unknown });
+    expect((await runStanding(components.vault, components.workspaces, runId)).standing).toMatchObject({ standing: 'awaiting-approval', escalations: expect.arrayContaining([UNANALYSED_TESTS]) as unknown });
   },
 );
 

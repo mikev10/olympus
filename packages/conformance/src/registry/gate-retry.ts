@@ -98,7 +98,7 @@ export const UNSTARTED_CHECK_IS_LAST_FAILURE: LocalAssertion = runtime({
       if (!admission.ok) throw new Error(`R37 control: the run was not admitted: ${JSON.stringify(admission)}`);
       const told: unknown[] = [];
       refusalOf(await admission.admitted.drive({ onGateFailed: (task, failure) => { told.push({ task, failure }); } }), 'R37 unstarted');
-      const { standing } = await runStanding(components.vault, rig.runId);
+      const { standing } = await runStanding(components.vault, components.workspaces, rig.runId);
       if (standing.standing !== 'stopped' || standing.lastFailure?.kind !== 'gate-failed' || standing.lastFailure.task !== HELLO_TASK) {
         throw new Error(`R37: the parked run shows no failed gate as its last failure: ${JSON.stringify(standing)}`);
       }

@@ -25,6 +25,7 @@ import { R20_I3 } from './roles.js';
 import { R23_I3 } from './workspace-instructions.js';
 import { R60_ASSERTIONS } from './derived-drafts.js';
 import { R19_ASSERTIONS } from './drafting.js';
+import { R63_I3 } from './drafted-files.js';
 import { R5A_ASSERTIONS } from './planning.js';
 import { R16_ASSERTIONS } from './bug-fix.js';
 import { R8B_I3 } from './observe-plan.js';
@@ -63,6 +64,8 @@ export const I3: InvariantEntry = {
     // R20: the role compiler.
     // R19: drafting at spec and test-design.
     ...R19_ASSERTIONS.I3,
+    // R63: an approved draft stays out of the checkout, and drafted tests reach the pull request.
+    ...R63_I3,
     ...R60_ASSERTIONS.I3,
     // R5a: drafting at plan.
     ...R5A_ASSERTIONS.I3,

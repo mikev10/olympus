@@ -393,7 +393,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
         entry.lastOutcome = end;
         entry.drive = null;
         entry.cancel = null;
-        const standing = await runStanding(components.vault, runId).then((s) => s.standing, () => undefined);
+        const standing = await runStanding(components.vault, components.workspaces, runId).then((s) => s.standing, () => undefined);
         if (standing !== undefined) publish(entry, { event: 'standing', data: standing });
         publish(entry, { event: 'end', data: end });
       });
@@ -425,7 +425,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     } catch (error) {
       throw new HttpError(404, 'not-found', `no run ${runId}: ${describe(error)}`);
     }
-    return runReport(components.vault, runId);
+    return runReport(components.vault, components.workspaces, runId);
   };
 
   /**
@@ -455,7 +455,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     const lastOutcome = entry?.lastOutcome ?? null;
     let read: { state: RunState; standing: RunView['standing'] };
     try {
-      read = await runStanding(components.vault, runId);
+      read = await runStanding(components.vault, components.workspaces, runId);
     } catch (error) {
       throw new HttpError(404, 'not-found', `no run ${runId}: ${describe(error)}`);
     }
@@ -505,7 +505,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     const entry = tracked(runId);
     if (entry.drive !== null) throw new HttpError(409, 'conflict', `run ${runId} is being driven; it is not waiting for an approval`);
     await view(runId);
-    const outcome = await approveStation({ runId, key: body.key, draft: body.draft ?? null, approvedBy: principal, vault: components.vault });
+    const outcome = await approveStation({ runId, key: body.key, draft: body.draft ?? null, approvedBy: principal, vault: components.vault, workspaces: components.workspaces });
     if (!outcome.ok) throw new HttpError(outcome.reason === 'invalid-request' ? 400 : 409, 'refused', outcome.message, outcome);
     drive(runId, (hooks) => resumeRun({ runId, components }, hooks));
     return view(runId);
@@ -515,7 +515,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     const entry = tracked(runId);
     if (entry.drive !== null) throw new HttpError(409, 'conflict', `run ${runId} is being driven; it is not waiting for a decision on a draft`);
     await view(runId);
-    const outcome = await rejectDraft({ runId, key: body.key, draft: body.draft, notes: body.notes ?? null, reason: body.reason ?? null, rejectedBy: principal, vault: components.vault });
+    const outcome = await rejectDraft({ runId, key: body.key, draft: body.draft, notes: body.notes ?? null, reason: body.reason ?? null, rejectedBy: principal, vault: components.vault, workspaces: components.workspaces });
     if (!outcome.ok) throw new HttpError(outcome.reason === 'invalid-request' ? 400 : 409, 'refused', outcome.message, outcome);
     // A draft sent back is drafted again; a parked run is driven only to record where it stopped.
     drive(runId, (hooks) => resumeRun({ runId, components }, hooks));
@@ -535,7 +535,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
       }
       return after;
     }
-    const outcome = await cancelRun({ runId, by: principal, vault: components.vault });
+    const outcome = await cancelRun({ runId, by: principal, vault: components.vault, workspaces: components.workspaces });
     if (!outcome.ok) throw new HttpError(outcome.reason === 'finished' ? 409 : 400, 'refused', outcome.message, outcome);
     const now = await view(runId);
     publish(entry, { event: 'state', data: now.state });

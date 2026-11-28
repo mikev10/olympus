@@ -17,9 +17,10 @@
  * that `I5.stale-commit-is-refused-under-contention` exists to catch.
  *
  * Two roots, never one. `store` is what the Vault owns; `artifacts` is the
- * tree a locked path resolves against, which is the tree an agent can write.
- * Collapsing them would place the Vault inside the workspace, which is the
- * arrangement I1 exists to prevent, so the constructor refuses a nested pair.
+ * tree a locked path resolves against. Collapsing them would place the Vault
+ * beside files it does not own, which is the arrangement I1 exists to
+ * prevent, so a nested pair is refused: by the constructor where the root is
+ * one path, and at each resolution where it is named per run (R63).
  *
  * Every cross-file import below is type-only. That is load-bearing, not
  * incidental: it keeps the module free of run-time coupling to any sibling
@@ -216,8 +217,13 @@ function runOf(parts: readonly string[]): RunId | null {
 export interface VaultRoots {
   /** What the Vault owns. Never inside `artifacts`, and never the same directory. */
   readonly store: string;
-  /** What a locked path resolves against: the tree holding the artifacts. */
-  readonly artifacts: string;
+  /**
+   * What a locked path resolves against: the tree holding the artifacts. One
+   * path for every run, or the path of each run's own tree, which is how a
+   * host keeps a run's locked artifacts in a copy it owns and out of the
+   * checkout a person works in (R63).
+   */
+  readonly artifacts: string | ((runId: RunId) => string);
 }
 
 function sha256(bytes: Uint8Array): string {
@@ -963,21 +969,32 @@ async function readJsonOrNull(file: string): Promise<unknown> {
 
 export class LocalVault implements Vault {
   readonly #store: string;
-  readonly #artifacts: string;
+  readonly #artifacts: (runId: RunId) => string;
   /** Each refused-delivery count file's pending write, so this process never loses its own increment. */
   readonly #counting = new Map<string, Promise<void>>();
 
   constructor(roots: VaultRoots) {
     const store = resolve(roots.store);
-    const artifacts = resolve(roots.artifacts);
-    if (contains(store, artifacts) || contains(artifacts, store)) {
+    this.#store = store;
+    const given = roots.artifacts;
+    if (typeof given === 'string') {
+      const artifacts = this.#apart(given);
+      this.#artifacts = () => artifacts;
+    } else {
+      this.#artifacts = (runId) => this.#apart(given(runId));
+    }
+  }
+
+  /** An artifact root, resolved, and refused where it holds the store or lies inside it (I1). */
+  #apart(root: string): string {
+    const artifacts = resolve(root);
+    if (contains(this.#store, artifacts) || contains(artifacts, this.#store)) {
       throw new Error(
-        `LocalVault: the store (${store}) and the artifact root (${artifacts}) overlap. The artifact root is the tree ` +
-          'an agent writes; a store inside it, or holding it, is a Vault an agent can reach, which is exactly what I1 denies.',
+        `LocalVault: the store (${this.#store}) and the artifact root (${artifacts}) overlap. The artifact root is a tree ` +
+          'the Vault does not own; a store inside it, or holding it, is a Vault reached through that tree, which is exactly what I1 denies.',
       );
     }
-    this.#store = store;
-    this.#artifacts = artifacts;
+    return artifacts;
   }
 
   async read(ref: VaultRef): Promise<Uint8Array> {
@@ -1031,13 +1048,14 @@ export class LocalVault implements Vault {
       );
     }
 
-    const root = await artifactRoot(this.#artifacts);
+    const artifacts = this.#artifacts(runId);
+    const root = await artifactRoot(artifacts);
     const lockedAt = new Date().toISOString();
     const added: LockEntry[] = [];
     for (const path of paths) {
       const hash = await hashArtifact(root, path);
-      if (hash === MISSING) throw new Error(`LocalVault: cannot lock ${path} for run ${runId}: no such file under ${this.#artifacts}`);
-      if (hash === ESCAPED) throw new Error(`LocalVault: cannot lock ${path} for run ${runId}: it resolves outside ${this.#artifacts}`);
+      if (hash === MISSING) throw new Error(`LocalVault: cannot lock ${path} for run ${runId}: no such file under ${artifacts}`);
+      if (hash === ESCAPED) throw new Error(`LocalVault: cannot lock ${path} for run ${runId}: it resolves outside ${artifacts}`);
       if (hash === UNREADABLE) throw new Error(`LocalVault: cannot lock ${path} for run ${runId}: it exists but cannot be read as bytes`);
       added.push({ path, sha256: hash, lockedAt, lockedBy: by });
     }
@@ -1062,7 +1080,7 @@ export class LocalVault implements Vault {
     const file = join(locks, `${String(generation)}.json`);
     const manifest = requireManifest(await readJson(file), file);
 
-    const root = await artifactRoot(this.#artifacts);
+    const root = await artifactRoot(this.#artifacts(runId));
     const tampered: Array<{ path: string; expected: string; actual: string }> = [];
     for (const entry of manifest.entries) {
       const actual = await hashArtifact(root, entry.path);

@@ -32,7 +32,7 @@ import { authorTrustNarrowing, grantNarrowing, inputNarrowing } from './ratchet.
 import { draftingDecision, draftsRejectedPark } from './drafting.js';
 import { inTask, runHello, writes } from './verification.js';
 import { budgetSpentPark } from './refusals.js';
-import { ARTIFACTS, HELLO_TASK, lineScope, linePolicy, readRecord, refusalOf, stubDriver, withLine, writeManifest, type LineRig } from './line.js';
+import { ARTIFACTS, baseOf, HELLO_TASK, lineScope, linePolicy, readRecord, refusalOf, stubDriver, withLine, writeManifest, type LineRig } from './line.js';
 
 const api = async () => import('@olympus-ai/api');
 
@@ -567,7 +567,7 @@ export const DECISION_TABLE: Readonly<Record<CauseKey, Row>> = {
     run: async () => {
       await withLine('p14-tamper-', async (rig) => {
         const { startRun } = await api();
-        const writer = await stubDriver({ during: async () => writeFile(join(rig.dirs.artifacts, 'spec.md'), '# hello\n\nWidened by the agent.\n') });
+        const writer = await stubDriver({ during: async () => writeFile(join(await baseOf(rig), 'spec.md'), '# hello\n\nWidened by the agent.\n') });
         const components = await rig.components({ driver: writer, reviewer: writer });
         refusalOf(await startRun(await rig.request(components)), 'P14 tamper');
         // Found at the station's lock check, over no task: the decision names what its violation names (D-P14-13).
@@ -628,7 +628,7 @@ export const DECISION_TABLE: Readonly<Record<CauseKey, Row>> = {
         if (Number.isNaN(Date.parse(d.decidedAt))) throw new Error(`P14: approval-required was recorded with time ${d.decidedAt}`);
         // Reading where a run stands derives the same refusal and decides nothing.
         const before = (await components.vault.readDecisions(rig.runId)).length;
-        await runStanding(components.vault, rig.runId);
+        await runStanding(components.vault, components.workspaces, rig.runId);
         if ((await components.vault.readDecisions(rig.runId)).length !== before) throw new Error('P14: a status read recorded a decision');
       });
     },
@@ -676,7 +676,7 @@ export const DECISION_TABLE: Readonly<Record<CauseKey, Row>> = {
         const { cancelRun, resumeRun } = await api();
         const components = await rig.components();
         await stoppedForApproval(rig, components);
-        const cancelled = await cancelRun({ runId: rig.runId, by: 'maintainer', vault: components.vault });
+        const cancelled = await cancelRun({ runId: rig.runId, by: 'maintainer', vault: components.vault, workspaces: components.workspaces });
         if (!cancelled.ok) throw new Error(`P14: the cancel was refused: ${cancelled.message}`);
         refusalOf(await resumeRun({ runId: rig.runId, components }), 'P14 cancelled');
         await expectDecision(rig, components.vault, 'station:cancelled', { decidedBy: 'station-machine', taskId: null, station: 'integrate' });
@@ -705,7 +705,7 @@ export const DECISION_TABLE: Readonly<Record<CauseKey, Row>> = {
         const { approveStation } = await api();
         const components = await rig.components();
         const key = await stoppedForApproval(rig, components);
-        const approved = await approveStation({ runId: rig.runId, key: key as never, approvedBy: 'maintainer', vault: components.vault });
+        const approved = await approveStation({ runId: rig.runId, key: key as never, approvedBy: 'maintainer', vault: components.vault, workspaces: components.workspaces });
         if (!approved.ok) throw new Error(`P14: the approval was refused: ${approved.message}`);
         const d = await expectDecision(rig, components.vault, 'approval-granted', { decidedBy: 'approval', taskId: null, station: 'integrate' });
         if (d.decision.cause !== 'approval-granted' || d.decision.principal !== 'maintainer' || d.decision.key !== key) {
@@ -721,13 +721,13 @@ export const DECISION_TABLE: Readonly<Record<CauseKey, Row>> = {
         const { approveStation } = await api();
         const components = await rig.components();
         const key = await stoppedForApproval(rig, components);
-        await approveStation({ runId: rig.runId, key: 'not a key' as never, approvedBy: 'maintainer', vault: components.vault });
+        await approveStation({ runId: rig.runId, key: 'not a key' as never, approvedBy: 'maintainer', vault: components.vault, workspaces: components.workspaces });
         const d = await expectDecision(rig, components.vault, 'approval-refused:invalid-request', { decidedBy: 'approval', taskId: null, station: null });
         if (d.decision.cause !== 'approval-refused' || d.decision.key !== null) {
           throw new Error(`P14: a malformed key was recorded as ${JSON.stringify(d.decision)}; the caller's text is not stored`);
         }
         // A blank principal is refused too, and its key is kept because it is a key.
-        await approveStation({ runId: rig.runId, key: key as never, approvedBy: ' ', vault: components.vault });
+        await approveStation({ runId: rig.runId, key: key as never, approvedBy: ' ', vault: components.vault, workspaces: components.workspaces });
         const both = (await decisionsOf(rig, components.vault)).filter((x) => keyOf(x.decision) === 'approval-refused:invalid-request');
         if (!both.some((x) => x.decision.cause === 'approval-refused' && x.decision.key === key)) throw new Error('P14: a blank approver was not recorded with its key');
       });
@@ -740,7 +740,7 @@ export const DECISION_TABLE: Readonly<Record<CauseKey, Row>> = {
         const { approveStation } = await api();
         const components = await rig.components();
         await stoppedForApproval(rig, components);
-        const refused = await approveStation({ runId: rig.runId, key: 'build:1', approvedBy: 'maintainer', vault: components.vault });
+        const refused = await approveStation({ runId: rig.runId, key: 'build:1', approvedBy: 'maintainer', vault: components.vault, workspaces: components.workspaces });
         if (refused.ok) throw new Error('P14: an approval of an exit the run is not at was granted');
         const d = await expectDecision(rig, components.vault, 'approval-refused:not-awaiting', { decidedBy: 'approval', taskId: null, station: 'integrate' });
         if (d.decision.cause !== 'approval-refused' || d.decision.key !== 'build:1') throw new Error(`P14: recorded as ${JSON.stringify(d.decision)}`);
@@ -826,7 +826,7 @@ export const DECISION_TABLE: Readonly<Record<CauseKey, Row>> = {
           throw new Error(`R36a: the park does not name the last attempt's cause: ${JSON.stringify(parked.transition)}`);
         }
         // What `status` and `events` show: the stopped standing carries the last failure, read from the Vault.
-        const { standing } = await runStanding(components.vault, rig.runId);
+        const { standing } = await runStanding(components.vault, components.workspaces, rig.runId);
         if (standing.standing !== 'stopped' || standing.lastFailure?.kind !== 'attempt-failed' || standing.lastFailure.task !== HELLO_TASK || standing.lastFailure.failure.retries !== retries + 1
           || standing.lastFailure.failure.layer !== 'invocation') {
           throw new Error(`R36a: the stopped standing does not show the last failure: ${JSON.stringify(standing)}`);
@@ -996,10 +996,17 @@ async function failsClosed(): Promise<void> {
     const { approveStation } = await api();
     const components = await rig.components();
     const key = await stoppedForApproval(rig, components);
-    const outcome = await approveStation({ runId: rig.runId, key: key as never, approvedBy: 'maintainer', vault: refusingDecisions(components.vault) }).catch(
+    // The failure must be the refused write's, as for the line above: an approval now reads the run's base before it
+    // records anything, and an exception from that read would pass a bare "it was not granted" (external review of R63, codex-2).
+    const refused = new Error('the decision store is unavailable');
+    let attempts = 0;
+    const vault: Vault = { ...refusingDecisions(components.vault), recordDecision: () => { attempts += 1; return Promise.reject(refused); } };
+    const outcome = await approveStation({ runId: rig.runId, key: key as never, approvedBy: 'maintainer', vault, workspaces: rig.workspaces }).catch(
       (error: unknown) => ({ ok: false as const, error }),
     );
     if (outcome.ok) throw new Error('an approval whose decision could not be written was granted');
+    if (attempts === 0) throw new Error('the approval never tried to write a decision, so its failure is not the refused write');
+    if (!('error' in outcome) || outcome.error !== refused) throw new Error(`an approval whose decision could not be written failed for another reason: ${JSON.stringify(outcome)}`);
     if ((await rig.state()).approvals.length !== 0) throw new Error('an approval whose decision could not be written reached run state');
   });
 }

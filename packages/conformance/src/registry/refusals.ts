@@ -44,7 +44,7 @@ export const REFUSED_RUN_READS_REFUSED: LocalAssertion = runtime({
       const recorded = await stationRefusals(components.vault, rig);
       const [decision] = recorded;
       if (recorded.length !== 1 || decision?.decision.cause !== 'station-refused') throw new Error(`R58 control: ${String(recorded.length)} station refusals were recorded, not one`);
-      const { state, standing } = await runStanding(components.vault, rig.runId);
+      const { state, standing } = await runStanding(components.vault, components.workspaces, rig.runId);
       if (decision.decision.stateVersion !== state.version) {
         throw new Error(`I2: the refusal names state version ${String(decision.decision.stateVersion)}, and the run was left at ${state.version}`);
       }
@@ -54,9 +54,9 @@ export const REFUSED_RUN_READS_REFUSED: LocalAssertion = runtime({
       }
       if (standing.refusal.reason !== 'base-mismatch' || standing.refusal.message === '') throw new Error(`I2: the refused standing carries no cause and message: ${JSON.stringify(standing.refusal)}`);
       // A refused run is not finished: it can be cancelled, and then reads as cancelled, from committed state.
-      const cancelled = await cancelRun({ runId: rig.runId, by: 'r58-operator', vault: components.vault });
+      const cancelled = await cancelRun({ runId: rig.runId, by: 'r58-operator', vault: components.vault, workspaces: components.workspaces });
       if (!cancelled.ok) throw new Error(`I2: a refused run could not be cancelled: ${JSON.stringify(cancelled)}`);
-      const after = await runStanding(components.vault, rig.runId);
+      const after = await runStanding(components.vault, components.workspaces, rig.runId);
       if (after.standing.standing !== 'stopped' || after.standing.refusal.reason !== 'cancelled') throw new Error(`I2: after its cancellation the run reads ${JSON.stringify(after.standing)}`);
     });
     // A refusal is current only by the version it names: none, as every record before the field, or a stale one, is not.
@@ -65,7 +65,7 @@ export const REFUSED_RUN_READS_REFUSED: LocalAssertion = runtime({
       const { admitRun, runStanding } = await api();
       const admission = await admitRun(await rig.request(components));
       if (!admission.ok) throw new Error(`R58 control: the run was not admitted: ${JSON.stringify(admission)}`);
-      const { state } = await runStanding(components.vault, rig.runId);
+      const { state } = await runStanding(components.vault, components.workspaces, rig.runId);
       const refusal: StationRefusal = { ok: false, reason: 'spec-part-missing', part: 'security', message: 'r58: a refusal recorded by hand' };
       const record = async (stateVersion: string | undefined): Promise<void> => {
         await components.vault.recordDecision({
@@ -80,14 +80,14 @@ export const REFUSED_RUN_READS_REFUSED: LocalAssertion = runtime({
         });
       };
       await record(undefined);
-      const unversioned = await runStanding(components.vault, rig.runId);
+      const unversioned = await runStanding(components.vault, components.workspaces, rig.runId);
       if (unversioned.standing.standing !== 'open') throw new Error(`I5: a refusal naming no state version reads ${JSON.stringify(unversioned.standing)}`);
       await record(`${state.version}-stale`);
-      const stale = await runStanding(components.vault, rig.runId);
+      const stale = await runStanding(components.vault, components.workspaces, rig.runId);
       if (stale.standing.standing !== 'open') throw new Error(`I5: a refusal naming another state version reads ${JSON.stringify(stale.standing)}`);
       // Control: the same record naming the run's version is read, so the two above were refused for their version alone.
       await record(state.version);
-      const current = await runStanding(components.vault, rig.runId);
+      const current = await runStanding(components.vault, components.workspaces, rig.runId);
       if (current.standing.standing !== 'refused' || current.standing.refusal.reason !== 'spec-part-missing') {
         throw new Error(`R58 control: a refusal naming the run's version reads ${JSON.stringify(current.standing)}`);
       }
@@ -157,7 +157,7 @@ export const SPENT_BUDGET_PARKS_AT_ONCE: LocalAssertion = runtime({
         const parks = (await stationRefusals(components.vault, rig)).filter((d) => d.decision.cause === 'station-refused' && d.decision.refusal.reason === 'parked');
         if (parks.length !== 1 || parks[0]?.decision.decidedBy !== 'line' || parks[0].taskId !== HELLO_TASK) throw new Error(`I5: the park was recorded as ${JSON.stringify(parks)}`);
         // The park is shown with the failed attempt behind it, and a resume reads it back from committed state and invokes nothing.
-        const { standing } = await runStanding(components.vault, rig.runId);
+        const { standing } = await runStanding(components.vault, components.workspaces, rig.runId);
         if (standing.standing !== 'stopped' || standing.refusal.reason !== 'parked' || standing.refusal.cause !== 'budget-spent' || standing.lastFailure?.kind !== 'attempt-failed') {
           throw new Error(`I5: the parked run reads ${JSON.stringify(standing)}`);
         }

@@ -48,7 +48,7 @@ async function finishedRun<T>(prefix: string, body: (vault: Vault, runId: RunId,
     // Waiting for a human at the integrate exit is unfinished: its records may still change (D-R12-04).
     const open = await telemetryOf(components.vault, rig.runId);
     if (open.ok) throw new Error('I5: a run waiting at the integrate exit was exported before it finished');
-    const cancelled = await cancelRun({ runId: rig.runId, by: 'conformance', vault: components.vault });
+    const cancelled = await cancelRun({ runId: rig.runId, by: 'conformance', vault: components.vault, workspaces: components.workspaces });
     if (!cancelled.ok) throw new Error(`the rig's run could not be cancelled: ${JSON.stringify(cancelled)}`);
     return body(components.vault, rig.runId, cancelled.state);
   });
