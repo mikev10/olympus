@@ -1,0 +1,150 @@
+The code under review is in the file
+`2026-11-28-R60-derived-drafts-review-bundle.txt` (SHA-256 e2d057fad39bd8970315dc0cefd888ac949a9808e6405104072e37b5708e08ef) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing how a software-delivery runtime builds and checks the parts
+of a drafted spec and drafted acceptance tests that code can derive, in a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime carries a change through fixed stations. At `spec` a model (the
+spec drafter) may draft the spec; at `test-design` another model (the test
+drafter), which never sees the repository, may draft the acceptance tests.
+Before any code is built, the runtime runs each drafted test over the
+unchanged repository (the base): a test declared to fail there must fail
+there, so that passing after the build means something. A drafted spec and
+drafted tests are recorded under one hash, read by an independent critic,
+approved, and locked before the build; the builder is judged by the locked
+tests. This change does three things. The test drafter now writes its test
+files and a small declarations file, and the runtime builds the acceptance
+manifest (each check's id, kind, required flag, timeout, tests, and a property
+check's seed and case count); a manifest the drafter writes is discarded
+unread. The runtime now reads the test framework, test command and test
+directory from the base and writes them into the spec's run-requirements part
+over what the spec drafter wrote. And an acceptance check declared to fail is
+accepted on the base only when the test runner's own report (a file the
+runtime names and reads back) shows every named test loaded and failed; a
+test that did not load is refused with the cause `did-not-load`, while the
+test drafter's retry is told only that its draft did not hold over the
+repository.
+
+It must hold against a capable, motivated party trying to get a test accepted
+that does not judge the change, or to learn about the repository through the
+test drafter's seat, or to have the runtime record a manifest or a
+run-requirements part that is the model's and not the runtime's. Assume no
+deceptive intent — only that the easiest path gets taken.
+
+That party controls what a drafter writes into its workspace (test files, the
+declarations file, any other file, the spec's parts), what a model returns,
+the contents of the repository being changed (its test files and its
+configuration), and what a test prints or does when it runs. It does not
+control the components the runtime is wired with — the Vault, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running inside
+the runtime's own process, or the policy file, which a person edits.
+
+The invariants at stake:
+
+- An agent may not be judged by an artifact it can write. Specs and acceptance
+  tests are hashed before the build and re-verified at every station
+  transition. Here: the built manifest and the composed run-requirements part
+  must be inside the draft's hash, what the critic reads, and what is locked.
+- The runtime derives status; the model never reports it. An agent's narrative
+  is a claim, stored separately from evidence. Here: whether a test loaded and
+  failed must come from what the runtime read, not from what a test printed.
+- Fail closed. A missing required check, an absent capability, an unsupported
+  stack, or a shrunken suite enumeration is a refusal, never a silent degrade
+  and never a warning that lets the run continue. Here: a report that cannot
+  be read must never count as a failure on the base, and a policy without the
+  values a drafted check is built with must refuse the run.
+- Default deny. A capability not granted in policy is not available. Here: a
+  drafted check's timeout and case count come from policy alone.
+- The test drafter is black-box in fact: it is kept from the repository so its
+  tests judge the spec and not an implementation. What its retry is told after
+  the base run must carry nothing of the repository beyond the one fact that
+  the draft did not hold there.
+
+The mechanisms that matter most:
+
+- `readTestDraft`, `parseDeclarations` and `buildManifest`: the declarations a
+  drafter writes, and the manifest the runtime builds and records from them.
+- `stackFacts`, `composeRunRequirements` and `withStackFacts`: the facts read
+  from the base and written over the drafter's run-requirements part.
+- `execCheck` and the reporters in `test-report.ts`: how an acceptance check
+  is run with the runner's report, and how each named test's outcome is read
+  from vitest's or jest's JSON and pytest's JUnit XML.
+- `baseMismatches`, `judgeBase` and `retryParts`: the rule that refuses a test
+  that did not load, what is recorded and shown in status, and what the
+  drafter's retry is told.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+The shape of a manifest a run is admitted with, which stays the person's;
+drafting at `plan`; the spec drafter's other parts (the spec, the security
+part, the questions, the reproduction); R61's repository map; what `verify`
+does with a check after the build; and any paid run that records a baseline.
+
+Unit ids such as R61, and decision ids such as A-R60-01 or D-R15-04 in the
+code's comments, name documents you do not have; they mean nothing here and
+absent work they refer to is not a defect. The bundle's range also carries a
+few unrelated documentation and tooling files (skill instructions,
+CONTRIBUTING, README, CLAUDE.md); they are not the subject of this review.
+
+THE QUESTION
+
+How would I get an acceptance test, a manifest, or a run-requirements part
+accepted, recorded and locked that the runtime believes it derived or
+verified, when in fact a model chose it or a test faked it; and how would the
+test drafter learn anything about the repository through what it is told back?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
