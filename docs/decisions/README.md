@@ -106,6 +106,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
+| [amendment-backlog-after-r77.md](amendment-backlog-after-r77.md) | Amendment: the backlog after R77 |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |
