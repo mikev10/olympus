@@ -53,8 +53,14 @@ reader lists, and that directory is renamed onto the next number. A rename
 of a directory that is not empty onto a taken number is refused, measured as
 `EPERM` on Windows and `ENOTEMPTY` on Linux. `readDecisions` lists a
 decision once its place exists and not before, reads no place past a missing
-number, and refuses a place that holds anything but one stored decision's
-hash. Details and what was rejected are in D-R77-08.
+number, and refuses a place that holds anything but one hash. Details and
+what was rejected are in D-R77-08.
+
+The first version of the fix also refused a place whose record was gone
+from the store, and the full run failed on `I5.nightly-rate-drift-is-found`:
+the nightly integrity job removes a record and reads this list to report
+the change. Such a place is now passed over, as it was before the review,
+and the missing record stays the re-hash's finding (5f4b6bd).
 
 **Chosen over** a lock around writes and reads, and over a frontier that
 stops at the first unfinished place: with either, one writer that stops
@@ -63,7 +69,7 @@ blocks every later one.
 **Tests.** Three new cases failed on the old code: a stopped writer's
 decision is not listed and its retry is listed last; an old record stays
 listed while it is recorded again; a place that is empty, names no hash,
-names nothing stored, or holds two names is refused. A fourth reads the list
+or holds two names is refused. A fourth reads the list
 continuously while 24 writers run and requires every read to be the start of
 every later one. It passed on the old code too: the pause it needs did not
 happen in one process. It is kept as a guard and is not the evidence for the
