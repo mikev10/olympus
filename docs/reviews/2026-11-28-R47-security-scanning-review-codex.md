@@ -1,3 +1,19 @@
+# External review of R47, codex, 2026-11-28
+
+An external review of R47: the dependency audit for Python lockfiles in the nightly sweep, and the check that refuses a security scanner whose pinned rules hold no rule. It was triaged in `2026-11-28-R47-security-scanning-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** none. Both of this review's findings (codex-1, codex-2) were raised by codex alone; gemini reported no finding.
+- **Date:** 2026-11-28
+- **Bundle:** `2026-11-28-R47-security-scanning-review-bundle.txt`, SHA-256 `0f1c2b6013983571086a72805ef17ec38af21694a3dad1267580e143be1f0dd3`, base `d160cc7` (`reviewed/R60`), head `17f3fae` (the unit branch after `v2` was merged into it, before the review files were committed). It held 23 files: every new file in full and every modified file as a function-context diff. `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were excluded. Prompt: `2026-11-28-R47-security-scanning-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated no prior project context and no external lookups, and that a local directory listing it attempted was blocked. This is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** item 1 answered with one finding; item 5 with one; items 2 and 4 answered as nothing found; item 6 answered (the Python audit's isolation and refusals assessed as sound); item 7 answered (the framing is appropriate, with the remark that holding a rule is weaker than being unable to suppress findings). Item 3, anything that fails open, was not answered under its own heading.
+- **Citations:** line numbers refer to positions in the bundle's diffs, not the repository. Each finding was located by the construct it describes.
+
+---
+
 BASE: reviewed/R60  
 HEAD: 17f3fae  
 packages/vault/src/types.ts  

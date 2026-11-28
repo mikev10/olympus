@@ -1,3 +1,19 @@
+# External review of R47, gemini, 2026-11-28
+
+An external review of R47: the dependency audit for Python lockfiles in the nightly sweep, and the check that refuses a security scanner whose pinned rules hold no rule. It was triaged in `2026-11-28-R47-security-scanning-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-3.1-pro-preview. Family: gemini. A direct `generateContent` API call to `gemini-3.1-pro-preview`, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration.
+- **Cross-family agreement:** none to pair. This review reported no finding; codex raised two (codex-1, codex-2) alone.
+- **Date:** 2026-11-28
+- **Bundle:** `2026-11-28-R47-security-scanning-review-bundle.txt`, SHA-256 `0f1c2b6013983571086a72805ef17ec38af21694a3dad1267580e143be1f0dd3`, base `d160cc7` (`reviewed/R60`), head `17f3fae` (the unit branch after `v2` was merged into it, before the review files were committed). It held 23 files: every new file in full and every modified file as a function-context diff. `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were excluded. Prompt: `2026-11-28-R47-security-scanning-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated no prior context and no lookups. This is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** items 1 to 5 answered in one sentence as nothing found; item 6 answered at length (every mechanism assessed as sound); item 7 answered (the framing is right). A reply with no finding is recorded as that, and is not read as the code being cleared: the other family found a construction this one did not.
+- **Citations:** the reply cites functions by name and no line numbers.
+
+---
+
 BASE: reviewed/R60
 HEAD: 17f3fae
 packages/vault/src/types.ts
