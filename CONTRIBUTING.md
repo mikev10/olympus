@@ -139,22 +139,26 @@ comment or a skipped test does too, so every way the claim can be false is a
 refusal.
 
 ```ts
-// packages/sandbox/test/mount-table.test.ts
+// packages/drivers/claude-code/test/invariants.test.ts
 import { invariantTest } from '@olympus-ai/conformance';
 
-invariantTest('I1.mount-rejects-second-rw', 'a second rw mount is refused', async () => {
-  // ...
-});
+invariantTest(
+  'I1.driver-executes-inside-the-sandbox',
+  "a task's commands run inside the provisioned sandbox and nowhere else, and a driver with no provider cannot be constructed",
+  async () => {
+    // ...
+  },
+);
 ```
 
 ```ts
 // packages/conformance/src/registry/i1.ts
 external({
-  id: 'I1.mount-rejects-second-rw',
+  id: 'I1.driver-executes-inside-the-sandbox',
+  title: "a task's commands run inside the provisioned sandbox and nowhere else, and a driver with no provider cannot be constructed",
   level: 'runtime',
-  title: 'a second rw mount is refused',
-  package: '@olympus-ai/sandbox',
-  file: 'test/mount-table.test.ts',
+  package: '@olympus-ai/driver-claude-code',
+  file: 'test/invariants.test.ts',
 });
 ```
 
@@ -169,9 +173,9 @@ pending, with the unit that owes it and the reason:
 
 ```ts
 pending({
-  id: 'I1.mount-layer-enforcement',
-  owner: 'P2',
-  reason: 'There is no provider to run that against until P2.',
+  id: 'I3.coverage-report-is-not-writable-by-the-suite',
+  owner: 'M3',
+  reason: 'Changed-line coverage is read from the istanbul report a check run writes, and ...',
 });
 ```
 
@@ -235,8 +239,10 @@ type, so omitting one is a compile error.
 
 - One unit per pull request. Stay inside its scope; file an issue for
   anything adjacent.
-- CI runs `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm conformance`.
-  All four must pass. Run them locally first; they need Node 22, pnpm 12, and
+- CI runs `pnpm typecheck`, `pnpm lint`, the tests, and `pnpm conformance`,
+  with the tests split across jobs (the sandbox package, the other packages,
+  and the paid suites), and the tooling's own `pnpm typecheck:tooling` and
+  `pnpm test:tooling`. All of them must pass. Run them locally first; they need Node 22, pnpm 12, and
   a Docker daemon. `node scripts/local-check.ts preflight` runs typecheck,
   lint, and the tests of the packages your branch changed, in minutes;
   `node scripts/local-check.ts full` runs every package's tests and the

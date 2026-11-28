@@ -5,6 +5,12 @@ analysis and a proposed direction. It changes no unit, contract, or invariant
 by itself. Every change it proposes to the spine or DECOMPOSITION.md is an
 amendment that waits for the maintainer's confirmation (CLAUDE.md rule 6).
 
+**Read as of 2026-11-13, not as the current state.** Units have shipped since:
+the six blocking bugs (#148 to #152, #154) were fixed by R36a, `factory-host
+init` came with R36b, and drafting at `plan` is R5a. Where a row below says
+"unstarted", "missing", or "halts", check `STATUS.md` before relying on it
+(D-TOOLING-22).
+
 ## 1. Why this exists
 
 The first real use of v2 (2026-11-12, run `40609434` on the maintainer's

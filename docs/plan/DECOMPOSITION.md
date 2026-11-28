@@ -683,7 +683,7 @@ support, from probes that executed, with the probe that holds the ceiling
 named. Subtractive only: a scan lowers a cap or does nothing, and never grants
 what policy withheld. Spec is complete and both of its open decisions are taken
 (D-R1-07, D-R1-08): a `readiness` package, and a fourth term in F1's
-effective-level formula. Still blocked on P8, whose `AdapterSet` it consumes.
+effective-level formula. It consumes P8's `AdapterSet`.
 
 ### R2 — Outcome measurement
 
@@ -694,7 +694,7 @@ approval consumed), cycle time from `intake` to `integrate`, and cost per
 merged change. Every input already exists in run state and the usage records
 P13 writes from the relay's meter, so this is derivation and a reporting surface, not collection.
 Bounded by the same rule as R1: derived by the runtime, never reported by a
-model. Blocked on P4 and P9 because it reads finished runs through the API.
+model. It depends on P4 and P9 because it reads finished runs through the API.
 
 Two kinds of number, never blended into one score. **Safety** is the share of
 work the line called done that was not: the false-done rates below, R7's
@@ -721,7 +721,7 @@ never as a point estimate alone: zero failures in 300 runs bounds the failure
 rate near 1% at 95% confidence, and a claim of 99.9% needs roughly 3,000 runs
 with none. Rates are kept per model identity, role, station, and stack, so R11
 can compare them and L3 can be gated on them. Refusals and park causes are not
-in run state; P14's record supplies them, so R2 is also blocked on P14.
+in run state; P14's record supplies them, so R2 also depends on P14.
 
 It also owns the cost estimate before a run, taken from past runs' usage records per station and model. P9 shows the exact worst case. R2 adds the likely figure beside it, once I1's real runs have produced records to estimate from.
 
@@ -753,11 +753,11 @@ reports it.
 open questions (D-A-BR-01 to D-A-BR-08). Where this entry and the spec differ,
 the spec is the one verified against the code.
 
-`BehavioralAdapter.kind` already admits `'browser'` and P8 ships only `'cli'`
-and `'http'`, so the adapter contract needs no amendment and
-`unavailableControls()` names the gap correctly today. The sandbox contract
-does need one: the only client out of the product's reach is the HTTP probe,
-and its request cannot carry a browser scenario. This unit adds an optional
+`BehavioralAdapter.kind` already admitted `'browser'` and P8 shipped only `'cli'`
+and `'http'`, so the adapter contract needed no amendment and
+`unavailableControls()` named the gap correctly before this unit. The sandbox
+contract did need one: the only client out of the product's reach was the HTTP
+probe, and its request cannot carry a browser scenario. This unit adds an optional
 `browse` to `SandboxProvider` (A-R3-01, A-R3-02, landed in its pull request)
 and implements the browser kind over it. M3, with the rest of the QA surface.
 Binding:
@@ -809,9 +809,10 @@ happened. Binding:
 (D-A-GD-01 to D-A-GD-07). Where this entry and the spec differ, the spec is
 the one verified against the code.
 
-The task graph is a file a person writes before the run starts, and `plan`
-locks it. A run that drafts its spec and tests is still admitted with one, a
-single build task that cannot depend on a spec not yet written. This unit
+Before this unit the task graph was a file a person wrote before the run
+started, and `plan` locked it. A run that drafted its spec and tests was still
+admitted with one, a single build task that could not depend on a spec not yet
+written. This unit
 seats a planner at `plan`: it reads the locked spec and the repository,
 proposes the build tasks and their order, and the proposal goes through the
 station's gate and is locked before any builder is seated. Binding:
@@ -1260,8 +1261,8 @@ truncates; D-P8-15, D-I1b-16, issue #30).
 
 ### R15 — Acceptance checks run on the base before build
 
-Today the acceptance tests are locked at `test-design` and run once, at
-`verify`, over base plus the diff. Nothing shows that they could fail. A test
+Before this unit the acceptance tests were locked at `test-design` and ran
+once, at `verify`, over base plus the diff. Nothing showed that they could fail. A test
 that already passes on the unchanged tree passes whatever `build` does, so a
 gate it holds proves nothing about the change: the run reports a fix that the
 evidence never required. This unit runs the acceptance checks over the base
@@ -1490,11 +1491,11 @@ through R22.
 
 ### R17 — Security at the gate
 
-Today nothing in the line looks at a change for security. R1's secret scan
-runs once per repository, at one commit, and caps a level; it never sees a
-diff. `verify` runs what the manifest pins, and `CheckKind` has no security
-kind, so a change that commits a credential or adds an injection sink passes
-every gate the line has, as long as its tests pass. The `review` seat may
+Before this unit nothing in the line looked at a change for security. R1's
+secret scan runs once per repository, at one commit, and caps a level; it never
+sees a diff. `verify` ran what the manifest pinned, and `CheckKind` had no
+security kind, so a change that committed a credential or added an injection
+sink passed every gate the line had, as long as its tests passed. The `review` seat may
 notice, and its verdict is recorded and not interpreted (D-P4-07). This unit
 puts security where the line already holds things it trusts: in checks the
 runtime runs, in what the spec must say, and in tamper detection (D-A-SC-01).
@@ -1692,10 +1693,10 @@ assertion fails when the recording, the read, or the key is deleted.
 
 ### R19 — Drafting at `spec` and `test-design`
 
-Today the spec, the acceptance tests, the verification manifest, and the task
-graph are supplied at admission (`RequestedArtifacts`, every field required),
-and `spec` and `test-design` are runtime stations that lock what was admitted.
-Whoever starts a run has to write them first, outside the line. For the M1
+Before this unit the spec, the acceptance tests, the verification manifest, and
+the task graph were supplied at admission (`RequestedArtifacts`, every field
+required), and `spec` and `test-design` were runtime stations that locked what
+was admitted. Whoever started a run had to write them first, outside the line. For the M1
 proof Claude drafted them in a session and the maintainer approved them
 unchanged (D-I1b-08): the drafting happened, but nothing in the line recorded
 who drafted what, under which instructions, or what was approved. This unit
@@ -2027,11 +2028,11 @@ second half of M2 cannot start.
 
 ### R20 — Role compiler
 
-The line seats agents at `build` and `review` today, and R19 adds drafters and
-critics at `spec` and `test-design`. Nothing tells any of them how to work. The
-driver contract carries `CompiledRole.instructions`, and the Claude Code driver
-renders it, but nothing produces it: a seated agent runs under its CLI's own
-system prompt, with the granted context the line appends (the locked spec, the
+Before this unit the line seated agents at `build` and `review`, and R19 added
+drafters and critics at `spec` and `test-design`. Nothing told any of them how
+to work. The driver contract carried `CompiledRole.instructions`, and the Claude
+Code driver rendered it, but nothing produced it: a seated agent ran under its
+CLI's own system prompt, with the granted context the line appended (the locked spec, the
 acceptance tests, and the task graph at `build`; `packages/api/src/line.ts`).
 This unit gives every seat instructions a person wrote, pins the exact version
 each run was admitted with, and records it beside the model (D-A-DS-03,
@@ -2370,8 +2371,8 @@ claim.
 
 ### R26 — Driver: Codex
 
-R9 needs a reviewer of a family other than the author's at every seat, and the
-only agent-CLI driver today is Claude Code's (P5). R6 can seat a second family
+R9 needs a reviewer of a family other than the author's at every seat, and
+before this unit the only agent-CLI driver was Claude Code's (P5). R6 can seat a second family
 through an OpenAI-compatible endpoint, but its agent loop is the driver's own,
 not a vendor's. This unit adds a driver that runs the Codex CLI inside the
 Olympus sandbox, as P5 runs Claude Code, so the line has a second vendor
@@ -3598,8 +3599,8 @@ so.
 - [#232](https://github.com/mikev10/olympus/issues/232) (a finding outcome that proves the problem fixed) joins R11, the
   first reader that needs "fixed" rather than "addressed". It opens with a
   contract amendment.
-- [#229](https://github.com/mikev10/olympus/issues/229) (the "resolved" rate measures a covered edit, not a fix) is the
-  amendment A-R28-02, open as #233, and closes with it.
+- [#229](https://github.com/mikev10/olympus/issues/229) (the "resolved" rate measures a covered edit, not a fix) was the
+  amendment A-R28-02, which landed as #233.
 - [#218](https://github.com/mikev10/olympus/issues/218) (the nightly review seat's record names no harness image) is an
   **amendment**: a field on a Vault type, which R53's decision record
   recorded as contract work rather than unit work. It lands before the next
