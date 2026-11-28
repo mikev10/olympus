@@ -1058,6 +1058,15 @@ export async function lockApproved(ctx: LineContext, station: DraftStation, appr
   const base = basePath(workspaces, ctx.run.id);
   let lock: DraftLockRecord;
   if (drafts.locked === null) {
+    // A path the base holds with other bytes than the draft is refused before the lock is recorded. Once it is
+    // recorded a resume finishes the write (`settleBase`), which cannot tell a file a stop left half-written from one
+    // that was there first, so a collision found only afterwards would be overwritten by a stop and a resume (R63).
+    const collided: Array<{ path: string; expected: string; actual: string }> = [];
+    for (const file of record.files) {
+      const there = await fileAt(base, file.path);
+      if (there !== undefined && there.sha256 !== file.sha256) collided.push({ path: file.path, expected: file.sha256, actual: there.sha256 });
+    }
+    if (collided.length > 0) return recordTamper(ctx, station, null, collided, { phase: 'draft-lock' }, null);
     // The digest the base will have, computed on a copy, so the base itself is changed only once the lock is recorded.
     const scratch = scratchPath(workspaces, ctx.run.id, `lock.${station}`);
     await copyTree(base, scratch);

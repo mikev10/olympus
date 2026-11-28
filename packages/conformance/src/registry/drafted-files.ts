@@ -10,16 +10,17 @@
  * server held in process, as the I1b assertions do.
  */
 import { createHash } from 'node:crypto';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BuiltGraph, RunOutcome } from '@olympus-ai/api';
 import type { ApprovalKey } from '@olympus-ai/core';
-import type { DraftRecord } from '@olympus-ai/vault';
+import type { DraftRecord, Vault } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import { withFakeGitHub } from '../kit/fake-github.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { artifactsFor, awaiting, drafting, HELLO_CHECK, lastAttempt } from './drafting.js';
-import { baseOf, readRecord, withLine, type LineRig } from './line.js';
+import { around } from './line-assertions.js';
+import { baseOf, readRecord, refusalOf, withLine, type LineRig } from './line.js';
 
 const api = async () => import('@olympus-ai/api');
 
@@ -173,4 +174,65 @@ export const DRAFTED_TESTS_SHIP_WITH_THE_CHANGE: LocalAssertion = runtime({
   },
 });
 
-export const R63_I3: LocalAssertion[] = [RUN_WRITES_NOTHING_INTO_THE_CHECKOUT, DRAFTED_TESTS_SHIP_WITH_THE_CHANGE];
+export const DRAFT_OVER_A_BASE_FILE_IS_REFUSED_BEFORE_ITS_LOCK: LocalAssertion = runtime({
+  id: 'I3.draft-over-a-base-file-is-refused-before-its-lock',
+  title:
+    'an approved draft naming a path the base holds with other bytes when the lock begins is refused as a tamper before its lock is recorded, so no stop and resume can finish the write over it: the base keeps the bytes it held, no draft lock is committed for the station, and a resume refuses the base',
+  run: async () => {
+    await withLine('r63-collision-', async (rig) => {
+      const { admitRun, approveStation, resumeRun } = await api();
+      const r = await drafting(rig);
+      const admission = await admitRun(await r.request());
+      if (!admission.ok) throw new Error(`R63: the drafting run was refused at admission as ${admission.reason}`);
+      awaiting(await admission.admitted.drive(), 'spec:1', 'a drafted spec');
+      const spec = lastAttempt(await rig.state(), 'spec');
+      const draft = spec.draft;
+      if (draft === null) throw new Error('R63 control: the spec draft was not recorded');
+      const real = await r.components();
+      const approved = await approveStation({ runId: rig.runId, key: 'spec:1', draft: spec.sha256, approvedBy: 'conformance', vault: real.vault, workspaces: real.workspaces });
+      if (!approved.ok) throw new Error(`R63 control: approving the spec draft was refused as ${approved.reason}`);
+
+      // Admission refuses a commit that holds the run's draft directory, and a resume refuses a base that is not
+      // the one recorded, so the only way a file is in the way is for it to appear once the lock has begun: here,
+      // as the lock reads the approved draft back. Then the process stops at its first step after a draft lock is
+      // committed, which is the point from which a resume would finish the write.
+      const path = `.drafts/${rig.runId}/spec.md`;
+      const inTheWay = '# A file that was there before the draft was written';
+      const base = await baseOf(rig);
+      const stopped = new Error('R63: the process stopped after the draft lock was committed');
+      const placed = { done: false };
+      const stopping: Vault = {
+        ...around(real.vault, {}),
+        read: async (ref) => {
+          if (!placed.done && ref.hash === draft.hash) {
+            placed.done = true;
+            await mkdir(join(base, '.drafts', rig.runId), { recursive: true });
+            await writeFile(join(base, ...path.split('/')), inTheWay);
+          }
+          return real.vault.read(ref);
+        },
+        readLocks: async (runId) => {
+          if ((await real.vault.readRunState(runId)).drafts.spec?.locked != null) throw stopped;
+          return real.vault.readLocks(runId);
+        },
+      };
+      const first: unknown = await resumeRun({ runId: rig.runId, components: { ...real, vault: stopping } }).catch((error: unknown) => error);
+      if (!placed.done) throw new Error('R63 control: the lock never read the approved draft, so nothing was put in its way');
+      if (first === stopped) throw new Error('R63: the draft lock was committed before the collision was checked, so a stop there leaves a resume to overwrite the file');
+      if (first instanceof Error) throw first;
+      const refusal = refusalOf(first as RunOutcome, 'a draft over a file the base holds');
+      if (refusal.transition.reason !== 'lock-tamper' || !refusal.transition.tampered.some((t) => t.path === path)) {
+        throw new Error(`R63: a draft over a file the base holds was ${JSON.stringify(refusal.transition)}, not refused as a tamper naming it`);
+      }
+      if ((await rig.state()).drafts.spec?.locked != null) throw new Error('R63: a draft lock was committed for a draft that was refused');
+      if ((await readFile(join(base, ...path.split('/')), 'utf8')) !== inTheWay) throw new Error('R63: the refused draft replaced the file the base held');
+
+      // A resume does not go on: the base is no longer the one the run's records name, and it is refused as such.
+      const resumed: unknown = await resumeRun({ runId: rig.runId, components: await r.components() }).catch((error: unknown) => error);
+      if (!(resumed instanceof Error) || !resumed.message.includes('refusing to resume')) throw new Error(`R63: a resume after the refused draft was ${JSON.stringify(resumed)}, not a refusal of the base`);
+      if ((await readFile(join(base, ...path.split('/')), 'utf8')) !== inTheWay) throw new Error('R63: a resume replaced the file the base held');
+    });
+  },
+});
+
+export const R63_I3: LocalAssertion[] = [RUN_WRITES_NOTHING_INTO_THE_CHECKOUT, DRAFTED_TESTS_SHIP_WITH_THE_CHANGE, DRAFT_OVER_A_BASE_FILE_IS_REFUSED_BEFORE_ITS_LOCK];
