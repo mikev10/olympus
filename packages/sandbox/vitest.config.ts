@@ -2,6 +2,8 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    // Before any test, what a killed run left on the shared daemon is removed (#260).
+    globalSetup: ['./test/sweep-setup.ts'],
     include: ['test/**/*.test.ts'],
     // Provisioning a container, and on a cold host pulling its image, is slower
     // than a default test. The bound is generous rather than absent: a hung

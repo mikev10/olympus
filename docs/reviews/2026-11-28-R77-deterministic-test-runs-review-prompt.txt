@@ -1,0 +1,149 @@
+The code under review is in the file
+`2026-11-28-R77-deterministic-test-runs-review-bundle.txt` (SHA-256 07a450a2172fcd7c3dae73b0d66bc857fb065c56c55596281e6d3528cf52a02c) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing three reliability fixes in the record store and the container
+sandbox of a TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries software work through a fixed line of
+stations and records what happened in a store it calls the Vault. Agents run in
+Docker containers that a "local provider" creates, together with proxy and
+relay containers and the networks between them. This change does three things.
+A process waiting on a lock that guards the build of a container image tag now
+keeps waiting when the lock's holder file is empty or half written, instead of
+failing. The Vault's `readDecisions` now lists a run's enforcement decisions in
+the order they were recorded, kept as numbered directories beside the records,
+so that of two decisions carrying the same timestamp the one written last is
+read as the latest. And every container and network the local provider creates
+carries an ownership label, with a sweep, run before each package's tests, that
+removes labelled leftovers of runs that never reached their teardown.
+
+The bundle's range also carries documentation and contributor-tooling
+instructions (files under `.claude/skills/`, `CLAUDE.md`, `CONTRIBUTING.md`,
+`README.md`, `scripts/test/`, one changeset) that reached the main branch in
+the same range. They are not this change's work. You may report on them, and
+say so when a finding is about them.
+
+It must hold against a capable, motivated party trying to make a run read as
+something its records do not say, take a lock another process holds, or have
+the sweep remove a container or network that is live or that it does not own.
+Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls when processes start and stop, including a process killed
+between any two filesystem or Docker operations; how many processes write and
+read one run's decisions, or wait on one lock, at the same moment; what other
+sessions on the same machine do with the one shared Docker daemon, including
+containers and networks they create, start, and stop while a sweep is running;
+and the `labels` option a caller passes to the local provider. It does not
+control the components the runtime is wired with — the Vault, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running inside
+the runtime's own process. It does not write to the Vault's directory or to the
+lock's directory directly, and it does not control the Docker daemon itself.
+
+The invariants at stake:
+
+- Fail closed. A missing check, a missing capability, or a fact that cannot be
+  read ends in a refusal. Nothing degrades silently and nothing warns and
+  continues. For the lock, a holder that stays unreadable must end in a refusal
+  at the deadline and never in a second holder. For the sweep, the safe
+  direction is the opposite one: anything whose state, age, or membership
+  cannot be read is left in place.
+- The runtime derives status; the model never reports it. Whether a run stands
+  refused is read from the runtime's own decision records, so which record is
+  read as the latest decides what the run's status is.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. A test that would pass with the fix removed proves
+  nothing.
+- One Docker daemon is shared by every session on a machine. The sweep finds
+  objects by the ownership label and by nothing else, never by a name prefix,
+  never removes an unlabelled object, and never removes a running container.
+
+The mechanisms that matter most:
+
+- `withTagLock` in `packages/sandbox/src/local/image.ts`: how a waiter reads the holder file, and what it does when the read or the parse fails.
+- `LocalVault`'s decision order in `packages/vault/src/local/vault.ts`: a numbered directory claimed by `mkdir`, an empty file inside it named for the decision's hash, the record stored after, and `readDecisions` assembling the list from those and from records that have no place.
+- The ownership label in `packages/sandbox/src/local/labels.ts` and `provider.ts`: where it is added, and the refusal of a caller's label with the same key.
+- `sweepLabelled` in `packages/sandbox/src/local/sweep.ts`: the daemon's clock, the state and age checks, removal without `--force`, the network membership check, and its call from `packages/sandbox/test/sweep-setup.ts` as each vitest config's `globalSetup`.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+- removing a running container, whoever owned it. A run killed while its
+  containers still run leaves them until they stop, so #260's "killing a
+  run and starting a new one leaves no orphans" is met only for what has
+  stopped
+- matching by name prefix, `docker network prune`, and anything unlabelled,
+  including what earlier runs left before the label existed
+- images and build cache
+- #254, a second tag-lock failure, unless the #253 fix proves to be the
+  same fault
+- any change to what a decision record holds
+- CI workflows. Runners start clean; the sweep is for a shared local daemon
+
+Absent work listed here is not a defect. Numbers such as #253, #254, #259, and
+#260 are issue numbers, and ids such as R77, A-R77-01, or D-P14-02 name units
+and recorded decisions in documents you do not have; none of them needs
+resolving to review the code.
+
+THE QUESTION
+
+How would two processes come to hold one image tag's lock, or a waiter fail
+while the lock is honestly held? How would `readDecisions` return a run's
+decisions in an order other than the one they were recorded in, lose one, or
+let a reader take an earlier decision for the latest? And how would the sweep
+remove a container or network that belongs to a live run, to another session,
+or to nobody it can name, or be made to remove nothing while reporting that all
+is well?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

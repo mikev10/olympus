@@ -27,8 +27,8 @@
  * contend on the real `commitRunState` rather than on a re-implementation of
  * it (`I5.stale-commit-is-refused-under-contention`).
  */
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import { dirname, join, posix, relative, resolve, win32 } from 'node:path';
 import type { CandidateId, RunId, RunState, StationId, TaskResult, VaultRef, VaultRefKind } from '@olympus-ai/core';
@@ -865,6 +865,43 @@ async function hashArtifact(root: string, path: string): Promise<string> {
   }
 }
 
+/** Under a run's order directory: the marks of decisions stored and not yet placed. */
+const PENDING = 'pending';
+
+/** How often a rename onto a free number is tried again before its error is the answer. */
+const RENAME_TRIES = 5;
+
+/** The names in `dir`. An absent directory has none. */
+async function namesIn(dir: string): Promise<string[]> {
+  try {
+    return await readdir(dir);
+  } catch (error) {
+    if (isAbsent(error)) return [];
+    throw error;
+  }
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch (error) {
+    if (isAbsent(error)) return false;
+    throw error;
+  }
+}
+
+/** The numbers of the places in a run's order directory, ascending. An absent directory has none. */
+async function placesIn(dir: string): Promise<number[]> {
+  const names = await namesIn(dir);
+  return names.filter((name) => /^[1-9][0-9]*$/.test(name)).map(Number).sort((x, y) => x - y);
+}
+
+/** Where a run's decisions are numbered as they are recorded. Beside `objects/`, so that directory holds hash-named records and nothing else. */
+function decisionOrderDir(store: string, runId: string): string {
+  return join(runDir(store, runId), 'order', 'decision');
+}
+
 function objectFile(store: string, ref: VaultRef): string {
   if (!KINDS.includes(ref.kind)) throw new Error(`LocalVault: '${ref.kind}' is not a Vault reference kind`);
   if (!/^[0-9a-f]{64}$/.test(ref.hash)) throw new Error(`LocalVault: '${ref.hash}' is not a SHA-256 digest`);
@@ -1091,12 +1128,94 @@ export class LocalVault implements Vault {
   recordDecision(d: EnforcementDecision): Promise<VaultRef> {
     const problem = decisionProblem(d);
     if (problem !== undefined) return Promise.reject(new Error(`LocalVault: refusing an enforcement decision: ${problem}`));
-    return storeObject(this.#store, d.runId, 'decision', d);
+    return this.#storeInOrder(d.runId, d);
   }
 
-  /** Every decision file under the run, by its name; the name is the hash, so each ref reads back the file it names. */
-  readDecisions(runId: RunId): Promise<readonly VaultRef[]> {
-    return this.#objects(runId, 'decision');
+  /**
+   * The decision first, then its place, given in one step (A-R77-01).
+   *
+   * A decision is recorded at the moment its place appears, and not before.
+   * The place is a directory holding one empty file named for the decision's
+   * hash. It is made under a name no reader lists and renamed onto the next
+   * number, and a rename of a directory that is not empty onto a number
+   * already taken is refused, so two writers cannot hold one number and no
+   * reader meets a place that is claimed and not yet named.
+   *
+   * Until then the decision is stored and marked pending, which is how
+   * `readDecisions` tells it from a record stored before places were kept. A
+   * writer that stops before the rename leaves a decision that is never
+   * listed; its retry is given a place when the retry is made.
+   */
+  async #storeInOrder(runId: RunId, d: EnforcementDecision): Promise<VaultRef> {
+    const bytes = encode(d);
+    const ref: VaultRef = { runId, kind: 'decision', hash: sha256(bytes) };
+    const dir = decisionOrderDir(this.#store, runId);
+    const file = objectFile(this.#store, ref);
+    // A record already stored is listed already, or is another writer's to mark: marking it here would hide it.
+    if (!(await exists(file))) await createExclusive(join(dir, PENDING, ref.hash), new Uint8Array());
+    await createExclusive(file, bytes);
+    const claim = join(dir, `claim-${randomUUID()}`);
+    await mkdir(claim, { recursive: true });
+    await writeFile(join(claim, ref.hash), new Uint8Array(), { flag: 'wx' });
+    let n = ((await placesIn(dir)).at(-1) ?? 0) + 1;
+    let refusedFree = 0;
+    for (;;) {
+      const place = join(dir, String(n));
+      try {
+        await rename(claim, place);
+        return ref;
+      } catch (error) {
+        if (await exists(place)) {
+          // Another writer took the number; the next one up is then the lowest that can be free.
+          n += 1;
+          refusedFree = 0;
+          continue;
+        }
+        // Windows refuses a rename while another process has the directory open, as a scanner does for a moment.
+        refusedFree += 1;
+        if (refusedFree > RENAME_TRIES) throw error;
+        await new Promise((done) => setTimeout(done, 20 * refusedFree));
+      }
+    }
+  }
+
+  /**
+   * Every decision under the run, in the order recorded (A-R77-01). The name
+   * is the hash, so each ref reads back the file it names.
+   *
+   * Three readings, in this order, because each is taken while writers run:
+   * the stored records, then the pending marks, then the places. A record is
+   * marked before it is stored and placed after, so a stored record with no
+   * place and no mark was stored before places were kept. Those come first,
+   * by hash. One with a mark and no place is not recorded yet. A place is
+   * only ever given to a stored record, so every place read is listed while
+   * its record is still there, and one that holds anything but one hash is
+   * refused, never guessed at (I5).
+   */
+  async readDecisions(runId: RunId): Promise<readonly VaultRef[]> {
+    const stored = await this.#objects(runId, 'decision');
+    const dir = decisionOrderDir(this.#store, runId);
+    const pending = new Set(await namesIn(join(dir, PENDING)));
+    // Places are given out with no gaps, so a number past a gap is a listing that raced a writer: stop before it.
+    const numbers = (await placesIn(dir)).filter((n, at) => n === at + 1);
+    const present = new Set(stored.map((ref) => ref.hash));
+    const placed = await Promise.all(numbers.map(async (n) => {
+      const place = join(dir, String(n));
+      const names = await readdir(place);
+      const hash = names.length === 1 ? names[0] : undefined;
+      if (hash === undefined || !/^[0-9a-f]{64}$/.test(hash)) {
+        throw new Error(`LocalVault: ${place} does not hold one decision's hash, so the order of ${runId}'s decisions cannot be read`);
+      }
+      // Stored after the first reading, or gone from the store since it was placed. The second is not this
+      // method's to judge: the nightly re-hash reports a missing record, and the list goes on without it.
+      return present.has(hash) || (await exists(objectFile(this.#store, { runId, kind: 'decision', hash }))) ? hash : null;
+    }));
+    const inOrder = [...new Set(placed)].filter((hash): hash is string => hash !== null);
+    const known = new Set(inOrder);
+    return [
+      ...stored.filter((ref) => !known.has(ref.hash) && !pending.has(ref.hash)),
+      ...inOrder.map((hash): VaultRef => ({ runId, kind: 'decision', hash })),
+    ];
   }
 
   /** Every usage file under the run, referenced from run state or not (A-I1a-05). */

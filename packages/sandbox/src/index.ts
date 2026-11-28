@@ -10,3 +10,5 @@ export * from './local/browse.js';
 export * from './local/refusal.js';
 export { DockerUnavailable, WINDOWS_COMMAND_LINE_LIMIT, windowsCommandLineLength, type DaemonFacts } from './local/docker.js';
 export * from './local/image.js';
+export { OWNER_LABEL_KEY, OWNER_LABEL_VALUE } from './local/labels.js';
+export { SWEEP_STALE_MS, sweepLeftovers, type KeptReason, type SweepOptions, type SweepReport, type SweptObject } from './local/sweep.js';

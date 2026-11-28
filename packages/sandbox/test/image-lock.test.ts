@@ -125,4 +125,39 @@ describe('one build of a tag at a time (A-R53-02)', () => {
 
     await expect(recordedImage({ tag, context: await context(), buildArgs: { BASE: TEST_IMAGE }, records, lockWaitMs: 1_500 })).rejects.toThrow(/still held/);
   }, 120_000);
+
+  // #253: a holder makes the lock, then names itself. A waiter that reads between the two finds the file empty or part written.
+  test.each([
+    ['empty', ''],
+    ['part written', '{"host":'],
+    ['not an object', 'null\n'],
+  ])('a lock whose holder file is %s is waited on like one that cannot be read, never failed on', async (_state, text) => {
+    const records = await temp('a-r53-02-records-');
+    const tag = testTag();
+    const lock = `${recordDirectory(records, tag)}.lock`;
+    await mkdir(lock, { recursive: true });
+    await writeFile(join(lock, 'holder'), text);
+
+    const refusal = await recordedImage({ tag, context: await context(), buildArgs: { BASE: TEST_IMAGE }, records, lockWaitMs: 1_500 }).then(() => null, (error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(SandboxRefusal);
+    expect((refusal as Error).message).toMatch(/still held/);
+    await expect(docker('image', 'inspect', '--format', '{{.Id}}', tag)).rejects.toThrow();
+    expect(await readdir(lock)).toEqual(['holder']);
+  }, 120_000);
+
+  test('a waiter whose holder names itself late is handed the image once the holder lets go', async () => {
+    const records = await temp('a-r53-02-records-');
+    const tag = testTag();
+    const lock = `${recordDirectory(records, tag)}.lock`;
+    await mkdir(lock, { recursive: true });
+    await writeFile(join(lock, 'holder'), '');
+    const release = setTimeout(() => void rm(lock, { recursive: true, force: true }), 1_000);
+    try {
+      const id = await recordedImage({ tag, context: await context(), buildArgs: { BASE: TEST_IMAGE }, records });
+      expect(await docker('image', 'inspect', '--format', '{{.Id}}', tag)).toBe(id);
+    } finally {
+      clearTimeout(release);
+    }
+  }, 120_000);
 });

@@ -72,7 +72,8 @@ export const REFUSED_RUN_READS_REFUSED: LocalAssertion = runtime({
           runId: rig.runId,
           taskId: null,
           station: state.station,
-          decidedAt: new Date().toISOString(),
+          // One time for all three: the latest is then the one written last, and no clock decides it (#259).
+          decidedAt: '2026-01-01T00:00:00.000Z',
           occurrence: randomUUID(),
           decision: { cause: 'station-refused', decidedBy: 'line', refusal, ...(stateVersion === undefined ? {} : { stateVersion }) },
           collectedBy: 'runtime',

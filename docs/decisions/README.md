@@ -103,6 +103,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R60.md](R60.md) | A-R60-01: what R60 builds, and the contract changes it opens with |
 | [R61.md](R61.md) | A-R61-01: R61's saving is measured in `report`, not in the benchmark |
 | [R66.md](R66.md) | R66 — The relay meters what it forwards, and starts on Windows |
+| [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |

@@ -2,6 +2,8 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    // Before any test, what a killed run left on the shared daemon is removed (#260).
+    globalSetup: ['../sandbox/test/sweep-setup.ts'],
     include: ['test/paid/**/*.test.ts'],
     // This suite owns external assertions, so the registry counts one only
     // after reconciling it against the report this reporter writes

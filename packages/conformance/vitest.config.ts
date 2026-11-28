@@ -10,6 +10,8 @@ export default defineConfig({
     alias: conformanceAliases(),
   },
   test: {
+    // Before any test, what a killed run left on the shared daemon is removed (#260).
+    globalSetup: ['../sandbox/test/sweep-setup.ts'],
     include: ['test/**/*.test.ts'],
     // Fixture compilation loads @types/node once per worker; allow for it.
     testTimeout: 60_000,

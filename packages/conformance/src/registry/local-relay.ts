@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { LocalDockerProvider, MeterReading, RelayBudget, RelayMeter, RelaySpec, SandboxHandle } from '@olympus-ai/sandbox';
 import { runtime } from '../kit/assert.js';
-import { dockerHas, refusalFrom, specFor, withSandboxDirs, type SandboxDirs } from './local-sandbox.js';
+import { dockerHas, fixtureLabel, refusalFrom, specFor, withSandboxDirs, type SandboxDirs } from './local-sandbox.js';
 
 const docker = promisify(execFile);
 
@@ -125,7 +125,7 @@ async function startUpstream(name: string, network: string, certificate: { cert:
   await docker(
     'docker',
     [
-      'run', '--detach', '--init', '--name', name, '--network', network, '--network-alias', UPSTREAM_HOST,
+      'run', '--detach', '--init', '--name', name, ...(await fixtureLabel()), '--network', network, '--network-alias', UPSTREAM_HOST,
       '--env', 'UPSTREAM_KEY', '--env', 'UPSTREAM_CERT', '--env', 'UPSTREAM_EXPECTED',
       EGRESS_PROXY_IMAGE, 'node', '--eval', UPSTREAM_SOURCE,
     ],

@@ -174,6 +174,17 @@ export function allowlistControls(provider: LocalDockerProvider, handle: Sandbox
 }
 
 /**
+ * The ownership label, for a container a fixture starts itself. The sweep
+ * that removes what a killed run left finds containers by this key and by
+ * nothing else, so one started without it would outlive a killed run for
+ * good (#260). The value says a fixture made it, not a provider.
+ */
+export async function fixtureLabel(): Promise<string[]> {
+  const { OWNER_LABEL_KEY } = await import('@olympus-ai/sandbox');
+  return ['--label', `${OWNER_LABEL_KEY}=conformance-fixture`];
+}
+
+/**
  * An origin server the sandbox is allowed to reach, on the proxy's outbound
  * network. The sandbox is never on that network, so the only way to it is
  * through the proxy — which is what makes "reached the allowlisted host"
@@ -189,7 +200,7 @@ export async function withOrigin<T>(
 ): Promise<T> {
   const { EGRESS_PROXY_IMAGE } = await import('@olympus-ai/sandbox');
   await docker('docker', [
-    'run', '--detach', '--init', '--name', name,
+    'run', '--detach', '--init', '--name', name, ...(await fixtureLabel()),
     '--network', network, '--network-alias', name,
     EGRESS_PROXY_IMAGE, 'node', '--eval', ORIGIN_SOURCE,
   ]);
