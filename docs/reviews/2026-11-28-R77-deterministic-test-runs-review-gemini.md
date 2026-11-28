@@ -1,3 +1,47 @@
+# External review of R77, gemini, 2026-11-28
+
+An external review of R77 (a tag-lock waiter that waits on an unreadable
+holder, decisions listed in the order recorded, and an ownership label with a
+sweep of what a killed run leaves), as the runner wrote it. What was done
+about each finding is in `2026-11-28-R77-deterministic-test-runs-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-3.1-pro-preview. Family: gemini.
+  A direct `generateContent` API call to `gemini-3.1-pro-preview`, offering no
+  tools. `cleanRoom` is `null` because an API call loads no local
+  configuration.
+- **Cross-family agreement:** one finding of two. gemini-1 (the age of a
+  `created` container rests on a year-1 date parsing as no time) is about the
+  same expression as codex-5, which found the same fallback removes a
+  container whose end is unknown. Gemini raised gemini-2 alone. It judged the
+  decision order and the sweep sound; Codex's codex-1 to codex-4 found
+  otherwise, and codex-1 held when checked.
+- **Date:** 2026-11-28
+- **Bundle:** `2026-11-28-R77-deterministic-test-runs-review-bundle.txt`,
+  SHA-256 `07a450a2172fcd7c3dae73b0d66bc857fb065c56c55596281e6d3528cf52a02c`,
+  base `95ec1c8` (`reviewed/R59`), head `ae52db5` (the unit's tip after
+  merging `v2`, before the review files were committed). It held the 39
+  changed files: new files in full, modified files as function-context diffs.
+  Ten of them are documentation and contributor tooling that reached `v2`
+  in the same range and are not this unit's work. `docs/decisions/`,
+  `docs/reviews/`, `docs/plan/`, and `pnpm-lock.yaml` were excluded. Prompt:
+  `2026-11-28-R77-deterministic-test-runs-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context
+  and performed no external lookups. That is its own report and cannot be
+  checked independently.
+- **Coverage, and any gap:** items 6 and 7 were answered together: three
+  mechanisms judged sound, and the framing called the right one. Its two
+  findings are labelled a tradeoff and unclear, and belong to no numbered
+  item. Items 1, 2, 3, 4 and 5 came back empty; the reply says it found no
+  bypass, which is not the same as an answer to each. The silence on item 1
+  is the one that mattered: codex-1 is an item-1 finding in a mechanism this
+  review called sound.
+- **Citations:** line numbers refer to positions in the bundle's diffs, not
+  to the repository. Each finding was located by the construct it describes.
+
+---
+
 I had no prior context about this project, and I performed no external lookups.
 
 BASE: reviewed/R59

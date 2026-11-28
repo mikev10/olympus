@@ -1,3 +1,49 @@
+# External review of R77, codex, 2026-11-28
+
+An external review of R77 (a tag-lock waiter that waits on an unreadable
+holder, decisions listed in the order recorded, and an ownership label with a
+sweep of what a killed run leaves), as the runner wrote it. What was done
+about each finding is in `2026-11-28-R77-deterministic-test-runs-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex.
+  A headless `codex exec` run under a read-only sandbox, with recorded
+  approval policy `never`, in an empty scratch working directory and a scratch
+  config home holding only `auth.json`, with an environment of `CODEX_HOME`
+  alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** one finding of five. codex-5 (an unreadable
+  finish time falls back to the creation time) is about the same expression
+  as gemini-1, which called the fallback safe and its reliance on a year-1
+  date a coupling. Codex raised codex-1 to codex-4 alone. On the decision
+  order the two disagree: Gemini judged it sound, and codex-1 found it was
+  not.
+- **Date:** 2026-11-28
+- **Bundle:** `2026-11-28-R77-deterministic-test-runs-review-bundle.txt`,
+  SHA-256 `07a450a2172fcd7c3dae73b0d66bc857fb065c56c55596281e6d3528cf52a02c`,
+  base `95ec1c8` (`reviewed/R59`), head `ae52db5` (the unit's tip after
+  merging `v2`, before the review files were committed). It held the 39
+  changed files: new files in full, modified files as function-context diffs.
+  Ten of them are documentation and contributor tooling that reached `v2`
+  in the same range and are not this unit's work. `docs/decisions/`,
+  `docs/reviews/`, `docs/plan/`, and `pnpm-lock.yaml` were excluded. Prompt:
+  `2026-11-28-R77-deterministic-test-runs-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context,
+  performed no lookups, and ran no tests. That is its own report and cannot
+  be checked independently.
+- **Coverage, and any gap:** items 1 and 3 were answered with findings
+  (codex-1 to codex-3 and codex-5 under item 1, codex-4 under item 3). Item 2
+  was answered: no strictly tautological assertion, with two tests named as
+  insufficient. Item 4 was answered: no reachable bypass through the casts
+  shown. Item 5 was not answered under its own heading; codex-4's second half
+  (a deleted `globalSetup` fails nothing) is the nearest. Item 6 lists four
+  mechanisms judged sound within narrower bounds. Item 7 was answered: the
+  framing is appropriate, and two properties need definitions.
+- **Citations:** line numbers refer to positions in the bundle's diffs, not
+  to the repository. Each finding was located by the construct it describes.
+
+---
+
 BASE: reviewed/R59  
 HEAD: ae52db5  
 scripts/test/local-check.test.ts  
