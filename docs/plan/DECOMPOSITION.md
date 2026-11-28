@@ -4151,13 +4151,28 @@ the registry entries a changed package can affect) is maintainer tooling in
 `scripts/local-check.ts`, goes through its own pull request, and waits for
 R78 (D-R77-09).
 
-**Watch item:** [#254](https://github.com/mikev10/olympus/issues/254) (a tag-lock test failed once with
-`Unexpected end of JSON input`) was reopened on 2026-11-28 after the failure recurred on R59's
-branch. That branch did not hold R77's fix for #253, which made a waiter
-wait on an empty or part-written holder file instead of parsing it. #254
-closes on the maintainer's word once full local runs on trees that hold
-R77 have stayed clean. One recurrence on such a tree makes it a unit, with
-the failing output attached.
+**Re-placed, because the unit that held each merged without closing it:**
+- [#37](https://github.com/mikev10/olympus/issues/37) (rolled yield is build-only until review records attempts)
+  was given to R28, and R28's record does not take it up. It joins R11,
+  the first reader of a yield rolled across stations, as #232 did.
+- [#260](https://github.com/mikev10/olympus/issues/260) (containers and networks left behind by an interrupted test
+  run) was delivered by R77, all but one line: a killed run's containers
+  that are still running stay until they stop, because a running container
+  is never removed (D-R77-03). That line joins R79. Once the label names an
+  owner a sweep can test for life, R79 decides at start whether a running
+  container whose owner is proved gone may be stopped, or records the limit
+  as permanent and closes the issue. R79's out-of-scope list stands until
+  then.
+
+**Closed while placing, each with its evidence on the issue:** #71 (R25's
+property checks catch `hard-coded-output`, `docs/benchmark/v2-deterministic.json`),
+#238 (answered by R3's spec, "What a sandboxed browser cannot reach"), and
+#254 (the same fault as #253, fixed by R77; its one recurrence was on a
+tree without the fix). Two that were never one fix moved to Discussions:
+#197, the token-efficiency list (discussion #302), and #173, a question
+about the review runner's model (discussion #303). The watch item the
+backlog after R57 kept for #197 ends here: new ideas go on the discussion,
+and each that becomes work gets a unit.
 
 ### R80 — A security scan that could find nothing is refused
 
