@@ -7,7 +7,7 @@
  */
 import { propertyBaseCause } from './property.js';
 import type { BaseMismatch, StationRefusal, VaultRef } from '@olympus-ai/core';
-import type { CheckSpec, DeclaredCheckSpec } from '@olympus-ai/integrity';
+import type { CheckSpec, DeclaredCheckSpec, TestOutcome } from '@olympus-ai/integrity';
 import type { BaseRunRecord } from '@olympus-ai/vault';
 import { requiredSuites, SUITE_KINDS } from './gate.js';
 
@@ -63,7 +63,7 @@ export function baseMismatches(checks: readonly CheckSpec[], record: BaseRunReco
       mismatched.push({ checkId: check.id, declared: check.onBase, exitCode: result.exitCode, cause: 'suite-count' });
       continue;
     }
-    const unloaded = check.kind === 'acceptance' && check.onBase === 'fails' ? loadCause(check.tests, result.tests) : undefined;
+    const unloaded = check.kind === 'acceptance' && check.onBase === 'fails' ? loadCause(check.tests, (result as Partial<typeof result>).tests) : undefined;
     if (unloaded !== undefined) mismatched.push({ checkId: check.id, declared: check.onBase, exitCode: result.exitCode, cause: unloaded });
   }
   // A security check declares nothing; it runs over the base for its findings, and one with none
@@ -84,9 +84,9 @@ export function baseMismatches(checks: readonly CheckSpec[], record: BaseRunReco
  * failed a case (A-R60-01). A test that passed beside one that failed is
  * `contrary`: the check names it as failing and it did not.
  */
-function loadCause(tests: readonly string[], outcomes: BaseRunRecord['checks'][number]['tests']): BaseMismatch['cause'] | undefined {
-  // Not a list: null, or a record written before the outcome was read, which shows nothing either way (I5).
-  if (!Array.isArray(outcomes)) return 'suite-count';
+function loadCause(tests: readonly string[], outcomes: readonly TestOutcome[] | null | undefined): BaseMismatch['cause'] | undefined {
+  // No list: null, or a record written before the outcome was read, which shows nothing either way (I5).
+  if (outcomes === null || outcomes === undefined) return 'suite-count';
   const byPath = new Map(outcomes.map((o) => [o.path, o.outcome]));
   const each = tests.map((test) => byPath.get(test) ?? 'did-not-load');
   if (each.includes('did-not-load')) return 'did-not-load';

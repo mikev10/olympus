@@ -424,7 +424,10 @@ export const DRAFTED_TESTS_LOCK_AND_RUN: LocalAssertion = runtime({
       if ((await vault.readLocks(rig.runId))?.entries.some((e) => e.lockedBy === 'test-design') === true) throw new Error('R19: something was locked at test-design before the test draft was approved');
       awaiting(await approveAndResume(rig, r, 'test-design:1', attempt.sha256), 'integrate:1', 'the run after its drafted tests were approved');
       const record = await readRecord<DraftRecord>(vault, attempt.draft);
-      const drafted = helloTests(rig.runId);
+      // The test as the drafter wrote it, and the manifest as the runtime built it from the declarations (R60).
+      const manifest = `.drafts/${rig.runId}/acceptance.json`;
+      const built = record.files.find((f) => f.path === manifest);
+      const drafted: Record<string, string> = { 'checks/hello.check.cjs': HELLO_CHECK, [manifest]: Buffer.from(built?.base64 ?? '', 'base64').toString('utf8') };
       if (!sameStrings(record.files.map((f) => f.path), Object.keys(drafted))) throw new Error(`R19: the test draft recorded ${JSON.stringify(record.files.map((f) => f.path))}`);
       const locks = await vault.readLocks(rig.runId);
       for (const file of record.files) {

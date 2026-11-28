@@ -263,7 +263,7 @@ export const UNLOADED_TEST_IS_NOT_A_FAILURE: LocalAssertion = runtime({
       if (r.drivers.testCritic.requests.length !== 1) throw new Error('R60: the critic read a draft the base run had already refused');
       if (second?.baseRun == null || second.failed?.includes('base-run-passed') === true) throw new Error(`R60: the draft that loads did not hold over the base: ${JSON.stringify(second)}`);
       const standing = (await runStanding(vault, rig.runId)).standing;
-      if (standing.standing !== 'awaiting-approval' || standing.draft === null || standing.draft.base.length !== 0) throw new Error(`R60: status shows ${JSON.stringify(standing)} for a draft that held over the base`);
+      if (standing.standing !== 'awaiting-approval' || standing.draft?.base.length !== 0) throw new Error(`R60: status shows ${JSON.stringify(standing)} for a draft that held over the base`);
     });
     // The last attempt goes to a person, who is shown the cause in status.
     await withLine('r60-load-status-', async (rig) => {

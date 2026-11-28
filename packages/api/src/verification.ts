@@ -132,7 +132,7 @@ export async function execCheck(
   const directory = found.exitCode === 0 ? found.stdout.trim() : '';
   if (directory === '') return { exec: await sandbox.exec(handle, [...commandOf(check, runner)], options), tests: null };
   // A name no test can know before it starts, so a file left there earlier is never read as this run's report.
-  const report = `${directory.replace(/[\/]+$/u, '')}/${reporter.reportName(randomBytes(16).toString('hex'))}`;
+  const report = `${directory.replace(/[\\/]+$/u, '')}/${reporter.reportName(randomBytes(16).toString('hex'))}`;
   const exec = await sandbox.exec(handle, [...reporter.invocation(check.tests, report)], options);
   const read = await sandbox.exec(handle, [...reporter.read(report)]);
   return { exec, tests: read.exitCode === 0 ? reporter.outcomes(read.stdout, check.tests) : null };

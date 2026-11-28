@@ -77,7 +77,7 @@ class NodeReporter implements TestReporter {
   }
 
   reportName(token: string): string {
-    return `olympus-report-${token}.json`;
+    return `check-report-${token}.json`;
   }
 
   invocation(tests: readonly string[], reportPath: string): Argv {
@@ -103,7 +103,7 @@ class PytestReporter implements TestReporter {
   }
 
   reportName(token: string): string {
-    return `olympus-report-${token}.xml`;
+    return `check-report-${token}.xml`;
   }
 
   /**

@@ -98,7 +98,7 @@ describe('each shipped runner writes its own report where the runtime names', ()
   test('vitest keeps its console output and writes JSON beside it; the tests stay last', () => {
     const reporter = testReporter(new VitestAdapter(4));
     expect(reporter?.invocation(['a.test.ts'], '/tmp/r.json')).toEqual(['node', 'node_modules/vitest/vitest.mjs', 'run', '--reporter=default', '--reporter=json', '--outputFile.json=/tmp/r.json', './a.test.ts']);
-    expect(reporter?.reportName('ab')).toBe('olympus-report-ab.json');
+    expect(reporter?.reportName('ab')).toBe('check-report-ab.json');
   });
 
   test('jest writes JSON to the named file', () => {
