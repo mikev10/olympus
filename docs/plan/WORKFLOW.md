@@ -134,8 +134,9 @@ any work type, leaves the documents true in the same pull request:
 
 `/ship-unit` holds a unit to this before it opens the pull request, and the
 pull request names each document it changed, or says why none needed it.
-`/merge-unit` checks `STATUS.md` against the `reviewed/*` tags before it
-merges. A document found stale later is corrected by an amendment, not left
+`/merge-unit` refuses a pull request whose head does not mark the unit done,
+and checks `STATUS.md` against the `reviewed/*` tags after it tags. A document
+found stale later is corrected by an amendment, not left
 for the next unit that passes by.
 
 ## Where state lives

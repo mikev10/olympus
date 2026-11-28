@@ -316,7 +316,7 @@ the scanner image the runtime declares for it:
 - `static-analysis` runs Semgrep
   (`semgrep/semgrep@sha256:30e6afa99ebd8e7b4115d4904898108eb4bf77025819e9263f09cf14e6f6e549`)
   on a repository whose stack has a static-analysis scanner: today one with
-  a `package.json`. `config` is required, a string holding Semgrep rules
+  a `package.json`, a `pyproject.toml`, or a requirements file. `config` is required, a string holding Semgrep rules
   YAML. On a repository without one, delete this check from the example's
   `verify.json`; pinning it there is refused.
 
