@@ -607,9 +607,12 @@ async function readSpecDraft(ctx: LineContext, start: string, work: string): Pro
  * The composed bytes are what the draft's hash covers, the critic reads, and
  * the lock writes, so the test drafter's view of the repository is code's
  * wherever code could read it (I3). A file that is not JSON is kept as
- * written, for the parser to refuse.
+ * written, for the parser to refuse, and so is every file on a base that
+ * gave the runtime no fact.
  */
 function withStackFacts(file: DraftFile, facts: StackFacts): DraftFile {
+  // Nothing derived, nothing written over: the drafter's bytes are the part, as they were before the runtime read any fact.
+  if (facts.framework === null && facts.testCommand === null && facts.testDirectory === null) return file;
   const drafted = jsonOf(file);
   if (drafted === undefined) return file;
   const bytes = new TextEncoder().encode(`${JSON.stringify(composeRunRequirements(drafted, facts), null, 2)}\n`);

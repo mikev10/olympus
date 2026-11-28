@@ -365,8 +365,11 @@ export const SUITE_CHECK_RUNS_WHAT_IT_NAMES: LocalAssertion = runtime({
       const components = await rig.components({ sandbox: provider });
       await startRun(await rig.request(components, { artifacts: SUITE_ARTIFACTS }));
       const started = ran().filter((argv) => argv.includes(VITEST_RUNNER)).map((argv) => argv.join(' '));
-      const expected = `node ${VITEST_RUNNER} run ./${HELLO_TEST}`;
-      if (started.length !== 2 || started.some((argv) => argv !== expected)) {
+      // The runner's own invocation over the named test, with its report at a file the runtime named for that run alone (R60).
+      const expected = `node ${VITEST_RUNNER} run --reporter=default --reporter=json --outputFile.json=<a report of its own> ./${HELLO_TEST}`;
+      const [lead = '', tail = ''] = expected.split('<a report of its own>');
+      const reports = started.map((argv) => (argv.startsWith(lead) && argv.endsWith(tail) ? argv.slice(lead.length, argv.length - tail.length) : ''));
+      if (started.length !== 2 || reports.some((report) => !/check-report-[0-9a-f]{32}.json$/u.test(report)) || reports[0] === reports[1]) {
         throw new Error(`D-R15-04: the line started ${JSON.stringify(started)}; once over the base and once at verify, each exactly ${expected}`);
       }
       const vault = components.vault;

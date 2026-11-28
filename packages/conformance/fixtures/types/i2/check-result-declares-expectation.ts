@@ -16,6 +16,7 @@ export const omitted: CheckResult = { // expect-error TS2741: Property 'expectat
   suiteCount: result.suiteCount,
   findings: result.findings,
   property: result.property,
+  tests: result.tests,
   durationMs: result.durationMs,
   startedAt: result.startedAt,
 };

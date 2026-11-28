@@ -20,7 +20,7 @@ import { runtime } from '../kit/assert.js';
 import { commitFixture } from '../kit/git.js';
 import type { LocalAssertion } from '../kit/types.js';
 import {
-  HELLO_CHECK, admitAndDrive, approveAndResume, artifactsFor, awaiting, drafting, draftingPolicy, draftingScopes, helloSpec, lastAttempt, type DraftingRig,
+  HELLO_CHECK, admitAndDrive, approveAndResume, artifactsFor, awaiting, drafting, draftingPolicy, draftingScopes, helloSpec, lastAttempt, RIG_DRAFTED_CHECKS, type DraftingRig,
 } from './drafting.js';
 import { lineScope, linePolicy, readRecord, RIG_SCANNER, stubDriver, withLine, type LineRig } from './line.js';
 
@@ -71,6 +71,7 @@ async function bugFixPolicy(runTemplates: ReadonlyArray<'bug-fix'> = ['bug-fix']
   for (const [role, scope] of Object.entries(draftingScopes())) roles[role as RoleId] = withKinds(scope, kinds);
   return linePolicy({}, {
     roles,
+    draftedChecks: RIG_DRAFTED_CHECKS,
     triggers: {
       enabled: ['human', 'issue'],
       entryStation: { human: 'intake', issue: 'intake' },
