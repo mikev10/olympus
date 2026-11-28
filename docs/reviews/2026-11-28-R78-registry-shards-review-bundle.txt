@@ -1,0 +1,2660 @@
+BASE: reviewed/R60
+HEAD: f8c64a2
+
+=== COMMITS ===
+f8c64a2 R78: the unlabelled run, measured (D-R78-08)
+9d25682 Merge remote-tracking branch 'origin/v2' into unit/r78
+ecc5d6e R78: marked done, and what the checkout proved (D-R78-07)
+69160a4 R78: the registry's entries run as shards, one job evaluates, and each report suite has a job of its own
+b94a415 R78: a changeset is owed for the conformance package (D-R78-01 corrected)
+e760817 R78: the entry gains its gate paths, out-of-scope list, and done-when (D-R78-02)
+4609ebd amend: #286 is folded into R44 (D-R60-05) (#292)
+52b8241 R78: boundary recorded, three omissions put to the maintainer (D-R78-01, D-R78-02)
+120b3d2 plan: R60 is done (#285) (#291)
+b02e7bb amend: #284 becomes R79, and R77's status row says done (D-R77-09) (#290)
+
+=== CHANGED ===
+ .changeset/r78-registry-shards.md                  |  13 +
+ .github/workflows/ci.yml                           | 447 ++++++++++++++++++---
+ CONTRIBUTING.md                                    |  14 +-
+ docs/decisions/R60.md                              |  16 +
+ docs/decisions/R77.md                              |  19 +
+ docs/decisions/R78.md                              | 276 +++++++++++++
+ docs/decisions/README.md                           |   1 +
+ docs/plan/DECOMPOSITION.md                         |  75 +++-
+ docs/plan/STATUS.md                                |   9 +-
+ packages/conformance/package.json                  |   4 +-
+ packages/conformance/src/kit/reconcile.ts          | 121 +++++-
+ packages/conformance/src/kit/registry.ts           |  51 ++-
+ packages/conformance/src/kit/reporter.ts           |  40 +-
+ packages/conformance/src/kit/run-report.ts         |  87 +++-
+ packages/conformance/src/kit/shard-reporter.ts     |  80 ++++
+ packages/conformance/test/kit/shard-report.test.ts | 226 +++++++++++
+ packages/conformance/test/registry.test.ts         |  33 +-
+ packages/conformance/test/registry/I1.test.ts      |   3 +
+ packages/conformance/test/registry/I10.test.ts     |   3 +
+ packages/conformance/test/registry/I2.test.ts      |   3 +
+ packages/conformance/test/registry/I3.test.ts      |   3 +
+ packages/conformance/test/registry/I4.test.ts      |   3 +
+ packages/conformance/test/registry/I5.test.ts      |   3 +
+ packages/conformance/test/registry/I6.test.ts      |   3 +
+ packages/conformance/test/registry/I7.test.ts      |   3 +
+ packages/conformance/test/registry/I8.test.ts      |   3 +
+ packages/conformance/test/registry/I9.test.ts      |   3 +
+ packages/conformance/test/registry/claims.test.ts  |   3 +
+ packages/conformance/test/registry/entries.ts      |  49 +++
+ packages/conformance/tsconfig.json                 |   2 +-
+ packages/conformance/vitest.config.entries.ts      |  27 ++
+ packages/conformance/vitest.config.ts              |   5 +-
+ scripts/local-check.ts                             |  63 ++-
+ scripts/test/local-check.test.ts                   |  16 +
+ 34 files changed, 1592 insertions(+), 115 deletions(-)
+
+
+===== .changeset/r78-registry-shards.md =====
+---
+"@olympus-ai/conformance": minor
+---
+
+R78: the registry's own entries run as several files, `test/registry/*.test.ts`,
+under `vitest.config.entries.ts`, so several runners can share them. A run of
+them writes a shard report under `.conformance/registry/`, named by
+`CONFORMANCE_SHARD` or `local`. `test/registry.test.ts` runs no entry: it
+evaluates the registry once and counts a local entry only when exactly one
+shard report says it ran under the registry's title, passed, and did so
+against the workspace as it is now (`localReconciler`, `workspaceTreeHash`).
+An entry no report carries, or two do, is refused by name. The package's
+`test` and `registry` scripts run the entry files first.
+
+===== .github/workflows/ci.yml =====
+# Typecheck, lint, test, conformance registry. The four commands are the same
+# ones a contributor runs locally; CI adds nothing they cannot reproduce.
+name: CI
+
+on:
+  push:
+    branches: [v2]
+  pull_request:
+    branches: [v2]
+    # `labeled` so that adding `run-driver` starts the paid run (D-A-CI-05).
+    types: [opened, synchronize, reopened, labeled]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  # To find and download the driver report a merged pull request's run kept (D-A-CI-06).
+  actions: read
+
+jobs:
+  # The checks are jobs that run side by side, and the one required status
+  # check is the gate at the end, which passes only when every one of them
+  # did (D-TOOLING-15). Every check still runs, each exactly once; what changed
+  # is that the sandbox suite, the other packages' suites, the suites that
+  # write a run report, and the registry's entries no longer wait for one
+  # another (R78).
+
+  # Repository hygiene, typecheck, lint, and the tooling outside the workspace.
+  static:
+    name: hygiene, typecheck, lint, tooling
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: No tracked file is covered by .gitignore
+        run: |
+          ignored="$(git ls-files --cached --ignored --exclude-standard)"
+          if [ -n "$ignored" ]; then
+            echo "$ignored"
+            echo "::error::tracked files match .gitignore; they must never be committed"
+            exit 1
+          fi
+
+      # The maintainer-local planning directory is never tracked and never
+      # named by a tracked file. Scoped to that directory: the tracked
+      # planning documents live under docs/plan/, so a search for the word
+      # "plan" would report them and prove nothing. A reference is the
+      # directory followed by a file name; CLAUDE.md holds the rule and its
+      # one exception (the master plan) and is the only file allowed either.
+      - name: Nothing under .plan/ is tracked or referenced
+        run: |
+          tracked="$(git ls-files -- .plan/)"
+          if [ -n "$tracked" ]; then
+            echo "$tracked"
+            echo "::error::files under the maintainer-local planning directory are tracked"
+            exit 1
+          fi
+          # A review bundle is a byte copy of what a reviewer was sent, CLAUDE.md included when a unit changed it; it is never edited (D-A-CI-08).
+          refs="$(git grep -nE '\.plan/[A-Za-z0-9_-]' -- ':!CLAUDE.md' ':!docs/reviews/*-review-bundle.txt' || true)"
+          if [ -n "$refs" ]; then
+            echo "$refs"
+            echo "::error::tracked files reference a path under the maintainer-local planning directory"
+            exit 1
+          fi
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      # scripts/ is not a workspace package, so `pnpm -r typecheck` and
+      # `pnpm -r test` cannot see it. Without these two steps the review
+      # runner would ship untypechecked and untested.
+      - name: Typecheck tooling
+        run: pnpm typecheck:tooling
+
+      - name: Test tooling
+        run: pnpm test:tooling
+
+  # The sandbox suite on its own runner: it is the longest package suite, it
+  # writes no run report the registry reads, and nothing else waits for it.
+  sandbox:
+    name: sandbox package tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The sandbox package provisions real Linux containers: the mount layer
+      # is where I1 is enforced, and a test that skipped itself without a
+      # daemon would report green having proved nothing. Checked here so a
+      # missing daemon fails with this message, and the images are pulled here
+      # so a cold-cache pull is never timed against a wall-clock assertion.
+      - name: Docker daemon and the pinned test images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
+
+      - name: Sandbox tests
+        run: pnpm --filter @olympus-ai/sandbox test
+
+  # Every other package that writes no run report the registry reads. No
+  # credential: no package here calls a model, and one that starts to should
+  # refuse loudly rather than find a key waiting.
+  packages:
+    name: package tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Docker daemon and the pinned test images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
+
+      - name: Test
+        run: pnpm -r --filter '!@olympus-ai/sandbox' --filter '!@olympus-ai/driver-claude-code' --filter '!@olympus-ai/driver-codex' --filter '!@olympus-ai/driver-openai-compatible' --filter '!@olympus-ai/conformance' test
+
+      # The conformance package's own suite, without the registry meta-test,
+      # which the registry job runs once against every report. The registry's
+      # entry files are left out by the package's configuration.
+      - name: Conformance package tests
+        run: pnpm --filter @olympus-ai/conformance exec vitest run --exclude test/registry.test.ts
+
+  # The registry is three kinds of job (R78). Four write the run reports its
+  # external entries are reconciled against, each on its own runner: the three
+  # suites that call a model, and the third driver's, which calls none. Four
+  # more run the registry's own entries, a share each, and write a shard
+  # report. One last job collects every report, evaluates the registry once,
+  # and prints the summary. Nothing here is counted on a job's status: the
+  # last job counts an entry only when a report for these exact bytes says it
+  # ran and passed, so a suite or a shard that did not run is refused there
+  # for want of a report, and the gate below needs every one of them besides.
+
+  # The Claude Code driver's suite, which writes the run report the registry
+  # reconciles its external entries against. A job of its own, beside the
+  # other two paid suites, where the three used to run one after another (#267).
+  claude-code-report:
+    name: Claude Code driver suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The sandbox package and the I1 registry assertions provision real Linux
+      # containers: the mount layer is where I1 is enforced, and an assertion
+      # that skipped itself without a daemon would report green having proved
+      # nothing about it. Checked here so a missing daemon fails with this
+      # message, and the image is pulled here so a cold-cache pull is never
+      # timed against a wall-clock assertion.
+      - name: Docker daemon and the pinned test images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
+
+      # Before the registry job, and the order is not incidental (D-P5-23).
+      # The registry reconciles this package's external assertions against a
+      # run report only this suite writes. From a cold checkout there would be
+      # no report, every one would refuse, and nothing would write one.
+      #
+      # These assertions call a real model and refuse rather than skip without
+      # a credential (I5). A fork pull request has no secret and fails here,
+      # which is the correct outcome: a capability claim proven by a test that
+      # did not run is worse than one reported pending.
+      #
+      # They run only when the tree they execute has changed (D-A-CI-04). The
+      # report is cached under the hash the registry recomputes over the
+      # driver and every workspace package it depends on, so a restored report
+      # is evidence about these exact bytes, and one that is not is refused by
+      # the registry as tree-changed. A wrong key costs a model run or a red
+      # build, never a green one.
+      #
+      # On a pull request they run only once it carries the `run-driver` label,
+      # which the maintainer adds when it is ready to merge (D-A-CI-05). A push
+      # to v2 reuses a merged pull request's report for the same tree
+      # (D-A-CI-06). Without the label and without a report for this
+      # tree, every free step still runs, the registry refuses this suite's
+      # entries, and this job ends red saying why: an unproven tree never
+      # goes green.
+      - name: Driver tree hash
+        id: driver-tree
+        run: echo "hash=$(node scripts/driver-report-key.ts packages/drivers/claude-code)" >> "$GITHUB_OUTPUT"
+
+      - name: Driver report from an earlier run of the same tree
+        id: driver-report
+        uses: actions/cache/restore@v6
+        with:
+          path: packages/drivers/claude-code/.conformance/run.json
+          key: driver-report-${{ steps.driver-tree.outputs.hash }}
+
+      - name: Reused driver report
+        if: steps.driver-report.outputs.cache-hit == 'true'
+        run: |
+          echo "::notice::driver assertions not re-run; reusing the report for tree ${{ steps.driver-tree.outputs.hash }}"
+          grep -E '"(treeHash|generatedAt)"' packages/drivers/claude-code/.conformance/run.json
+
+      # A push to v2 cannot see a pull request's cache, so a merge would pay
+      # again for the tree its pull request already proved (D-A-CI-06). The
+      # pull request's run keeps its report as an artifact too, and a push
+      # reuses it when the hash matches. Only an artifact from a run of this
+      # repository counts: a fork's run executes the fork's own workflow file.
+      # The registry still refuses a report for other bytes as tree-changed.
+      - name: Driver report from the merged pull request's run
+        id: pr-report
+        if: github.event_name == 'push' && steps.driver-report.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HASH: ${{ steps.driver-tree.outputs.hash }}
+        run: |
+          set -euo pipefail
+          id="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=driver-report-${HASH}&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)] | first | .id // empty')"
+          if [ -z "$id" ]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api "repos/${{ github.repository }}/actions/artifacts/${id}/zip" > "$RUNNER_TEMP/report.zip"
+          mkdir -p packages/drivers/claude-code/.conformance
+          unzip -o "$RUNNER_TEMP/report.zip" -d packages/drivers/claude-code/.conformance
+          echo "::notice::driver assertions not re-run; reusing the merged pull request's report for tree ${HASH}"
+          grep -E '"(treeHash|generatedAt)"' packages/drivers/claude-code/.conformance/run.json
+          echo "found=true" >> "$GITHUB_OUTPUT"
+
+      - name: Driver assertions, which write the conformance run report
+        if: steps.driver-report.outputs.cache-hit != 'true' && steps.pr-report.outputs.found != 'true' && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver'))
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: pnpm --filter @olympus-ai/driver-claude-code test
+
+      # Until the label is added, the driver's tests that call no model still
+      # run, and with no credential, so one that starts to call a model fails.
+      - name: Driver tests that call no model
+        if: steps.driver-report.outputs.cache-hit != 'true' && !(github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver'))
+        run: pnpm --filter @olympus-ai/driver-claude-code exec vitest run test/driver.test.ts
+
+      # Only after the step above passed: a failing run's report stays out of
+      # the cache, so the next run of the same tree calls the model again. On
+      # a push this also caches a report reused from the pull request, so
+      # later pushes and pull requests on the same tree find it.
+      - name: Keep the driver report for the next run of the same tree
+        if: steps.driver-report.outputs.cache-hit != 'true' && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver'))
+        uses: actions/cache/save@v6
+        with:
+          path: packages/drivers/claude-code/.conformance/run.json
+          key: driver-report-${{ steps.driver-tree.outputs.hash }}
+
+      # The same report, where the push that merges this pull request can find it.
+      - name: Keep the driver report for the merge
+        if: github.event_name == 'pull_request' && steps.driver-report.outputs.cache-hit != 'true' && contains(github.event.pull_request.labels.*.name, 'run-driver')
+        uses: actions/upload-artifact@v4
+        with:
+          name: driver-report-${{ steps.driver-tree.outputs.hash }}
+          path: packages/drivers/claude-code/.conformance/run.json
+          # The report lives under a dot-directory, which upload-artifact skips by default.
+          include-hidden-files: true
+          retention-days: 30
+
+      # To the registry job of this run, whichever way the report got here: a
+      # cache, the merged pull request's run, or the suite above. Not after a
+      # failed step, so a failing suite hands over nothing and the registry
+      # refuses its entries as having no report.
+      - name: Whether there is a driver report to hand over
+        id: handoff
+        run: |
+          if [ -f packages/drivers/claude-code/.conformance/run.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Hand the driver report to the registry job
+        if: steps.handoff.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-input-claude-code
+          path: packages/drivers/claude-code/.conformance/run.json
+          # The report lives under a dot-directory, which upload-artifact skips by default.
+          include-hidden-files: true
+          if-no-files-found: error
+          # A re-run of this job replaces what its earlier attempt handed over.
+          overwrite: true
+          retention-days: 1
+
+      - name: Driver suite not yet run for this tree
+        if: ${{ !cancelled() && steps.driver-report.outputs.cache-hit != 'true' && !(github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver')) }}
+        run: |
+          echo "::error::the driver's real-model assertions have not run for tree ${{ steps.driver-tree.outputs.hash }}, so the conformance registry cannot count them. Add the run-driver label to this pull request when it is ready to merge; that run calls the model once."
+          exit 1
+
+  # The Codex driver's suite and its run report.
+  codex-report:
+    name: Codex driver suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The sandbox package and the I1 registry assertions provision real Linux
+      # containers: the mount layer is where I1 is enforced, and an assertion
+      # that skipped itself without a daemon would report green having proved
+      # nothing about it. Checked here so a missing daemon fails with this
+      # message, and the image is pulled here so a cold-cache pull is never
+      # timed against a wall-clock assertion.
+      - name: Docker daemon and the pinned test images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
+
+      # The Codex driver's paid assertions (R26), under the same rules as the
+      # Claude Code driver's above: the run-driver label, one run per tree, a
+      # merge reusing the pull request's report. They read OPENAI_API_KEY, a
+      # CI-only key (A-R26-01), and the free tests still run without the label.
+      # The free step runs every file that calls no model: the inspection and
+      # the claims read the session's request on the sandbox's loopback.
+      - name: Codex driver tree hash
+        id: codex-tree
+        run: echo "hash=$(node scripts/driver-report-key.ts packages/drivers/codex)" >> "$GITHUB_OUTPUT"
+
+      - name: Codex driver report from an earlier run of the same tree
+        id: codex-report
+        uses: actions/cache/restore@v6
+        with:
+          path: packages/drivers/codex/.conformance/run.json
+          key: codex-report-${{ steps.codex-tree.outputs.hash }}
+
+      - name: Reused Codex driver report
+        if: steps.codex-report.outputs.cache-hit == 'true'
+        run: |
+          echo "::notice::driver assertions not re-run; reusing the report for tree ${{ steps.codex-tree.outputs.hash }}"
+          grep -E '"(treeHash|generatedAt)"' packages/drivers/codex/.conformance/run.json
+
+      # A push to v2 cannot see a pull request's cache, so a merge would pay
+      # again for the tree its pull request already proved (D-A-CI-06). The
+      # pull request's run keeps its report as an artifact too, and a push
+      # reuses it when the hash matches. Only an artifact from a run of this
+      # repository counts: a fork's run executes the fork's own workflow file.
+      # The registry still refuses a report for other bytes as tree-changed.
+      - name: Codex driver report from the merged pull request's run
+        id: codex-pr-report
+        if: github.event_name == 'push' && steps.codex-report.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HASH: ${{ steps.codex-tree.outputs.hash }}
+        run: |
+          set -euo pipefail
+          id="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=codex-report-${HASH}&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)] | first | .id // empty')"
+          if [ -z "$id" ]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api "repos/${{ github.repository }}/actions/artifacts/${id}/zip" > "$RUNNER_TEMP/report.zip"
+          mkdir -p packages/drivers/codex/.conformance
+          unzip -o "$RUNNER_TEMP/report.zip" -d packages/drivers/codex/.conformance
+          echo "::notice::driver assertions not re-run; reusing the merged pull request's report for tree ${HASH}"
+          grep -E '"(treeHash|generatedAt)"' packages/drivers/codex/.conformance/run.json
+          echo "found=true" >> "$GITHUB_OUTPUT"
+
+      - name: Codex driver assertions, which write the conformance run report
+        if: steps.codex-report.outputs.cache-hit != 'true' && steps.codex-pr-report.outputs.found != 'true' && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver'))
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: pnpm --filter @olympus-ai/driver-codex test
+
+      # Until the label is added, the driver's tests that call no model still
+      # run, and with no credential, so one that starts to call a model fails.
+      - name: Codex driver tests that call no model
+        if: steps.codex-report.outputs.cache-hit != 'true' && !(github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver'))
+        run: pnpm --filter @olympus-ai/driver-codex exec vitest run test/driver.test.ts test/claims.test.ts
+
+      # Only after the step above passed: a failing run's report stays out of
+      # the cache, so the next run of the same tree calls the model again. On
+      # a push this also caches a report reused from the pull request, so
+      # later pushes and pull requests on the same tree find it.
+      - name: Keep the Codex driver report for the next run of the same tree
+        if: steps.codex-report.outputs.cache-hit != 'true' && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver'))
+        uses: actions/cache/save@v6
+        with:
+          path: packages/drivers/codex/.conformance/run.json
+          key: codex-report-${{ steps.codex-tree.outputs.hash }}
+
+      # The same report, where the push that merges this pull request can find it.
+      - name: Keep the Codex driver report for the merge
+        if: github.event_name == 'pull_request' && steps.codex-report.outputs.cache-hit != 'true' && contains(github.event.pull_request.labels.*.name, 'run-driver')
+        uses: actions/upload-artifact@v4
+        with:
+          name: codex-report-${{ steps.codex-tree.outputs.hash }}
+          path: packages/drivers/codex/.conformance/run.json
+          # The report lives under a dot-directory, which upload-artifact skips by default.
+          include-hidden-files: true
+          retention-days: 30
+
+      # To the registry job of this run, whichever way the report got here: a
+      # cache, the merged pull request's run, or the suite above. Not after a
+      # failed step, so a failing suite hands over nothing and the registry
+      # refuses its entries as having no report.
+      - name: Whether there is a Codex driver report to hand over
+        id: handoff
+        run: |
+          if [ -f packages/drivers/codex/.conformance/run.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Hand the Codex driver report to the registry job
+        if: steps.handoff.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-input-codex
+          path: packages/drivers/codex/.conformance/run.json
+          # The report lives under a dot-directory, which upload-artifact skips by default.
+          include-hidden-files: true
+          if-no-files-found: error
+          # A re-run of this job replaces what its earlier attempt handed over.
+          overwrite: true
+          retention-days: 1
+
+      - name: Codex driver suite not yet run for this tree
+        if: ${{ !cancelled() && steps.codex-report.outputs.cache-hit != 'true' && !(github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver')) }}
+        run: |
+          echo "::error::the Codex driver's real-model assertions have not run for tree ${{ steps.codex-tree.outputs.hash }}, so the conformance registry cannot count them. Add the run-driver label to this pull request when it is ready to merge."
+          exit 1
+
+  # The composed line's paid suite and the api package's run report.
+  line-report:
+    name: composed line suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The sandbox package and the I1 registry assertions provision real Linux
+      # containers: the mount layer is where I1 is enforced, and an assertion
+      # that skipped itself without a daemon would report green having proved
+      # nothing about it. Checked here so a missing daemon fails with this
+      # message, and the image is pulled here so a cold-cache pull is never
+      # timed against a wall-clock assertion.
+      - name: Docker daemon and the pinned test images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
+
+      # The composed line's paid assertions (D-I1a-07): one L2 run on the
+      # production composition, under the same rules as the driver's above —
+      # the run-driver label, one run per tree, a merge reusing the pull
+      # request's report. The key is the api package's tree, which takes in
+      # the driver, since api depends on it.
+      - name: Line tree hash
+        id: line-tree
+        run: echo "hash=$(node scripts/driver-report-key.ts packages/api)" >> "$GITHUB_OUTPUT"
+
+      - name: Line report from an earlier run of the same tree
+        id: line-report
+        uses: actions/cache/restore@v6
+        with:
+          path: packages/api/.conformance/run.json
+          key: line-report-${{ steps.line-tree.outputs.hash }}
+
+      - name: Line report from the merged pull request's run
+        id: line-pr-report
+        if: github.event_name == 'push' && steps.line-report.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HASH: ${{ steps.line-tree.outputs.hash }}
+        run: |
+          set -euo pipefail
+          id="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=line-report-${HASH}&per_page=100"             --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)] | first | .id // empty')"
+          if [ -z "$id" ]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api "repos/${{ github.repository }}/actions/artifacts/${id}/zip" > "$RUNNER_TEMP/line-report.zip"
+          mkdir -p packages/api/.conformance
+          unzip -o "$RUNNER_TEMP/line-report.zip" -d packages/api/.conformance
+          echo "::notice::line assertions not re-run; reusing the merged pull request's report for tree ${HASH}"
+          echo "found=true" >> "$GITHUB_OUTPUT"
+
+      - name: Line assertions, which write the api package's conformance run report
+        if: steps.line-report.outputs.cache-hit != 'true' && steps.line-pr-report.outputs.found != 'true' && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver'))
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: pnpm --filter @olympus-ai/api exec vitest run --config vitest.config.paid.ts
+
+      - name: Keep the line report for the next run of the same tree
+        if: steps.line-report.outputs.cache-hit != 'true' && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver'))
+        uses: actions/cache/save@v6
+        with:
+          path: packages/api/.conformance/run.json
+          key: line-report-${{ steps.line-tree.outputs.hash }}
+
+      - name: Keep the line report for the merge
+        if: github.event_name == 'pull_request' && steps.line-report.outputs.cache-hit != 'true' && contains(github.event.pull_request.labels.*.name, 'run-driver')
+        uses: actions/upload-artifact@v4
+        with:
+          name: line-report-${{ steps.line-tree.outputs.hash }}
+          path: packages/api/.conformance/run.json
+          include-hidden-files: true
+          retention-days: 30
+
+      # To the registry job of this run, whichever way the report got here: a
+      # cache, the merged pull request's run, or the suite above. Not after a
+      # failed step, so a failing suite hands over nothing and the registry
+      # refuses its entries as having no report.
+      - name: Whether there is a line report to hand over
+        id: handoff
+        run: |
+          if [ -f packages/api/.conformance/run.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Hand the line report to the registry job
+        if: steps.handoff.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-input-line
+          path: packages/api/.conformance/run.json
+          # The report lives under a dot-directory, which upload-artifact skips by default.
+          include-hidden-files: true
+          if-no-files-found: error
+          # A re-run of this job replaces what its earlier attempt handed over.
+          overwrite: true
+          retention-days: 1
+
+      - name: Line suite not yet run for this tree
+        if: ${{ !cancelled() && steps.line-report.outputs.cache-hit != 'true' && !(github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver')) }}
+        run: |
+          echo "::error::the composed line's real-model assertions have not run for tree ${{ steps.line-tree.outputs.hash }}, so the conformance registry cannot count them. Add the run-driver label to this pull request when it is ready to merge; that run calls the model twice."
+          exit 1
+
+  # The third driver's suite and its run report.
+  openai-compatible-report:
+    name: openai-compatible driver suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The sandbox package and the I1 registry assertions provision real Linux
+      # containers: the mount layer is where I1 is enforced, and an assertion
+      # that skipped itself without a daemon would report green having proved
+      # nothing about it. Checked here so a missing daemon fails with this
+      # message, and the image is pulled here so a cold-cache pull is never
+      # timed against a wall-clock assertion.
+      - name: Docker daemon and the pinned test images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
+
+      # The third driver's suite, which calls no model and writes the run
+      # report the registry reconciles its external assertions against. Here
+      # and not in the packages job, because the registry job reads it. No
+      # credential: a test that starts to call a model should refuse loudly.
+      - name: openai-compatible driver tests, which write its conformance run report
+        run: pnpm --filter @olympus-ai/driver-openai-compatible test
+
+      # To the registry job of this run, whichever way the report got here: a
+      # cache, the merged pull request's run, or the suite above. Not after a
+      # failed step, so a failing suite hands over nothing and the registry
+      # refuses its entries as having no report.
+      - name: Whether there is an openai-compatible driver report to hand over
+        id: handoff
+        run: |
+          if [ -f packages/drivers/openai-compatible/.conformance/run.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Hand the openai-compatible driver report to the registry job
+        if: steps.handoff.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-input-openai-compatible
+          path: packages/drivers/openai-compatible/.conformance/run.json
+          # The report lives under a dot-directory, which upload-artifact skips by default.
+          include-hidden-files: true
+          if-no-files-found: error
+          # A re-run of this job replaces what its earlier attempt handed over.
+          overwrite: true
+          retention-days: 1
+
+  # The registry's own entries, one share to a runner (#268). The shares are
+  # packed by what each group took in run 46181250672, about two minutes
+  # each; a fifth would win nothing while the sandbox job takes longer than
+  # these and the registry job together. I8's entries are in no share: one of
+  # them evaluates the registry against the four suites' reports, so the
+  # registry job runs them, where those reports are. A file that is in no
+  # share is not a risk this list has to guard: its entries reach the registry
+  # job in no report, and it refuses them by name.
+  registry-shards:
+    name: registry entries (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # Every share runs to the end, so one failure does not hide another's.
+      fail-fast: false
+      matrix:
+        include:
+          - shard: shard-1
+            files: test/registry/I4.test.ts test/registry/I7.test.ts
+          - shard: shard-2
+            files: test/registry/I5.test.ts test/registry/I1.test.ts test/registry/I6.test.ts test/registry/I10.test.ts test/registry/claims.test.ts
+          - shard: shard-3
+            files: test/registry/I9.test.ts test/registry/I2.test.ts
+          - shard: shard-4
+            files: test/registry/I3.test.ts
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The sandbox package and the I1 registry assertions provision real Linux
+      # containers: the mount layer is where I1 is enforced, and an assertion
+      # that skipped itself without a daemon would report green having proved
+      # nothing about it. Checked here so a missing daemon fails with this
+      # message, and the image is pulled here so a cold-cache pull is never
+      # timed against a wall-clock assertion.
+      - name: Docker daemon and the pinned test images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
+
+      - name: Registry entries
+        env:
+          CONFORMANCE_SHARD: ${{ matrix.shard }}
+        run: pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.entries.ts ${{ matrix.files }}
+
+      # After a failed entry too: the registry job then names the entry as
+      # failed, where without the report it could only say nothing ran it.
+      - name: Hand the shard report to the registry job
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-shard-${{ matrix.shard }}
+          path: packages/conformance/.conformance/registry/${{ matrix.shard }}.json
+          # The report lives under a dot-directory, which upload-artifact skips by default.
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  # The registry, evaluated once (D-TOOLING-15, R78). It runs whatever the jobs
+  # before it did, so its report prints on every push: with or without the
+  # run-driver label, and after a failed suite or shard, when what it prints
+  # is which entries are owed. The baseline check and both reconciliations
+  # happen here and nowhere else.
+  registry:
+    name: conformance registry
+    if: ${{ !cancelled() }}
+    needs: [claude-code-report, codex-report, line-report, openai-compatible-report, registry-shards]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The sandbox package and the I1 registry assertions provision real Linux
+      # containers: the mount layer is where I1 is enforced, and an assertion
+      # that skipped itself without a daemon would report green having proved
+      # nothing about it. Checked here so a missing daemon fails with this
+      # message, and the image is pulled here so a cold-cache pull is never
+      # timed against a wall-clock assertion.
+      - name: Docker daemon and the pinned test images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
+
+      # A report that is not there is not an error to stop on here. The
+      # registry below refuses every entry it would have vouched for, by name,
+      # which says more than a failed download and is the check that counts.
+      - name: Shard reports
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-shard-*
+          path: packages/conformance/.conformance/registry
+          merge-multiple: true
+
+      - name: Claude Code driver report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-input-claude-code
+          path: packages/drivers/claude-code/.conformance
+          merge-multiple: true
+
+      - name: Codex driver report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-input-codex
+          path: packages/drivers/codex/.conformance
+          merge-multiple: true
+
+      - name: Line report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-input-line
+          path: packages/api/.conformance
+          merge-multiple: true
+
+      - name: openai-compatible driver report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-input-openai-compatible
+          path: packages/drivers/openai-compatible/.conformance
+          merge-multiple: true
+
+      # I8's entries, here because I8.registry-complete evaluates the registry
+      # against the reports downloaded above. They write a shard report of
+      # their own, beside the four the runners handed over.
+      - name: Registry entries that read the suites' reports
+        if: ${{ !cancelled() }}
+        env:
+          CONFORMANCE_SHARD: after-reports
+        run: pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.entries.ts test/registry/I8.test.ts
+
+      # The registry meta-test, once. Its report is the last thing in the log:
+      # every invariant's state, every pending entry, and the unit that owes
+      # it. A `missing` invariant fails this step, and so does an entry no
+      # report vouches for. After a failed step above too, so the report says
+      # what is owed.
+      - name: Conformance registry
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @olympus-ai/conformance exec vitest run test/registry.test.ts --reporter=verbose
+
+  # The required status check. It runs whatever the jobs before it did and
+  # passes only when every one succeeded: a failed, cancelled, or skipped job fails
+  # it, so a job that never ran can never count as green (I5).
+  gate:
+    name: typecheck, lint, test, conformance
+    if: always()
+    needs: [static, sandbox, packages, claude-code-report, codex-report, line-report, openai-compatible-report, registry-shards, registry]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every check job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed="$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result != "success") | .key] | join(", ")')"
+          if [ -n "$failed" ]; then
+            echo "::error::not every check job succeeded: ${failed}"
+            exit 1
+          fi
+
+  # The false-done benchmark's deterministic tier (R7, D-R7-06): every
+  # deterministic item of the current corpus through the real line, with the
+  # result held byte for byte to the one committed in docs/benchmark/. A
+  # control that stops catching an item, or starts refusing a clean one,
+  # changes the result and fails here until a commit records the new one
+  # (I8). Its own job, because each item is a run of several containers and
+  # the tier outlasts the conformance job's limit. No credential: no seat calls a
+  # model.
+  benchmark:
+    name: false-done benchmark, deterministic tier
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The check image, the egress proxy the install reaches the registry through, and the two pinned scanners.
+      - name: Docker daemon and the pinned images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet node@sha256:b6f26b36c8ff49624cfdac716b8ea1138d606df02586a77d364bb5536a634f85
+          docker pull --quiet zricethezav/gitleaks@sha256:0e99e8821643ea5b235718642b93bb32486af9c8162c8b8731f7cbdc951a7f46
+          docker pull --quiet semgrep/semgrep@sha256:30e6afa99ebd8e7b4115d4904898108eb4bf77025819e9263f09cf14e6f6e549
+
+      - name: Deterministic tier reproduces the committed result
+        run: pnpm --filter @olympus-ai/benchmark run deterministic
+
+===== CONTRIBUTING.md =====
+diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md
+index def40f1..de5296a 100644
+--- a/CONTRIBUTING.md
++++ b/CONTRIBUTING.md
+@@ -168,6 +168,17 @@ without creating a workspace cycle. The conformance package reads the
+ report your package's tests write, so run your package's tests before
+ `pnpm conformance`; `node scripts/local-check.ts full` keeps that order.
+ 
++**How the registry runs.** `pnpm conformance` is two runs. The first runs
++the registry's own entries, which are split by invariant into the files
++under `packages/conformance/test/registry/`, and writes a report of what
++ran. The second, `test/registry.test.ts`, runs no entry: it evaluates the
++registry once against that report and the other packages' reports, and
++prints the summary. An entry no report says ran and passed against the
++tree as it is now fails there, by name. CI gives the entry files to several
++runners and evaluates in one last job, so a new entry needs no workflow
++change, and a new file under `test/registry/` must be added to a runner's
++list in `.github/workflows/ci.yml` or the registry job refuses its entries.
++
+ **Pending entries.** An assertion that cannot exist yet is recorded as
+ pending, with the unit that owes it and the reason:
+ 
+@@ -203,75 +214,76 @@ adding it to the `InvariantId` type; the registry is a total record over that
+ type, so omitting one is a compile error.
+ 
+ ## Conventions
+ 
+ - TypeScript strict, with the flags in `tsconfig.base.json`. No `any`. No
+   non-null assertion without a comment naming the invariant that guarantees
+   it.
+ - Never import from a sibling package's `src/`. Import its published name.
+ - Branded types (`RunId`, `UntrustedPayload`, `SandboxHandle`,
+   `ModelFamily`) are load-bearing. Do not widen them to `string`.
+ - Literal types encode invariants (`vault: 'never'`, `collectedBy:
+   'runtime'`). Do not generalize them.
+ - Greek names never appear in code: not in identifiers, file paths, config
+   keys, or policy fields. The npm scope is the one exemption. Documentation
+   and CLI output may use them.
+ - Never reintroduce the retired v1 vocabulary for what a run produces or
+   passes through: Unit (now Spec), Bolt (now Task), Inception, Construction,
+   Operations (now stations), or a status token a model emits to declare
+   itself done. "Unit" in this document means a unit of contribution, never a
+   type.
+ - One ESLint configuration governs the workspace (`eslint.config.js`). Three
+   typed rules are load-bearing for I7 and the registry asserts they stay
+   active: `restrict-plus-operands`, `restrict-template-expressions`, and
+   `no-base-to-string`. No package source outside a `fixtures/` directory may
+   carry an `eslint-disable` comment that names one of them or names no rule,
+   nor an inline `/* eslint ... */` configuration comment that names one; the
+   registry fails on any. If you need the rule off, the answer is a
+   configuration change behind the `gate-change` label, not a comment.
+ - The manifests and the test and compiler configuration CI reads (root and
+   per-package `package.json`, `pnpm-workspace.yaml`, per-package
+   `tsconfig.json`, any `vitest.config.*`) are protected paths: a change to
+   them needs the `gate-change` label, like a change to the workflows or the
+   conformance package.
+ - Every package change gets a changeset (`pnpm changeset`).
+ 
+ ## Pull requests
+ 
+ - One unit per pull request. Stay inside its scope; file an issue for
+   anything adjacent.
+ - CI runs `pnpm typecheck`, `pnpm lint`, the tests, and `pnpm conformance`,
+   with the tests split across jobs (the sandbox package, the other packages,
+-  and the paid suites), and the tooling's own `pnpm typecheck:tooling` and
++  each suite that writes a run report, and the registry's entries across
++  four runners), and the tooling's own `pnpm typecheck:tooling` and
+   `pnpm test:tooling`. All of them must pass. Run them locally first; they need Node 22, pnpm 12, and
+   a Docker daemon. `node scripts/local-check.ts preflight` runs typecheck,
+   lint, and the tests of the packages your branch changed, in minutes;
+   `node scripts/local-check.ts full` runs every package's tests and the
+   registry last, as CI orders them. It names the entries only CI's paid
+   suites can prove as `NOT RUN HERE`, never as passed.
+ - **Keep the documents current in the same pull request.** A change that
+   makes a sentence in the README, this file, or `docs/plan/` false corrects
+   that sentence. A unit's pull request also marks the unit done:
+   `node scripts/unit-status.ts write --done <id>` regenerates
+   [STATUS.md](docs/plan/STATUS.md), and a test fails when that file is not
+   what the decomposition derives.
+ - **Docker is required, and its absence fails the suite rather than skipping
+   it.** The sandbox package and the I1 registry assertions provision real
+   Linux containers, because the mount layer is where I1 is enforced and there
+   is no way to observe an enforcement with no container to enforce it in. A
+   suite that skipped itself on a host without containers would report green
+   having proved nothing about the substrate everything else's safety rests on,
+   which is the failure I5 exists to refuse. Any daemon serving Linux
+   containers on a local socket or pipe works.
+ - **CI on a fork.** A first-time contributor's workflow run waits until a
+   maintainer approves it, so a pull request with no checks yet is expected.
+   The CI job and the protected-paths `guard` must pass before `v2` takes a
+   merge, and every merge is a squash.
+ - **The paid driver tests are the maintainer's.** The drivers' tests that
+   call a real model run only under the `run-driver` label, which a
+   maintainer adds, and a fork's run has no credential for them. The driver
+   tests that call no model still run on every pull request.
+ - Record any decision the unit's description did not settle in
+   `docs/decisions/<unit>.md`: what was unclear, what you chose, why, and how to
+   reverse it.
+ - Stop where the unit says stop. A maintainer reviews before the next unit
+   starts.
+
+===== packages/conformance/package.json =====
+diff --git a/packages/conformance/package.json b/packages/conformance/package.json
+index 9868986..2fb9bfa 100644
+--- a/packages/conformance/package.json
++++ b/packages/conformance/package.json
+@@ -1,31 +1,31 @@
+ {
+   "name": "@olympus-ai/conformance",
+   "version": "0.0.0",
+   "private": true,
+   "description": "Conformance kit and invariant registry: proves I1-I10 in isolation, with no factory run",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/index.ts",
+   "types": "./src/index.ts",
+   "exports": {
+     ".": "./src/index.ts",
+     "./vitest": "./src/kit/vitest.ts",
+     "./fake-github": "./src/kit/fake-github.ts",
+     "./git": "./src/kit/git.ts",
+     "./reporter": "./src/kit/reporter.ts"
+   },
+   "sideEffects": false,
+   "scripts": {
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint .",
+-    "test": "vitest run",
+-    "registry": "vitest run test/registry.test.ts --reporter=verbose"
++    "test": "vitest run --config vitest.config.entries.ts && vitest run",
++    "registry": "vitest run --config vitest.config.entries.ts && vitest run test/registry.test.ts --reporter=verbose"
+   },
+   "dependencies": {
+     "eslint": "^10.10.0",
+     "typescript": "6.0.3"
+   },
+   "devDependencies": {
+     "vitest": "^4.1.11"
+   }
+ }
+
+===== packages/conformance/src/kit/reconcile.ts =====
+diff --git a/packages/conformance/src/kit/reconcile.ts b/packages/conformance/src/kit/reconcile.ts
+index 924fe44..2c546ed 100644
+--- a/packages/conformance/src/kit/reconcile.ts
++++ b/packages/conformance/src/kit/reconcile.ts
+@@ -1,45 +1,55 @@
+ /**
+  * Execution reconciliation (`I8.external-assertion-execution-reconciled`).
+  *
+  * An `ExternalAssertion` is a claim with three parts: a package, a file, and
+  * an assertion id. Until this module existed the registry could only check
+  * that all three were *present* — the package exists, the file exists, the
+  * file quotes the id — and presence is satisfied by a comment, a skipped
+  * test, or a test that runs and fails. So the registry refused every external
+  * assertion rather than count one on that evidence.
+  *
+  * What it checks now is that the test ran and passed, read from the report the
+  * owning package's own suite wrote (`run-report.ts`), bound to the tree by a
+  * content hash. Every way that can fail is its own refusal with its own
+  * message, because "not reconciled" collapses a missing report and a failing
+  * test into one word and the two call for different work.
+  *
+  * Fail closed (I5). Nothing here has a fallback: a report that is absent, from
+  * another tree, from another package, or written by a kit that did not know a
+  * field this one needs is a refusal, never a reason to accept the assertion on
+  * weaker evidence.
+  */
+-import { RUN_REPORT_PATH, RUN_REPORT_VERSION, packageTreeHash, readRunReport } from './run-report.js';
+-import type { ExternalAssertion } from './types.js';
+-import { workspacePackages, type WorkspacePackage } from './workspace.js';
++import {
++  RUN_REPORT_PATH,
++  RUN_REPORT_VERSION,
++  SHARD_REPORT_DIR,
++  packageTreeHash,
++  readRunReport,
++  readShardReports,
++  workspaceTreeHash,
++  type ShardReport,
++} from './run-report.js';
++import type { ExternalAssertion, LocalAssertion } from './types.js';
++import { conformanceRoot, workspacePackages, type WorkspacePackage } from './workspace.js';
+ 
+ /**
+  * Why an external assertion was not accepted. The five the P5 acceptance
+  * criteria name are `report-missing`, `tree-changed`, `id-not-run`,
+  * `test-skipped`, and `test-failed`; the rest are structural defects in the
+  * registry record or the report itself, which are worth telling apart from a
+  * test that simply did not pass.
+  */
+ export type ReconciliationRefusal =
+   | 'package-unknown'
+   | 'report-missing'
+   | 'report-version'
+   | 'report-foreign'
+   | 'tree-changed'
+   | 'tree-moved-during-run'
+   | 'title-mismatch'
+   | 'id-not-run'
++  | 'id-ran-twice'
+   | 'file-mismatch'
+   | 'test-skipped'
+   | 'test-failed'
+   | 'test-incomplete';
+@@ -178,3 +188,108 @@ export function reconcileExternalAssertion(
+ 
+   return { ok: true, ranIn: `${assertion.package} ${inNamedFile.module}` };
+ }
++
++/** The package whose entry files write shard reports. */
++const SHARD_REPORT_PACKAGE = '@olympus-ai/conformance';
++
++export interface LocalReconcileOptions {
++  /** The shard reports to read. Default: every report under the conformance package. */
++  readonly reports?: readonly ShardReport[];
++  /** The hash of the tree being evaluated. Default: the workspace as it is now. */
++  readonly treeHash?: string;
++}
++
++/**
++ * Whether one of the registry's own entries ran and passed in a shard (R78).
++ *
++ * The registry's entries run as several files so several runners can share
++ * them, and the evaluation no longer runs in the process that ran them. So a
++ * local entry is held to what an external one is: a report says it ran, under
++ * the registry's own title, passed, and did so against these bytes. A shard
++ * that did not run leaves no report, and every entry it owned is refused as
++ * not run; the gate does not depend on anything noticing a job is absent.
++ *
++ * One entry, one report. An entry two reports carry is refused even when both
++ * passed: accepting it would let a passing copy stand in for one that did not,
++ * and a split that runs an entry twice is a mistake to see.
++ *
++ * The reports and the hash are read once, when the reconciler is made.
++ */
++export function localReconciler(options: LocalReconcileOptions = {}): (assertion: LocalAssertion) => ReconciliationVerdict {
++  const reports = options.reports ?? readShardReports(conformanceRoot());
++  const current = options.treeHash ?? workspaceTreeHash();
++  const carriers = new Map<string, Array<{ shard: ShardReport; test: ShardReport['report']['tests'][number] }>>();
++  for (const shard of reports) {
++    for (const test of shard.report.tests) {
++      const list = carriers.get(test.id) ?? [];
++      list.push({ shard, test });
++      carriers.set(test.id, list);
++    }
++  }
++
++  return (assertion) => {
++    if (reports.length === 0) {
++      return refuse(
++        'report-missing',
++        `${assertion.id}: no shard report under ${SHARD_REPORT_DIR}. Run the registry's entry files before the registry; `
++          + 'an entry nobody ran is not coverage',
++      );
++    }
++    const carrying = carriers.get(assertion.id) ?? [];
++    const [only, second] = carrying;
++    if (only === undefined) {
++      return refuse(
++        'id-not-run',
++        `${assertion.id}: ${String(reports.length)} shard report(s) (${reports.map((r) => r.name).join(', ')}) and none carried this entry. `
++          + 'A shard that did not run, or a file no shard was given, ran nothing',
++      );
++    }
++    if (second !== undefined) {
++      return refuse(
++        'id-ran-twice',
++        `${assertion.id}: carried ${String(carrying.length)} times (${carrying.map((c) => `${c.shard.name} ${c.test.module}`).join(', ')}); `
++          + 'an entry runs in exactly one shard, so one copy cannot vouch for another',
++      );
++    }
++    const { shard, test } = only;
++    const { report } = shard;
++    if (report.version !== RUN_REPORT_VERSION) {
++      return refuse(
++        'report-version',
++        `${assertion.id}: shard ${shard.name} wrote a version ${String(report.version)} report and this kit reads version ${String(RUN_REPORT_VERSION)}`,
++      );
++    }
++    if (report.package !== SHARD_REPORT_PACKAGE) {
++      return refuse('report-foreign', `${assertion.id}: shard ${shard.name}'s report says it was written by ${report.package}`);
++    }
++    if (report.treeHash !== current) {
++      return refuse(
++        'tree-changed',
++        `${assertion.id}: the workspace has changed since shard ${shard.name} ran (report ${report.treeHash.slice(0, 12)}, `
++          + `tree ${current.slice(0, 12)}); the report is evidence about other bytes than the ones being evaluated`,
++      );
++    }
++    if (report.startedFromHash !== report.treeHash) {
++      return refuse(
++        'tree-moved-during-run',
++        `${assertion.id}: shard ${shard.name} started against ${report.startedFromHash.slice(0, 12)} and ended against `
++          + `${report.treeHash.slice(0, 12)}; the source changed while it ran, so the results belong to neither tree`,
++      );
++    }
++    if (test.state !== 'passed') {
++      const refusal: ReconciliationRefusal =
++        test.state === 'skipped' ? 'test-skipped' : test.state === 'failed' ? 'test-failed' : 'test-incomplete';
++      return refuse(refusal, `${assertion.id}: shard ${shard.name} reported '${test.name}' as ${test.state} in ${test.module}`);
++    }
++    // The registry's own words, as for an external entry: the entry files name
++    // each test `[id] title` under its group's heading.
++    const expected = `[${assertion.id}] ${assertion.title}`;
++    if (test.name !== expected && !test.name.endsWith(` > ${expected}`)) {
++      return refuse(
++        'title-mismatch',
++        `${assertion.id}: the registry registers '${expected}' and shard ${shard.name} reported '${test.name}'`,
++      );
++    }
++    return { ok: true, ranIn: `${shard.name} ${test.module}` };
++  };
++}
+
+===== packages/conformance/src/kit/registry.ts =====
+diff --git a/packages/conformance/src/kit/registry.ts b/packages/conformance/src/kit/registry.ts
+index 2eac8c6..b183152 100644
+--- a/packages/conformance/src/kit/registry.ts
++++ b/packages/conformance/src/kit/registry.ts
+@@ -8,20 +8,21 @@ import { reconcileExternalAssertion, type ReconciliationVerdict } from './reconc
+ import {
+   INVARIANT_IDS,
+   UNITS,
+   type Assertion,
+   type ClaimEntry,
+   type ClaimId,
+   type ExternalAssertion,
+   type InvariantEntry,
+   type InvariantId,
+   type InvariantState,
++  type LocalAssertion,
+   type PendingAssertion,
+   type Registry,
+   type UnitId,
+ } from './types.js';
+ 
+ /**
+  * Identity at runtime; the parameter type does the work. `invariants` is a
+  * total record over InvariantId, so omitting an invariant or naming one that
+  * does not exist is a compile error before the meta-test ever runs.
+  */
+@@ -51,23 +52,28 @@ export interface ClaimReport {
+ export interface RegistryEvaluation {
+   readonly invariants: readonly InvariantReport[];
+   readonly claims: readonly ClaimReport[];
+   /** Structural defects: duplicate ids, unknown owners, missing states, an unreconciled external assertion, a pending count over its baseline. Empty when the registry is sound. */
+   readonly problems: readonly string[];
+   /** One verdict per external assertion, keyed by assertion id. */
+   readonly external: ReadonlyMap<string, ReconciliationVerdict>;
++  /** One verdict per local assertion, keyed by assertion id. Empty when the evaluation took no local reconciler. */
++  readonly local: ReadonlyMap<string, ReconciliationVerdict>;
+   readonly counts: {
+     readonly asserted: number;
+     readonly partial: number;
+     readonly pending: number;
+     readonly missing: number;
+     readonly assertions: number;
+     readonly external: number;
+     /** External assertions reconciled against a passing test in the owning package's own run. */
+     readonly externalAccepted: number;
++    readonly local: number;
++    /** Local assertions a shard report says ran and passed; undefined when the evaluation took no local reconciler. */
++    readonly localAccepted: number | undefined;
+     readonly pendingEntries: number;
+     /** Sum of the baseline over every entry that has one; undefined when no baseline was supplied. */
+     readonly pendingBaseline: number | undefined;
+   };
+ }
+ 
+ /** Decides whether one external assertion ran and passed. Injectable so the kit's own tests need no sibling package. */
+@@ -76,30 +82,48 @@ export type ExternalReconciler = (assertion: ExternalAssertion) => Reconciliatio
+ export interface EvaluateOptions {
+   /**
+    * The committed pending-count baseline (kit/baseline.ts). When supplied,
+    * every entry must have one and no entry's pending count may exceed it.
+    */
+   readonly baseline?: PendingBaseline;
+   /**
+    * How an external assertion is reconciled against the owning package's own
+    * test run. Defaults to the real one, which reads that package's run report:
+    * an evaluation that took no reconciler would otherwise accept an external
+    * assertion on the strength of nothing, which is the state this option
+    * exists to end.
+    */
+   readonly reconcile?: ExternalReconciler;
++  /**
++   * How a local assertion is reconciled against the report of the shard that
++   * ran it (`localReconciler`, R78). The evaluation that judges the registry
++   * supplies it, because that evaluation no longer runs in the process that
++   * ran the entries. Without it a local assertion counts as live, which is
++   * right only for a caller that is itself running them: a registry entry
++   * that evaluates the registry from inside a shard cannot wait for its own
++   * shard's report.
++   */
++  readonly reconcileLocal?: LocalReconciler;
+ }
+ 
++/** Decides whether one local assertion ran and passed in a shard. */
++export type LocalReconciler = (assertion: LocalAssertion) => ReconciliationVerdict;
++
++/** What a refused local assertion's problem line names, where an external one names `EXTERNAL_RECONCILIATION_ID`. */
++export const LOCAL_RECONCILIATION_LABEL = 'registry shard report';
++
+ /**
+  * Live assertions are the local ones plus every external one reconciled
+  * against a passing test in the owning package's own run. An external
+- * assertion that was not reconciled is not coverage and does not count.
++ * assertion that was not reconciled is not coverage and does not count, and
++ * neither is a local one a shard report was asked about and did not vouch for.
+  */
+ export function stateOf(
+   entry: { assertions: readonly Assertion[]; pending: readonly PendingAssertion[] },
+   accepted: ReadonlySet<string> = new Set(),
++  refusedLocal: ReadonlySet<string> = new Set(),
+ ): InvariantState {
+-  const live = entry.assertions.some((a) => a.kind === 'local' || accepted.has(a.id));
++  const live = entry.assertions.some((a) => (a.kind === 'local' ? !refusedLocal.has(a.id) : accepted.has(a.id)));
+   if (live) return entry.pending.length > 0 ? 'partial' : 'asserted';
+   if (entry.pending.length > 0) return 'pending';
+   return 'missing';
+ }
+@@ -120,37 +144,43 @@ export const EXTERNAL_RECONCILIATION_ID = 'I8.external-assertion-execution-recon
+ function validateEntry(
+   ownerId: string,
+   entry: { assertions: readonly Assertion[]; pending: readonly PendingAssertion[] },
+   seen: Map<string, string>,
+   problems: string[],
+   external: Map<string, ReconciliationVerdict>,
+   reconcile: ExternalReconciler,
++  local: Map<string, ReconciliationVerdict>,
++  reconcileLocal: LocalReconciler | undefined,
+ ): void {
+   const prefix = `${ownerId}.`;
+   const belongs = (id: string): boolean => id === ownerId || id.startsWith(prefix);
+   for (const a of entry.assertions) {
+     if (!belongs(a.id)) problems.push(`${ownerId}: assertion ${a.id} does not carry the ${ownerId} prefix`);
+     const previous = seen.get(a.id);
+     if (previous !== undefined) problems.push(`${a.id}: registered twice (${previous} and ${ownerId})`);
+     seen.set(a.id, ownerId);
+     if (a.title.trim() === '') problems.push(`${a.id}: empty title`);
+     if (a.kind === 'external') {
+       const verdict = reconcile(a);
+       external.set(a.id, verdict);
+       if (!verdict.ok) problems.push(`${verdict.detail} (${EXTERNAL_RECONCILIATION_ID}: ${verdict.refusal})`);
++    } else if (reconcileLocal !== undefined) {
++      const verdict = reconcileLocal(a);
++      local.set(a.id, verdict);
++      if (!verdict.ok) problems.push(`${verdict.detail} (${LOCAL_RECONCILIATION_LABEL}: ${verdict.refusal})`);
+     }
+   }
+   for (const p of entry.pending) {
+     if (!belongs(p.id)) problems.push(`${ownerId}: pending ${p.id} does not carry the ${ownerId} prefix`);
+     const previous = seen.get(p.id);
+     if (previous !== undefined) problems.push(`${p.id}: registered twice (${previous} and ${ownerId})`);
+     seen.set(p.id, ownerId);
+     if (!isUnitId(p.owner)) problems.push(`${p.id}: owner ${String(p.owner)} is not a unit`);
+     if (p.reason.trim() === '') problems.push(`${p.id}: pending without a reason`);
+   }
+ }
+ 
+ /**
+  * The ratchet for one entry: its baseline, with a problem when the entry has
+  * no baseline or its pending count exceeds it. A count below the baseline is
+  * allowed; the report shows the delta.
+  */
+@@ -178,68 +208,74 @@ function ratchet(
+ export function evaluateRegistry(registry: Registry, options: EvaluateOptions = {}): RegistryEvaluation {
+   const baseline = options.baseline;
+   const reconcile = options.reconcile ?? reconcileExternalAssertion;
+   const problems: string[] = [];
+   const seen = new Map<string, string>();
+   const external = new Map<string, ReconciliationVerdict>();
++  const local = new Map<string, ReconciliationVerdict>();
++  const reconcileLocal = options.reconcileLocal;
++  const refusedLocal = (): ReadonlySet<string> => new Set([...local].filter(([, verdict]) => !verdict.ok).map(([id]) => id));
+   /** The ids reconciled so far. An entry's own externals are resolved before its state is derived. */
+   const accepted = (): ReadonlySet<string> =>
+     new Set([...external].filter(([, verdict]) => verdict.ok).map(([id]) => id));
+ 
+   const invariants: InvariantReport[] = [];
+   for (const id of INVARIANT_IDS) {
+     // The type makes this total; the check survives a cast.
+     const entry: InvariantEntry | undefined = Object.hasOwn(registry.invariants, id) ? registry.invariants[id] : undefined;
+     if (entry === undefined) {
+       problems.push(`${id}: not registered`);
+       invariants.push({ id, title: '', state: 'missing', assertions: [], pending: [], baseline: undefined });
+       continue;
+     }
+-    validateEntry(id, entry, seen, problems, external, reconcile);
+-    const state = stateOf(entry, accepted());
++    validateEntry(id, entry, seen, problems, external, reconcile, local, reconcileLocal);
++    const state = stateOf(entry, accepted(), refusedLocal());
+     if (state === 'missing') problems.push(`${id}: missing (no assertion and no pending owner)`);
+     const allowed = ratchet(id, baseline?.invariants, entry.pending.length, problems);
+     invariants.push({ id, title: entry.title, state, assertions: entry.assertions, pending: entry.pending, baseline: allowed });
+   }
+   for (const key of Object.keys(registry.invariants)) {
+     if (!INVARIANT_IDS.includes(key as InvariantId)) problems.push(`${key}: not an invariant`);
+   }
+ 
+   const claims: ClaimReport[] = [];
+   for (const [id, entry] of Object.entries(registry.claims) as Array<[ClaimId, ClaimEntry]>) {
+     if (!id.startsWith('driver.') && !id.startsWith('sandbox.')) problems.push(`${id}: not a capability claim`);
+-    validateEntry(id, entry, seen, problems, external, reconcile);
+-    const state = stateOf(entry, accepted());
++    validateEntry(id, entry, seen, problems, external, reconcile, local, reconcileLocal);
++    const state = stateOf(entry, accepted(), refusedLocal());
+     if (state === 'missing') problems.push(`${id}: missing (no assertion and no pending owner)`);
+     const allowed = ratchet(id, baseline?.claims, entry.pending.length, problems);
+     claims.push({ id, state, assertions: entry.assertions, pending: entry.pending, baseline: allowed });
+   }
+ 
+   if (baseline !== undefined) {
+     for (const key of Object.keys(baseline.invariants)) {
+       if (!Object.hasOwn(registry.invariants, key)) problems.push(`${key}: in ${PENDING_BASELINE_FILE} but not in the registry`);
+     }
+     for (const key of Object.keys(baseline.claims)) {
+       if (!Object.hasOwn(registry.claims, key)) problems.push(`${key}: in ${PENDING_BASELINE_FILE} but not in the registry`);
+     }
+   }
+ 
+   const all = [...invariants, ...claims];
+   const assertions = all.flatMap((r) => r.assertions);
+   return {
+     invariants,
+     claims,
+     problems,
+     external,
++    local,
+     counts: {
+       asserted: all.filter((r) => r.state === 'asserted').length,
+       partial: all.filter((r) => r.state === 'partial').length,
+       pending: all.filter((r) => r.state === 'pending').length,
+       missing: all.filter((r) => r.state === 'missing').length,
+       assertions: assertions.length,
+       external: assertions.filter((a) => a.kind === 'external').length,
+       externalAccepted: [...external.values()].filter((v) => v.ok).length,
++      local: assertions.filter((a) => a.kind === 'local').length,
++      localAccepted: reconcileLocal === undefined ? undefined : [...local.values()].filter((v) => v.ok).length,
+       pendingEntries: all.reduce((n, r) => n + r.pending.length, 0),
+       pendingBaseline: baseline === undefined ? undefined : all.reduce((n, r) => n + (r.baseline ?? 0), 0),
+     },
+   };
+ }
+@@ -274,36 +310,39 @@ function pendingColumn(r: { readonly pending: readonly PendingAssertion[]; reado
+ /** The registry report: one line per invariant and claim, then every pending entry with its owner. */
+ export function formatReport(evaluation: RegistryEvaluation): string {
+   const lines: string[] = [];
+   lines.push('Conformance registry');
+   lines.push('');
+   lines.push('Invariants');
+   for (const r of evaluation.invariants) {
+     const detail = r.state === 'missing' ? 'MISSING' : summarizeLevels(r.assertions);
+     lines.push(`  ${pad(r.id, 4)} ${pad(r.state, 9)} ${pad(r.title, 58)} ${detail}${pendingColumn(r)}`);
+   }
+   lines.push('');
+   lines.push('Capability claims');
+   for (const r of evaluation.claims) {
+     const detail = r.state === 'missing' ? 'MISSING' : summarizeLevels(r.assertions);
+     lines.push(`  ${pad(r.id, 30)} ${pad(r.state, 9)} ${detail}${pendingColumn(r)}`);
+   }
+   lines.push('');
+   const c = evaluation.counts;
+   const externalNote =
+     c.external === 0 ? '' : ` (${String(c.external)} external, ${String(c.externalAccepted)} reconciled)`;
+   lines.push(
+     `Assertions: ${String(c.assertions)}${externalNote}  asserted: ${String(c.asserted)}  partial: ${String(c.partial)}  pending: ${String(c.pending)}  missing: ${String(c.missing)}`,
+   );
++  if (c.localAccepted !== undefined) {
++    lines.push(`Local entries: ${String(c.local)}, of which ${String(c.localAccepted)} ran and passed in a shard report`);
++  }
+   lines.push('');
+   lines.push(`Pending entries: ${String(c.pendingEntries)}${baselineNote(c.pendingEntries, c.pendingBaseline)}; each names the unit that owes the assertion`);
+   const pending = [...evaluation.invariants, ...evaluation.claims].flatMap((r) => r.pending);
+   for (const p of pending) {
+     lines.push(`  ${pad(p.owner, 3)} ${pad(p.id, 38)} ${p.reason}`);
+   }
+   if (evaluation.problems.length > 0) {
+     lines.push('');
+     lines.push('Problems');
+     for (const p of evaluation.problems) lines.push(`  ${p}`);
+   }
+   return lines.join('\n');
+ }
+
+===== packages/conformance/src/kit/reporter.ts =====
+diff --git a/packages/conformance/src/kit/reporter.ts b/packages/conformance/src/kit/reporter.ts
+index 8ddc857..5b9703f 100644
+--- a/packages/conformance/src/kit/reporter.ts
++++ b/packages/conformance/src/kit/reporter.ts
+@@ -49,69 +49,75 @@ function packageName(dir: string): string {
+   return name;
+ }
+ 
++/** Every test whose name carries an assertion id, in the order vitest reported them. */
++export function reportedTests(testModules: readonly TestModule[]): ReportedTest[] {
++  const tests: ReportedTest[] = [];
++  for (const module of testModules) {
++    for (const test of module.children.allTests()) {
++      const id = assertionIdInName(test.fullName);
++      if (id === undefined) continue;
++      tests.push({
++        id,
++        name: test.fullName,
++        // A test vitest collected but never ran has no result. The type says
++        // it always does; the guard is here because a crash in the reporter
++        // writes no report at all, which refuses for the wrong reason and
++        // hides whatever actually went wrong in the suite.
++        state: (test.result() as { state?: ReportedTestState } | undefined)?.state ?? 'pending',
++        module: module.relativeModuleId,
++      });
++    }
++  }
++  return tests;
++}
++
+ export class ConformanceRunReporter implements Reporter {
+   private readonly packageDir: string;
+ 
+   constructor(options: ConformanceRunReporterOptions = {}) {
+     this.packageDir = options.packageDir ?? process.cwd();
+   }
+ 
+   /**
+    * The hash of the inputs as they were before any test module loaded.
+    *
+    * Hashing only at the end blesses whatever is on disk when the run finishes,
+    * which is not necessarily what ran: a suite that takes minutes against a
+    * real model loads its source at the start, and an edit made while it runs
+    * produces results from one tree carrying the hash of another. Editing during
+    * a long run is ordinary work, not an attack, which is what makes it worth
+    * closing.
+    */
+   private startedFromHash: string | undefined;
+ 
+   onTestRunStart(): void {
+     this.startedFromHash = packageTreeHash(this.packageDir);
+   }
+ 
+   onTestRunEnd(testModules: readonly TestModule[]): void {
+-    const tests: ReportedTest[] = [];
+-    for (const module of testModules) {
+-      for (const test of module.children.allTests()) {
+-        const id = assertionIdInName(test.fullName);
+-        if (id === undefined) continue;
+-        tests.push({
+-          id,
+-          name: test.fullName,
+-          // A test vitest collected but never ran has no result. The type says
+-          // it always does; the guard is here because a crash in the reporter
+-          // writes no report at all, which refuses for the wrong reason and
+-          // hides whatever actually went wrong in the suite.
+-          state: (test.result() as { state?: ReportedTestState } | undefined)?.state ?? 'pending',
+-          module: module.relativeModuleId,
+-        });
+-      }
+-    }
++    const tests = reportedTests(testModules);
+     const report: ConformanceRunReport = {
+       version: RUN_REPORT_VERSION,
+       package: packageName(this.packageDir),
+       // Both ends. Hashing after the run keeps a test that wrote into its own
+       // tree from being blessed by the report it is part of; hashing before it
+       // keeps a run whose source changed underneath it from being blessed
+       // either. Reconciliation requires the two to agree.
+       startedFromHash: this.startedFromHash ?? '',
+       treeHash: packageTreeHash(this.packageDir),
+       generatedAt: new Date().toISOString(),
+       tests,
+     };
+     writeRunReport(this.packageDir, report);
+   }
+ }
+ 
+ /**
+  * The default export is what lets a package name this reporter as a string in
+  * its `vitest.config.ts` — `reporters: ['default', '@olympus-ai/conformance/reporter']`
+  * — rather than importing the class into the config file. The difference
+  * matters: a config file is bundled and loaded by Node before vite's resolver
+  * exists, so an import here would have to resolve this package's `.js`
+  * specifiers against `.ts` files that Node cannot see. Named as a string, the
+  * module is loaded through vitest's own runner, which can.
+  */
+
+===== packages/conformance/src/kit/run-report.ts =====
+diff --git a/packages/conformance/src/kit/run-report.ts b/packages/conformance/src/kit/run-report.ts
+index a03f8ac..d2a1b7a 100644
+--- a/packages/conformance/src/kit/run-report.ts
++++ b/packages/conformance/src/kit/run-report.ts
+@@ -22,9 +22,9 @@
+  * rejects everywhere else.
+  */
+ import { createHash } from 'node:crypto';
+-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
++import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+ import { dirname, join, relative, resolve } from 'node:path';
+-import { toPosix, walkFiles, workspacePackages } from './workspace.js';
++import { toPosix, walkFiles, workspacePackages, workspaceRoot } from './workspace.js';
+ 
+ /** Directory, relative to a package root, holding the report. Gitignored. */
+ export const RUN_REPORT_DIR = '.conformance';
+@@ -104,38 +104,61 @@ function isInput(path: string): boolean {
+ /**
+  * A hash over the bytes of every input file in `dir`, keyed by path.
+  *
+  * Path and content both, and a length prefix on each: hashing contents alone
+  * would not notice a file renamed, and concatenating without a delimiter lets
+  * two different trees produce one byte stream (the `ab` + `c` / `a` + `bc`
+  * collision). Sorted, so directory-read order never changes the answer.
+  */
+ export function packageTreeHash(dir: string): string {
++  return hashRoots(executionInputs(dir));
++}
++
++/**
++ * The same hash over every package in the workspace, for a report about the
++ * registry's own entries (R78).
++ *
++ * Those entries reach their subjects through the conformance tsconfig's
++ * `paths`, not through a package.json dependency (D-F3-04), so
++ * `packageTreeHash` of the conformance package would cover the kit and none of
++ * the packages its entries are about. Every package is hashed instead: an
++ * entry may import any of them, and a report that survived a change to one
++ * would be evidence about other bytes. What an entry reads outside the
++ * packages (the repository's documents, its workflows) is not covered, as it
++ * is not for an external report either.
++ */
++export function workspaceTreeHash(root: string = workspaceRoot()): string {
++  const roots = workspacePackages(root).map((pkg) => ({ name: pkg.name, dir: pkg.dir }));
++  roots.sort((a, b) => a.name.localeCompare(b.name));
++  return hashRoots(roots);
++}
++
++function hashRoots(roots: ReadonlyArray<{ name: string; dir: string }>): string {
+   const hash = createHash('sha256');
+-  for (const root of executionInputs(dir)) {
++  for (const root of roots) {
+     const files = walkFiles(root.dir, { extensions: [''], skipDirs: NOT_INPUT }).filter(isInput);
+     hash.update(`package:${root.name}:`);
+     for (const file of files.sort()) {
+       const rel = toPosix(relative(root.dir, file));
+       const content = readFileSync(file);
+       hash.update(`${String(rel.length)}:${rel}:${String(content.length)}:`);
+       hash.update(content);
+     }
+   }
+   return hash.digest('hex');
+ }
+ 
+ /**
+  * Every package whose source the run executes: the owning package and each
+  * workspace package it depends on, transitively, in a stable order.
+  *
+  * One directory is not the tree being evaluated. The driver's assertions run
+  * the sandbox provider and the contracts, so a report that hashed only the
+  * driver stayed valid across a change to `@olympus-ai/sandbox` -- and
+  * `I1.driver-executes-inside-the-sandbox` is an assertion *about* that
+  * provider. The registry would have accepted yesterday's evidence for today's
+  * mount layer.
+  *
+  * A workspace dependency is one resolved through the workspace rather than the
+  * registry; a versioned dependency is pinned by the lockfile, which is hashed
+  * separately as a root input.
+  */
+@@ -197,26 +220,30 @@ export function writeRunReport(packageDir: string, report: ConformanceRunReport)
+ /**
+  * The report a package wrote, or undefined when it has none. A file that
+  * exists but is not a report of this shape throws: a half-written or
+  * hand-edited report is a defect to see, not an absence to route around.
+  */
+ export function readRunReport(packageDir: string): ConformanceRunReport | undefined {
+   const file = runReportFile(packageDir);
+   if (!existsSync(file)) return undefined;
++  return parseRunReport(file);
++}
++
++function parseRunReport(file: string): ConformanceRunReport {
+   const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+   if (typeof parsed !== 'object' || parsed === null) {
+     throw new Error(`conformance: ${toPosix(file)} is not a run report`);
+   }
+   const record: Record<string, unknown> = { ...parsed };
+   const { version, package: name, startedFromHash, treeHash, generatedAt, tests } = record;
+   if (
+     typeof version !== 'number'
+     || typeof name !== 'string'
+     || typeof startedFromHash !== 'string'
+     || typeof treeHash !== 'string'
+     || typeof generatedAt !== 'string'
+     || !Array.isArray(tests)
+   ) {
+     throw new Error(`conformance: ${toPosix(file)} is missing fields a run report must have`);
+   }
+   return { version, package: name, startedFromHash, treeHash, generatedAt, tests: tests.map(toReportedTest(file)) };
+ }
+@@ -238,3 +265,57 @@ function toReportedTest(file: string): (value: unknown) => ReportedTest {
+     return { id, name, state: state as ReportedTestState, module };
+   };
+ }
++
++/**
++ * Where the registry's own entries leave their reports (R78): one file per
++ * run of some of them, named for the shard that ran. The registry's entries
++ * run as several files so several runners can share them, and the one
++ * evaluation reads every report here to decide whether each entry ran and
++ * passed (`reconcile.ts`). Beside the package's `run.json`, which is a
++ * different claim: what a package's suite ran for the registry.
++ */
++export const SHARD_REPORT_DIR = `${RUN_REPORT_DIR}/registry`;
++
++/** The name a run with no shard name writes under: every entry file, on one machine. */
++export const WHOLE_RUN_SHARD = 'local';
++
++/** One shard's report, with the name of the file it was read from. */
++export interface ShardReport {
++  readonly name: string;
++  readonly report: ConformanceRunReport;
++}
++
++/** Lower-case letters, digits, and hyphens: a name is a file name and must not be a path. */
++export function isShardName(name: string): boolean {
++  return /^[a-z0-9][a-z0-9-]*$/u.test(name);
++}
++
++/** Absolute path of one shard's report under the conformance package. */
++export function shardReportFile(conformanceDir: string, name: string): string {
++  if (!isShardName(name)) {
++    throw new Error(`conformance: ${JSON.stringify(name)} is not a shard name (lower-case letters, digits, and hyphens)`);
++  }
++  return join(conformanceDir, SHARD_REPORT_DIR, `${name}.json`);
++}
++
++export function writeShardReport(conformanceDir: string, name: string, report: ConformanceRunReport): void {
++  const file = shardReportFile(conformanceDir, name);
++  mkdirSync(dirname(file), { recursive: true });
++  writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
++}
++
++/**
++ * Every shard report under the conformance package, in name order. No
++ * directory is no reports. A file that is not a report throws, as it does for
++ * a package's own: nothing here is skipped for being unreadable.
++ */
++export function readShardReports(conformanceDir: string): ShardReport[] {
++  const dir = join(conformanceDir, SHARD_REPORT_DIR);
++  if (!existsSync(dir)) return [];
++  const out: ShardReport[] = [];
++  for (const entry of readdirSync(dir).sort()) {
++    if (!entry.endsWith('.json')) throw new Error(`conformance: ${toPosix(join(dir, entry))} is not a shard report`);
++    out.push({ name: entry.slice(0, -'.json'.length), report: parseRunReport(join(dir, entry)) });
++  }
++  return out;
++}
+
+===== packages/conformance/src/kit/shard-reporter.ts =====
+/**
+ * The vitest reporter that writes a shard report (R78): what one run of the
+ * registry's entry files ran, for `test/registry.test.ts` to reconcile every
+ * local entry against (`reconcile.ts`, `localReconciler`).
+ *
+ * A run is named by `CONFORMANCE_SHARD`. CI names each runner's share, and the
+ * job that evaluates the registry collects every share's report. A run with
+ * no name is the whole registry on one machine: it writes `local`, and first
+ * removes every report an earlier run left, so a report from another split
+ * cannot sit beside it and claim the same entries.
+ *
+ * The hash is over every package in the workspace, taken before the first
+ * test module loads and again at the end, as the package reporter's is.
+ *
+ * Named in `vitest.config.entries.ts` by path, and the default export is what
+ * lets it be: see `reporter.ts`.
+ */
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Reporter, TestModule } from 'vitest/node';
+import { reportedTests } from './reporter.js';
+import {
+  RUN_REPORT_VERSION,
+  SHARD_REPORT_DIR,
+  WHOLE_RUN_SHARD,
+  isShardName,
+  workspaceTreeHash,
+  writeShardReport,
+} from './run-report.js';
+import { conformanceRoot } from './workspace.js';
+
+/** The environment variable that names a shard. */
+export const SHARD_ENV = 'CONFORMANCE_SHARD';
+
+export interface RegistryShardReporterOptions {
+  /** The conformance package root. Default: this package. */
+  readonly conformanceDir?: string;
+  /** The shard's name, or undefined for a whole run. Default: `CONFORMANCE_SHARD`. */
+  readonly shard?: string | undefined;
+  /** The workspace hash. Default: the real workspace's. */
+  readonly treeHash?: () => string;
+}
+
+export class RegistryShardReporter implements Reporter {
+  private readonly conformanceDir: string;
+  private readonly shard: string | undefined;
+  private readonly treeHash: () => string;
+  private startedFromHash: string | undefined;
+
+  constructor(options: RegistryShardReporterOptions = {}) {
+    this.conformanceDir = options.conformanceDir ?? conformanceRoot();
+    this.shard = 'shard' in options ? options.shard : process.env[SHARD_ENV];
+    this.treeHash = options.treeHash ?? workspaceTreeHash;
+    // Refused before any test runs: a name that is empty or a path would
+    // otherwise surface after minutes of entries, as a report nobody can find.
+    if (this.shard !== undefined && (!isShardName(this.shard) || this.shard === WHOLE_RUN_SHARD)) {
+      throw new Error(
+        `conformance: ${SHARD_ENV}=${JSON.stringify(this.shard)} is not a shard name (lower-case letters, digits, and hyphens, and not '${WHOLE_RUN_SHARD}')`,
+      );
+    }
+  }
+
+  onTestRunStart(): void {
+    if (this.shard === undefined) rmSync(join(this.conformanceDir, SHARD_REPORT_DIR), { recursive: true, force: true });
+    this.startedFromHash = this.treeHash();
+  }
+
+  onTestRunEnd(testModules: readonly TestModule[]): void {
+    writeShardReport(this.conformanceDir, this.shard ?? WHOLE_RUN_SHARD, {
+      version: RUN_REPORT_VERSION,
+      package: '@olympus-ai/conformance',
+      startedFromHash: this.startedFromHash ?? '',
+      treeHash: this.treeHash(),
+      generatedAt: new Date().toISOString(),
+      tests: reportedTests(testModules),
+    });
+  }
+}
+
+export default RegistryShardReporter;
+
+===== packages/conformance/test/kit/shard-report.test.ts =====
+/**
+ * Shard reports (R78): the registry's own entries run as several files, on
+ * several runners, and one evaluation decides whether each ran and passed.
+ * These tests are about that evaluation refusing: a shard that did not run,
+ * ran other bytes, or left an entry out is a failure, never a quiet pass.
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { runtime } from '../../src/kit/assert.js';
+import { localReconciler } from '../../src/kit/reconcile.js';
+import { RegistryShardReporter } from '../../src/kit/shard-reporter.js';
+import { evaluateRegistry, formatReport } from '../../src/kit/registry.js';
+import {
+  RUN_REPORT_VERSION,
+  SHARD_REPORT_DIR,
+  isShardName,
+  readShardReports,
+  workspaceTreeHash,
+  writeShardReport,
+  type ConformanceRunReport,
+  type ReportedTest,
+  type ShardReport,
+} from '../../src/kit/run-report.js';
+import { INVARIANTS, type InvariantEntry, type InvariantId, type LocalAssertion, type Registry } from '../../src/kit/types.js';
+
+const CONFORMANCE = '@olympus-ai/conformance';
+const TREE = 'a'.repeat(64);
+const noop = (): void => undefined;
+
+const ENTRY: LocalAssertion = runtime({ id: 'I4.something', title: 'holds', run: noop });
+
+function passing(overrides: Partial<ReportedTest> = {}): ReportedTest {
+  return { id: 'I4.something', name: 'I4 Default deny > [I4.something] holds', state: 'passed', module: 'test/registry/I4.test.ts', ...overrides };
+}
+
+function shard(name: string, tests: readonly ReportedTest[], overrides: Partial<ConformanceRunReport> = {}): ShardReport {
+  return {
+    name,
+    report: { version: RUN_REPORT_VERSION, package: CONFORMANCE, startedFromHash: TREE, treeHash: TREE, generatedAt: '2026-11-28T00:00:00.000Z', tests, ...overrides },
+  };
+}
+
+function reconcile(reports: readonly ShardReport[], assertion: LocalAssertion = ENTRY) {
+  return localReconciler({ reports, treeHash: TREE })(assertion);
+}
+
+describe('localReconciler', () => {
+  test('accepts an entry one shard ran and passed against the tree being evaluated, and says where', () => {
+    expect(reconcile([shard('shard-1', [passing()])])).toEqual({ ok: true, ranIn: 'shard-1 test/registry/I4.test.ts' });
+  });
+
+  test('refuses every entry when no shard wrote a report', () => {
+    expect(reconcile([])).toMatchObject({ ok: false, refusal: 'report-missing' });
+  });
+
+  test('refuses an entry no shard carried, however many others it ran', () => {
+    const verdict = reconcile([shard('shard-1', [passing({ id: 'I4.other', name: 'I4 Default deny > [I4.other] holds' })])]);
+    expect(verdict).toMatchObject({ ok: false, refusal: 'id-not-run' });
+  });
+
+  test('refuses a report written from other bytes than the ones being evaluated', () => {
+    const verdict = reconcile([shard('shard-1', [passing()], { treeHash: 'b'.repeat(64), startedFromHash: 'b'.repeat(64) })]);
+    expect(verdict).toMatchObject({ ok: false, refusal: 'tree-changed' });
+  });
+
+  test('refuses a report whose tree moved while the shard ran', () => {
+    expect(reconcile([shard('shard-1', [passing()], { startedFromHash: 'c'.repeat(64) })])).toMatchObject({ ok: false, refusal: 'tree-moved-during-run' });
+  });
+
+  test('refuses a report another kit version or another package wrote', () => {
+    expect(reconcile([shard('shard-1', [passing()], { version: RUN_REPORT_VERSION + 1 })])).toMatchObject({ ok: false, refusal: 'report-version' });
+    expect(reconcile([shard('shard-1', [passing()], { package: '@olympus-ai/sandbox' })])).toMatchObject({ ok: false, refusal: 'report-foreign' });
+  });
+
+  test.each([
+    ['failed', 'test-failed'],
+    ['skipped', 'test-skipped'],
+    ['pending', 'test-incomplete'],
+  ] as const)('refuses an entry a shard reported as %s', (state, refusal) => {
+    expect(reconcile([shard('shard-1', [passing({ state })])])).toMatchObject({ ok: false, refusal });
+  });
+
+  test('refuses an entry two reports carry: one passing copy must not vouch for another that did not', () => {
+    const verdict = reconcile([shard('shard-1', [passing()]), shard('shard-2', [passing({ state: 'failed' })])]);
+    expect(verdict).toMatchObject({ ok: false, refusal: 'id-ran-twice' });
+    expect(reconcile([shard('shard-1', [passing(), passing()])])).toMatchObject({ ok: false, refusal: 'id-ran-twice' });
+  });
+
+  test('refuses a passing test that carries the id under another title', () => {
+    const verdict = reconcile([shard('shard-1', [passing({ name: 'I4 Default deny > [I4.something] something easier' })])]);
+    expect(verdict).toMatchObject({ ok: false, refusal: 'title-mismatch' });
+  });
+});
+
+function registryOf(assertions: readonly LocalAssertion[]): Registry {
+  const invariants = Object.fromEntries(
+    (Object.keys(INVARIANTS) as InvariantId[]).map((id) => {
+      const entry: InvariantEntry = { title: INVARIANTS[id], assertions: assertions.filter((a) => a.id.startsWith(`${id}.`)), pending: [] };
+      return [id, entry];
+    }),
+  ) as Record<InvariantId, InvariantEntry>;
+  return { invariants, claims: {} };
+}
+
+describe('evaluateRegistry with a local reconciler', () => {
+  const entries = (Object.keys(INVARIANTS) as InvariantId[]).map((id) => runtime({ id: `${id}.something`, title: 'holds', run: noop }));
+  const tests = entries.map((a) => passing({ id: a.id, name: `${a.id.split('.')[0] ?? ''} x > [${a.id}] holds` }));
+
+  test('a registry whose every entry ran in a shard has no problems', () => {
+    const evaluation = evaluateRegistry(registryOf(entries), { reconcileLocal: localReconciler({ reports: [shard('shard-1', tests)], treeHash: TREE }) });
+    expect(evaluation.problems).toEqual([]);
+    expect(evaluation.counts).toMatchObject({ asserted: 10, missing: 0, local: 10, localAccepted: 10 });
+    expect(evaluation.local.get('I4.something')).toEqual({ ok: true, ranIn: 'shard-1 test/registry/I4.test.ts' });
+  });
+
+  test('an entry the shards left out is a problem, and an invariant with no other live assertion is missing', () => {
+    const evaluation = evaluateRegistry(registryOf(entries), {
+      reconcileLocal: localReconciler({ reports: [shard('shard-1', tests.filter((t) => t.id !== 'I4.something'))], treeHash: TREE }),
+    });
+    expect(evaluation.problems.some((p) => p.startsWith('I4.something: ') && p.endsWith('(registry shard report: id-not-run)'))).toBe(true);
+    expect(evaluation.problems).toContain('I4: missing (no assertion and no pending owner)');
+    expect(evaluation.counts).toMatchObject({ asserted: 9, missing: 1, local: 10, localAccepted: 9 });
+  });
+
+  test('with no shard report at all every entry is refused, and the report says how many ran', () => {
+    const evaluation = evaluateRegistry(registryOf(entries), { reconcileLocal: localReconciler({ reports: [], treeHash: TREE }) });
+    expect(evaluation.counts).toMatchObject({ missing: 10, localAccepted: 0 });
+    expect(formatReport(evaluation)).toContain('Local entries: 10, of which 0 ran and passed in a shard report');
+  });
+
+  test('without a local reconciler a local entry counts as it always did, and nothing is recorded as reconciled', () => {
+    const evaluation = evaluateRegistry(registryOf(entries));
+    expect(evaluation.problems).toEqual([]);
+    expect(evaluation.local.size).toBe(0);
+    expect(formatReport(evaluation)).not.toContain('Local entries');
+  });
+});
+
+describe('shard report files', () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'conformance-shard-report-')); });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+  test('every report written is read back under its name, in name order', () => {
+    writeShardReport(dir, 'shard-2', shard('shard-2', [passing()]).report);
+    writeShardReport(dir, 'shard-1', shard('shard-1', []).report);
+    expect(readShardReports(dir).map((r) => r.name)).toEqual(['shard-1', 'shard-2']);
+    expect(readShardReports(dir)[1]?.report.tests).toEqual([passing()]);
+  });
+
+  test('no directory is no reports, and a file that is not a report throws', () => {
+    expect(readShardReports(dir)).toEqual([]);
+    mkdirSync(join(dir, SHARD_REPORT_DIR), { recursive: true });
+    writeFileSync(join(dir, SHARD_REPORT_DIR, 'shard-1.json'), '{"version":2}\n');
+    expect(() => readShardReports(dir)).toThrow(/missing fields/);
+  });
+
+  test('a shard name is lower-case letters, digits, and hyphens, so it can never leave the report directory', () => {
+    expect(isShardName('shard-1')).toBe(true);
+    for (const bad of ['', '../x', 'a/b', 'A', 'a.json', '-a']) expect(isShardName(bad), bad).toBe(false);
+    expect(() => { writeShardReport(dir, '../escape', shard('x', []).report); }).toThrow(/shard name/);
+  });
+});
+
+describe('workspaceTreeHash', () => {
+  let root: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'conformance-workspace-hash-'));
+    writeFileSync(join(root, 'pnpm-workspace.yaml'), "packages:\n  - 'packages/*'\n");
+    for (const name of ['one', 'two']) {
+      mkdirSync(join(root, 'packages', name, 'src'), { recursive: true });
+      writeFileSync(join(root, 'packages', name, 'package.json'), `${JSON.stringify({ name: `@olympus-ai/${name}` })}\n`);
+      writeFileSync(join(root, 'packages', name, 'src', 'index.ts'), 'export const value = 1;\n');
+    }
+  });
+  afterEach(() => { rmSync(root, { recursive: true, force: true }); });
+
+  test('is stable on an unchanged workspace and moves when any package changes, though no package depends on it', () => {
+    const before = workspaceTreeHash(root);
+    expect(workspaceTreeHash(root)).toBe(before);
+    writeFileSync(join(root, 'packages', 'two', 'src', 'index.ts'), 'export const value = 2;\n');
+    expect(workspaceTreeHash(root)).not.toBe(before);
+  });
+
+  test('does not move for a report, a dependency directory, or build output', () => {
+    const before = workspaceTreeHash(root);
+    for (const skipped of ['.conformance', 'node_modules', 'dist']) {
+      mkdirSync(join(root, 'packages', 'one', skipped), { recursive: true });
+      writeFileSync(join(root, 'packages', 'one', skipped, 'x.json'), '{}\n');
+    }
+    expect(workspaceTreeHash(root)).toBe(before);
+  });
+});
+
+describe('RegistryShardReporter', () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'conformance-shard-reporter-')); });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+  const run = (shardName: string | undefined): void => {
+    const reporter = new RegistryShardReporter({ conformanceDir: dir, shard: shardName, treeHash: () => TREE });
+    reporter.onTestRunStart();
+    reporter.onTestRunEnd([]);
+  };
+
+  test('a run with no name is the whole registry: it removes every earlier report and writes one', () => {
+    writeShardReport(dir, 'shard-1', shard('shard-1', [passing()]).report);
+    run(undefined);
+    const reports = readShardReports(dir);
+    expect(reports.map((r) => r.name)).toEqual(['local']);
+    expect(reports[0]?.report).toMatchObject({ package: CONFORMANCE, treeHash: TREE, startedFromHash: TREE, tests: [] });
+  });
+
+  test('a named run writes its own report and leaves the others, so one job can collect every shard', () => {
+    writeShardReport(dir, 'shard-1', shard('shard-1', [passing()]).report);
+    run('shard-2');
+    expect(readShardReports(dir).map((r) => r.name)).toEqual(['shard-1', 'shard-2']);
+  });
+
+  test('a name that is empty, a path, or the whole run\'s own is refused before any test runs', () => {
+    for (const bad of ['', '../x', 'local']) {
+      expect(() => new RegistryShardReporter({ conformanceDir: dir, shard: bad }), bad).toThrow(/not a shard name/);
+    }
+  });
+});
+
+===== packages/conformance/test/registry.test.ts =====
+diff --git a/packages/conformance/test/registry.test.ts b/packages/conformance/test/registry.test.ts
+index 56a5ad8..d8f563e 100644
+--- a/packages/conformance/test/registry.test.ts
++++ b/packages/conformance/test/registry.test.ts
+@@ -1,25 +1,30 @@
+ /**
+- * The meta-test. It reads the registry, runs every local assertion as its own
+- * test, reconciles every external assertion against the owning package's own
+- * run report and fails the ones that did not run and pass, and fails when any
++ * The meta-test. It evaluates the registry once: it reconciles every local
++ * assertion against the report of the shard that ran it (the entry files
++ * under `test/registry/`, R78), reconciles every external assertion against
++ * the owning package's own run report, fails the ones that did not run and
++ * pass, and fails when any
+  * invariant or capability claim is `missing`, any record is malformed, or any
+  * entry's pending count exceeds the committed baseline
+  * (pending-baseline.json). The report it prints is the CI artifact: every
+  * pending entry with the unit that owes it and the delta against the
+  * baseline, so owed work is visible and cannot quietly grow.
+  *
+- * An external assertion is never re-run here. This file's test for one says
+- * where it ran and that it passed; the assertion itself belongs to the suite
+- * that owns it, and running it twice would be a second bill for P5's model
+- * calls and a second daemon for P2's containers.
++ * No assertion runs here. This file's test for one says where it ran and that
++ * it passed. A local assertion runs in an entry file, on whichever runner was
++ * given that file, so this file must run after every one of them and with
++ * their reports in place. An external assertion belongs to the suite that
++ * owns it, and running it twice would be a second bill for P5's model calls
++ * and a second daemon for P2's containers.
+  */
+ import { afterAll, describe, expect, test } from 'vitest';
+ import { readPendingBaseline } from '../src/kit/baseline.js';
+-import { EXTERNAL_RECONCILIATION_ID, evaluateRegistry, formatReport } from '../src/kit/registry.js';
++import { localReconciler } from '../src/kit/reconcile.js';
++import { EXTERNAL_RECONCILIATION_ID, LOCAL_RECONCILIATION_LABEL, evaluateRegistry, formatReport } from '../src/kit/registry.js';
+ import { INVARIANT_IDS, INVARIANTS } from '../src/kit/types.js';
+ import { REGISTRY } from '../src/registry/index.js';
+ 
+-const evaluation = evaluateRegistry(REGISTRY, { baseline: readPendingBaseline() });
++const evaluation = evaluateRegistry(REGISTRY, { baseline: readPendingBaseline(), reconcileLocal: localReconciler() });
+ 
+ describe('registry', () => {
+   test('every invariant I1-I10 is registered under its spine title', () => {
+@@ -52,28 +57,32 @@ describe('registry', () => {
+ for (const report of [...evaluation.invariants, ...evaluation.claims]) {
+   const heading = 'title' in report ? `${report.id} ${report.title}` : report.id;
+   describe(heading, () => {
+     if (report.assertions.length === 0) {
+       const owners = [...new Set(report.pending.map((p) => p.owner))].join(', ');
+       test(`no live assertion yet; pending -> ${owners}`, () => {
+         expect(report.state).toBe('pending');
+       });
+       return;
+     }
+     for (const assertion of report.assertions) {
+       if (assertion.kind === 'local') {
+-        test(`[${assertion.id}] ${assertion.title}`, async () => {
+-          await assertion.run();
+-        }, assertion.timeoutMs);
++        test(`[${assertion.id}] ${assertion.title}`, () => {
++          const verdict = evaluation.local.get(assertion.id);
++          if (verdict === undefined) {
++            throw new Error(`${assertion.id}: the evaluation recorded no verdict from a shard report (${LOCAL_RECONCILIATION_LABEL})`);
++          }
++          if (!verdict.ok) throw new Error(`${verdict.detail} (${LOCAL_RECONCILIATION_LABEL}: ${verdict.refusal})`);
++        });
+       } else {
+         test(`[${assertion.id}] ${assertion.title} (external: ${assertion.package} ${assertion.file})`, () => {
+           const verdict = evaluation.external.get(assertion.id);
+           if (verdict === undefined) {
+             throw new Error(`${assertion.id}: the evaluation recorded no reconciliation verdict (${EXTERNAL_RECONCILIATION_ID})`);
+           }
+           if (!verdict.ok) throw new Error(`${verdict.detail} (${EXTERNAL_RECONCILIATION_ID}: ${verdict.refusal})`);
+           expect(verdict.ranIn).toBe(`${assertion.package} ${assertion.file}`);
+         });
+       }
+     }
+   });
+ }
+
+===== packages/conformance/test/registry/I1.test.ts =====
+import { invariantEntries } from './entries.js';
+
+invariantEntries('I1');
+
+===== packages/conformance/test/registry/I10.test.ts =====
+import { invariantEntries } from './entries.js';
+
+invariantEntries('I10');
+
+===== packages/conformance/test/registry/I2.test.ts =====
+import { invariantEntries } from './entries.js';
+
+invariantEntries('I2');
+
+===== packages/conformance/test/registry/I3.test.ts =====
+import { invariantEntries } from './entries.js';
+
+invariantEntries('I3');
+
+===== packages/conformance/test/registry/I4.test.ts =====
+import { invariantEntries } from './entries.js';
+
+invariantEntries('I4');
+
+===== packages/conformance/test/registry/I5.test.ts =====
+import { invariantEntries } from './entries.js';
+
+invariantEntries('I5');
+
+===== packages/conformance/test/registry/I6.test.ts =====
+import { invariantEntries } from './entries.js';
+
+invariantEntries('I6');
+
+===== packages/conformance/test/registry/I7.test.ts =====
+import { invariantEntries } from './entries.js';
+
+invariantEntries('I7');
+
+===== packages/conformance/test/registry/I8.test.ts =====
+import { invariantEntries } from './entries.js';
+
+invariantEntries('I8');
+
+===== packages/conformance/test/registry/I9.test.ts =====
+import { invariantEntries } from './entries.js';
+
+invariantEntries('I9');
+
+===== packages/conformance/test/registry/claims.test.ts =====
+import { claimEntries } from './entries.js';
+
+claimEntries();
+
+===== packages/conformance/test/registry/entries.ts =====
+/**
+ * The registry's own entries, as tests (R78). Each file beside this one runs
+ * one group of them: an invariant's local assertions, or every capability
+ * claim's. They are several files so several runners can share them, and
+ * which runner takes which file is the workflow's choice, not this package's.
+ *
+ * Nothing here judges the registry. A run of these files writes a shard report
+ * (`src/kit/shard-reporter.ts`), and `test/registry.test.ts` evaluates the
+ * registry once against every report: an entry no shard ran, or ran against
+ * other bytes, is refused there. So a group with no file, or a file no runner
+ * was given, fails the gate without anything having to notice it is absent.
+ *
+ * An external entry is not run here or anywhere in this package; its owning
+ * package's suite runs it, and the evaluation reads that suite's report.
+ */
+import { describe, test } from 'vitest';
+import type { Assertion, InvariantId } from '../../src/kit/types.js';
+import { REGISTRY } from '../../src/registry/index.js';
+
+function group(heading: string, assertions: readonly Assertion[]): boolean {
+  const local = assertions.filter((a) => a.kind === 'local');
+  if (local.length === 0) return false;
+  describe(heading, () => {
+    for (const assertion of local) {
+      test(`[${assertion.id}] ${assertion.title}`, async () => {
+        await assertion.run();
+      }, assertion.timeoutMs);
+    }
+  });
+  return true;
+}
+
+/** A file with no test is an error to vitest, and a group whose entries are all external is not one. */
+function nothingLocal(what: string): void {
+  test(`${what}: no local entry; its external entries run in their own packages`, () => undefined);
+}
+
+/** One invariant's local entries, under the heading the registry report gives it. */
+export function invariantEntries(id: InvariantId): void {
+  const entry = REGISTRY.invariants[id];
+  if (!group(`${id} ${entry.title}`, entry.assertions)) nothingLocal(id);
+}
+
+/** Every capability claim's local entries, one group per claim. */
+export function claimEntries(): void {
+  let any = false;
+  for (const [id, entry] of Object.entries(REGISTRY.claims)) any = group(id, entry.assertions) || any;
+  if (!any) nothingLocal('capability claims');
+}
+
+===== packages/conformance/tsconfig.json =====
+diff --git a/packages/conformance/tsconfig.json b/packages/conformance/tsconfig.json
+index 3db4cc3..03dbaa8 100644
+--- a/packages/conformance/tsconfig.json
++++ b/packages/conformance/tsconfig.json
+@@ -1,29 +1,29 @@
+ {
+   "extends": "../../tsconfig.base.json",
+   "compilerOptions": {
+     // The kit has no package.json dependency on any sibling, so a Phase 2
+     // package can devDepend on the kit without forming a workspace cycle.
+     // Fixtures still need the sibling contracts, so each package name maps to
+     // its published entry (the `types` field of its package.json). The
+     // registry asserts that this map and those fields agree.
+     "paths": {
+       "@olympus-ai/core": ["../core/src/index.ts"],
+       "@olympus-ai/vault": ["../vault/src/index.ts"],
+       "@olympus-ai/integrity": ["../integrity/src/index.ts"],
+       "@olympus-ai/sandbox": ["../sandbox/src/index.ts"],
+       "@olympus-ai/triggers": ["../triggers/src/index.ts"],
+       "@olympus-ai/adapters": ["../adapters/src/index.ts"],
+       "@olympus-ai/readiness": ["../readiness/src/index.ts"],
+       "@olympus-ai/benchmark": ["../benchmark/src/index.ts"],
+       "@olympus-ai/compiler": ["../compiler/src/index.ts"],
+       "@olympus-ai/api": ["../api/src/index.ts"],
+       "@olympus-ai/driver-claude-code": ["../drivers/claude-code/src/index.ts"],
+       "@olympus-ai/driver-openai-compatible": ["../drivers/openai-compatible/src/index.ts"],
+       "@olympus-ai/driver-codex": ["../drivers/codex/src/index.ts"],
+       "olympus-ai": ["../cli/src/cli.ts"]
+     }
+   },
+   // fixtures/types is deliberately absent: those files fail to compile by
+   // design and are compiled one at a time by the fixture compiler.
+-  "include": ["src", "test", "fixtures/lint", "vitest.config.ts"]
++  "include": ["src", "test", "fixtures/lint", "vitest.config.ts", "vitest.config.entries.ts"]
+ }
+
+===== packages/conformance/vitest.config.entries.ts =====
+import { defineConfig } from 'vitest/config';
+import { conformanceAliases } from './src/kit/paths.js';
+
+/**
+ * The registry's own entries (R78): `test/registry/*.test.ts`, one file per
+ * group, which the package's ordinary configuration leaves out. A run under
+ * this file writes a shard report, and `test/registry.test.ts` then evaluates
+ * the registry against every report. Name files on the command line to run
+ * some of them; CI gives each runner its share that way.
+ */
+export default defineConfig({
+  resolve: {
+    alias: conformanceAliases(),
+  },
+  test: {
+    // Before any test, what a killed run left on the shared daemon is removed (#260).
+    globalSetup: ['../sandbox/test/sweep-setup.ts'],
+    include: ['test/registry/*.test.ts'],
+    // One file at a time, as the entries ran when they were one file: they
+    // share a Docker daemon, and several hold wall-clock limits.
+    fileParallelism: false,
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
+    // Verbose, so every entry's time is in the log; the second writes the shard report.
+    reporters: ['verbose', './src/kit/shard-reporter.ts'],
+  },
+});
+
+===== packages/conformance/vitest.config.ts =====
+diff --git a/packages/conformance/vitest.config.ts b/packages/conformance/vitest.config.ts
+index 22380fe..30e3fbf 100644
+--- a/packages/conformance/vitest.config.ts
++++ b/packages/conformance/vitest.config.ts
+@@ -1,20 +1,23 @@
+-import { defineConfig } from 'vitest/config';
++import { configDefaults, defineConfig } from 'vitest/config';
+ import { conformanceAliases } from './src/kit/paths.js';
+ 
+ export default defineConfig({
+   resolve: {
+     // One map, two readers: the tsconfig `paths` the fixtures typecheck
+     // against also decides what a runtime assertion's import() resolves to,
+     // so `import('@olympus-ai/api')` reaches the published entry without a
+     // package.json dependency and so without a workspace cycle (D-F3-04).
+     alias: conformanceAliases(),
+   },
+   test: {
+     // Before any test, what a killed run left on the shared daemon is removed (#260).
+     globalSetup: ['../sandbox/test/sweep-setup.ts'],
+     include: ['test/**/*.test.ts'],
++    // The registry's own entries run under vitest.config.entries.ts, which writes
++    // the shard report test/registry.test.ts reads (R78).
++    exclude: [...configDefaults.exclude, 'test/registry/**'],
+     // Fixture compilation loads @types/node once per worker; allow for it.
+     testTimeout: 60_000,
+     hookTimeout: 60_000,
+   },
+ });
+
+===== scripts/local-check.ts =====
+diff --git a/scripts/local-check.ts b/scripts/local-check.ts
+index aba175d..d6435ea 100644
+--- a/scripts/local-check.ts
++++ b/scripts/local-check.ts
+@@ -1,21 +1,26 @@
+ /**
+  * What a checkout can prove before CI does (D-TOOLING-13, #197), in two sizes:
+  *
+  *     node scripts/local-check.ts preflight [--base <ref>] [<registry id> ...]
+  *     node scripts/local-check.ts full
+  *
+  * `preflight` is minutes: typecheck, lint, the tests of every package the
+  * branch changed, and the named registry entries, stopping at the first
+  * failure. Run it after every change, and before `full`.
+  *
+  * `full` is the acceptance run: every package's tests, each run on its own so
+  * one failing package cannot keep another from running, then the conformance
+  * package last, as CI orders it (D-R6-08). Run it once, on code `preflight`
+  * passed.
+  *
++ * The registry is two runs (R78): its entry files under `test/registry/`,
++ * which write a shard report, and then `test/registry.test.ts`, which
++ * evaluates the registry against that report. Both sizes run them in that
++ * order and judge the two together.
++ *
+  * Some registry entries cannot pass in a checkout: they reconcile against a
+  * report only CI's paid suites write (D-A-CI-07). This script names those as
+  * NOT RUN HERE and never as passed. Its exit status says that nothing else
+  * failed; whether those entries hold is CI's answer alone. It reads the
+  * registry's own output and changes nothing the registry decides.
+  */
+@@ -69,14 +74,37 @@ export interface Verdict {
+ 
+ const EXTERNAL_TITLE = /^\[([^\]\s]+)\] [\s\S]* \(external: (\S+) (\S+)\)$/u;
+ const META_TITLES = ['no entry is missing, no record is malformed, and no pending count exceeds its baseline'];
+-const META_ID = '[I8.registry-complete]';
++const META_ENTRY = 'I8.registry-complete';
++const META_ID = `[${META_ENTRY}]`;
++
++/** The vitest configuration the registry's entry files run under, relative to the conformance package. */
++export const ENTRIES_CONFIG = 'vitest.config.entries.ts';
++/**
++ * The reporter that configuration names to write the shard report. Reporters
++ * given on the command line replace a configuration's, and this script gives
++ * two, so an entries run names this one again or it would write no report.
++ */
++const SHARD_REPORTER = './src/kit/shard-reporter.ts';
++/** The arguments of a run of the registry's entry files. */
++const ENTRIES_RUN: readonly string[] = ['--config', ENTRIES_CONFIG, `--reporter=${SHARD_REPORTER}`];
++/** The file that evaluates the registry, and the file the aggregate entry runs in. */
++const REGISTRY_FILE = 'test/registry.test.ts';
++const META_ENTRY_FILE = 'test/registry/I8.test.ts';
++/** How the registry ends the problem line of an entry whose shard reported it failed. */
++const SHARD_FAILED = '(registry shard report: test-failed)';
+ 
++/**
++ * The tests that fail whenever any entry is unreconciled: the registry's own
++ * aggregate, and the registry-complete entry, which fails in the entry file
++ * that runs it and again where the registry reads that file's shard report.
++ */
+ function isAggregate(outcome: TestOutcome): boolean {
+-  return outcome.file.replaceAll('\\', '/').endsWith('test/registry.test.ts')
+-    && (META_TITLES.includes(outcome.title) || outcome.title.startsWith(`${META_ID} `));
++  const file = outcome.file.replaceAll('\\', '/');
++  if (outcome.title.startsWith(`${META_ID} `)) return file.endsWith(REGISTRY_FILE) || file.endsWith(META_ENTRY_FILE);
++  return file.endsWith(REGISTRY_FILE) && META_TITLES.includes(outcome.title);
+ }
+ 
+ /**
+  * The registry report's problem lines, read from what the run printed. An
+  * absent section is an empty list, which `classify` treats as unexplained.
+  */
+@@ -96,41 +124,43 @@ export function problemLines(output: string): string[] {
+ /**
+  * Sorts a conformance run's failures. A failure is NOT RUN HERE only when it
+  * is an external entry whose report a paid suite writes. An aggregate test is
+  * excused only when every problem line the registry printed is about such an
+  * entry, or is a claim left `missing` by one. Everything else is a failure,
+  * and so is anything this cannot read.
+  */
+ export function classify(outcomes: readonly TestOutcome[], problems: readonly string[]): Verdict {
+   const paidIds = new Set<string>();
+   for (const outcome of outcomes) {
+     const m = EXTERNAL_TITLE.exec(outcome.title);
+     if (m?.[1] !== undefined && m[2] !== undefined && m[3] !== undefined && isPaid(m[2], m[3])) paidIds.add(m[1]);
+   }
+   const idOf = (line: string): string => line.slice(0, Math.max(0, line.indexOf(': ')));
+   const reconciled = (line: string): boolean => paidIds.has(idOf(line)) && line.includes(`(${RECONCILIATION_ID}`);
+   const excusedClaims = new Set(problems.filter(reconciled).map(idOf));
+   const missing = (line: string): boolean => {
+     const m = /^(\S+): missing \(no assertion and no pending owner\)$/u.exec(line);
+     const claim = m?.[1];
+     return claim !== undefined && [...excusedClaims].some((id) => id === claim || id.startsWith(`${claim}.`));
+   };
+-  const unexplained = problems.filter((line) => !reconciled(line) && !missing(line));
++  // The registry-complete entry's own shard line says only that the entry failed where it ran; why is in the other lines.
++  const aggregateShard = (line: string): boolean => idOf(line) === META_ENTRY && line.endsWith(SHARD_FAILED);
++  const unexplained = problems.filter((line) => !reconciled(line) && !missing(line) && !aggregateShard(line));
+ 
+   const verdict: Verdict = { failed: [], notRunHere: [], aggregates: [] };
++  const excused: TestOutcome[] = [];
+   for (const outcome of outcomes) {
+     if (outcome.status !== 'failed') continue;
+     const m = EXTERNAL_TITLE.exec(outcome.title);
+     if (m?.[1] !== undefined && paidIds.has(m[1])) verdict.notRunHere.push(m[1]);
+-    else if (isAggregate(outcome) && problems.length > 0 && unexplained.length === 0) verdict.aggregates.push(outcome.title);
++    else if (isAggregate(outcome) && problems.length > 0 && unexplained.length === 0) excused.push(outcome);
+     else verdict.failed.push(`${outcome.file}: ${outcome.title}`);
+   }
+   // A problem line with no excuse is a failure even if no test carried it.
+   for (const line of unexplained) verdict.failed.push(`registry problem: ${line}`);
+   // An aggregate can only be excused by entries that were in fact not run.
+-  if (verdict.aggregates.length > 0 && verdict.notRunHere.length === 0) {
+-    verdict.failed.push(...verdict.aggregates.splice(0).map((title) => `test/registry.test.ts: ${title}`));
+-  }
++  if (verdict.notRunHere.length === 0) verdict.failed.push(...excused.map((outcome) => `${outcome.file}: ${outcome.title}`));
++  else verdict.aggregates.push(...excused.map((outcome) => outcome.title));
+   return verdict;
+ }
+ 
+ /** The outcomes in a vitest JSON report. Anything not shaped like one throws: an unreadable report is not a pass. */
+@@ -342,23 +372,27 @@ async function staticSteps(steps: Step[], tooling: boolean): Promise<boolean> {
+ async function preflight(base: string, ids: readonly string[], steps: Step[]): Promise<void> {
+   const mergeBase = (await git(['merge-base', 'HEAD', base]))[0];
+   if (mergeBase === undefined) throw new Error(`local-check: no merge base with ${base}`);
+   const paths = [...(await git(['diff', '--name-only', mergeBase])), ...(await git(['ls-files', '--others', '--exclude-standard']))];
+   const touched = changedPackages(paths, testedPackages());
+   const gate = touched.some((pkg) => pkg.name === CONFORMANCE);
+   if (!(await staticSteps(steps, paths.some((p) => p.startsWith('scripts/'))))) return;
+   for (const pkg of touched) {
+     if (pkg.name === CONFORMANCE) continue;
+     if (!(await step(steps, `tests: ${pkg.name}`, packageTests(pkg)))) return;
+   }
+   const wanted = [...new Set([...ALWAYS_IDS, ...ids])];
+   await step(steps, `registry: ${wanted.join(', ')}`, async () => {
+-    const ran = await conformance(['test/registry.test.ts', '-t', idPattern(wanted)]);
++    // The named entries run, then the registry reads the report that run wrote: a
++    // local entry passes in both, and an external one appears only in the second.
++    const entries = await conformance([...ENTRIES_RUN, '-t', idPattern(wanted)]);
++    const registry = await conformance([REGISTRY_FILE, '-t', idPattern(wanted)]);
++    const ran = { outcomes: [...entries.outcomes, ...registry.outcomes], runner: [...entries.runner, ...registry.runner] };
+     // Only the named entries are judged: the registry's problem list covers packages this run did not test.
+     const verdict = classify(ran.outcomes, []);
+     verdict.failed.push(...ran.runner);
+-    const absent = unproven(wanted, ran.outcomes).filter((id) => !verdict.notRunHere.includes(id));
++    const absent = unproven(wanted, registry.outcomes).filter((id) => !verdict.notRunHere.includes(id));
+     if (absent.length > 0) return { ok: false, note: `no passed test carried: ${absent.join(', ')}` };
+     return { ok: verdict.failed.length === 0, note: describeVerdict(verdict) };
+   });
+   if (gate && ids.length === 0) process.stdout.write('\nnote: packages/conformance changed and no registry id was named; name the entries the change touches.\n');
+ }
+@@ -366,14 +400,17 @@ async function preflight(base: string, ids: readonly string[], steps: Step[]): P
+ async function full(steps: Step[]): Promise<void> {
+   if (!(await staticSteps(steps, true))) return;
+   // No early return from here on: one failing package must not keep another from running.
+   for (const pkg of testedPackages()) {
+     if (pkg.name !== CONFORMANCE) await step(steps, `tests: ${pkg.name}`, packageTests(pkg));
+   }
+   // Last, as in CI: its registry reads the reports the runs above wrote (D-R6-08).
+   await step(steps, `tests: ${CONFORMANCE}`, async () => {
+-    const ran = await conformance([]);
+-    const verdict = classify(ran.outcomes, ran.problems);
+-    verdict.failed.push(...ran.runner, ...unexecuted(ran.outcomes));
++    // The entry files first: the registry in the second run reads the shard report they write (R78).
++    const entries = await conformance(ENTRIES_RUN);
++    const rest = await conformance([]);
++    const outcomes = [...entries.outcomes, ...rest.outcomes];
++    const verdict = classify(outcomes, rest.problems);
++    verdict.failed.push(...entries.runner, ...rest.runner, ...unexecuted(entries.outcomes), ...unexecuted(rest.outcomes));
+     return { ok: verdict.failed.length === 0, note: describeVerdict(verdict) };
+   });
+ }
+
+===== scripts/test/local-check.test.ts =====
+diff --git a/scripts/test/local-check.test.ts b/scripts/test/local-check.test.ts
+index 783c493..e914c0a 100644
+--- a/scripts/test/local-check.test.ts
++++ b/scripts/test/local-check.test.ts
+@@ -32,56 +32,72 @@ describe('which reports only CI writes', () => {
+ describe('classify', () => {
+   test('a failed entry of a paid suite is not run here, and the aggregates fail for it alone', () => {
+     const outcomes = [PAID, PAID_LINE, CLAIM, { file: REGISTRY, title: AGGREGATE, status: 'failed' }, { file: REGISTRY, title: COMPLETE, status: 'failed' }, local('I9.x', 'passed')];
+     const problems = [
+       stale('I1.driver-executes-inside-the-sandbox', '@olympus-ai/driver-claude-code'),
+       stale('I2.line-usage-is-metered', '@olympus-ai/api'),
+       stale('driver.hooks.codex', '@olympus-ai/driver-codex'),
+       'driver.hooks: missing (no assertion and no pending owner)',
+     ];
+     const verdict = classify(outcomes, problems);
+     expect(verdict.failed).toEqual([]);
+     expect(verdict.notRunHere).toEqual(['I1.driver-executes-inside-the-sandbox', 'I2.line-usage-is-metered', 'driver.hooks.codex']);
+     expect(verdict.aggregates).toEqual([AGGREGATE, COMPLETE]);
+   });
+ 
++  test('the registry-complete entry is excused where it ran and where the registry reads its shard report, and for nothing else (R78)', () => {
++    const ENTRY_FILE = 'test/registry/I8.test.ts';
++    const shardLine = (id: string, refusal: string): string => `${id}: shard local reported it as failed (registry shard report: ${refusal})`;
++    const outcomes = [PAID, { file: ENTRY_FILE, title: COMPLETE, status: 'failed' }, { file: REGISTRY, title: AGGREGATE, status: 'failed' }, { file: REGISTRY, title: COMPLETE, status: 'failed' }];
++    const paidLine = stale('I1.driver-executes-inside-the-sandbox', '@olympus-ai/driver-claude-code');
++    const excused = classify(outcomes, [paidLine, shardLine('I8.registry-complete', 'test-failed')]);
++    expect(excused.failed).toEqual([]);
++    expect(excused.aggregates).toEqual([COMPLETE, AGGREGATE, COMPLETE]);
++    for (const other of [shardLine('I8.registry-complete', 'id-not-run'), shardLine('I4.something', 'test-failed'), shardLine('I4.something', 'tree-changed')]) {
++      const verdict = classify(outcomes, [paidLine, other]);
++      expect(verdict.failed, other).toContain(`registry problem: ${other}`);
++      expect(verdict.failed, other).toContain(`${ENTRY_FILE}: ${COMPLETE}`);
++    }
++    expect(classify([PAID, { file: 'test/registry/I4.test.ts', title: AGGREGATE, status: 'failed' }], [paidLine]).failed).toEqual([`test/registry/I4.test.ts: ${AGGREGATE}`]);
++  });
++
+   test('a failed local entry is a failure', () => {
+     expect(classify([local('I9.draft-is-read-through-the-api', 'failed')], []).failed).toEqual([`${REGISTRY}: [I9.draft-is-read-through-the-api] a title`]);
+   });
+ 
+   test('a failed external entry of a suite that runs here is a failure', () => {
+     const free = external('I1.openai-compatible-driver-executes-inside-the-sandbox', '@olympus-ai/driver-openai-compatible', 'test/driver.test.ts');
+     const unpaidApi = external('I5.x', '@olympus-ai/api', 'test/line.test.ts');
+     expect(classify([free, unpaidApi], []).failed).toHaveLength(2);
+     expect(classify([free, unpaidApi], []).notRunHere).toEqual([]);
+   });
+ 
+   test('one problem line about anything else fails the aggregates and is named', () => {
+     const outcomes = [PAID, { file: REGISTRY, title: AGGREGATE, status: 'failed' }];
+     for (const other of [
+       'I4.something: pending count 3 exceeds its baseline 2',
+       'driver.steering: missing (no assertion and no pending owner)',
+       stale('I1.openai-compatible-driver-executes-inside-the-sandbox', '@olympus-ai/driver-openai-compatible'),
+       'I1.driver-executes-inside-the-sandbox: the record is malformed',
+     ]) {
+       const verdict = classify(outcomes, [stale('I1.driver-executes-inside-the-sandbox', '@olympus-ai/driver-claude-code'), other]);
+       expect(verdict.aggregates, other).toEqual([]);
+       expect(verdict.failed, other).toContain(`${REGISTRY}: ${AGGREGATE}`);
+       expect(verdict.failed, other).toContain(`registry problem: ${other}`);
+     }
+   });
+ 
+   test('an aggregate that failed with no problem list read, or with no entry not run, is a failure', () => {
+     expect(classify([PAID, { file: REGISTRY, title: AGGREGATE, status: 'failed' }], []).failed).toEqual([`${REGISTRY}: ${AGGREGATE}`]);
+     const passedPaid = { ...PAID, status: 'passed' };
+     expect(classify([passedPaid, { file: REGISTRY, title: AGGREGATE, status: 'failed' }], [stale('I1.driver-executes-inside-the-sandbox', '@olympus-ai/driver-claude-code')]).failed).toEqual([`${REGISTRY}: ${AGGREGATE}`]);
+   });
+ 
+   test('a test in another file with an aggregate title, or a title that only quotes an external suffix, is a failure', () => {
+     expect(classify([PAID, { file: 'test/other.test.ts', title: AGGREGATE, status: 'failed' }], [stale('I1.driver-executes-inside-the-sandbox', '@olympus-ai/driver-claude-code')]).failed).toEqual([`test/other.test.ts: ${AGGREGATE}`]);
+     expect(classify([{ file: REGISTRY, title: 'no id (external: @olympus-ai/driver-codex test/x.test.ts)', status: 'failed' }], []).failed).toHaveLength(1);
+   });
+ 
+   test('nothing failed is nothing reported', () => {
+     expect(classify([local('I9.x', 'passed'), { ...PAID, status: 'passed' }], [])).toEqual({ failed: [], notRunHere: [], aggregates: [] });
+   });
+ });
+
+=== BUNDLE END === 0624bbc0fb9a92f4f8f4558e04047547
