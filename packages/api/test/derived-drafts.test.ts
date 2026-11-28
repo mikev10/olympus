@@ -128,8 +128,12 @@ describe('a test that did not load on the base (R60)', () => {
     expect(causes(check(['a.test.ts']), before)).toEqual(['suite-count']);
   });
 
-  it('leaves a check declared to pass to its exit code and suite count', () => {
-    expect(causes(check(['a.test.ts'], 'passes'), record(0, null))).toEqual([]);
+  it('accepts a check declared to pass only when every test it names loaded and passed, by the same report (codex-4)', () => {
+    expect(causes(check(['a.test.ts'], 'passes'), record(0, [{ path: 'a.test.ts', outcome: 'passed' }]))).toEqual([]);
+    // Exit 0 with no report the runtime could read shows no test ran: a guard that ended the process early, or skipped every case.
+    expect(causes(check(['a.test.ts'], 'passes'), record(0, null))).toEqual(['suite-count']);
+    expect(causes(check(['a.test.ts'], 'passes'), record(0, [{ path: 'a.test.ts', outcome: 'did-not-load' }]))).toEqual(['did-not-load']);
+    expect(causes(check(['a.test.ts'], 'passes'), record(0, [{ path: 'a.test.ts', outcome: 'assertion-failed' }]))).toEqual(['contrary']);
     expect(causes(check(['a.test.ts'], 'passes'), record(1, [{ path: 'a.test.ts', outcome: 'did-not-load' }]))).toEqual(['contrary']);
   });
 });

@@ -211,7 +211,7 @@ export const STACK_FACTS_ARE_READ_FROM_THE_BASE: LocalAssertion = runtime({
 export const UNLOADED_TEST_IS_NOT_A_FAILURE: LocalAssertion = runtime({
   id: 'I5.test-that-did-not-load-is-not-a-failure-on-the-base',
   title:
-    "an acceptance check declared 'fails' whose test did not load on the base, as when an import does not resolve, exits non-zero and is still refused: the runner's own report shows no case of it ran, so the cause is did-not-load, for a manifest a run was admitted with and for a drafted one alike; the drafted one is sent back before a critic or a person sees it, its cause in the decision record and in status, and the drafter's retry is told only that its draft did not hold over the repository (R60, #210)",
+    "an acceptance check declared 'fails' whose test did not load on the base, as when an import does not resolve, exits non-zero and is still refused: the runner's own report shows no case of it ran, so the cause is did-not-load, for a manifest a run was admitted with and for a drafted one alike; one declared 'passes' that exits 0 with no report the runtime could read is refused too; the drafted one is sent back before a critic or a person sees it, its cause in the decision record and in status, and the drafter's retry is told only that its draft did not hold over the repository (R60, #210)",
   run: async () => {
     // A manifest the run was admitted with: the exit code alone would read this as a reproduction.
     await withLine('r60-load-admitted-', async (rig) => {
@@ -232,6 +232,22 @@ export const UNLOADED_TEST_IS_NOT_A_FAILURE: LocalAssertion = runtime({
       const ref = await components.vault.readBaseRun(rig.runId, null);
       const base = ref === null ? null : await readRecord<BaseRunRecord>(components.vault, ref);
       if (JSON.stringify(base?.checks[0]?.tests) !== JSON.stringify([{ path: unloadable, outcome: 'did-not-load' }])) throw new Error(`R60: the base record holds ${JSON.stringify(base?.checks[0]?.tests)}`);
+    });
+    // Declared to pass, a check is held to the same report: a guard that ends the runner's process with exit code 0
+    // before any case ran wrote no report, and an exit code of 0 with no report shows no test passed (codex-4).
+    await withLine('r60-load-guard-', async (rig) => {
+      const { startRun } = await api();
+      await withSuite(rig);
+      const exits = 'exits.test.mjs';
+      await writeFile(join(rig.dirs.artifacts, exits), "process.exit(0);\ntest('never reached', () => {});\n");
+      await writeManifest(rig.dirs, [REPRODUCES, { ...REPRODUCES, id: 'guard', onBase: 'passes', tests: [exits] }]);
+      const driver = await stubDriver();
+      const components = await rig.components({ driver, reviewer: driver });
+      const artifacts = { ...SUITE_ARTIFACTS, acceptanceTests: [...SUITE_ARTIFACTS.acceptanceTests, exits] };
+      const refusal = refusalOf(await startRun(await rig.request(components, { artifacts })), 'R60 guard');
+      if (refusal.at !== 'test-design' || refusal.transition.reason !== 'base-mismatch') throw new Error(`R60: the run stopped at ${refusal.at} as '${refusal.transition.reason}', not at the test-design exit as base-mismatch`);
+      const named = refusal.transition.mismatched.map((m) => `${m.checkId}:${String(m.declared)}:${String(m.exitCode)}:${m.cause}`);
+      if (JSON.stringify(named) !== '["guard:passes:0:suite-count"]') throw new Error(`R60: a guard that exited 0 with no report was refused as ${JSON.stringify(named)}`);
     });
     // A drafted one: attempt 1 does not load, attempt 2 does.
     await withLine('r60-load-drafted-', async (rig) => {

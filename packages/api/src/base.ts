@@ -29,11 +29,15 @@ export function declaredChecks(checks: readonly CheckSpec[]): DeclaredCheckSpec[
  * behavioral check that pins no count runs the product rather than a runner,
  * so its exit code alone decides.
  *
- * An acceptance check declared to fail is held to more than its exit code
- * (A-R60-01): every test it names must have loaded and failed a case, by
- * the runner's own report. One that did not load is `did-not-load`: it
- * fails on the base and after any build alike, so it reproduces nothing. A
- * report the runtime could not read is `suite-count`, never a failure (I5).
+ * An acceptance check is held to more than its exit code (A-R60-01): by the
+ * runner's own report, every test it names must have loaded, and failed a
+ * case where the check is declared to fail or passed where it is declared
+ * to pass. One that did not load is `did-not-load`: declared to fail, it
+ * fails on the base and after any build alike, so it reproduces nothing;
+ * declared to pass, it guards nothing. A report the runtime could not read
+ * is `suite-count`, never a failure and never a pass (I5): an exit code of
+ * 0 with no readable report is what a guard that ended its process early,
+ * or skipped every case, also gives.
  * The rule is this function's, so it holds for a manifest a run was
  * admitted with as for a drafted one.
  */
@@ -63,7 +67,7 @@ export function baseMismatches(checks: readonly CheckSpec[], record: BaseRunReco
       mismatched.push({ checkId: check.id, declared: check.onBase, exitCode: result.exitCode, cause: 'suite-count' });
       continue;
     }
-    const unloaded = check.kind === 'acceptance' && check.onBase === 'fails' ? loadCause(check.tests, (result as Partial<typeof result>).tests) : undefined;
+    const unloaded = check.kind === 'acceptance' ? loadCause(check.tests, (result as Partial<typeof result>).tests, check.onBase) : undefined;
     if (unloaded !== undefined) mismatched.push({ checkId: check.id, declared: check.onBase, exitCode: result.exitCode, cause: unloaded });
   }
   // A security check declares nothing; it runs over the base for its findings, and one with none
@@ -79,18 +83,20 @@ export function baseMismatches(checks: readonly CheckSpec[], record: BaseRunReco
 }
 
 /**
- * Why an acceptance check that exited non-zero on the base did not fail
- * there as a reproduction, or undefined when every test it names loaded and
- * failed a case (A-R60-01). A test that passed beside one that failed is
- * `contrary`: the check names it as failing and it did not.
+ * Why an acceptance check whose exit code agreed with its declaration still
+ * did not do on the base what it declared, or undefined when every test it
+ * names loaded and did (A-R60-01). A test that loaded and did the opposite
+ * beside ones that did not is `contrary`: the check names it and it did
+ * otherwise.
  */
-function loadCause(tests: readonly string[], outcomes: readonly TestOutcome[] | null | undefined): BaseMismatch['cause'] | undefined {
+function loadCause(tests: readonly string[], outcomes: readonly TestOutcome[] | null | undefined, declared: 'fails' | 'passes'): BaseMismatch['cause'] | undefined {
   // No list: null, or a record written before the outcome was read, which shows nothing either way (I5).
   if (outcomes === null || outcomes === undefined) return 'suite-count';
   const byPath = new Map(outcomes.map((o) => [o.path, o.outcome]));
   const each = tests.map((test) => byPath.get(test) ?? 'did-not-load');
   if (each.includes('did-not-load')) return 'did-not-load';
-  return each.includes('passed') ? 'contrary' : undefined;
+  const wanted = declared === 'fails' ? 'assertion-failed' : 'passed';
+  return each.every((outcome) => outcome === wanted) ? undefined : 'contrary';
 }
 
 /** The refusal of the `test-design` exit for a base record, or undefined when every declared check did what it declared. */
