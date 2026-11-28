@@ -196,6 +196,17 @@ export interface PlanningGrant {
   roles: RoleId[];
 }
 
+/**
+ * What the runtime writes into each check it builds from a test draft
+ * (A-R60-01): the check's timeout, and the cases a drafted property check
+ * runs. A person's edit here, never the drafter's and never a constant of
+ * the runtime's, so a slow suite has a recourse (I4).
+ */
+export interface DraftedChecksGrant {
+  timeoutMs: number;
+  propertyRuns: number;
+}
+
 export interface PolicyDocument {
   globalCap: AutonomyLevel;                                    // ships as 2
   stationCaps: Partial<Record<StationId, AutonomyLevel>>;
@@ -226,6 +237,12 @@ export interface PolicyDocument {
    * policy read back from a record validates as the document it came from.
    */
   planning?: PlanningGrant | null;
+  /**
+   * Absent or null, no run may draft its acceptance tests: admission refuses
+   * it, naming this field (A-R60-01, I5). Null is the resolved form's
+   * spelling of absent, as for `planning`.
+   */
+  draftedChecks?: DraftedChecksGrant | null;
 }
 
 /**
@@ -253,6 +270,8 @@ export interface Policy {
   propertyPerAuthorizationRule: boolean;
   /** What a drafted task graph is bound by, or null where policy grants no planning; never undefined (A-R5a-02). */
   planning: PlanningGrant | null;
+  /** What a drafted check is built with, or null where policy sets none; never undefined (A-R60-01). */
+  draftedChecks: DraftedChecksGrant | null;
 }
 
 export interface PolicyRefusal {

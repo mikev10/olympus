@@ -7,7 +7,7 @@
  */
 import { propertyBaseCause } from './property.js';
 import type { BaseMismatch, StationRefusal, VaultRef } from '@olympus-ai/core';
-import type { CheckSpec, DeclaredCheckSpec } from '@olympus-ai/integrity';
+import type { CheckSpec, DeclaredCheckSpec, TestOutcome } from '@olympus-ai/integrity';
 import type { BaseRunRecord } from '@olympus-ai/vault';
 import { requiredSuites, SUITE_KINDS } from './gate.js';
 
@@ -28,6 +28,18 @@ export function declaredChecks(checks: readonly CheckSpec[]): DeclaredCheckSpec[
  * reproduces nothing (D-R15-04). This is `verify`'s gate rule. A
  * behavioral check that pins no count runs the product rather than a runner,
  * so its exit code alone decides.
+ *
+ * An acceptance check is held to more than its exit code (A-R60-01): by the
+ * runner's own report, every test it names must have loaded, and failed a
+ * case where the check is declared to fail or passed where it is declared
+ * to pass. One that did not load is `did-not-load`: declared to fail, it
+ * fails on the base and after any build alike, so it reproduces nothing;
+ * declared to pass, it guards nothing. A report the runtime could not read
+ * is `suite-count`, never a failure and never a pass (I5): an exit code of
+ * 0 with no readable report is what a guard that ended its process early,
+ * or skipped every case, also gives.
+ * The rule is this function's, so it holds for a manifest a run was
+ * admitted with as for a drafted one.
  */
 export function baseMismatches(checks: readonly CheckSpec[], record: BaseRunRecord): BaseMismatch[] {
   const mismatched: BaseMismatch[] = [];
@@ -53,7 +65,10 @@ export function baseMismatches(checks: readonly CheckSpec[], record: BaseRunReco
     const unknown = counted === null && (SUITE_KINDS.has(check.kind) || required !== undefined);
     if (unknown || (counted !== null && required !== undefined && counted < required)) {
       mismatched.push({ checkId: check.id, declared: check.onBase, exitCode: result.exitCode, cause: 'suite-count' });
+      continue;
     }
+    const unloaded = check.kind === 'acceptance' ? loadCause(check.tests, (result as Partial<typeof result>).tests, check.onBase) : undefined;
+    if (unloaded !== undefined) mismatched.push({ checkId: check.id, declared: check.onBase, exitCode: result.exitCode, cause: unloaded });
   }
   // A security check declares nothing; it runs over the base for its findings, and one with none
   // readable there leaves no base set to judge a finding by, so the exit is refused (D-R17-01).
@@ -65,6 +80,23 @@ export function baseMismatches(checks: readonly CheckSpec[], record: BaseRunReco
     }
   }
   return mismatched;
+}
+
+/**
+ * Why an acceptance check whose exit code agreed with its declaration still
+ * did not do on the base what it declared, or undefined when every test it
+ * names loaded and did (A-R60-01). A test that loaded and did the opposite
+ * beside ones that did not is `contrary`: the check names it and it did
+ * otherwise.
+ */
+function loadCause(tests: readonly string[], outcomes: readonly TestOutcome[] | null | undefined, declared: 'fails' | 'passes'): BaseMismatch['cause'] | undefined {
+  // No list: null, or a record written before the outcome was read, which shows nothing either way (I5).
+  if (outcomes === null || outcomes === undefined) return 'suite-count';
+  const byPath = new Map(outcomes.map((o) => [o.path, o.outcome]));
+  const each = tests.map((test) => byPath.get(test) ?? 'did-not-load');
+  if (each.includes('did-not-load')) return 'did-not-load';
+  const wanted = declared === 'fails' ? 'assertion-failed' : 'passed';
+  return each.every((outcome) => outcome === wanted) ? undefined : 'contrary';
 }
 
 /** The refusal of the `test-design` exit for a base record, or undefined when every declared check did what it declared. */
@@ -90,5 +122,7 @@ function describe(m: BaseMismatch): string {
       return m.declared === null ? 'wrote no readable report' : 'did not start';
     case 'suite-count':
       return `exited ${String(m.exitCode)} over suites that could not be counted or counted short`;
+    case 'did-not-load':
+      return `exited ${String(m.exitCode)} because a test it names did not load, which no change could make pass`;
   }
 }

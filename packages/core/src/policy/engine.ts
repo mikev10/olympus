@@ -234,6 +234,7 @@ export class StrictPolicyEngine implements PolicyEngine {
       installRegistries: frozenCopy(valid.installRegistries ?? []),
       propertyPerAuthorizationRule: valid.propertyPerAuthorizationRule ?? false,
       planning: valid.planning == null ? null : frozen({ maxBuildTasks: valid.planning.maxBuildTasks, roles: frozenCopy(valid.planning.roles) }),
+      draftedChecks: valid.draftedChecks == null ? null : frozen({ timeoutMs: valid.draftedChecks.timeoutMs, propertyRuns: valid.draftedChecks.propertyRuns }),
     });
   }
 

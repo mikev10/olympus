@@ -26,12 +26,18 @@ request names, which the runtime made for this run and left empty:
   each list possibly empty. Name every authorization rule the change adds or
   relies on: each one will need a test that is refused by it.
 - `run-requirements.json`: what the acceptance tests need to run, for a test
-  writer who will never see this repository:
-  `{ "testCommand": ["..."], "framework": "...", "testDirectory": "...",
-  "publicInterface": "..." }`. `testDirectory` is where the framework finds
+  writer who will never see this repository. The runtime reads the test
+  framework, the test command and the test directory from the repository
+  itself and writes them into this file, so write what your request says you
+  owe: always `{ "publicInterface": "..." }`, and beside it whichever of
+  `testCommand`, `framework` and `testDirectory` your request names because
+  the repository gave the runtime nothing to read it from. `testCommand` is
+  an array of strings. `testDirectory` is where the framework finds
   acceptance tests, relative to the repository root. `publicInterface` says
-  exactly what a test calls and how to reach it from a file in
-  `testDirectory`: module paths, function or command names, inputs, outputs.
+  exactly what a test calls and how to reach it from a file in the test
+  directory: module paths, function or command names, inputs, outputs. A test
+  has to load before the change is built, so where the change adds a module,
+  say that it does.
 - `questions.json`: `{ "assumptions": [{ "point": "...", "chose": "..." }],
   "openQuestions": ["..."] }`. List each point the intent left undecided and
   what you chose. List as an open question anything you could not decide

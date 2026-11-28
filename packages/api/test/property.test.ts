@@ -35,7 +35,7 @@ describe('propertyBaseCause', () => {
   const check = (onBase: 'fails' | 'passes'): PropertyCheckSpec => ({ id: 'p', kind: 'property', onBase, tests: ['a.test.ts'], ...pin, required: true, timeoutMs: 1000 });
   const result = (runs: PropertyRun[] | null, exitCode: number): CheckResult => {
     const property = runs === null ? null : evidence(runs);
-    return { checkId: 'p', exitCode, stdout: '', stderr: '', suiteCount: 1, findings: null, property, expectation: propertyOutcome(pin, sites, exitCode, property), durationMs: 1, startedAt: '' };
+    return { checkId: 'p', exitCode, stdout: '', stderr: '', suiteCount: 1, findings: null, tests: null, property, expectation: propertyOutcome(pin, sites, exitCode, property), durationMs: 1, startedAt: '' };
   };
 
   test("'fails' is met by a run that failed on the pinned seed, every other report sound", () => {

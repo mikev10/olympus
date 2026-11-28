@@ -10,7 +10,7 @@ import { describe, expect, test } from 'vitest';
 import { PYPI_REGISTRIES } from '@olympus-ai/adapters';
 import { DEFAULT_RUBRICS_DIRECTORY } from '../src/rubrics.js';
 import { githubRepository, INIT_GRAPH, SETUP_DIRECTORY, stackManifest, stackPolicy } from '../src/init.js';
-import { parseGraph, parseManifest } from '../src/index.js';
+import { buildManifest, parseDeclarations, parseGraph, parseManifest } from '../src/index.js';
 
 const EXAMPLES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'examples');
 
@@ -21,19 +21,20 @@ async function sameDirectory(a: string, b: string): Promise<void> {
 }
 
 describe('what init copies', () => {
-  // The drafted manifest is held to a manifest's shape and the retry is told only codes, so the
-  // role is the one place the drafter learns every field; its example must be one the runtime accepts.
-  test("the test drafter's example acceptance.json is a manifest the runtime accepts", async () => {
+  // The declarations are held to their shape, so the role is the one place the drafter learns every
+  // field; its example must be one the runtime accepts, and builds a manifest it accepts from (R60).
+  test("the test drafter's example declarations.json is one the runtime accepts and builds a manifest from", async () => {
     const role = await readFile(join(SETUP_DIRECTORY, 'roles', 'test-drafter.md'), 'utf8');
     const block = /```json\n([\s\S]*?)```/u.exec(role);
-    expect(block, 'the role shows an acceptance.json').not.toBeNull();
-    const parsed = parseManifest(JSON.parse(block?.[1] ?? ''), { alone: false });
-    expect(parsed).toMatchObject({ ok: true });
-    for (const field of ['id', 'kind', 'required', 'onBase', 'timeoutMs', 'tests']) expect(role, field).toContain(`\`${field}\``);
+    expect(block, 'the role shows a declarations.json').not.toBeNull();
+    const parsed = parseDeclarations(JSON.parse(block?.[1] ?? ''), 'declarations');
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.problems));
+    const manifest = buildManifest(parsed.declarations, 'src/lib', { timeoutMs: 600_000, propertyRuns: 100 }, () => undefined);
+    expect(parseManifest(manifest, { alone: false })).toMatchObject({ ok: true });
+    for (const field of ['path', 'onBase', 'deniesRule', 'reproduces', 'command']) expect(role, field).toContain(`\`${field}\``);
     // Tests are read from the test directory at the tree's root; one written under `.drafts/` is discarded (D-R36b-11).
     expect(role).toMatch(/root of your working directory, not under `\.drafts\/`/u);
-    const example = JSON.parse(block?.[1] ?? '') as { checks: Array<{ tests?: string[] }> };
-    expect(example.checks[0]?.tests?.[0]).not.toMatch(/^\.drafts\//u);
+    expect(parsed.declarations[0]?.path).not.toMatch(/^\.drafts\//u);
   });
 
   test('the policy, the roles, and the rubrics are the shipped examples, byte for byte', async () => {

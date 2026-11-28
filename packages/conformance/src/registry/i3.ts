@@ -23,6 +23,7 @@ import { R57_I3 } from './builder-run.js';
 import { R29_I3 } from './stacks.js';
 import { R20_I3 } from './roles.js';
 import { R23_I3 } from './workspace-instructions.js';
+import { R60_ASSERTIONS } from './derived-drafts.js';
 import { R19_ASSERTIONS } from './drafting.js';
 import { R5A_ASSERTIONS } from './planning.js';
 import { R16_ASSERTIONS } from './bug-fix.js';
@@ -61,6 +62,7 @@ export const I3: InvariantEntry = {
     // R20: the role compiler.
     // R19: drafting at spec and test-design.
     ...R19_ASSERTIONS.I3,
+    ...R60_ASSERTIONS.I3,
     // R5a: drafting at plan.
     ...R5A_ASSERTIONS.I3,
     ...R16_ASSERTIONS.I3,
@@ -303,7 +305,10 @@ export const I3: InvariantEntry = {
         + "vitest loads files outside node_modules into its own process: a globalSetup file the base's config "
         + 'already names, rewritten to call process.exit(0), makes vitest 4.1.11 exit 0 with no test run, and it is '
         + 'carried unflagged unless policy protects it (codex-2). Both were raised by the external review of the R15 '
-        + 'fixes and recorded as D-R15-08. pytest widens the second route: it runs every module a test imports in '
+        + 'fixes and recorded as D-R15-08. The runner\'s report is no stronger than its exit code: R60 reads each '
+        + 'named test\'s outcome from a report file the runner writes, whose path is in the runner\'s arguments, so a test '
+        + 'that reads it, writes a report of its own, and ends the process is recorded as having loaded and failed '
+        + '(R60 review, codex-1 and gemini-1; run against pytest 8.4). pytest widens the second route: it runs every module a test imports in '
         + 'its own process, product modules included, so os._exit(0) or a pytest monkeypatch in any of them ends '
         + 'the run with exit 0. A plainly spelled skip or exit there is reported as a marker (R29 gemini-1), which '
         + 'is a tripwire for the easy path and not a closure (D-R29-15). Closing it means a runner, and every input its process loads, that the '

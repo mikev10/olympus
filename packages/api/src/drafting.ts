@@ -38,6 +38,7 @@ import {
   weakerGrade,
 } from '@olympus-ai/core';
 import type {
+  BaseMismatch,
   BaseRefusalPart,
   ContextGrant,
   DraftAttempt,
@@ -63,6 +64,8 @@ import { criticFindingsOf, draftDigest } from '@olympus-ai/vault';
 import { resolveCriticFindings } from './findings.js';
 import type { BaseRunRecord, CriticFinding, CriticRecord, DecisionCause, DraftFile, DraftLockRecord, DraftRecord, Vault } from '@olympus-ai/vault';
 import { baseMismatches, baseRefusal } from './base.js';
+import { buildManifest, declarationsDraftPath, manifestBytes, parseDeclarations, type TestDeclaration } from './declarations.js';
+import { composeRunRequirements, runRequirementsNote, stackFacts, type StackFacts } from './stack-facts.js';
 import { recordDecision } from './decisions.js';
 import {
   attemptsOf,
@@ -143,20 +146,26 @@ export function specDraftPaths(runId: string): {
 /**
  * The line a drafter's request opens with: the directory the runtime made for
  * the run's drafts, and the files the station reads from it. Runtime text
- * only: the run id is the runtime's, and nothing a model wrote is in it.
+ * only: the run id is the runtime's, and nothing a model wrote is in it. At
+ * `spec` it says which fields of the run-requirements part the runtime
+ * derived from the base, where `facts` are given (R60).
  */
-export function draftDestination(ctx: Pick<LineContext, 'run' | 'drafting' | 'requirements'>, station: DraftStation): string {
-  if (station === 'spec') return `[drafts] write the draft under ${DRAFT_DIR}/${ctx.run.id}/: ${specDraftFiles(ctx).join(', ')}`;
+export function draftDestination(ctx: Pick<LineContext, 'run' | 'drafting' | 'requirements'>, station: DraftStation, facts: StackFacts | null = null): string {
+  if (station === 'spec') {
+    const files = `[drafts] write the draft under ${DRAFT_DIR}/${ctx.run.id}/: ${specDraftFiles(ctx).join(', ')}`;
+    return facts === null ? files : `${files}\n${runRequirementsNote(facts)}`;
+  }
   if (station === 'plan') {
     // The bound is policy's, so the runtime says it: a planner told neither would learn both from being sent back (R5a).
     const bound = ctx.drafting.graphBound;
     const within = bound === null ? '' : `; at most ${String(bound.maxBuildTasks)} build task(s), each under one of these roles: ${bound.roles.join(', ')}`;
     return `[drafts] write the task graph at ${graphDraftPath(ctx.run.id)}${within}`;
   }
-  // A test draft is read from two places; naming only the manifest's sent a real drafter's tests under `.drafts/`,
-  // where they were discarded on every attempt (D-R36b-11). The directory is the locked spec's.
+  // A test draft is read from two places; naming only one sent a real drafter's tests under `.drafts/`,
+  // where they were discarded on every attempt (D-R36b-11). The directory is the locked spec's. The
+  // manifest is the runtime's to build, from one declaration per test file (R60).
   const tests = ctx.requirements === null ? 'the test directory run-requirements.json names' : `${ctx.requirements.testDirectory}/`;
-  return `[drafts] write the manifest at ${manifestDraftPath(ctx.run.id)}; write each test file under ${tests}, a path from the root of your working directory, not under ${DRAFT_DIR}/`;
+  return `[drafts] write each test file under ${tests}, a path from the root of your working directory, not under ${DRAFT_DIR}/; write the declarations at ${declarationsDraftPath(ctx.run.id)}, one entry per test file: {"tests": [{"path", "onBase"}]}. The runtime builds the manifest from them, and one you write is not read`;
 }
 
 /** The files a spec draft holds: four, and a bug fix's two more (A-R16-03). */
@@ -166,7 +175,7 @@ function specDraftFiles(ctx: Pick<LineContext, 'run' | 'drafting'>): string[] {
   return ctx.drafting.defect === null ? all : [...all, paths.defect, paths.reproduction];
 }
 
-/** Where a drafted acceptance manifest is written. */
+/** Where a test draft's acceptance manifest is recorded and locked. The runtime builds it; the drafter writes declarations (R60). */
 export function manifestDraftPath(runId: string): string {
   return `${DRAFT_DIR}/${runId}/acceptance.json`;
 }
@@ -458,7 +467,9 @@ async function draft(ctx: LineContext, station: DraftStation, current: DraftAtte
       : joinParts(grantedContext(STATION_CONTRACTS['test-design'], { 'locked-spec': spec.text }));
   }
   // Where the draft is written, named by the runtime: a drafter granted no listing tool cannot find it otherwise (#151).
-  const suffix = [draftDestination(ctx, station), retrySuffix(station, current.attempt, await retryParts(ctx, station, previous))].join('\n');
+  // The stack facts the runtime derives from the base, so a spec drafter is told which fields of the part it owes (R60).
+  const facts = station === 'spec' ? await stackFacts(basePath(ctx.components.workspaces, ctx.run.id)) : null;
+  const suffix = [draftDestination(ctx, station, facts), retrySuffix(station, current.attempt, await retryParts(ctx, station, previous))].join('\n');
 
   const started = await startAttempt(ctx, seat);
   if (started !== undefined) return started;
@@ -550,10 +561,12 @@ async function readSpecDraft(ctx: LineContext, start: string, work: string): Pro
   const all = specDraftFiles(ctx);
   const files: DraftFile[] = [];
   const problems: DraftProblem[] = [];
+  // Read again from the base, which is as it was when the drafter was told what the runtime derives.
+  const facts = await stackFacts(basePath(ctx.components.workspaces, ctx.run.id));
   for (const path of all) {
     const file = await fileAt(work, path);
     if (file === undefined) problems.push({ path, code: 'missing' });
-    else files.push(file);
+    else files.push(path === paths.runRequirements ? withStackFacts(file, facts) : file);
   }
   const spec = files.find((f) => f.path === paths.spec);
   if (spec !== undefined) {
@@ -586,6 +599,24 @@ async function readSpecDraft(ctx: LineContext, start: string, work: string): Pro
     parse(paths.reproduction, (v) => parseReproduction(v, 'reproduction'));
   }
   return { files, discarded: await discardedOf(start, work, (p) => all.includes(p)), problems };
+}
+
+/**
+ * The run-requirements file as the draft records it: the drafter's, with
+ * the stack facts the runtime derived from the base written over it (R60).
+ * The composed bytes are what the draft's hash covers, the critic reads, and
+ * the lock writes, so the test drafter's view of the repository is code's
+ * wherever code could read it (I3). A file that is not JSON is kept as
+ * written, for the parser to refuse, and so is every file on a base that
+ * gave the runtime no fact.
+ */
+function withStackFacts(file: DraftFile, facts: StackFacts): DraftFile {
+  // Nothing derived, nothing written over: the drafter's bytes are the part, as they were before the runtime read any fact.
+  if (facts.framework === null && facts.testCommand === null && facts.testDirectory === null) return file;
+  const drafted = jsonOf(file);
+  if (drafted === undefined) return file;
+  const bytes = new TextEncoder().encode(`${JSON.stringify(composeRunRequirements(drafted, facts), null, 2)}\n`);
+  return { path: file.path, sha256: sha256(bytes), base64: Buffer.from(bytes).toString('base64') };
 }
 
 /**
@@ -629,10 +660,16 @@ function under(dir: string, path: string): boolean {
 }
 
 /**
- * A test draft: every file under the spec's test directory and the
- * acceptance manifest, read from the bytes read, and every refusal R15 and
- * R17 make of a manifest at admission made of it here (R19): the drafted
- * manifest held alone to its own shape, to acceptance and behavioral checks,
+ * A test draft: every file under the spec's test directory, read from the
+ * bytes read, and the manifest the runtime builds from the drafter's
+ * declarations of them (R60). The drafter writes what takes judgment, one
+ * entry per test file; the runtime writes every check's id, kind,
+ * `required`, timeout, tests, seed and case count, and a manifest the
+ * drafter wrote is a stray path, discarded unread. The built manifest is a
+ * file of the draft, so its hash covers it.
+ *
+ * Every refusal R15 and R17 make of a manifest at admission is then made of
+ * the built one (R19): held to acceptance, property and behavioral checks,
  * to naming every drafted test, beside the verification manifest held to a
  * reproduction and distinct ids, to a check denying each authorization rule,
  * and to a framework that runs each acceptance check's tests exactly, over
@@ -642,12 +679,15 @@ function under(dir: string, path: string): boolean {
 async function readTestDraft(ctx: LineContext, start: string, work: string): Promise<ReadDraft> {
   const requirements = ctx.requirements;
   if (requirements === null) throw new Error('line: drafted tests reached test-design with no run-requirements part locked; admission refuses that');
+  const grant = ctx.policy.draftedChecks;
+  if (grant === null) throw new Error('line: drafted tests reached test-design under a policy with no draftedChecks; admission refuses that');
   const manifestPath = manifestDraftPath(ctx.run.id);
+  const declarationsPath = declarationsDraftPath(ctx.run.id);
   // The plan is part of the draft only while the policy observes; otherwise it is a stray path, discarded unread (R8b, D-R8b-01).
   const planPath = ctx.policy.triggers.observe === undefined ? null : planDraftPath(ctx.run.id);
   const testDir = requirements.testDirectory;
   const specPaths = new Set(specArtifacts(ctx).map((a) => a.path));
-  const drafted = (path: string): boolean => path === manifestPath || path === planPath || (under(testDir, path) && !specPaths.has(path) && path !== planPath);
+  const drafted = (path: string): boolean => path === planPath || (under(testDir, path) && !specPaths.has(path));
   const changed = (await ownDiff(start, work)).filter((e) => e.sha256 !== null).map((e) => e.path);
   const files: DraftFile[] = [];
   for (const path of changed.filter(drafted).sort()) {
@@ -655,7 +695,7 @@ async function readTestDraft(ctx: LineContext, start: string, work: string): Pro
     if (file !== undefined) files.push(file);
   }
   const problems: DraftProblem[] = [];
-  const tests = files.filter((f) => f.path !== manifestPath && f.path !== planPath).map((f) => f.path);
+  const tests = files.filter((f) => f.path !== planPath).map((f) => f.path);
   if (planPath !== null) {
     // A drafted plan is held to the shape a supplied one is held to at admission (D-A-OB-11).
     const plan = files.find((f) => f.path === planPath);
@@ -670,25 +710,30 @@ async function readTestDraft(ctx: LineContext, start: string, work: string): Pro
   if (tests.length === 0) problems.push({ path: testDir, code: 'missing' });
   const base = basePath(ctx.components.workspaces, ctx.run.id);
   for (const test of tests) if (await existsIn(base, test)) problems.push({ path: test, code: 'exists' });
-  const manifest = files.find((f) => f.path === manifestPath);
-  const checks = manifest === undefined ? undefined : draftedChecks(manifest, problems);
-  if (manifest === undefined) problems.push({ path: manifestPath, code: 'missing' });
-  if (checks !== undefined) {
-    const named = new Set<string>();
-    checks.forEach((check, i) => {
-      const at = `${manifestPath}#checks[${String(i)}]`;
-      // A property check is written at test-design like an acceptance check, by the drafter or a person (R25).
-      if (check.kind !== 'acceptance' && check.kind !== 'property' && check.kind !== 'behavioral') {
-        problems.push({ path: at, code: 'not-draftable' });
-        return;
-      }
-      const runs = check.kind === 'behavioral' ? check.command.filter((arg) => tests.includes(arg)) : [...check.tests];
-      for (const test of runs) {
-        if (!tests.includes(test)) problems.push({ path: `${at}.tests`, code: 'unreferenced' });
-        named.add(test);
-      }
+
+  const declarations = await readDeclarations(work, declarationsPath, problems);
+  let checks: CheckSpec[] | undefined;
+  if (declarations !== undefined) {
+    const built = manifestBytes(buildManifest(declarations, testDir, grant, (path) => {
+      const file = files.find((f) => f.path === path);
+      return file === undefined ? undefined : bytesOf(file);
+    }));
+    const manifest: DraftFile = { path: manifestPath, sha256: sha256(built), base64: Buffer.from(built).toString('base64') };
+    // Recorded in path order with the tests, as a manifest the drafter wrote was.
+    files.push(manifest);
+    files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    // A check is built from one declaration, in order, so a problem with `checks[i]` is one with `tests[i]`.
+    checks = draftedChecks(manifest, problems, (path) => path.replace(manifestPath, declarationsPath).replace(/\bchecks\[/u, 'tests['));
+    declarations.forEach((declaration, i) => {
+      const at = `${declarationsPath}#tests[${String(i)}]`;
+      if (!tests.includes(declaration.path)) problems.push({ path: `${at}.path`, code: 'unreferenced' });
+      // A behavioral check runs the product over its test file, so the vector names it; one that did not would lock a file nothing runs.
+      else if (declaration.command !== undefined && !declaration.command.includes(declaration.path)) problems.push({ path: `${at}.command`, code: 'unreferenced' });
     });
-    for (const test of tests) if (!named.has(test)) problems.push({ path: test, code: 'unreferenced' });
+    const declared = new Set(declarations.map((d) => d.path));
+    for (const test of tests) if (!declared.has(test)) problems.push({ path: test, code: 'unreferenced' });
+  }
+  if (checks !== undefined) {
     for (const p of mergedCheckProblems(ctx.checks, checks)) problems.push({ path: `${manifestPath}#${p.path}`, code: p.code });
     const undenied = denialRefusal(ctx.securityPart, [...ctx.checks, ...checks], ctx.policy.propertyPerAuthorizationRule);
     if (undenied?.reason === 'denial-check-missing') for (const rule of undenied.rules) problems.push({ path: `${manifestPath}#deniesRule:${rule}`, code: 'denial-check-missing' });
@@ -703,19 +748,44 @@ async function readTestDraft(ctx: LineContext, start: string, work: string): Pro
       for (const p of unbound) problems.push({ path: `${manifestPath}#${p.path}`, code: p.code });
     }
   }
-  return { files, discarded: await discardedOf(start, work, (p) => drafted(p)), problems };
+  // The declarations were read, so they are not a stray path; a manifest the drafter wrote is, and is named as discarded.
+  return { files, discarded: await discardedOf(start, work, (p) => drafted(p) || p === declarationsPath), problems };
 }
 
-/** The drafted manifest's checks, held alone to a manifest's shape; null where it is not one, its problems added. */
-function draftedChecks(manifest: DraftFile, problems: DraftProblem[]): CheckSpec[] | undefined {
+/** The drafter's declarations, read from its workspace and held to their shape; undefined where they are missing or wrong, the problem added. */
+async function readDeclarations(work: string, path: string, problems: DraftProblem[]): Promise<TestDeclaration[] | undefined> {
+  const file = await fileAt(work, path);
+  if (file === undefined) {
+    problems.push({ path, code: 'missing' });
+    return undefined;
+  }
+  const json = jsonOf(file);
+  if (json === undefined) {
+    problems.push({ path, code: 'not-json' });
+    return undefined;
+  }
+  const parsed = parseDeclarations(json, 'declarations');
+  if (!parsed.ok) {
+    for (const p of parsed.problems) problems.push({ path: `${path}#${p.path}`, code: p.code, message: p.message });
+    return undefined;
+  }
+  return parsed.declarations;
+}
+
+/**
+ * The built manifest's checks, held alone to a manifest's shape; undefined
+ * where it is not one, its problems added at the declaration each came
+ * from, since that is what the drafter wrote and can change.
+ */
+function draftedChecks(manifest: DraftFile, problems: DraftProblem[], where: (path: string) => string): CheckSpec[] | undefined {
   const json = jsonOf(manifest);
   if (json === undefined) {
-    problems.push({ path: manifest.path, code: 'not-json' });
+    problems.push({ path: where(manifest.path), code: 'not-json' });
     return undefined;
   }
   const parsed = parseManifest(json, { alone: false });
   if (!parsed.ok) {
-    for (const p of parsed.problems) problems.push({ path: `${manifest.path}#${p.path}`, code: p.code, message: p.message });
+    for (const p of parsed.problems) problems.push({ path: where(`${manifest.path}#${p.path}`), code: p.code, message: p.message });
     return undefined;
   }
   return parsed.checks;
@@ -772,11 +842,26 @@ async function judgeBase(ctx: LineContext, ref: VaultRef, record: DraftRecord): 
     const refusal = baseRefusal(ctx.checks, base, ref);
     if (refusal !== undefined) return { parts: [], refusal };
   }
-  const parts = mismatched.filter((m) => !admitted.has(m.checkId)).map((m): BaseRefusalPart =>
-    m.cause === 'contrary' && m.exitCode !== null
-      ? { checkId: m.checkId, declared: m.declared, exitCode: m.exitCode }
-      : { checkId: m.checkId, declared: m.declared, cause: m.cause === 'suite-count' ? 'suite-short' : 'did-not-start' });
-  return { parts };
+  return { parts: mismatched.filter((m) => !admitted.has(m.checkId)).map(baseRefusalPart) };
+}
+
+/** A mismatch as the run's records hold it and a person reads it: the exit code where the check ran and did the contrary, else its cause. */
+export function baseRefusalPart(m: BaseMismatch): BaseRefusalPart {
+  if (m.cause === 'contrary' && m.exitCode !== null) return { checkId: m.checkId, declared: m.declared, exitCode: m.exitCode };
+  return { checkId: m.checkId, declared: m.declared, cause: m.cause === 'suite-count' ? 'suite-short' : m.cause === 'did-not-load' ? 'did-not-load' : 'did-not-start' };
+}
+
+/**
+ * What a recorded test draft's own checks did on the base that they did not
+ * declare, from the draft's manifest and its base record alone: what `status`
+ * shows a person deciding it, so a test that did not load is named there and
+ * not only in a send-back's record (R60). Empty where the manifest does not
+ * parse, which the draft's own problems already say.
+ */
+export function draftBaseParts(runId: string, record: DraftRecord, base: BaseRunRecord): BaseRefusalPart[] {
+  const manifest = fileOf(record, manifestDraftPath(runId));
+  const parsed = manifest === undefined ? undefined : parseManifest(jsonOf(manifest), { alone: false });
+  return parsed?.ok === true ? baseMismatches(parsed.checks, base).map(baseRefusalPart) : [];
 }
 
 /** The draft's files as the critic reads them: each path, then its text. */

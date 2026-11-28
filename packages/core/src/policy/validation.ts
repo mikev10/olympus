@@ -31,7 +31,7 @@ import {
 import type {
   ApprovalKey, ApprovalOutcome, CapabilityScope, EscalationGrant, PolicyDocument, TriggerPolicy,
   NightlyPolicy, NightlyScanner, ObservePolicy, TriggerSchedule, TriggerSubscription,
-  NarrowedScope, PlanningGrant, SensitiveClass,
+  DraftedChecksGrant, NarrowedScope, PlanningGrant, SensitiveClass,
 } from './types.js';
 import { REVIEWING_ROLES } from '../station/contracts.js';
 import {
@@ -65,7 +65,7 @@ export type DocumentValidation =
 const DOCUMENT_KEYS: Readonly<Record<keyof PolicyDocument, true>> = {
   globalCap: true, stationCaps: true, approvals: true, roles: true,
   protectedPaths: true, sensitivePaths: true, triggers: true, concurrency: true, installRegistries: true,
-  propertyPerAuthorizationRule: true, planning: true,
+  propertyPerAuthorizationRule: true, planning: true, draftedChecks: true,
 };
 
 const SCOPE_KEYS: Readonly<Record<keyof CapabilityScope, true>> = {
@@ -140,6 +140,8 @@ const WINDOW_KEYS: Readonly<Record<keyof TriggerPolicy['budgetPerWindow'], true>
 const CONCURRENCY_KEYS: Readonly<Record<keyof PolicyDocument['concurrency'], true>> = {
   maxParallelTasks: true, maxConflictRetries: true,
 };
+
+const DRAFTED_CHECKS_KEYS: Readonly<Record<keyof DraftedChecksGrant, true>> = { timeoutMs: true, propertyRuns: true };
 
 const PLANNING_KEYS: Readonly<Record<keyof PlanningGrant, true>> = {
   maxBuildTasks: true, roles: true,
@@ -893,7 +895,9 @@ export function validatePolicyDocument(input: unknown): DocumentValidation {
   }
   // Absent or null in a document written before R5a, and in a resolved policy that grants none: no graph is drafted (A-R5a-02, I4).
   const planning = Object.hasOwn(record, 'planning') && record.planning !== null ? validatePlanning(record.planning, roles, defects) : null;
-  if (defects.length > 0 || planning === undefined) return { ok: false, defects };
+  // Absent or null in a document written before R60: no run drafts its tests under it, and admission says so (A-R60-01, I5).
+  const draftedChecks = Object.hasOwn(record, 'draftedChecks') && record.draftedChecks !== null ? validateDraftedChecks(record.draftedChecks, defects) : null;
+  if (defects.length > 0 || planning === undefined || draftedChecks === undefined) return { ok: false, defects };
   return {
     ok: true,
     document: {
@@ -902,8 +906,19 @@ export function validatePolicyDocument(input: unknown): DocumentValidation {
       installRegistries,
       propertyPerAuthorizationRule,
       ...(planning === null ? {} : { planning }),
+      ...(draftedChecks === null ? {} : { draftedChecks }),
     },
   };
+}
+
+/** What a drafted check is built with (A-R60-01): a timeout and a case count, each a positive integer. */
+function validateDraftedChecks(value: unknown, defects: PolicyDefect[]): DraftedChecksGrant | undefined {
+  const record = shape(value, 'draftedChecks', keysOf(DRAFTED_CHECKS_KEYS), defects);
+  if (record === undefined) return undefined;
+  const timeoutMs = read(record, 'timeoutMs', 'draftedChecks', 'a positive integer', isPositiveInteger, defects);
+  const propertyRuns = read(record, 'propertyRuns', 'draftedChecks', 'a positive integer', isPositiveInteger, defects);
+  if (timeoutMs === undefined || propertyRuns === undefined) return undefined;
+  return { timeoutMs, propertyRuns };
 }
 
 /**

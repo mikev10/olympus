@@ -50,6 +50,7 @@ import {
   type TriggerRef,
 } from '@olympus-ai/core';
 import type {
+  BaseRefusalPart,
   ApprovalKey,
   AutonomyLevel,
   CompiledRole,
@@ -77,14 +78,14 @@ import { adapterAdmission, buildAdapterSet, missingControls, type AdapterSet, ty
 import { compileRoles, readRepoInstructions, type RepoInstructionRefusal, type RoleFileRefusal } from '@olympus-ai/compiler';
 import type { CheckSpec } from '@olympus-ai/integrity';
 import type { SandboxProvider } from '@olympus-ai/sandbox';
-import type { AdmissionRecord, AdmissionRefusal, AdmittedArtifact, RecordedHeldBy, RecordedReadiness, RecordedScanLevel, AdmittedGraph, AdmittedManifest, AdmittedPlan, AdmittedSet, AttemptFailure, CriticRecord, EnforcementDecision, DraftLockRecord, DraftRecord, EvidenceBundle, IntakeEntry, IntentRecord, ResumeRefusal, RubricRecord, RubricVersion, Vault } from '@olympus-ai/vault';
+import type { BaseRunRecord, AdmissionRecord, AdmissionRefusal, AdmittedArtifact, RecordedHeldBy, RecordedReadiness, RecordedScanLevel, AdmittedGraph, AdmittedManifest, AdmittedPlan, AdmittedSet, AttemptFailure, CriticRecord, EnforcementDecision, DraftLockRecord, DraftRecord, EvidenceBundle, IntakeEntry, IntentRecord, ResumeRefusal, RubricRecord, RubricVersion, Vault } from '@olympus-ai/vault';
 import { criticFindingsOf, repoInstructionsProblem } from '@olympus-ai/vault';
 import { resolveCommit, type ReadinessCeiling } from '@olympus-ai/readiness';
 import { readUsage, unsettledCalls, worstCaseCost, type WorstCaseCost } from './cost.js';
 import { estimateCost, type CostEstimate, type EstimateCell } from './outcomes.js';
 import { problemCodes, recordDecision } from './decisions.js';
 import { gateFailure, integrateEscalations, readIntegration, runLine, stepGraph, type GateFailure, type LineArtifacts, type LineContext } from './line.js';
-import { criticNote, draftFloorOf, lockedArtifacts, NOT_DRAFTING, seatDriver, settleArtifactRoot, settleBase, type DraftingContext, type DraftingDrivers } from './drafting.js';
+import { criticNote, draftBaseParts, draftFloorOf, lockedArtifacts, NOT_DRAFTING, seatDriver, settleArtifactRoot, settleBase, type DraftingContext, type DraftingDrivers } from './drafting.js';
 import { readRubrics, rubricsProblems, type ReadRubric } from './rubrics.js';
 import { parsePlan } from './observation-plan.js';
 import { DRAFT_DIR, defectIntentText, parseQuestions, parseRunRequirements, type DefectPart, type RunRequirements } from './spec-parts.js';
@@ -645,6 +646,10 @@ function draftingProblems(req: RunRequest, drafted: Readonly<Record<DraftStation
     problems.push({ path: 'rubrics', code: 'unseated', message: 'a run that drafts needs the rubrics its critics check drafts against' });
   }
   if (drafted['test-design']) {
+    // The timeout and case count the runtime writes into each drafted check are policy's; with none set, no check can be built (A-R60-01, I5).
+    if (policy.draftedChecks === null) {
+      problems.push({ path: 'policy.draftedChecks', code: 'missing', message: 'a run that drafts its acceptance tests needs policy.draftedChecks: { timeoutMs, propertyRuns }, which the runtime writes into each check it builds from the draft' });
+    }
     for (const seat of ['drafter', 'critic'] as const) {
       const role = DRAFT_ROLES['test-design'][seat];
       const scope = Object.hasOwn(policy.roles, role) ? policy.roles[role] : undefined;
@@ -2025,6 +2030,8 @@ export interface DraftStanding {
   readonly draft: DraftRef;
   readonly failed: readonly DraftCondition[];
   readonly problems: ReadonlyArray<{ readonly path: string; readonly code: string }>;
+  /** At `test-design`: each of the draft's checks that did not do on the base what it declared, with its exit code or its cause, `did-not-load` among them (R60). Empty elsewhere, and before the base run. */
+  readonly base: readonly BaseRefusalPart[];
   readonly critic: { readonly grade: CriticRecord['grade']; readonly binding: boolean; readonly findings: readonly string[] } | null;
   readonly attemptsLeft: number;
 }
@@ -2070,11 +2077,13 @@ async function draftStanding(vault: Vault, state: RunState, station: DraftStatio
   const attempt = state.drafts[station]?.attempts.at(-1);
   const record = attempt?.draft == null ? null : await readVaultJson<DraftRecord>(vault, attempt.draft);
   const critic = attempt?.critic == null || attempt.critic === 'not-seated' ? null : await readVaultJson<CriticRecord>(vault, attempt.critic);
+  const baseRun = station !== 'test-design' || attempt?.baseRun == null ? null : await readVaultJson<BaseRunRecord>(vault, attempt.baseRun);
   return {
     station,
     draft: floor.draft,
     failed: floor.failed,
     problems: record?.problems ?? [],
+    base: record === null || baseRun === null ? [] : draftBaseParts(state.runId, record, baseRun),
     critic: critic === null ? null : { grade: critic.grade, binding: critic.binding, findings: criticFindingsOf(critic.findings).map(criticNote) },
     attemptsLeft: STATION_CONTRACTS[station].maxIterations - floor.draft.attempt,
   };

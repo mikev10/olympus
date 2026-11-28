@@ -105,6 +105,8 @@ export type RequestProblemCode =
   | 'not-a-security-part'
   /** A run-requirements or questions part that is not one (R19). */
   | 'not-a-spec-part'
+  /** A test drafter's declarations that are not: one entry per test file, of the fields a drafter judges (R60). */
+  | 'not-a-declaration'
   /** A graph task named as a drafting seat is, which run state counts the seat under (R19). */
   | 'reserved'
   /** A build task named a role a review seat runs under, so its author could be the identity that reviews it (R9). */

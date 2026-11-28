@@ -546,7 +546,15 @@ function isFinding(f: unknown): boolean {
 function isBaseResult(c: unknown): boolean {
   return isRecord(c) && hasString(c, 'checkId') && Number.isInteger(c.exitCode) &&
     (c.suiteCount === null || (Number.isInteger(c.suiteCount) && (c.suiteCount as number) >= 0)) &&
-    (c.findings === null || (Array.isArray(c.findings) && c.findings.every(isFinding)));
+    (c.findings === null || (Array.isArray(c.findings) && c.findings.every(isFinding))) &&
+    // A-R60-01: each named test's outcome, or null. Required: an absent one would read as a report nobody looked for.
+    (c.tests === null || (Array.isArray(c.tests) && c.tests.every(isTestOutcome)));
+}
+
+const TEST_OUTCOMES: readonly unknown[] = ['passed', 'assertion-failed', 'did-not-load'];
+
+function isTestOutcome(t: unknown): boolean {
+  return isRecord(t) && hasString(t, 'path') && TEST_OUTCOMES.includes(t.outcome);
 }
 
 /** D-A-BF-01: the runtime's record of the acceptance checks over the base, whole, or refused. */

@@ -4,10 +4,12 @@
  * returned. The line (`line.ts`) sequences them; nothing here reads a claim
  * as anything but a claim (I2).
  */
+import { randomBytes } from 'node:crypto';
 import picomatch from 'picomatch';
-import { buildAdapterSet, type TestFrameworkAdapter } from '@olympus-ai/adapters';
+import { buildAdapterSet, testReporter, type TestFrameworkAdapter } from '@olympus-ai/adapters';
 import type { AgentClaim } from '@olympus-ai/core';
-import type { CheckSpec, SuiteCheckSpec } from '@olympus-ai/integrity';
+import type { CheckSpec, SuiteCheckSpec, TestOutcome } from '@olympus-ai/integrity';
+import type { ExecOptions, ExecResult, SandboxHandle, SandboxProvider } from '@olympus-ai/sandbox';
 import type { DiffEntry } from '@olympus-ai/vault';
 import { isSecurityCheck } from './security.js';
 import type { RequestProblem } from './validate.js';
@@ -109,6 +111,31 @@ export function commandOf(check: CheckSpec, runner: TestFrameworkAdapter | null)
   if (!isSuiteCheck(check)) return check.command;
   if (runner === null) throw new Error(`the base declares no supported test framework, so ${check.kind} check ${check.id} has no runner to start`);
   return runner.invocation(check.kind === 'unit' ? null : check.tests);
+}
+
+/**
+ * Runs a check's command in its sandbox. An acceptance check runs with its
+ * runner's own report written to a file the runtime names, in the sandbox's
+ * temporary directory, and read back by a second command: each named test's
+ * outcome is the runner's, never what the test printed (A-R60-01, I2). A
+ * runner with no reporter, a directory that could not be found, and a
+ * report that could not be read each leave `tests` null, which a caller
+ * that needs an outcome refuses on (I5). The exit code and the output are
+ * the runner's either way.
+ */
+export async function execCheck(
+  sandbox: Pick<SandboxProvider, 'exec'>, handle: SandboxHandle, check: CheckSpec, runner: TestFrameworkAdapter | null, options: ExecOptions | undefined,
+): Promise<{ exec: ExecResult; tests: TestOutcome[] | null }> {
+  const reporter = check.kind === 'acceptance' && runner !== null ? testReporter(runner) : null;
+  if (check.kind !== 'acceptance' || reporter === null) return { exec: await sandbox.exec(handle, [...commandOf(check, runner)], options), tests: null };
+  const found = await sandbox.exec(handle, [...reporter.temporaryDirectory]);
+  const directory = found.exitCode === 0 ? found.stdout.trim() : '';
+  if (directory === '') return { exec: await sandbox.exec(handle, [...commandOf(check, runner)], options), tests: null };
+  // A name no test can know before it starts, so a file left there earlier is never read as this run's report.
+  const report = `${directory.replace(/[\\/]+$/u, '')}/${reporter.reportName(randomBytes(16).toString('hex'))}`;
+  const exec = await sandbox.exec(handle, [...reporter.invocation(check.tests, report)], options);
+  const read = await sandbox.exec(handle, [...reporter.read(report)]);
+  return { exec, tests: read.exitCode === 0 ? reporter.outcomes(read.stdout, check.tests) : null };
 }
 
 /** A check whose result is a test runner's, and whose runner is the base's own (D-R15-04, R25). */

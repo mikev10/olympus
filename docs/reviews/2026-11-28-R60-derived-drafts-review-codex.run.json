@@ -1,0 +1,59 @@
+{
+  "unit": "R60",
+  "family": "codex",
+  "artifacts": {
+    "promptFile": "2026-11-28-R60-derived-drafts-review-prompt.txt",
+    "bundleFile": "2026-11-28-R60-derived-drafts-review-bundle.txt",
+    "matchingPairs": 1
+  },
+  "invocation": {
+    "kind": "cli",
+    "command": "C:\\Program Files\\nodejs\\node.exe",
+    "argv": [
+      "C:\\Users\\Mike\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js",
+      "exec",
+      "--sandbox",
+      "read-only",
+      "--ignore-user-config",
+      "--skip-git-repo-check",
+      "--json",
+      "-o",
+      "C:\\Users\\Mike\\AppData\\Local\\Temp\\factory-codex-scratch-0LUU6e\\last-message.txt",
+      "-"
+    ],
+    "envOverrides": {
+      "CODEX_HOME": "C:\\Users\\Mike\\AppData\\Local\\Temp\\factory-codex-scratch-0LUU6e\\config"
+    }
+  },
+  "cleanRoom": {
+    "configHome": [
+      "auth.json"
+    ],
+    "workDir": []
+  },
+  "exitCode": 0,
+  "timedOut": false,
+  "startedAt": "2026-11-28T17:21:13.473Z",
+  "endedAt": "2026-11-28T17:23:27.320Z",
+  "durationMs": 133847,
+  "cliVersion": "0.155.1",
+  "modelReported": "gpt-6-astra",
+  "tokenUsage": {
+    "input_tokens": 122498
+  },
+  "payloadSha256": "44af253c6f8b7feef2435f15521f848e66bab57079675a5863542a0409efcc41",
+  "payloadBytes": 425490,
+  "ingestion": {
+    "kind": "complete",
+    "inputTokens": 122498,
+    "floor": 85098
+  },
+  "postRunFileCount": 644,
+  "recordedApprovalPolicy": "never",
+  "bundleSha256": "e2d057fad39bd8970315dc0cefd888ac949a9808e6405104072e37b5708e08ef",
+  "integrity": {
+    "kind": "verified"
+  },
+  "replySha256": "ef4db0c89945068719e7b796f4bdcd67866e922b0fcb2412444fbeb088615fd7",
+  "outcome": "counted"
+}

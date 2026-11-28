@@ -59,6 +59,9 @@ export function draftingScopes(): Record<RoleId, ReturnType<typeof lineScope>> {
   };
 }
 
+/** What the rig's policy has the runtime write into each check it builds from a test draft (R60). */
+export const RIG_DRAFTED_CHECKS = { timeoutMs: 10_000, propertyRuns: 25 };
+
 /** The planning grant the rig's policy holds for a run that drafts its graph, unless the assertion sets another (R5a). */
 export const RIG_PLANNING = { maxBuildTasks: 3, roles: ['builder' as RoleId] };
 
@@ -80,6 +83,7 @@ export async function draftingPolicy(
       ...draftingScopes(),
       ...roles,
     },
+    draftedChecks: RIG_DRAFTED_CHECKS,
     ...overrides,
   });
 }
@@ -111,13 +115,11 @@ export function helloSpec(runId: string, overrides: Record<string, string> = {})
   };
 }
 
-/** The acceptance tests a stub test drafter writes: one check script, and a manifest declaring it fails on the base. */
+/** The acceptance tests a stub test drafter writes: one check script, and its declaration that it fails on the base, from which the runtime builds the check `drafted-hello` (R60). */
 function helloTests(runId: string, script = HELLO_CHECK): Record<string, string> {
   return {
     'checks/hello.check.cjs': script,
-    [`.drafts/${runId}/acceptance.json`]: JSON.stringify({
-      checks: [{ id: 'drafted-hello', kind: 'behavioral', onBase: 'fails', command: ['node', 'checks/hello.check.cjs'], required: true, timeoutMs: 10_000 }],
-    }),
+    [`.drafts/${runId}/declarations.json`]: JSON.stringify({ tests: [{ path: 'checks/hello.check.cjs', onBase: 'fails', command: ['node', 'checks/hello.check.cjs'] }] }),
   };
 }
 
@@ -422,7 +424,10 @@ export const DRAFTED_TESTS_LOCK_AND_RUN: LocalAssertion = runtime({
       if ((await vault.readLocks(rig.runId))?.entries.some((e) => e.lockedBy === 'test-design') === true) throw new Error('R19: something was locked at test-design before the test draft was approved');
       awaiting(await approveAndResume(rig, r, 'test-design:1', attempt.sha256), 'integrate:1', 'the run after its drafted tests were approved');
       const record = await readRecord<DraftRecord>(vault, attempt.draft);
-      const drafted = helloTests(rig.runId);
+      // The test as the drafter wrote it, and the manifest as the runtime built it from the declarations (R60).
+      const manifest = `.drafts/${rig.runId}/acceptance.json`;
+      const built = record.files.find((f) => f.path === manifest);
+      const drafted: Record<string, string> = { 'checks/hello.check.cjs': HELLO_CHECK, [manifest]: Buffer.from(built?.base64 ?? '', 'base64').toString('utf8') };
       if (!sameStrings(record.files.map((f) => f.path), Object.keys(drafted))) throw new Error(`R19: the test draft recorded ${JSON.stringify(record.files.map((f) => f.path))}`);
       const locks = await vault.readLocks(rig.runId);
       for (const file of record.files) {
@@ -767,15 +772,13 @@ export const BASE_REFUSAL_CARRIES_NOTHING_OF_THE_BASE: LocalAssertion = runtime(
 export const RETRY_IS_TOLD_ITS_OWN_SHAPE_MISTAKES: LocalAssertion = runtime({
   id: 'I3.retry-is-told-its-own-shape-mistakes',
   title:
-    'a test draft whose manifest does not hold to a manifest\'s shape is sent back by the runtime with the validator\'s message for each problem, recorded and told to the next attempt beside its path and code, so the retry can correct the field it is told about; a message comes only from a validator that read the draft alone (A-R36b-01)',
+    'a test draft whose declarations do not hold to their shape is sent back by the runtime with the validator\'s message for each problem, recorded and told to the next attempt beside its path and code, so the retry can correct the field it is told about; a message comes only from a validator that read the draft alone (A-R36b-01)',
   run: async () => {
     await withLine('r36b-shape-', async (rig) => {
-      // Attempt 1 names a check kind there is none of; attempt 2 is right.
+      // Attempt 1 declares something a test cannot do on the base; attempt 2 is right. A check's kind is the runtime's now, so a drafter cannot get it wrong (R60).
       const unknownKind = (id: string): Record<string, string> => ({
         ...helloTests(id),
-        [`.drafts/${id}/acceptance.json`]: JSON.stringify({
-          checks: [{ id: 'drafted-hello', kind: 'not-a-real-kind', onBase: 'fails', command: ['node', 'checks/hello.check.cjs'], required: true, timeoutMs: 10_000 }],
-        }),
+        [`.drafts/${id}/declarations.json`]: JSON.stringify({ tests: [{ path: 'checks/hello.check.cjs', onBase: 'sometimes', command: ['node', 'checks/hello.check.cjs'] }] }),
       });
       const r = await drafting(rig, { tests: (attempt, id) => (attempt === 1 ? unknownKind(id) : helloTests(id)) });
       awaiting(await admitAndDrive(r, { artifacts: artifactsFor(true, true) }), 'spec:1', 'a drafted spec');
@@ -784,12 +787,12 @@ export const RETRY_IS_TOLD_ITS_OWN_SHAPE_MISTAKES: LocalAssertion = runtime({
       awaiting(await approveAndResume(rig, r, 'spec:1', spec.sha256), 'test-design:1', 'drafted tests');
       const [first] = (await rig.state()).drafts['test-design']?.attempts ?? [];
       const back = first?.sentBack;
-      if (back?.by !== 'runtime') throw new Error(`R36b: a test draft with an unknown check kind was not sent back by the runtime: ${JSON.stringify(back)}`);
-      const kind = back.problems.find((p) => p.code === 'not-a-kind');
-      if (kind?.message?.includes('must be one of') !== true) throw new Error(`R36b: the send-back does not keep the validator's message: ${JSON.stringify(back.problems)}`);
+      if (back?.by !== 'runtime') throw new Error(`R36b: a test draft with a declaration that is not one was not sent back by the runtime: ${JSON.stringify(back)}`);
+      const kind = back.problems.find((p) => p.code === 'not-a-declaration');
+      if (kind?.message?.includes("'fails' or 'passes'") !== true) throw new Error(`R36b: the send-back does not keep the validator's message: ${JSON.stringify(back.problems)}`);
       const [, retry] = r.drivers.testDrafter.requests;
       if (retry === undefined) throw new Error('R36b: the test drafter was not called again');
-      if (!retry.variableSuffix.includes(`${kind.path}: not-a-kind — ${kind.message}`)) throw new Error(`R36b: the retry was not told the validator's message: ${JSON.stringify(retry.variableSuffix)}`);
+      if (!retry.variableSuffix.includes(`${kind.path}: not-a-declaration — ${kind.message}`)) throw new Error(`R36b: the retry was not told the validator's message: ${JSON.stringify(retry.variableSuffix)}`);
     });
   },
 });

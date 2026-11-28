@@ -147,7 +147,7 @@ export const UNMET_EXPECTATION_FAILS_THE_GATE: LocalAssertion = runtime({
   run: async () => {
     const [{ compareCli }, { requiredShortfall }] = await Promise.all([import('@olympus-ai/adapters'), import('@olympus-ai/api')]);
     const spec = { id: 'greets', kind: 'behavioral' as const, command: ['greet'] as const, required: true, timeoutMs: 1000 };
-    const base = { checkId: 'greets', stderr: '', suiteCount: null, findings: null, property: null, durationMs: 1, startedAt: new Date(0).toISOString() };
+    const base = { checkId: 'greets', stderr: '', suiteCount: null, findings: null, property: null, tests: null, durationMs: 1, startedAt: new Date(0).toISOString() };
 
     const wrong = compareCli({ exitCode: 0, stdout: 'hello\n' }, { exitCode: 0, stdout: 'goodbye\n', stderr: '' });
     if (wrong.held) throw new Error("I2: the runtime's comparison accepted output that differs from the expectation");
