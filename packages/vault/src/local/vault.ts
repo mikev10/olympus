@@ -865,6 +865,23 @@ async function hashArtifact(root: string, path: string): Promise<string> {
   }
 }
 
+/** The numbers of the places in a run's order directory, ascending. An absent directory has none. */
+async function placesIn(dir: string): Promise<number[]> {
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch (error) {
+    if (isAbsent(error)) return [];
+    throw error;
+  }
+  return names.filter((name) => /^[1-9][0-9]*$/.test(name)).map(Number).sort((x, y) => x - y);
+}
+
+/** Where a run's decisions are numbered as they are recorded. Beside `objects/`, so that directory holds hash-named records and nothing else. */
+function decisionOrderDir(store: string, runId: string): string {
+  return join(runDir(store, runId), 'order', 'decision');
+}
+
 function objectFile(store: string, ref: VaultRef): string {
   if (!KINDS.includes(ref.kind)) throw new Error(`LocalVault: '${ref.kind}' is not a Vault reference kind`);
   if (!/^[0-9a-f]{64}$/.test(ref.hash)) throw new Error(`LocalVault: '${ref.hash}' is not a SHA-256 digest`);
@@ -1091,12 +1108,60 @@ export class LocalVault implements Vault {
   recordDecision(d: EnforcementDecision): Promise<VaultRef> {
     const problem = decisionProblem(d);
     if (problem !== undefined) return Promise.reject(new Error(`LocalVault: refusing an enforcement decision: ${problem}`));
-    return storeObject(this.#store, d.runId, 'decision', d);
+    return this.#storeInOrder(d.runId, d);
   }
 
-  /** Every decision file under the run, by its name; the name is the hash, so each ref reads back the file it names. */
-  readDecisions(runId: RunId): Promise<readonly VaultRef[]> {
-    return this.#objects(runId, 'decision');
+  /**
+   * A decision's place first, then the decision (A-R77-01). The place is the
+   * next numbered directory under the run's order directory, and the one
+   * empty file inside it is named for the decision's hash. Making a
+   * directory succeeds for one writer only, so two cannot hold one number,
+   * and a name is there whole or not at all, so no reader meets a place half
+   * written. A writer that stops part way leaves a place that is empty or
+   * names nothing stored, and `readDecisions` passes over both.
+   */
+  async #storeInOrder(runId: RunId, d: EnforcementDecision): Promise<VaultRef> {
+    const bytes = encode(d);
+    const ref: VaultRef = { runId, kind: 'decision', hash: sha256(bytes) };
+    const dir = decisionOrderDir(this.#store, runId);
+    await mkdir(dir, { recursive: true });
+    let n = ((await placesIn(dir)).at(-1) ?? 0) + 1;
+    // Losing a number means another writer took it; the next one up is then the lowest that can be free.
+    for (;;) {
+      try {
+        await mkdir(join(dir, String(n)));
+        break;
+      } catch (error) {
+        if (!hasCode(error, 'EEXIST')) throw error;
+        n += 1;
+      }
+    }
+    await writeFile(join(dir, String(n), ref.hash), new Uint8Array(), { flag: 'wx' });
+    await createExclusive(objectFile(this.#store, ref), bytes);
+    return ref;
+  }
+
+  /**
+   * Every decision file under the run, in the order recorded (A-R77-01). The
+   * name is the hash, so each ref reads back the file it names. A decision
+   * with no place was stored before places were kept: those come first, by
+   * hash. A place that holds anything but one hash is refused, never guessed
+   * at (I5).
+   */
+  async readDecisions(runId: RunId): Promise<readonly VaultRef[]> {
+    const stored = await this.#objects(runId, 'decision');
+    const dir = decisionOrderDir(this.#store, runId);
+    const placed = await Promise.all((await placesIn(dir)).map(async (n) => {
+      const names = await readdir(join(dir, String(n)));
+      if (names.length > 1 || names.some((name) => !/^[0-9a-f]{64}$/.test(name))) {
+        throw new Error(`LocalVault: ${join(dir, String(n))} does not hold one decision's hash, so the order of ${runId}'s decisions cannot be read`);
+      }
+      return names[0] ?? null;
+    }));
+    const present = new Set(stored.map((ref) => ref.hash));
+    const inOrder = [...new Set(placed)].filter((hash): hash is string => hash !== null && present.has(hash));
+    const known = new Set(inOrder);
+    return [...stored.filter((ref) => !known.has(ref.hash)), ...inOrder.map((hash): VaultRef => ({ runId, kind: 'decision', hash }))];
   }
 
   /** Every usage file under the run, referenced from run state or not (A-I1a-05). */

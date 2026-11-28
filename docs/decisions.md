@@ -15368,20 +15368,26 @@ Confirmed on 2026-11-28, before any of what follows was built:
   fact about the store, known only to whoever serializes the writes, and
   that is the Vault.
 - **How `LocalVault` keeps it.** Before it stores a decision it claims the
-  next number under `runs/<id>/order/decision/<n>.json` by exclusive
-  create, the control every record in the store already uses, and writes
-  the decision's hash there. Two writers, in one process or two, cannot
-  claim one number. `readDecisions` lists by those numbers.
-  - A record with no order entry was stored before the change. Those are
-    listed first, by hash as before, so an old store reads as it did and
+  next numbered directory under `runs/<id>/order/decision/`, and creates
+  one empty file inside it named for the decision's hash. Making a
+  directory succeeds for one writer only, so two writers, in one process or
+  two, cannot claim one number. `readDecisions` lists by those numbers.
+  - The hash is a name, not content, because a name is there whole or not
+    at all. A place written as a file's content would have a moment when
+    it exists and is empty, which is the fault #253 was in the tag lock.
+    Rejected with it: writing the place elsewhere and hard-linking it in,
+    which is as atomic but needs the Vault to delete, and it deletes
+    nothing today.
+  - A record with no place was stored before the change. Those are listed
+    first, by hash as before, so an old store reads as it did and
     everything recorded since follows it.
-  - An entry naming no stored record is a writer that stopped between the
-    two writes. It is skipped: `recordDecision` never returned, so nothing
-    was promised.
+  - A place that is empty, or names no stored record, is a writer that
+    stopped part way. It is passed over: `recordDecision` never returned,
+    so nothing was promised.
   - The same record stored twice keeps its first place.
-  - An entry that is not a hash is refused, not skipped: an order the
-    Vault cannot read is not an order it may guess (I5).
-  - The entry is claimed first and the record stored second, so no reader
+  - A place holding anything but one hash is refused, not skipped: an
+    order the Vault cannot read is not an order it may guess (I5).
+  - The place is claimed first and the record stored second, so no reader
     sees a new record without its place.
 - **`StubVault`** already lists in insertion order and needs no change.
 - **Readers need no change.** `run.ts:2107`, `:2145` and `line.ts:899`
@@ -15394,7 +15400,7 @@ Confirmed on 2026-11-28, before any of what follows was built:
   strictly increasing `decidedAt` (it misses `nightly.ts:328` and
   `observe.ts:379`, and cannot pass the entry's fixed-time run).
 - **Reverse** by restoring the sentence in `packages/vault/src/types.ts`
-  and dropping the order entries; `#objects` then lists by hash again.
+  and dropping the order directory; `#objects` then lists by hash again.
 
 ### D-R77-07: where the sweep runs, and what it does on failure
 
