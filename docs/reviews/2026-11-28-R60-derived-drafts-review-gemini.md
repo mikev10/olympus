@@ -1,3 +1,43 @@
+# External review of R60, gemini, 2026-11-28
+
+A review of R60, what code can derive from a draft, code writes and checks:
+the runtime-built acceptance manifest, the stack facts read from the base, and
+the rule that a test that did not load has not failed. The findings are
+verified and decided in `2026-11-28-R60-derived-drafts-triage.md`. Everything
+below the line that begins `BASE:` is the reviewer's reply, as the runner
+wrote it. The reply numbers nothing; the triage numbers its five findings in
+the order they appear, gemini-1 to gemini-5.
+
+## Source
+
+- **Reviewer:** gemini-3.1-pro-preview. Family: gemini.
+  A direct `generateContent` API call to `gemini-3.1-pro-preview`, offering no
+  tools. `cleanRoom` is `null` because an API call loads no local
+  configuration.
+- **Cross-family agreement:** gemini-1 and gemini-2 were also raised by codex,
+  as codex-1 and codex-2. gemini-3, gemini-4 and gemini-5 were raised by
+  gemini alone.
+- **Date:** 2026-11-28
+- **Bundle:** `2026-11-28-R60-derived-drafts-review-bundle.txt`, SHA-256
+  `e2d057fad39bd8970315dc0cefd888ac949a9808e6405104072e37b5708e08ef`, base
+  `reviewed/R59`, head `183b4c9` (the unit branch after its second full run).
+  It held 60 files: every new file in full and every modified file as a
+  function-context diff. `docs/decisions/`, `docs/reviews/`, `docs/plan/` and
+  `pnpm-lock.yaml` were excluded. The range also carried documentation and
+  tooling files merged to `v2` since R59, which are not R60's. Prompt:
+  `2026-11-28-R60-derived-drafts-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context
+  and made no external lookups. That is its own report and cannot be checked
+  independently.
+- **Coverage, and any gap:** items 1, 2 and 4 are answered. Items 3 (anything
+  that fails open), 5 (configuration satisfied without doing what it appears
+  to), 6 (which mechanisms are sound) and 7 (whether the framing is right)
+  came back empty. Their silence clears nothing.
+- **Citations:** line numbers are positions in the bundle's diffs, not in the
+  repository. Each finding was located by the function it names.
+
+---
+
 BASE: reviewed/R59
 HEAD: 183b4c9
 ===== scripts/test/local-check.test.ts =====

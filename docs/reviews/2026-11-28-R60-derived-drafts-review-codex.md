@@ -1,3 +1,42 @@
+# External review of R60, codex, 2026-11-28
+
+A review of R60, what code can derive from a draft, code writes and checks:
+the runtime-built acceptance manifest, the stack facts read from the base, and
+the rule that a test that did not load has not failed. The findings are
+verified and decided in `2026-11-28-R60-derived-drafts-triage.md`. Everything
+below the line that begins `BASE:` is the reviewer's reply, as the runner
+wrote it.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex.
+  A headless `codex exec` run under a read-only sandbox, with recorded
+  approval policy `never`, in an empty scratch working directory and a scratch
+  config home holding only `auth.json`, with an environment of `CODEX_HOME`
+  alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 and codex-2 were also raised by gemini,
+  as gemini-1 and gemini-2. codex-3 and codex-4 were raised by codex alone.
+- **Date:** 2026-11-28
+- **Bundle:** `2026-11-28-R60-derived-drafts-review-bundle.txt`, SHA-256
+  `e2d057fad39bd8970315dc0cefd888ac949a9808e6405104072e37b5708e08ef`, base
+  `reviewed/R59`, head `183b4c9` (the unit branch after its second full run).
+  It held 60 files: every new file in full and every modified file as a
+  function-context diff. `docs/decisions/`, `docs/reviews/`, `docs/plan/` and
+  `pnpm-lock.yaml` were excluded. The range also carried documentation and
+  tooling files merged to `v2` since R59, which are not R60's. Prompt:
+  `2026-11-28-R60-derived-drafts-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context,
+  made no lookups, and executed no tests. That is its own report and cannot be
+  checked independently.
+- **Coverage, and any gap:** items 1 and 3 are answered by the four numbered
+  findings; items 2, 4, 6 and 7 are answered in the closing paragraphs. Item
+  5, ways the configuration can be satisfied without doing what it appears
+  to, has no answer of its own; codex-3 is the nearest to one.
+- **Citations:** line numbers are positions in the bundle's diffs, not in the
+  repository. Each finding was located by the function it names.
+
+---
+
 BASE: reviewed/R59
 HEAD: 183b4c9
 scripts/test/local-check.test.ts
