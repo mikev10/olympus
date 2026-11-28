@@ -15159,3 +15159,183 @@ record a baseline in.
   a guard on the judging seats.
 - **Reverse** by restoring the sentence, which would leave R61 with a
   baseline that cannot move when it succeeds.
+
+## R77: Test runs are deterministic and leave nothing behind
+
+Started on `v2` at 147a4dd, in a worktree of its own on `unit/r77`. Issues
+#253, #259, #260.
+
+### D-R77-01: boundary, verified
+
+- **Deliverables:**
+  - A waiter on a harness image's tag lock waits on a holder file that is
+    empty or part written, as it waits on one it cannot read (#253).
+  - The latest of several decisions recorded in the same millisecond is the
+    one written last (#259). **Not started: it needs a contract change, and
+    that waits for the maintainer (D-R77-05).**
+  - Every container and network the local provider creates carries an
+    ownership label, whether or not its caller asked for labels, and a sweep
+    removes only labelled ones that are safely dead (#260).
+  - A test for each, shown failing against the old code first. A changeset
+    for every published package changed.
+- **Out of scope** (the entry names none; proposed here, and put to the
+  maintainer with D-R77-05 because one line of it decides what proves #260
+  done):
+  - Removing a running container, whoever owned it. The entry forbids it,
+    so a run killed while its containers still run leaves them until they
+    stop. Issue #260's second done-when ("killing a run and starting a new
+    one leaves no orphans") is met only for what has stopped (D-R77-03).
+  - Matching by name prefix, `docker network prune`, and anything
+    unlabelled, including what earlier runs left before the label existed.
+  - Images and build cache. The sweep is containers and networks.
+  - #254 (a second tag-lock failure) unless the #253 fix turns out to be the
+    same fault; it has its own owner.
+  - Any change to what a decision record holds beyond what D-R77-05 settles.
+  - CI workflows. Runners start clean, so the sweep is for a shared local
+    daemon.
+- **Acceptance** (the entry names none; proposed the same way):
+  `node scripts/local-check.ts preflight <ids>` after each change, then
+  `node scripts/local-check.ts full` once. Within that:
+  `packages/sandbox/test/image-lock.test.ts` (the empty-holder cases),
+  `packages/sandbox/test/sweep.test.ts` (labelled exited removed; labelled
+  running, labelled fresh, and unlabelled exited left alone), and
+  `I2.refused-run-reads-refused` run with one fixed `decidedAt`.
+- **Invariants:**
+  - Fail closed (I5): a missing check or an unreadable fact refuses, never
+    passes with a warning. For the lock that means a holder file that stays
+    unreadable still ends in the "still held" refusal at the deadline, never
+    in a takeover. For the sweep it means the opposite direction is the safe
+    one: anything whose state or age cannot be read is left in place.
+  - The runtime derives status and the model never reports it (I2): the
+    refused standing is read from the runtime's own decision records, and
+    #259 is that reading picking the wrong record.
+  - Every claim has an assertion that fails when the capability is deleted
+    (I8): each fix has a test seen failing on the old code.
+  - No Greek names in code (I10): the product's name is on the scan's list
+    (`packages/conformance/src/kit/scan.ts:220`), so the label key issue
+    #260 suggests, `org.olympus.owner`, cannot be used (D-R77-04).
+- **Pending registry entries owed:** none name R77
+  (`grep -rn R77 packages` finds nothing).
+- **Gate paths:** the entry declares none. The sandbox work touches none.
+  The #259 work touches two, `packages/conformance/` and
+  `packages/vault/src/types.ts` (`.github/protected-paths.txt`), and is not
+  started (D-R77-05).
+
+### D-R77-02: assumptions, each verified
+
+- **#253's cause is as reported.** `withTagLock` parsed the holder file in
+  the fulfilled arm of `.then`, whose second argument catches a failed read
+  only (`packages/sandbox/src/local/image.ts:198` at 147a4dd). New tests
+  holding the lock with an empty and a part-written holder file failed on
+  that code with `SyntaxError: Unexpected end of JSON input`, the issue's
+  error.
+- **#259's cause is as suspected, and is now reproduced.** With the three
+  records in `packages/conformance/src/registry/refusals.ts:75` given one
+  fixed `decidedAt`, `I2.refused-run-reads-refused` failed 3 runs of 6 with
+  CI's message, `R58 control: a refusal naming the run's version reads
+  {"standing":"open"}`. The temporary edit was reverted.
+- **Nothing a reader can see carries write order.** `readDecisions` is
+  documented as "in no promised order" (`packages/vault/src/types.ts:1471`).
+  `LocalVault` lists decision files sorted by content hash
+  (`packages/vault/src/local/vault.ts:1510`), and a record's `occurrence` is
+  a random UUID, so hash order is unrelated to write order. Three readers
+  break a tie by list position (`packages/api/src/run.ts:2107`, `:2145`,
+  `packages/api/src/line.ts:899`), and `outcomes.ts:315` sorts by
+  `decidedAt` alone.
+- **The runtime does not write every decision through one function.**
+  `packages/api/src/decisions.ts:22` is the main path, and
+  `nightly.ts:328` and `observe.ts:379` call `vault.recordDecision`
+  themselves. A fix in the one function would not cover them.
+- **Labels exist but only when a caller asks.** `LocalDockerOptions.labels`
+  (`packages/sandbox/src/local/provider.ts:110`, D-R39-05) reaches every
+  create site: the sandbox (`provider.ts:358`), probe and browser containers
+  (`probe.ts:221`, `browse.ts:236`), the proxy and its two networks
+  (`proxy.ts:323-330`), the relay and its networks (`relay.ts:1217`,
+  `:1341`), through `createSandboxNetwork` (`docker.ts:339`). No production
+  caller passes any (`packages/api/src/host/compose.ts:212`), so a real
+  run's objects carry no label today.
+- **A live run holds an exited container on purpose.** Teardown stops the
+  proxy and the relay and then reads their logs, which are the egress
+  record (`proxy.ts:487-491`, `relay.ts:1516-1522`). A sweep that removed
+  every exited container at once could take one between those two calls.
+- **A live run holds an empty network for a moment.** Networks are created
+  before the container that joins them (`proxy.ts:323-328`).
+- **The daemon's clock is readable.** `docker info --format
+  '{{.SystemTime}}'` answered `2026-11-28T12:27:49.967450157Z`, and
+  `Date.parse` reads Docker's nine-digit fractions.
+- **No vitest config has a `globalSetup`.** `grep -rn globalSetup` finds
+  none, and `vitest.config.*` is a protected path.
+
+### D-R77-03: where the code and the issues differ from the entry
+
+- Issue #260 says nothing carries an ownership label. The mechanism exists
+  (R39); what is missing is a label the provider puts on unasked.
+- Issue #260 asks that a killed run leave no orphans. A killed run's
+  containers are mostly still running, and the entry says a running
+  container is never touched. The entry governs; the gap is recorded in the
+  out-of-scope list.
+- The entry says exited and dead containers are removed, and only
+  `created` ones need to be stale. The teardown reading above means a
+  just-exited container can belong to a live run, so the sweep holds every
+  state, and empty networks, to the same age (D-R77-04). That removes less
+  than the entry allows, never more.
+
+### D-R77-04: choices
+
+- **#253, how to wait.** (A) Catch the parse and treat it as unreadable.
+  (B) Also make the lock appear with its holder already inside, by renaming
+  a prepared directory into place. **Chosen: A.** B changes the exclusion
+  primitive from `mkdir` to a rename whose behaviour over an existing
+  directory differs between Linux and Windows, to close a window A already
+  makes harmless. Reverse by restoring the one-line parse.
+- **The label key.** `factory-sandbox.owner`, value
+  `local-docker-provider`. Docker's reverse-DNS form with the product's
+  domain would put the product name in code, which the naming scan refuses.
+  A caller's `labels` naming this key is refused at `create`, so the
+  ownership label cannot be overwritten. Reverse by changing the constant.
+- **How old is stale, and by whose clock.** 30 minutes, the issue's
+  figure, measured from the container's finish time (its creation time for
+  `created`) and the network's creation time, against the daemon's own
+  clock rather than the host's: Docker Desktop's VM clock drifts from the
+  host's after sleep. A time that cannot be parsed is treated as fresh.
+- **How a running container is protected.** By `docker rm` without
+  `--force`, which the daemon refuses for a running container, and `docker
+  network rm`, which it refuses for a network with endpoints. A container
+  that started between the listing and the removal is therefore kept by the
+  daemon, not by a check that could be stale. Rejected: `rm --force` after
+  a state check.
+- **Where the sweep runs** is open, because the complete answer is a vitest
+  `globalSetup`, a gate path (D-R77-05). The function, its tests, and the
+  label ship either way.
+
+### D-R77-05: #259 stops for the maintainer
+
+The entry says a fix that needs a field on a Vault record opens with a
+contract amendment. It needs a contract change either way, and an amendment
+waits for confirmation (`CLAUDE.md`, working rule 6), so nothing for #259 is
+built. Options, each checked against the code:
+
+- **(A) `readDecisions` promises the order recorded.** `LocalVault` writes
+  a numbered order entry beside each decision by exclusive create, as run
+  state versions are numbered, and lists by it. Records from before the
+  change have no entry and are listed first, by hash, as today. The record
+  itself gains no field, so its hash and every reader of old stores are
+  unchanged. `StubVault` already lists in insertion order. The three
+  readers' `>=` and the stable sort in `outcomes.ts` then resolve a tie to
+  the later write with no change. Contract change: the method's documented
+  promise in `packages/vault/src/types.ts`.
+- **(B) A `sequence` field the runtime assigns.** Two processes writing
+  for one run (a drive and an approval) can pick the same number, which is
+  the tie again.
+- **(C) A sequence the Vault writes into the record.** The Vault would
+  alter content the runtime handed it and addressed by hash.
+- **(D) A strictly increasing `decidedAt` in the runtime.** No contract
+  change, but it orders only one process's writes through one function,
+  misses the two direct callers, and cannot make the entry's fixed
+  `decidedAt` test pass.
+- **Recommended: A.** Reverse by dropping the order entries and the
+  promise; readers fall back to today's behaviour.
+
+The same answer settles the gate paths the entry should declare
+(`packages/conformance/`, `packages/vault/src/types.ts`, and
+`vitest.config.*` if the sweep runs from a `globalSetup`).
