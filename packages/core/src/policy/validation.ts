@@ -110,10 +110,11 @@ const NIGHTLY_SCANNER_KEYS: Readonly<Record<'kind' | 'config', true>> = { kind: 
 /**
  * The hosts a dependency audit may be granted, closed in code (D-A-NR-08):
  * the npm registry, which serves the advisories both `npm audit` and
- * `pnpm audit` read. A policy edit cannot point the audit's egress anywhere
- * else.
+ * `pnpm audit` read, and OSV's API, which the Python audit asks (A-R47-01).
+ * A policy edit cannot point the audit's egress anywhere else, and an audit
+ * runs only where the policy names the host its own auditor declares.
  */
-export const ADVISORY_HOSTS: readonly string[] = Object.freeze(['registry.npmjs.org']);
+export const ADVISORY_HOSTS: readonly string[] = Object.freeze(['registry.npmjs.org', 'api.osv.dev']);
 
 const SUBSCRIPTION_KEYS: Readonly<Record<keyof TriggerSubscription, true>> = {
   id: true, kind: true, source: true, transport: true, secret: true, trustCeiling: true, labels: true,

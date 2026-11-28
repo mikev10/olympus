@@ -402,6 +402,9 @@ export class NightlyJobs {
     tree: string, scratch: string, selected: NightlyScanner,
   ): Promise<({ ok: true; findings: readonly Finding[] } | { ok: false; reason: string }) & { egress: EgressLog | null }> {
     const scanner = scannerFor(selected.kind, this.#options.scanners);
+    // A policy reaches here without passing a file's load, so rules that hold none are refused here too, before any sandbox (I5, R47).
+    const empty = selected.config === null ? null : scanner.rulesProblem(selected.config);
+    if (empty !== null) return { ok: false, reason: `its rules ${empty}; a scan that runs no rule would record nothing found`, egress: null };
     const check: SecurityCheckSpec = { id: `nightly-${selected.kind}`, kind: selected.kind, required: true, timeoutMs: NIGHTLY_STEP_TIMEOUT_MS, image: scanner.image, config: selected.config };
     const scanned = await scanTree({
       sandbox: this.#options.sandbox, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
@@ -428,6 +431,10 @@ export class NightlyJobs {
       return other === undefined
         ? { ok: false, cause: 'no-lockfile', detail: 'the default branch holds no lockfile at its root', egress: null }
         : { ok: false, cause: 'unsupported-stack', detail: `${other} is a lockfile no audit covers`, egress: null };
+    }
+    // The grant is the policy's and the host is the auditor's: where they differ the audit could reach nothing it asks, and is not run (A-R47-01).
+    if (advisoryHost !== auditor.advisoryHost) {
+      return { ok: false, cause: 'advisory-unreachable', detail: `the policy grants ${advisoryHost}, and the ${auditor.stack} audit reads ${auditor.advisoryHost}; no sandbox was provisioned`, egress: null };
     }
     await mkdir(scratch, { recursive: true });
     for (const name of auditor.files) if (root.has(name)) await copyFile(join(tree, name), join(scratch, name));

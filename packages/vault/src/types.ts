@@ -1095,7 +1095,7 @@ export interface SecurityCoverage {
   /** The parts that ran to their end. A part not here did not, and is a refusal. */
   readonly ran: readonly NightlyScannerKind[];
   /** The lockfile audited and its stack, or null where none was. */
-  readonly audited: { readonly lockfile: string; readonly stack: 'npm' | 'pnpm' } | null;
+  readonly audited: { readonly lockfile: string; readonly stack: 'npm' | 'pnpm' | 'uv' | 'pip' } | null;
   /**
    * What each sandbox's proxy decided, read at its teardown whatever the part
    * did. A nightly job has no run whose P14 record could hold them, so they

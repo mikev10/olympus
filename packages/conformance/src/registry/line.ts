@@ -426,7 +426,7 @@ export async function secretScanCheck(): Promise<Record<string, unknown>> {
 /** The stand-in static analysis a rig's manifest pins over a workspace with a package.json, whose stack has the slot (R17). */
 export async function staticAnalysisCheck(): Promise<Record<string, unknown>> {
   const { STAND_IN_STATIC_ANALYSIS_IMAGE } = await import('@olympus-ai/adapters');
-  return { id: 'static-analysis', kind: 'static-analysis', image: STAND_IN_STATIC_ANALYSIS_IMAGE, config: 'rules: []\n', required: true, timeoutMs: 30_000 };
+  return { id: 'static-analysis', kind: 'static-analysis', image: STAND_IN_STATIC_ANALYSIS_IMAGE, config: 'rules:\n  - id: seeded-sink\n    pattern: eval(...)\n    message: a seeded sink\n    languages: [javascript]\n    severity: ERROR\n', required: true, timeoutMs: 30_000 };
 }
 
 /** Artifact roots whose manifest an assertion wrote as it stands, for what admission makes of it. */

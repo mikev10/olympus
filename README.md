@@ -320,6 +320,11 @@ the scanner image the runtime declares for it:
   YAML. On a repository without one, delete this check from the example's
   `verify.json`; pinning it there is refused.
 
+A `config` string must hold at least one rule, or the run is refused at
+admission: a gitleaks config needs a `[[rules]]` entry or
+`[extend] useDefault = true`, and Semgrep rules need a non-empty `rules`
+list. A scan that runs no rule finds nothing whatever the tree holds.
+
 A finding the change adds fails the run; one the base already had does not.
 
 ### First run

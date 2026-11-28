@@ -371,7 +371,7 @@ describe('the nightly block (R13a, A-R13a-06)', () => {
     };
     return document;
   }
-  const block = { scanners: [{ kind: 'secret-scan', config: null }, { kind: 'static-analysis', config: 'rules: []' }], advisoryHost: 'registry.npmjs.org' };
+  const block = { scanners: [{ kind: 'secret-scan', config: null }, { kind: 'static-analysis', config: 'rules:\n  - id: seeded-sink\n    pattern: eval(...)\n    message: a seeded sink\n    languages: [javascript]\n    severity: ERROR\n' }], advisoryHost: 'registry.npmjs.org' };
 
   test('accepts a block naming scanners and a listed advisory host, and carries it', () => {
     expect(accept(nightly({ nightly: block })).triggers.nightly).toEqual(block);
@@ -383,6 +383,11 @@ describe('the nightly block (R13a, A-R13a-06)', () => {
 
   test('refuses an advisory host outside the closed list', () => {
     expect(lines(refuse(nightly({ nightly: { ...block, advisoryHost: 'example.com' } }))).join('\n')).toContain('advisoryHost');
+    expect(lines(refuse(nightly({ nightly: { ...block, advisoryHost: 'osv.dev' } }))).join('\n')).toContain('advisoryHost');
+  });
+
+  test('accepts the host the Python audit asks (R47)', () => {
+    expect(accept(nightly({ nightly: { ...block, advisoryHost: 'api.osv.dev' } })).triggers.nightly?.advisoryHost).toBe('api.osv.dev');
   });
 
   test('refuses static analysis with no rules, a repeated kind, and no scanner', () => {

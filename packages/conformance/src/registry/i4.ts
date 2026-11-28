@@ -34,6 +34,7 @@ import { R5A_ASSERTIONS } from './planning.js';
 import { R16_ASSERTIONS } from './bug-fix.js';
 import { LOCAL_TOKEN_REACHES_NO_SANDBOX, SECURITY_SEAT_READS_ONLY_ITS_GRANTS } from './separation.js';
 import { R24_I4 } from './repo-instructions.js';
+import { R47_I4 } from './scanning.js';
 
 /** I4: Default deny. */
 export const I4: InvariantEntry = {
@@ -63,6 +64,8 @@ export const I4: InvariantEntry = {
     ...R13B_I4,
     // R4: parallel task execution.
     ...R4_I4,
+    // R47: an audit runs only on the host its auditor declares.
+    ...R47_I4,
     READINESS_NEVER_RAISES_A_CAP,
     ABSENT_SCAN_IS_NOT_A_PASS,
     MERGE_TOKEN_REACHES_NO_SANDBOX,

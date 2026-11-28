@@ -162,8 +162,11 @@ export interface AdapterSet {
   unavailableControls(): string[];
 }
 
-/** The stacks a dependency audit covers: the two R1 installs from (R13a, D-R13a-06). */
-export type AuditStack = 'npm' | 'pnpm';
+/**
+ * The stacks a dependency audit covers: the two R1 installs from (R13a,
+ * D-R13a-06), and the two Python lockfiles R34 installs from (R47, A-R47-01).
+ */
+export type AuditStack = 'npm' | 'pnpm' | 'uv' | 'pip';
 
 /** One advisory the audit reported against one package, located in the lockfile where the package is named. */
 export interface AuditFinding {
@@ -191,6 +194,13 @@ export interface DependencyAuditor {
   readonly files: readonly string[];
   /** `name@sha256:<digest>`. */
   readonly image: string;
+  /**
+   * The one host this audit reads advisories from. A policy grants it by
+   * naming it as its `advisoryHost`; an audit whose policy names another is
+   * refused before any sandbox exists, since that sandbox would be granted a
+   * host its auditor never asks (A-R47-01).
+   */
+  readonly advisoryHost: string;
   readonly invocation: readonly [string, ...string[]];
   /**
    * The findings a whole report names, located in `lockfileText`, or a

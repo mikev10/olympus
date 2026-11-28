@@ -13,6 +13,8 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import type { Finding, SecurityCheckKind } from '@olympus-ai/integrity';
+import { parse as parseToml } from 'smol-toml';
+import { parse as parseYaml } from 'yaml';
 
 export interface SecurityScanner {
   readonly kind: SecurityCheckKind;
@@ -36,6 +38,15 @@ export interface SecurityScanner {
    * scanner has no rules of its own, and a check of it must pin some.
    */
   readonly defaultConfig: string | null;
+  /**
+   * Why rules a check or a policy pins hold nothing this scanner would run,
+   * as a phrase that completes "its rules …", or null where they hold at
+   * least one rule. A scan over no rule finds nothing whatever the tree
+   * holds, so it is refused before it runs rather than read as clean (I5,
+   * R47). It reads the rules as the scanner's own format and counts them; it
+   * does not judge what a rule matches.
+   */
+  rulesProblem(config: string): string | null;
   /** The base name the rules are written under in the sandbox: each scanner reads its configuration's format from the extension. */
   readonly configFile: string;
   /** The argument vector, run from the root of the tree it scans, with its rules at `config` in the sandbox. */
@@ -51,6 +62,51 @@ export const SECRET_SCAN_IMAGE = 'zricethezav/gitleaks@sha256:0e99e8821643ea5b23
 
 /** Semgrep 1.95.0, pinned by digest. It runs the rules a check pins and fetches none: `verify` has no egress. */
 export const STATIC_ANALYSIS_IMAGE = 'semgrep/semgrep@sha256:30e6afa99ebd8e7b4115d4904898108eb4bf77025819e9263f09cf14e6f6e549';
+
+function isTable(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Whether `value` is a non-empty list whose every entry is a table with an `id`: what both scanners call their rules. */
+function ruleList(value: unknown): 'none' | 'malformed' | 'some' {
+  if (value === undefined || value === null) return 'none';
+  if (!Array.isArray(value)) return 'malformed';
+  if (value.length === 0) return 'none';
+  return value.every((rule) => isTable(rule) && typeof rule.id === 'string' && rule.id !== '') ? 'some' : 'malformed';
+}
+
+/**
+ * A gitleaks configuration's rules: its own `[[rules]]`, or the image's
+ * default set where it says `[extend] useDefault = true`. With neither,
+ * gitleaks 8.21.2 exits 0 with `[]` over any tree (run for R47), which would
+ * read as a tree holding no secret.
+ */
+export function gitleaksRulesProblem(config: string): string | null {
+  let document: Record<string, unknown>;
+  try {
+    document = parseToml(config);
+  } catch {
+    return 'are not TOML';
+  }
+  const rules = ruleList(document.rules);
+  if (rules === 'malformed') return 'hold an entry under `rules` that is not a rule with an id';
+  if (rules === 'some') return null;
+  return isTable(document.extend) && document.extend.useDefault === true ? null : 'hold no rule and do not extend the default set';
+}
+
+/** Semgrep's rules: a `rules` list of at least one rule. Over `rules: []` Semgrep 1.95.0 exits 7 naming no rule file (run for R47). */
+export function semgrepRulesProblem(config: string): string | null {
+  let document: unknown;
+  try {
+    document = parseYaml(config, { maxAliasCount: 0 });
+  } catch {
+    return 'are not YAML';
+  }
+  if (!isTable(document)) return 'are not a mapping with a `rules` list';
+  const rules = ruleList(document.rules);
+  if (rules === 'malformed') return 'hold an entry under `rules` that is not a rule with an id';
+  return rules === 'some' ? null : 'hold no rule';
+}
 
 function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex');
@@ -150,6 +206,7 @@ export const SECRET_SCANNER: SecurityScanner = {
   markers: ['gitleaks:allow'],
   inTreeConfig: ['.gitleaksignore', '.gitleaks.toml'],
   defaultConfig: '[extend]\nuseDefault = true\n',
+  rulesProblem: gitleaksRulesProblem,
   configFile: 'gitleaks.toml',
   invocation: (config) => [
     'gitleaks', 'dir', '.', '--no-banner', '--log-level', 'error',
@@ -173,6 +230,7 @@ export const STATIC_ANALYSIS_SCANNER: SecurityScanner = {
   markers: ['nosem'],
   inTreeConfig: ['.semgrepignore'],
   defaultConfig: null,
+  rulesProblem: semgrepRulesProblem,
   configFile: 'rules.yaml',
   invocation: (config) => [
     'semgrep', 'scan', '--config', config, '--json', '--metrics=off', '--disable-version-check',

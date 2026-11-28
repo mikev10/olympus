@@ -10,10 +10,21 @@
  * (I5).
  */
 import { createHash } from 'node:crypto';
-import type { AuditFinding, AuditStack, DependencyAuditor } from './types.js';
+import { requirementLines, requirementName } from './python/config.js';
+import { PIP_INSTALLER, UV_INSTALLER } from './python/install.js';
+import type { AuditFinding, AuditStack, DependencyAuditor, DependencyInstaller } from './types.js';
 
 /** `node:22-bookworm-slim`, by digest: Node 22.23.2 and npm 10.9.8, the image the drivers are built from. */
 export const DEPENDENCY_AUDIT_IMAGE = 'node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5';
+
+/** The host `npm audit` and `pnpm audit` read advisories from. */
+export const NPM_ADVISORY_HOST = 'registry.npmjs.org';
+
+/** osv-scanner 2.2.2, pinned by digest: the Python audit (R47, A-R47-01). */
+export const PYTHON_AUDIT_IMAGE = 'ghcr.io/google/osv-scanner@sha256:fd62daecbaaed24442031574540e8af6dbaf0ab0a3e28c626bec0dd235a28346';
+
+/** The host osv-scanner asks, and the only one: it resolves nothing (`--no-resolve`). */
+export const OSV_ADVISORY_HOST = 'api.osv.dev';
 
 /** The pnpm an audit runs, by exact version: corepack would otherwise fetch the newest. */
 export const PNPM_AUDIT_VERSION = '10.18.3';
@@ -79,6 +90,7 @@ export const NPM_AUDITOR: DependencyAuditor = Object.freeze({
   lockfile: 'package-lock.json',
   files: Object.freeze(['package.json', 'package-lock.json']),
   image: DEPENDENCY_AUDIT_IMAGE,
+  advisoryHost: NPM_ADVISORY_HOST,
   invocation: Object.freeze(['npm', 'audit', '--json', '--package-lock-only', '--fetch-retries=0'] as const),
   parse(stdout: string, exitCode: number, lockfileText: string) {
     const parsed = parseJson(stdout);
@@ -124,6 +136,7 @@ export const PNPM_AUDITOR: DependencyAuditor = Object.freeze({
   lockfile: 'pnpm-lock.yaml',
   files: Object.freeze(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']),
   image: DEPENDENCY_AUDIT_IMAGE,
+  advisoryHost: NPM_ADVISORY_HOST,
   invocation: Object.freeze(['corepack', `pnpm@${PNPM_AUDIT_VERSION}`, 'audit', '--json'] as const),
   parse(stdout: string, exitCode: number, lockfileText: string) {
     const parsed = parseJson(stdout);
@@ -147,8 +160,138 @@ export const PNPM_AUDITOR: DependencyAuditor = Object.freeze({
   },
 });
 
+/** A failed request, as osv-scanner's Go client prints one. */
+const OSV_REQUEST_FAILED = /request failed|max retries exceeded|dial tcp|proxyconnect|no such host|connection refused|i\/o timeout|\b40[37]\b/u;
+
+const GHSA_ID = /^GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}$/u;
+
+/** An advisory id of another database, as OSV writes one: `PYSEC-2018-28`. */
+const OSV_ID = /^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+$/u;
+
+/** A package's name as PEP 503 compares two. */
+function normalised(name: string): string {
+  return name.toLowerCase().replace(/[-_.]+/gu, '-');
+}
+
+/** The `uv.lock` line naming a package at a version: its `name` line, where the `version` line under it agrees. */
+function uvLine(text: string, name: string, version: string): number | null {
+  const lines = text.split(/\r?\n/u);
+  for (const [index, line] of lines.entries()) {
+    const named = /^name\s*=\s*"([^"]+)"\s*$/u.exec(line)?.[1];
+    if (named === undefined || normalised(named) !== name) continue;
+    for (let next = index + 1; next < lines.length && !(lines[next] ?? '').startsWith('[['); next += 1) {
+      const at = /^version\s*=\s*"([^"]+)"\s*$/u.exec(lines[next] ?? '')?.[1];
+      if (at === undefined) continue;
+      if (at === version) return index + 1;
+      break;
+    }
+  }
+  return null;
+}
+
+/** The `requirements.txt` line pinning a package at a version. */
+function pipLine(text: string, name: string, version: string): number | null {
+  for (const { line, text: requirement } of requirementLines(text)) {
+    const spec = requirement.split(/\s--/u)[0] ?? '';
+    if (requirementName(spec) !== name) continue;
+    if (/==\s*([^\s;]+)/u.exec(spec)?.[1] === version) return line;
+  }
+  return null;
+}
+
+/**
+ * The argument vector of an osv-scanner audit. The scanner is told the one
+ * lockfile, to resolve nothing, to list every package it read, and to read
+ * its configuration from an empty file, so an `osv-scanner.toml` is never
+ * looked for (D-R47-01). It writes a failed request to stderr and `parse` is
+ * given stdout, so the shell prints stderr for an exit that is neither
+ * "nothing found" nor "findings".
+ */
+function osvInvocation(lockfile: string): readonly [string, ...string[]] {
+  const scan = `/osv-scanner scan source --lockfile /workspace/${lockfile} --format json --no-resolve --all-packages --config /dev/null`;
+  return Object.freeze(['sh', '-c', `${scan} 2>/tmp/osv-scanner.err; code=$?; [ "$code" -gt 1 ] && cat /tmp/osv-scanner.err; exit "$code"`] as const);
+}
+
+/**
+ * osv-scanner's JSON report, held to the lockfile it was given. The report
+ * lists every package the scanner read (`--all-packages`); one that omits a
+ * package the lockfile pins did not audit that package, so it is not a whole
+ * report and none of it is read (I5). An advisory is one of the scanner's
+ * groups, which joins the ids one advisory goes by, and is named by the
+ * group's GHSA id where it has one.
+ */
+function osvParse(stack: 'uv' | 'pip', installer: DependencyInstaller, locate: (text: string, name: string, version: string) => number | null): DependencyAuditor['parse'] {
+  return (stdout, exitCode, lockfileText) => {
+    if (exitCode !== 0 && exitCode !== 1) return { ok: false, unreachable: OSV_REQUEST_FAILED.test(stdout) } as const;
+    const partial = { ok: false, unreachable: false } as const;
+    const parsed = parseJson(stdout);
+    if (!isRecord(parsed) || !Array.isArray(parsed.results)) return partial;
+    const pinned = installer.packages(lockfileText);
+    if (!pinned.ok) return partial;
+    const read = new Set<string>();
+    const findings = new Map<string, AuditFinding>();
+    for (const result of parsed.results as unknown[]) {
+      if (!isRecord(result) || !Array.isArray(result.packages)) return partial;
+      for (const entry of result.packages as unknown[]) {
+        if (!isRecord(entry) || !isRecord(entry.package)) return partial;
+        const { name: raw, version, ecosystem } = entry.package;
+        if (typeof raw !== 'string' || typeof version !== 'string' || ecosystem !== 'PyPI') return partial;
+        const name = normalised(raw);
+        read.add(`${name}@${version}`);
+        const groups: unknown = entry.groups ?? [];
+        const listed: unknown = entry.vulnerabilities ?? [];
+        if (!Array.isArray(groups) || !Array.isArray(listed)) return partial;
+        // Advisories the report lists and does not group would be findings read as none.
+        if (listed.length > 0 && groups.length === 0) return partial;
+        for (const group of groups as unknown[]) {
+          if (!isRecord(group) || !Array.isArray(group.ids) || group.ids.length === 0) return partial;
+          const ids = [...(group.ids as unknown[]), ...(Array.isArray(group.aliases) ? (group.aliases as unknown[]) : [])];
+          if (!ids.every((id): id is string => typeof id === 'string')) return partial;
+          const first = ids[0];
+          const rule = ids.filter((id) => GHSA_ID.test(id)).sort()[0] ?? (first !== undefined && OSV_ID.test(first) ? first : undefined);
+          if (rule === undefined) return partial;
+          const print = fingerprint(stack, rule, name);
+          if (findings.has(print)) continue;
+          findings.set(print, { rule, packageName: name, line: locate(lockfileText, name, version), fingerprint: print });
+        }
+      }
+    }
+    for (const { key } of pinned.packages) {
+      const at = key.lastIndexOf('@');
+      if (!read.has(`${normalised(key.slice(0, at))}@${key.slice(at + 1)}`)) return partial;
+    }
+    return judged(exitCode, [...findings.values()]);
+  };
+}
+
+/**
+ * `uv.lock`, audited by osv-scanner against OSV (R47). The lockfile is the
+ * one file its sandbox holds: nothing else of the tree is read, and nothing
+ * in the tree configures the scanner.
+ */
+export const UV_AUDITOR: DependencyAuditor = Object.freeze({
+  stack: 'uv',
+  lockfile: 'uv.lock',
+  files: Object.freeze(['uv.lock']),
+  image: PYTHON_AUDIT_IMAGE,
+  advisoryHost: OSV_ADVISORY_HOST,
+  invocation: osvInvocation('uv.lock'),
+  parse: osvParse('uv', UV_INSTALLER, uvLine),
+});
+
+/** A hashed `requirements.txt`, audited the same way. It is complete as written, since pip installs it with `--no-deps`. */
+export const PIP_AUDITOR: DependencyAuditor = Object.freeze({
+  stack: 'pip',
+  lockfile: 'requirements.txt',
+  files: Object.freeze(['requirements.txt']),
+  image: PYTHON_AUDIT_IMAGE,
+  advisoryHost: OSV_ADVISORY_HOST,
+  invocation: osvInvocation('requirements.txt'),
+  parse: osvParse('pip', PIP_INSTALLER, pipLine),
+});
+
 /** Every auditor, by the lockfile that selects it. */
-export const AUDITORS: readonly DependencyAuditor[] = Object.freeze([NPM_AUDITOR, PNPM_AUDITOR]);
+export const AUDITORS: readonly DependencyAuditor[] = Object.freeze([NPM_AUDITOR, PNPM_AUDITOR, UV_AUDITOR, PIP_AUDITOR]);
 
 /** Lockfiles of stacks no auditor covers: a tree holding one is `unsupported-stack`, never "no lockfile" (D-R13a-06). */
 export const UNSUPPORTED_LOCKFILES: readonly string[] = Object.freeze(['yarn.lock', 'bun.lockb', 'bun.lock', 'npm-shrinkwrap.json', 'poetry.lock', 'Pipfile.lock', 'pdm.lock']);
