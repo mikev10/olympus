@@ -4074,8 +4074,11 @@ minutes, and vitest shards by file (#268). With `run-driver`, the Claude
 Code driver, Codex driver, and line suites run one after another, about 9
 minutes, before the registry starts (#267).
 
-**Gate path in scope:** `.github/workflows/ci.yml`. The unit declares it,
-and its pull request carries the `gate-change` label.
+**Gate paths in scope:** `.github/workflows/ci.yml`; `packages/conformance/`,
+for the registry's test files, the kit code that reconciles a shard's
+report, and the package's scripts and test configuration; and the root
+`package.json`, for the `conformance` script. The unit declares them, and
+its pull request carries the `gate-change` label.
 
 - The registry is evaluated once, and its entries run as several files or
   a job matrix, with one summary report last in the log.
@@ -4087,6 +4090,30 @@ and its pull request carries the `gate-change` label.
   reusing its pull request's report (D-A-CI-06), and saving a report only
   after its suite passed are kept. A key reaches only the step that calls
   the model, and without the label the tests that call no model still run.
+- `scripts/local-check.ts` follows the registry's new layout in the same
+  pull request, so `v2` never holds a preflight that selects nothing.
+
+**Out of scope:**
+
+- making any entry faster; the slowest are recorded, not changed
+- adding, removing, rewording, or re-owning any registry entry, and any
+  change to `pending-baseline.json`
+- what an external reconciliation accepts or refuses
+- what the paid suites assert, their cache keys, the `run-driver` label
+  rule, and the weekly cap
+- the `static`, `sandbox`, `packages`, and `benchmark` jobs. If `sandbox`
+  becomes the critical path, that is an issue, not a commit here
+- `benchmark-model.yml` and `protected-paths.yml`
+- #289, preflight choosing entries from what a branch changed
+
+**Done when:** `node scripts/local-check.ts full` passes; a kit test shows
+the single evaluation failing when a shard's report is absent, is for other
+bytes, or omits a registry entry, each seen failing first; the pull
+request's unlabelled run shows the shard jobs, the one summary last in the
+registry job's log, and the gate red for the owed paid suites only; a
+labelled run shows the three paid jobs side by side with each key in one
+step; and a second run of the same tree calls no model. The times before
+and after are recorded in `docs/decisions/R78.md`.
 
 ### R79 — The sweep keeps what a live owner still holds
 
