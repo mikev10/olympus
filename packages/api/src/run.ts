@@ -1281,9 +1281,10 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   // from the locked spec, and any other run has no defect to reproduce (A-R16-04).
   const declared = reproductionProblems(admitted.admitted.checks, template === 'bug-fix', 'artifacts', true);
   if (declared.length > 0) return { ok: false, reason: 'invalid-request', problems: declared };
-  // Where the run's approved drafts are written in the working copy; one that already holds it would mix them (R19).
+  // The directory this run's drafts are named under. Nothing is written into the working copy (R63); one that already
+  // holds the directory holds another run's files under this run's name, which a person would take for this run's.
   if (drafted.length > 0 && (await existsIn(req.workspace, `${DRAFT_DIR}/${req.runId}`))) {
-    return { ok: false, reason: 'invalid-request', problems: [{ path: 'workspace', code: 'exists', message: `the workspace already holds ${DRAFT_DIR}/${req.runId}, where this run's drafts are written` }] };
+    return { ok: false, reason: 'invalid-request', problems: [{ path: 'workspace', code: 'exists', message: `the workspace already holds ${DRAFT_DIR}/${req.runId}, the directory this run's drafts are named under` }] };
   }
   const capability = capabilityRefusalFor(req.components, drafted);
   if (capability !== undefined) return { ok: false, reason: 'refused', at: capability.at, transition: capability.refusal, state: null };
