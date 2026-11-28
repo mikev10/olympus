@@ -4146,13 +4146,13 @@ verified against the code then.
 
 **New units:** R80 ([#294](https://github.com/mikev10/olympus/issues/294), [#297](https://github.com/mikev10/olympus/issues/297)) and R81 ([#298](https://github.com/mikev10/olympus/issues/298), [#299](https://github.com/mikev10/olympus/issues/299)).
 
-**Already placed outside these tables:** #289 (preflight chooses the
-registry entries a changed package can affect) is maintainer tooling in
+**Already placed outside these tables:** [#289](https://github.com/mikev10/olympus/issues/289) (preflight chooses
+the registry entries a changed package can affect) is maintainer tooling in
 `scripts/local-check.ts`, goes through its own pull request, and waits for
 R78 (D-R77-09).
 
-**Watch item:** #254 (a tag-lock test failed once with `Unexpected end of
-JSON input`) was reopened on 2026-11-28 after the failure recurred on R59's
+**Watch item:** [#254](https://github.com/mikev10/olympus/issues/254) (a tag-lock test failed once with
+`Unexpected end of JSON input`) was reopened on 2026-11-28 after the failure recurred on R59's
 branch. That branch did not hold R77's fix for #253, which made a waiter
 wait on an empty or part-written holder file instead of parsing it. #254
 closes on the maintainer's word once full local runs on trees that hold
