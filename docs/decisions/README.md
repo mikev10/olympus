@@ -111,6 +111,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |
 | [amendment-drafting-and-role-compiler.md](amendment-drafting-and-role-compiler.md) | Amendment: drafting at `spec` and `test-design`, and the role compiler |
 | [amendment-host-refusal-and-script-scan.md](amendment-host-refusal-and-script-scan.md) | Amendment: the host prints its own refusal, and the name scan reads scripts |
+| [amendment-issue-policy.md](amendment-issue-policy.md) | Amendment: what stays open on the Issues tab |
 | [amendment-lockfile-install-and-python.md](amendment-lockfile-install-and-python.md) | Amendment: lockfile install (R34) and Python adapters (R29) |
 | [amendment-security-at-the-gate.md](amendment-security-at-the-gate.md) | Amendment: security at the gate, and two recorded constraints |
 | [amendment-skills-instructions-properties.md](amendment-skills-instructions-properties.md) | Amendment: workspace skills, repository instructions, property checks, and reachability review |
