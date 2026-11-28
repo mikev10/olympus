@@ -284,8 +284,11 @@ change, then apply them. A fix is applied only when all of these hold:
   at step 9 with its recommended resolution.
 - The fix stays inside the unit's out-of-scope list and needs no contract change
   and no gate-path change the unit does not declare in scope. One that needs
-  any of those is not a review fix: record it with an owning unit, or file it as
-  an issue, and name it at step 9.
+  any of those is not a review fix: record it with the open unit that owns it,
+  and name it at step 9. The record is an entry in this unit's decision record
+  that names the owner; the amendment after the merge writes it into the
+  owner's section of the decomposition. File an issue only when no open unit
+  can own it, and say in the issue why none can (D-TOOLING-23).
 - Where the finding admits more than one fix, each was checked against the
   code and the strongest on correctness, security, and the invariants was
   chosen, never the smallest diff for its own sake. Record the choice in the
@@ -338,7 +341,8 @@ everything the chain decided without them. Print:
 - Every decision the unit made on its own, from its `docs/decisions/<id>.md`
   entries: one line each, with the decision id and how to reverse it
 - Anything not applied and why — findings recorded with an owning unit, issues
-  filed, fixes held on an unverified assumption — each with a recommendation
+  filed and why no unit could own each, fixes held on an unverified assumption
+  — each with a recommendation
 - The four merge conditions of `docs/plan/WORKFLOW.md` step 7, each checked
   now: the pull request's checks are green, the triage is committed, every
   accepted finding is fixed or recorded with an owning unit, and the acceptance

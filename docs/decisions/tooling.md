@@ -202,3 +202,12 @@ Found by R58's external review (codex-2, codex-3), which carried `scripts/local-
 - **Not changed:** the M1 scope lists that say `observe` and `learn` are never entered (P4, I1a): they state what those units delivered, and R8a's section says what enters `observe`. `CLAUDE.md`'s vocabulary names a `learning` package that R11 will add: the list is the frozen vocabulary, not an inventory. `docs/plan/WORKFLOW-DIAGRAM.md` omits the step where `ship-unit` marks the unit done; it is a summary and says nothing false.
 - **Limit:** as D-TOOLING-21's. Nothing checks prose against the code. Seven done units were confirmed by a shallow search only (R9, R12, R35, R38, R39, R54, R66). R59's baseline list is empty until the first model-tier run, as its section says.
 - **Reverse:** revert this commit.
+
+### D-TOOLING-23: a review finding joins a unit, and a merged unit hands on what it did not close
+
+- **Problem:** on 2026-11-28 open issues were outpacing closed ones (69 opened, 56 closed in fourteen days). Two skills fed that. `triage-review` offered "file it as an issue" as an equal choice to recording a finding with its owning unit, and the reviews of R3, R47, R77 and R78 each filed one or two. `merge-unit` left an issue a unit had narrowed "open with a comment", and five open issues sat under units that had merged (#37, #71, #238, #254, #260).
+- **Verified before building:** both sentences were read in the skills on `v2`. The five issues were each checked against the code and the unit records: three were done and closed, and two were given to open units (D-A-BL-02).
+- **Chosen:** `triage-review` records an out-of-scope finding with the open unit that owns it, and files an issue only when no unit can, saying why. `merge-unit` names the open unit that takes what a narrowed issue still needs. Both leave the plan change itself to the amendment that follows the merge, as now.
+- **Rejected:** having either skill edit `docs/plan/DECOMPOSITION.md` for another unit: an amendment waits for the maintainer, and a unit's pull request changes its own row only.
+- **Limit:** nothing checks that a session followed it. The rule it serves is in `docs/plan/WORKFLOW.md`, "Issues: what stays open", which arrives by its own amendment; until that merges, this is the skills' wording alone.
+- **Reverse:** revert this commit.
