@@ -91,10 +91,10 @@ beforeAll(async () => {
   // Each gate the policy holds for a person, approved as `approve` does: a drafted exit by its draft's hash.
   gates = [];
   for (let gate = 0; gate < 6 && !outcome.ok && outcome.reason === 'refused' && outcome.transition.reason === 'approval-required'; gate++) {
-    const { standing } = await runStanding(components.vault, runId);
+    const { standing } = await runStanding(components.vault, components.workspaces, runId);
     if (standing.standing !== 'awaiting-approval') break;
     gates.push(standing.key);
-    const approved = await approveStation({ runId, key: standing.key, draft: standing.draft?.draft.sha256 ?? null, approvedBy: 'paid-init', vault: components.vault });
+    const approved = await approveStation({ runId, key: standing.key, draft: standing.draft?.draft.sha256 ?? null, approvedBy: 'paid-init', vault: components.vault, workspaces: components.workspaces });
     if (!approved.ok) throw new Error(`approving ${standing.key} was refused: ${approved.message}`);
     outcome = await resumeRun({ runId, components });
   }

@@ -147,6 +147,32 @@ describe('two roots', () => {
     expect(() => new LocalVault({ store, artifacts: join(store, 'work') })).toThrow(/overlap/);
   });
 
+  test('an artifact root named per run resolves each run\'s locked paths in its own tree (R63)', async () => {
+    const perRun = new LocalVault({ store, artifacts: (id) => join(base, 'trees', id, 'base') });
+    const other = 'run-2' as RunId;
+    for (const [id, text] of [[runId, 'one'], [other, 'two']] as const) {
+      await mkdir(join(base, 'trees', id, 'base'), { recursive: true });
+      await writeFile(join(base, 'trees', id, 'base', 'spec.md'), text);
+    }
+    const first = await perRun.lock(runId, ['spec.md'], 'spec');
+    const second = await perRun.lock(other, ['spec.md'], 'spec');
+    expect(first.entries[0]?.sha256).not.toBe(second.entries[0]?.sha256);
+    // A change in one run's tree is that run's tamper and no other's.
+    await writeFile(join(base, 'trees', runId, 'base', 'spec.md'), 'changed');
+    expect(await perRun.verifyLocks(runId)).toMatchObject({ ok: false, tampered: [{ path: 'spec.md' }] });
+    expect(await perRun.verifyLocks(other)).toEqual({ ok: true });
+    // The shared root is not read: the same path there neither locks nor verifies anything.
+    await writeFile(join(artifacts, 'spec.md'), 'one');
+    expect(await perRun.verifyLocks(runId)).toMatchObject({ ok: false });
+  });
+
+  test('a per-run artifact root that holds the store, or lies inside it, is refused when it is resolved (I1)', async () => {
+    const inside = new LocalVault({ store, artifacts: (id) => join(store, 'trees', id) });
+    await expect(inside.lock(runId, ['spec.md'], 'spec')).rejects.toThrow(/overlap/);
+    const holding = new LocalVault({ store, artifacts: () => base });
+    await expect(holding.lock(runId, ['spec.md'], 'spec')).rejects.toThrow(/overlap/);
+  });
+
   test('refuses a run id that would climb out of the store', async () => {
     for (const bad of ['../escape', 'a/b', '..', '.', '']) {
       await expect(vault.readRunState(bad as RunId)).rejects.toThrow(/not a usable run id/);

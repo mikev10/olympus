@@ -437,7 +437,7 @@ export const NO_CALL_RESTORES_CAPABILITY: LocalAssertion = runtime({
       await outcome.admitted.drive({ inputFor: (t) => (t.id === HELLO_TASK ? { source: 'repo-instructions', text: INPUT } : null) });
       const first = (await rig.state()).narrowed;
       if (first === null) throw new Error('R10: the input did not narrow the run');
-      const approved = await approveStation({ runId: rig.runId, key: 'build:0', approvedBy: 'maintainer', vault: components.vault });
+      const approved = await approveStation({ runId: rig.runId, key: 'build:0', approvedBy: 'maintainer', vault: components.vault, workspaces: components.workspaces });
       if (!approved.ok) throw new Error(`R10: build's exit at the narrowed level could not be approved: ${JSON.stringify(approved)}`);
       const before = specs.length;
       const reopened = await rig.components({ sandbox, driver, reviewer: driver });

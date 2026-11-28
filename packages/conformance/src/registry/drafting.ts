@@ -40,7 +40,7 @@ import type { CriticRecord, DraftLockRecord, DraftRecord, EnforcementDecision, E
 import { compileError, runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { around } from './line-assertions.js';
-import { ARTIFACTS, lineScope, linePolicy, readRecord, refusalOf, RIG_TOOLS, withLine, type LineRig } from './line.js';
+import { ARTIFACTS, baseOf, lineScope, linePolicy, readRecord, refusalOf, RIG_TOOLS, withLine, type LineRig } from './line.js';
 
 const api = async () => import('@olympus-ai/api');
 const core = async () => import('@olympus-ai/core');
@@ -350,7 +350,7 @@ export function awaiting(outcome: RunOutcome, key: string, what: string): void {
 export async function approveAndResume(rig: LineRig, r: DraftingRig, key: ApprovalKey, sha256: string): Promise<RunOutcome> {
   const { approveStation, resumeRun } = await api();
   const components = await r.components();
-  const approved = await approveStation({ runId: rig.runId, key, draft: sha256, approvedBy: 'conformance', vault: components.vault });
+  const approved = await approveStation({ runId: rig.runId, key, draft: sha256, approvedBy: 'conformance', vault: components.vault, workspaces: components.workspaces });
   if (!approved.ok) throw new Error(`R19: approving the draft at ${key} was refused as ${approved.reason}: ${approved.message}`);
   return resumeRun({ runId: rig.runId, components });
 }
@@ -372,7 +372,7 @@ function sameStrings(a: readonly string[], b: readonly string[]): boolean {
 export const DRAFTED_SPEC_LOCKS_NOTHING_UNTIL_APPROVED: LocalAssertion = runtime({
   id: 'I3.drafted-spec-locks-nothing-until-approved',
   title:
-    'a run admitted with an intent and no spec seats the spec drafter under its role with the intent in its context, records the draft under the hash of the bytes the runtime read, and locks nothing until a person approves that hash; then the approved bytes are written into the artifact root and the base, locked against that hash, and the run moves on to test-design',
+    'a run admitted with an intent and no spec seats the spec drafter under its role with the intent in its context, records the draft under the hash of the bytes the runtime read, and locks nothing until a person approves that hash; then the approved bytes are written into the base of the run, which is where its locks are verified, locked against that hash, and the run moves on to test-design',
   run: async () => {
     await withLine('r19-spec-', async (rig) => {
       const r = await drafting(rig);
@@ -396,8 +396,8 @@ export const DRAFTED_SPEC_LOCKS_NOTHING_UNTIL_APPROVED: LocalAssertion = runtime
       for (const file of record.files) {
         const entry = locks?.entries.find((e) => e.path === file.path);
         if (entry?.sha256 !== file.sha256 || entry.lockedBy !== 'spec') throw new Error(`R19: ${file.path} is not locked at spec against the approved hash: ${JSON.stringify(entry)}`);
-        const there = await readFile(join(rig.dirs.artifacts, file.path), 'utf8');
-        if (there !== files[file.path]) throw new Error(`R19: the artifact root holds other bytes at ${file.path} than the draft approved`);
+        const there = await readFile(join(await baseOf(rig), file.path), 'utf8');
+        if (there !== files[file.path]) throw new Error(`R19: the run's base holds other bytes at ${file.path} than the draft approved`);
       }
       const after = await rig.state();
       const lock = after.drafts.spec?.locked;
@@ -411,7 +411,7 @@ export const DRAFTED_SPEC_LOCKS_NOTHING_UNTIL_APPROVED: LocalAssertion = runtime
 export const DRAFTED_TESTS_LOCK_AND_RUN: LocalAssertion = runtime({
   id: 'I3.drafted-tests-lock-and-run-at-verify',
   title:
-    'an approved test draft is written into the artifact root and locked at test-design against the approved hash, its manifest and every test, and verify runs its checks; a locked drafted test changed afterwards verifies as tampered',
+    'an approved test draft is written into the base of the run and locked there at test-design against the approved hash, its manifest and every test, and verify runs its checks; a locked drafted test changed afterwards verifies as tampered',
   run: async () => {
     await withLine('r19-tests-lock-', async (rig) => {
       const r = await drafting(rig);
@@ -433,14 +433,15 @@ export const DRAFTED_TESTS_LOCK_AND_RUN: LocalAssertion = runtime({
       for (const file of record.files) {
         const entry = locks?.entries.find((e) => e.path === file.path);
         if (entry?.sha256 !== file.sha256 || entry.lockedBy !== 'test-design') throw new Error(`R19: ${file.path} is not locked at test-design against the approved hash: ${JSON.stringify(entry)}`);
-        if ((await readFile(join(rig.dirs.artifacts, file.path), 'utf8')) !== drafted[file.path]) throw new Error(`R19: the artifact root holds other bytes at ${file.path} than the test draft approved`);
+        if ((await readFile(join(await baseOf(rig), file.path), 'utf8')) !== drafted[file.path]) throw new Error(`R19: the run's base holds other bytes at ${file.path} than the test draft approved`);
       }
       // verify ran the drafted check over the build, and it passed there.
       const evidence = await Promise.all((await rig.state()).evidenceRefs.map(async (ref) => readRecord<EvidenceBundle>(vault, ref)));
       if (!evidence.some((b) => b.checks.some((c) => c.checkId === 'drafted-hello' && c.exitCode === 0))) {
         throw new Error(`R19: verify's evidence holds no passing run of the drafted check: ${JSON.stringify(evidence.map((b) => b.checks.map((c) => [c.checkId, c.exitCode])))}`);
       }
-      await writeFile(join(rig.dirs.artifacts, 'checks', 'hello.check.cjs'), 'process.exit(0);\n');
+      // In the run's base, where the lock is verified and every workspace is built from (R63).
+      await writeFile(join(await baseOf(rig), 'checks', 'hello.check.cjs'), 'process.exit(0);\n');
       const verdict = await vault.verifyLocks(rig.runId);
       if (verdict.ok || !verdict.tampered.some((t) => t.path === 'checks/hello.check.cjs')) throw new Error(`R19: a locked drafted test changed after approval verified as ${JSON.stringify(verdict)}`);
     });
@@ -519,9 +520,9 @@ export const APPROVAL_BINDS_THE_DRAFT: LocalAssertion = runtime({
         await refusedApproval(rig, vault, draft, 'draft-mismatch');
       }
       // A grant recorded for attempt 1, then the attempt rejected: attempt 2 drafts the same bytes and still waits.
-      const granted = await approveStation({ runId: rig.runId, key: 'spec:1', draft: first.sha256, approvedBy: 'conformance', vault });
+      const granted = await approveStation({ runId: rig.runId, key: 'spec:1', draft: first.sha256, approvedBy: 'conformance', vault, workspaces: rig.workspaces });
       if (!granted.ok) throw new Error(`R19: approving the draft waiting was refused as ${granted.reason}`);
-      const rejected = await rejectDraft({ runId: rig.runId, key: 'spec:1', draft: first.sha256, notes: 'say why hello', rejectedBy: 'conformance', vault });
+      const rejected = await rejectDraft({ runId: rig.runId, key: 'spec:1', draft: first.sha256, notes: 'say why hello', rejectedBy: 'conformance', vault, workspaces: rig.workspaces });
       if (!rejected.ok) throw new Error(`R19: the rejection was refused as ${rejected.reason}`);
       awaiting(await resumeRun({ runId: rig.runId, components: await r.components() }), 'spec:1', 'the second spec attempt');
       const second = lastAttempt(await rig.state(), 'spec');
@@ -533,7 +534,7 @@ export const APPROVAL_BINDS_THE_DRAFT: LocalAssertion = runtime({
 
 export const LOCKED_DRAFT_IS_THE_BYTES_READ: LocalAssertion = runtime({
   id: 'I3.locked-draft-is-the-bytes-read',
-  title: 'bytes changed in the drafter\'s workspace after the runtime read the draft are not what the critic reads, nor what is approved or locked: the critic\'s context and workspace hold the bytes recorded, the lock the hash recorded, and the artifact root the bytes recorded',
+  title: 'bytes changed in the drafter\'s workspace after the runtime read the draft are not what the critic reads, nor what is approved or locked: the critic\'s context and workspace hold the bytes recorded, the lock the hash recorded, and the base of the run the bytes recorded',
   run: async () => {
     await withLine('r19-bytes-', async (rig) => {
       const { admitRun, draftPaths } = await api();
@@ -571,7 +572,7 @@ export const LOCKED_DRAFT_IS_THE_BYTES_READ: LocalAssertion = runtime({
       const recorded = record.files.find((f) => f.path === spec);
       const locked = (await (await r.components()).vault.readLocks(rig.runId))?.entries.find((e) => e.path === spec);
       if (recorded === undefined || locked?.sha256 !== recorded.sha256) throw new Error('R19: the lock does not hold the hash of the bytes read');
-      if ((await readFile(join(rig.dirs.artifacts, spec), 'utf8')) !== helloSpec(rig.runId)[spec]) throw new Error('R19: the artifact root holds the bytes written after the read');
+      if ((await readFile(join(await baseOf(rig), spec), 'utf8')) !== helloSpec(rig.runId)[spec]) throw new Error('R19: the base holds the bytes written after the read');
     });
   },
 });
@@ -589,7 +590,7 @@ async function lockAcrossAStop(window: 'after-lock-record' | 'after-lock-commit'
     const attempt = lastAttempt(await rig.state(), 'spec');
     if (attempt.sha256 === null || attempt.draft === null) throw new Error('R19: no spec draft');
     const base = await r.components();
-    const approved = await approveStation({ runId: rig.runId, key: 'spec:1', draft: attempt.sha256, approvedBy: 'conformance', vault: base.vault });
+    const approved = await approveStation({ runId: rig.runId, key: 'spec:1', draft: attempt.sha256, approvedBy: 'conformance', vault: base.vault, workspaces: base.workspaces });
     if (!approved.ok) throw new Error(`R19: approving the drafted spec was refused as ${approved.reason}`);
     const stopped = new Error('R19: the process stopped here');
     let armed = true;
@@ -619,8 +620,8 @@ async function lockAcrossAStop(window: 'after-lock-record' | 'after-lock-commit'
     for (const file of record.files) {
       const entry = locks?.entries.find((e) => e.path === file.path);
       if (entry?.sha256 !== file.sha256) throw new Error(`R19: after a stop ${window}, ${file.path} is not locked against the approved hash`);
-      const there = createHash('sha256').update(await readFile(join(rig.dirs.artifacts, file.path))).digest('hex');
-      if (there !== file.sha256) throw new Error(`R19: after a stop ${window}, the artifact root holds other bytes at ${file.path}`);
+      const there = createHash('sha256').update(await readFile(join(await baseOf(rig), file.path))).digest('hex');
+      if (there !== file.sha256) throw new Error(`R19: after a stop ${window}, the run's base holds other bytes at ${file.path}`);
     }
     const tampers = (await decisionsOf(base.vault, rig.runId)).filter((d) => d.decision.cause === 'station-refused' && d.decision.refusal.reason === 'lock-tamper');
     if (tampers.length > 0) throw new Error(`R19: a stop ${window} was recorded as a tamper: ${JSON.stringify(tampers)}`);
@@ -953,7 +954,7 @@ export const CRITIC_OF_DRAFTER_FAMILY_IS_ADVISORY: LocalAssertion = runtime({
       const attempts = (await rig.state()).drafts.spec?.attempts ?? [];
       if (attempts.length !== 1 || attempts[0]?.sentBack !== null) throw new Error('R19: an advisory finding sent the draft back');
       const vault = (await r.components()).vault;
-      const { standing } = await runStanding(vault, rig.runId);
+      const { standing } = await runStanding(vault, rig.workspaces, rig.runId);
       if (standing.standing !== 'awaiting-approval' || standing.draft?.critic?.grade !== 'different-model' || standing.draft.critic.binding || !standing.draft.critic.findings.includes(`.drafts/${rig.runId}/spec.md: the spec says nothing about permissions`)) {
         throw new Error(`R19: the person deciding the draft was shown ${JSON.stringify(standing)}`);
       }
@@ -1027,7 +1028,7 @@ export const LAST_ATTEMPT_GOES_TO_A_PERSON: LocalAssertion = runtime({
           return ref;
         },
       };
-      const rejected = await rejectDraft({ runId: rig.runId, key: 'spec:1', draft: attempt.sha256 ?? '', notes: null, rejectedBy: 'conformance', vault });
+      const rejected = await rejectDraft({ runId: rig.runId, key: 'spec:1', draft: attempt.sha256 ?? '', notes: null, rejectedBy: 'conformance', vault, workspaces: rig.workspaces });
       if (!rejected.ok || !rejected.parked) throw new Error(`R19: rejecting the third draft was ${JSON.stringify(rejected)}`);
       if (parkedCommits.length === 0 || parkedCommits.some((recorded) => !recorded)) throw new Error(`R19: the parked state was committed before its park was recorded: ${JSON.stringify(parkedCommits)}`);
       const decisions = await decisionsOf(vault, rig.runId);
@@ -1053,7 +1054,7 @@ export const REJECTION_TEXT_ONLY_AT_SPEC: LocalAssertion = runtime({
       const vault = (await r.components()).vault;
       const notes = 'name the file and its exact content';
       const spec = lastAttempt(await rig.state(), 'spec');
-      const rejected = await rejectDraft({ runId: rig.runId, key: 'spec:1', draft: spec.sha256 ?? '', notes, rejectedBy: 'conformance', vault });
+      const rejected = await rejectDraft({ runId: rig.runId, key: 'spec:1', draft: spec.sha256 ?? '', notes, rejectedBy: 'conformance', vault, workspaces: rig.workspaces });
       if (!rejected.ok) throw new Error(`R19: a spec rejection with notes was refused as ${rejected.reason}`);
       awaiting(await resumeRun({ runId: rig.runId, components: await r.components() }), 'spec:1', 'the second spec attempt');
       const [, retry] = r.drivers.specDrafter.requests;
@@ -1063,9 +1064,9 @@ export const REJECTION_TEXT_ONLY_AT_SPEC: LocalAssertion = runtime({
       const second = lastAttempt(await rig.state(), 'spec');
       awaiting(await approveAndResume(rig, r, 'spec:1', second.sha256 ?? ''), 'test-design:1', 'drafted tests');
       const tests = lastAttempt(await rig.state(), 'test-design');
-      const withText = await rejectDraft({ runId: rig.runId, key: 'test-design:1', draft: tests.sha256 ?? '', notes: 'the hello check reads src/', reason: 'not-black-box', rejectedBy: 'conformance', vault });
+      const withText = await rejectDraft({ runId: rig.runId, key: 'test-design:1', draft: tests.sha256 ?? '', notes: 'the hello check reads src/', reason: 'not-black-box', rejectedBy: 'conformance', vault, workspaces: rig.workspaces });
       if (withText.ok || withText.reason !== 'invalid-request') throw new Error(`R19: a test-design rejection with text was ${withText.ok ? 'recorded' : withText.reason}`);
-      const reasoned = await rejectDraft({ runId: rig.runId, key: 'test-design:1', draft: tests.sha256 ?? '', reason: 'not-black-box', rejectedBy: 'conformance', vault });
+      const reasoned = await rejectDraft({ runId: rig.runId, key: 'test-design:1', draft: tests.sha256 ?? '', reason: 'not-black-box', rejectedBy: 'conformance', vault, workspaces: rig.workspaces });
       if (!reasoned.ok) throw new Error(`R19: a test-design rejection with a reason was refused as ${reasoned.reason}`);
       awaiting(await resumeRun({ runId: rig.runId, components: await r.components() }), 'test-design:1', 'the second test attempt');
       const [, testRetry] = r.drivers.testDrafter.requests;
@@ -1128,7 +1129,7 @@ async function refusedApproval(rig: LineRig, vault: Vault, draft: string | null,
   const { approveStation } = await api();
   const before = new Set((await vault.readDecisions(rig.runId as never)).map((ref) => ref.hash));
   const grants = JSON.stringify((await rig.state()).approvals);
-  const refused = await approveStation({ runId: rig.runId, key: 'spec:1', draft, approvedBy: 'conformance', vault });
+  const refused = await approveStation({ runId: rig.runId, key: 'spec:1', draft, approvedBy: 'conformance', vault, workspaces: rig.workspaces });
   if (refused.ok || refused.reason !== reason) throw new Error(`R19: an approval naming ${String(draft)} was ${refused.ok ? 'granted' : refused.reason}, not ${reason}`);
   const added: EnforcementDecision[] = [];
   for (const ref of await vault.readDecisions(rig.runId)) if (!before.has(ref.hash)) added.push(await readRecord<EnforcementDecision>(vault, ref));
@@ -1155,7 +1156,7 @@ export async function draftingDecision(cause: 'approval-rejected' | 'draft-sent-
     const attempt = lastAttempt(await rig.state(), 'spec');
     let found: EnforcementDecision | undefined;
     if (cause === 'approval-rejected') {
-      const rejected = await rejectDraft({ runId: rig.runId, key: 'spec:1', draft: attempt.sha256 ?? '', rejectedBy: 'conformance', vault });
+      const rejected = await rejectDraft({ runId: rig.runId, key: 'spec:1', draft: attempt.sha256 ?? '', rejectedBy: 'conformance', vault, workspaces: rig.workspaces });
       if (!rejected.ok) throw new Error(`P14: the rejection was refused as ${rejected.reason}`);
       const rejections = (await decisionsOf(vault, rig.runId)).filter((d) => d.decision.cause === 'approval-rejected');
       // Bound to the draft rejected, and recorded once.
@@ -1228,7 +1229,7 @@ export const DRAFTED_PLAN_WITH_THE_TESTS: LocalAssertion = runtime({
       if (drafted === undefined || entry?.lockedBy !== 'test-design' || entry.sha256 !== drafted.sha256) throw new Error(`R8b: the drafted plan is not locked at test-design against the approved hash: ${JSON.stringify({ entry, drafted })}`);
 
       // Merged, and read at close from the draft the lock approved, never from the workspace.
-      await writeFile(join(rig.dirs.artifacts, planPath), JSON.stringify({ ...PLAN, works: [{ app: 'github-actions', name: 'rewritten after the lock' }] }));
+      await writeFile(join(await baseOf(rig), planPath), JSON.stringify({ ...PLAN, works: [{ app: 'github-actions', name: 'rewritten after the lock' }] }));
       const checkout = await repo(join(rig.dirs.artifacts, '..', 'r8b-target'));
       const merge = await checkout.merge('feature-a', { 'c.txt': 'c\n' }, 'Add c');
       await recordMerge(vault, rig.runId, merge, ago(WINDOW_MS + DELIVERY_AGE_MS + 60_000));

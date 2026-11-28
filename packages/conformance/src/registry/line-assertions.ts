@@ -21,6 +21,7 @@ import type { LocalAssertion } from '../kit/types.js';
 import {
   comparable,
   HELLO_REVIEW,
+  baseOf,
   HELLO_TASK,
   linePolicy,
   readArtifact,
@@ -106,7 +107,7 @@ export const TRANSITION_REVERIFIES_LOCKS: LocalAssertion = runtime({
       const { startRun, resumeRun } = await api();
       const writer = await stubDriver({
         during: async () => {
-          await writeFile(join(rig.dirs.artifacts, 'spec.md'), '# hello\n\nThe capability, quietly widened by the agent.\n');
+          await writeFile(join(await baseOf(rig), 'spec.md'), '# hello\n\nThe capability, quietly widened by the agent.\n');
         },
       });
       const components = await rig.components({ driver: writer, reviewer: writer });
@@ -140,8 +141,8 @@ export const TRANSITION_REVERIFIES_LOCKS: LocalAssertion = runtime({
         throw new Error(`I3: the untouched run did not reach the integrate approval (${waiting.at}, ${waiting.transition.reason}); the control is broken`);
       }
       // Changed while nobody was running: only the exit's own verification can see it.
-      await writeFile(join(rig.dirs.artifacts, 'acceptance.md'), '# hello: acceptance\n\n- nothing is required\n');
-      const approved = await approveStation({ runId: rig.runId, key: 'integrate:1', approvedBy: 'conformance', vault: components.vault });
+      await writeFile(join(await baseOf(rig), 'acceptance.md'), '# hello: acceptance\n\n- nothing is required\n');
+      const approved = await approveStation({ runId: rig.runId, key: 'integrate:1', approvedBy: 'conformance', vault: components.vault, workspaces: components.workspaces });
       if (!approved.ok) throw new Error(`I3: the integrate approval was refused (${approved.message})`);
       const exit = refusalOf(await resumeRun({ runId: rig.runId, components: await rig.components() }), 'I3 exit');
       if (exit.at !== 'integrate' || exit.transition.reason !== 'lock-tamper') {
@@ -161,7 +162,7 @@ export const STATION_LOCKS_THE_ADMITTED_ARTIFACT: LocalAssertion = runtime({
       const base = await rig.components();
       const vault = around(base.vault, {
         beforeLock: async (by) => {
-          if (by === 'test-design') await writeFile(join(rig.dirs.artifacts, 'acceptance.md'), '# swapped after admission\n');
+          if (by === 'test-design') await writeFile(join(await baseOf(rig), 'acceptance.md'), '# swapped after admission\n');
         },
       });
       const outcome = await startRun(await rig.request({ ...base, vault }));
@@ -188,7 +189,7 @@ export const APPROVAL_OUTCOME_GATES_THE_STATION: LocalAssertion = runtime({
       if (blocked.at !== 'review' || blocked.transition.reason !== 'approval-blocked' || blocked.transition.key !== 'review:1') {
         throw new Error(`I4: a blocked review:1 cell was refused at ${blocked.at} as '${blocked.transition.reason}'`);
       }
-      const approval = await approveStation({ runId: rig.runId, key: 'review:1', approvedBy: 'conformance', vault: components.vault });
+      const approval = await approveStation({ runId: rig.runId, key: 'review:1', approvedBy: 'conformance', vault: components.vault, workspaces: components.workspaces });
       if (approval.ok) throw new Error('I4: a blocked exit was approved');
       const again = refusalOf(await resumeRun({ runId: rig.runId, components: await rig.components() }), 'I4 blocked resume');
       if (again.transition.reason !== 'approval-blocked') throw new Error(`I4: a resumed run got past a blocked exit ('${again.transition.reason}')`);
@@ -206,10 +207,10 @@ export const APPROVAL_OUTCOME_GATES_THE_STATION: LocalAssertion = runtime({
       if (driver.requests.length !== 0) throw new Error('I4: a task ran past an exit that was waiting for a human');
       const vault = components.vault;
       for (const key of ['spec:2', 'plan:1'] as const) {
-        const wrong = await approveStation({ runId: rig.runId, key, approvedBy: 'conformance', vault });
+        const wrong = await approveStation({ runId: rig.runId, key, approvedBy: 'conformance', vault, workspaces: rig.workspaces });
         if (wrong.ok) throw new Error(`I4: an approval of ${key} was recorded while the run waited at spec:1`);
       }
-      const right = await approveStation({ runId: rig.runId, key: 'spec:1', approvedBy: 'conformance', vault });
+      const right = await approveStation({ runId: rig.runId, key: 'spec:1', approvedBy: 'conformance', vault, workspaces: rig.workspaces });
       if (!right.ok) throw new Error(`I4: the approval of spec:1 was refused (${right.message})`);
 
       // The policy says integrate:1 is auto; the contract's floor still holds.
@@ -217,7 +218,7 @@ export const APPROVAL_OUTCOME_GATES_THE_STATION: LocalAssertion = runtime({
       if (floor.at !== 'integrate' || floor.transition.reason !== 'approval-required') {
         throw new Error(`I4: after the spec approval the run stopped at ${floor.at} as '${floor.transition.reason}', not at the integrate floor`);
       }
-      const integrate = await approveStation({ runId: rig.runId, key: 'integrate:1', approvedBy: 'conformance', vault });
+      const integrate = await approveStation({ runId: rig.runId, key: 'integrate:1', approvedBy: 'conformance', vault, workspaces: rig.workspaces });
       if (!integrate.ok) throw new Error(`I4: the integrate approval was refused (${integrate.message})`);
       const done = await resumeRun({ runId: rig.runId, components: await rig.components() });
       if (!done.ok) throw new Error(`I4: the fully approved run did not complete (${done.reason})`);
@@ -237,7 +238,7 @@ export const APPROVAL_OUTCOME_GATES_THE_STATION: LocalAssertion = runtime({
         throw new Error(`I4: the first build exit ended at ${first.at} as '${first.transition.reason}'`);
       }
       const vault = components.vault;
-      const granted = await approveStation({ runId: rig.runId, key: 'build:1', approvedBy: 'conformance', vault });
+      const granted = await approveStation({ runId: rig.runId, key: 'build:1', approvedBy: 'conformance', vault, workspaces: rig.workspaces });
       if (!granted.ok) throw new Error(`I4: the first build approval was refused (${granted.message})`);
 
       const second = refusalOf(await resumeRun({ runId: rig.runId, components: await rig.components({ driver, reviewer: driver, sandbox }) }), 'I4 rebuild');
@@ -249,7 +250,7 @@ export const APPROVAL_OUTCOME_GATES_THE_STATION: LocalAssertion = runtime({
       const grants = (await rig.state()).approvals;
       if (grants.length !== 1 || grants[0]?.usedAt === null) throw new Error(`I4: the spent grant is recorded as ${JSON.stringify(grants)}`);
 
-      const again = await approveStation({ runId: rig.runId, key: 'build:1', approvedBy: 'conformance', vault });
+      const again = await approveStation({ runId: rig.runId, key: 'build:1', approvedBy: 'conformance', vault, workspaces: rig.workspaces });
       if (!again.ok) throw new Error(`I4: the second visit to build could not be approved in its own right (${again.message})`);
       const onward = refusalOf(await resumeRun({ runId: rig.runId, components: await rig.components({ driver, reviewer: driver, sandbox }) }), 'I4 onward');
       if (onward.at !== 'integrate') throw new Error(`I4: after the second approval the run stopped at ${onward.at}`);

@@ -25,7 +25,7 @@ import { REPRODUCES, STAND_IN_VITEST, SUITE_ARTIFACTS, withSuite } from './base-
 import {
   admitAndDrive, approveAndResume, artifactsFor, awaiting, decisionsOf, drafting, draftingPolicy, HELLO_CHECK, helloSpec, lastAttempt, RIG_DRAFTED_CHECKS,
 } from './drafting.js';
-import { readRecord, refusalOf, stubDriver, withLine, writeManifest, type LineRig } from './line.js';
+import { baseOf, readRecord, refusalOf, stubDriver, withLine, writeManifest, type LineRig } from './line.js';
 
 const api = async () => import('@olympus-ai/api');
 
@@ -86,7 +86,7 @@ export const DRAFTED_MANIFEST_IS_THE_RUNTIMES: LocalAssertion = runtime({
       awaiting(await approveAndResume(rig, r, 'test-design:1', attempt.sha256), 'integrate:1', 'the run after its drafted tests were approved');
       const locked = (await vault.readLocks(rig.runId))?.entries.find((e) => e.path === manifest);
       if (locked?.sha256 !== record.files.find((f) => f.path === manifest)?.sha256 || locked?.lockedBy !== 'test-design') throw new Error(`R60: the built manifest is not locked at test-design against the draft's hash: ${JSON.stringify(locked)}`);
-      if ((await readFile(join(rig.dirs.artifacts, manifest), 'utf8')) !== textOf(record, manifest)) throw new Error('R60: the artifact root holds other bytes than the built manifest');
+      if ((await readFile(join(await baseOf(rig), manifest), 'utf8')) !== textOf(record, manifest)) throw new Error('R60: the artifact root holds other bytes than the built manifest');
     });
     await withLine('r60-manifest-policy-', async (rig) => {
       const { admitRun } = await api();
@@ -278,7 +278,7 @@ export const UNLOADED_TEST_IS_NOT_A_FAILURE: LocalAssertion = runtime({
       }
       if (r.drivers.testCritic.requests.length !== 1) throw new Error('R60: the critic read a draft the base run had already refused');
       if (second?.baseRun == null || second.failed?.includes('base-run-passed') === true) throw new Error(`R60: the draft that loads did not hold over the base: ${JSON.stringify(second)}`);
-      const standing = (await runStanding(vault, rig.runId)).standing;
+      const standing = (await runStanding(vault, rig.workspaces, rig.runId)).standing;
       if (standing.standing !== 'awaiting-approval' || standing.draft?.base.length !== 0) throw new Error(`R60: status shows ${JSON.stringify(standing)} for a draft that held over the base`);
     });
     // The last attempt goes to a person, who is shown the cause in status.
@@ -290,7 +290,7 @@ export const UNLOADED_TEST_IS_NOT_A_FAILURE: LocalAssertion = runtime({
         tests: (_, id) => ({ [DRAFTED_TEST]: DOES_NOT_LOAD, [declarationsAt(id)]: JSON.stringify({ tests: [{ path: DRAFTED_TEST, onBase: 'fails' }] }) }),
       });
       awaiting(await throughSpec(rig, r), 'test-design:1', 'the last test draft');
-      const standing = (await runStanding((await r.components()).vault, rig.runId)).standing;
+      const standing = (await runStanding((await r.components()).vault, rig.workspaces, rig.runId)).standing;
       if (standing.standing !== 'awaiting-approval' || standing.draft === null) throw new Error(`R60: the run stands ${JSON.stringify(standing)}`);
       if (!standing.draft.failed.includes('base-run-passed')) throw new Error(`R60: status does not show the base run failed: ${JSON.stringify(standing.draft.failed)}`);
       if (JSON.stringify(standing.draft.base) !== JSON.stringify([{ checkId: 'drafted-hello', declared: 'fails', cause: 'did-not-load' }])) throw new Error(`R60: status shows ${JSON.stringify(standing.draft.base)} of the base run`);

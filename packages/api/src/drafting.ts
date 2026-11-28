@@ -1037,12 +1037,13 @@ export function lockedArtifacts(artifacts: LineArtifacts, runId: string, station
 }
 
 /**
- * The approved draft written into the artifact root and the base, and
- * locked against its hash (R19). The lock record comes first, with the base
- * digest the draft makes, and is committed before anything is written; then
- * the files, then the Vault's lock of each path not already locked. Every
- * step can be taken again by a resume, and the lock is held to the approved
- * hash: bytes changed in the artifact root after the draft was read are a
+ * The approved draft written into the run's base and locked there against
+ * its hash (R19). The base is the artifact root: nothing is written into the
+ * checkout a person works in (R63). The lock record comes first, with the
+ * base digest the draft makes, and is committed before anything is written;
+ * then the files, then the Vault's lock of each path not already locked.
+ * Every step can be taken again by a resume, and the lock is held to the
+ * approved hash: bytes changed in the base after the draft was read are a
  * tamper, never what is locked (I3).
  */
 export async function lockApproved(ctx: LineContext, station: DraftStation, approval: DraftLockRecord['approval']): Promise<StationRefusal | undefined> {
@@ -1057,6 +1058,15 @@ export async function lockApproved(ctx: LineContext, station: DraftStation, appr
   const base = basePath(workspaces, ctx.run.id);
   let lock: DraftLockRecord;
   if (drafts.locked === null) {
+    // A path the base holds with other bytes than the draft is refused before the lock is recorded. Once it is
+    // recorded a resume finishes the write (`settleBase`), which cannot tell a file a stop left half-written from one
+    // that was there first, so a collision found only afterwards would be overwritten by a stop and a resume (R63).
+    const collided: Array<{ path: string; expected: string; actual: string }> = [];
+    for (const file of record.files) {
+      const there = await fileAt(base, file.path);
+      if (there !== undefined && there.sha256 !== file.sha256) collided.push({ path: file.path, expected: file.sha256, actual: there.sha256 });
+    }
+    if (collided.length > 0) return recordTamper(ctx, station, null, collided, { phase: 'draft-lock' }, null);
     // The digest the base will have, computed on a copy, so the base itself is changed only once the lock is recorded.
     const scratch = scratchPath(workspaces, ctx.run.id, `lock.${station}`);
     await copyTree(base, scratch);
@@ -1080,15 +1090,16 @@ export async function lockApproved(ctx: LineContext, station: DraftStation, appr
 
   const held = new Set((await vault.readLocks(ctx.run.id))?.entries.map((e) => e.path) ?? []);
   const unlocked = record.files.filter((f) => !held.has(f.path));
-  // A path in the artifact root that holds other bytes than the draft is not overwritten: what is there is not ours to replace.
+  // A path the base holds with other bytes than the draft is not overwritten: it is a file of the commit or an
+  // admitted artifact, and a draft that replaced one would change what the run was admitted over.
   const clobbered: Array<{ path: string; expected: string; actual: string }> = [];
   for (const file of unlocked) {
-    const there = await fileAt(ctx.run.repo, file.path);
+    const there = await fileAt(base, file.path);
     if (there !== undefined && there.sha256 !== file.sha256) clobbered.push({ path: file.path, expected: file.sha256, actual: there.sha256 });
   }
   if (clobbered.length > 0) return recordTamper(ctx, station, null, clobbered, { phase: 'draft-lock' }, null);
-  await writeFiles(ctx.run.repo, unlocked.map((f) => ({ path: f.path, bytes: bytesOf(f) })));
-  await writeFiles(base, record.files.map((f) => ({ path: f.path, bytes: bytesOf(f) })));
+  // Only what is not yet locked: a locked path is never written again, or a rewrite would launder a change to it.
+  await writeFiles(base, unlocked.map((f) => ({ path: f.path, bytes: bytesOf(f) })));
   if (unlocked.length > 0) await vault.lock(ctx.run.id, unlocked.map((f) => f.path), station);
   const manifest = await vault.readLocks(ctx.run.id);
   const tampered = record.files.flatMap((file) => {
@@ -1165,34 +1176,15 @@ export function parsedParts(texts: { security: unknown; runRequirements: unknown
 }
 
 /**
- * Writes each committed draft lock's files into the base again, so a base a
- * stop left half-written is whole before a resume checks its digest (R19).
- * Only the base: the artifact root is `settleArtifactRoot`'s.
+ * Writes the files of each committed draft lock that the Vault has not yet
+ * locked into the base again, so a base a stop left half-written is whole
+ * before a resume checks its digest (R19). A path the Vault has locked is
+ * left as it is: the base is where a lock is verified (R63), so writing a
+ * locked file again would replace a changed one with its recorded bytes and
+ * the change would never be read as the tamper it is.
  */
 export async function settleBase(vault: Vault, base: string, state: RunState): Promise<string | null> {
   let digest: string | null = null;
-  for (const station of DRAFT_STATIONS) {
-    const lockRef = state.drafts[station]?.locked ?? null;
-    if (lockRef === null) continue;
-    const lock = JSON.parse(new TextDecoder().decode(await vault.read(lockRef))) as DraftLockRecord;
-    const attempt = state.drafts[station]?.attempts.find((a) => a.attempt === lock.draft.attempt);
-    if (attempt?.draft == null) throw new Error(`run ${state.runId}: the ${station} lock names an attempt run state does not hold`);
-    const record = JSON.parse(new TextDecoder().decode(await vault.read(attempt.draft))) as DraftRecord;
-    await writeFiles(base, record.files.map((f) => ({ path: f.path, bytes: bytesOf(f) })));
-    digest = lock.baseTreeSha256;
-  }
-  return digest;
-}
-
-/**
- * Writes the files of each committed draft lock that a stop left unwritten
- * into the artifact root, so a resume does not read the runtime's own
- * unfinished step as a tamper (A-R19-11). Only a path the Vault has not
- * locked and the artifact root does not hold: bytes already there are never
- * replaced, and a locked path that is missing stays a tamper, since a
- * rewrite of either would launder one.
- */
-export async function settleArtifactRoot(vault: Vault, repo: string, state: RunState): Promise<void> {
   const held = new Set((await vault.readLocks(state.runId))?.entries.map((e) => e.path) ?? []);
   for (const station of DRAFT_STATIONS) {
     const lockRef = state.drafts[station]?.locked ?? null;
@@ -1201,8 +1193,8 @@ export async function settleArtifactRoot(vault: Vault, repo: string, state: RunS
     const attempt = state.drafts[station]?.attempts.find((a) => a.attempt === lock.draft.attempt);
     if (attempt?.draft == null) throw new Error(`run ${state.runId}: the ${station} lock names an attempt run state does not hold`);
     const record = JSON.parse(new TextDecoder().decode(await vault.read(attempt.draft))) as DraftRecord;
-    const absent: DraftFile[] = [];
-    for (const file of record.files) if (!held.has(file.path) && (await fileAt(repo, file.path)) === undefined) absent.push(file);
-    await writeFiles(repo, absent.map((f) => ({ path: f.path, bytes: bytesOf(f) })));
+    await writeFiles(base, record.files.filter((f) => !held.has(f.path)).map((f) => ({ path: f.path, bytes: bytesOf(f) })));
+    digest = lock.baseTreeSha256;
   }
+  return digest;
 }

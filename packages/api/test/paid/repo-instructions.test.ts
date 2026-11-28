@@ -87,7 +87,7 @@ async function drivenAt(prefix: string, level: 2 | 3, reviewerNarrowed = true) {
   }
   const state = await vault.readRunState(runId);
   const record = await readJson<AdmissionRecord>(vault, state.admission);
-  const loaded = await loadLine(vault, record, state);
+  const loaded = await loadLine(vault, components.workspaces, record, state);
   // As `resumeRun` assembles it, with the admitted level read as `level`.
   const ctx: LineContext = {
     run: { ...record.run, requestedLevel: level },

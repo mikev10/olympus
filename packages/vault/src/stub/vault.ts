@@ -48,7 +48,7 @@ export class StubVault implements Vault {
     ],
   };
 
-  private readonly root: string;
+  private readonly root: (runId: RunId) => string;
   private readonly blobs = new Map<string, Uint8Array>();
   private readonly locks = new Map<RunId, LockManifest>();
   private readonly states = new Map<RunId, RunState>();
@@ -68,9 +68,12 @@ export class StubVault implements Vault {
   private readonly reviewFindings = new Map<RunId, VaultRef[]>();
   private readonly findingOutcomes = new Map<string, Uint8Array>();
 
-  /** `root` is what locked paths resolve against (S1 finding 4d; P1 decides where the base belongs). */
-  constructor(root: string) {
-    this.root = root;
+  /**
+   * `root` is what locked paths resolve against: one tree for every run, or
+   * each run's own, as the local Vault takes it (R63).
+   */
+  constructor(root: string | ((runId: RunId) => string)) {
+    this.root = typeof root === 'string' ? () => root : root;
   }
 
   read(ref: VaultRef): Promise<Uint8Array> {
@@ -98,8 +101,8 @@ export class StubVault implements Vault {
     const lockedAt = new Date().toISOString();
     const entries: LockEntry[] = [...existing];
     for (const path of paths) {
-      const hash = await this.hashFile(path);
-      if (hash === undefined) throw new Error(`StubVault: cannot lock ${path} for run ${runId}: no such file under ${this.root}`);
+      const hash = await this.hashFile(runId, path);
+      if (hash === undefined) throw new Error(`StubVault: cannot lock ${path} for run ${runId}: no such file under ${this.root(runId)}`);
       entries.push({ path, sha256: hash, lockedAt, lockedBy: by });
     }
     const manifest: LockManifest = { runId, entries };
@@ -113,7 +116,7 @@ export class StubVault implements Vault {
     if (manifest === undefined) throw new Error(`StubVault: nothing is locked for run ${runId}; refusing to report intact`);
     const tampered: Array<{ path: string; expected: string; actual: string }> = [];
     for (const entry of manifest.entries) {
-      const actual = (await this.hashFile(entry.path)) ?? MISSING;
+      const actual = (await this.hashFile(runId, entry.path)) ?? MISSING;
       if (actual !== entry.sha256) tampered.push({ path: entry.path, expected: entry.sha256, actual });
     }
     return tampered.length === 0 ? { ok: true } : { ok: false, tampered };
@@ -437,9 +440,9 @@ export class StubVault implements Vault {
   }
 
   /** SHA-256 of the file's bytes under root, or undefined when there is no such file. */
-  private async hashFile(path: string): Promise<string | undefined> {
+  private async hashFile(runId: RunId, path: string): Promise<string | undefined> {
     try {
-      return sha256(await readFile(resolve(this.root, path)));
+      return sha256(await readFile(resolve(this.root(runId), path)));
     } catch (error) {
       if (isMissingFile(error)) return undefined;
       throw error;

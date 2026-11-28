@@ -1,0 +1,48 @@
+{
+  "unit": "R63",
+  "family": "gemini",
+  "artifacts": {
+    "promptFile": "2026-11-28-R63-drafted-files-review-prompt.txt",
+    "bundleFile": "2026-11-28-R63-drafted-files-review-bundle.txt",
+    "matchingPairs": 1
+  },
+  "invocation": {
+    "kind": "api",
+    "method": "POST",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-pro-preview:generateContent",
+    "modelRequested": "gemini-3.1-pro-preview",
+    "headerNames": [
+      "x-goog-api-key",
+      "content-type"
+    ]
+  },
+  "cleanRoom": null,
+  "exitCode": 0,
+  "timedOut": false,
+  "startedAt": "2026-11-28T22:31:34.640Z",
+  "endedAt": "2026-11-28T22:36:32.803Z",
+  "durationMs": 298163,
+  "cliVersion": "api:generativelanguage/v1beta",
+  "modelReported": "gemini-3.1-pro-preview",
+  "tokenUsage": {
+    "promptTokenCount": 139564,
+    "candidatesTokenCount": 624,
+    "totalTokenCount": 180285,
+    "thoughtsTokenCount": 40097
+  },
+  "payloadSha256": "b61844c94ed1a89fa43316d417edd7d541700c0eee3a18b6a397efc4bbbddafd",
+  "payloadBytes": 488041,
+  "ingestion": {
+    "kind": "complete",
+    "inputTokens": 139564,
+    "floor": 97608
+  },
+  "postRunFileCount": null,
+  "recordedApprovalPolicy": null,
+  "bundleSha256": "381e8ac8bc9bfbcac9a6bf36e3aaef5c8f0f1b36a4599090a3f45f84ef62b848",
+  "integrity": {
+    "kind": "verified"
+  },
+  "replySha256": "d3228a3219e70572b8a8a0107017d3b5ce713e9f5c7d7d7140487838fe93e40f",
+  "outcome": "counted"
+}

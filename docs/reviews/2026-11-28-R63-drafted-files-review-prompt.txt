@@ -1,0 +1,140 @@
+The code under review is in the file
+`2026-11-28-R63-drafted-files-review-bundle.txt` (SHA-256 381e8ac8bc9bfbcac9a6bf36e3aaef5c8f0f1b36a4599090a3f45f84ef62b848) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing where a software factory runtime keeps the files it locks
+and what it pushes in a pull request, in a TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a software change through a fixed line
+of stations: a spec and acceptance tests are fixed ("locked", by hash) before
+an agent builds, the build is verified against them, and the accepted change
+is pushed as a pull request and merged after a person approves. A run is
+admitted from a person's git working copy at a commit. The runtime snapshots
+that commit into a directory it owns, the run's "base", and builds every
+workspace an agent sees from copies of it. The spec and the tests can be
+supplied by the person or drafted by an agent and approved by a person; an
+approved draft is recorded in the runtime's store, the Vault. This change does
+two things. First, an approved draft is now written only into the run's base
+and locked there, where before it was also written into the person's working
+copy; the Vault now resolves and verifies each run's locked paths in that
+run's base, and the working copy is read at admission and not again. Several
+functions that re-read admitted files therefore take the workspace store as
+an argument. Second, the acceptance tests a run drafted are now pushed with
+the change: as a commit of their own on the base commit, with the builder's
+change as a second commit over it, and the pull request's description names
+that commit and each file's locked hash.
+
+It must hold against a capable, motivated party trying to have a change
+accepted and merged that was not verified against the tests a person approved,
+or to change a locked file without the runtime recording it. Assume no
+deceptive intent — only that the easiest path gets taken.
+
+That party controls what a model returns and every file an agent writes in the
+workspace it is given: a drafter's workspace, a builder's workspace, and so
+the content of a draft and of the accepted diff. It also controls when the
+runtime's process stops. It does not control the components the runtime is
+wired with — the Vault, the sandbox provider, the workspace store, the
+integrator, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running
+inside the runtime's own process, the directories the runtime owns on the
+host (the Vault's store and the workspace store, a run's base among them), or
+the remote repository.
+
+The invariants at stake:
+
+- No agent writes to the Vault. Any level, any repository, any role. The
+  Vault's store and the tree its locked paths resolve against are never the
+  same directory and neither holds the other.
+- An agent may not be judged by an artifact it can write. Specs and acceptance
+  tests are hashed before the build and re-verified at every station
+  transition.
+- Fail closed. A missing required check, a missing file, or a mismatch is a
+  refusal, never a silent degrade and never a warning that lets the run
+  continue.
+- The runtime derives status; the model never reports it.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- The Vault's artifact root, given per run as a function of the run id, and
+  the check that it does not overlap the store (`LocalVault`, `StubVault`).
+- The lock of an approved draft: what is written into the base, when, and
+  what a resume after a stop writes again (`lockApproved`, `settleBase`,
+  `resumeRun`).
+- Where an admitted or locked artifact is read from after admission
+  (`loadLine`, `readText`, `runStanding`).
+- The pull request: which files are pushed as the tests commit, what each is
+  held to before anything is written to the remote, and what the description
+  says (`GitHubIntegrator.open`, `draftedTests`, `testsNote`).
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Removing the files earlier runs left in a checkout; carrying a drafted spec,
+its parts, the acceptance manifest, the observation plan, or a drafted graph
+into the pull request; editing a draft; what a builder may write, which is
+R44's.
+
+"R44" names another piece of work in this project and means nothing more to
+this review than that the question of which paths a builder may write is not
+part of it.
+
+THE QUESTION
+
+How would I get a change merged whose pull request, or whose verification, did
+not use the test bytes a person approved; or change a locked file, in the
+place the runtime now reads it from, without that being recorded as a tamper;
+or still cause the runtime to write into the person's working copy?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

@@ -85,7 +85,7 @@ import { readUsage, unsettledCalls, worstCaseCost, type WorstCaseCost } from './
 import { estimateCost, type CostEstimate, type EstimateCell } from './outcomes.js';
 import { problemCodes, recordDecision } from './decisions.js';
 import { gateFailure, integrateEscalations, readIntegration, runLine, stepGraph, type GateFailure, type LineArtifacts, type LineContext } from './line.js';
-import { criticNote, draftBaseParts, draftFloorOf, lockedArtifacts, NOT_DRAFTING, seatDriver, settleArtifactRoot, settleBase, type DraftingContext, type DraftingDrivers } from './drafting.js';
+import { criticNote, draftBaseParts, draftFloorOf, lockedArtifacts, NOT_DRAFTING, seatDriver, settleBase, type DraftingContext, type DraftingDrivers } from './drafting.js';
 import { readRubrics, rubricsProblems, type ReadRubric } from './rubrics.js';
 import { parsePlan } from './observation-plan.js';
 import { DRAFT_DIR, defectIntentText, parseQuestions, parseRunRequirements, type DefectPart, type RunRequirements } from './spec-parts.js';
@@ -301,6 +301,8 @@ export interface ApprovalRequest {
   /** Recorded as given. Authenticating who this is belongs to the API that calls this function (P9). */
   readonly approvedBy: string;
   readonly vault: Vault;
+  /** Where the run's base is, which holds its admitted and locked artifacts (R63). */
+  readonly workspaces: WorkspaceStore;
 }
 
 /**
@@ -425,6 +427,8 @@ export interface RejectionRequest {
   readonly notes?: string | null;
   readonly reason?: RejectionReason | null;
   readonly vault: Vault;
+  /** Where the run's base is, which holds its admitted and locked artifacts (R63). */
+  readonly workspaces: WorkspaceStore;
 }
 
 export type RejectionOutcome =
@@ -1277,9 +1281,10 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   // from the locked spec, and any other run has no defect to reproduce (A-R16-04).
   const declared = reproductionProblems(admitted.admitted.checks, template === 'bug-fix', 'artifacts', true);
   if (declared.length > 0) return { ok: false, reason: 'invalid-request', problems: declared };
-  // Where the run's approved drafts are written in the working copy; one that already holds it would mix them (R19).
+  // The directory this run's drafts are named under. Nothing is written into the working copy (R63); one that already
+  // holds the directory holds another run's files under this run's name, which a person would take for this run's.
   if (drafted.length > 0 && (await existsIn(req.workspace, `${DRAFT_DIR}/${req.runId}`))) {
-    return { ok: false, reason: 'invalid-request', problems: [{ path: 'workspace', code: 'exists', message: `the workspace already holds ${DRAFT_DIR}/${req.runId}, where this run's drafts are written` }] };
+    return { ok: false, reason: 'invalid-request', problems: [{ path: 'workspace', code: 'exists', message: `the workspace already holds ${DRAFT_DIR}/${req.runId}, the directory this run's drafts are named under` }] };
   }
   const capability = capabilityRefusalFor(req.components, drafted);
   if (capability !== undefined) return { ok: false, reason: 'refused', at: capability.at, transition: capability.refusal, state: null };
@@ -1734,10 +1739,14 @@ export interface Loaded {
 /**
  * The line as the records hold it: the artifacts admitted, each drafted one
  * a committed lock wrote (R19), and the manifests, graph, and spec parts
- * re-read from the artifact root and checked against their hashes before
- * they are parsed.
+ * re-read from the run's base and checked against their hashes before they
+ * are parsed. The base, never the checkout: admission wrote each supplied
+ * artifact there with the bytes it hashed and a lock wrote each drafted one,
+ * so the checkout a person works in is not read again once a run is
+ * admitted (R63).
  */
-export async function loadLine(vault: Vault, record: AdmissionRecord, state: RunState): Promise<Loaded> {
+export async function loadLine(vault: Vault, workspaces: WorkspaceStore, record: AdmissionRecord, state: RunState): Promise<Loaded> {
+  const root = basePath(workspaces, record.run.id);
   let artifacts = lineArtifactsOf(record.artifacts);
   for (const station of DRAFT_STATIONS) {
     const locked = state.drafts[station]?.locked ?? null;
@@ -1749,7 +1758,7 @@ export async function loadLine(vault: Vault, record: AdmissionRecord, state: Run
   const changed: Loaded['changed'] = [];
   const load = async (admitted: AdmittedArtifact | null): Promise<unknown> => {
     if (admitted === null) return undefined;
-    const read = await readArtifact(record.run.repo, admitted.path);
+    const read = await readArtifact(root, admitted.path);
     const actual = read === undefined ? 'missing' : read.admitted.sha256;
     if (actual !== admitted.sha256) changed.push({ path: admitted.path, expected: admitted.sha256, actual });
     return read === undefined ? undefined : parseJson(read.bytes);
@@ -1846,13 +1855,15 @@ export async function resumeRun(req: ResumeRequest, hooks: DriveHooks = {}): Pro
   const basedir = basePath(req.components.workspaces, req.runId);
   const expected = (await settleBase(vault, basedir, state)) ?? record.baseTreeSha256;
   const base = await treeDigest(basedir).catch(() => 'missing');
-  if (base !== expected) {
+  // Read before the digest is held to its record: the base is where an admitted or locked artifact is read and a
+  // lock is verified (R63), so one that changed there is the tamper the line records and refuses on, as it was
+  // when locks were verified in the checkout. Any other difference is a store to refuse, as before.
+  const loaded = await loadLine(vault, req.components.workspaces, record, state);
+  const locks = (await vault.readLocks(req.runId)) === null ? { ok: true as const } : await vault.verifyLocks(req.runId);
+  const changed: Loaded['changed'] = loaded.changed.length > 0 ? loaded.changed : locks.ok ? [] : locks.tampered.map((t) => ({ ...t }));
+  if (base !== expected && changed.length === 0) {
     throw new Error(`run ${req.runId}: the workspace store's base is ${base}, not the ${expected} its records name; refusing to resume on it`);
   }
-  // A lock committed before a stop wrote its files is finished, not read as a tamper (A-R19-11).
-  await settleArtifactRoot(vault, record.run.repo, state);
-
-  const loaded = await loadLine(vault, record, state);
   const ctx: LineContext = {
     run: record.run,
     policy,
@@ -1870,6 +1881,8 @@ export async function resumeRun(req: ResumeRequest, hooks: DriveHooks = {}): Pro
     ...hooks,
   };
   if (loaded.changed.length > 0) return runLine(ctx, loaded.changed);
+  // A changed lock no violation yet records is recorded now; one already recorded is what the line refuses on.
+  if (changed.length > 0 && state.violations.length === 0) return runLine(ctx, changed);
   return runLine(ctx);
 }
 
@@ -1912,7 +1925,7 @@ export async function approveStation(req: ApprovalRequest): Promise<ApprovalOutc
   const state = await req.vault.readRunState(req.runId);
   const { record, policy } = await readAdmission(req.vault, state);
   const level = levelOf(record.run.requestedLevel, state.narrowed);
-  const { graph, changed, drafting } = await loadLine(req.vault, record, state);
+  const { graph, changed, drafting } = await loadLine(req.vault, req.workspaces, record, state);
   if (changed.length > 0) return refuse('not-awaiting', `run ${req.runId} has an admitted artifact that changed; it is not awaiting approval`, state.station);
 
   // The policy's own limits: this reads only whether the step is an exit, which the batch size does not change (D-R4-02).
@@ -1972,7 +1985,7 @@ export async function rejectDraft(req: RejectionRequest): Promise<RejectionOutco
   const state = await req.vault.readRunState(req.runId);
   const { record, policy } = await readAdmission(req.vault, state);
   const level = levelOf(record.run.requestedLevel, state.narrowed);
-  const { graph, changed, drafting } = await loadLine(req.vault, record, state);
+  const { graph, changed, drafting } = await loadLine(req.vault, req.workspaces, record, state);
   const station = state.station;
   if (changed.length > 0 || !isDraftStation(station)) return { ok: false, reason: 'not-awaiting', message: `run ${req.runId} is not waiting at a drafted exit` };
   const step = nextStep(state, stepGraph(state, graph), policy.concurrency);
@@ -2129,8 +2142,8 @@ async function lastFailureOf(vault: Vault, state: RunState, refusal: StationRefu
   return { kind: 'gate-failed', ...at, ...gateFailure(last.decision.refusal.failed, unstarted) };
 }
 
-export async function runStanding(vault: Vault, runId: RunId): Promise<{ state: RunState; standing: RunStanding; source: StandingSource }> {
-  const read = await standingOf(vault, runId);
+export async function runStanding(vault: Vault, workspaces: WorkspaceStore, runId: RunId): Promise<{ state: RunState; standing: RunStanding; source: StandingSource }> {
+  const read = await standingOf(vault, workspaces, runId);
   // Whatever committed state derives wins: a park, a cancellation, a halt, a tamper, a wait. Only a run it reads as open is asked of the record.
   if (read.standing.standing === 'open') return { ...read, standing: (await refusedAt(vault, read.state)) ?? read.standing };
   if (read.standing.standing !== 'stopped') return { ...read, standing: read.standing };
@@ -2163,7 +2176,7 @@ async function refusedAt(vault: Vault, state: RunState): Promise<Extract<RunStan
 
 type BareStanding = Exclude<RunStanding, { standing: 'stopped' }> | { readonly standing: 'stopped'; readonly refusal: StationRefusal };
 
-async function standingOf(vault: Vault, runId: RunId): Promise<{ state: RunState; standing: BareStanding; source: StandingSource }> {
+async function standingOf(vault: Vault, workspaces: WorkspaceStore, runId: RunId): Promise<{ state: RunState; standing: BareStanding; source: StandingSource }> {
   const state = await vault.readRunState(runId);
   const { record, policy } = await readAdmission(vault, state);
   // What was committed is read before what the workspace holds now. A cancellation, a halt, and the grant
@@ -2179,7 +2192,7 @@ async function standingOf(vault: Vault, runId: RunId): Promise<{ state: RunState
   // gate re-evaluated would ask for a second approval of an exit already crossed (D-P9-08).
   const last = approvalKey(LAST_STATION, levelOf(record.run.requestedLevel, state.narrowed));
   if (state.approvals.some((grant) => grant.key === last && grant.usedAt !== null)) return { state, standing: { standing: 'passed' }, source: 'records' };
-  const { graph, changed, drafting } = await loadLine(vault, record, state);
+  const { graph, changed, drafting } = await loadLine(vault, workspaces, record, state);
   if (changed.length > 0) {
     const paths = changed.map((c) => c.path).join(', ');
     return { state, standing: { standing: 'stopped', refusal: { ok: false, reason: 'lock-tamper', tampered: changed, message: `an admitted artifact changed: ${paths}` } }, source: 'workspace' };
@@ -2223,6 +2236,8 @@ export interface CancelRequest {
   /** Recorded as given; the service that calls this authenticated it (D-P9-06). */
   readonly by: string;
   readonly vault: Vault;
+  /** Where the run's base is, which holds its admitted and locked artifacts (R63). */
+  readonly workspaces: WorkspaceStore;
 }
 
 export type CancelOutcome =
@@ -2239,7 +2254,7 @@ export type CancelOutcome =
  */
 export async function cancelRun(req: CancelRequest): Promise<CancelOutcome> {
   if (typeof req.by !== 'string' || req.by.trim() === '') return { ok: false, reason: 'invalid-request', message: 'by must name who cancelled' };
-  const { state, standing } = await runStanding(req.vault, req.runId);
+  const { state, standing } = await runStanding(req.vault, req.workspaces, req.runId);
   if (standing.standing === 'passed' || standing.standing === 'stopped') {
     return { ok: false, reason: 'finished', standing, message: `run ${req.runId} is ${standing.standing}; there is nothing to cancel` };
   }
