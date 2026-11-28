@@ -98,7 +98,7 @@ node scripts/unit-status.ts
 | R57 | A build runs the locked acceptance tests in its own sandbox before it claims done | M2 | R37, R36b, R56 | done |
 | R58 | A refused run says so, and a spent budget parks at once | M2 | P4, P9, P13, P14, R37 | done |
 | R59 | Token efficiency is reported, and a regression fails the benchmark | M2 | P13, R2, R7 | done |
-| R60 | What code can derive from a draft, code writes and checks | M2 | R15, R19, R36b, R37 | **open** |
+| R60 | What code can derive from a draft, code writes and checks | M2 | R15, R19, R36b, R37 | done |
 | R61 | One repository map per base commit | M2 | R19, R59, R60 | **open** |
 | R62 | The base install is reused while the lockfile is unchanged | M2 | R29, R34, R57 | **open** |
 | R63 | Drafted files stay out of the person's tree, and approved tests ship with the change | M2 | R15, R19, R36b, R55 | **open** |
