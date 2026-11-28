@@ -22,7 +22,7 @@
  * rejects everywhere else.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { toPosix, walkFiles, workspacePackages, workspaceRoot } from './workspace.js';
 
@@ -122,20 +122,53 @@ export function packageTreeHash(dir: string): string {
  * `packageTreeHash` of the conformance package would cover the kit and none of
  * the packages its entries are about. Every package is hashed instead: an
  * entry may import any of them, and a report that survived a change to one
- * would be evidence about other bytes. What an entry reads outside the
- * packages (the repository's documents, its workflows) is not covered, as it
- * is not for an external report either.
+ * would be evidence about other bytes.
+ *
+ * And what stands beside the packages, because entries read it: the files at
+ * the repository root (the shared compiler configuration a type-level entry
+ * compiles under, the lockfile, the manifests), every directory there that
+ * is not a tool's (`scripts`, `examples`, the documents), and `.github`. A
+ * directory at the root whose name starts with a dot is a tool's own state
+ * and is left out, `.github` excepted: a maintainer's checkout holds whole
+ * worktrees under one.
  */
 export function workspaceTreeHash(root: string = workspaceRoot()): string {
-  const roots = workspacePackages(root).map((pkg) => ({ name: pkg.name, dir: pkg.dir }));
+  const packages = workspacePackages(root);
+  const roots: HashRoot[] = packages.map((pkg) => ({ name: pkg.name, dir: pkg.dir }));
   roots.sort((a, b) => a.name.localeCompare(b.name));
-  return hashRoots(roots);
+  const packageDirs = new Set(packages.map((pkg) => toPosix(resolve(pkg.dir))));
+  const beside: HashRoot[] = [];
+  const rootFiles: string[] = [];
+  for (const name of readdirSync(root).sort()) {
+    const full = join(root, name);
+    if (!statSync(full).isDirectory()) rootFiles.push(full);
+    else if (!NOT_INPUT.includes(name) && (!name.startsWith('.') || name === '.github')) {
+      // A package is hashed under its own name; what holds packages is walked for the rest.
+      beside.push({ name: `root:${name}`, dir: full, skip: packageDirs });
+    }
+  }
+  return hashRoots([...roots, { name: 'root:', dir: root, files: rootFiles }, ...beside]);
 }
 
-function hashRoots(roots: ReadonlyArray<{ name: string; dir: string }>): string {
+interface HashRoot {
+  readonly name: string;
+  readonly dir: string;
+  /** The files to hash, where they are not every file under `dir`. */
+  readonly files?: readonly string[];
+  /** Directories under `dir`, as resolved POSIX paths, whose files another root hashes. */
+  readonly skip?: ReadonlySet<string>;
+}
+
+function hashRoots(roots: readonly HashRoot[]): string {
   const hash = createHash('sha256');
   for (const root of roots) {
-    const files = walkFiles(root.dir, { extensions: [''], skipDirs: NOT_INPUT }).filter(isInput);
+    const within = (file: string): boolean => {
+      if (root.skip === undefined) return true;
+      const path = toPosix(resolve(file));
+      for (const dir of root.skip) if (path.startsWith(`${dir}/`)) return false;
+      return true;
+    };
+    const files = (root.files ?? walkFiles(root.dir, { extensions: [''], skipDirs: NOT_INPUT })).filter(isInput).filter(within);
     hash.update(`package:${root.name}:`);
     for (const file of files.sort()) {
       const rel = toPosix(relative(root.dir, file));

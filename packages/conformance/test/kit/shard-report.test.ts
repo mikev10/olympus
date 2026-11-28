@@ -184,6 +184,32 @@ describe('workspaceTreeHash', () => {
     expect(workspaceTreeHash(root)).not.toBe(before);
   });
 
+  test('moves when a file at the root, or under a root directory beside the packages, changes (codex-3, gemini-3)', () => {
+    writeFileSync(join(root, 'tsconfig.base.json'), '{"compilerOptions":{"strict":true}}\n');
+    mkdirSync(join(root, 'scripts'), { recursive: true });
+    writeFileSync(join(root, 'scripts', 'tool.ts'), 'export const tool = 1;\n');
+    mkdirSync(join(root, '.github', 'workflows'), { recursive: true });
+    writeFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'name: CI\n');
+    const before = workspaceTreeHash(root);
+    writeFileSync(join(root, 'tsconfig.base.json'), '{"compilerOptions":{"strict":false}}\n');
+    const afterConfig = workspaceTreeHash(root);
+    expect(afterConfig).not.toBe(before);
+    writeFileSync(join(root, 'scripts', 'tool.ts'), 'export const tool = 2;\n');
+    const afterScript = workspaceTreeHash(root);
+    expect(afterScript).not.toBe(afterConfig);
+    writeFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'name: other\n');
+    expect(workspaceTreeHash(root)).not.toBe(afterScript);
+  });
+
+  test('does not move for a tool directory at the root, or for dependencies there', () => {
+    const before = workspaceTreeHash(root);
+    for (const skipped of ['.claude', '.conformance', 'node_modules']) {
+      mkdirSync(join(root, skipped), { recursive: true });
+      writeFileSync(join(root, skipped, 'x.json'), '{}\n');
+    }
+    expect(workspaceTreeHash(root)).toBe(before);
+  });
+
   test('does not move for a report, a dependency directory, or build output', () => {
     const before = workspaceTreeHash(root);
     for (const skipped of ['.conformance', 'node_modules', 'dist']) {
