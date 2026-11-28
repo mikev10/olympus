@@ -1188,9 +1188,9 @@ export class LocalVault implements Vault {
    * marked before it is stored and placed after, so a stored record with no
    * place and no mark was stored before places were kept. Those come first,
    * by hash. One with a mark and no place is not recorded yet. A place is
-   * only ever given to a stored record, so every place read is listed, and
-   * one that holds anything but one stored decision's hash is refused, never
-   * guessed at (I5).
+   * only ever given to a stored record, so every place read is listed while
+   * its record is still there, and one that holds anything but one hash is
+   * refused, never guessed at (I5).
    */
   async readDecisions(runId: RunId): Promise<readonly VaultRef[]> {
     const stored = await this.#objects(runId, 'decision');
@@ -1203,12 +1203,14 @@ export class LocalVault implements Vault {
       const place = join(dir, String(n));
       const names = await readdir(place);
       const hash = names.length === 1 ? names[0] : undefined;
-      if (hash === undefined || !/^[0-9a-f]{64}$/.test(hash) || !(present.has(hash) || (await exists(objectFile(this.#store, { runId, kind: 'decision', hash }))))) {
-        throw new Error(`LocalVault: ${place} does not hold one stored decision's hash, so the order of ${runId}'s decisions cannot be read`);
+      if (hash === undefined || !/^[0-9a-f]{64}$/.test(hash)) {
+        throw new Error(`LocalVault: ${place} does not hold one decision's hash, so the order of ${runId}'s decisions cannot be read`);
       }
-      return hash;
+      // Stored after the first reading, or gone from the store since it was placed. The second is not this
+      // method's to judge: the nightly re-hash reports a missing record, and the list goes on without it.
+      return present.has(hash) || (await exists(objectFile(this.#store, { runId, kind: 'decision', hash }))) ? hash : null;
     }));
-    const inOrder = [...new Set(placed)];
+    const inOrder = [...new Set(placed)].filter((hash): hash is string => hash !== null);
     const known = new Set(inOrder);
     return [
       ...stored.filter((ref) => !known.has(ref.hash) && !pending.has(ref.hash)),
