@@ -676,6 +676,7 @@ order between them is settled before any of them is picked up.
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
 | R78 | The registry shards across runners, and the paid suites run side by side ([#268](https://github.com/mikev10/olympus/issues/268), [#267](https://github.com/mikev10/olympus/issues/267)) | M2 | F3, P5, R26, I1a | — |
 | R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284)) | M2 | R77 | — |
+| R80 | A scan that cannot find anything is refused ([#297](https://github.com/mikev10/olympus/issues/297), [#294](https://github.com/mikev10/olympus/issues/294)) | M2 | R17, R47 | — |
 
 ### R1 — Readiness
 
@@ -4143,6 +4144,30 @@ Docker does not offer, so a container restarted and stopped between the
 sweep's look and its removal is closed only as far as the owner test
 closes it.
 
+### R80 — A scan that cannot find anything is refused
+
+Issues [#297](https://github.com/mikev10/olympus/issues/297), [#294](https://github.com/mikev10/olympus/issues/294), found while building R47 and by its
+external review (codex-1), and recorded there as a known limit (D-R47-06).
+R47 refuses a scanner's pinned rules when they hold no rule. Rules can hold
+a rule and still find nothing: a gitleaks configuration with a catch-all
+allowlist completes with an empty report over a tree holding a token
+(#297), and Semgrep rules for a language the tree does not hold complete
+having scanned no file (#294).
+
+- A secret-scan configuration that cannot report a token the runtime seeds
+  is refused before it is trusted. The spec chooses between refusing every
+  allowlist, a seeded canary at admission, and requiring every configuration
+  to extend the default set so the canary covers all of them; #297
+  recommends the last.
+- A static-analysis scan that scanned no file of the base's stack is a
+  refusal, never a clean result; or the pinned rules are held at admission
+  to at least one rule covering that stack. The spec chooses.
+- Each refused shape is run through the pinned scanner by a conformance
+  assertion, as R47's are.
+
+**Out of scope:** judging whether a rule is a good one; which scanners a
+nightly policy must select, which stays A-R13a-06's rule.
+
 ### The order to daily use
 
 Set on 2026-11-28 (D-A-DU-01). "Daily use" is the first v2 publish, R46: a
@@ -4180,7 +4205,9 @@ and a result bound to its run: maintainer tooling, on no operator's path),
 R72 (the Codex tier map: it changes which model a seat gets, never whether
 the gate holds), R79 (the sweep's owner test: it guards a shared local
 daemon against a stall no step makes today, added on 2026-11-28 when R77
-merged). The M3 units follow as the dependency table orders them.
+merged), R80 (a scanner configuration that suppresses every finding: the
+configuration is manifest or policy text locked in the Vault, which no
+repository under scan supplies, added on 2026-11-28 when R47 merged). The M3 units follow as the dependency table orders them.
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.

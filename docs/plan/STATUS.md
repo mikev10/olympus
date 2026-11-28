@@ -118,3 +118,4 @@ node scripts/unit-status.ts
 | R77 | Test runs are deterministic and leave nothing behind | M2 | P1, P2, R53 | done |
 | R78 | The registry shards across runners, and the paid suites run side by side | M2 | F3, P5, R26, I1a | **open** |
 | R79 | The sweep keeps what a live owner still holds | M2 | R77 | **open** |
+| R80 | A scan that cannot find anything is refused | M2 | R17, R47 | **open** |
