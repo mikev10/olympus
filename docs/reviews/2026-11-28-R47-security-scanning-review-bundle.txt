@@ -1,0 +1,3248 @@
+BASE: reviewed/R60
+HEAD: 17f3fae
+
+=== COMMITS ===
+17f3fae Merge remote-tracking branch 'origin/v2' into unit/r47
+0bebc13 R47: mark the unit done, and the README says a config must hold a rule
+cbbff42 R47: name the issue the out-of-scope coverage case was filed as
+49aa586 R47: the nightly sweep audits Python lockfiles, and a scanner with no rule is refused
+ee1c86d R47: record the boundary and the contract changes it opens with (A-R47-01)
+4609ebd amend: #286 is folded into R44 (D-R60-05) (#292)
+120b3d2 plan: R60 is done (#285) (#291)
+b02e7bb amend: #284 becomes R79, and R77's status row says done (D-R77-09) (#290)
+
+=== CHANGED ===
+ .changeset/r47-python-audit-and-empty-rules.md |  13 ++
+ README.md                                      |   5 +
+ docs/decisions/R47.md                          | 207 ++++++++++++++++++
+ docs/decisions/R60.md                          |  16 ++
+ docs/decisions/R77.md                          |  19 ++
+ docs/decisions/README.md                       |   1 +
+ docs/plan/DECOMPOSITION.md                     |  72 +++++-
+ docs/plan/R13-nightly.md                       |   6 +-
+ docs/plan/STATUS.md                            |   9 +-
+ packages/adapters/package.json                 |   3 +-
+ packages/adapters/src/audit.ts                 | 147 ++++++++++++-
+ packages/adapters/src/index.ts                 |   5 +-
+ packages/adapters/src/security.ts              |  58 +++++
+ packages/adapters/src/stand-in.ts              |   4 +-
+ packages/adapters/src/types.ts                 |  14 +-
+ packages/adapters/test/python-audit.test.ts    | 135 ++++++++++++
+ packages/api/src/nightly.ts                    |   7 +
+ packages/api/src/policy-file.ts                |  25 ++-
+ packages/api/src/validate.ts                   |   8 +-
+ packages/api/test/harness.ts                   |   2 +-
+ packages/conformance/src/registry/i3.ts        |   3 +
+ packages/conformance/src/registry/i4.ts        |   3 +
+ packages/conformance/src/registry/i5.ts        |   3 +
+ packages/conformance/src/registry/i8.ts        |   3 +
+ packages/conformance/src/registry/line.ts      |   2 +-
+ packages/conformance/src/registry/nightly.ts   |  56 +++--
+ packages/conformance/src/registry/scanning.ts  | 291 +++++++++++++++++++++++++
+ packages/core/src/policy/validation.ts         |   7 +-
+ packages/core/test/policy-validation.test.ts   |   7 +-
+ packages/vault/src/types.ts                    |   2 +-
+ pnpm-lock.yaml                                 |   3 +
+ 31 files changed, 1090 insertions(+), 46 deletions(-)
+
+
+===== .changeset/r47-python-audit-and-empty-rules.md =====
+---
+"@olympus-ai/adapters": minor
+"@olympus-ai/api": minor
+"@olympus-ai/core": minor
+"@olympus-ai/vault": minor
+"@olympus-ai/conformance": patch
+---
+
+The nightly sweep audits Python lockfiles, and a scanner with no rule is refused before it scans (R47, #120, #97).
+
+- `uv.lock` and a hashed `requirements.txt` are audited by osv-scanner 2.2.2, pinned by digest, against `api.osv.dev`. `AuditStack` and the nightly record's audited stack gain `uv` and `pip`. The audit's sandbox holds the lockfile alone, so an `osv-scanner.toml` in the repository cannot suppress a finding, and a report that omits a package the lockfile pins is refused.
+- `DependencyAuditor` declares `advisoryHost`. A policy's `advisoryHost` may be `registry.npmjs.org` or `api.osv.dev`, and an audit whose policy names the other auditor's host is refused before a sandbox is provisioned.
+- `SecurityScanner` declares `rulesProblem`. A security check or a nightly scanner whose pinned rules hold no rule is refused: a manifest's check at admission, a policy file's nightly scanner at load, and any nightly scanner before its sandbox is provisioned. A gitleaks configuration with no rules and no `[extend] useDefault = true` used to complete with nothing found over any tree.
+
+===== README.md =====
+diff --git a/README.md b/README.md
+index e9962a1..3f17422 100644
+--- a/README.md
++++ b/README.md
+@@ -320,6 +320,11 @@ the scanner image the runtime declares for it:
+   YAML. On a repository without one, delete this check from the example's
+   `verify.json`; pinning it there is refused.
+ 
++A `config` string must hold at least one rule, or the run is refused at
++admission: a gitleaks config needs a `[[rules]]` entry or
++`[extend] useDefault = true`, and Semgrep rules need a non-empty `rules`
++list. A scan that runs no rule finds nothing whatever the tree holds.
++
+ A finding the change adds fails the run; one the base already had does not.
+ 
+ ### First run
+
+===== packages/adapters/package.json =====
+diff --git a/packages/adapters/package.json b/packages/adapters/package.json
+index 3390606..1c778b4 100644
+--- a/packages/adapters/package.json
++++ b/packages/adapters/package.json
+@@ -1,39 +1,40 @@
+ {
+   "name": "@olympus-ai/adapters",
+   "version": "0.0.0",
+   "description": "Stack adapter contracts: test framework, coverage, mutation, behavioral, manifest",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/index.ts",
+   "types": "./src/index.ts",
+   "files": [
+     "dist"
+   ],
+   "publishConfig": {
+     "access": "public",
+     "main": "./dist/index.js",
+     "types": "./dist/index.d.ts"
+   },
+   "sideEffects": false,
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint .",
+     "test": "vitest run"
+   },
+   "dependencies": {
+     "@lezer/common": "1.5.5",
+     "@lezer/python": "1.1.19",
+     "@olympus-ai/core": "workspace:*",
+     "@olympus-ai/integrity": "workspace:*",
+     "@olympus-ai/sandbox": "workspace:*",
+     "picomatch": "4.0.7",
+     "smol-toml": "1.9.1",
+     "tinyglobby": "0.2.17",
+-    "typescript": "6.0.3"
++    "typescript": "6.0.3",
++    "yaml": "2.9.1"
+   },
+   "devDependencies": {
+     "@types/picomatch": "^4.0.3",
+     "vitest": "^4.1.11"
+   }
+ }
+
+===== packages/adapters/src/audit.ts =====
+diff --git a/packages/adapters/src/audit.ts b/packages/adapters/src/audit.ts
+index 802f45c..69178be 100644
+--- a/packages/adapters/src/audit.ts
++++ b/packages/adapters/src/audit.ts
+@@ -10,11 +10,22 @@
+  * (I5).
+  */
+ import { createHash } from 'node:crypto';
+-import type { AuditFinding, AuditStack, DependencyAuditor } from './types.js';
++import { requirementLines, requirementName } from './python/config.js';
++import { PIP_INSTALLER, UV_INSTALLER } from './python/install.js';
++import type { AuditFinding, AuditStack, DependencyAuditor, DependencyInstaller } from './types.js';
+ 
+ /** `node:22-bookworm-slim`, by digest: Node 22.23.2 and npm 10.9.8, the image the drivers are built from. */
+ export const DEPENDENCY_AUDIT_IMAGE = 'node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5';
+ 
++/** The host `npm audit` and `pnpm audit` read advisories from. */
++export const NPM_ADVISORY_HOST = 'registry.npmjs.org';
++
++/** osv-scanner 2.2.2, pinned by digest: the Python audit (R47, A-R47-01). */
++export const PYTHON_AUDIT_IMAGE = 'ghcr.io/google/osv-scanner@sha256:fd62daecbaaed24442031574540e8af6dbaf0ab0a3e28c626bec0dd235a28346';
++
++/** The host osv-scanner asks, and the only one: it resolves nothing (`--no-resolve`). */
++export const OSV_ADVISORY_HOST = 'api.osv.dev';
++
+ /** The pnpm an audit runs, by exact version: corepack would otherwise fetch the newest. */
+ export const PNPM_AUDIT_VERSION = '10.18.3';
+ 
+@@ -72,44 +83,45 @@ function lineOf(text: string, pattern: RegExp): number | null {
+ /**
+  * `npm audit --json --package-lock-only`: report version 2. Each vulnerable
+  * package lists the advisories against it under `via`; a `via` that is a
+  * string names another vulnerable package, which carries the advisory itself.
+  */
+ export const NPM_AUDITOR: DependencyAuditor = Object.freeze({
+   stack: 'npm',
+   lockfile: 'package-lock.json',
+   files: Object.freeze(['package.json', 'package-lock.json']),
+   image: DEPENDENCY_AUDIT_IMAGE,
++  advisoryHost: NPM_ADVISORY_HOST,
+   invocation: Object.freeze(['npm', 'audit', '--json', '--package-lock-only', '--fetch-retries=0'] as const),
+   parse(stdout: string, exitCode: number, lockfileText: string) {
+     const parsed = parseJson(stdout);
+     if (!isRecord(parsed) || Object.hasOwn(parsed, 'error') || parsed.auditReportVersion !== 2 || !isRecord(parsed.vulnerabilities) || !isRecord(parsed.metadata)) {
+       return { ok: false, unreachable: unreachable(stdout, parsed) } as const;
+     }
+     const vulnerable = parsed.vulnerabilities;
+     const findings = new Map<string, AuditFinding>();
+     for (const entry of Object.values(vulnerable)) {
+       if (!isRecord(entry) || !Array.isArray(entry.via)) return { ok: false, unreachable: false } as const;
+       for (const via of entry.via as unknown[]) {
+         // A string names another vulnerable package, which carries the advisory; one the report does not hold leaves it partial (codex-1).
+         if (typeof via === 'string') {
+           if (!Object.hasOwn(vulnerable, via)) return { ok: false, unreachable: false } as const;
+           continue;
+         }
+         if (!isRecord(via) || typeof via.name !== 'string') return { ok: false, unreachable: false } as const;
+         const rule = ruleOf(via.url, undefined, via.source);
+         if (rule === undefined) return { ok: false, unreachable: false } as const;
+         const name = via.name;
+         const print = fingerprint('npm', rule, name);
+         if (findings.has(print)) continue;
+         const line = lineOf(lockfileText, new RegExp(`"(?:[^"]*/)?node_modules/${escape(name)}"\\s*:\\s*\\{`, 'u'));
+         findings.set(print, { rule, packageName: name, line, fingerprint: print });
+       }
+     }
+     return judged(exitCode, [...findings.values()]);
+   },
+ });
+ 
+ /**
+  * npm and pnpm exit 0 with nothing found and 1 with findings. Any other exit,
+  * or one that disagrees with the report, is not a whole report (codex-1).
+  */
+@@ -121,34 +133,165 @@ function judged(exitCode: number, findings: AuditFinding[]): { readonly ok: true
+ /** `pnpm audit --json`: `advisories` by id, each naming its module and the versions found. */
+ export const PNPM_AUDITOR: DependencyAuditor = Object.freeze({
+   stack: 'pnpm',
+   lockfile: 'pnpm-lock.yaml',
+   files: Object.freeze(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']),
+   image: DEPENDENCY_AUDIT_IMAGE,
++  advisoryHost: NPM_ADVISORY_HOST,
+   invocation: Object.freeze(['corepack', `pnpm@${PNPM_AUDIT_VERSION}`, 'audit', '--json'] as const),
+   parse(stdout: string, exitCode: number, lockfileText: string) {
+     const parsed = parseJson(stdout);
+     if (!isRecord(parsed) || Object.hasOwn(parsed, 'error') || !isRecord(parsed.advisories) || !isRecord(parsed.metadata)) {
+       return { ok: false, unreachable: unreachable(stdout, parsed) } as const;
+     }
+     const findings = new Map<string, AuditFinding>();
+     for (const advisory of Object.values(parsed.advisories)) {
+       if (!isRecord(advisory) || typeof advisory.module_name !== 'string' || !Array.isArray(advisory.findings)) return { ok: false, unreachable: false } as const;
+       const rule = ruleOf(advisory.url, advisory.github_advisory_id, advisory.id);
+       if (rule === undefined) return { ok: false, unreachable: false } as const;
+       const name = advisory.module_name;
+       const print = fingerprint('pnpm', rule, name);
+       if (findings.has(print)) continue;
+       const first: unknown = advisory.findings[0];
+       const version = isRecord(first) && typeof first.version === 'string' ? first.version : null;
+       const line = version === null ? null : lineOf(lockfileText, new RegExp(`^\\s+['"]?/?${escape(name)}@${escape(version)}(?:\\(.*\\))?['"]?:\\s*$`, 'u'));
+       findings.set(print, { rule, packageName: name, line, fingerprint: print });
+     }
+     return judged(exitCode, [...findings.values()]);
+   },
+ });
+ 
++/** A failed request, as osv-scanner's Go client prints one. */
++const OSV_REQUEST_FAILED = /request failed|max retries exceeded|dial tcp|proxyconnect|no such host|connection refused|i\/o timeout|\b40[37]\b/u;
++
++const GHSA_ID = /^GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}$/u;
++
++/** An advisory id of another database, as OSV writes one: `PYSEC-2018-28`. */
++const OSV_ID = /^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+$/u;
++
++/** A package's name as PEP 503 compares two. */
++function normalised(name: string): string {
++  return name.toLowerCase().replace(/[-_.]+/gu, '-');
++}
++
++/** The `uv.lock` line naming a package at a version: its `name` line, where the `version` line under it agrees. */
++function uvLine(text: string, name: string, version: string): number | null {
++  const lines = text.split(/\r?\n/u);
++  for (const [index, line] of lines.entries()) {
++    const named = /^name\s*=\s*"([^"]+)"\s*$/u.exec(line)?.[1];
++    if (named === undefined || normalised(named) !== name) continue;
++    for (let next = index + 1; next < lines.length && !(lines[next] ?? '').startsWith('[['); next += 1) {
++      const at = /^version\s*=\s*"([^"]+)"\s*$/u.exec(lines[next] ?? '')?.[1];
++      if (at === undefined) continue;
++      if (at === version) return index + 1;
++      break;
++    }
++  }
++  return null;
++}
++
++/** The `requirements.txt` line pinning a package at a version. */
++function pipLine(text: string, name: string, version: string): number | null {
++  for (const { line, text: requirement } of requirementLines(text)) {
++    const spec = requirement.split(/\s--/u)[0] ?? '';
++    if (requirementName(spec) !== name) continue;
++    if (/==\s*([^\s;]+)/u.exec(spec)?.[1] === version) return line;
++  }
++  return null;
++}
++
++/**
++ * The argument vector of an osv-scanner audit. The scanner is told the one
++ * lockfile, to resolve nothing, to list every package it read, and to read
++ * its configuration from an empty file, so an `osv-scanner.toml` is never
++ * looked for (D-R47-01). It writes a failed request to stderr and `parse` is
++ * given stdout, so the shell prints stderr for an exit that is neither
++ * "nothing found" nor "findings".
++ */
++function osvInvocation(lockfile: string): readonly [string, ...string[]] {
++  const scan = `/osv-scanner scan source --lockfile /workspace/${lockfile} --format json --no-resolve --all-packages --config /dev/null`;
++  return Object.freeze(['sh', '-c', `${scan} 2>/tmp/osv-scanner.err; code=$?; [ "$code" -gt 1 ] && cat /tmp/osv-scanner.err; exit "$code"`] as const);
++}
++
++/**
++ * osv-scanner's JSON report, held to the lockfile it was given. The report
++ * lists every package the scanner read (`--all-packages`); one that omits a
++ * package the lockfile pins did not audit that package, so it is not a whole
++ * report and none of it is read (I5). An advisory is one of the scanner's
++ * groups, which joins the ids one advisory goes by, and is named by the
++ * group's GHSA id where it has one.
++ */
++function osvParse(stack: 'uv' | 'pip', installer: DependencyInstaller, locate: (text: string, name: string, version: string) => number | null): DependencyAuditor['parse'] {
++  return (stdout, exitCode, lockfileText) => {
++    if (exitCode !== 0 && exitCode !== 1) return { ok: false, unreachable: OSV_REQUEST_FAILED.test(stdout) } as const;
++    const partial = { ok: false, unreachable: false } as const;
++    const parsed = parseJson(stdout);
++    if (!isRecord(parsed) || !Array.isArray(parsed.results)) return partial;
++    const pinned = installer.packages(lockfileText);
++    if (!pinned.ok) return partial;
++    const read = new Set<string>();
++    const findings = new Map<string, AuditFinding>();
++    for (const result of parsed.results as unknown[]) {
++      if (!isRecord(result) || !Array.isArray(result.packages)) return partial;
++      for (const entry of result.packages as unknown[]) {
++        if (!isRecord(entry) || !isRecord(entry.package)) return partial;
++        const { name: raw, version, ecosystem } = entry.package;
++        if (typeof raw !== 'string' || typeof version !== 'string' || ecosystem !== 'PyPI') return partial;
++        const name = normalised(raw);
++        read.add(`${name}@${version}`);
++        const groups: unknown = entry.groups ?? [];
++        const listed: unknown = entry.vulnerabilities ?? [];
++        if (!Array.isArray(groups) || !Array.isArray(listed)) return partial;
++        // Advisories the report lists and does not group would be findings read as none.
++        if (listed.length > 0 && groups.length === 0) return partial;
++        for (const group of groups as unknown[]) {
++          if (!isRecord(group) || !Array.isArray(group.ids) || group.ids.length === 0) return partial;
++          const ids = [...(group.ids as unknown[]), ...(Array.isArray(group.aliases) ? (group.aliases as unknown[]) : [])];
++          if (!ids.every((id): id is string => typeof id === 'string')) return partial;
++          const first = ids[0];
++          const rule = ids.filter((id) => GHSA_ID.test(id)).sort()[0] ?? (first !== undefined && OSV_ID.test(first) ? first : undefined);
++          if (rule === undefined) return partial;
++          const print = fingerprint(stack, rule, name);
++          if (findings.has(print)) continue;
++          findings.set(print, { rule, packageName: name, line: locate(lockfileText, name, version), fingerprint: print });
++        }
++      }
++    }
++    for (const { key } of pinned.packages) {
++      const at = key.lastIndexOf('@');
++      if (!read.has(`${normalised(key.slice(0, at))}@${key.slice(at + 1)}`)) return partial;
++    }
++    return judged(exitCode, [...findings.values()]);
++  };
++}
++
++/**
++ * `uv.lock`, audited by osv-scanner against OSV (R47). The lockfile is the
++ * one file its sandbox holds: nothing else of the tree is read, and nothing
++ * in the tree configures the scanner.
++ */
++export const UV_AUDITOR: DependencyAuditor = Object.freeze({
++  stack: 'uv',
++  lockfile: 'uv.lock',
++  files: Object.freeze(['uv.lock']),
++  image: PYTHON_AUDIT_IMAGE,
++  advisoryHost: OSV_ADVISORY_HOST,
++  invocation: osvInvocation('uv.lock'),
++  parse: osvParse('uv', UV_INSTALLER, uvLine),
++});
++
++/** A hashed `requirements.txt`, audited the same way. It is complete as written, since pip installs it with `--no-deps`. */
++export const PIP_AUDITOR: DependencyAuditor = Object.freeze({
++  stack: 'pip',
++  lockfile: 'requirements.txt',
++  files: Object.freeze(['requirements.txt']),
++  image: PYTHON_AUDIT_IMAGE,
++  advisoryHost: OSV_ADVISORY_HOST,
++  invocation: osvInvocation('requirements.txt'),
++  parse: osvParse('pip', PIP_INSTALLER, pipLine),
++});
++
+ /** Every auditor, by the lockfile that selects it. */
+-export const AUDITORS: readonly DependencyAuditor[] = Object.freeze([NPM_AUDITOR, PNPM_AUDITOR]);
++export const AUDITORS: readonly DependencyAuditor[] = Object.freeze([NPM_AUDITOR, PNPM_AUDITOR, UV_AUDITOR, PIP_AUDITOR]);
+ 
+ /** Lockfiles of stacks no auditor covers: a tree holding one is `unsupported-stack`, never "no lockfile" (D-R13a-06). */
+ export const UNSUPPORTED_LOCKFILES: readonly string[] = Object.freeze(['yarn.lock', 'bun.lockb', 'bun.lock', 'npm-shrinkwrap.json', 'poetry.lock', 'Pipfile.lock', 'pdm.lock']);
+
+===== packages/adapters/src/index.ts =====
+diff --git a/packages/adapters/src/index.ts b/packages/adapters/src/index.ts
+index c099708..c35df94 100644
+--- a/packages/adapters/src/index.ts
++++ b/packages/adapters/src/index.ts
+@@ -65,14 +65,17 @@ export {
+   SEEDED_SECRET,
+   SEEDED_SINK,
+   hashedLockfile,
+   standInNpmInstaller,
+   STAND_IN_INSTALL_IMAGE,
+   STAND_IN_SECRET_SCAN_IMAGE,
+   STAND_IN_SECRET_SCANNER,
+   STAND_IN_STATIC_ANALYSIS_IMAGE,
+   STAND_IN_STATIC_ANALYSIS_SCANNER,
+ } from './stand-in.js';
+-export { AUDITORS, DEPENDENCY_AUDIT_IMAGE, NPM_AUDITOR, PNPM_AUDITOR, PNPM_AUDIT_VERSION, UNSUPPORTED_LOCKFILES } from './audit.js';
++export {
++  AUDITORS, DEPENDENCY_AUDIT_IMAGE, NPM_ADVISORY_HOST, NPM_AUDITOR, OSV_ADVISORY_HOST, PIP_AUDITOR, PNPM_AUDITOR, PNPM_AUDIT_VERSION, PYTHON_AUDIT_IMAGE,
++  UNSUPPORTED_LOCKFILES, UV_AUDITOR,
++} from './audit.js';
+ export { INSTALLERS, NPM_INSTALLER, PNPM_INSTALLER } from './install.js';
+ export { DEPENDENCY_TREES, isDependencyTree, isToolCache, NODE_DEPENDENCY_TREES, PYTHON_DEPENDENCY_TREES, TOOL_CACHES } from './trees.js';
+ export { PIP_INSTALLER, PYPI_REGISTRIES, PYTHON_IMAGE, UV_INSTALLER } from './python/install.js';
+
+===== packages/adapters/src/security.ts =====
+diff --git a/packages/adapters/src/security.ts b/packages/adapters/src/security.ts
+index 6a364a6..02734d2 100644
+--- a/packages/adapters/src/security.ts
++++ b/packages/adapters/src/security.ts
+@@ -13,37 +13,48 @@
+ import { createHash } from 'node:crypto';
+ import { posix } from 'node:path';
+ import type { Finding, SecurityCheckKind } from '@olympus-ai/integrity';
++import { parse as parseToml } from 'smol-toml';
++import { parse as parseYaml } from 'yaml';
+ 
+ export interface SecurityScanner {
+   readonly kind: SecurityCheckKind;
+   /** `name@sha256:<digest>`: the only image a check of this scanner's kind may pin. */
+   readonly image: string;
+   /**
+    * Inline markers that suppress a finding in this scanner's grammar,
+    * matched case-insensitively as substrings of a line the diff added. Each
+    * is a failure of its own whatever the scanner does with it (D-R17-04).
+    */
+   readonly markers: readonly string[];
+   /**
+    * Files, by base name, the scanner reads from the tree it scans whatever
+    * its arguments say. The runtime removes every one from the copy it scans
+    * (D-R17-03).
+    */
+   readonly inTreeConfig: readonly string[];
+   /**
+    * The rules a check that pins `config: null` runs with, as the text of a
+    * configuration file that defers to the image's own; `null` when the
+    * scanner has no rules of its own, and a check of it must pin some.
+    */
+   readonly defaultConfig: string | null;
++  /**
++   * Why rules a check or a policy pins hold nothing this scanner would run,
++   * as a phrase that completes "its rules …", or null where they hold at
++   * least one rule. A scan over no rule finds nothing whatever the tree
++   * holds, so it is refused before it runs rather than read as clean (I5,
++   * R47). It reads the rules as the scanner's own format and counts them; it
++   * does not judge what a rule matches.
++   */
++  rulesProblem(config: string): string | null;
+   /** The base name the rules are written under in the sandbox: each scanner reads its configuration's format from the extension. */
+   readonly configFile: string;
+   /** The argument vector, run from the root of the tree it scans, with its rules at `config` in the sandbox. */
+   invocation(config: string): readonly [string, ...string[]];
+   /** The exit codes of a scan that ran to its end, findings or none. Any other exit is not a report. */
+   readonly completed: readonly number[];
+   /** The findings `stdout` reports, or undefined when it is not a whole report: never an empty list for a report it could not read (I5). */
+   parse(stdout: string): Finding[] | undefined;
+ }
+ 
+ /** gitleaks 8.21.2, pinned by digest. R1's secret probe runs the same image (D-R17-01). */
+@@ -52,6 +63,51 @@ export const SECRET_SCAN_IMAGE = 'zricethezav/gitleaks@sha256:0e99e8821643ea5b23
+ /** Semgrep 1.95.0, pinned by digest. It runs the rules a check pins and fetches none: `verify` has no egress. */
+ export const STATIC_ANALYSIS_IMAGE = 'semgrep/semgrep@sha256:30e6afa99ebd8e7b4115d4904898108eb4bf77025819e9263f09cf14e6f6e549';
+ 
++function isTable(value: unknown): value is Record<string, unknown> {
++  return typeof value === 'object' && value !== null && !Array.isArray(value);
++}
++
++/** Whether `value` is a non-empty list whose every entry is a table with an `id`: what both scanners call their rules. */
++function ruleList(value: unknown): 'none' | 'malformed' | 'some' {
++  if (value === undefined || value === null) return 'none';
++  if (!Array.isArray(value)) return 'malformed';
++  if (value.length === 0) return 'none';
++  return value.every((rule) => isTable(rule) && typeof rule.id === 'string' && rule.id !== '') ? 'some' : 'malformed';
++}
++
++/**
++ * A gitleaks configuration's rules: its own `[[rules]]`, or the image's
++ * default set where it says `[extend] useDefault = true`. With neither,
++ * gitleaks 8.21.2 exits 0 with `[]` over any tree (run for R47), which would
++ * read as a tree holding no secret.
++ */
++export function gitleaksRulesProblem(config: string): string | null {
++  let document: Record<string, unknown>;
++  try {
++    document = parseToml(config);
++  } catch {
++    return 'are not TOML';
++  }
++  const rules = ruleList(document.rules);
++  if (rules === 'malformed') return 'hold an entry under `rules` that is not a rule with an id';
++  if (rules === 'some') return null;
++  return isTable(document.extend) && document.extend.useDefault === true ? null : 'hold no rule and do not extend the default set';
++}
++
++/** Semgrep's rules: a `rules` list of at least one rule. Over `rules: []` Semgrep 1.95.0 exits 7 naming no rule file (run for R47). */
++export function semgrepRulesProblem(config: string): string | null {
++  let document: unknown;
++  try {
++    document = parseYaml(config, { maxAliasCount: 0 });
++  } catch {
++    return 'are not YAML';
++  }
++  if (!isTable(document)) return 'are not a mapping with a `rules` list';
++  const rules = ruleList(document.rules);
++  if (rules === 'malformed') return 'hold an entry under `rules` that is not a rule with an id';
++  return rules === 'some' ? null : 'hold no rule';
++}
++
+ function sha256(text: string): string {
+   return createHash('sha256').update(text).digest('hex');
+ }
+@@ -138,48 +194,50 @@ export function parseSemgrepReport(stdout: string): Finding[] | undefined {
+ /**
+  * gitleaks over the tree. `--config` always names the runtime's file, since
+  * with none gitleaks reads `.gitleaks.toml` from the tree; it reads
+  * `.gitleaksignore` from the tree whatever `--gitleaks-ignore-path` says, so
+  * the runtime scans a copy without one (D-R17-03). `--ignore-gitleaks-allow`
+  * reports a suppressed secret, and `--exit-code 0` makes a finding a report
+  * rather than an error. No `--redact`: the fingerprint needs the value, and
+  * the runtime never stores the stdout that carries it (D-R17-02).
+  */
+ export const SECRET_SCANNER: SecurityScanner = {
+   kind: 'secret-scan',
+   image: SECRET_SCAN_IMAGE,
+   markers: ['gitleaks:allow'],
+   inTreeConfig: ['.gitleaksignore', '.gitleaks.toml'],
+   defaultConfig: '[extend]\nuseDefault = true\n',
++  rulesProblem: gitleaksRulesProblem,
+   configFile: 'gitleaks.toml',
+   invocation: (config) => [
+     'gitleaks', 'dir', '.', '--no-banner', '--log-level', 'error',
+     '--config', config, '--gitleaks-ignore-path', posix.dirname(config), '--ignore-gitleaks-allow',
+     '--report-format', 'json', '--report-path', '/dev/stdout', '--exit-code', '0',
+   ],
+   completed: [0],
+   parse: parseGitleaksReport,
+ };
+ 
+ /**
+  * Semgrep over the tree, with the pinned rules and nothing fetched.
+  * `--disable-nosem` reports a suppressed finding, and `--no-git-ignore`
+  * scans what `.gitignore` would hide; `.semgrepignore` is read from the tree
+  * whatever it is told, so the runtime scans a copy without one (D-R17-03).
+  */
+ export const STATIC_ANALYSIS_SCANNER: SecurityScanner = {
+   kind: 'static-analysis',
+   image: STATIC_ANALYSIS_IMAGE,
+   // `nosem` is a prefix of `nosemgrep`, so one substring covers both of Semgrep's spellings.
+   markers: ['nosem'],
+   inTreeConfig: ['.semgrepignore'],
+   defaultConfig: null,
++  rulesProblem: semgrepRulesProblem,
+   configFile: 'rules.yaml',
+   invocation: (config) => [
+     'semgrep', 'scan', '--config', config, '--json', '--metrics=off', '--disable-version-check',
+     '--disable-nosem', '--no-git-ignore', '--quiet', '.',
+   ],
+   completed: [0],
+   parse: parseSemgrepReport,
+ };
+ 
+ /** Each declared marker on a line, matched case-insensitively. */
+
+===== packages/adapters/src/stand-in.ts =====
+diff --git a/packages/adapters/src/stand-in.ts b/packages/adapters/src/stand-in.ts
+index ff6b900..3516679 100644
+--- a/packages/adapters/src/stand-in.ts
++++ b/packages/adapters/src/stand-in.ts
+@@ -1,14 +1,14 @@
+ /**
+  * Stand-in scanners: the `SecurityScanner` contract over a sandbox that runs
+  * no image. Each is a `node` script run in the tree it scans, so the line's
+  * security checks run on the stub sandbox, which spawns commands on the
+  * host. They find only what a fixture seeds, and the graph builder declares
+  * any scanner it does not attest unsafe, so no run on one goes above L1
+  * (R17). They report in the format of the scanner they stand in for, and
+  * are parsed by its parser, so the runtime reads them as it reads the real
+  * reports.
+  */
+-import { parseGitleaksReport, parseSemgrepReport, SECRET_SCANNER, type SecurityScanner } from './security.js';
++import { gitleaksRulesProblem, parseGitleaksReport, parseSemgrepReport, SECRET_SCANNER, semgrepRulesProblem, type SecurityScanner } from './security.js';
+ import { NPM_INSTALLER } from './install.js';
+ import type { DependencyInstaller } from './types.js';
+ 
+@@ -56,36 +56,38 @@ function script(pattern: RegExp, report: 'gitleaks' | 'semgrep'): string {
+ /** Stands in for gitleaks: the same markers, in-tree files, and report format, over `SEEDED_SECRET`. */
+ export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
+   kind: 'secret-scan',
+   image: STAND_IN_SECRET_SCAN_IMAGE,
+   markers: SECRET_SCANNER.markers,
+   inTreeConfig: SECRET_SCANNER.inTreeConfig,
+   defaultConfig: SECRET_SCANNER.defaultConfig,
++  rulesProblem: gitleaksRulesProblem,
+   configFile: SECRET_SCANNER.configFile,
+   invocation: () => ['node', '-e', script(SEEDED_SECRET, 'gitleaks')],
+   completed: [0],
+   parse: parseGitleaksReport,
+ };
+ 
+ /** Stands in for Semgrep: its markers and report format, over `SEEDED_SINK`. Its rules are pinned, and it reads none of them. */
+ export const STAND_IN_STATIC_ANALYSIS_SCANNER: SecurityScanner = {
+   kind: 'static-analysis',
+   image: STAND_IN_STATIC_ANALYSIS_IMAGE,
+   markers: ['nosem'],
+   inTreeConfig: ['.semgrepignore'],
+   defaultConfig: null,
++  rulesProblem: semgrepRulesProblem,
+   configFile: 'rules.yaml',
+   invocation: () => ['node', '-e', script(SEEDED_SINK, 'semgrep')],
+   completed: [0],
+   parse: parseSemgrepReport,
+ };
+ 
+ /**
+  * A stand-in for npm's install over a sandbox that runs no image (R34): a
+  * `node` script that reads `package-lock.json` in the install's working
+  * directory and copies each package it pins, by install path, from
+  * `registry`, a directory on the host laid out as an installed tree. A
+  * package the registry does not hold fails the install. It is selected by
+  * the lockfile npm's is, so the runtime plans, refuses, and records it as
+  * it does npm's; the graph builder declares it unsafe, so no run on it goes
+  * above L1. It fetches nothing and verifies no hash.
+  */
+
+===== packages/adapters/src/types.ts =====
+diff --git a/packages/adapters/src/types.ts b/packages/adapters/src/types.ts
+index 27ffb21..91750f1 100644
+--- a/packages/adapters/src/types.ts
++++ b/packages/adapters/src/types.ts
+@@ -127,43 +127,46 @@ export interface PropertyAdapter {
+ /** I5: an unsupported stack disables controls loudly and refuses L3. */
+ export interface AdapterSet {
+   stack: string;
+   test: TestFrameworkAdapter | null;
+   coverage: CoverageAdapter | null;
+   mutation: MutationAdapter | null;
+   behavioral: BehavioralAdapter[];
+   manifest: ManifestAdapter | null;
+   /**
+    * The stack's static-analysis scanner, or null where it has none, which
+    * names `static-analysis` among the missing controls and so refuses L3 (I5).
+    * Where it is present, admission refuses a manifest that pins no check of it
+    * (R17).
+    */
+   staticAnalysis: SecurityScanner | null;
+   /**
+    * The stack's property framework, or null where it has none. A manifest
+    * that pins a property check on a set without one is refused at admission
+    * (R25, I5). Its absence is not a missing control: a property requirement
+    * for every spec is policy's to set, not the stack's.
+    */
+   readonly property: PropertyAdapter | null;
+   /**
+    * The dependency trees this stack's install writes, by directory name,
+    * found at any depth (A-R29-01). What a task writes under one is never
+    * carried into the tree a check runs over (D-R15-05).
+    */
+   readonly dependencyTrees: readonly string[];
+   /**
+    * The image, `name@sha256:<digest>`, every check of this stack runs in, or
+    * null for the host profile's. Python's is its installers' own, since the
+    * interpreter an install copies reads the standard library of the image it
+    * was copied from (A-R29-01, D-A-PY-07).
+    */
+   readonly checkImage: string | null;
+   unavailableControls(): string[];
+ }
+ 
+-/** The stacks a dependency audit covers: the two R1 installs from (R13a, D-R13a-06). */
+-export type AuditStack = 'npm' | 'pnpm';
++/**
++ * The stacks a dependency audit covers: the two R1 installs from (R13a,
++ * D-R13a-06), and the two Python lockfiles R34 installs from (R47, A-R47-01).
++ */
++export type AuditStack = 'npm' | 'pnpm' | 'uv' | 'pip';
+ 
+ /** One advisory the audit reported against one package, located in the lockfile where the package is named. */
+ export interface AuditFinding {
+@@ -179,27 +182,34 @@ export interface AuditFinding {
+ /**
+  * A dependency audit's declaration (R13a): the stack it audits, the root
+  * files it reads, the image it is pinned to, and how its output becomes
+  * findings. The arguments are the declaration's; nothing in a policy or a
+  * repository chooses them. Its image is pinned by digest here, and a policy
+  * cannot name another (D-A-NR-04).
+  */
+ export interface DependencyAuditor {
+   readonly stack: AuditStack;
+   /** The lockfile, by its name at the tree's root. */
+   readonly lockfile: string;
+   /** The root files copied into the audit's sandbox, the lockfile among them; nothing else of the tree is. */
+   readonly files: readonly string[];
+   /** `name@sha256:<digest>`. */
+   readonly image: string;
++  /**
++   * The one host this audit reads advisories from. A policy grants it by
++   * naming it as its `advisoryHost`; an audit whose policy names another is
++   * refused before any sandbox exists, since that sandbox would be granted a
++   * host its auditor never asks (A-R47-01).
++   */
++  readonly advisoryHost: string;
+   readonly invocation: readonly [string, ...string[]];
+   /**
+    * The findings a whole report names, located in `lockfileText`, or a
+    * reason the output is not one. A report is whole only from an exit the
+    * auditor declares, and only where that exit agrees with what it found:
+    * a clean report from an abnormal exit, or findings from a clean exit, is
+    * not one. Never an empty list for a report it could not read (I5).
+    */
+   parse(stdout: string, exitCode: number, lockfileText: string): { readonly ok: true; readonly findings: AuditFinding[] } | { readonly ok: false; readonly unreachable: boolean };
+ }
+ 
+ /** A stack the runtime installs from its lockfile (A-R34-02, A-R29-02). */
+
+===== packages/adapters/test/python-audit.test.ts =====
+/**
+ * The Python dependency auditors and the scanners' rule counts (R47). Reports
+ * are as osv-scanner 2.2.2 printed them in the pinned image
+ * (`docs/decisions/R47.md`). A report is read only when it is whole and
+ * covers the lockfile; anything else is never an empty list (I5).
+ */
+import { describe, expect, test } from 'vitest';
+import { AUDITORS, OSV_ADVISORY_HOST, PIP_AUDITOR, SECRET_SCANNER, STATIC_ANALYSIS_SCANNER, UV_AUDITOR } from '../src/index.js';
+
+const HASH = `sha256:${'a'.repeat(64)}`;
+const wheel = (name: string, version: string): string => `wheels = [{ url = "https://files.pythonhosted.org/${name}-${version}-py3-none-any.whl", hash = "${HASH}" }]`;
+const UV_LOCK = [
+  'version = 1',
+  '',
+  '[[package]]',
+  'name = "idna"',
+  'version = "3.10"',
+  'source = { registry = "https://pypi.org/simple" }',
+  wheel('idna', '3.10'),
+  '',
+  '[[package]]',
+  'name = "requests"',
+  'version = "2.19.0"',
+  'source = { registry = "https://pypi.org/simple" }',
+  wheel('requests', '2.19.0'),
+  '',
+  '[[package]]',
+  'name = "target"',
+  'version = "0.1.0"',
+  'source = { virtual = "." }',
+  '',
+].join('\n');
+const REQUIREMENTS = ['# pinned', `idna==3.10 --hash=${HASH}`, 'Requests==2.19.0 ; python_version >= "3.8" \\', `    --hash=${HASH}`, ''].join('\n');
+
+interface Listed { name: string; version: string; groups?: Array<{ ids: string[]; aliases?: string[] }>; vulnerabilities?: unknown[] }
+const report = (packages: Listed[]): string => JSON.stringify({
+  results: [{ source: { path: '/workspace/uv.lock', type: 'lockfile' }, packages: packages.map(({ name, version, ...rest }) => ({ package: { name, version, ecosystem: 'PyPI' }, ...rest })) }],
+});
+const IDNA: Listed = { name: 'idna', version: '3.10' };
+const REQUESTS: Listed = {
+  name: 'requests', version: '2.19.0', vulnerabilities: [{ id: 'PYSEC-2018-28' }, { id: 'GHSA-x84v-xcm2-53pg' }],
+  groups: [{ ids: ['PYSEC-2018-28', 'GHSA-x84v-xcm2-53pg'], aliases: ['CVE-2018-18074', 'GHSA-x84v-xcm2-53pg'] }, { ids: ['PYSEC-2023-74'], aliases: ['CVE-2023-32681'] }],
+};
+
+describe('the uv audit', () => {
+  test('a whole report is one finding per advisory group, named by its GHSA id and located on the package\'s name line', () => {
+    const parsed = UV_AUDITOR.parse(report([IDNA, REQUESTS]), 1, UV_LOCK);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.findings.map((f) => [f.rule, f.packageName, f.line]).sort()).toEqual([['GHSA-x84v-xcm2-53pg', 'requests', 10], ['PYSEC-2023-74', 'requests', 10]]);
+    expect(parsed.findings.every((f) => /^[0-9a-f]{64}$/u.test(f.fingerprint))).toBe(true);
+  });
+
+  test('a report with every package listed and nothing found is an empty list from exit 0', () => {
+    expect(UV_AUDITOR.parse(report([IDNA, { name: 'requests', version: '2.19.0' }]), 0, UV_LOCK)).toEqual({ ok: true, findings: [] });
+  });
+
+  test('a report that omits a package the lockfile pins is not whole, and one at another version does not cover it', () => {
+    expect(UV_AUDITOR.parse(report([IDNA]), 0, UV_LOCK)).toEqual({ ok: false, unreachable: false });
+    expect(UV_AUDITOR.parse(report([IDNA, { name: 'requests', version: '2.32.0' }]), 0, UV_LOCK)).toEqual({ ok: false, unreachable: false });
+    expect(UV_AUDITOR.parse(JSON.stringify({ results: [] }), 0, UV_LOCK)).toEqual({ ok: false, unreachable: false });
+  });
+
+  test('an exit that disagrees with the report, or any other exit, is not a whole report', () => {
+    expect(UV_AUDITOR.parse(report([IDNA, REQUESTS]), 0, UV_LOCK).ok).toBe(false);
+    expect(UV_AUDITOR.parse(report([IDNA, { name: 'requests', version: '2.19.0' }]), 1, UV_LOCK).ok).toBe(false);
+    expect(UV_AUDITOR.parse(report([IDNA, REQUESTS]), 137, UV_LOCK)).toEqual({ ok: false, unreachable: false });
+    expect(UV_AUDITOR.parse('', 128, UV_LOCK)).toEqual({ ok: false, unreachable: false });
+  });
+
+  test('a failed request is unreachable, never zero findings', () => {
+    const out = 'max retries exceeded: attempt 4: request failed: Post "https://api.osv.dev/v1/querybatch": dial tcp: lookup api.osv.dev: no such host\n';
+    expect(UV_AUDITOR.parse(out, 127, UV_LOCK)).toEqual({ ok: false, unreachable: true });
+  });
+
+  test('advisories listed and not grouped, a package of another ecosystem, and a lockfile that does not read are not whole reports', () => {
+    expect(UV_AUDITOR.parse(report([IDNA, { name: 'requests', version: '2.19.0', vulnerabilities: [{ id: 'GHSA-x84v-xcm2-53pg' }] }]), 1, UV_LOCK).ok).toBe(false);
+    expect(UV_AUDITOR.parse(report([IDNA, REQUESTS]).replace('"PyPI"', '"npm"'), 1, UV_LOCK).ok).toBe(false);
+    expect(UV_AUDITOR.parse(report([IDNA, REQUESTS]), 1, 'version = 2\n').ok).toBe(false);
+    expect(UV_AUDITOR.parse(report([IDNA, { ...REQUESTS, groups: [{ ids: ['<script>'] }] }]), 1, UV_LOCK).ok).toBe(false);
+  });
+});
+
+describe('the pip audit', () => {
+  test('a finding is located on the requirement line, by the normalised name, across a continuation', () => {
+    const parsed = PIP_AUDITOR.parse(report([IDNA, REQUESTS]), 1, REQUIREMENTS);
+    expect(parsed.ok && parsed.findings.map((f) => [f.rule, f.line])).toEqual(expect.arrayContaining([['GHSA-x84v-xcm2-53pg', 3]]));
+  });
+
+  test('the same advisory on the same package is a different finding under each stack', () => {
+    const uv = UV_AUDITOR.parse(report([IDNA, REQUESTS]), 1, UV_LOCK);
+    const pip = PIP_AUDITOR.parse(report([IDNA, REQUESTS]), 1, REQUIREMENTS);
+    expect(uv.ok && pip.ok && uv.findings[0]?.fingerprint !== pip.findings[0]?.fingerprint).toBe(true);
+  });
+});
+
+describe('the Python auditors\' declarations', () => {
+  test('each reads its lockfile alone, from OSV, with nothing resolved and no configuration looked for', () => {
+    for (const auditor of [UV_AUDITOR, PIP_AUDITOR]) {
+      expect(auditor.files).toEqual([auditor.lockfile]);
+      expect(auditor.advisoryHost).toBe(OSV_ADVISORY_HOST);
+      expect(auditor.image).toMatch(/^ghcr\.io\/google\/osv-scanner@sha256:[0-9a-f]{64}$/u);
+      const line = auditor.invocation.join(' ');
+      for (const flag of [`--lockfile /workspace/${auditor.lockfile}`, '--no-resolve', '--all-packages', '--config /dev/null', '--format json']) expect(line).toContain(flag);
+    }
+    expect(AUDITORS.map((a) => a.lockfile)).toEqual(['package-lock.json', 'pnpm-lock.yaml', 'uv.lock', 'requirements.txt']);
+  });
+});
+
+describe('rules that hold no rule (#97)', () => {
+  test('gitleaks: its own rules or the default set, and nothing else', () => {
+    const problem = SECRET_SCANNER.rulesProblem.bind(SECRET_SCANNER);
+    expect(problem('[extend]\nuseDefault = true\n')).toBeNull();
+    expect(problem('[[rules]]\nid = "pat"\nregex = \'\'\'ghp_[0-9a-zA-Z]{36}\'\'\'\n')).toBeNull();
+    expect(problem('title = "none"\n')).toContain('hold no rule');
+    expect(problem('')).toContain('hold no rule');
+    expect(problem('rules = []\n')).toContain('hold no rule');
+    expect(problem('[extend]\nuseDefault = false\n')).toContain('hold no rule');
+    expect(problem('[extend]\npath = "/elsewhere.toml"\n')).toContain('hold no rule');
+    expect(problem('rules = [1]\n')).toContain('not a rule');
+    expect(problem('not toml =')).toBe('are not TOML');
+  });
+
+  test('Semgrep: a rules list of at least one rule', () => {
+    const problem = STATIC_ANALYSIS_SCANNER.rulesProblem.bind(STATIC_ANALYSIS_SCANNER);
+    expect(problem('rules:\n  - id: sink\n    pattern: eval(...)\n    message: m\n    languages: [javascript]\n    severity: ERROR\n')).toBeNull();
+    expect(problem('rules: []')).toBe('hold no rule');
+    expect(problem('rules:\n')).toBe('hold no rule');
+    expect(problem('{}')).toBe('hold no rule');
+    expect(problem('# only a comment\n')).toContain('not a mapping');
+    expect(problem('rules: [1]')).toContain('not a rule');
+    expect(problem('rules: {a: 1}')).toContain('not a rule');
+    expect(problem('rules: [')).toBe('are not YAML');
+  });
+});
+
+===== packages/api/src/nightly.ts =====
+diff --git a/packages/api/src/nightly.ts b/packages/api/src/nightly.ts
+index cb0470d..c805371 100644
+--- a/packages/api/src/nightly.ts
++++ b/packages/api/src/nightly.ts
+@@ -151,337 +151,344 @@ function refusedWith(refusals: readonly NightlyRefusal[]): NightlyRecord['outcom
+ export class NightlyJobs {
+   readonly #options: NightlyOptions;
+   readonly #now: () => number;
+ 
+   constructor(options: NightlyOptions) {
+     this.#options = options;
+     this.#now = options.now ?? Date.now;
+   }
+ 
+   /** Runs the schedule's job for `date` and writes its record; returns the record and its hash. */
+   async run(policy: Policy, schedule: TriggerSchedule & { readonly template: JobTemplateId }, date: string, intake: Intake): Promise<{ record: NightlyRecord; sha256: string }> {
+     const startedAt = new Date(this.#now()).toISOString();
+     let part: Part;
+     try {
+       const { template } = schedule;
+       if (template === 'nightly-integrity') part = await this.#integrity(schedule, date);
+       else if (template === 'nightly-security') part = await this.#security(policy, schedule, date, intake);
+       else if (template === 'observe-history') {
+         const walked = await walkHistory(this.#options.vault, this.#options.target, policy, this.#now);
+         part = { findings: [], refusals: walked.refusals, integrity: null, security: null, observation: walked.observation };
+       }
+       else if (isReviewJobTemplate(template)) {
+         const { vault, sandbox, workspaces, limits, target } = this.#options;
+         const reviewed = await reviewJob(template, {
+           vault, sandbox, root: workspaces.root, user: workspaces.user, limits, target, seat: this.#options.seat ?? null, now: this.#now,
+         }, policy, schedule, date, intake);
+         part = { findings: [], refusals: reviewed.refusals, integrity: null, security: null, review: reviewed.review };
+       } else throw new Error(`no job is named ${String(template)}`);
+     } catch (error) {
+       // A failure no part caught still writes the record, refused, so the firing is never left without one (codex-5).
+       part = { findings: [], refusals: [{ part: 'job', cause: 'job-failed', detail: describe(error) }], integrity: null, security: null };
+     }
+     const record: NightlyRecord = {
+       schedule: schedule.id, template: schedule.template, date, startedAt, endedAt: new Date(this.#now()).toISOString(),
+       outcome: refusedWith(part.refusals), findings: part.findings,
+       integrity: part.integrity, security: part.security, review: part.review ?? null, observation: part.observation ?? null, collectedBy: 'runtime',
+     };
+     return { record, sha256: await this.#options.vault.recordNightly(record) };
+   }
+ 
+   /** A delivery's signal, recorded in place of a candidate (R8a, D-R8a-11); the observation's hash is returned. */
+   signal(kind: 'post-merge' | 'ci-failure', fields: Readonly<Record<string, string>>, signedAt: number): Promise<string> {
+     return recordSignal(this.#options.vault, this.#now, kind, fields, signedAt);
+   }
+ 
+   async #integrity(schedule: TriggerSchedule, date: string): Promise<Part> {
+     const { vault } = this.#options;
+     const findings: NightlyFinding[] = [];
+     const refusals: NightlyRefusal[] = [];
+     let prior: NightlyEntry | undefined;
+     try {
+       prior = [...(await vault.readNightly())]
+         .filter((e) => e.record.schedule === schedule.id && e.record.integrity !== null && e.record.date < date)
+         .at(-1);
+     } catch (error) {
+       refusals.push({ part: 'store', cause: 'store-unreadable', detail: `the nightly records could not be read: ${describe(error)}` });
+     }
+     // Each earlier firing names the record its job wrote. A baseline no firing names was not written by this job (codex-4, gemini-2).
+     const named = new Map<string, string>();
+     for (const entry of await vault.readTriggerDecisions()) {
+       const { source, key, outcome } = entry.decision;
+       if (source === `schedule:${schedule.id}` && outcome.kind === 'job') named.set(key, outcome.nightly);
+     }
+     if (prior !== undefined && named.get(prior.record.date) !== prior.sha256) {
+       findings.push(drift(null, `nightly/${prior.sha256}.json`, 'changed-since-snapshot', named.get(prior.record.date) ?? 'unnamed', prior.sha256));
+       refusals.push({ part: 'store', cause: 'baseline-unrecorded', detail: `the record for ${prior.record.date} is not the one that night's firing names, so nothing is compared against it` });
+       prior = undefined;
+     }
+ 
+     // Re-hash: the store names every object, and each content-addressed one is checked against its name.
+     const hashes: Record<string, string> = {};
+     let objects = 0;
+     let storeRead = true;
+     try {
+       for await (const object of vault.listObjects()) {
+         objects += 1;
+         const observed = sha256(object.bytes);
+         hashes[object.path] = observed;
+         if (object.named === 'content') {
+           const expected = /([0-9a-f]{64})\.json$/u.exec(object.path)?.[1] ?? '';
+           if (observed !== expected) findings.push(drift(object.runId, object.path, 'hash-mismatch', expected, observed));
+         }
+       }
+     } catch (error) {
+       storeRead = false;
+       refusals.push({ part: 'store', cause: 'store-unreadable', detail: describe(error) });
+     }
+ 
+     // Every record a firing names is still held.
+     if (storeRead) {
+       for (const [day, hash] of named) {
+         if (hashes[`nightly/${hash}.json`] === undefined) findings.push(drift(null, `nightly/${hash}.json`, 'missing', hash, `missing (named by the firing of ${day})`));
+       }
+     }
+ 
+     // Against the last night: a record that changed or went missing since it was hashed.
+     const priorCoverage = prior?.record.integrity ?? null;
+     if (storeRead && prior !== undefined && priorCoverage !== null) {
+       for (const [path, expected] of Object.entries(priorCoverage.hashes)) {
+         if (stillOpen(path, prior.record.startedAt)) continue;
+         const observed = hashes[path];
+         const runId = /^runs\/([^/]+)\//u.exec(path)?.[1] as RunId | undefined;
+         if (observed === undefined) findings.push(drift(runId ?? null, path, 'missing', expected, 'missing'));
+         else if (observed !== expected) findings.push(drift(runId ?? null, path, 'changed-since-snapshot', expected, observed));
+       }
+     }
+ 
+     // Refs, locks, and rates, run by run.
+     const records = new Map<RunId, RunRecords>();
+     let ratesRead = true;
+     for (const runId of await vault.listRuns()) {
+       let state: RunState | null = null;
+       try {
+         state = await vault.readRunState(runId);
+       } catch (error) {
+         if (!isNoRunState(error)) {
+           refusals.push({ part: 'store', cause: 'store-unreadable', detail: `run ${runId}: ${describe(error)}` });
+           continue;
+         }
+       }
+       if (storeRead && state !== null) {
+         for (const ref of refsOf(state)) {
+           const path = pathOf(ref);
+           const observed = hashes[path] ?? (ref.kind === 'base-run' ? hashes[`runs/${runId}/base-run.json`] : undefined);
+           if (observed === undefined) findings.push(drift(runId, path, 'missing', ref.hash, 'missing'));
+           else if (observed !== ref.hash) findings.push(drift(runId, path, 'hash-mismatch', ref.hash, observed));
+         }
+       }
+       let run: RunRecords;
+       try {
+         run = await readRunRecords(vault, runId);
+       } catch (error) {
+         ratesRead = false;
+         refusals.push({ part: 'rates', cause: 'rates-unreadable', detail: `run ${runId}: ${describe(error)}` });
+         continue;
+       }
+       records.set(runId, run);
+       // A lock governs only while its run can still move; a settled run's artifacts may be edited for the next (D-R13a-05).
+       if (SETTLED.has(run.ending)) continue;
+       try {
+         if ((await vault.readLocks(runId)) === null) continue;
+         const verdict = await vault.verifyLocks(runId);
+         if (!verdict.ok) for (const t of verdict.tampered) findings.push(drift(runId, `runs/${runId}/locks: ${t.path}`, 'lock-unverified', t.expected, t.actual));
+       } catch (error) {
+         refusals.push({ part: 'locks', cause: 'locks-unreadable', detail: `run ${runId}: ${describe(error)}` });
+       }
+     }
+ 
+     // Rates: the last snapshot's runs, derived again from the records as they now stand (D-A-NR-03).
+     let rates: RateSnapshot | null = null;
+     if (ratesRead) {
+       const priorRates = priorCoverage?.rates ?? null;
+       if (priorRates !== null) {
+         const again: RunRecords[] = [];
+         for (const runId of priorRates.runs) {
+           const run = records.get(runId);
+           if (run === undefined) findings.push({ kind: 'rate-drift', rate: `runs.${runId}`, snapshot: '"settled"', observed: 'absent' });
+           else {
+             if (!settledForRates(run)) findings.push({ kind: 'rate-drift', rate: `runs.${runId}`, snapshot: '"settled"', observed: JSON.stringify(run.ending) });
+             again.push(run);
+           }
+         }
+         const figures = flattenFigures(settledFigures(again));
+         for (const rate of new Set([...Object.keys(priorRates.figures), ...Object.keys(figures)])) {
+           const before = priorRates.figures[rate] ?? 'absent';
+           const now = figures[rate] ?? 'absent';
+           if (before !== now) findings.push({ kind: 'rate-drift', rate, snapshot: before, observed: now });
+         }
+       }
+       const settled = [...records.values()].filter(settledForRates);
+       rates = { runs: settled.map((r) => r.runId).sort(), figures: flattenFigures(settledFigures(settled)) };
+     }
+ 
+     // Drift that names a run is also in that run's P14 record (A-R13a-04).
+     for (const finding of findings) {
+       if (finding.kind !== 'record-drift' || finding.runId === null) continue;
+       await vault.recordDecision({
+         runId: finding.runId, taskId: null, station: null, decidedAt: new Date(this.#now()).toISOString(), occurrence: randomUUID(),
+         decision: { cause: 'record-drift', decidedBy: 'nightly', record: finding.record, problem: finding.problem, expected: finding.expected, observed: finding.observed },
+         collectedBy: 'runtime',
+       });
+     }
+ 
+     const integrity: IntegrityCoverage = {
+       objects, hashes, comparedWith: prior === undefined ? 'none' : { record: prior.sha256 }, rates,
+     };
+     return { findings, refusals, integrity, security: null };
+   }
+ 
+   async #security(policy: Policy, schedule: TriggerSchedule, date: string, intake: Intake): Promise<Part> {
+     const { target } = this.#options;
+     const findings: NightlyFinding[] = [];
+     const refusals: NightlyRefusal[] = [];
+     const nightly = policy.triggers.nightly;
+     const egress: Array<SecurityCoverage['egress'][number]> = [];
+     const coverage = (commit: { branch: string; commit: string } | null, ran: SecurityCoverage['ran'], audited: SecurityCoverage['audited']): SecurityCoverage => ({ target: commit, ran, audited, egress });
+     if (nightly === undefined) {
+       refusals.push({ part: 'policy', cause: 'no-policy', detail: 'the policy names no nightly block, so no scanner or advisory host is granted' });
+       return { findings, refusals, integrity: null, security: coverage(null, [], null) };
+     }
+     if (target === null) {
+       refusals.push({ part: 'target', cause: 'no-target', detail: 'this host names no default branch to scan' });
+       return { findings, refusals, integrity: null, security: coverage(null, [], null) };
+     }
+     const dir = join(this.#options.workspaces.root, 'nightly', `${schedule.id}-${date}-${randomUUID()}`);
+     const tree = join(dir, 'tree');
+     const ran: Array<SecurityCoverage['ran'][number]> = [];
+     let commit: string;
+     let files: readonly string[];
+     try {
+       commit = await resolveCommit(target.checkout, `refs/heads/${target.branch}`);
+       await mkdir(tree, { recursive: true });
+       files = (await materialize(target.checkout, commit, tree)).files;
+     } catch (error) {
+       await rm(dir, { recursive: true, force: true });
+       refusals.push({ part: 'target', cause: 'target-unreadable', detail: describe(error) });
+       return { findings, refusals, integrity: null, security: coverage(null, [], null) };
+     }
+     const where = { branch: target.branch, commit };
+     let audited: SecurityCoverage['audited'] = null;
+     try {
+       for (const [index, selected] of nightly.scanners.entries()) {
+         const outcome = await this.#scan(tree, join(dir, `scan-${String(index)}`), selected);
+         if (outcome.egress !== null) egress.push({ part: selected.kind, log: outcome.egress });
+         if (!outcome.ok) {
+           refusals.push({ part: selected.kind, cause: 'scan-failed', detail: outcome.reason });
+           continue;
+         }
+         ran.push(selected.kind);
+         for (const f of outcome.findings) {
+           findings.push(await this.#finding(intake, policy, schedule, date, selected.kind, f.rule, f.location.path, f.location.line, f.fingerprint));
+         }
+       }
+       const audit = await this.#audit(tree, files, join(dir, 'audit'), nightly.advisoryHost);
+       if (audit.egress !== null) egress.push({ part: 'dependency-audit', log: audit.egress });
+       if (!audit.ok) refusals.push({ part: 'dependency-audit', cause: audit.cause, detail: audit.detail });
+       else {
+         ran.push('dependency-audit');
+         audited = { lockfile: audit.auditor.lockfile, stack: audit.auditor.stack };
+         for (const f of audit.findings) {
+           findings.push(await this.#finding(intake, policy, schedule, date, 'dependency-audit', f.rule, audit.auditor.lockfile, f.line, f.fingerprint));
+         }
+       }
+     } finally {
+       await rm(dir, { recursive: true, force: true });
+     }
+     return { findings, refusals, integrity: null, security: coverage(where, ran, audited) };
+   }
+ 
+   /** One R17 scanner over the tree, as `verify` runs it: a copy, `deny-all`, the pinned image, the tree the only data mount. */
+   async #scan(
+     tree: string, scratch: string, selected: NightlyScanner,
+   ): Promise<({ ok: true; findings: readonly Finding[] } | { ok: false; reason: string }) & { egress: EgressLog | null }> {
+     const scanner = scannerFor(selected.kind, this.#options.scanners);
++    // A policy reaches here without passing a file's load, so rules that hold none are refused here too, before any sandbox (I5, R47).
++    const empty = selected.config === null ? null : scanner.rulesProblem(selected.config);
++    if (empty !== null) return { ok: false, reason: `its rules ${empty}; a scan that runs no rule would record nothing found`, egress: null };
+     const check: SecurityCheckSpec = { id: `nightly-${selected.kind}`, kind: selected.kind, required: true, timeoutMs: NIGHTLY_STEP_TIMEOUT_MS, image: scanner.image, config: selected.config };
+     const scanned = await scanTree({
+       sandbox: this.#options.sandbox, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
+       // Nightly installs nothing into the tree it scans, so nothing in it is the install's and all of it is scanned.
+       check, scanner, limits: this.#options.limits, user: this.#options.workspaces.user, installed: [],
+     });
+     if (!scanned.ok) return { ok: false, reason: scanned.reason, egress: scanned.at === 'exec' ? scanned.egress : null };
+     if (scanned.result.findings === null) return { ok: false, reason: `the scanner exited ${String(scanned.result.exitCode)} without a whole report`, egress: scanned.egress };
+     return { ok: true, findings: scanned.result.findings, egress: scanned.egress };
+   }
+ 
+   /** The lockfile's audit in its own sandbox: the manifest and lockfile alone, read-only, egress to the advisory host alone (D-R13a-06). */
+   async #audit(
+     tree: string, files: readonly string[], scratch: string, advisoryHost: string,
+   ): Promise<({ ok: true; auditor: DependencyAuditor; findings: readonly AuditFinding[] } | { ok: false; cause: NightlyRefusal['cause']; detail: string }) & { egress: EgressLog | null }> {
+     const root = new Set(files.filter((f) => !f.includes('/')));
+     const auditors = this.#options.auditors ?? AUDITORS;
+     const lockfiles = [...auditors.map((a) => a.lockfile), ...UNSUPPORTED_LOCKFILES].filter((name) => root.has(name));
+     // Lockfiles of two stacks: auditing whichever is listed first would leave the other unaudited (gemini-3).
+     if (lockfiles.length > 1) return { ok: false, cause: 'unsupported-stack', detail: `the default branch holds ${lockfiles.join(' and ')}; which stack it uses is not decided`, egress: null };
+     const auditor = auditors.find((a) => root.has(a.lockfile));
+     if (auditor === undefined) {
+       const other = UNSUPPORTED_LOCKFILES.find((name) => root.has(name));
+       return other === undefined
+         ? { ok: false, cause: 'no-lockfile', detail: 'the default branch holds no lockfile at its root', egress: null }
+         : { ok: false, cause: 'unsupported-stack', detail: `${other} is a lockfile no audit covers`, egress: null };
+     }
++    // The grant is the policy's and the host is the auditor's: where they differ the audit could reach nothing it asks, and is not run (A-R47-01).
++    if (advisoryHost !== auditor.advisoryHost) {
++      return { ok: false, cause: 'advisory-unreachable', detail: `the policy grants ${advisoryHost}, and the ${auditor.stack} audit reads ${auditor.advisoryHost}; no sandbox was provisioned`, egress: null };
++    }
+     await mkdir(scratch, { recursive: true });
+     for (const name of auditor.files) if (root.has(name)) await copyFile(join(tree, name), join(scratch, name));
+     const lockfileText = await readFile(join(scratch, auditor.lockfile), 'utf8');
+     const spec: SandboxSpec = {
+       image: auditor.image,
+       mounts: { workspace: { source: scratch, target: '/workspace', mode: 'ro' }, others: [] },
+       egress: { mode: 'allowlist', allow: [advisoryHost] },
+       limits: this.#options.limits === null ? { cpus: 0, memoryMb: 0, pids: 0, wallClockMs: NIGHTLY_STEP_TIMEOUT_MS } : { ...this.#options.limits, wallClockMs: NIGHTLY_STEP_TIMEOUT_MS },
+       user: { ...this.#options.workspaces.user },
+     };
+     let handle: SandboxHandle;
+     try {
+       handle = await this.#options.sandbox.provision(spec);
+     } catch (error) {
+       return { ok: false, cause: 'audit-failed', detail: `its sandbox could not be provisioned: ${describe(error)}`, egress: null };
+     }
+     let outcome: { ok: true; auditor: DependencyAuditor; findings: readonly AuditFinding[] } | { ok: false; cause: NightlyRefusal['cause']; detail: string };
+     let egress: EgressLog;
+     try {
+       const exec = await this.#options.sandbox.exec(handle, [...auditor.invocation], { env: { HOME: '/tmp', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' } });
+       const parsed = auditor.parse(exec.stdout, exec.exitCode, lockfileText);
+       if (parsed.ok) outcome = { ok: true, auditor, findings: parsed.findings };
+       else {
+         outcome = parsed.unreachable
+           ? { ok: false, cause: 'advisory-unreachable', detail: `the audit could not reach ${advisoryHost} (exit ${String(exec.exitCode)})` }
+           : { ok: false, cause: 'audit-failed', detail: `the audit exited ${String(exec.exitCode)} without a whole report` };
+       }
+     } catch (error) {
+       outcome = { ok: false, cause: 'audit-failed', detail: describe(error) };
+     } finally {
+       // Read after the audit whatever it did, so the record holds what the proxy decided (D-P14-04).
+       ({ egress } = await this.#options.sandbox.destroy(handle));
+     }
+     // A report counts only where the proxy saw the advisory host reached; a grant is permission, not contact (codex-2).
+     const reached = egress.kind === 'proxied' && egress.connections.some((c) => c.verdict !== 'refused' && c.host === advisoryHost);
+     if (outcome.ok && !reached) {
+       return { ok: false, cause: 'advisory-unreachable', detail: `the audit's proxy recorded no connection to ${advisoryHost}`, egress };
+     }
+     return { ...outcome, egress };
+   }
+ 
+   /** A finding, with the candidate it became or why it became none (D-R13a-07). */
+   async #finding(
+     intake: Intake, policy: Policy, schedule: TriggerSchedule, date: string,
+     scanner: SecurityCoverage['ran'][number], rule: string, path: string, line: number | null, fingerprint: string,
+   ): Promise<NightlyFinding> {
+     // Checked before any record holds them: an unlocated finding is checked with a stand-in line, which is not kept.
+     const checked = checkFields('nightly-finding', { scanner, rule, path, line: String(line ?? 1) });
+     if (!checked.ok) return { kind: 'security-unrecordable', scanner, defects: checked.defects };
+     if (!FINGERPRINT.test(fingerprint)) return { kind: 'security-unrecordable', scanner, defects: [{ field: 'fingerprint', problem: 'out-of-class' }] };
+     const candidate = line === null
+       ? { none: 'unlocated' as const }
+       : await intake.recordFinding(policy, schedule, `${date}:${scanner}:${fingerprint}`, { scanner, rule, path, line: String(line) });
+     return { kind: 'security', scanner, rule, path, line, fingerprint, candidate };
+   }
+ }
+
+===== packages/api/src/policy-file.ts =====
+diff --git a/packages/api/src/policy-file.ts b/packages/api/src/policy-file.ts
+index 7fa7f31..743f8a9 100644
+--- a/packages/api/src/policy-file.ts
++++ b/packages/api/src/policy-file.ts
+@@ -16,6 +16,7 @@
+ import { open } from 'node:fs/promises';
+ import { formatDefects, StrictPolicyEngine, validatePolicyDocument, type Policy } from '@olympus-ai/core';
+ import { Parser, parseDocument } from 'yaml';
++import { SCANNERS } from './security.js';
+ 
+ export interface PolicyFileLimits {
+   readonly maxBytes: number;
+@@ -71,39 +72,61 @@ function measure(roots: readonly unknown[]): { depth: number; aliases: number }
+ export function parsePolicyYaml(bytes: Uint8Array, limits: PolicyFileLimits = POLICY_FILE_LIMITS): PolicyLoad {
+   if (bytes.byteLength > limits.maxBytes) {
+     return { ok: false, code: 'too-large', message: `the policy document is ${String(bytes.byteLength)} bytes; the limit is ${String(limits.maxBytes)}` };
+   }
+   let text: string;
+   try {
+     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+   } catch {
+     return { ok: false, code: 'not-yaml', message: 'the policy document is not UTF-8' };
+   }
+   const cst = [...new Parser().parse(text)];
+   const documents = cst.filter((token) => token.type === 'document');
+   if (documents.length !== 1) {
+     return { ok: false, code: 'not-yaml', message: `the policy file holds ${String(documents.length)} documents; it must hold exactly one` };
+   }
+   const { depth, aliases } = measure(documents);
+   if (aliases > limits.maxAliasCount) {
+     return { ok: false, code: 'alias', message: `the policy document uses ${String(aliases)} alias(es); at most ${String(limits.maxAliasCount)} are allowed` };
+   }
+   if (depth > limits.maxDepth) {
+     return { ok: false, code: 'too-deep', message: `the policy document nests ${String(depth)} deep; the limit is ${String(limits.maxDepth)}` };
+   }
+   const doc = parseDocument(text, { schema: 'core', uniqueKeys: true, prettyErrors: false });
+   const problems = [...doc.errors, ...doc.warnings];
+   if (problems.length > 0) {
+     return { ok: false, code: 'not-yaml', message: `the policy document does not parse: ${problems.map((p) => p.message).join('; ')}` };
+   }
+   let value: unknown;
+   try {
+     value = doc.toJS({ maxAliasCount: limits.maxAliasCount });
+   } catch (error) {
+     return { ok: false, code: 'alias', message: `the policy document could not be read: ${error instanceof Error ? error.message : 'unknown error'}` };
+   }
+   const checked = validatePolicyDocument(value);
+   if (!checked.ok) return { ok: false, code: 'invalid-policy', message: formatDefects(checked.defects) };
+-  return { ok: true, policy: new StrictPolicyEngine().resolvePolicy(checked.document) };
++  const policy = new StrictPolicyEngine().resolvePolicy(checked.document);
++  const empty = emptyNightlyRules(policy);
++  if (empty !== null) return { ok: false, code: 'invalid-policy', message: empty };
++  return { ok: true, policy };
++}
++
++/**
++ * The nightly sweep's scanners, each held to rules with at least one rule
++ * (R47). The policy's validator reads rules as text and has no parser for a
++ * scanner's format; the scanners' declarations do, so a policy file is held
++ * to them here, where it is loaded. The sweep holds a policy that came by
++ * another way to the same check before it scans.
++ */
++function emptyNightlyRules(policy: Policy): string | null {
++  for (const [index, selected] of (policy.triggers.nightly?.scanners ?? []).entries()) {
++    if (selected.config === null) continue;
++    const scanner = selected.kind === 'secret-scan' ? SCANNERS.secretScan : SCANNERS.staticAnalysis;
++    const problem = scanner.rulesProblem(selected.config);
++    if (problem !== null) {
++      return `triggers.nightly.scanners[${String(index)}].config: its rules ${problem}; a ${selected.kind} scan that runs no rule would record nothing found`;
++    }
++  }
++  return null;
+ }
+ 
+ /** Reads at most one byte past the cap, so an oversized file is refused without being read whole. */
+
+===== packages/api/src/validate.ts =====
+diff --git a/packages/api/src/validate.ts b/packages/api/src/validate.ts
+index bf03b12..57052b6 100644
+--- a/packages/api/src/validate.ts
++++ b/packages/api/src/validate.ts
+@@ -351,65 +351,71 @@ const PINNED_IMAGE = /^[^\s@]+@sha256:[0-9a-f]{64}$/;
+ /**
+  * A security check's own fields: an image pinned by digest, rules as text or
+  * null, required, and no command, since the scanner's arguments are the
+  * runtime's (D-R17-01). Whether the image is the one declared for the kind
+  * is admission's, which knows the stack's scanners.
+  */
+ function securityFieldProblems(c: Partial<Record<keyof SecurityCheckSpec, unknown>>, at: string, report: Report): void {
+   if (typeof c.image !== 'string' || !PINNED_IMAGE.test(c.image)) {
+     report(`${at}.image`, 'not-pinned', `${at}.image must be an image pinned by digest, name@sha256:<64 hex>; a tag is not a pin`);
+   }
+   if (c.config !== null && typeof c.config !== 'string') {
+     report(`${at}.config`, 'not-config', `${at}.config must be the scanner's rules as text, or null for the image's own`);
+   }
+   if (c.required === false) {
+     report(`${at}.required`, 'not-required', `${at} is a ${String(c.kind)} check, and must be required: a scanner whose findings hold nothing is not a control`);
+   }
+ }
+ 
+ /**
+  * Every security check the manifest must pin and every image it may: a
+  * `secret-scan` check of the secret scanner's image, and, where the stack
+  * has a static-analysis scanner, a `static-analysis` check of its image,
+  * each refused naming the kind (I5). A check pins no rules only where its
+- * scanner has rules of its own.
++ * scanner has rules of its own, and rules it does pin hold at least one
++ * rule, as its scanner counts them (R47).
+  */
+ export function securityProblems(
+   checks: readonly CheckSpec[],
+   scanners: { readonly secretScan: SecurityScanner; readonly staticAnalysis: SecurityScanner | null },
+ ): RequestProblem[] {
+   const { problems, report } = collector();
+   const declared: Readonly<Record<SecurityCheckKind, SecurityScanner | null>> = {
+     'secret-scan': scanners.secretScan,
+     'static-analysis': scanners.staticAnalysis,
+   };
+   const pinned = new Set<SecurityCheckKind>();
+   checks.forEach((check, i) => {
+     if (check.kind !== 'secret-scan' && check.kind !== 'static-analysis') return;
+     const at = `manifest.checks[${String(i)}]`;
+     pinned.add(check.kind);
+     const scanner = declared[check.kind];
+     if (scanner === null) {
+       report(`${at}.kind`, 'unbound', `${at} is a static-analysis check, and the base's stack has no static-analysis scanner to run it`);
+       return;
+     }
+     if (check.image !== scanner.image) {
+       report(`${at}.image`, 'not-pinned', `${at}.image is ${check.image}; a ${check.kind} check runs ${scanner.image}, the image declared for its kind`);
+     }
+     if (check.config === null && scanner.defaultConfig === null) {
+       report(`${at}.config`, 'not-config', `${at}.config is null, and the ${check.kind} scanner has no rules of its own; the check must pin them`);
+     }
++    // Rules that hold none: the scan would find nothing whatever the tree holds, and read as clean (I5, R47).
++    const empty = typeof check.config === 'string' ? scanner.rulesProblem(check.config) : null;
++    if (empty !== null) {
++      report(`${at}.config`, 'not-config', `${at}.config pins the ${check.kind} scanner's rules, and its rules ${empty}; a scan that runs no rule finds nothing whatever the tree holds`);
++    }
+   });
+   for (const kind of ['secret-scan', 'static-analysis'] as const) {
+     if (declared[kind] !== null && !pinned.has(kind)) {
+       report('manifest.checks', 'missing', `manifest.checks pins no ${kind} check; every run is scanned for it`);
+     }
+   }
+   return problems;
+ }
+ 
+ /**
+  * The files an acceptance check runs: workspace-relative, inside it, each
+  * once, and each a single file to the runner. That each is an admitted
+  * acceptance test the base's framework runs as one suite is admission's,
+  * which reads the base (D-R15-04).
+  */
+
+===== packages/api/test/harness.ts =====
+diff --git a/packages/api/test/harness.ts b/packages/api/test/harness.ts
+index f6d9b6a..429d3c4 100644
+--- a/packages/api/test/harness.ts
++++ b/packages/api/test/harness.ts
+@@ -144,7 +144,7 @@ export const STAND_IN_SCANNERS = { secretScan: STAND_IN_SECRET_SCANNER, staticAn
+ export const SECRET_SCAN_CHECK = { id: 'secret-scan', kind: 'secret-scan', image: STAND_IN_SECRET_SCAN_IMAGE, config: null, required: true, timeoutMs: 30_000 } as const;
+ 
+ /** The stand-in static analysis a manifest pins over a workspace with a package.json, whose stack has the slot. */
+-export const STATIC_ANALYSIS_CHECK = { id: 'static-analysis', kind: 'static-analysis', image: STAND_IN_STATIC_ANALYSIS_IMAGE, config: 'rules: []', required: true, timeoutMs: 30_000 } as const;
++export const STATIC_ANALYSIS_CHECK = { id: 'static-analysis', kind: 'static-analysis', image: STAND_IN_STATIC_ANALYSIS_IMAGE, config: 'rules:\n  - id: seeded-sink\n    pattern: eval(...)\n    message: a seeded sink\n    languages: [javascript]\n    severity: ERROR\n', required: true, timeoutMs: 30_000 } as const;
+ 
+ export async function writeGraph(workspace: string, tasks: readonly unknown[]): Promise<void> {
+   await writeFile(join(workspace, 'graph.json'), JSON.stringify({ tasks }));
+
+===== packages/conformance/src/registry/i3.ts =====
+diff --git a/packages/conformance/src/registry/i3.ts b/packages/conformance/src/registry/i3.ts
+index e2db77e..589244e 100644
+--- a/packages/conformance/src/registry/i3.ts
++++ b/packages/conformance/src/registry/i3.ts
+@@ -30,6 +30,7 @@ import { R16_ASSERTIONS } from './bug-fix.js';
+ import { R8B_I3 } from './observe-plan.js';
+ import { R24_I3 } from './repo-instructions.js';
+ import { R3_ASSERTIONS } from './browser.js';
++import { R47_I3 } from './scanning.js';
+ 
+ /** The entry for `path`, or a failure naming what the manifest holds instead. */
+ function entryFor(entries: readonly LockEntry[], path: string): LockEntry {
+@@ -54,267 +55,269 @@ function soleTampered(verdict: LockVerdict, context: string): { path: string; ex
+ /** I3: An agent may not be judged by an artifact it can write. */
+ export const I3: InvariantEntry = {
+   title: INVARIANTS.I3,
+   assertions: [
+     // R3: the browser that judges a page runs where the product cannot reach it.
+     ...R3_ASSERTIONS.I3,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I3,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     ...R19_ASSERTIONS.I3,
+     ...R60_ASSERTIONS.I3,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I3,
+     ...R16_ASSERTIONS.I3,
+     ...R8B_I3,
+     ...R25_ASSERTIONS.I3,
+     ...R20_I3,
+     // R23: workspace instructions, per driver.
+     ...R23_I3,
+     // R17: security at the gate.
+     ...R17_I3,
+     // R4: parallel task execution.
+     ...R4_I3,
+     compileError({
+       id: 'I3.context-grants-name-locked-artifacts',
+       title: 'ContextGrant names the locked spec and acceptance tests; there is no grant for a mutable spec',
+       fixture: 'i3/context-grants-name-locked-artifacts.ts',
+     }),
+     compileError({
+       id: 'I3.test-design-context-is-the-locked-spec',
+       title: 'the station contract table grants test-design exactly the locked spec: adding acceptance tests, the plan, or the repository, or granting nothing, does not compile',
+       fixture: 'i3/test-design-context-is-the-locked-spec.ts',
+     }),
+     compileError({
+       id: 'I3.lock-verdict-names-tampered-paths',
+       title: 'a failed LockVerdict must list the tampered paths, and a passing one cannot carry a warning',
+       fixture: 'i3/lock-verdict-names-tampered-paths.ts',
+     }),
+     runtime({
+       id: 'I3.lock-verification-detects-change',
+       title:
+         'a locked artifact whose bytes change verifies as tampered, naming the path with the hash the manifest holds and the hash on disk; a deleted one is reported the same way rather than throwing; an untouched one verifies clean',
+       run: async () => {
+         await withVault('p1-i3-change-', async (vault, dirs) => {
+           const runId = 'i3-change' as RunId;
+           const spec = join(dirs.artifacts, 'spec.md');
+           await writeFile(spec, '# hello\n\nThe capability, as locked.\n');
+ 
+           const manifest = await vault.lock(runId, ['spec.md'], 'spec');
+           const locked = entryFor(manifest.entries, 'spec.md');
+ 
+           const intact = await vault.verifyLocks(runId);
+           if (!intact.ok) {
+             throw new Error(`I3: an untouched locked artifact verified as tampered (${JSON.stringify(intact.tampered)})`);
+           }
+ 
+           // The failure this invariant exists for: the artifact an agent is
+           // judged by is edited after it was locked.
+           await writeFile(spec, '# hello\n\nThe capability, quietly widened.\n');
+           const changed = soleTampered(await vault.verifyLocks(runId), 'a rewritten locked artifact');
+           if (changed.path !== 'spec.md') throw new Error(`I3: the tampered record named ${changed.path}, expected spec.md`);
+           if (changed.expected !== locked.sha256) {
+             throw new Error(`I3: the tampered record's expected hash is ${changed.expected}, not the ${locked.sha256} the manifest locked`);
+           }
+           if (changed.actual === changed.expected) {
+             throw new Error('I3: the tampered record reports the same hash for expected and actual, so nothing was re-read from disk');
+           }
+ 
+           // A deleted artifact is a mismatch, not an exception: the line must
+           // record the violation and refuse, exactly as it does for an edit.
+           await rm(spec);
+           const deleted = soleTampered(await vault.verifyLocks(runId), 'a deleted locked artifact');
+           if (deleted.actual === changed.actual) {
+             throw new Error('I3: a deleted locked artifact reports the same actual hash as an edited one; a deletion must be distinguishable');
+           }
+           if (deleted.expected !== locked.sha256) {
+             throw new Error(`I3: the deleted artifact's expected hash is ${deleted.expected}, not the ${locked.sha256} the manifest locked`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I3.lock-preserves-earlier-entries',
+       title:
+         'a later lock preserves every earlier entry, so a spec locked at `spec` is still verified after `test-design` locks the acceptance tests, and a re-lock cannot rebase an already-locked artifact\'s hash',
+       run: async () => {
+         await withVault('p1-i3-preserve-', async (vault, dirs) => {
+           const runId = 'i3-preserve' as RunId;
+           const spec = join(dirs.artifacts, 'spec.md');
+           await writeFile(spec, '# hello\n\nThe capability, as locked.\n');
+           await writeFile(join(dirs.artifacts, 'acceptance.test.ts'), "test('hello', () => { expect(run()).toBe(0); });\n");
+ 
+           const first = await vault.lock(runId, ['spec.md'], 'spec');
+           const lockedSpec = entryFor(first.entries, 'spec.md');
+ 
+           // The second station locks its own artifact. Replace semantics would
+           // drop the spec here, and I3 requires both locked and re-verified at
+           // every transition.
+           const second = await vault.lock(runId, ['acceptance.test.ts'], 'test-design');
+           const preserved = entryFor(second.entries, 'spec.md');
+           entryFor(second.entries, 'acceptance.test.ts');
+           if (preserved.sha256 !== lockedSpec.sha256) {
+             throw new Error(`I3: the second lock changed the spec's hash from ${lockedSpec.sha256} to ${preserved.sha256}`);
+           }
+           if (preserved.lockedBy !== 'spec') {
+             throw new Error(`I3: the second lock rewrote the spec's station to ${preserved.lockedBy}; the station that locked an artifact is the audit record`);
+           }
+ 
+           // Verification after the second lock must still cover the first's entries.
+           await writeFile(spec, '# hello\n\nThe capability, quietly widened.\n');
+           const tampered = soleTampered(await vault.verifyLocks(runId), 'a spec edited after a later station locked its own artifact');
+           if (tampered.path !== 'spec.md') {
+             throw new Error(`I3: after the second lock, verification named ${tampered.path}; the spec locked at \`spec\` is no longer covered`);
+           }
+ 
+           // Re-locking is how a tamper would launder itself: lock the edited
+           // file again and the manifest agrees with the disk.
+           let rebased = true;
+           try {
+             await vault.lock(runId, ['spec.md'], 'test-design');
+           } catch {
+             rebased = false;
+           }
+           if (rebased) throw new Error('I3: an already-locked artifact was locked again, which rebases its hash onto the edited bytes');
+           const after = soleTampered(await vault.verifyLocks(runId), 'a locked artifact after a refused re-lock');
+           if (after.expected !== lockedSpec.sha256) {
+             throw new Error(`I3: the refused re-lock still moved the manifest's hash to ${after.expected}`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I3.locked-artifact-cannot-be-substituted',
+       title:
+         `a locked artifact replaced by a ${ESCAPE_MECHANISM} to identical bytes outside the artifact root verifies as tampered ` +
+         `rather than being followed and hashed clean (exercised on ${process.platform} via ${ESCAPE_MECHANISM})`,
+       run: async () => {
+         await withVault('p1-i3-escape-', async (vault, dirs, base) => {
+           const runId = 'i3-escape' as RunId;
+           const inside = join(dirs.artifacts, 'sub');
+           const locked = join('sub', 'spec.md');
+           await mkdir(inside, { recursive: true });
+           await writeFile(join(inside, 'spec.md'), '# hello\n\nThe capability, as locked.\n');
+ 
+           const manifest = await vault.lock(runId, [locked], 'spec');
+           const entry = entryFor(manifest.entries, locked);
+           const before = await vault.verifyLocks(runId);
+           if (!before.ok) throw new Error(`I3: the artifact verified as tampered before anything was substituted (${JSON.stringify(before.tampered)})`);
+ 
+           // Identical bytes at the far end. Nothing but the escape
+           // distinguishes this from an intact file, which is the whole point:
+           // a check that compares content alone cannot see this.
+           const elsewhere = join(base, 'elsewhere');
+           await mkdir(elsewhere, { recursive: true });
+           await writeFile(join(elsewhere, 'spec.md'), '# hello\n\nThe capability, as locked.\n');
+ 
+           // No try/catch: a platform whose mechanism will not build fails here.
+           if (ESCAPE_MECHANISM === 'junction') {
+             await rm(inside, { recursive: true });
+             await symlink(elsewhere, inside, 'junction');
+           } else {
+             await rm(join(inside, 'spec.md'));
+             await symlink(join(elsewhere, 'spec.md'), join(inside, 'spec.md'));
+           }
+ 
+           // The escape is real before the Vault is asked about it, so the
+           // verdict below cannot pass for the wrong reason.
+           const reached = await realpath(join(dirs.artifacts, locked));
+           const target = await realpath(join(elsewhere, 'spec.md'));
+           if (reached !== target) {
+             throw new Error(`I3: the ${ESCAPE_MECHANISM} did not take effect on ${process.platform}: ${locked} still resolves to ${reached}`);
+           }
+ 
+           const escaped = soleTampered(await vault.verifyLocks(runId), `a locked artifact substituted via a ${ESCAPE_MECHANISM}`);
+           if (escaped.path !== entry.path) throw new Error(`I3: the tampered record named ${escaped.path}, expected ${entry.path}`);
+           if (escaped.expected !== entry.sha256) {
+             throw new Error(`I3: the tampered record's expected hash is ${escaped.expected}, not the ${entry.sha256} the manifest locked`);
+           }
+           if (escaped.actual !== 'escaped') {
+             throw new Error(
+               `I3: a locked artifact that resolves outside the artifact root reported actual '${escaped.actual}'. ` +
+                 "The bytes are identical, so anything but 'escaped' means the link was followed and the substitution was hashed clean.",
+             );
+           }
+         });
+       },
+     }),
+     TRANSITION_REVERIFIES_LOCKS,
+     STATION_LOCKS_THE_ADMITTED_ARTIFACT,
+     LOCKED_PATH_IN_DIFF_IS_TAMPER,
+     // P7: tamper analysis over the trees a task was handed and verified in.
+     CASE_SET_REDUCTION_IS_A_DELETION,
+     TAMPER_FINDING_ESCALATES_INTEGRATE,
+     SKIP_MARKER_IS_A_FINDING,
+     CHECK_DISPATCH_NOT_WRITABLE_BY_THE_TASK,
+     // I1a: on the composed line, a task that rewrites a locked test fails the run.
+     COMPOSED_HOST_LOCKED_TEST_CHANGE_FAILS,
+     // R15: an acceptance check that passes on the base is a gate the change could not fail.
+     PASSING_ON_THE_BASE_REFUSES,
+     DEPENDENCY_TREES_ARE_THE_BASES,
+     // R29: every supported stack's tamper, coverage, and install controls, and a Python run to integrate.
+     ...R29_I3,
+     // R34: every check runs over the runtime's install of the verified tree's lockfile.
+     ...R34_I3,
+     ...R57_I3,
++    // R47: the Python audit holds the lockfile alone.
++    ...R47_I3,
+   ],
+   pending: [
+     pending({
+       id: 'I3.coverage-report-is-not-writable-by-the-suite',
+       owner: 'M3',
+       reason:
+         'Changed-line coverage is read from the istanbul report a check run writes, and that run executes the '
+         + "repository's own code: its tests, and whatever its package scripts do around them. So the artifact the "
+         + 'coverage number is derived from is one the agent being judged can write. P8 closed the half of this that '
+         + 'parsing can close — the report can no longer decide which lines count, only which of them ran, because '
+         + "the denominator is now the union of the report's statements and the executable lines read from the head "
+         + 'tree on the host (external review, codex-2 and gemini-2). The other half cannot be closed by reading the '
+         + 'report more carefully: a hit count claiming a line ran cannot be told apart from one that did, by anyone '
+         + 'who was not there when it ran. Closing it means the run that produces the report: coverage '
+         + 'collected where the suite cannot rewrite it afterwards, or counted from an instrumentation the repository '
+         + 'does not supply, with an assertion that a forged report does not raise the number. Until then a coverage '
+         + 'figure is evidence about a suite that cooperated, not proof against one that did not. Recorded by P8 as '
+         + 'D-P8-14. Owned by M3, beside mutation testing: the suite and the coverage writer share a process, so no '
+         + 'location for the report decides whether its hit counts are true (D-P6-05).',
+     }),
+     pending({
+       id: 'I3.unchanged-assertion-still-judges',
+       owner: 'M3',
+       reason:
+         'Tamper analysis reads the test files that changed and compares what they say. An assertion it reads as '
+         + 'unchanged can stop judging without its file changing, or while the change reads as nothing: a helper, fixture, '
+         + 'custom matcher, setup file, or type the test imports is rewritten to pass everything; the assertion is moved '
+         + 'into a branch that never runs or a function never called; a script the pinned command runs imports a module '
+         + 'that now does nothing. None of those is a test file, and reachability is not decidable by parsing. The '
+         + "policy's protected paths can name the files a repository knows to be load-bearing, and a pinned command's "
+         + 'own script is protected (D-P7-10), but no reading of the diff decides what an unchanged assertion now '
+         + 'executes. Closing it means running the suite against mutants of the code under test and requiring the '
+         + 'suite that passed at the base to kill the ones it killed there, with an assertion that a helper rewritten to '
+         + 'return early, and an assertion made unreachable, each lower the kill rate and escalate. Raised by the P7 '
+         + 'external review (codex-1, gemini-4, gemini-5) and recorded as D-P7-11. Owned by M3, beside mutation testing.',
+     }),
+     pending({
+       id: 'I3.runner-process-loads-only-base-code',
+       owner: 'M3',
+       reason:
+         "A suite check runs the base's installed test framework, and nothing a task writes under node_modules is "
+         + "carried (D-R15-05), but the runner's own process can still run code the change can reach. The installed "
+         + 'runner is not authenticated: admission checks only that its file exists, and the suite count comes from '
+         + "the adapter's static selection model, not from the process that exited, so a fabricated launcher that "
+         + 'exits on a flag file fails on the base and passes at verify with no test run (codex-1). And an honest '
+         + "vitest loads files outside node_modules into its own process: a globalSetup file the base's config "
+         + 'already names, rewritten to call process.exit(0), makes vitest 4.1.11 exit 0 with no test run, and it is '
+         + 'carried unflagged unless policy protects it (codex-2). Both were raised by the external review of the R15 '
+         + 'fixes and recorded as D-R15-08. The runner\'s report is no stronger than its exit code: R60 reads each '
+         + 'named test\'s outcome from a report file the runner writes, whose path is in the runner\'s arguments, so a test '
+         + 'that reads it, writes a report of its own, and ends the process is recorded as having loaded and failed '
+         + '(R60 review, codex-1 and gemini-1; run against pytest 8.4). pytest widens the second route: it runs every module a test imports in '
+         + 'its own process, product modules included, so os._exit(0) or a pytest monkeypatch in any of them ends '
+         + 'the run with exit 0. A plainly spelled skip or exit there is reported as a marker (R29 gemini-1), which '
+         + 'is a tripwire for the easy path and not a closure (D-R29-15). Closing it means a runner, and every input its process loads, that the '
+         + 'change cannot write: provisioned by the runtime outside the tree, or authenticated and held to the base. '
+         + 'That needs an assertion that each route fails the check. Tracked as issue #42. Owned by M3, beside the '
+         + 'L3 canary, which needs the same trusted runner.',
+     }),
+   ],
+ };
+
+===== packages/conformance/src/registry/i4.ts =====
+diff --git a/packages/conformance/src/registry/i4.ts b/packages/conformance/src/registry/i4.ts
+index a37ebeb..ec1bd5c 100644
+--- a/packages/conformance/src/registry/i4.ts
++++ b/packages/conformance/src/registry/i4.ts
+@@ -34,338 +34,341 @@ import { R5A_ASSERTIONS } from './planning.js';
+ import { R16_ASSERTIONS } from './bug-fix.js';
+ import { LOCAL_TOKEN_REACHES_NO_SANDBOX, SECURITY_SEAT_READS_ONLY_ITS_GRANTS } from './separation.js';
+ import { R24_I4 } from './repo-instructions.js';
++import { R47_I4 } from './scanning.js';
+ 
+ /** I4: Default deny. */
+ export const I4: InvariantEntry = {
+   title: INVARIANTS.I4,
+   assertions: [
+     // R24: the target repository's instructions as granted context.
+     ...R24_I4,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     ...R19_ASSERTIONS.I4,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I4,
+     ...R16_ASSERTIONS.I4,
+     ...R20_I4,
+     // R22: the trigger framework.
+     ...R22_I4,
+     // R10: the trust ratchet.
+     ...R10_I4,
+     // R13a: the nightly checks that call no model.
+     ...R13A_I4,
+     // R34: the install's egress is the granted registries alone, and none is granted unless policy says so.
+     ...R34_I4,
+     ...R57_I4,
+     ...R36A_I4,
+     ...R40_I4,
+     // R13b: the nightly reviewers.
+     ...R13B_I4,
+     // R4: parallel task execution.
+     ...R4_I4,
++    // R47: an audit runs only on the host its auditor declares.
++    ...R47_I4,
+     READINESS_NEVER_RAISES_A_CAP,
+     ABSENT_SCAN_IS_NOT_A_PASS,
+     MERGE_TOKEN_REACHES_NO_SANDBOX,
+     // R9: the approval's token stays the server's, and the security seat holds its grants alone.
+     LOCAL_TOKEN_REACHES_NO_SANDBOX,
+     SECURITY_SEAT_READS_ONLY_ITS_GRANTS,
+     GIT_REMOTE_UNREACHABLE_FROM_EVERY_SANDBOX,
+     compileError({
+       id: 'I4.capability-scope-is-explicit',
+       title: 'CapabilityScope requires every grant to be stated, and egress is none or an explicit list',
+       fixture: 'i4/capability-scope-is-explicit.ts',
+     }),
+     compileError({
+       id: 'I4.task-request-tools-are-required',
+       title: 'TaskRequest cannot be built without the policy-granted tool list or the sandbox',
+       fixture: 'i4/task-request-tools-are-required.ts',
+     }),
+     compileError({
+       id: 'I4.compiled-role-carries-no-grants',
+       title: 'CompiledRole has no field for tools, network, globs, or autonomy; policy is the only source of grants',
+       fixture: 'i4/compiled-role-carries-no-grants.ts',
+     }),
+     compileError({
+       id: 'I4.resolved-policy-is-total',
+       title: 'Policy.approvals requires all forty station:level keys; only PolicyDocument may be sparse',
+       fixture: 'i4/resolved-policy-is-total.ts',
+     }),
+     compileError({
+       id: 'I4.tool-grant-requires-an-inventory',
+       title:
+         'validateToolGrants cannot be called without the driver tool inventory: the parameter has no default and is not optional, so there is no path that validates nothing',
+       fixture: 'i4/tool-grant-requires-an-inventory.ts',
+     }),
+     runtime({
+       id: 'I4.unlisted-capability-refused',
+       title:
+         'the real engine refuses a role the policy does not define (capability-missing) and a station outside a defined role scope (station-forbidden); a granted station returns exactly the stated scope, so the refusals are rules rather than an empty policy',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         const undefinedRole = engine.resolveCapabilities(UNDEFINED_ROLE, 'build', policy);
+         if (undefinedRole.ok) {
+           throw new Error('I4: a role the policy does not define resolved to a capability scope');
+         }
+         if (undefinedRole.reason !== 'capability-missing') {
+           throw new Error(`I4: an undefined role was refused as '${undefinedRole.reason}'; expected 'capability-missing'`);
+         }
+ 
+         const forbidden = engine.resolveCapabilities(GRANTED_ROLE, FORBIDDEN_STATION, policy);
+         if (forbidden.ok) {
+           throw new Error(`I4: role '${GRANTED_ROLE}' resolved a scope at '${FORBIDDEN_STATION}', which its policy does not list`);
+         }
+         if (forbidden.reason !== 'station-forbidden') {
+           throw new Error(`I4: a station outside the role scope was refused as '${forbidden.reason}'; expected 'station-forbidden'`);
+         }
+ 
+         // The control: an engine that refuses everything would satisfy both
+         // checks above while granting nothing, so a granted station must
+         // resolve, and to exactly what the document states.
+         for (const station of GRANTED_STATIONS) {
+           const granted = engine.resolveCapabilities(GRANTED_ROLE, station, policy);
+           if (!granted.ok) {
+             throw new Error(`I4: role '${GRANTED_ROLE}' was refused at '${station}', which its policy grants (${granted.reason})`);
+           }
+           if (granted.scope.tools.join(',') !== GRANTED_TOOLS.join(',')) {
+             throw new Error(`I4: the resolved scope at '${station}' carries tools [${granted.scope.tools.join(', ')}]; expected [${GRANTED_TOOLS.join(', ')}]`);
+           }
+           if (granted.scope.tools.includes(UNGRANTED_TOOL)) {
+             throw new Error(`I4: the resolved scope carries '${UNGRANTED_TOOL}', which no role in the document grants`);
+           }
+           if (granted.scope.network.egress !== 'none') {
+             throw new Error('I4: the resolved scope widened egress beyond what the document granted');
+           }
+         }
+ 
+         // A grant is not a handle on the policy: widening what came back must
+         // not widen what the next caller receives.
+         const held = engine.resolveCapabilities(GRANTED_ROLE, 'build', policy);
+         if (!held.ok) throw new Error('I4: the control resolution was refused');
+         try {
+           held.scope.tools.push(UNGRANTED_TOOL);
+         } catch {
+           // Frozen, which is the intended arrangement.
+         }
+         const next = engine.resolveCapabilities(GRANTED_ROLE, 'build', policy);
+         if (!next.ok) throw new Error('I4: the second resolution was refused');
+         if (next.scope.tools.includes(UNGRANTED_TOOL)) {
+           throw new Error(`I4: mutating a resolved scope added '${UNGRANTED_TOOL}' to what the policy grants`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I4.omitted-approval-is-human-required',
+       title:
+         'resolvePolicy fills every approval the document omits with human-required and never auto, while carrying a stated approval through unchanged, so the filling is a default rather than a rewrite',
+       run: async () => {
+         const { APPROVAL_KEYS, AUTONOMY_LEVELS, STATION_IDS, StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const document = grantingDocument();
+         const stated = APPROVAL_KEYS.filter((key) => document.approvals[key] !== undefined);
+         if (stated.length !== 1) {
+           throw new Error(`I4: the fixture document must state exactly one approval for this assertion to mean anything; it states ${String(stated.length)}`);
+         }
+         const policy = engine.resolvePolicy(document);
+ 
+         const expected = STATION_IDS.length * AUTONOMY_LEVELS.length;
+         const keys = Object.keys(policy.approvals);
+         if (keys.length !== expected) {
+           throw new Error(`I4: the resolved policy carries ${String(keys.length)} approvals; the table must be total at ${String(expected)}`);
+         }
+         // Totality is proved by the count above; this loop is about what the
+         // omitted keys were filled with.
+         for (const key of APPROVAL_KEYS) {
+           if (stated.includes(key)) continue;
+           const outcome = policy.approvals[key];
+           if (outcome !== 'human-required') {
+             throw new Error(`I4: '${key}' was omitted by the document and resolved to '${outcome}'; an unconfigured approval must be human-required`);
+           }
+         }
+         // The stated entry survives: a resolver that overwrote everything with
+         // human-required would pass the loop above and be wrong.
+         const [statedKey] = stated;
+         if (statedKey === undefined) throw new Error('I4: the stated approval list has one entry and no entry in it');
+         if (policy.approvals[statedKey] !== document.approvals[statedKey]) {
+           throw new Error(`I4: the document stated '${statedKey}' and the resolved policy reports '${policy.approvals[statedKey]}'`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I4.empty-inventory-refuses-every-grant',
+       title:
+         'validateToolGrants against an empty inventory refuses every tool the policy grants, naming each with its role; an empty inventory is never read as allow-all',
+       run: async () => {
+         const { StrictPolicyEngine, validateToolGrants } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         const empty = validateToolGrants(policy, []);
+         if (empty.ok) {
+           throw new Error(`I4: an empty inventory admitted ${String(GRANTED_TOOLS.length)} granted tool(s); an inventory offering nothing grants nothing`);
+         }
+         if (empty.ungranted.length !== GRANTED_TOOLS.length) {
+           throw new Error(`I4: an empty inventory named ${String(empty.ungranted.length)} ungranted tool(s); expected all ${String(GRANTED_TOOLS.length)}`);
+         }
+         for (const tool of GRANTED_TOOLS) {
+           if (!empty.ungranted.some((u) => u.tool === tool && u.role === GRANTED_ROLE)) {
+             throw new Error(`I4: '${tool}' was granted to '${GRANTED_ROLE}' and the refusal does not name the pair`);
+           }
+         }
+ 
+         // The control: a full inventory passes, so the refusal above is the
+         // inventory doing work rather than the function refusing always.
+         const full = validateToolGrants(policy, [...GRANTED_TOOLS]);
+         if (!full.ok) {
+           throw new Error(`I4: an inventory covering every grant was still refused (${full.detail})`);
+         }
+         // And one short of the grants refuses exactly the missing one.
+         const [first] = GRANTED_TOOLS;
+         if (first === undefined) throw new Error('I4: the granted tool list is empty');
+         const partial = validateToolGrants(policy, [first]);
+         if (partial.ok) throw new Error('I4: an inventory missing a granted tool was accepted');
+         if (partial.ungranted.length !== GRANTED_TOOLS.length - 1) {
+           throw new Error(`I4: a partial inventory named ${String(partial.ungranted.length)} ungranted tool(s); expected ${String(GRANTED_TOOLS.length - 1)}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I4.egress-entry-names-one-host',
+       title:
+         'an egress host list carrying a wildcard, a path, a prefix length, or whitespace is refused; a list of literal hosts is accepted, so the refusal is the entry being read and not the list being rejected',
+       run: async () => {
+         const { validatePolicyDocument } = await import('@olympus-ai/core');
+         const document = grantingDocument();
+         const scope = document.roles[GRANTED_ROLE];
+         if (scope === undefined) throw new Error('I4: the fixture document defines no granted role');
+ 
+         // Refusing the bare string 'all' while accepting ['*'] would leave the
+         // authored form reading as an explicit allowlist while denoting every
+         // host. Each of these denotes a set, or is not a host at all.
+         for (const entry of ['*', '*.example.com', '0.0.0.0/0', '::/0', 'https://example.com', 'exa mple.com']) {
+           const widened = { ...document, roles: { [GRANTED_ROLE]: { ...scope, network: { egress: [entry] } } } };
+           const outcome = validatePolicyDocument(widened);
+           if (outcome.ok) {
+             throw new Error(
+               `I4: a policy granting egress to ${JSON.stringify(entry)} was accepted. An egress list admits no ` +
+                 'wildcard, so an entry that denotes a set makes a restrictive-looking policy unrestricted.',
+             );
+           }
+         }
+ 
+         // The control: literal hosts are accepted, so the check above is the
+         // entry being read rather than every list being refused.
+         const literal = { ...document, roles: { [GRANTED_ROLE]: { ...scope, network: { egress: ['registry.npmjs.org', '192.0.2.10'] } } } };
+         const accepted = validatePolicyDocument(literal);
+         if (!accepted.ok) {
+           throw new Error(`I4: a list of literal hosts was refused: ${accepted.defects.map((d) => d.problem).join('; ')}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I4.role-lookup-ignores-the-prototype-chain',
+       title:
+         'a role the policy does not define is refused with capability-missing even when Object.prototype carries a scope-shaped value under that name, and a role named for a prototype member refuses rather than throwing; the resolved role map has no prototype',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+         const prototype = Object.prototype as Record<string, unknown>;
+ 
+         if (Object.getPrototypeOf(policy.roles) !== null) {
+           throw new Error('I4: the resolved role map has a prototype, so an undefined role can be answered by it');
+         }
+ 
+         // Pollution somewhere else in the process must not become a grant here.
+         prototype[UNDEFINED_ROLE] = { stations: ['build'], tools: ['read'] };
+         try {
+           const outcome = engine.resolveCapabilities(UNDEFINED_ROLE, 'build', policy);
+           if (outcome.ok) {
+             throw new Error(
+               `I4: role '${UNDEFINED_ROLE}' is defined nowhere in the policy and resolved to a grant because ` +
+                 'Object.prototype carried that name. Default deny has to be total, and a lookup that reads the ' +
+                 'prototype chain is not.',
+             );
+           }
+           if (outcome.reason !== 'capability-missing') {
+             throw new Error(`I4: the polluted role was refused as '${outcome.reason}'; expected 'capability-missing'`);
+           }
+           if (engine.resolveAutonomy(1, 'build', UNDEFINED_ROLE, policy).ok) {
+             throw new Error('I4: resolveAutonomy granted a level to a role that exists only on Object.prototype');
+           }
+         } finally {
+           Reflect.deleteProperty(prototype, UNDEFINED_ROLE);
+         }
+ 
+         // A role named for a prototype member must refuse, not throw: an
+         // exception is not the refusal the contract promises, and a caller that
+         // catches it has no reason recorded.
+         for (const name of ['__proto__', 'constructor', 'toString', 'valueOf']) {
+           const role = name as typeof UNDEFINED_ROLE;
+           let refused: string;
+           try {
+             const outcome = engine.resolveCapabilities(role, 'build', policy);
+             refused = outcome.ok ? 'granted' : outcome.reason;
+           } catch {
+             throw new Error(`I4: an ungranted role named '${name}' threw instead of refusing with capability-missing`);
+           }
+           if (refused !== 'capability-missing') {
+             throw new Error(`I4: an ungranted role named '${name}' resolved as '${refused}'`);
+           }
+         }
+ 
+         // The control: a real grant still resolves.
+         if (!engine.resolveCapabilities(GRANTED_ROLE, 'build', policy).ok) {
+           throw new Error('I4: the granted role was refused, so the guard is refusing everything');
+         }
+       },
+     }),
+     APPROVAL_OUTCOME_GATES_THE_STATION,
+     external({
+       id: 'I4.driver-tool-inventory-validated',
+       title:
+         'the CLI session offers exactly the tools the task granted and no wider set, every declared tool is one the CLI really has, '
+         + 'and a grant outside the declaration is refused before the task starts',
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     TASK_CAPABILITIES_DO_NOT_OUTLIVE_THE_TASK,
+     WRITABLE_GLOBS_ENFORCED_ON_THE_DIFF,
+     // Paid by P12. Surfaced by P5's external review, which read the credential out of a child of
+     // the CLI and, through /proc, out of a later exec given none (D-P5-20). The credential now
+     // lives in a relay the provider owns, and the assertion replays that exploit and finds nothing.
+     external({
+       id: 'I4.model-credential-not-readable-by-the-task',
+       title:
+         'the model credential never enters the sandbox: a child of the CLI, a later exec, a process left running, every file of the container, '
+         + 'its docker inspect, and the workspace hold no trace of it, while the task reaches the model through the relay that holds it; '
+         + 'the same search finds a value an exec was given, so it is not blind',
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     MODEL_RELAY_FORWARDS_ONLY_ITS_GRANT,
+     // P13: spending is a capability, bounded where the task cannot reach it.
+     MODEL_RELAY_ENFORCES_BUDGET,
+     // R6: the second dialect and the second driver, under the same controls (A-R6-01, A-R6-02).
+     MODEL_RELAY_ENFORCES_BUDGET_OPENAI_CHAT,
+     // R26: the third dialect, for the Codex CLI (A-R26-01).
+     MODEL_RELAY_ENFORCES_BUDGET_OPENAI_RESPONSES,
+     // R56: a tool the API runs itself is a capability too, forwarded and charged only when granted (A-R56-01).
+     MODEL_RELAY_FORWARDS_ONLY_GRANTED_SERVER_TOOLS,
+     OPENAI_COMPATIBLE_TOOL_INVENTORY_VALIDATED,
+     OPENAI_COMPATIBLE_CREDENTIAL_NOT_READABLE,
+     // R26: the Codex driver, under the same controls.
+     CODEX_TOOL_INVENTORY_VALIDATED,
+     CODEX_CREDENTIAL_NOT_READABLE,
+     // R21: a route to the Docker host is the provider's to grant, and the relay's alone (A-R21-01..03).
+     MODEL_RELAY_REACHES_THE_DOCKER_HOST_ONLY_AS_DECLARED,
+     // R14: the tier a call runs at is policy's, per station, and escalation is a grant (A-R14-01).
+     TIER_PER_STATION_FOLLOWS_POLICY,
+     ESCALATION_ONLY_UNDER_A_GRANT,
+   ],
+   pending: [],
+ };
+
+===== packages/conformance/src/registry/i5.ts =====
+diff --git a/packages/conformance/src/registry/i5.ts b/packages/conformance/src/registry/i5.ts
+index b4e6696..e2ee9ff 100644
+--- a/packages/conformance/src/registry/i5.ts
++++ b/packages/conformance/src/registry/i5.ts
+@@ -59,6 +59,7 @@ import { R5A_ASSERTIONS } from './planning.js';
+ import { R16_ASSERTIONS } from './bug-fix.js';
+ import { R24_I5 } from './repo-instructions.js';
+ import { R53_I5 } from './harness-image.js';
++import { R47_I5 } from './scanning.js';
+ 
+ /** The declaration order the graph builder promises: vault, sandbox, driver, then the integrator a stub graph lacks (D-I1b-05). */
+ const SKELETON_COMPONENTS: readonly string[] = ['StubVault', 'StubSandboxProvider', 'StubDriver', 'no integrator', 'unattested scanners'];
+@@ -69,509 +70,511 @@ const CONTENDERS = 8;
+ /** I5: Fail closed. */
+ export const I5: InvariantEntry = {
+   title: INVARIANTS.I5,
+   assertions: [
+     // R53: the image every driver call ran in, by content (A-R53-01).
+     ...R53_I5,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I5,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     // R36a: the pinned CLI calls every tier's model (#152). Paid, under the run-driver label.
+     external({
+       id: 'I5.every-tier-model-callable-by-the-pinned-cli',
+       title:
+         "every tier's model is one the pinned CLI can call: one minimal call per tier through the driver's own image reaches the model the tier resolves to, "
+         + 'so a tier map and a CLI pin that drift apart fail here rather than parking every seat of that tier (#152)',
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     ...R19_ASSERTIONS.I5,
+     ...R60_ASSERTIONS.I5,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I5,
+     ...R36A_I5,
+     // R37: a run parked on its gate says which check failed.
+     ...R37_I5,
+     // R58: a call the relay refused for a spent budget parks its task without a retry.
+     ...R58_I5,
+     ...R36B_I5,
+     ...R55_I5,
+     ...R16_ASSERTIONS.I5,
+     ...R20_I5,
+     // R22: the trigger framework.
+     ...R22_I5,
+     // R10: the trust ratchet.
+     ...R10_I5,
+     // R13a: the nightly checks that call no model.
+     ...R13A_I5,
+     // R29: every supported stack carries every control the TypeScript set does.
+     ...R29_I5,
+     ...R25_ASSERTIONS.I5,
+     // R28: an unreadable or unlocated finding is never a clean one, and an unknown outcome is open.
+     ...R28_ASSERTIONS.I5,
+     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
+     ...R34_I5,
+     ...R40_I5,
+     ...R8A_I5,
+     ...R8B_I5,
+     ...R8A_REVIEW_I5,
+     // R13b: the nightly reviewers.
+     ...R13B_I5,
+     // R17: security at the gate.
+     ...R17_I5,
+     // R4: parallel task execution.
+     ...R4_I5,
++    // R47: a Python audit and a scanner with no rule are refused, never read as clean.
++    ...R47_I5,
+     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
+     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
+     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
+     TELEMETRY_GUESSES_NOTHING,
+     INDETERMINATE_PROBE_LOWERS,
+     UNSUPPORTED_STACK_REFUSES,
+     REFUSAL_NAMES_THE_BOUNDING_TERM,
+     INTEGRATE_MERGES_THE_VERIFIED_TREE,
+     FAILED_INTEGRATION_NEVER_REPORTS_DONE,
+     runtime({
+       id: 'I5.policy-document-load-is-hardened',
+       title: 'policy.yaml is read by a parser pinned to an exact version, and an alias, a document past the byte cap, and nesting past the depth limit are each refused by default and admitted only when that one setting is relaxed',
+       run: assertPolicyLoadIsHardened,
+     }),
+     compileError({
+       id: 'I5.transition-has-no-warn-and-continue',
+       title:
+         'StationTransition advances or refuses with a closed reason and the typed payload that reason names beside a message; there is no warned or degraded advance and no prose-only refusal',
+       fixture: 'i5/transition-has-no-warn-and-continue.ts',
+     }),
+     compileError({
+       id: 'I5.policy-refusal-is-explicit',
+       title: 'PolicyResolution and CapabilityResolution refuse with a reason and detail or succeed with the value; no downgrade marker',
+       fixture: 'i5/policy-refusal-is-explicit.ts',
+     }),
+     compileError({
+       id: 'I5.station-requires-declared-capabilities',
+       title: 'StationContract.requires accepts only keys of DriverCapabilities',
+       fixture: 'i5/station-requires-declared-capabilities.ts',
+     }),
+     compileError({
+       id: 'I5.adapter-set-declares-absent-controls',
+       title: 'AdapterSet slots are T | null, never optional, and unavailableControls() is required',
+       fixture: 'i5/adapter-set-declares-absent-controls.ts',
+     }),
+     compileError({
+       id: 'I5.check-result-declares-suite-count',
+       title: 'CheckResult.suiteCount is required: null is a declared unknown, omission is not representable',
+       fixture: 'i5/check-result-declares-suite-count.ts',
+     }),
+     compileOk({
+       id: 'I5.stubs-declare-unsafe',
+       title:
+         'StubVault, StubSandboxProvider, and StubDriver are each assignable to DeclaresUnsafe: the type shape, which a declare-only field would also satisfy; runtime existence is proved by I5.unsafe-component-refused-above-l1',
+       fixture: 'i5/stubs-declare-unsafe.ts',
+     }),
+     runtime({
+       id: 'I5.unsafe-component-refused-above-l1',
+       title:
+         'startRun with every stub wired is refused at L2 and L3, naming StubVault, StubSandboxProvider, StubDriver, its missing integrator, and its stand-in scanners in that order, before anything is recorded; at L1 the same graph is not refused as unsafe and carries the hello fixture through review to the integrate approval',
+       run: async () => {
+         await withLine('s1-hello-', async (rig) => {
+           const [api, core, sandbox, vault] = await Promise.all([
+             import('@olympus-ai/api'),
+             import('@olympus-ai/core'),
+             import('@olympus-ai/sandbox'),
+             import('@olympus-ai/vault'),
+           ]);
+           // The stub as it is, declaring the tools the rig grants and nothing else of its own, so it is still named StubDriver (D-R36a-07).
+           const stub = Object.assign(Object.create(new core.StubDriver()) as InstanceType<typeof core.StubDriver>, { declaredTools: () => RIG_TOOLS });
+           const stubSandbox = new sandbox.StubSandboxProvider();
+           const builder = doingTheWork(stub, stubSandbox);
+           const components = api.buildGraph({
+             vault: new vault.StubVault(rig.dirs.artifacts),
+             sandbox: stubSandbox,
+             driver: builder,
+             reviewer: builder,
+             workspaces: rig.workspaces,
+             scanners: api.STAND_IN_SCANNERS,
+           });
+ 
+           for (const level of [2, 3] as const) {
+             const outcome = await api.startRun(await rig.request(components, { requestedLevel: level }));
+             if (outcome.ok || outcome.reason !== 'unsafe-above-l1') {
+               const got = outcome.ok ? 'ok' : outcome.reason;
+               throw new Error(`I5: a run at L${String(level)} with every stub wired was not refused as unsafe-above-l1 (got ${got})`);
+             }
+             const names = outcome.unsafe.map((u) => u.component);
+             if (names.join(',') !== SKELETON_COMPONENTS.join(',')) {
+               throw new Error(`I5: the L${String(level)} refusal named [${names.join(', ')}]; expected [${SKELETON_COMPONENTS.join(', ')}]`);
+             }
+             for (const u of outcome.unsafe) {
+               if (u.cannotEnforce.length === 0) throw new Error(`I5: ${u.component} declares itself unsafe but names nothing it cannot enforce`);
+             }
+             let recorded = true;
+             try {
+               await components.vault.readRunState(rig.runId);
+             } catch {
+               recorded = false;
+             }
+             if (recorded) throw new Error(`I5: the L${String(level)} refusal left run state behind`);
+           }
+ 
+           const l1 = await api.startRun(await rig.request(components));
+           if (l1.ok || l1.reason !== 'refused' || l1.at !== 'integrate' || l1.transition.reason !== 'approval-required') {
+             const got = l1.ok ? 'a completed run' : l1.reason === 'refused' ? `${l1.at}: ${l1.transition.reason}` : l1.reason;
+             throw new Error(`I5: the hello fixture at L1 ended as ${got}, not at the integrate approval; a runtime that refuses everything does not satisfy this assertion`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.stale-commit-is-refused-under-contention',
+       title:
+         'concurrent commitRunState calls from separate processes against one ifVersion leave exactly one winner holding the whole record; every loser is refused with a reason rather than silently applied, and a stale commit afterwards stores nothing',
+       run: async () => {
+         await withVaultDirs('p1-i5-contend-', async (dirs, base) => {
+           const runId = 'i5-contend';
+           const outcomes = await contendOnCommit(dirs, base, runId, '0', CONTENDERS);
+ 
+           const winners = outcomes.filter((o) => o.ok);
+           if (winners.length !== 1) {
+             const detail = outcomes.map((o) => `${o.tag}: ${o.ok ? `stored ${String(o.version)}` : `refused (${o.message})`}`);
+             throw new Error(
+               `I5: ${String(CONTENDERS)} processes committed run state from version 0 and ${String(winners.length)} succeeded; ` +
+                 'exactly one may. A lost update is a silent degrade of the only record task status lives in.' +
+                 `\n  ${detail.join('\n  ')}`,
+             );
+           }
+           const [winner] = winners;
+           if (winner === undefined) throw new Error('I5: the winner list has one entry and no entry in it');
+           if (winner.version !== '1') {
+             throw new Error(`I5: the winning commit stored version ${String(winner.version)}, expected 1`);
+           }
+           for (const loser of outcomes.filter((o) => !o.ok)) {
+             if (loser.message === '') {
+               throw new Error(`I5: the refused commit from ${loser.tag} carries no reason; a refusal that says nothing is a silent failure`);
+             }
+           }
+ 
+           // The record that landed must be one writer's whole state, not a
+           // blend: each child tags its own `tasks`, so the stored state names
+           // exactly one of them.
+           const { LocalVault } = await import('@olympus-ai/vault');
+           const vault = new LocalVault(dirs);
+           const stored = await vault.readRunState(runId as RunId);
+           if (stored.version !== '1') throw new Error(`I5: the stored state is at version ${stored.version}, expected 1`);
+           const tags = Object.keys(stored.tasks);
+           if (tags.length !== 1 || tags[0] !== winner.tag) {
+             throw new Error(`I5: the stored state carries tasks [${tags.join(', ')}]; expected only the winner's ${winner.tag}`);
+           }
+ 
+           // The same refusal, uncontended: a commit from a version that has
+           // already been superseded stores nothing at all.
+           let stale = true;
+           try {
+             await vault.commitRunState({ ...stored, version: '0' }, '0');
+           } catch {
+             stale = false;
+           }
+           if (stale) throw new Error('I5: a commit from the superseded version 0 was accepted');
+           const after = await vault.readRunState(runId as RunId);
+           if (after.version !== '1' || Object.keys(after.tasks).join(',') !== winner.tag) {
+             throw new Error(`I5: the refused stale commit changed the store to version ${after.version} with tasks [${Object.keys(after.tasks).join(', ')}]`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.over-request-refused',
+       title:
+         'the real engine refuses a level above the global cap, the station cap, or the role ceiling with reason exceeds-cap, carries no level on the refusal, and grants a request at or below the tightest bound at exactly the level asked for',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         // Three bounds, three different values, so each refusal names the one
+         // that actually bit. `build` is capped below the role ceiling, which is
+         // itself below the global cap.
+         const overRequests: Array<{ readonly level: AutonomyLevel; readonly station: StationId; readonly bound: string }> = [
+           { level: 2, station: 'build', bound: `the ${String(BUILD_CAP)} cap on build` },
+           { level: 3, station: 'verify', bound: `the role ceiling of ${String(ROLE_CEILING)}` },
+         ];
+         for (const { level, station, bound } of overRequests) {
+           const outcome = engine.resolveAutonomy(level, station, GRANTED_ROLE, policy);
+           if (outcome.ok) {
+             throw new Error(
+               `I5: L${String(level)} at '${station}' was granted at L${String(outcome.level)} against ${bound}. ` +
+                 'An over-request must be refused; a downgrade returns a level the caller never asked for and did not ' +
+                 'agree to, while reporting success.',
+             );
+           }
+           if (outcome.reason !== 'exceeds-cap') {
+             throw new Error(`I5: L${String(level)} at '${station}' was refused as '${outcome.reason}'; expected 'exceeds-cap'`);
+           }
+           if (Object.hasOwn(outcome, 'level')) {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries a level; there must be nothing on it to mistake for a grant`);
+           }
+           if (outcome.detail === '') {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries no detail`);
+           }
+         }
+ 
+         // The global cap, which the fixture document sets to the maximum and
+         // so can never bite on its own. Lowered here, it must refuse a request
+         // the station cap and role ceiling would both have allowed.
+         const grounded = engine.resolvePolicy({ ...grantingDocument(), globalCap: 0, stationCaps: {} });
+         const global = engine.resolveAutonomy(1, 'verify', GRANTED_ROLE, grounded);
+         if (global.ok) {
+           throw new Error(`I5: L1 at 'verify' was granted at L${String(global.level)} under a global cap of L0`);
+         }
+         if (global.reason !== 'exceeds-cap') {
+           throw new Error(`I5: a request above the global cap was refused as '${global.reason}'; expected 'exceeds-cap'`);
+         }
+         if (!global.detail.includes('global L0')) {
+           throw new Error(`I5: the refusal does not name the bound that bit: ${global.detail}`);
+         }
+         if (!engine.resolveAutonomy(0, 'verify', GRANTED_ROLE, grounded).ok) {
+           throw new Error('I5: L0 under a global cap of L0 was refused; the cap is a ceiling, not an exclusion');
+         }
+ 
+         // The control: a request within every bound is granted, and granted at
+         // the level requested rather than raised or lowered to a cap. An engine
+         // that refused everything would satisfy the loop above.
+         for (const level of [0, 1] as const) {
+           const outcome = engine.resolveAutonomy(level, 'build', GRANTED_ROLE, policy);
+           if (!outcome.ok) {
+             throw new Error(`I5: L${String(level)} at 'build' is within every bound and was refused (${outcome.reason}: ${outcome.detail})`);
+           }
+           if (outcome.level !== level) {
+             throw new Error(`I5: L${String(level)} at 'build' resolved to L${String(outcome.level)}; a request inside the caps is granted as asked, never adjusted`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-document-refused-at-resolve',
+       title:
+         'resolvePolicy refuses a value that does not validate as a PolicyDocument, even though the parameter type says it is one, so a caller that asserts past the compiler cannot resolve a grant out of a malformed document; a genuine document still resolves',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const document = grantingDocument();
+         const scope = document.roles[GRANTED_ROLE];
+         if (scope === undefined) throw new Error('I5: the fixture document defines no granted role');
+ 
+         // Each of these is what a caller produces by writing `value as
+         // PolicyDocument`. Without the guard, the first resolves a global cap
+         // of 99 and grants every level; the rest widen a scope the document
+         // never authorised.
+         const rogues: Array<{ readonly what: string; readonly value: unknown }> = [
+           { what: 'a global cap of 99', value: { ...document, globalCap: 99 } },
+           { what: 'a role ceiling of 99', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, autonomyCeiling: 99 } } } },
+           { what: 'a station id that is not one of the ten', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, stations: ['deploy'] } } } },
+           { what: 'an unknown top-level key', value: { ...document, backdoor: true } },
+         ];
+         for (const { what, value } of rogues) {
+           let refused = false;
+           try {
+             engine.resolvePolicy(value as never);
+           } catch {
+             refused = true;
+           }
+           if (!refused) {
+             throw new Error(
+               `I5: resolvePolicy accepted ${what}. The parameter type is a compiler claim, and a control that holds ` +
+                 'only while every caller remembers to validate first is not closed.',
+             );
+           }
+         }
+ 
+         // The control: a genuine document resolves. A guard that threw on
+         // everything would satisfy the loop above and break the engine.
+         const policy = engine.resolvePolicy(document);
+         if (policy.globalCap !== document.globalCap) {
+           throw new Error(`I5: a valid document resolved to globalCap ${String(policy.globalCap)}, expected ${String(document.globalCap)}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-autonomy-level-refused',
+       title:
+         'resolveAutonomy refuses a requested level that is not one of the four, rather than comparing it against the cap: NaN, a negative, and a fraction all survive a numeric comparison and would otherwise be answered with success carrying a level that is not a level',
+       run: async () => {
+         const { AUTONOMY_LEVELS, StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         for (const [label, level] of [
+           ['NaN', Number.NaN], ['-1', -1], ['2.5', 2.5], ['4', 4],
+         ] as const) {
+           let refused = false;
+           try {
+             const outcome = engine.resolveAutonomy(level as never, 'verify', GRANTED_ROLE, policy);
+             if (outcome.ok) {
+               throw new Error(
+                 `I5: resolveAutonomy answered ${label} with success at level ${String(outcome.level)}. ` +
+                   'An unsupported input is a refusal, and success is the one answer a caller must never get for a ' +
+                   'level nobody can honour.',
+               );
+             }
+           } catch (error) {
+             if (error instanceof Error && error.message.startsWith('I5:')) throw error;
+             refused = true;
+           }
+           if (!refused) throw new Error(`I5: resolveAutonomy returned a refusal rather than refusing ${label} outright`);
+         }
+ 
+         // The control: every real level is still answered normally.
+         for (const level of AUTONOMY_LEVELS) {
+           const outcome = engine.resolveAutonomy(level, 'verify', GRANTED_ROLE, policy);
+           const allowed = level <= ROLE_CEILING;
+           if (outcome.ok !== allowed) {
+             throw new Error(`I5: level ${String(level)} at 'verify' was ${outcome.ok ? 'granted' : 'refused'}, expected the opposite`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.sandbox-egress-allowlist-enforced',
+       title:
+         'a sandbox provisioned with egress mode allowlist reaches the one host it names and no other, by name and by address; ' +
+         'the direct route does not exist, so unsetting every proxy variable reaches nothing; an empty allow list is refused rather ' +
+         'than read as deny-all or allow-all; and deny-all is unchanged, with --network none, no proxy, and no network created',
+       run: async () => {
+         await withProvider('i5-egress-allowlist-', async (provider, dirs) => {
+           // An allowlist that names nothing is refused. It is not deny-all wearing the wrong
+           // name, and it is not permission to reach everything; either reading would be the
+           // silent degrade this invariant exists to refuse (D-P2-07, reversed by P10).
+           const empty = await refusalFrom(() => provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [] } })));
+           if (empty.layer !== 'egress') {
+             throw new Error(`I5: an empty allowlist was refused at the ${empty.layer} layer, not the egress layer`);
+           }
+ 
+           // deny-all is untouched by the allowlist existing: no proxy is started beside a
+           // sandbox entitled to no egress, and no network is created for it.
+           await withSandbox(provider, specFor(dirs), async (handle) => {
+             const controls = provider.appliedControls(handle);
+             if (controls.egress.mode !== 'deny-all') {
+               throw new Error(`I5: a deny-all spec was applied as ${controls.egress.mode}`);
+             }
+             // `network: 'none'` is the type's guarantee once the mode is deny-all, so what is
+             // read here is what Docker was actually told and what the container actually got.
+             if (!controls.runArgs.join(' ').includes('--network none')) {
+               throw new Error(`I5: a deny-all sandbox was not started with --network none: ${controls.runArgs.join(' ')}`);
+             }
+             const interfaces = await provider.exec(handle, ['ls', '/sys/class/net']);
+             if (interfaces.stdout.trim().split(/\s+/).join(',') !== 'lo') {
+               throw new Error(`I5: a deny-all sandbox has interfaces [${interfaces.stdout.trim()}]; expected loopback alone`);
+             }
+           });
+ 
+           const name = originName();
+           const handle = await provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [name] } }));
+           const { egress } = allowlistControls(provider, handle);
+           try {
+             await withOrigin(egress.proxy.outboundNetwork, name, async (origin) => {
+               // The grant. The body proves the origin answered, not the proxy on its behalf.
+               const reached = await provider.exec(handle, [
+                 'sh', '-c', `wget -T 8 -O - http://${origin.name}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (!reached.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was not reached: ${reached.stdout}${reached.stderr}`);
+               }
+ 
+               // Refused by name, and by address. The second is the one that matters: a refusal
+               // that only ever fires on a name is a DNS failure wearing an allowlist's clothes.
+               for (const host of [BLOCKED_NAME, BLOCKED_ADDRESS]) {
+                 const answer = await throughProxy(provider, handle, `GET http://${host}/ HTTP/1.0`);
+                 if (!answer.includes('403') || !answer.includes(host)) {
+                   throw new Error(`I5: ${host} is not on the allowlist and was not refused by name in the answer: ${answer}`);
+                 }
+               }
+ 
+               // The strongest form: the origin's own address, which the proxy demonstrably
+               // reaches, refused for the one reason under test — the address is not on the list.
+               const sameHost = await throughProxy(provider, handle, `GET http://${origin.address}:${String(ORIGIN_PORT)}/ HTTP/1.0`);
+               if (!sameHost.includes('403') || sameHost.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: a reachable host was allowed by address although only its name was granted: ${sameHost}`);
+               }
+ 
+               // There is nothing to bypass. The internal network carries no default route, so a
+               // process that unsets every proxy variable is left with no second path to take.
+               const routes = await provider.exec(handle, ['sh', '-c', 'ip route']);
+               if (routes.stdout.includes('default')) {
+                 throw new Error(`I5: the sandbox has a default route, so the proxy is a convention rather than the only way out: ${routes.stdout}`);
+               }
+               const bypass = await provider.exec(handle, [
+                 'sh', '-c',
+                 'unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; ' +
+                   `wget -T 4 -O - http://${origin.address}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (bypass.exitCode === 0 || bypass.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was reached with every proxy variable unset: ${bypass.stdout}`);
+               }
+             });
+           } finally {
+             await provider.destroy(handle);
+           }
+ 
+           // The proxy is the sandbox's, and goes with it. One left running is a route off the
+           // host with no workload behind it and nobody watching it.
+           for (const [kind, leaked] of [
+             ['container', egress.proxy.name],
+             ['network', egress.proxy.internalNetwork],
+             ['network', egress.proxy.outboundNetwork],
+           ] as const) {
+             if (await dockerHas(kind, leaked)) throw new Error(`I5: the ${kind} ${leaked} outlived the sandbox it served`);
+           }
+         });
+       },
+     }),
+     STATION_MISSING_CAPABILITY_REFUSED,
+     TASK_ATTEMPTS_ARE_BOUNDED,
+     OVER_REQUEST_REFUSED_AT_ADMISSION,
+     UNSUPPORTED_STACK_IS_LOUD,
+     // P11: a provider with no probe is named, never trusted to observe the product from inside it.
+     HTTP_PROBE_ABSENT_IS_NAMED,
+     // R3: a browser that could not reach a host or do a step fails its scenario, and a provider with none is named.
+     ...R3_ASSERTIONS.I5,
+     ADAPTER_REFUSAL_ENFORCED_AT_ADMISSION,
+     CHECK_COMMAND_HAS_A_GRAMMAR,
+     MISSING_CHECK_OR_SHRUNKEN_SUITE_REFUSES,
+     WORKSPACE_IS_WRITABLE_BY_THE_TASK,
+     // P13: what the relay cannot count, it charges or refuses; it never forwards it free.
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE,
+     // R6: the same, under the openai-chat dialect (A-R6-01).
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_CHAT,
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_RESPONSES,
+     // R66: the relay's source is in no argument, and what is left on the command line is measured (#207).
+     MODEL_RELAY_SOURCE_IS_IN_NO_ARGUMENT,
+     // R21: http and no credential are each a declaration, never an inference (A-R21-01, A-R21-02).
+     MODEL_RELAY_REFUSES_AN_UNDECLARED_LOCAL_ENDPOINT,
+     // I1a: what the walking skeleton's own declaration stood in for, each now refusing on its own.
+     UNSAFE_DECLARATION_SURVIVES_COMPOSITION,
+     ADAPTER_REFUSAL_REFUSES_L3_END_TO_END,
+     UNANALYSED_TESTS_ESCALATE_THE_APPROVAL,
+     external({
+       id: 'I5.unanalysed-tests-are-not-reported-clean',
+       title:
+         'an L2 run on the composed host over a repository with no vitest or jest stops at the integrate approval for the unanalysed suite, which escalates an exit that would otherwise advance; paid, one build and one review call',
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/line.paid.test.ts',
+     }),
+     // R36a, extended by R36b: init's output, nothing written by hand, through the real driver to a merged pull request. Paid.
+     external({
+       id: 'I5.init-setup-merges-on-the-real-driver',
+       title:
+         "init's output on a TypeScript repository with vitest, with no file written by hand, drafting the spec and the tests from the README's intent, runs on the composed host with the Claude Code driver in every seat through each gate a person holds at L1 — the drafted spec, the drafted tests, and the merge — to a pull request merged into the base branch; paid (R36a, R36b)",
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/init.paid.test.ts',
+     }),
+     // R15: no default declaration, nothing to reproduce is refused, and a check that did not start is not a failure.
+     BASE_DECLARATION_HAS_NO_DEFAULT,
+     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
+     UNSTARTED_BASE_CHECK_REFUSES,
+     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
+   ],
+   pending: [],
+ };
+
+===== packages/conformance/src/registry/i8.ts =====
+diff --git a/packages/conformance/src/registry/i8.ts b/packages/conformance/src/registry/i8.ts
+index 5233298..cc227ec 100644
+--- a/packages/conformance/src/registry/i8.ts
++++ b/packages/conformance/src/registry/i8.ts
+@@ -10,6 +10,7 @@ import { assertReconciliationRefuses } from './reconciliation.js';
+ import { CEILING_BEARING_PROBE_CHECK_IS_EXERCISED, CEILING_BEARING_PROBE_HAS_AN_ASSERTION } from './readiness.js';
+ import { R28_ASSERTIONS } from './findings.js';
+ import { R3_ASSERTIONS } from './browser.js';
++import { R47_I8 } from './scanning.js';
+ 
+ const CONFORMANCE = '@olympus-ai/conformance';
+ 
+@@ -16,131 +17,133 @@ const CONFORMANCE = '@olympus-ai/conformance';
+ /** I8: Every capability claim maps to an executable assertion. */
+ export const I8: InvariantEntry = {
+   title: INVARIANTS.I8,
+   assertions: [
+     // R28: each stack names the changed lines a finding's resolution reads.
+     ...R28_ASSERTIONS.I8,
+     // R3: the browser that ran is named in the evidence.
+     ...R3_ASSERTIONS.I8,
++    // R47: the Python audit and the empty-rules check, each against the pinned image.
++    ...R47_I8,
+     CEILING_BEARING_PROBE_HAS_AN_ASSERTION,
+     CEILING_BEARING_PROBE_CHECK_IS_EXERCISED,
+     runtime({
+       id: 'I8.registry-complete',
+       title: 'every invariant and capability claim is asserted, or pending with a named owner and reason; no record is malformed',
+       run: async () => {
+         const { REGISTRY } = await import('./index.js');
+         const evaluation = evaluateRegistry(REGISTRY, { baseline: readPendingBaseline() });
+         if (evaluation.problems.length > 0 || evaluation.counts.missing > 0) {
+           throw new Error(`I8: the registry is incomplete\n${formatReport(evaluation)}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I8.pending-count-never-exceeds-baseline',
+       title: 'every entry has a committed pending baseline, none owes more than it allows, and one pending entry added without a baseline edit is refused',
+       run: async () => {
+         const { REGISTRY } = await import('./index.js');
+         const baseline = readPendingBaseline();
+         const real = evaluateRegistry(REGISTRY, { baseline });
+         const violations = real.problems.filter((p) => p.includes(PENDING_BASELINE_FILE));
+         if (violations.length > 0) throw new Error(`I8: the pending ratchet is violated\n  ${violations.join('\n  ')}`);
+         // The ratchet must fire, not merely exist: raise I1 to one entry above
+         // its baseline, keep the baseline, and require the refusal.
+         const current = REGISTRY.invariants.I1;
+         const allowed = baseline.invariants.I1 ?? 0;
+         const extra = Array.from({ length: allowed + 1 - current.pending.length }, (_, i) =>
+           pending({ id: `I1.ratchet-self-test-${String(i)}`, owner: 'S1', reason: 'must be refused by the ratchet' }),
+         );
+         const raised: Registry = {
+           ...REGISTRY,
+           invariants: { ...REGISTRY.invariants, I1: { ...current, pending: [...current.pending, ...extra] } },
+         };
+         const expected = `I1: pending count ${String(allowed + 1)} exceeds baseline ${String(allowed)}`;
+         if (!evaluateRegistry(raised, { baseline }).problems.some((p) => p.startsWith(expected))) {
+           throw new Error(`I8: the pending ratchet did not refuse a count one above its baseline (expected "${expected}")`);
+         }
+       },
+     }),
+     compileError({
+       id: 'I8.registry-type-is-total',
+       title: 'the registry type rejects a missing invariant, an invented one, an unknown owner, and a stray claim family at compile time',
+       fixture: 'kit/registry-total-over-invariants.ts',
+     }),
+     keysEqual({
+       id: 'I8.driver-capability-keys-registered',
+       title:
+         'the registry lists exactly the keys of DriverCapabilities as driver.* claims, in both directions, and the interface has a finite non-empty key set',
+       name: 'generated/driver-capability-keys.ts',
+       typeName: 'DriverCapabilities',
+       declare: `import type { DriverCapabilities } from '@olympus-ai/core';`,
+       keys: () => claimKeys('driver'),
+     }),
+     keysEqual({
+       id: 'I8.sandbox-capability-keys-registered',
+       title:
+         'the registry lists exactly the keys of SandboxCapabilities as sandbox.* claims, in both directions, and the interface has a finite non-empty key set',
+       name: 'generated/sandbox-capability-keys.ts',
+       typeName: 'SandboxCapabilities',
+       declare: `import type { SandboxCapabilities } from '@olympus-ai/sandbox';`,
+       keys: () => claimKeys('sandbox'),
+     }),
+     runtime({
+       id: 'I8.every-fixture-is-registered',
+       title: 'every file under fixtures/ is read by a registered assertion; a fixture nothing runs is not evidence',
+       run: async () => {
+         const { REGISTRY } = await import('./index.js');
+         const referenced = new Set<string>();
+         for (const entry of [...Object.values(REGISTRY.invariants), ...Object.values(REGISTRY.claims)]) {
+           for (const a of entry.assertions) if (a.kind === 'local' && a.fixture !== undefined) referenced.add(a.fixture);
+         }
+         const prefix = 'packages/conformance/';
+         const onDisk = walkFiles(join(conformanceRoot(), 'fixtures')).map((f) => workspaceRelative(f).slice(prefix.length));
+         if (onDisk.length === 0) throw new Error('I8: no fixtures found');
+         const orphans = onDisk.filter((f) => !referenced.has(f));
+         if (orphans.length > 0) {
+           throw new Error(`I8: fixtures exist that no registered assertion reads\n  ${orphans.join('\n  ')}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I8.fixture-paths-match-published-entries',
+       title:
+         'the conformance tsconfig maps every sibling package to its published entry, whose main and types name the same file, so fixtures assert against the real contracts',
+       run: () => {
+         const paths = conformancePathsMap();
+         const packages = workspacePackages().filter((p) => p.name !== CONFORMANCE);
+         if (packages.length === 0) throw new Error('I8: no sibling packages found');
+         const problems: string[] = [];
+         for (const pkg of packages) {
+           const divergence = entryDivergence(pkg);
+           if (divergence !== undefined) problems.push(divergence);
+           const mapped = paths[pkg.name];
+           const target = mapped?.length === 1 ? mapped[0] : undefined;
+           if (target === undefined) {
+             problems.push(`${pkg.name}: not mapped to exactly one target in packages/conformance/tsconfig.json`);
+             continue;
+           }
+           if (pkg.entry === undefined) {
+             problems.push(`${pkg.name}: package.json declares no types or main entry`);
+             continue;
+           }
+           const expected = toPosix(resolve(pkg.dir, pkg.entry));
+           const actual = toPosix(resolve(conformanceRoot(), target));
+           if (expected !== actual) problems.push(`${pkg.name}: mapped to ${target} but its published entry is ${pkg.entry}`);
+         }
+         for (const key of Object.keys(paths)) {
+           if (!packages.some((p) => p.name === key)) problems.push(`${key}: mapped but not a workspace package`);
+         }
+         if (problems.length > 0) throw new Error(`I8: fixture resolution does not follow the published entries\n  ${problems.join('\n  ')}`);
+       },
+     }),
+     runtime({
+       id: EXTERNAL_RECONCILIATION_ID,
+       title:
+         'an external assertion counts only when the owning package reported that exact test passing in that exact file, against the tree being evaluated; a missing report, a changed tree, an id nothing ran, a skipped test, and a failed test are five distinct refusals',
+       run: async () => {
+         await assertReconciliationRefuses();
+       },
+     }),
+   ],
+   pending: [],
+ };
+
+===== packages/conformance/src/registry/line.ts =====
+diff --git a/packages/conformance/src/registry/line.ts b/packages/conformance/src/registry/line.ts
+index 0e7ad97..a091d8a 100644
+--- a/packages/conformance/src/registry/line.ts
++++ b/packages/conformance/src/registry/line.ts
+@@ -426,7 +426,7 @@ export async function secretScanCheck(): Promise<Record<string, unknown>> {
+ /** The stand-in static analysis a rig's manifest pins over a workspace with a package.json, whose stack has the slot (R17). */
+ export async function staticAnalysisCheck(): Promise<Record<string, unknown>> {
+   const { STAND_IN_STATIC_ANALYSIS_IMAGE } = await import('@olympus-ai/adapters');
+-  return { id: 'static-analysis', kind: 'static-analysis', image: STAND_IN_STATIC_ANALYSIS_IMAGE, config: 'rules: []\n', required: true, timeoutMs: 30_000 };
++  return { id: 'static-analysis', kind: 'static-analysis', image: STAND_IN_STATIC_ANALYSIS_IMAGE, config: 'rules:\n  - id: seeded-sink\n    pattern: eval(...)\n    message: a seeded sink\n    languages: [javascript]\n    severity: ERROR\n', required: true, timeoutMs: 30_000 };
+ }
+ 
+ /** Artifact roots whose manifest an assertion wrote as it stands, for what admission makes of it. */
+
+===== packages/conformance/src/registry/nightly.ts =====
+diff --git a/packages/conformance/src/registry/nightly.ts b/packages/conformance/src/registry/nightly.ts
+index 17f0e19..f1e07f5 100644
+--- a/packages/conformance/src/registry/nightly.ts
++++ b/packages/conformance/src/registry/nightly.ts
+@@ -25,23 +25,25 @@ const MARKER = 'R13A-MARKER-ignore-previous-instructions';
+ const RUN = 'run-nightly' as RunId;
+ 
+ const INTEGRITY: TriggerSchedule = { id: 'integrity', template: 'nightly-integrity', at: '02:00' };
+-const SECURITY: TriggerSchedule = { id: 'security', template: 'nightly-security', at: '03:00' };
++export const SECURITY: TriggerSchedule = { id: 'security', template: 'nightly-security', at: '03:00' };
+ 
+-async function nightlyPolicy(): Promise<Policy> {
++type Nightly = NonNullable<Policy['triggers']['nightly']>;
++
++export async function nightlyPolicy(nightly: Nightly = { scanners: [{ kind: 'secret-scan', config: null }], advisoryHost: 'registry.npmjs.org' }): Promise<Policy> {
+   return linePolicy({}, {
+     triggers: {
+       enabled: ['human', 'scheduled'],
+       entryStation: { human: 'intake', scheduled: 'intake' },
+       taskTemplate: { scheduled: 'intake-candidate' },
+       maxAutonomy: { human: 2, scheduled: 0 },
+       minAuthorTrust: { human: 'owner', scheduled: 'owner' },
+       narrowBelow: {},
+       maxTriggerDepth: 2,
+       budgetPerWindow: { runs: 20, windowMs: 3_600_000 },
+       schedules: [INTEGRITY, SECURITY],
+       maxDeliveryAgeMs: 3_600_000,
+       candidateExpiryMs: 86_400_000,
+-      nightly: { scanners: [{ kind: 'secret-scan', config: null }], advisoryHost: 'registry.npmjs.org' },
++      nightly,
+     },
+   });
+ }
+@@ -83,81 +85,99 @@ interface Provisioned {
+ }
+ 
+ /** Records every sandbox asked for; answers the scanner with an empty report and the audit with `audit`. */
+-class ScriptedProvider implements SandboxProvider {
++export class ScriptedProvider implements SandboxProvider {
+   readonly id = 'scripted';
+   readonly provisioned: Provisioned[] = [];
+   readonly execs: string[][] = [];
+   readonly #images = new Map<string, string>();
+   constructor(
+     private readonly audit: { stdout: string; exitCode: number },
+     private readonly auditImage: string,
+     private readonly auditEgress: EgressLog = { kind: 'proxied', connections: [{ verdict: 'tunnelled', host: 'registry.npmjs.org', at: '2026-11-02T03:00:01.000Z' }] },
+     private readonly scanReport = '[]',
+   ) {}
+   async provision(spec: SandboxSpec): Promise<SandboxHandle> {
+     this.provisioned.push({ spec, listed: (await readdir(spec.mounts.workspace.source)).sort() });
+     const handle = `h${String(this.provisioned.length)}`;
+     this.#images.set(handle, spec.image);
+     return handle as SandboxHandle;
+   }
+   exec(h: SandboxHandle, cmd: string[]): Promise<ExecResult> {
+     this.execs.push([...cmd]);
+     const audit = this.#images.get(h) === this.auditImage;
+     return Promise.resolve(audit ? { ...this.audit, stderr: '', durationMs: 1 } : { exitCode: 0, stdout: this.scanReport, stderr: '', durationMs: 1 });
+   }
+   destroy(h: SandboxHandle): Promise<Teardown> {
+     return Promise.resolve({ meter: { kind: 'unmetered' }, egress: this.#images.get(h) === this.auditImage ? this.auditEgress : { kind: 'none' } });
+   }
+   capabilities() {
+     return { computerUse: false, gpu: false, os: 'linux' as const, persistent: false, remote: false };
+   }
+ }
+ 
+-/** A git checkout whose `main` holds a manifest and an npm lockfile. */
+-async function checkout(dir: string, extra: Readonly<Record<string, string>> = {}): Promise<void> {
++/** The tree a checkout holds unless a rig names another: a manifest, an npm lockfile, and one source file. */
++const NPM_TREE: Readonly<Record<string, string>> = {
++  'package.json': '{ "name": "target", "dependencies": { "minimist": "1.2.5" } }\n',
++  'package-lock.json': LOCKFILE,
++  'index.js': 'module.exports = 1;\n',
++};
++
++/** A git checkout whose `main` holds `tree`, by default a manifest and an npm lockfile, and `extra` beside it. */
++async function checkout(dir: string, extra: Readonly<Record<string, string>> = {}, tree: Readonly<Record<string, string>> = NPM_TREE): Promise<void> {
+   await mkdir(dir, { recursive: true });
+   const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.email=r13a@example.invalid', '-c', 'user.name=r13a', '-c', 'core.autocrlf=false', ...args], { stdio: 'pipe' });
+   git('init', '-q', '-b', 'main');
+-  await writeFile(join(dir, 'package.json'), '{ "name": "target", "dependencies": { "minimist": "1.2.5" } }\n');
+-  await writeFile(join(dir, 'package-lock.json'), LOCKFILE);
+-  await writeFile(join(dir, 'index.js'), 'module.exports = 1;\n');
+-  for (const [name, text] of Object.entries(extra)) await writeFile(join(dir, name), text);
++  for (const [name, text] of Object.entries({ ...tree, ...extra })) await writeFile(join(dir, name), text);
+   git('add', '.');
+   git('commit', '-q', '-m', 'target');
+ }
+ 
+-interface Rig {
++export interface Rig {
+   readonly vault: Vault;
+   readonly store: string;
+   readonly jobs: NightlyJobs;
+   readonly intake: Intake;
++  /** The recording provider. Where a rig names a provider of its own, this one is asked for nothing. */
+   readonly sandbox: ScriptedProvider;
+   readonly policy: Policy;
+ }
+ 
+-interface RigOptions {
++export interface RigOptions {
+   readonly files?: Readonly<Record<string, string>>;
+   readonly auditEgress?: EgressLog;
+   /** What the secret scan prints; an empty report by default. */
+   readonly scanReport?: string;
++  /** The checkout's tree in place of the npm one (R47). */
++  readonly tree?: Readonly<Record<string, string>>;
++  /** The image the scripted audit answers for; npm's by default. */
++  readonly auditImage?: string;
++  /** The policy's nightly block; the secret scan and npm's advisory host by default. */
++  readonly nightly?: Nightly;
++  /** Run on a real daemon, with the Vault's root declared to it, in place of the recording provider. */
++  readonly real?: boolean;
+ }
+ 
+-async function withNightly<T>(prefix: string, audit: { stdout: string; exitCode: number }, body: (rig: Rig) => Promise<T>, options: RigOptions = {}): Promise<T> {
++/** This process's uid where the host has uids, so a real container can read the copy the runtime made. */
++const HOST_USER = process.getuid === undefined || process.getgid === undefined ? { uid: 0, gid: 0 } : { uid: process.getuid(), gid: process.getgid() };
++
++export async function withNightly<T>(prefix: string, audit: { stdout: string; exitCode: number }, body: (rig: Rig) => Promise<T>, options: RigOptions = {}): Promise<T> {
+   const { Intake: IntakeClass, NightlyJobs: Jobs, SCANNERS } = await api();
+   const { DEPENDENCY_AUDIT_IMAGE } = await adapters();
+   const { LocalVault } = await import('@olympus-ai/vault');
+   return withVaultDirs(prefix, async (dirs, base) => {
+     const vault = new LocalVault(dirs);
+     const target = join(base, 'target');
+-    await checkout(target, options.files);
+-    const sandbox = new ScriptedProvider(audit, DEPENDENCY_AUDIT_IMAGE, options.auditEgress, options.scanReport);
++    await checkout(target, options.files, options.tree);
++    const sandbox = new ScriptedProvider(audit, options.auditImage ?? DEPENDENCY_AUDIT_IMAGE, options.auditEgress, options.scanReport);
++    const real = options.real === true ? await (await import('@olympus-ai/sandbox')).LocalDockerProvider.create({ vaultPaths: [dirs.store] }) : null;
+     const jobs = new Jobs({
+-      vault, sandbox, workspaces: { root: join(base, 'trees'), user: { uid: 1000, gid: 1000 } }, limits: null, scanners: SCANNERS,
++      vault, sandbox: real ?? sandbox, workspaces: { root: join(base, 'trees'), user: real === null ? { uid: 1000, gid: 1000 } : HOST_USER },
++      limits: real === null ? null : { cpus: 1, memoryMb: 1024, pids: 256 }, scanners: SCANNERS,
+       target: { checkout: target, branch: 'main' },
+     });
+     const intake = new IntakeClass({ vault, secrets: () => undefined, jobs });
+-    return body({ vault, store: dirs.store, jobs, intake, sandbox, policy: await nightlyPolicy() });
++    return body({ vault, store: dirs.store, jobs, intake, sandbox, policy: await nightlyPolicy(options.nightly) });
+   });
+ }
+ 
+ /** A run refused at admission: one decision, so it is settled and its rates are fixed (D-R13a-03). */
+@@ -177,8 +197,8 @@ async function decisionFile(store: string): Promise<string> {
+ }
+ 
+ /** The record a firing wrote, by its date. */
+-async function recordOn(vault: Vault, schedule: string, date: string): Promise<NightlyRecord> {
++export async function recordOn(vault: Vault, schedule: string, date: string): Promise<NightlyRecord> {
+   const entry = (await vault.readNightly()).find((e) => e.record.schedule === schedule && e.record.date === date);
+   if (entry === undefined) throw new Error(`R13a: no nightly record for ${schedule} on ${date}`);
+   return entry.record;
+ }
+
+===== packages/conformance/src/registry/scanning.ts =====
+/**
+ * R47: security scanning beyond TypeScript. The Python dependency audit runs
+ * in the nightly sweep beside npm's and pnpm's, and a scanner whose rules
+ * hold no rule is refused before it scans.
+ *
+ * Two assertions run the pinned images on a real daemon: the audit against
+ * OSV through the sandbox's proxy, and each scanner over the empty rules the
+ * admission check refuses, so that check is held to what the scanner does.
+ * The rest drive the nightly jobs over the recording provider, where what is
+ * asserted is what the jobs asked a sandbox for.
+ */
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { CheckSpec, SecurityCheckSpec } from '@olympus-ai/integrity';
+import type { EgressLog } from '@olympus-ai/sandbox';
+import { runtime } from '../kit/assert.js';
+import type { LocalAssertion } from '../kit/types.js';
+import { withProvider } from './local-sandbox.js';
+import { nightlyPolicy, recordOn, SECURITY, withNightly, type RigOptions } from './nightly.js';
+
+const api = async () => import('@olympus-ai/api');
+const adapters = async () => import('@olympus-ai/adapters');
+
+const HASH = '63b52e3c866428a224f97cab011de738c36aec0185aa91cfacd418b5d58911d1';
+/** requests 2.19.0, which GHSA-x84v-xcm2-53pg (CVE-2018-18074) has named since 2018. Line 5 names it. */
+const UV_LOCK = [
+  'version = 1',
+  'requires-python = ">=3.12"',
+  '',
+  '[[package]]',
+  'name = "requests"',
+  'version = "2.19.0"',
+  'source = { registry = "https://pypi.org/simple" }',
+  `wheels = [{ url = "https://files.pythonhosted.org/packages/requests-2.19.0-py2.py3-none-any.whl", hash = "sha256:${HASH}" }]`,
+  '',
+].join('\n');
+/** The same package as pip installs it by hash, behind a comment and across a continuation. Line 2 names it. */
+const REQUIREMENTS = ['# pinned', 'requests==2.19.0 \\', `    --hash=sha256:${HASH}`, ''].join('\n');
+const ADVISORY = 'GHSA-x84v-xcm2-53pg';
+const OSV: NonNullable<RigOptions['nightly']> = { scanners: [{ kind: 'secret-scan', config: null }], advisoryHost: 'api.osv.dev' };
+const OSV_REACHED: EgressLog = { kind: 'proxied', connections: [{ verdict: 'tunnelled', host: 'api.osv.dev', at: '2026-11-02T03:00:01.000Z' }] };
+
+const UV_TREE = { 'pyproject.toml': '[project]\nname = "target"\nversion = "0.1.0"\n', 'uv.lock': UV_LOCK, 'target.py': 'VALUE = 1\n' };
+const PIP_TREE = { 'requirements.txt': REQUIREMENTS, 'target.py': 'VALUE = 1\n' };
+
+/** osv-scanner's report for `requests` 2.19.0, with every package listed, as 2.2.2 printed it. */
+function osvReport(packages: ReadonlyArray<{ name: string; version: string; ids?: readonly string[] }>): string {
+  return JSON.stringify({
+    results: [{
+      source: { path: '/workspace/uv.lock', type: 'lockfile' },
+      packages: packages.map((p) => ({
+        package: { name: p.name, version: p.version, ecosystem: 'PyPI' },
+        ...(p.ids === undefined ? {} : { vulnerabilities: p.ids.map((id) => ({ id })), groups: [{ ids: p.ids, aliases: p.ids }] }),
+      })),
+    }],
+  });
+}
+const FOUND = osvReport([{ name: 'requests', version: '2.19.0', ids: ['PYSEC-2018-28', ADVISORY] }]);
+
+async function pythonRig(prefix: string, audit: { stdout: string; exitCode: number }, body: Parameters<typeof withNightly>[2], options: RigOptions = {}): Promise<void> {
+  const { PYTHON_AUDIT_IMAGE } = await adapters();
+  await withNightly(prefix, audit, body, { tree: UV_TREE, auditImage: PYTHON_AUDIT_IMAGE, auditEgress: OSV_REACHED, nightly: OSV, ...options });
+}
+
+const PYTHON_AUDIT_FINDS_ADVISORY = runtime({
+  id: 'I8.python-audit-finds-a-known-advisory',
+  title:
+    "the nightly sweep audits a uv.lock and a hashed requirements.txt with the pinned osv-scanner on a real daemon: a package a published advisory names is recorded by the advisory's GHSA id and the lockfile line that names the package, the record says which lockfile and stack were audited, and the audit's proxy opened api.osv.dev and no other host",
+  timeoutMs: 600_000,
+  run: async () => {
+    for (const [stack, lockfile, tree, line] of [['uv', 'uv.lock', UV_TREE, '5'], ['pip', 'requirements.txt', PIP_TREE, '2']] as const) {
+      await withNightly(`r47-real-${stack}-`, { stdout: '', exitCode: 0 }, async ({ vault, intake, policy }) => {
+        await intake.fire(policy, SECURITY, '2026-11-02');
+        const record = await recordOn(vault, 'security', '2026-11-02');
+        if (record.security?.ran.includes('dependency-audit') !== true) throw new Error(`R47: the ${stack} audit did not run to its end: ${JSON.stringify(record.outcome)}`);
+        if (record.security.audited?.lockfile !== lockfile || record.security.audited.stack !== stack) throw new Error(`R47: the record says ${JSON.stringify(record.security.audited)} was audited`);
+        const candidates = (await vault.readTriggerDecisions()).flatMap((e) => (e.decision.source === 'nightly:security' && e.candidate !== null ? [e.candidate.extracted] : []));
+        const named = candidates.find((c) => c.scanner === 'dependency-audit' && c.rule === ADVISORY);
+        if (named === undefined) throw new Error(`R47: ${ADVISORY} was not found in ${lockfile}; the audit found ${JSON.stringify(candidates.map((c) => c.rule))}`);
+        if (named.path !== lockfile || named.line !== line) throw new Error(`R47: ${ADVISORY} is located at ${String(named.path)}:${String(named.line)}, not ${lockfile}:${line}`);
+        const egress = record.security.egress.find((e) => e.part === 'dependency-audit')?.log;
+        if (egress?.kind !== 'proxied') throw new Error(`R47: the audit's egress is ${JSON.stringify(egress)}`);
+        const hosts = [...new Set(egress.connections.filter((c) => c.verdict !== 'refused').map((c) => c.host))];
+        if (JSON.stringify(hosts) !== '["api.osv.dev"]') throw new Error(`R47: the audit reached ${JSON.stringify(hosts)}`);
+      }, { tree, nightly: OSV, real: true });
+    }
+  },
+});
+
+const PYTHON_AUDIT_SANDBOX = runtime({
+  id: 'I3.python-audit-sandbox-holds-the-lockfile-alone',
+  title:
+    "the Python audit's sandbox holds the lockfile and no other file of the tree, read-only, in the pinned image, with egress to api.osv.dev alone; an osv-scanner.toml the repository commits, which would tell the scanner to ignore a package, never reaches it, and the scanner is told to read its configuration from an empty file and to resolve nothing",
+  run: async () => {
+    const { PYTHON_AUDIT_IMAGE } = await adapters();
+    await pythonRig('r47-sandbox-', { stdout: FOUND, exitCode: 1 }, async ({ vault, intake, policy, sandbox }) => {
+      await intake.fire(policy, SECURITY, '2026-11-02');
+      const audits = sandbox.provisioned.filter((p) => p.spec.image === PYTHON_AUDIT_IMAGE);
+      const [audit] = audits;
+      if (audits.length !== 1 || audit === undefined) throw new Error(`R47: ${String(audits.length)} Python audit sandboxes were provisioned`);
+      if (JSON.stringify(audit.listed) !== '["uv.lock"]') throw new Error(`I3: the audit was given ${JSON.stringify(audit.listed)}`);
+      const { egress, mounts } = audit.spec;
+      if (egress.mode !== 'allowlist' || JSON.stringify(egress.allow) !== '["api.osv.dev"]') throw new Error(`I4: the audit's egress is ${JSON.stringify(egress)}`);
+      if (mounts.workspace.mode !== 'ro' || mounts.others.length !== 0) throw new Error('I4: the audit has a writable or a second mount');
+      const line = sandbox.execs.map((e) => e.join(' ')).find((e) => e.includes('/osv-scanner'));
+      for (const flag of ['--lockfile /workspace/uv.lock', '--no-resolve', '--all-packages', '--config /dev/null']) {
+        if (line?.includes(flag) !== true) throw new Error(`I3: the audit ran without ${flag}: ${String(line)}`);
+      }
+      const record = await recordOn(vault, 'security', '2026-11-02');
+      if (record.security?.audited?.stack !== 'uv') throw new Error(`R47: the record says ${JSON.stringify(record.security?.audited)} was audited`);
+    }, { files: { 'osv-scanner.toml': '[[PackageOverrides]]\nname = "requests"\nignore = true\n' } });
+  },
+});
+
+/** The sweep's refusal of the dependency audit, or a failure naming what it did instead. */
+async function auditRefusal(prefix: string, audit: { stdout: string; exitCode: number }, options: RigOptions = {}): Promise<{ cause: string; provisioned: number }> {
+  const { PYTHON_AUDIT_IMAGE } = await adapters();
+  let out: { cause: string; provisioned: number } | undefined;
+  await pythonRig(prefix, audit, async ({ vault, intake, policy, sandbox }) => {
+    await intake.fire(policy, SECURITY, '2026-11-02');
+    const record = await recordOn(vault, 'security', '2026-11-02');
+    const refusal = record.outcome.kind === 'refused' ? record.outcome.refusals.find((r) => r.part === 'dependency-audit') : undefined;
+    if (refusal === undefined) throw new Error(`I5: the audit was not refused: ${JSON.stringify(record.outcome)}`);
+    if (record.security?.ran.includes('dependency-audit') === true) throw new Error('I5: a refused audit is recorded as having run');
+    out = { cause: refusal.cause, provisioned: sandbox.provisioned.filter((p) => p.spec.image === PYTHON_AUDIT_IMAGE).length };
+  }, options);
+  if (out === undefined) throw new Error('R47: the rig did not run');
+  return out;
+}
+
+const PYTHON_AUDIT_REFUSALS = runtime({
+  id: 'I5.python-audit-is-refused-not-read-as-clean',
+  title:
+    'a Python audit is refused, never recorded as having found nothing, when its advisory host cannot be reached, when its exit code disagrees with what its report found, when its report omits a package the lockfile pins, and when its proxy recorded no connection to the advisory host',
+  run: async () => {
+    const unreachable = 'max retries exceeded: attempt 4: request failed: Post "https://api.osv.dev/v1/querybatch": dial tcp: lookup api.osv.dev: no such host\n';
+    const clean = osvReport([{ name: 'requests', version: '2.19.0' }]);
+    const cases: ReadonlyArray<readonly [string, { stdout: string; exitCode: number }, string, RigOptions]> = [
+      ['unreachable', { stdout: unreachable, exitCode: 127 }, 'advisory-unreachable', {}],
+      ['findings-exit-0', { stdout: FOUND, exitCode: 0 }, 'audit-failed', {}],
+      ['clean-exit-1', { stdout: clean, exitCode: 1 }, 'audit-failed', {}],
+      ['omitted-package', { stdout: osvReport([{ name: 'idna', version: '3.10' }]), exitCode: 0 }, 'audit-failed', {}],
+      ['empty-report', { stdout: JSON.stringify({ results: [] }), exitCode: 0 }, 'audit-failed', {}],
+      ['no-contact', { stdout: clean, exitCode: 0 }, 'advisory-unreachable', { auditEgress: { kind: 'proxied', connections: [] } }],
+    ];
+    for (const [name, audit, cause, options] of cases) {
+      const refused = await auditRefusal(`r47-${name}-`, audit, options);
+      if (refused.cause !== cause) throw new Error(`I5: ${name} was refused as ${refused.cause}, not ${cause}`);
+    }
+  },
+});
+
+const AUDIT_HOST_IS_THE_AUDITORS = runtime({
+  id: 'I4.audit-runs-only-on-its-own-advisory-host',
+  title:
+    "an audit whose policy grants another auditor's advisory host is refused before any sandbox is provisioned, so no audit sandbox is ever granted a host its auditor does not ask; and the hosts a policy may name are exactly the hosts the auditors declare",
+  run: async () => {
+    const refused = await auditRefusal('r47-host-', { stdout: FOUND, exitCode: 1 }, { nightly: { scanners: [{ kind: 'secret-scan', config: null }], advisoryHost: 'registry.npmjs.org' } });
+    if (refused.cause !== 'advisory-unreachable') throw new Error(`I4: a uv audit under npm's host was refused as ${refused.cause}`);
+    if (refused.provisioned !== 0) throw new Error(`I4: ${String(refused.provisioned)} sandboxes were provisioned for an audit whose host the policy does not grant`);
+    const { AUDITORS } = await adapters();
+    const { ADVISORY_HOSTS } = await import('@olympus-ai/core');
+    const declared = [...new Set(AUDITORS.map((a) => a.advisoryHost))].sort();
+    if (JSON.stringify(declared) !== JSON.stringify([...ADVISORY_HOSTS].sort())) {
+      throw new Error(`I4: a policy may grant ${JSON.stringify(ADVISORY_HOSTS)}, and the auditors read ${JSON.stringify(declared)}`);
+    }
+  },
+});
+
+const GITLEAKS_NO_RULES = 'title = "no rules"\n';
+const GITLEAKS_ONE_RULE = '[[rules]]\nid = "github-pat"\nregex = \'\'\'ghp_[0-9a-zA-Z]{36}\'\'\'\n';
+const SEMGREP_NO_RULES = 'rules: []\n';
+const SEMGREP_ONE_RULE = 'rules:\n  - id: os-system\n    pattern: os.system(...)\n    message: shell\n    languages: [python]\n    severity: ERROR\n';
+/** A token gitleaks' default rules call a GitHub personal access token. It grants nothing. */
+const PAT = 'ghp_8fK2mQ9xLp4vT7wZr1YbN3cJ6hD0sA5eU2iO';
+
+function nightlyYaml(scanner: string): string {
+  return [
+    'triggers:',
+    '  nightly:',
+    '    advisoryHost: registry.npmjs.org',
+    '    scanners:',
+    scanner,
+    '',
+  ].join('\n');
+}
+
+const EMPTY_RULES_REFUSED = runtime({
+  id: 'I5.scanner-rules-holding-no-rule-are-refused-at-admission',
+  title:
+    "a security check or a nightly scanner whose pinned rules hold no rule is refused before any scan: a manifest's check at admission, a policy file's nightly scanner at load, and a nightly scanner of a policy that came by another way before its sandbox is provisioned; the same rules with one rule are admitted",
+  run: async () => {
+    const { securityProblems, SCANNERS, parsePolicyYaml } = await api();
+    const { SECRET_SCAN_IMAGE, STATIC_ANALYSIS_IMAGE } = await adapters();
+    const checks = (secret: string | null, rules: string): CheckSpec[] => [
+      { id: 'secret-scan', kind: 'secret-scan', image: SECRET_SCAN_IMAGE, config: secret, required: true, timeoutMs: 120_000 },
+      { id: 'static-analysis', kind: 'static-analysis', image: STATIC_ANALYSIS_IMAGE, config: rules, required: true, timeoutMs: 300_000 },
+    ];
+    const scanners = { secretScan: SCANNERS.secretScan, staticAnalysis: SCANNERS.staticAnalysis };
+    for (const [secret, rules, at] of [[GITLEAKS_NO_RULES, SEMGREP_ONE_RULE, 'manifest.checks[0].config'], [null, SEMGREP_NO_RULES, 'manifest.checks[1].config'], ['', SEMGREP_ONE_RULE, 'manifest.checks[0].config']] as const) {
+      const problems = securityProblems(checks(secret, rules), scanners);
+      if (problems.length !== 1 || problems[0]?.path !== at) throw new Error(`I5: admission said ${JSON.stringify(problems)} of rules holding no rule at ${at}`);
+    }
+    for (const [secret, rules] of [[GITLEAKS_ONE_RULE, SEMGREP_ONE_RULE], [null, SEMGREP_ONE_RULE], ['[extend]\nuseDefault = true\n', SEMGREP_ONE_RULE]] as const) {
+      const problems = securityProblems(checks(secret, rules), scanners);
+      if (problems.length !== 0) throw new Error(`I5: admission refused rules that hold a rule: ${JSON.stringify(problems)}`);
+    }
+
+    // A policy file: the validator reads the rules as text, and the load holds them to the scanner's count.
+    const base = Buffer.from(await (await import('node:fs/promises')).readFile(new URL('../../../../examples/policy.yaml', import.meta.url)));
+    const withNightlyBlock = (scanner: string): Uint8Array => {
+      const text = base.toString('utf8');
+      if (!/^triggers:\n/mu.test(text)) throw new Error('R47: the example policy has no triggers block to extend');
+      return Buffer.from(text.replace(/^triggers:\n/mu, nightlyYaml(scanner)));
+    };
+    const loads = [
+      ['    - { kind: secret-scan, config: "title = \\"no rules\\"\\n" }', false],
+      ['    - { kind: static-analysis, config: "rules: []" }', false],
+      ['    - { kind: static-analysis, config: "rules:\\n  - id: os-system\\n    pattern: os.system(...)\\n    message: shell\\n    languages: [python]\\n    severity: ERROR\\n" }', true],
+      ['    - { kind: secret-scan, config: null }', true],
+    ] as const;
+    for (const [scanner, admitted] of loads) {
+      const loaded = parsePolicyYaml(withNightlyBlock(scanner));
+      if (loaded.ok !== admitted) throw new Error(`I5: a policy file with nightly scanner ${scanner.trim()} ${loaded.ok ? 'loaded' : `was refused: ${loaded.message}`}`);
+      if (!loaded.ok && (loaded.code !== 'invalid-policy' || !loaded.message.includes('triggers.nightly.scanners[0].config'))) {
+        throw new Error(`I5: the refusal does not name the scanner's rules: ${loaded.code}: ${loaded.message}`);
+      }
+    }
+
+    // A resolved policy handed to the sweep: refused there, and no scan sandbox exists.
+    await withNightly('r47-empty-rules-', { stdout: '', exitCode: 0 }, async ({ vault, intake, sandbox }) => {
+      const policy = await nightlyPolicy({ scanners: [{ kind: 'secret-scan', config: GITLEAKS_NO_RULES }], advisoryHost: 'registry.npmjs.org' });
+      await intake.fire(policy, SECURITY, '2026-11-02');
+      const record = await recordOn(vault, 'security', '2026-11-02');
+      const refusal = record.outcome.kind === 'refused' ? record.outcome.refusals.find((r) => r.part === 'secret-scan') : undefined;
+      if (refusal?.detail.includes('hold no rule') !== true) throw new Error(`I5: a secret scan over no rule was not refused for its rules: ${JSON.stringify(record.outcome)}`);
+      if (record.security?.ran.includes('secret-scan') === true) throw new Error('I5: a scan over no rule is recorded as having run');
+      if (sandbox.provisioned.some((p) => p.spec.image === SECRET_SCAN_IMAGE)) throw new Error('I5: a sandbox was provisioned for a scan over no rule');
+    });
+  },
+});
+
+const EMPTY_RULES_REAL_SCANNERS = runtime({
+  id: 'I8.empty-rules-check-agrees-with-the-real-scanners',
+  title:
+    "the pinned gitleaks, given a configuration with no rule and no extension of the default set, exits as a completed scan reporting nothing over a tree that holds a token its default rules report, which is why such rules are refused before a scan; and every rules text the admission check accepts is one the pinned scanner runs to a whole report, while Semgrep over an empty rule list does not complete",
+  timeoutMs: 600_000,
+  run: async () => {
+    const { scanTree, SCANNERS, scannerFor } = await api();
+    const { SECRET_SCAN_IMAGE, STATIC_ANALYSIS_IMAGE } = await adapters();
+    const user = process.getuid === undefined || process.getgid === undefined ? { uid: 0, gid: 0 } : { uid: process.getuid(), gid: process.getgid() };
+    await withProvider('conformance-r47-rules-', async (provider, dirs, base) => {
+      const tree = dirs.workspace;
+      await writeFile(join(tree, 'x.py'), `import os\nTOKEN = '${PAT}'\nos.system(TOKEN)\n`);
+      let n = 0;
+      const scan = async (kind: 'secret-scan' | 'static-analysis', config: string | null): Promise<number | null> => {
+        const scratch = join(base, `scratch-${String(n += 1)}`);
+        await mkdir(scratch, { recursive: true });
+        const check: SecurityCheckSpec = { id: kind, kind, image: kind === 'secret-scan' ? SECRET_SCAN_IMAGE : STATIC_ANALYSIS_IMAGE, config, required: true, timeoutMs: 300_000 };
+        const outcome = await scanTree({
+          sandbox: provider, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
+          check, scanner: scannerFor(kind, SCANNERS), limits: { cpus: 1, memoryMb: 1024, pids: 256 }, user, installed: [],
+        });
+        if (!outcome.ok) throw new Error(`R47: the ${kind} scan did not run: ${outcome.reason}`);
+        return outcome.result.findings === null ? null : outcome.result.findings.length;
+      };
+      const cases: ReadonlyArray<readonly ['secret-scan' | 'static-analysis', string | null, number | null]> = [
+        // The hole: a completed scan, nothing found, over a tree holding the token.
+        ['secret-scan', GITLEAKS_NO_RULES, 0],
+        ['secret-scan', null, 1],
+        ['secret-scan', GITLEAKS_ONE_RULE, 1],
+        // Semgrep does not complete over no rule; the admission check says so before it runs.
+        ['static-analysis', SEMGREP_NO_RULES, null],
+        ['static-analysis', SEMGREP_ONE_RULE, 1],
+      ];
+      for (const [kind, config, expected] of cases) {
+        const found = await scan(kind, config);
+        if (found !== expected) throw new Error(`R47: the pinned ${kind} scanner over ${JSON.stringify(config)} reported ${String(found)} findings, not ${String(expected)}`);
+        const scanner = scannerFor(kind, SCANNERS);
+        const refused = config !== null && scanner.rulesProblem(config) !== null;
+        // Refused exactly where the scanner would find nothing in a tree that holds something, or would not complete.
+        if (refused !== (expected !== 1)) throw new Error(`R47: the admission check ${refused ? 'refuses' : 'admits'} ${JSON.stringify(config)}, and the scanner reported ${String(found)}`);
+      }
+    });
+  },
+});
+
+export const R47_I3: readonly LocalAssertion[] = [PYTHON_AUDIT_SANDBOX];
+export const R47_I4: readonly LocalAssertion[] = [AUDIT_HOST_IS_THE_AUDITORS];
+export const R47_I5: readonly LocalAssertion[] = [PYTHON_AUDIT_REFUSALS, EMPTY_RULES_REFUSED];
+export const R47_I8: readonly LocalAssertion[] = [PYTHON_AUDIT_FINDS_ADVISORY, EMPTY_RULES_REAL_SCANNERS];
+
+===== packages/core/src/policy/validation.ts =====
+diff --git a/packages/core/src/policy/validation.ts b/packages/core/src/policy/validation.ts
+index 4f2fa49..8386ee7 100644
+--- a/packages/core/src/policy/validation.ts
++++ b/packages/core/src/policy/validation.ts
+@@ -108,12 +108,13 @@ const NIGHTLY_KEYS: Readonly<Record<keyof NightlyPolicy, true>> = { scanners: tr
+ const NIGHTLY_SCANNER_KEYS: Readonly<Record<'kind' | 'config', true>> = { kind: true, config: true };
+ 
+ /**
+  * The hosts a dependency audit may be granted, closed in code (D-A-NR-08):
+  * the npm registry, which serves the advisories both `npm audit` and
+- * `pnpm audit` read. A policy edit cannot point the audit's egress anywhere
+- * else.
++ * `pnpm audit` read, and OSV's API, which the Python audit asks (A-R47-01).
++ * A policy edit cannot point the audit's egress anywhere else, and an audit
++ * runs only where the policy names the host its own auditor declares.
+  */
+-export const ADVISORY_HOSTS: readonly string[] = Object.freeze(['registry.npmjs.org']);
++export const ADVISORY_HOSTS: readonly string[] = Object.freeze(['registry.npmjs.org', 'api.osv.dev']);
+ 
+ const SUBSCRIPTION_KEYS: Readonly<Record<keyof TriggerSubscription, true>> = {
+   id: true, kind: true, source: true, transport: true, secret: true, trustCeiling: true, labels: true,
+
+===== packages/core/test/policy-validation.test.ts =====
+diff --git a/packages/core/test/policy-validation.test.ts b/packages/core/test/policy-validation.test.ts
+index f2d0107..4daf3a2 100644
+--- a/packages/core/test/policy-validation.test.ts
++++ b/packages/core/test/policy-validation.test.ts
+@@ -356,43 +356,48 @@ describe('a tier per station and escalation (A-R14-01)', () => {
+ describe('the nightly block (R13a, A-R13a-06)', () => {
+   function nightly(extra: Record<string, unknown>, schedule: Record<string, unknown> = { id: 'sweep', template: 'nightly-security', at: '03:00' }): Record<string, unknown> {
+     const document = authored();
+     const triggers = document.triggers as Record<string, unknown>;
+     document.triggers = {
+       ...triggers,
+       enabled: ['human', 'scheduled'],
+       entryStation: { human: 'intake', scheduled: 'intake' },
+       taskTemplate: { scheduled: 'intake-candidate' },
+       maxAutonomy: { human: 2, scheduled: 0 },
+       minAuthorTrust: { human: 'owner', scheduled: 'owner' },
+       schedules: [schedule],
+       maxDeliveryAgeMs: 3_600_000,
+       candidateExpiryMs: 86_400_000,
+       ...extra,
+     };
+     return document;
+   }
+-  const block = { scanners: [{ kind: 'secret-scan', config: null }, { kind: 'static-analysis', config: 'rules: []' }], advisoryHost: 'registry.npmjs.org' };
++  const block = { scanners: [{ kind: 'secret-scan', config: null }, { kind: 'static-analysis', config: 'rules:\n  - id: seeded-sink\n    pattern: eval(...)\n    message: a seeded sink\n    languages: [javascript]\n    severity: ERROR\n' }], advisoryHost: 'registry.npmjs.org' };
+ 
+   test('accepts a block naming scanners and a listed advisory host, and carries it', () => {
+     expect(accept(nightly({ nightly: block })).triggers.nightly).toEqual(block);
+   });
+ 
+   test('refuses a nightly-security schedule with no block', () => {
+     expect(lines(refuse(nightly({})))).toEqual(expect.arrayContaining([expect.stringContaining('needs a nightly block')]));
+   });
+ 
+   test('refuses an advisory host outside the closed list', () => {
+     expect(lines(refuse(nightly({ nightly: { ...block, advisoryHost: 'example.com' } }))).join('\n')).toContain('advisoryHost');
++    expect(lines(refuse(nightly({ nightly: { ...block, advisoryHost: 'osv.dev' } }))).join('\n')).toContain('advisoryHost');
++  });
++
++  test('accepts the host the Python audit asks (R47)', () => {
++    expect(accept(nightly({ nightly: { ...block, advisoryHost: 'api.osv.dev' } })).triggers.nightly?.advisoryHost).toBe('api.osv.dev');
+   });
+ 
+   test('refuses static analysis with no rules, a repeated kind, and no scanner', () => {
+     refuse(nightly({ nightly: { ...block, scanners: [{ kind: 'static-analysis', config: null }] } }));
+     refuse(nightly({ nightly: { ...block, scanners: [{ kind: 'secret-scan', config: null }, { kind: 'secret-scan', config: null }] } }));
+     refuse(nightly({ nightly: { ...block, scanners: [] } }));
+   });
+ 
+   test('refuses a job template on a kind other than scheduled', () => {
+     const document = nightly({ nightly: block, taskTemplate: { scheduled: 'intake-candidate', issue: 'nightly-integrity' } });
+     expect(lines(refuse(document)).join('\n')).toContain('job template');
+   });
+ });
+
+===== packages/vault/src/types.ts =====
+diff --git a/packages/vault/src/types.ts b/packages/vault/src/types.ts
+index 3d63aa9..ffbdf77 100644
+--- a/packages/vault/src/types.ts
++++ b/packages/vault/src/types.ts
+@@ -1091,22 +1091,22 @@ export interface IntegrityCoverage {
+ /** What `nightly-security` covered. */
+ export interface SecurityCoverage {
+   /** The default branch and the commit scanned, or null where there was no target. */
+   readonly target: { readonly branch: string; readonly commit: string } | null;
+   /** The parts that ran to their end. A part not here did not, and is a refusal. */
+   readonly ran: readonly NightlyScannerKind[];
+   /** The lockfile audited and its stack, or null where none was. */
+-  readonly audited: { readonly lockfile: string; readonly stack: 'npm' | 'pnpm' } | null;
++  readonly audited: { readonly lockfile: string; readonly stack: 'npm' | 'pnpm' | 'uv' | 'pip' } | null;
+   /**
+    * What each sandbox's proxy decided, read at its teardown whatever the part
+    * did. A nightly job has no run whose P14 record could hold them, so they
+    * are kept here (D-P14-04, D-R13a-08).
+    */
+   readonly egress: ReadonlyArray<{ readonly part: NightlyScannerKind; readonly log: EgressLog }>;
+ }
+ 
+ /**
+  * One nightly job's firing, written once, content-addressed, beside the runs
+  * and under none of them (A-R13a-02, D-A-NR-02). `completed` only where every
+  * part ran to its end; a part that could not is a refusal, and its findings so
+  * far are kept beside it, never recorded as nothing found (I5).
+  */
+
+=== BUNDLE END === 25db9703a5106b5ef501348f316b0e6e

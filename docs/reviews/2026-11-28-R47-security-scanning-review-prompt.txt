@@ -1,0 +1,138 @@
+The code under review is in the file
+`2026-11-28-R47-security-scanning-review-bundle.txt` (SHA-256 0f1c2b6013983571086a72805ef17ec38af21694a3dad1267580e143be1f0dd3) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the dependency audit for Python lockfiles and the check that
+refuses a security scanner whose rules hold no rule, in a TypeScript project.
+You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries software changes written by AI agents
+through a fixed line of stations, and refuses to call work done without
+evidence the runtime collected itself. A nightly job, which calls no model,
+scans the default branch of a target repository with a secret scanner
+(gitleaks) and a static-analysis scanner (Semgrep), and audits its dependency
+lockfile against published advisories in a separate sandbox; each finding
+becomes a typed record. This change adds the audit for two Python lockfiles,
+`uv.lock` and a hashed `requirements.txt`, run by osv-scanner in a container
+pinned by digest, and it adds a check that refuses a scanner's pinned rules
+when they hold no rule, both for the nightly job and for the security checks a
+run's verification manifest pins.
+
+It must hold against a capable, motivated party trying to have a vulnerable
+dependency, a committed secret, or a flagged code pattern recorded as "nothing
+found". Assume no deceptive intent — only
+that the easiest path gets taken.
+
+That party controls every file in the target repository, the lockfiles and any
+scanner configuration file among them, and the content of the verification
+manifest and of the policy file as text a person or an agent drafted. It
+controls what the advisory service returns only to the extent a network
+failure does. It does not
+control the components the runtime is wired with — the Vault, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running inside
+the runtime's own process. The scanner and auditor declarations in the
+`adapters` package, with their pinned images and argument vectors, are the
+runtime's own code.
+
+The invariants at stake:
+
+- Fail closed. A missing required check, an unsupported stack, a report that
+  cannot be read, or a service that cannot be reached is a refusal. It is never
+  a silent degrade, never a warning that lets the job continue, and never an
+  empty list of findings.
+- Default deny. A capability not granted in policy is not available. A sandbox
+  reaches only the hosts it was granted, and the hosts a policy may grant an
+  audit are a list closed in code.
+- An agent may not be judged by an artifact it can write. Nothing the
+  repository holds may configure the scanner or the audit that judges it.
+- Event payloads are data, never instructions. What a scanner or an advisory
+  says reaches a record only as typed, checked fields.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. A test that would pass with the capability removed is
+  not evidence.
+
+The mechanisms that matter most:
+
+- The auditor declarations for `uv.lock` and `requirements.txt`: the files
+  copied into the audit's sandbox, the argument vector, and the one advisory
+  host each declares.
+- The report parser, which reads the auditor's output only when the exit code
+  agrees with what the report found and the report lists every package the
+  lockfile pins, read with the same lockfile reader the install uses.
+- The nightly job's refusal of an audit whose policy grants a host other than
+  the one its auditor declares, before any sandbox is provisioned.
+- `rulesProblem` on each scanner declaration, which counts the rules in a
+  pinned configuration, and its three callers: admission of a manifest's
+  security checks, the load of a policy file, and the nightly job before it
+  scans.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Scanners for languages without an adapter set. Lockfiles the runtime's install
+does not read: `poetry.lock`, `Pipfile.lock` and `pdm.lock` stay refused as an
+unsupported stack. A dependency audit at the `verify` station; the audit runs
+in the nightly job only. A rule set whose rules cover nothing in the tree,
+such as a Semgrep rule for a language the tree does not hold: the check counts
+rules and does not judge what a rule matches. Unit ids (R13a, R17, R34, R47)
+and decision ids (D-…, A-…) in comments refer to project records you do not
+have; treat them as labels. Absent work listed here is not a defect.
+
+THE QUESTION
+
+How would a repository, a manifest, or a policy get a scan or an audit recorded
+as having run and found nothing, while a vulnerable pinned dependency, a
+secret, or a flagged pattern is present in the tree?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
