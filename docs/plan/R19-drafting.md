@@ -18,7 +18,7 @@ the session's recommendation (2026-10-23).
 |---|---|---|
 | Artifacts admitted as paths, every one required | `api/src/run.ts`, `RequestedArtifacts`, `admitArtifacts` | an array is the only shape; nothing can say "drafted" |
 | `spec` and `test-design` are runtime stations | `core/src/station/contracts.ts`, `AGENT_STATIONS = ['build', 'review']` | they lock what was admitted (`api/src/line.ts`, `work`) and seat nothing |
-| The Vault resolves locked paths against one artifact root | `vault/src/local/vault.ts`, `LocalVault.lock`; the host passes the repository (`api/src/host/compose.ts`) | approved draft bytes must be written there before they are locked, and a re-lock is refused, so a lock the drive took before a stop must be readable to be resumed |
+| The Vault resolves locked paths against one artifact root | `vault/src/local/vault.ts`, `LocalVault.lock`; when R19 was built the host passed the repository, and since R63 it passes each run's base (`api/src/host/compose.ts`, `artifactRoots`) | approved draft bytes must be written there before they are locked, and a re-lock is refused, so a lock the drive took before a stop must be readable to be resumed |
 | One base record per run | `vault/src/types.ts`, `recordBaseRun`, `readBaseRun(runId)` | R15's record is write-once per run, keyed by nothing else |
 | Independence is two-valued | `core/src/station/types.ts`, `ReviewSeat.independence: 'independent' \| 'reduced'` | no grade between them |
 | Approvals match by key alone | `core/src/station/machine.ts`, `transition`; `run.ts`, `approveStation` | a grant cannot name what it approved |
@@ -77,10 +77,11 @@ the session's recommendation (2026-10-23).
   from a fixed set at `test-design`. A third attempt sent back goes to a
   person; a person's rejection of the third parks the run with
   `drafts-rejected`, naming the station.
-- **The lock.** On a passed gate the runtime writes the approved bytes into
-  the artifact root and the base snapshot, records the draft lock with the new
-  base digest, and locks the paths against the approved hashes. A resume reads
-  the latest digest from that record.
+- **The lock.** On a passed gate the runtime records the draft lock with the
+  new base digest, writes the approved bytes into the run's base, and locks
+  the paths there against the approved hashes. The base is the artifact root:
+  nothing is written into the working copy the run was admitted from (R63).
+  A resume reads the latest digest from that record.
 - **Grades.** `different-family`, `different-model`, `same-model`, derived
   from resolved models for every compared pair, the review seat's included.
   R2 keys its false-done rate, autonomy ratio, and drafts sent back by grade.

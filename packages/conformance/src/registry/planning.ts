@@ -20,7 +20,7 @@ import type { CriticRecord, DraftLockRecord, DraftRecord, Vault } from '@olympus
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { around } from './line-assertions.js';
-import { ARTIFACTS, lineScope, readRecord, refusalOf, stubDriver, withLine, writeManifest, type LineRig } from './line.js';
+import { ARTIFACTS, baseOf, lineScope, readRecord, refusalOf, stubDriver, withLine, writeManifest, type LineRig } from './line.js';
 import {
   admitAndDrive, approveAndResume, artifactsFor, awaiting, decisionsOf, drafting, draftingPolicy, helloGraph, lastAttempt, RIG_PLANNING, seat, workspaceOf,
   type DraftingRig, type Seats,
@@ -149,7 +149,7 @@ export const WORST_CASE_COVERS_A_DRAFTED_GRAPH: LocalAssertion = runtime({
       if (admission.admitted.worstCase.usd !== figure) throw new Error('R5a: the admitted figure is not the bound\'s');
       awaiting(await admission.admitted.drive(), PLAN_KEY, 'the drafted graph');
       awaiting(await approveAndResume(rig, r, PLAN_KEY, lastAttempt(await rig.state(), 'plan').sha256 ?? ''), 'integrate:1', 'the run after its graph was approved');
-      const locked = parseDraftedGraph(JSON.parse(await readFile(join(rig.dirs.artifacts, graphPath(rig.runId)), 'utf8')), bind, planning);
+      const locked = parseDraftedGraph(JSON.parse(await readFile(join(await baseOf(rig), graphPath(rig.runId)), 'utf8')), bind, planning);
       if (!locked.ok) throw new Error('R5a: the locked graph does not parse');
       const own = worstCaseCost(locked.graph, policy, ['plan']).usd;
       if (own > figure) throw new Error(`R5a: the locked graph could cost ${String(own)}, above the ${String(figure)} approved`);
@@ -171,8 +171,8 @@ export const DRAFTED_GRAPH_LOCKS_NOTHING_UNTIL_APPROVED: LocalAssertion = runtim
       const before = await rig.state();
       if (graphTasks(before).length > 0) throw new Error(`R5a: tasks exist before the graph was approved: ${JSON.stringify(graphTasks(before))}`);
       if (builder.requests.length > 0) throw new Error('R5a: a builder was seated before the graph was approved');
-      if (existsSync(join(rig.dirs.artifacts, graphPath(rig.runId)))) throw new Error('R5a: the draft was written into the artifact root before it was approved');
-      const other = await approveStation({ runId: rig.runId, key: PLAN_KEY, draft: '0'.repeat(64), approvedBy: 'conformance', vault });
+      if (existsSync(join(await baseOf(rig), graphPath(rig.runId)))) throw new Error('R5a: the draft was written into the artifact root before it was approved');
+      const other = await approveStation({ runId: rig.runId, key: PLAN_KEY, draft: '0'.repeat(64), approvedBy: 'conformance', vault, workspaces: rig.workspaces });
       if (other.ok || other.reason !== 'draft-mismatch') throw new Error(`R5a: an approval naming another draft's hash was ${other.ok ? 'granted' : other.reason}`);
       awaiting(await approveAndResume(rig, r, PLAN_KEY, sha256), 'integrate:1', 'the run after its graph was approved');
       const attempt = lastAttempt(await rig.state(), 'plan');
@@ -223,7 +223,7 @@ export const LOCKED_GRAPH_IS_THE_BYTES_READ: LocalAssertion = runtime({
       if (critic === undefined || critic.stablePrefix.includes('swapped')) throw new Error('R5a: the plan critic read the planner\'s workspace after the draft was recorded');
       awaiting(await approveAndResume(rig, r, PLAN_KEY, attempt.sha256), 'integrate:1', 'the run after its graph was approved');
       const expected = helloGraph(rig.runId)[path];
-      if ((await readFile(join(rig.dirs.artifacts, path), 'utf8')) !== expected) throw new Error('R5a: the artifact root holds other bytes than the draft the runtime read');
+      if ((await readFile(join(await baseOf(rig), path), 'utf8')) !== expected) throw new Error('R5a: the artifact root holds other bytes than the draft the runtime read');
       const record = await readRecord<DraftRecord>(base.vault, attempt.draft);
       const locked = (await base.vault.readLocks(rig.runId))?.entries.find((e) => e.path === path);
       if (locked?.sha256 !== record.files[0]?.sha256) throw new Error('R5a: the lock does not hold the hash of the bytes read');
@@ -231,7 +231,7 @@ export const LOCKED_GRAPH_IS_THE_BYTES_READ: LocalAssertion = runtime({
       if (graphTasks(state).includes('swapped') || !graphTasks(state).includes('hello')) throw new Error(`R5a: the run built ${JSON.stringify(graphTasks(state))}, not the graph the runtime read`);
       if (builder.requests.some((req) => req.taskId !== ('hello' as TaskId))) throw new Error('R5a: a builder was seated for a task the recorded draft does not hold');
       // The locked file changed in the artifact root: the next drive stops on it.
-      await writeFile(join(rig.dirs.artifacts, path), rewritten);
+      await writeFile(join(await baseOf(rig), path), rewritten);
       const tampered = refusalOf(await resumeRun({ runId: rig.runId, components: await r.components() }), 'a resume over a changed locked graph');
       if (tampered.transition.reason !== 'lock-tamper' || !tampered.transition.tampered.some((t) => t.path === path)) {
         throw new Error(`R5a: a locked graph changed in the artifact root stopped the run as ${JSON.stringify(tampered.transition)}`);
@@ -268,7 +268,7 @@ export const RUNTIME_DERIVES_THE_REVIEW: LocalAssertion = runtime({
           if (!request.stablePrefix.includes(`"taskId":"${built}"`)) throw new Error(`R5a: the seat ${id} was not given the evidence of build task ${built}, so it does not review it`);
         }
       }
-      if (await readFile(join(rig.dirs.artifacts, graphPath(rig.runId)), 'utf8').then((text) => text.includes('review'))) throw new Error('R5a: the locked file holds a review task; the review is the runtime\'s, derived on every read');
+      if (await readFile(join(await baseOf(rig), graphPath(rig.runId)), 'utf8').then((text) => text.includes('review'))) throw new Error('R5a: the locked file holds a review task; the review is the runtime\'s, derived on every read');
     });
   },
 });
@@ -341,7 +341,7 @@ export const PLAN_DRAFT_OUTSIDE_THE_GRANT_IS_DISCARDED: LocalAssertion = runtime
       const trees = [...r.drivers.planCritic.workspaces, ...builder.workspaces];
       if (r.drivers.planCritic.workspaces.length === 0 || builder.workspaces.length === 0) throw new Error('R5a: the plan critic or the builder was never seated');
       for (const path of Object.keys(strays)) {
-        if (existsSync(join(rig.dirs.artifacts, path))) throw new Error(`R5a: ${path} reached the artifact root`);
+        if (existsSync(join(await baseOf(rig), path))) throw new Error(`R5a: ${path} reached the artifact root`);
         if (trees.some((tree) => Object.hasOwn(tree, path))) throw new Error(`R5a: ${path} reached a later seat's tree`);
       }
       const texts = [...r.drivers.planCritic.requests, ...builder.requests].map((q) => q.stablePrefix).join('\n');
@@ -410,9 +410,9 @@ export const DRAFTED_GRAPH_SHAPE_GOES_BACK: LocalAssertion = runtime({
       const { r, sha256, vault } = await toPlanGate(rig, { graph: (_, id) => helloGraph(id, bad.cycle) });
       const attempt = lastAttempt(await rig.state(), 'plan');
       if (attempt.attempt !== 3 || !(attempt.failed ?? []).includes('shape')) throw new Error(`R5a: the third bad draft reached the gate as ${JSON.stringify(attempt)}`);
-      const approved = await approveStation({ runId: rig.runId, key: PLAN_KEY, draft: sha256, approvedBy: 'conformance', vault });
+      const approved = await approveStation({ runId: rig.runId, key: PLAN_KEY, draft: sha256, approvedBy: 'conformance', vault, workspaces: rig.workspaces });
       if (approved.ok || approved.reason !== 'draft-invalid') throw new Error(`R5a: approving a graph the runtime would not lock was ${approved.ok ? 'granted' : approved.reason}`);
-      const rejected = await rejectDraft({ runId: rig.runId, key: PLAN_KEY, draft: sha256, notes: 'the tasks depend on each other', rejectedBy: 'conformance', vault });
+      const rejected = await rejectDraft({ runId: rig.runId, key: PLAN_KEY, draft: sha256, notes: 'the tasks depend on each other', rejectedBy: 'conformance', vault, workspaces: rig.workspaces });
       if (!rejected.ok || !rejected.parked) throw new Error(`R5a: rejecting the third draft was ${JSON.stringify(rejected)}`);
       const resumed = refusalOf(await resumeRun({ runId: rig.runId, components: await r.components() }), 'a parked run resumed');
       const t = resumed.transition;
@@ -480,7 +480,7 @@ export const PLAN_CRITIC_OF_PLANNER_FAMILY_IS_ADVISORY: LocalAssertion = runtime
       const critic = await readRecord<CriticRecord>(vault, ref);
       if (critic.grade !== 'different-model' || critic.binding) throw new Error(`R5a: a critic of the planner's family was graded ${critic.grade}, binding ${String(critic.binding)}`);
       if (!failed.includes('independent-critic-clean')) throw new Error('R5a: an advisory critic satisfied the floor');
-      const { standing } = await runStanding(vault, rig.runId);
+      const { standing } = await runStanding(vault, rig.workspaces, rig.runId);
       if (standing.standing !== 'awaiting-approval' || standing.draft?.station !== 'plan' || !(standing.draft.critic?.findings ?? []).includes(`${graphPath(rig.runId)}: ${note}`)) {
         throw new Error(`R5a: the person deciding the graph was shown ${JSON.stringify(standing)}`);
       }
@@ -502,7 +502,7 @@ async function planLockAcrossAStop(window: 'after-lock-record' | 'after-lock-com
   await withLine(`r5a-stop-${window}-`, async (rig) => {
     const { approveStation, resumeRun } = await api();
     const { r, sha256, vault: real } = await toPlanGate(rig);
-    const approved = await approveStation({ runId: rig.runId, key: PLAN_KEY, draft: sha256, approvedBy: 'conformance', vault: real });
+    const approved = await approveStation({ runId: rig.runId, key: PLAN_KEY, draft: sha256, approvedBy: 'conformance', vault: real, workspaces: rig.workspaces });
     if (!approved.ok) throw new Error(`R5a: approving the drafted graph was refused as ${approved.reason}`);
     const stopped = new Error('R5a: the process stopped here');
     let armed = true;

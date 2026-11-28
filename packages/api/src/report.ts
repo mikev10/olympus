@@ -12,6 +12,7 @@ import { costTotals, readUsage, spentBudgets, tokenEfficiency, type CostTotals, 
 import { readIntegration } from './line.js';
 import type { CostPerMerge } from './outcomes.js';
 import { runStanding, type RunStanding, type StandingSource } from './run.js';
+import type { WorkspaceStore } from './workspace.js';
 
 /** Where a station's exit gate stands, derived from the run's position and standing. */
 export type GateOutcome = 'passed' | 'awaiting-approval' | 'stopped' | 'refused' | 'open' | 'not-reached';
@@ -116,8 +117,8 @@ async function objectivesOf(vault: Vault, state: RunState): Promise<Map<TaskId, 
   return out;
 }
 
-export async function runReport(vault: Vault, runId: RunId): Promise<RunReport> {
-  const { state, standing, source } = await runStanding(vault, runId);
+export async function runReport(vault: Vault, workspaces: WorkspaceStore, runId: RunId): Promise<RunReport> {
+  const { state, standing, source } = await runStanding(vault, workspaces, runId);
   const admission = decode(await vault.read(state.admission)) as { run?: { requestedLevel?: unknown }; template?: RunTemplateId | null; candidate?: { id: CandidateId } | null } | null;
   const requestedLevel = admission?.run?.requestedLevel;
   if (typeof requestedLevel !== 'number') throw new Error(`report: the admission record of run ${runId} names no level`);

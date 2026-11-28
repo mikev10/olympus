@@ -83,7 +83,7 @@ async function integrationOf(rig: LineRig): Promise<IntegrationRecord[]> {
 export async function approveAndResume(it: Integrating): Promise<RunOutcome> {
   const { approveStation, resumeRun } = await api();
   const components = await it.components();
-  const approved = await approveStation({ runId: it.rig.runId, key: 'integrate:1', approvedBy: 'conformance', vault: components.vault });
+  const approved = await approveStation({ runId: it.rig.runId, key: 'integrate:1', approvedBy: 'conformance', vault: components.vault, workspaces: components.workspaces });
   if (!approved.ok) throw new Error(`the integrate approval was refused: ${approved.message}`);
   return resumeRun({ runId: it.rig.runId, components: await it.components() });
 }
@@ -134,7 +134,7 @@ export const INTEGRATE_MERGES_THE_VERIFIED_TREE = runtime({
       if (record?.kind !== 'merged' || record.mergeCommit !== merged.mergeCommit || record.commit !== pushed) throw new Error('I5: the Vault does not record the merge GitHub made');
       if (record.mergedAt !== merged.mergedAt) throw new Error(`I5: the merge record carries ${record.mergedAt}, not the time GitHub merged at (${String(merged.mergedAt)})`);
       const { LocalVault } = await import('@olympus-ai/vault');
-      if ((await runStanding(new LocalVault(it.rig.dirs), it.rig.runId)).standing.standing !== 'passed') throw new Error('I5: a merged run does not stand passed');
+      if ((await runStanding(new LocalVault(it.rig.dirs), it.rig.workspaces, it.rig.runId)).standing.standing !== 'passed') throw new Error('I5: a merged run does not stand passed');
       // A merged run is watched: it enters observe in the commit that spent its grant (R8a, D-A-OB-03), and the drive returns.
       const watched = await new LocalVault(it.rig.dirs).readRunState(it.rig.runId);
       if (watched.station !== 'observe' || watched.phase !== 'working' || watched.stations.at(-1)?.station !== 'observe') throw new Error(`I5: a merged run is ${watched.phase} at ${watched.station}, not being watched at observe`);
@@ -151,7 +151,7 @@ export const INTEGRATE_MERGES_THE_VERIFIED_TREE = runtime({
       const { approveStation, resumeRun } = await api();
       await toApproval(it);
       const components = await it.components();
-      const approved = await approveStation({ runId: it.rig.runId, key: 'integrate:1', approvedBy: 'conformance', vault: components.vault });
+      const approved = await approveStation({ runId: it.rig.runId, key: 'integrate:1', approvedBy: 'conformance', vault: components.vault, workspaces: components.workspaces });
       if (!approved.ok) throw new Error('I5 control: the integrate approval was refused');
       const real = await it.components();
       const recordIntegration = async (r: IntegrationRecord): Promise<VaultRef> => (r.kind === 'merged' ? Promise.reject(new Error('stopped before the merge was recorded')) : real.vault.recordIntegration(r));
@@ -190,7 +190,7 @@ export const FAILED_INTEGRATION_NEVER_REPORTS_DONE = runtime({
     const notPassed = async (it: Integrating, context: string): Promise<void> => {
       if (it.github.pulls().some((p) => p.merged)) throw new Error(`I5: ${context}: a pull request was merged`);
       if ((await integrationOf(it.rig)).some((r) => r.kind === 'merged')) throw new Error(`I5: ${context}: the Vault records a merge`);
-      if ((await runStanding(new LocalVault(it.rig.dirs), it.rig.runId)).standing.standing === 'passed') throw new Error(`I5: ${context}: the run stands passed`);
+      if ((await runStanding(new LocalVault(it.rig.dirs), it.rig.workspaces, it.rig.runId)).standing.standing === 'passed') throw new Error(`I5: ${context}: the run stands passed`);
     };
     const rejects = async (work: Promise<unknown>, pattern: RegExp, context: string): Promise<void> => {
       let threw: unknown;
@@ -346,7 +346,7 @@ export const RUN_REPORT_READS_ONLY_RECORDS = runtime({
       const outcome = await approveAndResume(it);
       if (!outcome.ok) throw new Error('I2 control: the run did not pass');
       const vault = new LocalVault(it.rig.dirs);
-      const report = await runReport(vault, it.rig.runId);
+      const report = await runReport(vault, it.rig.workspaces, it.rig.runId);
       const state = await vault.readRunState(it.rig.runId);
       const usage = await readUsage(vault, state);
       if (JSON.stringify(report.cost) !== JSON.stringify(costTotals(usage))) throw new Error('I2: the report cost is not the totals of the usage records');
@@ -390,7 +390,7 @@ export const RUN_REPORT_READS_ONLY_RECORDS = runtime({
       const { LocalVault } = await import('@olympus-ai/vault');
       await toApproval(it);
       if (!(await approveAndResume(it)).ok) throw new Error('I2 control: the unmetered run did not pass');
-      const report = await runReport(new LocalVault(it.rig.dirs), it.rig.runId);
+      const report = await runReport(new LocalVault(it.rig.dirs), it.rig.workspaces, it.rig.runId);
       if (report.cost.run.unmetered === 0) throw new Error('I2 control: the unmetered run recorded a metered call');
       if (report.cacheHitRate !== null) throw new Error(`I2: an unmetered run's cache-hit rate is ${String(report.cacheHitRate)}, not null`);
     });
@@ -415,12 +415,12 @@ export const REPORT_TOKEN_EFFICIENCY_FROM_USAGE_RECORDS = runtime({
       const { LocalVault } = await import('@olympus-ai/vault');
       const vault = new LocalVault(it.rig.dirs);
       await toApproval(it);
-      const waiting = await runReport(vault, it.rig.runId);
+      const waiting = await runReport(vault, it.rig.workspaces, it.rig.runId);
       const unmerged = waiting.efficiency.costPerAcceptedChange;
       if (unmerged.kind !== 'no-sample' || unmerged.spentUsd !== waiting.cost.run.metered.costUsd) throw new Error(`I5: a run with nothing merged reports a cost per accepted change: ${JSON.stringify(unmerged)}`);
 
       if (!(await approveAndResume(it)).ok) throw new Error('I2 control: the run did not pass');
-      const report = await runReport(vault, it.rig.runId);
+      const report = await runReport(vault, it.rig.workspaces, it.rig.runId);
       const usage = (await readUsage(vault, await vault.readRunState(it.rig.runId))).filter((r) => r.reading.kind !== 'pending');
       const callsOf = new Map<string, number>();
       for (const r of usage) callsOf.set(r.taskId, (callsOf.get(r.taskId) ?? 0) + 1);
@@ -442,7 +442,7 @@ export const REPORT_TOKEN_EFFICIENCY_FROM_USAGE_RECORDS = runtime({
       const { LocalVault } = await import('@olympus-ai/vault');
       const vault = new LocalVault(it.rig.dirs);
       await toApproval(it);
-      const report = await runReport(vault, it.rig.runId);
+      const report = await runReport(vault, it.rig.workspaces, it.rig.runId);
       const made = new Set((await readUsage(vault, await vault.readRunState(it.rig.runId))).filter((r) => r.reading.kind !== 'pending').map((r) => r.taskId));
       const named = report.efficiency.spentBudgets;
       if (made.size === 0 || named.length !== made.size || named.some((s) => !made.has(s.taskId) || s.bound !== 'cost' || !s.message.includes(s.taskId) || !s.message.includes('cost bound'))) {
@@ -468,14 +468,14 @@ export const OUTCOMES_DERIVED_FROM_RUN_RECORDS = runtime({
       const { LocalVault } = await import('@olympus-ai/vault');
       const vault = new LocalVault(it.rig.dirs);
       await toApproval(it);
-      if ((await runReport(vault, it.rig.runId)).standingSource !== 'workspace') throw new Error('I2: a run awaiting approval reports a standing read from records alone, though it re-hashed the workspace');
+      if ((await runReport(vault, it.rig.workspaces, it.rig.runId)).standingSource !== 'workspace') throw new Error('I2: a run awaiting approval reports a standing read from records alone, though it re-hashed the workspace');
       const waiting = await outcomes(vault);
       if (waiting.population.unfinished !== 1 || waiting.throughput.autonomyRatio.kind !== 'no-sample' || waiting.throughput.approvalsOpen['integrate:1'] !== 1) {
         throw new Error(`I2: a run awaiting approval is not counted unfinished with its request open: ${JSON.stringify({ population: waiting.population, open: waiting.throughput.approvalsOpen })}`);
       }
 
       if (!(await approveAndResume(it)).ok) throw new Error('I2 control: the run did not pass');
-      if ((await runReport(vault, it.rig.runId)).standingSource !== 'records') throw new Error("I2: a merged run's report does not say its standing came from records");
+      if ((await runReport(vault, it.rig.workspaces, it.rig.runId)).standingSource !== 'records') throw new Error("I2: a merged run's report does not say its standing came from records");
       const o = await outcomes(vault);
       const state = await vault.readRunState(it.rig.runId);
       const admission = JSON.parse(new TextDecoder().decode(await vault.read(state.admission))) as { run: { createdAt: string } };

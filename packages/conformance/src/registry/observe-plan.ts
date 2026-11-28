@@ -14,7 +14,7 @@ import type { AdmittedPlan, ObservationPlan, ObservationRecord, Vault } from '@o
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { DRAFTED_PLAN_WITH_THE_TESTS } from './drafting.js';
-import { ARTIFACTS, linePolicy, readRecord, withLine, type LineRig } from './line.js';
+import { ARTIFACTS, baseOf, linePolicy, readRecord, withLine, type LineRig } from './line.js';
 import { DELIVERY_AGE_MS, RUN_A, WINDOW_MS, ago, kinds, mergedRun, observePolicy, seedMerge, walkOn, withObserve, type Rig } from './observe.js';
 
 const api = async () => import('@olympus-ai/api');
@@ -106,7 +106,7 @@ const PLAN_LOCKED = runtime({
     await withLine('r8b-tamper-', async (rig) => {
       const admission = await admitRun(await planRequest(rig, await observePolicy(), PLAN));
       if (!admission.ok) throw new Error(`I3 control: the planned run was refused at admission: ${JSON.stringify(admission)}`);
-      await writeFile(join(rig.dirs.artifacts, 'observation.json'), JSON.stringify({ ...PLAN, works: [{ app: ACTIONS, name: 'anything that passes' }] }));
+      await writeFile(join(await baseOf(rig), 'observation.json'), JSON.stringify({ ...PLAN, works: [{ app: ACTIONS, name: 'anything that passes' }] }));
       const outcome = await admission.admitted.drive();
       if (outcome.ok || outcome.reason !== 'refused' || outcome.transition.reason !== 'lock-tamper' || !outcome.transition.tampered.some((t) => t.path === 'observation.json')) {
         throw new Error(`I3: a plan changed after admission was ${JSON.stringify(outcome)}, not refused as a lock tamper at test-design`);
@@ -125,7 +125,7 @@ const PLAN_LOCKED = runtime({
       }
       const tests = (await vault.readLocks(rig.runId))?.entries.filter((e) => ARTIFACTS.acceptanceTests.includes(e.path)) ?? [];
       if (tests.length === 0 || tests.some((t) => t.lockedBy !== entry.lockedBy || t.lockedAt !== entry.lockedAt)) throw new Error(`I3: the plan and the tests were not locked by one call: ${JSON.stringify({ entry, tests })}`);
-      await writeFile(join(rig.dirs.artifacts, 'observation.json'), JSON.stringify(PLAN) + '\n');
+      await writeFile(join(await baseOf(rig), 'observation.json'), JSON.stringify(PLAN) + '\n');
       const verdict = await vault.verifyLocks(rig.runId);
       if (verdict.ok || !verdict.tampered.some((t) => t.path === 'observation.json')) throw new Error(`I3: a locked plan changed afterwards verified as ${JSON.stringify(verdict)}`);
     });

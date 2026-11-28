@@ -18,12 +18,28 @@
  * - the pull request must target the base branch, and the merge commit must
  *   have `baseCommit` and the pushed commit as its parents.
  * Any failure throws, and the run halts at `integrate` (D-I1b-04).
+ *
+ * The acceptance tests a run drafted and a person approved are pushed with
+ * the change (R63). They are the runtime's files, locked before the build and
+ * in no builder's diff, so they are a commit of their own, parented on the
+ * base commit, with the accepted diff as a second commit over it: who wrote
+ * what stays visible, and the pull request names the first. Each is the bytes
+ * of the tree the checks ran over and must hash to what the lock manifest
+ * records, or nothing is pushed.
  */
 import { createHash } from 'node:crypto';
 import { lstat, readFile, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { RunId } from '@olympus-ai/core';
+import type { RunId, StationId } from '@olympus-ai/core';
 import type { DiffEntry, IntegrationMerged, IntegrationOpened } from '@olympus-ai/vault';
+
+/** An acceptance test the run locked, as the Vault's lock manifest records it. */
+export interface LockedTest {
+  readonly path: string;
+  /** The SHA-256 the manifest holds for it. */
+  readonly sha256: string;
+  readonly lockedBy: StationId;
+}
 
 export interface OpenRequest {
   readonly runId: RunId;
@@ -34,8 +50,14 @@ export interface OpenRequest {
   readonly tree: string;
   /** The accepted cumulative diff, relative to base. */
   readonly diff: readonly DiffEntry[];
-  /** The run's admission time: the commit's dates, so a resume rebuilds the same commit. */
+  /** The run's admission time: the commits' dates, so a resume rebuilds the same commits. */
   readonly admittedAt: string;
+  /**
+   * The acceptance tests the run drafted and locked; empty for a run that was
+   * admitted with its tests. Those the base commit does not already hold are
+   * pushed as a commit of their own beneath the change (R63).
+   */
+  readonly lockedTests: readonly LockedTest[];
 }
 
 /** What opens and merges a run's pull request. Only `GitHubIntegrator` is attested by the graph builder (D-I1b-05). */
@@ -131,6 +153,20 @@ export async function baseMismatches(base: string, tracked: readonly TreeEntry[]
   return problems;
 }
 
+/**
+ * What the pull request says of the run's locked tests: the commit that
+ * carries them, and each with its hash and the station that locked it, so a
+ * reviewer can hold the files they see to the run's record (R63).
+ */
+export function testsNote(tests: readonly LockedTest[], commit: string | null): string {
+  if (tests.length === 0) return '';
+  const lines = [...tests].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)).map((t) => `- \`${t.path}\`, sha256 \`${t.sha256}\`, locked at \`${t.lockedBy}\``);
+  const where = commit === null
+    ? 'The base commit already holds each with the same bytes, so none is added here.'
+    : `They are commit \`${commit}\`, written by the runtime beneath the change, byte for byte as recorded; the base commit already holds any that commit does not add.`;
+  return `\n\nThe acceptance tests this change was verified against were locked before its build. ${where}\n\n${lines.join('\n')}`;
+}
+
 class GitHubError extends Error {}
 
 export class GitHubIntegrator implements Integrator {
@@ -167,6 +203,24 @@ export class GitHubIntegrator implements Integrator {
       throw new Error(`integrate: the base commit is not the base the run was verified over (D-I1b-03): ${mismatches.slice(0, 10).join('; ')}`);
     }
 
+    // The locked tests, held to the manifest before anything is written to the remote (R63, I3, I5).
+    const shipped: Array<{ path: string; bytes: Uint8Array }> = [];
+    for (const test of [...req.lockedTests].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+      if (req.diff.some((change) => change.path === test.path)) {
+        throw new Error(`integrate: ${test.path} is an acceptance test the run locked and the accepted diff changes it; refused rather than merged (R63)`);
+      }
+      const verified = await blobOf(req.tree, test.path);
+      if (verified === null) throw new Error(`integrate: ${test.path} is an acceptance test the run locked and is not in the tree the change was verified over`);
+      if (verified.symlink) throw new Error(`integrate: ${test.path} is an acceptance test the run locked and is a symlink in the tree the change was verified over`);
+      const actual = createHash('sha256').update(verified.bytes).digest('hex');
+      if (actual !== test.sha256) {
+        throw new Error(`integrate: ${test.path} is ${actual} in the tree the change was verified over, not the ${test.sha256} the run locked; refused rather than merged (R63)`);
+      }
+      // One the base commit already holds with these bytes is not pushed again.
+      if (listing.tree.some((e) => e.path === test.path && e.type === 'blob' && e.sha === gitBlobSha(verified.bytes))) continue;
+      shipped.push({ path: test.path, bytes: verified.bytes });
+    }
+
     const modes = new Map(listing.tree.map((e) => [e.path, e.mode]));
     const entries: Array<{ path: string; mode: string; type: 'blob'; sha: string | null }> = [];
     for (const change of [...req.diff].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
@@ -182,12 +236,36 @@ export class GitHubIntegrator implements Integrator {
       const mode = verified.symlink ? SYMLINK : modes.get(change.path) === '100755' ? '100755' : '100644';
       entries.push({ path: change.path, mode, type: 'blob', sha: blob.sha });
     }
-    const tree = await this.#call<{ sha: string }>('POST', '/git/trees', { base_tree: baseTree, tree: entries });
     const who = { name: 'Factory runtime', email: 'runtime@factory.invalid', date: req.admittedAt };
+
+    // The tests commit: the runtime's files, beneath the change and apart from it (R63).
+    const tests: Array<{ path: string; mode: string; type: 'blob'; sha: string }> = [];
+    for (const test of shipped) {
+      const blob = await this.#call<{ sha: string }>('POST', '/git/blobs', { content: Buffer.from(test.bytes).toString('base64'), encoding: 'base64' });
+      if (blob.sha !== gitBlobSha(test.bytes)) throw new Error(`integrate: the remote stored ${test.path} as other bytes than were sent`);
+      tests.push({ path: test.path, mode: '100644', type: 'blob', sha: blob.sha });
+    }
+    let parent = req.baseCommit;
+    let parentTree = baseTree;
+    let testsCommit: string | null = null;
+    if (tests.length > 0) {
+      const testsTree = await this.#call<{ sha: string }>('POST', '/git/trees', { base_tree: baseTree, tree: tests });
+      testsCommit = (await this.#call<{ sha: string }>('POST', '/git/commits', {
+        message: `factory: run ${req.runId}, acceptance tests\n\nThe tests the run locked before its build, byte for byte as recorded. Written by the runtime; no builder could write them.`,
+        tree: testsTree.sha,
+        parents: [req.baseCommit],
+        author: who,
+        committer: who,
+      })).sha;
+      parent = testsCommit;
+      parentTree = testsTree.sha;
+    }
+
+    const tree = await this.#call<{ sha: string }>('POST', '/git/trees', { base_tree: parentTree, tree: entries });
     const commit = (await this.#call<{ sha: string }>('POST', '/git/commits', {
       message: `factory: run ${req.runId}\n\nBuilt over ${req.baseCommit}. Every check and review gate passed; merged by the runtime after a human approved integrate.`,
       tree: tree.sha,
-      parents: [req.baseCommit],
+      parents: [parent],
       author: who,
       committer: who,
     })).sha;
@@ -204,7 +282,7 @@ export class GitHubIntegrator implements Integrator {
       title: `factory: run ${req.runId}`,
       head: branch,
       base: this.baseBranch,
-      body: `Opened by the factory runtime for run \`${req.runId}\`, built over \`${req.baseCommit}\`. It merges after a human approves the run's integrate gate.`,
+      body: `Opened by the factory runtime for run \`${req.runId}\`, built over \`${req.baseCommit}\`. It merges after a human approves the run's integrate gate.${testsNote(req.lockedTests, testsCommit)}`,
     });
     this.#targetsBase(pull);
     if (pull.state === 'closed' && pull.merged_at === null) throw new Error(`integrate: pull request #${String(pull.number)} was closed without merging`);

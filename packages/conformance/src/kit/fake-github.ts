@@ -23,6 +23,8 @@ type GitObject = Blob | TreeObject | Commit;
 interface Pull {
   readonly number: number;
   readonly headRef: string;
+  /** The description the pull request was opened with. */
+  readonly body: string;
   base: string;
   state: 'open' | 'closed';
   mergedAt: string | null;
@@ -183,8 +185,8 @@ export class FakeGitHub {
     return this.#object(commit, 'commit').parents;
   }
 
-  pulls(): ReadonlyArray<{ number: number; headRef: string; merged: boolean; mergeCommit: string | null; mergedAt: string | null }> {
-    return this.#pulls.map((p) => ({ number: p.number, headRef: p.headRef, merged: p.mergedAt !== null, mergeCommit: p.mergeCommit, mergedAt: p.mergedAt }));
+  pulls(): ReadonlyArray<{ number: number; headRef: string; body: string; merged: boolean; mergeCommit: string | null; mergedAt: string | null }> {
+    return this.#pulls.map((p) => ({ number: p.number, headRef: p.headRef, body: p.body, merged: p.mergedAt !== null, mergeCommit: p.mergeCommit, mergedAt: p.mergedAt }));
   }
 
   #object<K extends GitObject['type']>(sha: string, type: K): Extract<GitObject, { type: K }> {
@@ -356,7 +358,7 @@ export class FakeGitHub {
     if (method === 'POST' && path === 'pulls' && body !== null) {
       const headRef = String(body.head);
       if (!this.#refs.has(headRef)) return send(res, 422, { message: 'head does not exist' });
-      const pull: Pull = { number: this.#pulls.length + 1, headRef, base: String(body.base), state: 'open', mergedAt: null, mergeCommit: null };
+      const pull: Pull = { number: this.#pulls.length + 1, headRef, body: typeof body.body === 'string' ? body.body : '', base: String(body.base), state: 'open', mergedAt: null, mergeCommit: null };
       this.#pulls.push(pull);
       return send(res, 201, this.#pullView(pull));
     }

@@ -12,12 +12,12 @@ import { LocalDockerProvider } from '@olympus-ai/sandbox';
 import { LocalVault } from '@olympus-ai/vault';
 import { buildGraph, type BuiltGraph, type SandboxProfile } from '../graph.js';
 import { GitHubIntegrator, type GitHubIntegratorOptions } from '../integrate.js';
-import { localWorkspaceStore, type ContainerUser } from '../workspace.js';
+import { artifactRoots, localWorkspaceStore, type ContainerUser } from '../workspace.js';
 
 export interface HostConfig {
   /** What the Vault owns. Mounted into no sandbox (I1). */
   readonly store: string;
-  /** The working copy runs are admitted from, which locked paths resolve against. Mounted into no sandbox either. */
+  /** The working copy runs are admitted from. Read at admission and never written; mounted into no sandbox either. */
   readonly repository: string;
   /** Where the runtime keeps each run's trees. Outside both of the above. */
   readonly trees: string;
@@ -204,7 +204,9 @@ export function webhookSecrets(env: Readonly<Record<string, string | undefined>>
 }
 
 export async function composeHost(config: HostConfig): Promise<BuiltGraph> {
-  const vault = new LocalVault({ store: config.store, artifacts: config.repository });
+  const workspaces = localWorkspaceStore(config.containerUser === undefined ? { root: config.trees } : { root: config.trees, user: config.containerUser });
+  // A run's locked artifacts are verified in its own base, which the runtime owns, never in the checkout a person works in (R63).
+  const vault = new LocalVault({ store: config.store, artifacts: artifactRoots(workspaces) });
   const docker = config.docker === undefined ? {} : { executable: config.docker };
   const endpoint = config.endpoint ?? null;
   const codexSeats = config.codex ?? null;
@@ -240,7 +242,7 @@ export async function composeHost(config: HostConfig): Promise<BuiltGraph> {
     // And in every drafting seat: a critic of its drafter's family is not seated, the condition is recorded as
     // failed, and every draft goes to a person (R19, D-A-DS-04). An endpoint of another family seats one.
     drafting: { specDrafter: seat('specDrafter'), specCritic: seat('specCritic'), testDrafter: seat('testDrafter'), testCritic: seat('testCritic'), planner: seat('planner'), planCritic: seat('planCritic') },
-    workspaces: localWorkspaceStore(config.containerUser === undefined ? { root: config.trees } : { root: config.trees, user: config.containerUser }),
+    workspaces,
     integrator: config.git === null ? null : new GitHubIntegrator(config.git),
     profile: { buildImage, driverImages, checkImage: config.checkImage ?? BASE_IMAGE, limits: config.limits ?? DEFAULT_LIMITS },
   });

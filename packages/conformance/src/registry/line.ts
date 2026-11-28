@@ -273,7 +273,25 @@ async function lockedFixture(root: string): Promise<void> {
   await writeFile(join(root, 'package-lock.json'), hashedLockfile('fixture', packages.sort()));
 }
 
-/** The hello fixture in a fresh artifact root, a fresh store beside it, and a way to open both again. */
+/**
+ * The rig's Vault, opened again as a new process would: its store, with each
+ * run's locked artifacts resolved in that run's base under the workspace
+ * store, as `composeHost` wires it (R63). `dirs.artifacts` is the checkout a
+ * run is admitted from, and nothing is locked or verified there.
+ */
+export async function vaultOf(rig: Pick<LineRig, 'dirs' | 'workspaces'>): Promise<Vault> {
+  const { LocalVault } = await import('@olympus-ai/vault');
+  const { artifactRoots } = await import('@olympus-ai/api');
+  return new LocalVault({ store: rig.dirs.store, artifacts: artifactRoots(rig.workspaces) });
+}
+
+/** Where the run's base is: the tree its admitted and locked artifacts are held and verified in (R63). */
+export async function baseOf(rig: Pick<LineRig, 'workspaces' | 'runId'>): Promise<string> {
+  const { basePath } = await import('@olympus-ai/api');
+  return basePath(rig.workspaces, rig.runId);
+}
+
+/** The hello fixture in a fresh checkout, a fresh store beside it, and a way to open both again. */
 export async function withLine<T>(prefix: string, body: (rig: LineRig) => Promise<T>): Promise<T> {
   return withVaultDirs(prefix, async (dirs, base) => {
     await cp(join(workspaceRoot(), HELLO_FIXTURE), dirs.artifacts, { recursive: true });
@@ -282,10 +300,8 @@ export async function withLine<T>(prefix: string, body: (rig: LineRig) => Promis
     const roles = join(base, 'roles');
     await cp(DEFAULT_ROLES_DIRECTORY, roles, { recursive: true });
     const runId = `${prefix.replace(/[^A-Za-z0-9]/g, '')}run` as RunId;
-    const open = async (): Promise<Vault> => {
-      const { LocalVault } = await import('@olympus-ai/vault');
-      return new LocalVault(dirs);
-    };
+    // As the host composes it: a run's locked artifacts resolve in its own base, never in the checkout (R63).
+    const open = async (): Promise<Vault> => vaultOf({ dirs, workspaces });
     const rig: LineRig = {
       dirs,
       runId,

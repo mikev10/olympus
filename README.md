@@ -223,7 +223,7 @@ every problem in one list.
 | `FACTORY_ROLES_DIR` | yes | no | The roles directory seats are compiled from, outside the repository and the trees. |
 | `FACTORY_RUBRICS_DIR` | no | no | The rubrics a drafting run's critics are given. Unset, a run that drafts is refused at admission. |
 | `FACTORY_VAULT_STORE` | yes | no | The directory the Vault owns. |
-| `FACTORY_REPOSITORY` | yes | no | The git working copy runs are admitted from. `create --workspace` names this path. |
+| `FACTORY_REPOSITORY` | yes | no | The git working copy runs are admitted from. `create --workspace` names this path. A run reads it at admission and never writes to it. |
 | `FACTORY_TREES` | yes | no | Where each run's trees are kept. It must allow symbolic links. |
 | `ANTHROPIC_API_KEY` | yes | yes | The model key, held by the host's relays and given to no sandbox. |
 | `FACTORY_PRINCIPAL` | no | no | Who a request bearing the token is, as approvals record it. Default `local`. |
@@ -401,7 +401,12 @@ Then follow it with `olympus-ai status <run id>` or `events <run id>`. When
 were drafted, read the draft first: `olympus-ai draft <run id> spec` (or
 `test-design`) prints its files, its open questions and assumptions, its
 hash, and the `approve` command for it, which adds `--draft <hash>`. To send
-it back instead, `olympus-ai reject` takes the same hash.
+it back instead, `olympus-ai reject` takes the same hash. A draft is kept in
+the Vault and, once approved, in the run's own base under `FACTORY_TREES`;
+nothing is written into your working copy, so `draft` is where you read it.
+The acceptance tests a run drafted reach its pull request as a commit of
+their own beneath the change, and the description names that commit and
+each file's locked hash.
 `olympus-ai report <run id>` prints what it cost
 and what was decided. Every command prints its flags with
 `olympus-ai <command> --help`.

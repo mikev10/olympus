@@ -92,6 +92,18 @@ export function basePath(store: WorkspaceStore, runId: RunId): string {
   return join(runDir(store, runId), 'base');
 }
 
+/**
+ * Where each run's locked artifacts are held and verified: its base (R63).
+ * Admission writes every supplied artifact there with the bytes it hashed,
+ * and a lock writes every approved draft there, so the tree a lock is
+ * verified in is the tree every workspace is built from. It is what a host
+ * gives its Vault as the artifact root; the checkout a person works in is
+ * read at admission and never written.
+ */
+export function artifactRoots(store: WorkspaceStore): (runId: RunId) => string {
+  return (runId) => basePath(store, runId);
+}
+
 /** Where the acceptance checks run over the base: a copy of it, so a check never runs over the snapshot every later tree is built from (D-A-BF-01). */
 export function baseRunPath(store: WorkspaceStore, runId: RunId): string {
   return join(runDir(store, runId), 'base-run');

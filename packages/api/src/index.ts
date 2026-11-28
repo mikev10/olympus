@@ -25,6 +25,8 @@ export * from './telemetry.js';
 export {
   composeDiff,
   diffDigest,
+  artifactRoots,
+  basePath,
   draftPaths,
   inDependencyTree,
   localWorkspaceStore,
