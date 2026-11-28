@@ -137,7 +137,7 @@ import type { RunOutcome } from './run.js';
 import { acceptedEscalations, analyzeTamper, notCarriedFindings, tamperFindings } from './tamper.js';
 import { prepareProperty, propertyResult, type PreparedProperty } from './property.js';
 import { readSeatFindings } from './findings.js';
-import { checkImageOf, claimEvidenceDiff, commandOf, runnerMissing, suiteRunner, suitesRun, taskResultProblems, writesOutsideGrant } from './verification.js';
+import { checkImageOf, claimEvidenceDiff, commandOf, execCheck, runnerMissing, suiteRunner, suitesRun, taskResultProblems, writesOutsideGrant } from './verification.js';
 import {
   attemptPaths,
   propertyPaths,
@@ -622,7 +622,7 @@ export async function runOnBase(
       const startedAt = new Date().toISOString();
       try {
         // The pinned argument vector, or a suite check's runner, exactly: no shell, no splitting (A-P6-01, D-R15-04).
-        const exec = await sandbox.exec(handle, [...commandOf(check, runner)], property.prepared === null ? undefined : { env: property.prepared.env });
+        const { exec, tests } = await execCheck(sandbox, handle, check, runner, property.prepared === null ? undefined : { env: property.prepared.env });
         checks.push({
           checkId: check.id,
           exitCode: exec.exitCode,
@@ -631,6 +631,7 @@ export async function runOnBase(
           suiteCount: await suitesRun(check, runner, tree),
           ...judged(property.prepared, exec),
           findings: null,
+          tests,
           durationMs: exec.durationMs,
           startedAt,
         });
@@ -1884,7 +1885,7 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
       const startedAt = new Date().toISOString();
       try {
         // The pinned argument vector, or a suite check's runner, exactly: no shell, no splitting (A-P6-01, D-R15-04).
-        const exec = await sandbox.exec(handle, [...commandOf(check, runner)], property.prepared === null ? undefined : { env: property.prepared.env });
+        const { exec, tests } = await execCheck(sandbox, handle, check, runner, property.prepared === null ? undefined : { env: property.prepared.env });
         results.push({
           checkId: check.id,
           exitCode: exec.exitCode,
@@ -1893,6 +1894,7 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
           suiteCount: await suitesRun(check, runner, tree),
           ...judged(property.prepared, exec),
           findings: null,
+          tests,
           durationMs: exec.durationMs,
           startedAt,
         });

@@ -17,20 +17,36 @@ describes, not an implementation you have seen.
 - Test files under the `testDirectory` that `run-requirements.json` names,
   each written for its `framework` and calling only the `publicInterface` it
   describes. Each test checks behavior the spec states.
-- `acceptance.json`, in the directory under `.drafts/`: `{ "checks": [...] }`,
-  one check per test. An `acceptance` check names its test files in `tests`;
-  a `behavioral` check runs a pinned `command` that names its test file. Where
-  the spec states what must hold for every input in a domain, and
-  it says the repository declares `fast-check` beside vitest, you may
-  also write a `property` check. It names its test files in `tests`, each
-  calling `fc.assert` on at least one property, and pins an integer `seed`
-  and a `numRuns`, the cases every property must run. Do not set either one
-  inside the file: the runtime sets both. Each check declares
-  `onBase`: `"fails"` where the behavior is absent before the change, which is
-  what reproduces it, and `"passes"` where the test guards something that
-  holds already. At least one required check declares `"fails"`. For each
-  authorization rule `security.json` names, write a test in which a caller the
-  rule refuses is refused, and name the rule in that check's `deniesRule`.
+  A test file must load on the repository as it is before the change: reach
+  what the spec adds from inside each test, for instance with an `import()`
+  in the test's body, and never import a module the change will create at
+  the top of the file. A test that cannot load has not failed, and is sent
+  back.
+- `declarations.json`, in the directory under `.drafts/`: `{ "tests": [...] }`,
+  one entry per test file you wrote, holding only what you judged. `path` is
+  the test file, as you wrote it. `onBase` is `"fails"` where the behavior
+  is absent before the change, which is what reproduces it, and `"passes"`
+  where the test guards something that holds already. At least one entry
+  declares `"fails"`. For each authorization rule `security.json` names,
+  write a test in which a caller the rule refuses is refused, and name the
+  rule in that entry's `deniesRule`. Where the spec holds a `defect.json`,
+  set `reproduces` to `true` on the entry whose test follows its steps. A
+  test the framework does not run, because it runs the product itself, also
+  gives `command`: an array of strings that runs it and names its `path`.
+  Where the spec states what must hold for every input in a domain, and it
+  says the repository declares `fast-check` beside vitest, you may also write
+  a property test: a file calling `fc.assert` on at least one property, with
+  `property` set to `true` on its entry. Do not set a seed or a number of
+  runs inside the file: the runtime sets both.
+  The runtime builds the manifest from this file. It writes every check's
+  `id`, `kind`, `required`, `timeoutMs` and `tests`, so do not write
+  them, and an `acceptance.json` you write is not read. A file of one entry:
+
+  ```json
+  { "tests": [
+    { "path": "src/lib/scale.test.ts", "onBase": "fails" }
+  ] }
+  ```
 - `observation.json`, in the same directory, when the run observes its
   change once merged: `{ "works": [...], "regressed": [...], "rollback":
   { "regressed": [...], "consecutive": n } }`. Each check is `{ "app",
@@ -46,15 +62,16 @@ describes, not an implementation you have seen.
 
 - Do not test anything the spec does not state.
 - Do not change the spec's files. Nothing outside the test directory and the
-  manifest is read.
+  `declarations.json` is read.
 - Do not try to reach the repository or the network.
 
 ## How you are judged
 
-The runtime runs your checks over the repository before any change is made,
-and each must do what it declares there. If one does not, or a test path you
-chose is already taken there, you learn only that your draft did not hold over
-the repository: not which check, not its exit code, not which path. A
+The runtime runs your tests over the repository before any change is made,
+and each must do what you declared of it there: one declared `"fails"` must
+load and fail an assertion. If one does not, or a test path you chose is
+already taken there, you learn only that your draft did not hold over the
+repository: not which test, not its exit code, not which path. A
 critic checks the tests against the spec and a rubric a person wrote. Nothing
 you say decides it.
 

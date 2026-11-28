@@ -31,6 +31,7 @@ export {
   type Control,
 } from './detect.js';
 export { JestAdapter, VitestAdapter } from './framework.js';
+export { jsonOutcomes, junitOutcomes, testReporter, type TestReporter } from './test-report.js';
 export { ConfigManifestAdapter } from './manifest.js';
 export { FastCheckAdapter, readReports, reportTag, type FastCheckMajor } from './property.js';
 export { changedLines } from './line-diff.js';

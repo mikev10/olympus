@@ -23,23 +23,12 @@ import type { BaseRunRecord, EvidenceBundle } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { ONE_RULE } from './decisions.js';
+import { STAND_IN_VITEST } from './base-run.js';
 import { ARTIFACTS, HELLO_TASK, linePolicy, readRecord, refusalOf, stubDriver, withLine, writeManifest, type LineRig } from './line.js';
 
 const api = async () => import('@olympus-ai/api');
 
 const COMPILES = { id: 'hello-exit-zero', kind: 'compile', command: ['node', '-e', 'process.exit(0)'], required: true, timeoutMs: 10_000 };
-
-/** The stand-in vitest: imports each file it is given after `run`, and exits 1 if any throws or none is given. */
-const RUNNER = [
-  "import { pathToFileURL } from 'node:url';",
-  "const files = process.argv.slice(process.argv.indexOf('run') + 1);",
-  'if (files.length === 0) process.exit(1);',
-  'for (const file of files) {',
-  '  try { await import(pathToFileURL(file).href); } catch { process.exit(1); }',
-  '}',
-  'process.exit(0);',
-  '',
-].join('\n');
 
 /** The stand-in fast-check, ESM, at the entry its package.json exports. */
 const FAST_CHECK = [
@@ -98,7 +87,7 @@ const PROPERTY_FILES: Readonly<Record<string, string>> = {
   [UNREACHED]: "import fc from 'fast-check';\nif (process.env.NEVER_SET_BY_ANYONE === 'yes') fc.assert(fc.property(fc.integer(), (n) => n === n));\n",
   [NONE]: "import fc from 'fast-check';\nexport const unused = fc.integer();\n",
   [SOMETIMES]: "import fc from 'fast-check';\nfc.assert(fc.property(fc.integer(), (n) => n % 5 !== 0));\n",
-  [MULTIPLY_TEST]: "import { multiply } from './math.mjs';\nfor (const [a, b, p] of [[3, 4, 12], [7, 0, 0], [-2, -5, 10]]) if (multiply(a, b) !== p) throw new Error(`multiply(${a}, ${b}) is not ${p}`);\n",
+  [MULTIPLY_TEST]: "import { multiply } from './math.mjs';\ntest('multiplies', () => { for (const [a, b, p] of [[3, 4, 12], [7, 0, 0], [-2, -5, 10]]) if (multiply(a, b) !== p) throw new Error(`multiply(${a}, ${b}) is not ${p}`); });\n",
   [MULTIPLY_PROPERTY]: "import fc from 'fast-check';\nimport { multiply } from './math.mjs';\nfc.assert(fc.property(fc.integer(), (a) => multiply(a, 1) === a));\n",
   [MATH]: "export function multiply() { throw new Error('multiply is not written'); }\n",
   [NEW_MODULE_PROPERTY]: "import fc from 'fast-check';\nimport { greet } from './greet.mjs';\nfc.assert(fc.property(fc.integer(), (n) => greet(n) === `hello ${n}`));\n",
@@ -121,7 +110,7 @@ async function withProperties(rig: LineRig, options: { fastCheck?: boolean } = {
   const declared = options.fastCheck !== false;
   await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'hello', private: true, devDependencies: { vitest: '4.1.11', ...(declared ? { 'fast-check': '^4.3.0' } : {}) } }));
   await mkdir(join(root, 'node_modules', 'vitest'), { recursive: true });
-  await writeFile(join(root, 'node_modules', 'vitest', 'vitest.mjs'), RUNNER);
+  await writeFile(join(root, 'node_modules', 'vitest', 'vitest.mjs'), STAND_IN_VITEST);
   await mkdir(join(root, 'node_modules', 'fast-check', 'lib'), { recursive: true });
   await writeFile(join(root, 'node_modules', 'fast-check', 'package.json'), JSON.stringify({ name: 'fast-check', version: '4.3.0', type: 'module', exports: { '.': { import: { default: './lib/fast-check.js' } } } }));
   await writeFile(join(root, 'node_modules', 'fast-check', 'lib', 'fast-check.js'), FAST_CHECK);

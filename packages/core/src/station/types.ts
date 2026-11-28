@@ -148,11 +148,14 @@ export type RejectionReason = 'not-black-box' | 'does-not-follow-spec' | 'not-ru
  * records hold it and a person reads it: the check's id, its declaration,
  * and either its exit code or a cause from a fixed set. Never its output.
  * The test drafter learns none of it: a drafted check chooses its own exit
- * code, so the code is base output (A-R19-11).
+ * code, so the code is base output (A-R19-11). `did-not-load`: a test the
+ * check names never loaded there, so it failed for no reason the test
+ * states; whether an import resolves is a fact about the repository, and
+ * the drafter's retry is as bare for it as for any other (A-R60-01).
  */
 export type BaseRefusalPart =
   | { readonly checkId: string; readonly declared: 'fails' | 'passes' | null; readonly exitCode: number }
-  | { readonly checkId: string; readonly declared: 'fails' | 'passes' | null; readonly cause: 'did-not-start' | 'suite-short' };
+  | { readonly checkId: string; readonly declared: 'fails' | 'passes' | null; readonly cause: 'did-not-start' | 'suite-short' | 'did-not-load' };
 
 /**
  * A typed part of a drafter's retry, carried in the request's variable
@@ -177,7 +180,10 @@ export type RetryPart =
  * fail, or non-zero where it was declared to pass. `no-result`: it did not
  * start, which is never counted as a failure. `suite-count`: the base's
  * suites could not be counted, or counted below `expectedSuiteCount`, so the
- * runner may never have loaded the test (I5).
+ * runner may never have loaded the test (I5). `did-not-load`: an acceptance
+ * check declared to fail named a test the runner's report shows never
+ * loaded, so the failure reproduces nothing and no build could cure it
+ * (A-R60-01).
  */
 export interface BaseMismatch {
   checkId: string;
@@ -185,7 +191,7 @@ export interface BaseMismatch {
   declared: 'fails' | 'passes' | null;
   /** The check's own exit code on the base, or null when it produced no result. */
   exitCode: number | null;
-  cause: 'contrary' | 'no-result' | 'suite-count';
+  cause: 'contrary' | 'no-result' | 'suite-count' | 'did-not-load';
 }
 
 /**

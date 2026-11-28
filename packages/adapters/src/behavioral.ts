@@ -134,6 +134,7 @@ export class CliBehavioralAdapter implements BehavioralAdapter {
       exitCode: observed.exitCode,
       findings: null,
       property: null,
+      tests: null,
       stdout: observed.stdout,
       stderr: observed.stderr,
       suiteCount: null,

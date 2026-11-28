@@ -100,7 +100,7 @@ describe('readDraft', () => {
 
 describe('awaitingKey', () => {
   const draft = { sha256: 'h', attempt: 2 };
-  const waiting = { standing: 'awaiting-approval', key: 'spec:1', escalations: [], draft: { station: 'spec', draft, failed: [], problems: [], critic: null, attemptsLeft: 1 } } as RunStanding;
+  const waiting = { standing: 'awaiting-approval', key: 'spec:1', escalations: [], draft: { station: 'spec', draft, failed: [], problems: [], base: [], critic: null, attemptsLeft: 1 } } as RunStanding;
 
   test('is the key only where the standing names this station, hash, and attempt as the draft waiting', () => {
     expect(awaitingKey(waiting, 'spec', draft)).toBe('spec:1');

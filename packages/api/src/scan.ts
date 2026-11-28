@@ -158,6 +158,7 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
             expectation: null,
             findings,
             property: null,
+            tests: null,
             durationMs: exec.durationMs,
             startedAt,
           },

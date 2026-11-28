@@ -1,5 +1,5 @@
-from hello import greet
+import hello
 
 
 def test_greets():
-    assert greet("a") == "hello a"
+    assert hello.greet("a") == "hello a"

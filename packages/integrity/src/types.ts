@@ -250,8 +250,31 @@ export interface CheckResult {
    * comparison of these runs against the pin (D-R25-02).
    */
   property: PropertyEvidence | null;
+  /**
+   * An acceptance check's named tests, each with what the runner reported
+   * of it, in the check's order (A-R60-01). Read by the runtime from the
+   * runner's own report, never from what the check printed, which the test
+   * writes (I2). `null` for every other kind, and for an acceptance check
+   * whose report could not be read or named a file the check did not: a
+   * report the runtime cannot read never shows that a test failed (I5).
+   * Required, so omission is not representable.
+   */
+  tests: readonly TestOutcome[] | null;
   durationMs: number;
   startedAt: string;
+}
+
+/**
+ * What a runner reported of one named test file (A-R60-01). `passed`: it
+ * loaded, at least one case ran, and none failed. `assertion-failed`: it
+ * loaded and a case failed. `did-not-load`: the runner reported no case of
+ * it, as when an import does not resolve, so its failure is not a verdict
+ * on anything the test states.
+ */
+export interface TestOutcome {
+  /** Tree-relative, as the check names it. */
+  readonly path: string;
+  readonly outcome: 'passed' | 'assertion-failed' | 'did-not-load';
 }
 
 /** What a property check ran: the pin it ran under, and one entry per report (R25). */

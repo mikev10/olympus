@@ -51,7 +51,7 @@ async function admit(vault: Vault, runId: RunId): Promise<VaultRef> {
 }
 
 function check(exitCode: number): CheckResult {
-  return { checkId: 'coverage', exitCode, stdout: '', stderr: '', suiteCount: null, expectation: null, findings: null, property: null, durationMs: 1, startedAt: new Date().toISOString() };
+  return { checkId: 'coverage', exitCode, stdout: '', stderr: '', suiteCount: null, expectation: null, findings: null, property: null, tests: null, durationMs: 1, startedAt: new Date().toISOString() };
 }
 
 /**

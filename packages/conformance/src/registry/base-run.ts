@@ -32,18 +32,41 @@ export const REPRODUCES = { id: 'hello-written', kind: 'acceptance', onBase: 'fa
 
 /**
  * A stand-in for vitest at the path the adapter starts it from, as the base
- * installed it: it imports each test file it is given after `run` and exits 1
- * if any throws, or if it was given none. The stub sandbox runs it on the
- * host, so the runner the line starts is this file, from the base.
+ * installed it. It imports each test file it is given after `run`, runs the
+ * cases the file registered with the global `test`, and exits 1 if a file
+ * did not load or failed a case, or if it was given no file. Where it is
+ * given vitest's `--outputFile.json` it writes vitest's JSON report there:
+ * an entry per file, and one `assertionResults` entry per case, so a file
+ * that did not load has none (R60). A file that registers no case is
+ * reported with none and fails nothing, which a property file relies on:
+ * it reaches its properties as it loads (R25). The stub sandbox runs it on
+ * the host, so the runner the line starts is this file, from the base.
  */
-const RUNNER = [
+export const STAND_IN_VITEST = [
+  "import { writeFileSync } from 'node:fs';",
+  "import { resolve } from 'node:path';",
   "import { pathToFileURL } from 'node:url';",
-  "const files = process.argv.slice(process.argv.indexOf('run') + 1);",
+  "const args = process.argv.slice(process.argv.indexOf('run') + 1);",
+  "const files = args.filter((arg) => !arg.startsWith('--'));",
+  "const flag = '--outputFile.json=';",
+  'const out = args.find((arg) => arg.startsWith(flag))?.slice(flag.length);',
   'if (files.length === 0) process.exit(1);',
+  'const testResults = [];',
   'for (const file of files) {',
-  '  try { await import(pathToFileURL(file).href); } catch { process.exit(1); }',
+  '  const cases = [];',
+  '  globalThis.test = (title, fn) => { cases.push({ title, fn }); };',
+  "  const entry = { name: resolve(file), status: 'passed', message: '', assertionResults: [] };",
+  "  try { await import(pathToFileURL(file).href); } catch (error) { entry.status = 'failed'; entry.message = String(error); }",
+  "  if (entry.status === 'passed') {",
+  '    for (const { title, fn } of cases) {',
+  "      try { await fn(); entry.assertionResults.push({ status: 'passed', title, failureMessages: [] }); }",
+  "      catch (error) { entry.status = 'failed'; entry.assertionResults.push({ status: 'failed', title, failureMessages: [String(error)] }); }",
+  '    }',
+  '  }',
+  '  testResults.push(entry);',
   '}',
-  'process.exit(0);',
+  'if (out !== undefined) writeFileSync(out, JSON.stringify({ testResults }));',
+  "process.exit(testResults.every((entry) => entry.status === 'passed') ? 0 : 1);",
   '',
 ].join('\n');
 
@@ -81,13 +104,13 @@ export async function withSuite(rig: LineRig): Promise<void> {
   const root = rig.dirs.artifacts;
   await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'hello', private: true, devDependencies: { vitest: '4.1.11' } }));
   await mkdir(join(root, 'node_modules', 'vitest'), { recursive: true });
-  await writeFile(join(root, 'node_modules', 'vitest', 'vitest.mjs'), RUNNER);
+  await writeFile(join(root, 'node_modules', 'vitest', 'vitest.mjs'), STAND_IN_VITEST);
   // The runner is the runtime's install of this lockfile, which the rig's stand-in makes from the fixture's tree (R34).
   const { hashedLockfile } = await import('@olympus-ai/adapters');
   await writeFile(join(root, 'package-lock.json'), hashedLockfile('hello', ['node_modules/vitest']));
-  await writeFile(join(root, HELLO_TEST), "import { existsSync } from 'node:fs';\nif (!existsSync(['hello', 'txt'].join('.'))) throw new Error('hello.txt is not written');\n");
-  await writeFile(join(root, PASSING_TEST), '');
-  await writeFile(join(root, FAILING_TEST), "throw new Error('fails on every tree');\n");
+  await writeFile(join(root, HELLO_TEST), "import { existsSync } from 'node:fs';\ntest('hello.txt is written', () => { if (!existsSync(['hello', 'txt'].join('.'))) throw new Error('hello.txt is not written'); });\n");
+  await writeFile(join(root, PASSING_TEST), "test('passes', () => {});\n");
+  await writeFile(join(root, FAILING_TEST), "test('fails', () => { throw new Error('fails on every tree'); });\n");
 }
 
 /** The rig's artifacts, with every test `withSuite` writes admitted as an acceptance test. */

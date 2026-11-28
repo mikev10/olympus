@@ -130,12 +130,12 @@ function bugSpec(runId: string, overrides: Record<string, string> = {}): Record<
 
 type DraftedCheck = Record<string, unknown>;
 
-/** The tests a stub test drafter writes: the hello check, and a manifest whose check declares `reproduces` unless `check` says otherwise. */
+/** The tests a stub test drafter writes: the hello check, and a declaration that it reproduces the defect unless `check` says otherwise; the runtime builds `drafted-hello` from it (R60). */
 function bugTests(runId: string, check: DraftedCheck = {}): Record<string, string> {
   return {
     'checks/hello.check.cjs': HELLO_CHECK,
-    [`.drafts/${runId}/acceptance.json`]: JSON.stringify({
-      checks: [{ id: 'drafted-hello', kind: 'behavioral', onBase: 'fails', reproduces: true, command: ['node', 'checks/hello.check.cjs'], required: true, timeoutMs: 10_000, ...check }],
+    [`.drafts/${runId}/declarations.json`]: JSON.stringify({
+      tests: [{ path: 'checks/hello.check.cjs', onBase: 'fails', reproduces: true, command: ['node', 'checks/hello.check.cjs'], ...check }],
     }),
   };
 }
@@ -409,7 +409,7 @@ const BUG_FIX_TESTS_NEED_A_REPRODUCTION: LocalAssertion = runtime({
     await withLine('r16-repro-', async (rig) => {
       const r = await drafting(rig, {
         spec: (_, id) => bugSpec(id),
-        tests: (attempt, id) => attempt === 1 ? bugTests(id, { reproduces: undefined }) : attempt === 2 ? bugTests(id, { onBase: 'passes', id: 'guard' }) : bugTests(id),
+        tests: (attempt, id) => attempt === 1 ? bugTests(id, { reproduces: undefined }) : attempt === 2 ? bugTests(id, { onBase: 'passes' }) : bugTests(id),
       });
       awaiting(await admitAndDrive(r, await bugRequest(r)), 'spec:1', 'a bug fix\'s spec');
       const spec = lastAttempt(await rig.state(), 'spec');
