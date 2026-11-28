@@ -49,6 +49,10 @@ function isText(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '';
 }
 
+function isArgv(value: unknown): value is readonly [string, ...string[]] {
+  return Array.isArray(value) && value.length > 0 && value.every(isText);
+}
+
 /** The declarations a drafter wrote, held to their shape and nothing else; anything wrong is a problem, by path. */
 export function parseDeclarations(value: unknown, at: string): { ok: true; declarations: TestDeclaration[] } | { ok: false; problems: RequestProblem[] } {
   const problems: RequestProblem[] = [];
@@ -79,8 +83,7 @@ export function parseDeclarations(value: unknown, at: string): { ok: true; decla
     if (deniesRule !== undefined && !isText(deniesRule)) report(`${one}.deniesRule`, 'deniesRule is the id of the authorization rule the test shows refusing, as the security part names it');
     if (reproduces !== undefined && reproduces !== true) report(`${one}.reproduces`, 'reproduces is true or absent');
     if (property !== undefined && property !== true) report(`${one}.property`, 'property is true or absent');
-    const argv = Array.isArray(command) && command.length > 0 && command.every(isText);
-    if (command !== undefined && !argv) report(`${one}.command`, 'command is an argument vector: a non-empty list of non-empty strings');
+    if (command !== undefined && !isArgv(command)) report(`${one}.command`, 'command is an argument vector: a non-empty list of non-empty strings');
     if (command !== undefined && property === true) report(`${one}.command`, 'a property test is run by the test framework and takes no command');
     if (!isText(path) || (onBase !== 'fails' && onBase !== 'passes')) return;
     const normal = posix.normalize(path);
@@ -91,7 +94,7 @@ export function parseDeclarations(value: unknown, at: string): { ok: true; decla
       ...(isText(deniesRule) ? { deniesRule } : {}),
       ...(reproduces === true ? { reproduces: true as const } : {}),
       ...(property === true ? { property: true as const } : {}),
-      ...(argv ? { command: command as unknown as readonly [string, ...string[]] } : {}),
+      ...(isArgv(command) ? { command } : {}),
     });
   });
   if (problems.length > 0) return { ok: false, problems };
