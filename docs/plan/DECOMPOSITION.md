@@ -3762,9 +3762,28 @@ proved it (#198).
 - The pull request carries the locked test files beside the accepted diff,
   byte for byte as recorded, and says which commit of the run locked them.
 
-**Needs maintainer design** at start: where an operator reads a draft once
-it no longer sits in their tree (R55's command is the likely answer), and
-whether a person may decline the tests in the pull request.
+**Decided at start** (the maintainer's, `docs/decisions/R63.md`): a draft is
+read with R55's `draft` command, which reads the Vault and never the tree, so
+no new command; the tests are always in the pull request, and a person who
+does not want one removes it in review like any other file; the runtime
+pushes the locked test files as a commit of their own, parented on the base,
+with the builder's change as a second commit over it, and the pull request
+names that first commit; every locked artifact, supplied or drafted, is held
+in the run's own base, which the runtime owns, and locks are verified there.
+
+**Out of scope:** removing the files earlier runs left in a checkout;
+carrying a drafted spec, its parts, the acceptance manifest, the observation
+plan, or a drafted graph into the pull request; editing a draft; what a
+builder may write, which is R44's.
+
+**Done when:** `pnpm typecheck`, `pnpm lint`, `pnpm test`, and
+`pnpm conformance` pass, with an assertion for each bullet above that fails
+when its behaviour is deleted (I8).
+
+**Gate paths:** `packages/conformance/`, for those assertions and for the
+rig, whose Vault resolves locked paths in the run's base as the host's does.
+The pull request carries `gate-change`, and the squash body carries
+`Gate-Change: acknowledged`.
 
 ### R64 — `init` prepares the first run
 
