@@ -8,7 +8,7 @@
  * are parsed by its parser, so the runtime reads them as it reads the real
  * reports.
  */
-import { parseGitleaksReport, parseSemgrepReport, SECRET_SCANNER, type SecurityScanner } from './security.js';
+import { gitleaksRulesProblem, parseGitleaksReport, parseSemgrepReport, SECRET_SCANNER, semgrepRulesProblem, type SecurityScanner } from './security.js';
 import { NPM_INSTALLER } from './install.js';
 import type { DependencyInstaller } from './types.js';
 
@@ -60,6 +60,7 @@ export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
   markers: SECRET_SCANNER.markers,
   inTreeConfig: SECRET_SCANNER.inTreeConfig,
   defaultConfig: SECRET_SCANNER.defaultConfig,
+  rulesProblem: gitleaksRulesProblem,
   configFile: SECRET_SCANNER.configFile,
   invocation: () => ['node', '-e', script(SEEDED_SECRET, 'gitleaks')],
   completed: [0],
@@ -73,6 +74,7 @@ export const STAND_IN_STATIC_ANALYSIS_SCANNER: SecurityScanner = {
   markers: ['nosem'],
   inTreeConfig: ['.semgrepignore'],
   defaultConfig: null,
+  rulesProblem: semgrepRulesProblem,
   configFile: 'rules.yaml',
   invocation: () => ['node', '-e', script(SEEDED_SINK, 'semgrep')],
   completed: [0],

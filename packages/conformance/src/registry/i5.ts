@@ -59,6 +59,7 @@ import { R5A_ASSERTIONS } from './planning.js';
 import { R16_ASSERTIONS } from './bug-fix.js';
 import { R24_I5 } from './repo-instructions.js';
 import { R53_I5 } from './harness-image.js';
+import { R47_I5 } from './scanning.js';
 
 /** The declaration order the graph builder promises: vault, sandbox, driver, then the integrator a stub graph lacks (D-I1b-05). */
 const SKELETON_COMPONENTS: readonly string[] = ['StubVault', 'StubSandboxProvider', 'StubDriver', 'no integrator', 'unattested scanners'];
@@ -122,6 +123,8 @@ export const I5: InvariantEntry = {
     ...R17_I5,
     // R4: parallel task execution.
     ...R4_I5,
+    // R47: a Python audit and a scanner with no rule are refused, never read as clean.
+    ...R47_I5,
     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.

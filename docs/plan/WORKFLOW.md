@@ -76,7 +76,8 @@ maintainer's.
    unit branch without waiting, each shown failing against the old behaviour
    first, and the full acceptance criteria are rerun. A fix that would need a
    contract change, a gate-path change, or work past the out-of-scope list is
-   not applied: it is recorded with an owning unit or filed as an issue.
+   not applied: it is recorded with the open unit that owns it. An issue is
+   filed only when no unit can own it ("Issues: what stays open").
 7. The maintainer reads the triage report and types `/merge-unit <id>`.
    That command is the approval (D-TOOLING-11): it re-checks the four
    conditions below, runs the paid suites under a standing `run-driver`
@@ -107,6 +108,41 @@ maintainer's.
    run.
 
 Between step 7 and the next unit: land any amendments the unit surfaced.
+
+## Issues: what stays open
+
+The decomposition is the backlog. The Issues tab is for what is wrong with
+what has shipped, and for work an outside contributor can pick up
+(D-A-ZI-01). Seven rules keep it short.
+
+1. **Nothing untriaged.** An issue has an owner the day it is filed: a unit
+   in the decomposition, a tooling change, or an amendment. `needs-triage`
+   comes off when the owner is named, and no later than the next backlog
+   amendment.
+2. **No open bug at a publish.** An issue labelled `bug` is closed before
+   the next publish, by its unit or by a small fix. The exception is a bug
+   whose unit "The order to daily use" places after that publish, and the
+   publish's release notes name each one.
+3. **Planned work carries a milestone.** Every open issue that a unit owns
+   carries one of three GitHub milestones, taken from its unit: `First
+   publish`, `After the publish`, or `M3`. It is set when the issue is
+   placed and changed when the order changes, so a reader of the Issues tab
+   sees what is scheduled and when.
+4. **A review finding joins a unit.** A finding that is real and out of the
+   reviewed unit's scope is written into the section of the open unit that
+   owns it, by the amendment that follows the merge. No issue is opened for
+   it. One is opened only when no unit can own the finding, and then rule 1
+   applies to it.
+5. **A merged unit leaves no open issue behind.** `/merge-unit` closes what
+   the unit delivered. What it narrowed and did not close is given to an
+   open unit in the same step, and the amendment after the merge records
+   it.
+6. **Lists, questions, and ideas live in Discussions.** An issue is one
+   thing that can be finished. A running list, a question, or a proposal
+   that is not yet work is a discussion, and each piece that becomes work
+   gets a unit.
+7. **An issue closes with its evidence.** The pull request, commit, and
+   tag, or the file and line that show it is done.
 
 ## Keeping the documents current
 

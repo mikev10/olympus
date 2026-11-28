@@ -149,7 +149,11 @@ base for the next review bundle, so it never goes on a branch tip.
 The unit's row in `docs/plan/DECOMPOSITION.md` links its issues. Close each
 one the unit's decisions say it delivered, with a comment naming the PR, the
 squash commit, and the tag. An issue the unit narrowed but did not close
-stays open with a comment saying what remains.
+is not left under a merged unit: name the open unit that takes what remains,
+say so in a comment on the issue, and list it at step 6 so the amendment
+after the merge moves it to that unit's row. If no open unit can take it,
+say that at step 6 and leave the choice to the maintainer
+(D-TOOLING-23).
 
 ## 6. Report and stop
 

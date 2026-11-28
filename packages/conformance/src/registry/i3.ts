@@ -30,6 +30,7 @@ import { R16_ASSERTIONS } from './bug-fix.js';
 import { R8B_I3 } from './observe-plan.js';
 import { R24_I3 } from './repo-instructions.js';
 import { R3_ASSERTIONS } from './browser.js';
+import { R47_I3 } from './scanning.js';
 
 /** The entry for `path`, or a failure naming what the manifest holds instead. */
 function entryFor(entries: readonly LockEntry[], path: string): LockEntry {
@@ -257,6 +258,8 @@ export const I3: InvariantEntry = {
     // R34: every check runs over the runtime's install of the verified tree's lockfile.
     ...R34_I3,
     ...R57_I3,
+    // R47: the Python audit holds the lockfile alone.
+    ...R47_I3,
   ],
   pending: [
     pending({

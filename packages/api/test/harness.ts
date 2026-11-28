@@ -144,7 +144,7 @@ export const STAND_IN_SCANNERS = { secretScan: STAND_IN_SECRET_SCANNER, staticAn
 export const SECRET_SCAN_CHECK = { id: 'secret-scan', kind: 'secret-scan', image: STAND_IN_SECRET_SCAN_IMAGE, config: null, required: true, timeoutMs: 30_000 } as const;
 
 /** The stand-in static analysis a manifest pins over a workspace with a package.json, whose stack has the slot. */
-export const STATIC_ANALYSIS_CHECK = { id: 'static-analysis', kind: 'static-analysis', image: STAND_IN_STATIC_ANALYSIS_IMAGE, config: 'rules: []', required: true, timeoutMs: 30_000 } as const;
+export const STATIC_ANALYSIS_CHECK = { id: 'static-analysis', kind: 'static-analysis', image: STAND_IN_STATIC_ANALYSIS_IMAGE, config: 'rules:\n  - id: seeded-sink\n    pattern: eval(...)\n    message: a seeded sink\n    languages: [javascript]\n    severity: ERROR\n', required: true, timeoutMs: 30_000 } as const;
 
 export async function writeGraph(workspace: string, tasks: readonly unknown[]): Promise<void> {
   await writeFile(join(workspace, 'graph.json'), JSON.stringify({ tasks }));

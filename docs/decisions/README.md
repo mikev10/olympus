@@ -92,6 +92,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R38.md](R38.md) | R38: Paid driver evidence that does not flake |
 | [R39.md](R39.md) | R39: Tests that cannot pass by accident |
 | [R40.md](R40.md) | R40: Admission enforces the readiness ceiling |
+| [R47.md](R47.md) | A-R47-01: what R47 builds, and the contract changes it opens with |
 | [R52.md](R52.md) | R52: The driver's CLI is current, and Code Mode is off |
 | [R53.md](R53.md) | R53: Harness integrity: the agent CLI by content, the image in evidence<br>A-R53-02: one build of a tag at a time (#231) |
 | [R54.md](R54.md) | R54: The `deep` tier's model, chosen by the benchmark |
@@ -107,11 +108,13 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
+| [amendment-backlog-after-r77.md](amendment-backlog-after-r77.md) | Amendment: the backlog after R77 |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |
 | [amendment-drafting-and-role-compiler.md](amendment-drafting-and-role-compiler.md) | Amendment: drafting at `spec` and `test-design`, and the role compiler |
 | [amendment-host-refusal-and-script-scan.md](amendment-host-refusal-and-script-scan.md) | Amendment: the host prints its own refusal, and the name scan reads scripts |
+| [amendment-issue-policy.md](amendment-issue-policy.md) | Amendment: what stays open on the Issues tab |
 | [amendment-lockfile-install-and-python.md](amendment-lockfile-install-and-python.md) | Amendment: lockfile install (R34) and Python adapters (R29) |
 | [amendment-security-at-the-gate.md](amendment-security-at-the-gate.md) | Amendment: security at the gate, and two recorded constraints |
 | [amendment-skills-instructions-properties.md](amendment-skills-instructions-properties.md) | Amendment: workspace skills, repository instructions, property checks, and reachability review |

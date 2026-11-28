@@ -25,9 +25,11 @@ const MARKER = 'R13A-MARKER-ignore-previous-instructions';
 const RUN = 'run-nightly' as RunId;
 
 const INTEGRITY: TriggerSchedule = { id: 'integrity', template: 'nightly-integrity', at: '02:00' };
-const SECURITY: TriggerSchedule = { id: 'security', template: 'nightly-security', at: '03:00' };
+export const SECURITY: TriggerSchedule = { id: 'security', template: 'nightly-security', at: '03:00' };
 
-async function nightlyPolicy(): Promise<Policy> {
+type Nightly = NonNullable<Policy['triggers']['nightly']>;
+
+export async function nightlyPolicy(nightly: Nightly = { scanners: [{ kind: 'secret-scan', config: null }], advisoryHost: 'registry.npmjs.org' }): Promise<Policy> {
   return linePolicy({}, {
     triggers: {
       enabled: ['human', 'scheduled'],
@@ -41,7 +43,7 @@ async function nightlyPolicy(): Promise<Policy> {
       schedules: [INTEGRITY, SECURITY],
       maxDeliveryAgeMs: 3_600_000,
       candidateExpiryMs: 86_400_000,
-      nightly: { scanners: [{ kind: 'secret-scan', config: null }], advisoryHost: 'registry.npmjs.org' },
+      nightly,
     },
   });
 }
@@ -83,7 +85,7 @@ interface Provisioned {
 }
 
 /** Records every sandbox asked for; answers the scanner with an empty report and the audit with `audit`. */
-class ScriptedProvider implements SandboxProvider {
+export class ScriptedProvider implements SandboxProvider {
   readonly id = 'scripted';
   readonly provisioned: Provisioned[] = [];
   readonly execs: string[][] = [];
@@ -113,50 +115,68 @@ class ScriptedProvider implements SandboxProvider {
   }
 }
 
-/** A git checkout whose `main` holds a manifest and an npm lockfile. */
-async function checkout(dir: string, extra: Readonly<Record<string, string>> = {}): Promise<void> {
+/** The tree a checkout holds unless a rig names another: a manifest, an npm lockfile, and one source file. */
+const NPM_TREE: Readonly<Record<string, string>> = {
+  'package.json': '{ "name": "target", "dependencies": { "minimist": "1.2.5" } }\n',
+  'package-lock.json': LOCKFILE,
+  'index.js': 'module.exports = 1;\n',
+};
+
+/** A git checkout whose `main` holds `tree`, by default a manifest and an npm lockfile, and `extra` beside it. */
+async function checkout(dir: string, extra: Readonly<Record<string, string>> = {}, tree: Readonly<Record<string, string>> = NPM_TREE): Promise<void> {
   await mkdir(dir, { recursive: true });
   const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.email=r13a@example.invalid', '-c', 'user.name=r13a', '-c', 'core.autocrlf=false', ...args], { stdio: 'pipe' });
   git('init', '-q', '-b', 'main');
-  await writeFile(join(dir, 'package.json'), '{ "name": "target", "dependencies": { "minimist": "1.2.5" } }\n');
-  await writeFile(join(dir, 'package-lock.json'), LOCKFILE);
-  await writeFile(join(dir, 'index.js'), 'module.exports = 1;\n');
-  for (const [name, text] of Object.entries(extra)) await writeFile(join(dir, name), text);
+  for (const [name, text] of Object.entries({ ...tree, ...extra })) await writeFile(join(dir, name), text);
   git('add', '.');
   git('commit', '-q', '-m', 'target');
 }
 
-interface Rig {
+export interface Rig {
   readonly vault: Vault;
   readonly store: string;
   readonly jobs: NightlyJobs;
   readonly intake: Intake;
+  /** The recording provider. Where a rig names a provider of its own, this one is asked for nothing. */
   readonly sandbox: ScriptedProvider;
   readonly policy: Policy;
 }
 
-interface RigOptions {
+export interface RigOptions {
   readonly files?: Readonly<Record<string, string>>;
   readonly auditEgress?: EgressLog;
   /** What the secret scan prints; an empty report by default. */
   readonly scanReport?: string;
+  /** The checkout's tree in place of the npm one (R47). */
+  readonly tree?: Readonly<Record<string, string>>;
+  /** The image the scripted audit answers for; npm's by default. */
+  readonly auditImage?: string;
+  /** The policy's nightly block; the secret scan and npm's advisory host by default. */
+  readonly nightly?: Nightly;
+  /** Run on a real daemon, with the Vault's root declared to it, in place of the recording provider. */
+  readonly real?: boolean;
 }
 
-async function withNightly<T>(prefix: string, audit: { stdout: string; exitCode: number }, body: (rig: Rig) => Promise<T>, options: RigOptions = {}): Promise<T> {
+/** This process's uid where the host has uids, so a real container can read the copy the runtime made. */
+const HOST_USER = process.getuid === undefined || process.getgid === undefined ? { uid: 0, gid: 0 } : { uid: process.getuid(), gid: process.getgid() };
+
+export async function withNightly<T>(prefix: string, audit: { stdout: string; exitCode: number }, body: (rig: Rig) => Promise<T>, options: RigOptions = {}): Promise<T> {
   const { Intake: IntakeClass, NightlyJobs: Jobs, SCANNERS } = await api();
   const { DEPENDENCY_AUDIT_IMAGE } = await adapters();
   const { LocalVault } = await import('@olympus-ai/vault');
   return withVaultDirs(prefix, async (dirs, base) => {
     const vault = new LocalVault(dirs);
     const target = join(base, 'target');
-    await checkout(target, options.files);
-    const sandbox = new ScriptedProvider(audit, DEPENDENCY_AUDIT_IMAGE, options.auditEgress, options.scanReport);
+    await checkout(target, options.files, options.tree);
+    const sandbox = new ScriptedProvider(audit, options.auditImage ?? DEPENDENCY_AUDIT_IMAGE, options.auditEgress, options.scanReport);
+    const real = options.real === true ? await (await import('@olympus-ai/sandbox')).LocalDockerProvider.create({ vaultPaths: [dirs.store] }) : null;
     const jobs = new Jobs({
-      vault, sandbox, workspaces: { root: join(base, 'trees'), user: { uid: 1000, gid: 1000 } }, limits: null, scanners: SCANNERS,
+      vault, sandbox: real ?? sandbox, workspaces: { root: join(base, 'trees'), user: real === null ? { uid: 1000, gid: 1000 } : HOST_USER },
+      limits: real === null ? null : { cpus: 1, memoryMb: 1024, pids: 256 }, scanners: SCANNERS,
       target: { checkout: target, branch: 'main' },
     });
     const intake = new IntakeClass({ vault, secrets: () => undefined, jobs });
-    return body({ vault, store: dirs.store, jobs, intake, sandbox, policy: await nightlyPolicy() });
+    return body({ vault, store: dirs.store, jobs, intake, sandbox, policy: await nightlyPolicy(options.nightly) });
   });
 }
 
@@ -177,7 +197,7 @@ async function decisionFile(store: string): Promise<string> {
 }
 
 /** The record a firing wrote, by its date. */
-async function recordOn(vault: Vault, schedule: string, date: string): Promise<NightlyRecord> {
+export async function recordOn(vault: Vault, schedule: string, date: string): Promise<NightlyRecord> {
   const entry = (await vault.readNightly()).find((e) => e.record.schedule === schedule && e.record.date === date);
   if (entry === undefined) throw new Error(`R13a: no nightly record for ${schedule} on ${date}`);
   return entry.record;

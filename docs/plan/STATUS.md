@@ -85,7 +85,7 @@ node scripts/unit-status.ts
 | R44 | Drafting and judging findings from the benchmark | M2 | P7, R7, R8b, R19, R60 | **open** |
 | R45 | Workspace repositories install | M2 | R34, R29 | **open** |
 | R46 | Release setup for the first v2 publish | M2 | R35, R36b | **open** |
-| R47 | Security scanning beyond TypeScript | M2 | R13a, R17, R29 | **open** |
+| R47 | Security scanning beyond TypeScript | M2 | R13a, R17, R29 | done |
 | R48 | Code-scanning alerts as a bug-fix intake source | M3 | R16, R22 | **open** |
 | R49 | The store authenticates its own history | M3 | R13a, R41 | **open** |
 | R50 | A runner the change cannot reach | M3 | R15, R29 | **open** |
@@ -118,3 +118,5 @@ node scripts/unit-status.ts
 | R77 | Test runs are deterministic and leave nothing behind | M2 | P1, P2, R53 | done |
 | R78 | The registry shards across runners, and the paid suites run side by side | M2 | F3, P5, R26, I1a | done |
 | R79 | The sweep keeps what a live owner still holds | M2 | R77 | **open** |
+| R80 | A security scan that could find nothing is refused | M2 | R47 | **open** |
+| R81 | The registry's reports are read where a change cannot write them, and kept for the merge | M2 | R78 | **open** |
