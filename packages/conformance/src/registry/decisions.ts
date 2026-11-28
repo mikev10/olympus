@@ -996,10 +996,17 @@ async function failsClosed(): Promise<void> {
     const { approveStation } = await api();
     const components = await rig.components();
     const key = await stoppedForApproval(rig, components);
-    const outcome = await approveStation({ runId: rig.runId, key: key as never, approvedBy: 'maintainer', vault: refusingDecisions(components.vault), workspaces: rig.workspaces }).catch(
+    // The failure must be the refused write's, as for the line above: an approval now reads the run's base before it
+    // records anything, and an exception from that read would pass a bare "it was not granted" (external review of R63, codex-2).
+    const refused = new Error('the decision store is unavailable');
+    let attempts = 0;
+    const vault: Vault = { ...refusingDecisions(components.vault), recordDecision: () => { attempts += 1; return Promise.reject(refused); } };
+    const outcome = await approveStation({ runId: rig.runId, key: key as never, approvedBy: 'maintainer', vault, workspaces: rig.workspaces }).catch(
       (error: unknown) => ({ ok: false as const, error }),
     );
     if (outcome.ok) throw new Error('an approval whose decision could not be written was granted');
+    if (attempts === 0) throw new Error('the approval never tried to write a decision, so its failure is not the refused write');
+    if (!('error' in outcome) || outcome.error !== refused) throw new Error(`an approval whose decision could not be written failed for another reason: ${JSON.stringify(outcome)}`);
     if ((await rig.state()).approvals.length !== 0) throw new Error('an approval whose decision could not be written reached run state');
   });
 }
