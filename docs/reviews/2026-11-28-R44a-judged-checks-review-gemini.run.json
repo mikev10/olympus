@@ -19,9 +19,9 @@
   "cleanRoom": null,
   "exitCode": 1,
   "timedOut": false,
-  "startedAt": "2026-11-29T02:26:06.055Z",
-  "endedAt": "2026-11-29T02:33:11.408Z",
-  "durationMs": 425353,
+  "startedAt": "2026-11-29T02:33:21.106Z",
+  "endedAt": "2026-11-29T02:39:51.205Z",
+  "durationMs": 390099,
   "cliVersion": "api:generativelanguage/v1beta",
   "modelReported": "gemini-4-neon",
   "tokenUsage": {
