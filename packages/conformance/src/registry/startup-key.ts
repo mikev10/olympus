@@ -135,6 +135,24 @@ function endpointFile(extra: Record<string, unknown>): string {
 
 const ENDPOINT_KEY = 'made-up-endpoint-key-for-the-start-up-assertion';
 
+/** Whether a recorded request carried a credential in either header the assertion's endpoint files name. */
+function credentialed(asked: Seen): boolean {
+  const headers = new Headers(asked.init?.headers);
+  return headers.has('api-key') || headers.has('authorization');
+}
+
+/**
+ * An endpoint whose path asks for a credential: a request with none is
+ * answered `bare`, 401 unless given, and one with any is answered `status`.
+ */
+function demanding(status: number, seen: Seen[], bare = 401): typeof fetch {
+  return (input, init) => {
+    const asked = { url: input instanceof Request ? input.url : String(input), init };
+    seen.push(asked);
+    return Promise.resolve(new Response('{"note":"a body start-up must not print"}', { status: credentialed(asked) ? status : bare }));
+  };
+}
+
 /**
  * R65 (#239): the endpoint's key is checked at the path its file declares,
  * and a file that declares none is accepted and said to be unchecked. As
@@ -143,8 +161,9 @@ const ENDPOINT_KEY = 'made-up-endpoint-key-for-the-start-up-assertion';
 export const HOST_CHECKS_THE_ENDPOINT_KEY: LocalAssertion = runtime({
   id: 'I5.host-checks-the-endpoint-key',
   title:
-    "an endpoint file's keyCheckPath is asked once, with a GET to the endpoint's own origin that carries the key as the relay writes it and no body, and start-up refuses unless the answer is a 2xx: " +
-    '401 and 403 as a rejected key, any other status or no answer as a key that could not be checked, naming the variable and never its value; ' +
+    "an endpoint file's keyCheckPath is asked twice, each a GET with no body to the endpoint's own origin: first with no credential, which the endpoint must refuse with a 401 or a 403, " +
+    'and only then with the key as the relay writes it, and start-up refuses unless that answer is a 2xx: 401 and 403 as a rejected key, a path that answers without a credential, ' +
+    'any other status or no answer as a key that could not be checked, naming the variable and never its value, and the key is never sent to a path that asked for none; ' +
     'a file that names no keyCheckPath is accepted, asked nothing, and reported as unchecked on the accepted result, which the host executable prints; ' +
     'and a keyCheckPath that is not a plain path, or that stands beside scheme none or a local upstream, is refused (R65, #239)',
   run: async () => {
@@ -169,11 +188,15 @@ export const HOST_CHECKS_THE_ENDPOINT_KEY: LocalAssertion = runtime({
     try {
       // An accepted key starts, with nothing to report, and the request is the one the file declared.
       const seen: Seen[] = [];
-      const ok = await start({ keyCheckPath: '/v1/models' }, answering(200, seen));
+      const ok = await start({ keyCheckPath: '/v1/models' }, demanding(200, seen));
       if (!ok.ok) throw new Error(`I5: start-up refused an endpoint key the endpoint accepted: ${ok.problems.join('; ')}`);
       if (ok.notices.length !== 0) throw new Error(`I5: a checked endpoint key is reported: ${JSON.stringify(ok.notices)}`);
-      const [asked] = seen;
-      if (seen.length !== 1 || asked === undefined) throw new Error(`I5: start-up asked the endpoint ${String(seen.length)} times, not once`);
+      const [bare, asked] = seen;
+      if (seen.length !== 2 || bare === undefined || asked === undefined) throw new Error(`I5: start-up asked the endpoint ${String(seen.length)} times, not twice`);
+      // The first request shows the path asks for a credential, and carries none (review: codex-1, gemini-1).
+      if (credentialed(bare) || bare.url !== asked.url || (bare.init?.method ?? 'GET') !== 'GET' || bare.init?.body != null || bare.init?.redirect !== 'error' || !(bare.init.signal instanceof AbortSignal)) {
+        throw new Error('I5: the request that shows the path asks for a credential is not a GET of the same path with no credential, no body, no redirect, and a time limit');
+      }
       if (asked.url !== 'https://models.example/v1/models') throw new Error(`I5: the endpoint key was sent to ${asked.url}, not to the declared path on the endpoint's own origin`);
       if (new Headers(asked.init?.headers).get('api-key') !== ENDPOINT_KEY) throw new Error('I5: the endpoint key was not sent raw in the header the file names');
       if ((asked.init?.method ?? 'GET') !== 'GET' || asked.init?.body != null) throw new Error('I5: the endpoint check is not a GET with no body, so it may spend');
@@ -182,8 +205,8 @@ export const HOST_CHECKS_THE_ENDPOINT_KEY: LocalAssertion = runtime({
 
       // Under the bearer scheme the key is written as the relay writes it.
       const bearer: Seen[] = [];
-      const withBearer = await start({ keyCheckPath: '/v1/models', header: 'authorization', scheme: 'bearer' }, answering(201, bearer));
-      if (!withBearer.ok || new Headers(bearer[0]?.init?.headers).get('authorization') !== `Bearer ${ENDPOINT_KEY}`) throw new Error('I5: under the bearer scheme the endpoint key was not sent as a bearer token');
+      const withBearer = await start({ keyCheckPath: '/v1/models', header: 'authorization', scheme: 'bearer' }, demanding(201, bearer));
+      if (!withBearer.ok || new Headers(bearer[1]?.init?.headers).get('authorization') !== `Bearer ${ENDPOINT_KEY}`) throw new Error('I5: under the bearer scheme the endpoint key was not sent as a bearer token');
 
       // Every other answer refuses, and says which kind of refusal it is.
       const refusedWith = async (request: typeof fetch, what: string, timeoutMs?: number): Promise<string> => {
@@ -196,13 +219,31 @@ export const HOST_CHECKS_THE_ENDPOINT_KEY: LocalAssertion = runtime({
         return line;
       };
       for (const status of [401, 403]) {
-        const line = await refusedWith(answering(status, []), `the endpoint answered ${String(status)}`);
+        const line = await refusedWith(demanding(status, []), `the endpoint answered ${String(status)}`);
         if (!line.includes('was rejected') || !line.includes(String(status))) throw new Error(`I5: a ${String(status)} is not reported as a rejected endpoint key: ${line}`);
       }
       for (const status of [301, 400, 404, 429, 500]) {
-        const line = await refusedWith(answering(status, []), `the endpoint answered ${String(status)}`);
+        const line = await refusedWith(demanding(status, []), `the endpoint answered ${String(status)}`);
         if (!line.includes('could not be checked') || !line.includes(String(status))) throw new Error(`I5: a ${String(status)} is not reported as an endpoint key that could not be checked: ${line}`);
       }
+      // A path that answers a request with no credential would accept any key: it checks nothing, and the key is not sent to it.
+      for (const open of [200, 204, 301, 400, 404, 500]) {
+        const toOpen: Seen[] = [];
+        const body = open === 204 ? null : '{"note":"a body start-up must not print"}';
+        const line = await refusedWith((input, init) => {
+          toOpen.push({ url: input instanceof Request ? input.url : String(input), init });
+          return Promise.resolve(new Response(body, { status: open }));
+        }, `the declared path answered ${String(open)} to a request with no credential`);
+        if (!line.includes('could not be checked') || !line.includes('no credential') || !line.includes(String(open))) throw new Error(`I5: a path that answers ${String(open)} without a credential is not refused as one that checks nothing: ${line}`);
+        if (toOpen.length !== 1 || toOpen.some(credentialed)) throw new Error(`I5: the key was sent to a path that answered ${String(open)} without a credential`);
+      }
+      // A caller that hands the check a path leaving the endpoint's origin is refused before anything is sent (review: gemini-7).
+      const elsewhere: Seen[] = [];
+      for (const [origin, path] of [['https://models.example', '@elsewhere.example/v1/models'], ['https://models.example', '/../v1/models'], ['http://models.example', '/v1/models'], ['not an origin', '/v1/models'], ['https://models.example/', '/v1/models']] as const) {
+        const line = await probeEndpointKey({ origin, path, header: 'api-key', scheme: 'raw', key: ENDPOINT_KEY }, demanding(200, elsewhere));
+        if (line === null || !line.includes('could not be checked') || line.includes(ENDPOINT_KEY)) throw new Error(`I5: a check of ${origin}${path} was not refused: ${String(line)}`);
+      }
+      if (elsewhere.length !== 0) throw new Error('I5: a check that left the endpoint\'s origin sent a request');
       const unreachable = await refusedWith(() => Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } })), 'the endpoint could not be reached');
       if (!unreachable.includes('could not be checked') || !unreachable.includes('ENOTFOUND')) throw new Error(`I5: an unreachable endpoint is not reported as such: ${unreachable}`);
       const never: typeof fetch = (_input, init) => new Promise((_resolve, reject) => {
@@ -256,7 +297,7 @@ export const HOST_CHECKS_THE_ENDPOINT_KEY: LocalAssertion = runtime({
       try {
         const result = await start({ keyCheckPath: '/v1/models' }, null);
         if (result.ok || !result.problems.some((p) => p.startsWith('FACTORY_ENDPOINT_KEY was rejected'))) throw new Error('I5: start-up with no endpoint check named does not check the endpoint key');
-        if (byDefault.length !== 1 || byDefault[0]?.url !== 'https://models.example/v1/models') throw new Error(`I5: start-up's own endpoint check asked ${JSON.stringify(byDefault.map((s) => s.url))}`);
+        if (byDefault.length !== 2 || byDefault.some((s) => s.url !== 'https://models.example/v1/models')) throw new Error(`I5: start-up's own endpoint check asked ${JSON.stringify(byDefault.map((s) => s.url))}`);
       } finally {
         globalThis.fetch = real;
       }

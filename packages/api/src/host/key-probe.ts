@@ -186,8 +186,8 @@ const ENDPOINT_KEY_VARIABLE = 'FACTORY_ENDPOINT_KEY';
 /**
  * What the endpoint file declares for its key's check (R65, #239): the
  * endpoint's own origin, the header and scheme it reads a key in, and
- * `keyCheckPath`, a path the operator states a `GET` may ask and that spends
- * nothing. Only an endpoint with a key and a declared path has one.
+ * `keyCheckPath`, a path the operator states a `GET` may ask, that spends
+ * nothing, and that the endpoint answers only for a key it accepts. Only an endpoint with a key and a declared path has one.
  */
 export interface EndpointKeyCheck {
   readonly origin: string;
@@ -201,18 +201,40 @@ export interface EndpointKeyCheck {
 export type EndpointKeyProbe = (check: EndpointKeyCheck) => Promise<string | null>;
 
 /**
- * Asks the endpoint whether it accepts its key, with the one `GET` the file
- * declared. The key is written as the relay writes it, to the origin the
- * relay sends it to and no other: a redirect is an error. Null only for a
- * 2xx answer, under the same rules as the model key's check.
+ * Asks the endpoint whether it accepts its key, at the path the file
+ * declared. Two `GET`s: the first carries no credential and must be refused
+ * with a 401 or a 403, which shows the path asks for one; only then is the
+ * key sent, written as the relay writes it. A path that answers without a
+ * credential would accept any key, so it checks nothing and is refused as
+ * such, and the key is never sent to it (review: codex-1, gemini-1).
+ *
+ * Both go to the origin the relay sends the key to and no other: a redirect
+ * is an error, and a path that would leave that origin is refused before
+ * anything is sent. Null only for a 2xx answer to the second, under the same
+ * rules as the model key's check.
  */
 export async function probeEndpointKey(
   check: EndpointKeyCheck, request: typeof fetch = (input, init) => fetch(input, init), timeoutMs: number = MODEL_KEY_PROBE_TIMEOUT_MS,
 ): Promise<string | null> {
   const url = `${check.origin}${check.path}`;
-  const host = new URL(url).host;
+  // The origin is the endpoint's own or nothing is sent: `parseEndpointFile` and the driver's check guarantee it, and this holds for any other caller (review: gemini-7).
+  let target: URL | undefined;
+  try {
+    target = new URL(url);
+  } catch {
+    target = undefined;
+  }
+  if (target?.protocol !== 'https:' || target.origin !== check.origin || target.href !== url) {
+    return `${ENDPOINT_KEY_VARIABLE} could not be checked: the declared check is not a path on the endpoint's own https origin; the host does not start on a key it could not check`;
+  }
+  const host = target.host;
   let status: number;
   try {
+    const bare = await request(url, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+    await bare.body?.cancel();
+    if (bare.status !== 401 && bare.status !== 403) {
+      return `${ENDPOINT_KEY_VARIABLE} could not be checked: ${host} answered ${String(bare.status)} at ${check.path} to a request with no credential, so that path does not show whether a key is accepted; name a path that requires the key, or leave keyCheckPath out`;
+    }
     const response = await request(url, {
       method: 'GET',
       headers: { [check.header]: check.scheme === 'bearer' ? `Bearer ${check.key}` : check.key },
