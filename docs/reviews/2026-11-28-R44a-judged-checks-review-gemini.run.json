@@ -19,21 +19,16 @@
   "cleanRoom": null,
   "exitCode": 1,
   "timedOut": false,
-  "startedAt": "2026-11-29T02:33:21.106Z",
-  "endedAt": "2026-11-29T02:39:51.205Z",
-  "durationMs": 390099,
+  "startedAt": "2026-11-29T14:24:26.444Z",
+  "endedAt": "2026-11-29T14:24:26.638Z",
+  "durationMs": 194,
   "cliVersion": "api:generativelanguage/v1beta",
-  "modelReported": "gemini-4-neon",
-  "tokenUsage": {
-    "promptTokenCount": 79318,
-    "totalTokenCount": 144854,
-    "thoughtsTokenCount": 65536
-  },
+  "modelReported": null,
+  "tokenUsage": null,
   "payloadSha256": "9db359fcde56ceb8111f09f66cf5b79f67d20ef3fa10fbbde11cac5b4d2923fa",
   "payloadBytes": 281720,
   "ingestion": {
-    "kind": "complete",
-    "inputTokens": 79318,
+    "kind": "unreported",
     "floor": 56344
   },
   "postRunFileCount": null,
