@@ -79,8 +79,8 @@ calls and guards it, not a three-line hunk.
 
 Whole files were the rule until I1b, and they made the bundle the cost. I1b's
 30 modified files were 453 KB in full and 172 KB as function-context diffs;
-I1a's payload crossed Gemini's 200k-token tier and was billed at double the
-input rate (D-TOOLING-07). The price is real: a reviewer no longer sees the
+I1a's payload crossed the 200k-token tier Gemini 3.1 Pro then had and was
+billed at double the input rate (D-TOOLING-07). The price is real: a reviewer no longer sees the
 unchanged functions of a modified file, so a bypass through one of them, called
 from changed code, can go unreported. git has no TypeScript diff driver, so a
 function starts at any column-0 line: top-level `function`, `class`, and
@@ -424,8 +424,8 @@ findings were not selected to match the framing.
 ## 5. Commit both files
 
 **First, check the size.** The runner refuses a payload over 600,000 bytes,
-which keeps it under Gemini's 200k-token pricing tier at the lowest
-bytes-per-token ratio yet measured. The payload is the prompt and the bundle
+which bounds what one review costs (about 190k tokens at the lowest
+bytes-per-token ratio yet measured). The payload is the prompt and the bundle
 plus under 1 KB of delimiters and reminder, so check the two files against a
 little less:
 
