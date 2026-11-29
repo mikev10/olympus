@@ -115,10 +115,14 @@ The decomposition is the backlog. The Issues tab is for what is wrong with
 what has shipped, and for work an outside contributor can pick up
 (D-A-ZI-01). Seven rules keep it short.
 
-1. **Nothing untriaged.** An issue has an owner the day it is filed: a unit
-   in the decomposition, a tooling change, or an amendment. `needs-triage`
-   comes off when the owner is named, and no later than the next backlog
-   amendment.
+1. **Nothing untriaged.** An issue is triaged when it has both a type and
+   an owner. The type is one label: `bug`, `enhancement`, `documentation`,
+   or `question`. The owner is a unit in the decomposition, a tooling
+   change, or an amendment. Both are given the day the issue is filed, and
+   the owner no later than the next backlog amendment. `needs-triage` marks
+   only a missing type: `.github/workflows/issue-type.yml` adds it to an
+   issue with no type label and removes it when one is added, so the label
+   coming off does not show that the issue has an owner (D-A-ZI-02).
 2. **No open bug at a publish.** An issue labelled `bug` is closed before
    the next publish, by its unit or by a small fix. The exception is a bug
    whose unit "The order to daily use" places after that publish, and the

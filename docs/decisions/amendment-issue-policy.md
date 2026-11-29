@@ -11,3 +11,12 @@
 - **Limit:** nothing in CI enforces any of the seven. The maintainer reads the counts. Rule 2's exception list is only as good as "The order to daily use". Rule 4 removes the issue number a finding used to carry, so a finding is found by its unit's section and the decision record that names it.
 - **Not built by this amendment:** the three GitHub milestones and their assignment to the open issues, which follow once this is confirmed; the wording in `triage-review` and `merge-unit`, which is a tooling change with its own pull request (D-TOOLING-23).
 - **Reverse:** delete the section and restore step 6's last sentence. Milestones can stay; they change nothing in the plan.
+
+### D-A-ZI-02: triaged means a type label and an owner, and `needs-triage` marks only the missing type
+
+- **Problem:** rule 1 said `needs-triage` comes off when the owner is named. On 2026-11-28 the label was removed by hand from nine issues that D-A-BL-01 had given owners, and it was back within the minute.
+- **Verified before deciding:** `.github/workflows/issue-type.yml` on `v2` adds `needs-triage` to any issue that carries none of `bug`, `enhancement`, `documentation`, `question`, and removes it when one of those is present. It reads nothing else, so it cannot know whether an issue has an owner. The nine issues were then given type labels (`bug`: #284, #286, #294, #297, #298, #299; `enhancement`: #267, #268, #289), and `gh issue list --label needs-triage` returned none.
+- **Chosen:** the rule is brought to what the workflow does. Triaged is two things, a type label and an owner. `needs-triage` tracks the first only. The second is read from the decomposition, as before.
+- **Rejected:** (a) changing the workflow to remove the label when an owner is named: the owner lives in `docs/plan/DECOMPOSITION.md`, the workflow would have to parse it, and a workflow file is a gate path. (b) A second label for "no owner yet": one more thing to keep in step by hand, when the backlog amendment already lists what has no home.
+- **Limit:** an issue can lose `needs-triage` and still have no owner. Nothing checks that; the backlog amendment and the maintainer's read of the counts do.
+- **Reverse:** restore rule 1's two sentences.
