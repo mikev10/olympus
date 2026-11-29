@@ -120,3 +120,4 @@ node scripts/unit-status.ts
 | R79 | The sweep keeps what a live owner still holds | M2 | R77 | **open** |
 | R80 | A security scan that could find nothing is refused | M2 | R47 | done |
 | R81 | The registry's reports are read where a change cannot write them, and kept for the merge | M2 | R78 | **open** |
+| R83 | A security scan that read part of the tree is refused | M2 | R80 | **open** |
