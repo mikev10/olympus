@@ -31,11 +31,11 @@ const MAX_OUTPUT_TOKENS = 65_536;
  * thinking over a 281,720-byte payload, twice, and returned no reply. Google
  * gives no cap on thinking apart from the output limit, which is already at
  * the model's ceiling, and Neon's thinking cannot be turned off; the level is
- * the one control there is. `medium` is the next one down. It is a request
+ * the one control there is. `low` is the least Neon takes, chosen by the maintainer over `medium` (D-TOOLING-27). It is a request
  * and no guarantee: a reply still cut off is still `FAILED`, never a short
  * review. Lowercase, as the API takes it; a value it does not know is a 400.
  */
-export const GEMINI_THINKING_LEVEL = 'medium';
+export const GEMINI_THINKING_LEVEL = 'low';
 
 export interface GeminiPart {
   readonly text: string;

@@ -91,8 +91,8 @@ describe('geminiRequest', () => {
     expect(request.body.generationConfig.maxOutputTokens).toBe(65536);
   });
 
-  it('asks for medium thinking, since the model\'s default spent the whole output limit thinking and returned no reply (D-TOOLING-26)', () => {
-    expect(request.body.generationConfig).toEqual({ maxOutputTokens: 65536, thinkingConfig: { thinkingLevel: 'medium' } });
+  it('asks for low thinking, since the model\'s default spent the whole output limit thinking and returned no reply (D-TOOLING-26, D-TOOLING-27)', () => {
+    expect(request.body.generationConfig).toEqual({ maxOutputTokens: 65536, thinkingConfig: { thinkingLevel: 'low' } });
   });
 
   it('lists x-goog-api-key and content-type as header names, carrying no values', () => {
