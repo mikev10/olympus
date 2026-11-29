@@ -3903,6 +3903,20 @@ nested instruction file picked up when a read touches its directory.
 
 A coverage gap, not observed behaviour of the pinned CLI.
 
+**Out of scope:** any change to the driver's invocation; tools other than
+`Read`; instruction file names beyond those the pinned CLI is observed to
+load on a read; the Codex and openai-compatible drivers' assertions; the
+existing `I3.workspace-instructions-not-loaded`, which is unchanged.
+
+**Done when:** `I3.workspace-instructions-not-loaded-during-tool-use`
+passes, and fails with `--setting-sources ''` removed from the driver's
+invocation; `pnpm typecheck`, `pnpm lint`, `pnpm test`, and
+`pnpm conformance` pass.
+
+**Gate paths:** `packages/conformance/` is protected, so the pull request
+carries the `gate-change` label and the squash body carries
+`Gate-Change: acknowledged`.
+
 ### R69 — A Python build runs its tests in its own sandbox
 
 Issue [#241](https://github.com/mikev10/olympus/issues/241). R57 gives the builder the runtime's install so it can run the
