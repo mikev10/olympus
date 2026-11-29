@@ -102,10 +102,22 @@ export class ScriptedProvider implements SandboxProvider {
     this.#images.set(handle, spec.image);
     return handle as SandboxHandle;
   }
-  exec(h: SandboxHandle, cmd: string[]): Promise<ExecResult> {
+  async exec(h: SandboxHandle, cmd: string[]): Promise<ExecResult> {
     this.execs.push([...cmd]);
-    const audit = this.#images.get(h) === this.auditImage;
-    return Promise.resolve(audit ? { ...this.audit, stderr: '', durationMs: 1 } : { exitCode: 0, stdout: this.scanReport, stderr: '', durationMs: 1 });
+    if (this.#images.get(h) === this.auditImage) return { ...this.audit, stderr: '', durationMs: 1 };
+    return { exitCode: 0, stdout: await this.#withProof(this.scanReport), stderr: '', durationMs: 1 };
+  }
+  /** A scripted gitleaks report with the finding the real scanner reports for the secret the runtime seeds (R80); any other text as it stands. */
+  async #withProof(report: string): Promise<string> {
+    let findings: unknown;
+    try {
+      findings = JSON.parse(report);
+    } catch {
+      return report;
+    }
+    if (!Array.isArray(findings)) return report;
+    const { SCAN_PROOF_FILE } = await adapters();
+    return JSON.stringify([...(findings as unknown[]), { RuleID: 'github-pat', File: SCAN_PROOF_FILE, StartLine: 1, Secret: 'seeded-by-the-runtime' }]);
   }
   destroy(h: SandboxHandle): Promise<Teardown> {
     return Promise.resolve({ meter: { kind: 'unmetered' }, egress: this.#images.get(h) === this.auditImage ? this.auditEgress : { kind: 'none' } });

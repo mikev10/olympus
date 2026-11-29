@@ -10,6 +10,7 @@ import { assertReconciliationRefuses } from './reconciliation.js';
 import { CEILING_BEARING_PROBE_CHECK_IS_EXERCISED, CEILING_BEARING_PROBE_HAS_AN_ASSERTION } from './readiness.js';
 import { R28_ASSERTIONS } from './findings.js';
 import { R3_ASSERTIONS } from './browser.js';
+import { R80_I8 } from './scan-reach.js';
 import { R47_I8 } from './scanning.js';
 
 const CONFORMANCE = '@olympus-ai/conformance';
@@ -24,6 +25,8 @@ export const I8: InvariantEntry = {
     ...R3_ASSERTIONS.I8,
     // R47: the Python audit and the empty-rules check, each against the pinned image.
     ...R47_I8,
+    // R80: each refusal of a scan that could find nothing, against the pinned image.
+    ...R80_I8,
     CEILING_BEARING_PROBE_HAS_AN_ASSERTION,
     CEILING_BEARING_PROBE_CHECK_IS_EXERCISED,
     runtime({

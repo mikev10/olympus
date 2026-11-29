@@ -5,9 +5,9 @@
  * `verify`, and records the egress it returns.
  */
 import { cp, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, sep } from 'node:path';
-import type { SecurityScanner } from '@olympus-ai/adapters';
-import type { CheckResult, SecurityCheckSpec } from '@olympus-ai/integrity';
+import { dirname, extname, join, relative, sep } from 'node:path';
+import { stackSource, type SecurityScanner } from '@olympus-ai/adapters';
+import type { CheckResult, Finding, SecurityCheckSpec } from '@olympus-ai/integrity';
 import type { EgressLog, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
 import { renderFindings } from './security.js';
 
@@ -34,6 +34,11 @@ export interface ScanOptions {
   readonly installed: readonly string[];
 }
 
+/**
+ * `at: 'exec'` is a scan whose sandbox existed and that produced nothing to
+ * judge: it could not be run, or it ran to a report that shows it could find
+ * nothing (R80). Either way it names why, and carries the sandbox's egress.
+ */
 export type ScanOutcome =
   | { readonly ok: true; readonly result: CheckResult; readonly egress: EgressLog }
   | { readonly ok: false; readonly at: 'provision'; readonly reason: string }
@@ -98,6 +103,50 @@ async function copyScanned(source: string, target: string, installed: readonly s
   });
 }
 
+/** Every regular file under `root` whose extension is one of `extensions`, as `/`-separated paths relative to it. A link is never followed. */
+async function filesWith(root: string, extensions: readonly string[]): Promise<string[]> {
+  const wanted = new Set(extensions);
+  const found: string[] = [];
+  const visit = async (dir: string): Promise<void> => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) await visit(path);
+      else if (entry.isFile() && wanted.has(extname(entry.name))) found.push(relative(root, path).split(sep).join('/'));
+    }
+  };
+  if (wanted.size > 0) await visit(root);
+  return found;
+}
+
+/** A scanner as a refusal names it: its kind, and its image's name without the digest. */
+function named(scanner: SecurityScanner): string {
+  return `the ${scanner.kind} scanner ${scanner.image.split('@')[0] ?? scanner.image}`;
+}
+
+/**
+ * Why a completed scan shows its scanner could have found nothing, or
+ * undefined where it does not (R80, I5). A secret scanner whose report holds
+ * no finding at the file the runtime seeded ran rules that cannot find what
+ * its default rules report. A static-analysis scanner whose report does not
+ * say what it scanned, or lists none of the source the copy holds, read no
+ * code. Each is read from the scanner's own report, never from its exit
+ * code, and neither judges what a rule matches.
+ */
+export function unableToFind(scanner: SecurityScanner, stdout: string, findings: readonly Finding[], source: readonly string[]): string | undefined {
+  const { proof } = scanner;
+  if (proof !== null && !findings.some((f) => f.location.path === proof.file)) {
+    return `${named(scanner)} did not report the secret the runtime seeded in the copy it scanned; rules that cannot find it cannot show the tree holds none`;
+  }
+  if (scanner.scanned === null) return undefined;
+  const scanned = scanner.scanned(stdout);
+  if (scanned === undefined) return `${named(scanner)} wrote a report that does not say which files it scanned`;
+  const read = new Set(scanned);
+  if (source.length > 0 && !source.some((file) => read.has(file))) {
+    return `${named(scanner)} scanned none of the ${String(source.length)} source files the tree holds, ${source[0] ?? ''} among them; its rules cover no source of this stack, and a scan that read no source finds nothing`;
+  }
+  return undefined;
+}
+
 /**
  * Runs the check's scanner over a copy of `tree` with every file the scanner
  * reads from a tree whatever it is told set aside under another name, its
@@ -109,6 +158,13 @@ async function copyScanned(source: string, target: string, installed: readonly s
  * and the scanner's own output is never returned (D-R17-02). An exit outside
  * the scanner's completed codes, or a report it cannot parse, is findings
  * `null`: never an empty list (I5).
+ *
+ * A scan that could find nothing is refused, never read as clean (R80). The
+ * copy holds the scanner's own files in place of the tree's, so it skips
+ * nothing it was not told to, and the scanner's proof, a secret its default
+ * rules report. A completed report is held to `unableToFind`, and every
+ * finding at the proof's file is the runtime's own and is removed, so the
+ * seeded secret is in no result.
  */
 export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
   const { sandbox, scratch, check, scanner } = options;
@@ -124,6 +180,15 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
       const name = relative(scratch.tree, clash).replace(/\\/g, '/');
       return { ok: false, at: 'provision', reason: `its copy of the tree could not set ${name} aside: the tree already holds ${name}${SET_ASIDE_SUFFIX}` };
     }
+    const { proof } = scanner;
+    if (proof !== null && (await readdir(scratch.tree)).includes(proof.file)) {
+      return { ok: false, at: 'provision', reason: `its copy of the tree could not hold the runtime's ${proof.file}: the tree already holds one` };
+    }
+    // After the tree's own were set aside, so each is the only file of its name the scanner reads.
+    for (const own of scanner.ownInTree) await writeFile(join(scratch.tree, own.name), own.text, { flag: 'wx' });
+    // Before the proof is written, which is the runtime's and no source of the tree.
+    const source = scanner.scanned === null ? [] : await filesWith(scratch.tree, await stackSource(scratch.tree));
+    if (proof !== null) await writeFile(join(scratch.tree, proof.file), proof.text, { flag: 'wx' });
     await writeFile(join(scratch.config, scanner.configFile), rules);
     const spec: SandboxSpec = {
       // The image is the check's pin, never the host's profile; a sandbox that runs no image ignores it.
@@ -146,8 +211,10 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
       try {
         // A scanner writes caches under its home; the container's own is not the runtime's to assume writable.
         const exec = await sandbox.exec(handle, [...scanner.invocation(`${SCAN_CONFIG}/${scanner.configFile}`)], { env: { HOME: '/tmp' } });
-        const findings = scanner.completed.includes(exec.exitCode) ? scanner.parse(exec.stdout) ?? null : null;
-        outcome = {
+        const reported = scanner.completed.includes(exec.exitCode) ? scanner.parse(exec.stdout) ?? null : null;
+        const unable = reported === null ? undefined : unableToFind(scanner, exec.stdout, reported, source);
+        const findings = reported === null || proof === null ? reported : reported.filter((f) => f.location.path !== proof.file);
+        outcome = unable !== undefined ? { ok: false, reason: unable } : {
           ok: true,
           result: {
             checkId: check.id,

@@ -321,9 +321,17 @@ the scanner image the runtime declares for it:
   `verify.json`; pinning it there is refused.
 
 A `config` string must hold at least one rule, or the run is refused at
-admission: a gitleaks config needs a `[[rules]]` entry or
-`[extend] useDefault = true`, and Semgrep rules need a non-empty `rules`
+admission: a gitleaks config needs `[extend] useDefault = true`, with any
+`[[rules]]` of its own beside it, and Semgrep rules need a non-empty `rules`
 list. A scan that runs no rule finds nothing whatever the tree holds.
+
+A scan that could find nothing is refused too, when it runs. The runtime
+seeds a secret gitleaks' default rules report into the copy it scans, and a
+config whose scan does not report it, such as one that allowlists every
+match, is refused. Semgrep's report says which files it scanned, and rules
+that cover none of the repository's source (`.ts`, `.js` and their variants
+with a `package.json`, `.py` in a Python project) are refused. Semgrep reads
+every directory of the copy, `test/`, `dist/` and `build/` included.
 
 A finding the change adds fails the run; one the base already had does not.
 
