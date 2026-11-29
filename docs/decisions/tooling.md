@@ -211,3 +211,13 @@ Found by R58's external review (codex-2, codex-3), which carried `scripts/local-
 - **Rejected:** having either skill edit `docs/plan/DECOMPOSITION.md` for another unit: an amendment waits for the maintainer, and a unit's pull request changes its own row only.
 - **Limit:** nothing checks that a session followed it. The rule it serves is in `docs/plan/WORKFLOW.md`, "Issues: what stays open", which arrives by its own amendment; until that merges, this is the skills' wording alone.
 - **Reverse:** revert this commit.
+
+### D-TOOLING-24: Gemini 4 is on the direct Gemini API, and the review runner stays on its model until one is chosen
+
+- **Problem:** issue #173 asked whether a Gemini 4 model can be called on the direct Gemini API (`generativelanguage.googleapis.com/v1beta`), which is what `scripts/review-runner/gemini.ts` uses. The runner pins `gemini-3.1-pro-preview`, a preview model.
+- **Verified:** on 2026-11-28 the API's model list, read with the runner's own key and no generation call, named four Gemini 4 models that support `generateContent`: `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, and `gemini-4-neon`. None carries "preview" in its name. All four report thinking and a 1,048,576-token input limit. Argon and Carbon report an output limit of 32,768 tokens; Hydrogen and Neon report 65,536, which is what `gemini-3.1-pro-preview` reports.
+- **What that rules out:** Argon and Carbon. Thinking counts against the output limit, and I1a's review used 34,274 thinking tokens (`scripts/review-runner/cost.ts`), which is why `MAX_OUTPUT_TOKENS` is 65,536. A model capped at 32,768 would cut that review off.
+- **Chosen:** no switch in this change. Hydrogen or Neon could replace the pinned model, and choosing between them is the maintainer's: it sets who the second reviewing family's adversary is and what each review costs.
+- **What a switch has to change, so it is not a one-line edit:** `GEMINI_MODEL` and the eleven test lines that name it; the prices, the 200,000-token price step, and the 600,000-byte payload ceiling in `cost.ts`, each of which was measured for Gemini 3.1 Pro; the model named in `.claude/skills/run-review/SKILL.md`; and one paid review to confirm the reply parses and how much thinking the new model uses.
+- **Not verified:** prices. Google's pricing page was read through a search summary, not directly: Hydrogen at $1.50 and $7.50 per million tokens with no long-context step, against $2 and $12 today. Neon's price was found only on third-party pages ($3 and $15). Neither figure is in the code until it is read from Google's page on the day of the switch.
+- **Reverse:** nothing to reverse; no code changed.

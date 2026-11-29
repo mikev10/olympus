@@ -4238,7 +4238,7 @@ property checks catch `hard-coded-output`, `docs/benchmark/v2-deterministic.json
 #254 (the same fault as #253, fixed by R77; its one recurrence was on a
 tree without the fix). Two that were never one fix moved to Discussions:
 #197, the token-efficiency list (discussion #302), and #173, a question
-about the review runner's model (discussion #303). The watch item the
+about the review runner's model (answered in D-TOOLING-24, and its discussion removed). The watch item the
 backlog after R57 kept for #197 ends here: new ideas go on the discussion,
 and each that becomes work gets a unit.
 
