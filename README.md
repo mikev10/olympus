@@ -379,8 +379,11 @@ Where the Codex seats are set it asks the same of `FACTORY_CODEX_KEY`, with
 a request that names no model and so runs none: a key that cannot make a
 model call is refused, and a restricted key that can is accepted.
 An endpoint's key is checked the same way where its file names a
-`keyCheckPath`, such as `/v1/models`: one `GET` of that path on the
-endpoint's own origin, carrying the key, which you declare spends nothing.
+`keyCheckPath`, such as `/v1/models`: a `GET` of that path on the endpoint's
+own origin with no credential, which the endpoint must refuse, and then one
+carrying the key. Name a path that spends nothing and that the endpoint
+answers only for a key it accepts; one it answers for anybody is refused,
+since it would pass any key.
 A file that names none is accepted, and the host prints that
 `FACTORY_ENDPOINT_KEY` is unchecked.
 Once it listens it prints one line, and stays in the foreground until Ctrl+C:
