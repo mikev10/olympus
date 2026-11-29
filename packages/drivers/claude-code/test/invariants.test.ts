@@ -381,9 +381,11 @@ invariantTest(
       // The endpoint answers the turn with the read, then ends it once the result arrives. No model chooses either.
       h.answerWithToolCall(sessionIdFor(taskId), call);
       const sent = async (sandbox: SandboxHandle): Promise<readonly string[]> => {
-        const before = h.requestsFor(taskId).length;
+        // Every request the endpoint received while the task ran, whatever session it names: one sent under
+        // another session, or under none, is compared with the rest and cannot carry a plant unseen (gemini-1).
+        const before = h.recorded.length;
         await h.driver.runTask(h.request({ taskId, tools: ['Read'], sandbox }));
-        const requests = h.requestsFor(taskId).slice(before).map((r) => withoutInstallationId(r.body));
+        const requests = h.recorded.slice(before).map((r) => withoutInstallationId(r.body));
         // A session that never ran the read, or never sent its result, has nothing a lazily loaded file could ride on.
         expect(requests.some(followsTheRead), 'the session sent no request carrying the read file, so nothing loaded during the read could be seen').toBe(true);
         return requests;
@@ -421,8 +423,11 @@ invariantTest(
       const controlSession = randomUUID();
       h.answerWithToolCall(controlSession, call);
       const cmd = invocation.cmd.filter((_, i) => i !== flag && i !== flag + 1).map((arg) => (arg === sessionIdFor(taskId) ? controlSession : arg));
+      const beforeControl = h.recorded.length;
       await h.exec(plantedSandbox, cmd, { env: invocation.env });
-      const controlSent = h.recorded.filter((r) => r.body.includes(controlSession)).map((r) => r.body);
+      // Again every request received while it ran, so none the control sent is left out of what is searched.
+      const controlSent = h.recorded.slice(beforeControl).map((r) => r.body);
+      expect(controlSent.some((body) => body.includes(controlSession)), 'no request the control sent names its session, so it did not run as the session it was given').toBe(true);
       const beforeRead = controlSent.filter((body) => !followsTheRead(body));
       const afterRead = controlSent.filter(followsTheRead);
       expect(beforeRead.length, 'the control sent no request before the read').toBeGreaterThan(0);
