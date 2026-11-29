@@ -13,8 +13,15 @@
 import type { ScannedSecret } from '@olympus-ai/adapters';
 import type { Vault } from '@olympus-ai/vault';
 
-/** A stored hash is never rewritten: a ref whose hash changed names no record. */
+/**
+ * A stored hash is never rewritten: a ref whose hash changed names no record.
+ * A hash is known by the field that holds it, never by its shape: a file can
+ * be named with 64 hex characters, and a credential can be 64 hex characters
+ * (R41 review: codex-2, gemini-1). Every field the contracts name for a
+ * digest is `hash` or ends in `sha256`.
+ */
 const DIGEST = /^[0-9a-f]{64}$/;
+const DIGEST_FIELD = /^hash$|sha256$/i;
 
 /** The records an iteration writes that can name a path. Each takes its record first. */
 const REDACTED_WRITES: ReadonlySet<string> = new Set(['writeEvidence', 'recordViolation', 'recordDecision', 'recordUsage', 'commitRunState']);
@@ -23,7 +30,6 @@ const SECRETS = new WeakMap<Vault, ScannedSecret[]>();
 
 /** `text` with each secret replaced by `[redacted:<fingerprint>]`, longest first so one secret inside another leaves no remainder. */
 function redactText(text: string, secrets: readonly ScannedSecret[]): string {
-  if (DIGEST.test(text)) return text;
   let out = text;
   for (const s of [...secrets].sort((a, b) => b.secret.length - a.secret.length)) {
     if (s.secret !== '') out = out.split(s.secret).join(`[redacted:${s.fingerprint}]`);
@@ -38,7 +44,10 @@ export function redact<T>(value: T, secrets: readonly ScannedSecret[]): T {
     if (typeof v === 'string') return redactText(v, secrets);
     if (Array.isArray(v)) return v.map(visit);
     if (v !== null && typeof v === 'object' && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null)) {
-      return Object.fromEntries(Object.entries(v).map(([key, inner]) => [redactText(key, secrets), visit(inner)]));
+      return Object.fromEntries(Object.entries(v).map(([key, inner]) => [
+        redactText(key, secrets),
+        typeof inner === 'string' && DIGEST_FIELD.test(key) && DIGEST.test(inner) ? inner : visit(inner),
+      ]));
     }
     return v;
   };

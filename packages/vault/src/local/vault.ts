@@ -1184,19 +1184,32 @@ export class LocalVault implements Vault {
     const ref: VaultRef = { runId, kind, hash: sha256(bytes) };
     const dir = orderDir(this.#store, runId, kind);
     const file = objectFile(this.#store, ref);
+    // A bundle a writer stored and stopped before placing is placed first, so the order of places stays the order
+    // written (R41 review, codex-1). A decision is left as it is: it is recorded only once it is placed (A-R77-01).
+    const stranded = kind === 'evidence' ? (await this.#inOrder(runId, kind)).stranded.filter((s) => s.hash !== ref.hash) : [];
+    for (const earlier of stranded) await this.#place(dir, earlier.hash);
     // A record already stored is listed already, or is another writer's to mark: marking it here would hide it.
-    if (!(await exists(file))) await createExclusive(join(dir, PENDING, ref.hash), new Uint8Array());
+    const fresh = !(await exists(file));
+    if (fresh) await createExclusive(join(dir, PENDING, ref.hash), new Uint8Array());
     await createExclusive(file, bytes);
+    // Stored here for the first time and placed already: a writer after this one found it stranded and placed it.
+    if (fresh && kind === 'evidence' && (await this.#inOrder(runId, kind)).placed.some((p) => p.hash === ref.hash)) return ref;
+    await this.#place(dir, ref.hash);
+    return ref;
+  }
+
+  /** Gives `hash` the next free place under `dir`: a claim renamed onto the lowest number not taken. */
+  async #place(dir: string, hash: string): Promise<void> {
     const claim = join(dir, `claim-${randomUUID()}`);
     await mkdir(claim, { recursive: true });
-    await writeFile(join(claim, ref.hash), new Uint8Array(), { flag: 'wx' });
+    await writeFile(join(claim, hash), new Uint8Array(), { flag: 'wx' });
     let n = ((await placesIn(dir)).at(-1) ?? 0) + 1;
     let refusedFree = 0;
     for (;;) {
       const place = join(dir, String(n));
       try {
         await rename(claim, place);
-        return ref;
+        return;
       } catch (error) {
         if (await exists(place)) {
           // Another writer took the number; the next one up is then the lowest that can be free.
@@ -1232,10 +1245,19 @@ export class LocalVault implements Vault {
     return [...timed.map((t) => t.ref), ...placed];
   }
 
-  /** Every bundle under the run, in the order recorded; one stored before places were kept comes first, by hash (A-R41-01). */
+  /**
+   * Every bundle under the run, in the order recorded; one stored before
+   * places were kept comes first, by hash (A-R41-01). A bundle written twice
+   * is listed twice: each write is an attempt, and two attempts whose
+   * bundles are the same bytes are still two (R41 review, gemini-2). One a
+   * writer stored and stopped before placing is listed last, which is where
+   * it was written: the next write places it before its own (codex-1). A
+   * stored bundle is evidence whether or not its writer finished, and a
+   * listing that left it out would hide an attempt.
+   */
   async readEvidence(runId: RunId): Promise<readonly VaultRef[]> {
-    const { unplaced, placed } = await this.#inOrder(runId, 'evidence');
-    return [...unplaced, ...placed];
+    const { unplaced, placed, stranded } = await this.#inOrder(runId, 'evidence');
+    return [...unplaced, ...placed, ...stranded];
   }
 
   /** The admission record under its fixed name, by the hash of its bytes, or null (A-R41-01). */
@@ -1264,12 +1286,13 @@ export class LocalVault implements Vault {
    * the stored records, then the pending marks, then the places. A record is
    * marked before it is stored and placed after, so a stored record with no
    * place and no mark was stored before places were kept. One with a mark
-   * and no place is not recorded yet. A place is
+   * and no place is `stranded`: its writer has not placed it yet, or
+   * stopped before it could. A place is
    * only ever given to a stored record, so every place read is listed while
    * its record is still there, and one that holds anything but one hash is
    * refused, never guessed at (I5).
    */
-  async #inOrder(runId: RunId, kind: OrderedKind): Promise<{ readonly unplaced: readonly VaultRef[]; readonly placed: readonly VaultRef[] }> {
+  async #inOrder(runId: RunId, kind: OrderedKind): Promise<{ readonly unplaced: readonly VaultRef[]; readonly placed: readonly VaultRef[]; readonly stranded: readonly VaultRef[] }> {
     const stored = await this.#objects(runId, kind);
     const dir = orderDir(this.#store, runId, kind);
     const pending = new Set(await namesIn(join(dir, PENDING)));
@@ -1287,11 +1310,14 @@ export class LocalVault implements Vault {
       // method's to judge: the nightly re-hash reports a missing record, and the list goes on without it.
       return present.has(hash) || (await exists(objectFile(this.#store, { runId, kind, hash }))) ? hash : null;
     }));
-    const inOrder = [...new Set(placed)].filter((hash): hash is string => hash !== null);
+    // A decision carries an occurrence id, so one placed twice is one decision a retry placed again. A bundle
+    // carries none, so each place is a write of its own.
+    const inOrder = (kind === 'decision' ? [...new Set(placed)] : placed).filter((hash): hash is string => hash !== null);
     const known = new Set(inOrder);
     return {
       unplaced: stored.filter((ref) => !known.has(ref.hash) && !pending.has(ref.hash)),
       placed: inOrder.map((hash): VaultRef => ({ runId, kind, hash })),
+      stranded: stored.filter((ref) => !known.has(ref.hash) && pending.has(ref.hash)),
     };
   }
 

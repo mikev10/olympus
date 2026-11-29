@@ -1497,7 +1497,9 @@ export interface Vault {
    * or not run state references it: a bundle written before a stop took the
    * commit that would have referenced it is still found (A-R41-01). A bundle
    * stored before the order was kept is listed before every one stored
-   * since, by hash: it carries no time to order it by.
+   * since, by hash: it carries no time to order it by. A bundle written twice
+   * is listed twice, since each write is an attempt, and one whose writer
+   * stopped before it was given its place is listed last.
    */
   readEvidence(runId: RunId): Promise<readonly VaultRef[]>;
   /** The run's admission record, or null where it has none, whether or not the run has state (A-R41-01). */

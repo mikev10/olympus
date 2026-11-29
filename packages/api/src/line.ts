@@ -2115,18 +2115,40 @@ function withNamed(result: CheckResult, named: readonly Finding[] | undefined): 
  * The bundle a stopped verify wrote for this task over this diff, this base,
  * and this base record, or null (A-R41-01). Only a bundle the resume found
  * unreferenced is looked at, and every such bundle of the task is spent by
- * this call whatever it holds: a later iteration never adopts one. Of
- * several, the last written.
+ * this call whatever it holds, so a later iteration of this drive never
+ * adopts one. That is held in memory only. What holds across resumes is the
+ * order: a bundle written before one run state references for the task is
+ * never adopted. Of several, the last written.
  */
 async function storedBundle(ctx: LineContext, task: Task, diffSha256: string, baseRun: VaultRef): Promise<{ ref: VaultRef; bundle: EvidenceBundle } | null> {
   const adoptable = ctx.adoptable;
   if (adoptable === undefined || adoptable.size === 0) return null;
-  let found: { ref: VaultRef; bundle: EvidenceBundle } | null = null;
-  for (const ref of await ctx.components.vault.readEvidence(ctx.run.id)) {
-    if (!adoptable.has(ref.hash)) continue;
+  // The first listings of a hash are the ones run state references; any after them were written and never committed.
+  const committed = new Map<string, number>();
+  for (const ref of ctx.state.evidenceRefs) committed.set(ref.hash, (committed.get(ref.hash) ?? 0) + 1);
+  let lastCommitted = -1;
+  const candidates: Array<{ at: number; ref: VaultRef; bundle: EvidenceBundle }> = [];
+  for (const [at, ref] of (await ctx.components.vault.readEvidence(ctx.run.id)).entries()) {
+    const left = committed.get(ref.hash) ?? 0;
+    if (left === 0 && !adoptable.has(ref.hash)) continue;
     const bundle = await readBundle(ctx, ref);
-    if (bundle.taskId !== task.id) continue;
+    if (bundle.taskId !== task.id) {
+      if (left > 0) committed.set(ref.hash, left - 1);
+      continue;
+    }
+    if (left > 0) {
+      committed.set(ref.hash, left - 1);
+      lastCommitted = at;
+    } else {
+      candidates.push({ at, ref, bundle });
+    }
+  }
+  let found: { ref: VaultRef; bundle: EvidenceBundle } | null = null;
+  for (const { at, ref, bundle } of candidates) {
     adoptable.delete(ref.hash);
+    // Written before a bundle of this task that was committed: it is an older attempt's, whatever it matches. The
+    // verify being replayed wrote after everything committed for its task (R41 review, codex-3).
+    if (at < lastCommitted) continue;
     const same = bundle.diffSha256 === diffSha256 && bundle.baseTreeSha256 === ctx.baseTreeSha256 && bundle.baseRun.hash === baseRun.hash;
     if (same && (bundle.collectedBy as string) === 'runtime') found = { ref, bundle };
   }
@@ -2156,7 +2178,10 @@ async function gateRecorded(ctx: LineContext, task: Task, failed: readonly Faile
     const bundle = await readBundle(ctx, ref);
     if (bundle.taskId !== task.id) continue;
     const held = ctx.checks.map((check) => bundle.checks.find((r) => r.checkId === check.id));
-    if (failedChecks(ctx, ctx.checks, held, baseRecord, bundle.tamper, new Map()).length > 0) committed += 1;
+    // A check whose stored result holds a finding at line 0 was failed by a name, which this bundle's verify knew
+    // from its own scan and a reading of the bundle alone has to take from the result (R41 review, gemini-3).
+    const namedThen = new Map(bundle.checks.filter((r) => r.findings?.some((f) => f.location.line === 0) === true).map((r) => [r.checkId, []] as const));
+    if (failedChecks(ctx, ctx.checks, held, baseRecord, bundle.tamper, namedThen).length > 0) committed += 1;
   }
   return gates === committed + 1 && JSON.stringify(last) === JSON.stringify(failed);
 }
@@ -2183,8 +2208,16 @@ export async function decideStoredViolations(vault: Vault, state: RunState): Pro
 
 /** The hashes of the bundles the Vault holds for the run and run state does not reference (A-R41-01). */
 export async function unreferencedEvidence(vault: Vault, state: RunState): Promise<Set<string>> {
-  const referenced = new Set(state.evidenceRefs.map((ref) => ref.hash));
-  return new Set((await vault.readEvidence(state.runId)).map((ref) => ref.hash).filter((hash) => !referenced.has(hash)));
+  // By count: a bundle listed more often than state references it was written again and not committed (R41 review, gemini-2).
+  const left = new Map<string, number>();
+  for (const ref of state.evidenceRefs) left.set(ref.hash, (left.get(ref.hash) ?? 0) + 1);
+  const unreferenced = new Set<string>();
+  for (const ref of await vault.readEvidence(state.runId)) {
+    const count = left.get(ref.hash) ?? 0;
+    if (count > 0) left.set(ref.hash, count - 1);
+    else unreferenced.add(ref.hash);
+  }
+  return unreferenced;
 }
 
 /**

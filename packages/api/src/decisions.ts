@@ -80,12 +80,14 @@ export async function openEgress(site: DecisionSite, spec: Pick<SandboxSpec, 'eg
  * opened in the record, its closing follows the last connection, carrying
  * the proxy's own count: written last, so a stop part-way through the
  * connections leaves the opening unclosed, never a count the record does not
- * hold (A-R41-01).
+ * hold (A-R41-01). A sandbox the runtime opened whose provider returns no
+ * log is not closed: no proxy's count was read, and a closing of zero would
+ * say one was (I5; R41 review, gemini-5).
  */
 export async function recordEgress(site: DecisionSite, egress: EgressLog, opened: string | null = null): Promise<void> {
-  const connections = egress.kind === 'none' ? [] : egress.connections;
-  for (const connection of connections) {
+  if (egress.kind === 'none') return;
+  for (const connection of egress.connections) {
     await recordDecision(site, { cause: 'egress-connection', decidedBy: 'egress-proxy', connection });
   }
-  if (opened !== null) await recordDecision(site, { cause: 'egress-closed', decidedBy: 'egress-proxy', sandbox: opened, connections: connections.length });
+  if (opened !== null) await recordDecision(site, { cause: 'egress-closed', decidedBy: 'egress-proxy', sandbox: opened, connections: egress.connections.length });
 }

@@ -383,13 +383,22 @@ export async function readRunRecords(vault: Vault, runId: RunId): Promise<RunRec
   // Every bundle the Vault holds for the run, referenced by run state or not (A-R41-01, #59). The ones state
   // references keep state's order, which is the order their verdicts were committed in; the Vault's order places
   // the ones it does not, so a store from before the Vault kept that order reads as it always did.
-  const referenced = new Set(state.evidenceRefs.map((ref) => ref.hash));
+  // A bundle listed more often than state references it was written again and never committed: the first
+  // listings are the committed ones (R41 review, gemini-2).
+  const left = new Map<string, number>();
+  for (const ref of state.evidenceRefs) left.set(ref.hash, (left.get(ref.hash) ?? 0) + 1);
   const held: Array<{ ref: VaultRef; committed: boolean }> = [];
   let next = 0;
   for (const ref of await vault.readEvidence(runId)) {
-    const inState = referenced.has(ref.hash) ? state.evidenceRefs[next] : undefined;
-    if (inState !== undefined) next += 1;
-    held.push(inState === undefined ? { ref, committed: false } : { ref: inState, committed: true });
+    const uncommitted = left.get(ref.hash) ?? 0;
+    const inState = uncommitted > 0 ? state.evidenceRefs[next] : undefined;
+    if (inState === undefined) {
+      held.push({ ref, committed: false });
+      continue;
+    }
+    left.set(ref.hash, uncommitted - 1);
+    next += 1;
+    held.push({ ref: inState, committed: true });
   }
   // A ref state holds twice, or one the listing did not return, is read where state has it: a missing record throws below (I5).
   for (const ref of state.evidenceRefs.slice(next)) held.push({ ref, committed: true });
@@ -796,28 +805,27 @@ export function deriveOutcomes(runs: readonly RunRecords[], window: OutcomeWindo
       seated += 1;
       if (run.decisions.some((d) => d.station === 'review' && d.decision.cause === 'station-refused' && d.decision.refusal.reason !== 'approval-required')) returned += 1;
     }
-    const requested = new Map<string, string[]>();
+    // Each grant clears the first request of its key recorded before it; the requests repeated by resumes before that
+    // grant are the same wait. Paired by the order recorded, never by the time each carries: a host clock that stepped
+    // back between a request and its grant would leave a granted approval reading as open (R41 review, gemini-4).
+    const waiting = new Map<string, string>();
     for (const d of run.decisions) {
       bump(decisionsByCause, d.decision.cause);
       if (d.decision.cause === 'station-refused') {
         bump(refusalsByReason, d.decision.refusal.reason);
         if (d.decision.refusal.reason === 'parked') bump(parksByCause, d.decision.refusal.cause);
-        if (d.decision.refusal.reason === 'approval-required') requested.set(d.decision.refusal.key, [...(requested.get(d.decision.refusal.key) ?? []), d.decidedAt]);
+        if (d.decision.refusal.reason === 'approval-required' && !waiting.has(d.decision.refusal.key)) waiting.set(d.decision.refusal.key, d.decidedAt);
       }
-    }
-    // Each grant clears the first request of its key made before it; the requests repeated by resumes before that grant are the same wait.
-    for (const [key, times] of requested) {
-      const grants = run.decisions.filter((d) => d.decision.cause === 'approval-granted' && d.decision.key === key).map((d) => d.decidedAt);
-      let from = 0;
-      for (const granted of grants) {
-        const first = times.slice(from).find((t) => t <= granted);
+      if (d.decision.cause === 'approval-granted') {
+        const first = waiting.get(d.decision.key);
         if (first === undefined) continue;
-        waits.set(key, [...(waits.get(key) ?? []), Date.parse(granted) - Date.parse(first)]);
-        from = times.findIndex((t) => t > granted);
-        if (from === -1) from = times.length;
+        waiting.delete(d.decision.key);
+        // The wait is the two stamps' difference. Where the clock stepped back it is negative, which is no wait anyone measured, so no sample is kept.
+        const waited = Date.parse(d.decidedAt) - Date.parse(first);
+        if (waited >= 0) waits.set(d.decision.key, [...(waits.get(d.decision.key) ?? []), waited]);
       }
-      if (from < times.length) bump(open, key);
     }
+    for (const key of waiting.keys()) bump(open, key);
   }
 
   const merges = runs.filter((r) => r.ending === 'merged');

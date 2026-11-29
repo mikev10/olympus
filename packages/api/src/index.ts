@@ -35,7 +35,7 @@ export {
   type ContainerUser,
   type WorkspaceStore,
 } from './workspace.js';
-export { boundTo, egressFor, evidenceFactsOf, integrateEscalations, readIntegration, taskGraphGrant, UNANALYSED_TESTS, type GateFailedCheck, type GateFailure, type LineArtifacts } from './line.js';
+export { boundTo, egressFor, evidenceFactsOf, integrateEscalations, readIntegration, taskGraphGrant, UNANALYSED_TESTS, unreferencedEvidence, type GateFailedCheck, type GateFailure, type LineArtifacts } from './line.js';
 export { builderModels, manifestDraftPath, criticNote, NOT_DRAFTING, readCriticResult, specDraftPaths, type DraftingContext, type DraftingDrivers } from './drafting.js';
 export { DEFAULT_RUBRICS_DIRECTORY, RUBRIC_MAX_BYTES, type ReadRubric } from './rubrics.js';
 export { boundGraph, graphDraftPath, parseDraftedGraph, type GraphBound, type GraphDraftProblem } from './planning.js';

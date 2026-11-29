@@ -130,8 +130,9 @@ export class StubVault implements Vault {
     const image = harnessImageProblem((b as { harnessImage?: unknown }).harnessImage);
     if (image !== undefined) return Promise.reject(new Error(`StubVault: refusing an evidence bundle: ${image}`));
     const ref = this.store(b.runId, 'evidence', b);
+    // Every write is listed, a repeat of the same bytes included: each is an attempt (R41 review, gemini-2).
     const refs = this.evidence.get(b.runId) ?? [];
-    if (!refs.some((r) => r.hash === ref.hash)) refs.push(ref);
+    refs.push(ref);
     this.evidence.set(b.runId, refs);
     return Promise.resolve(ref);
   }

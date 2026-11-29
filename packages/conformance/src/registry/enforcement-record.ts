@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import type { RoleId, RunId, TaskId, TaskRequest } from '@olympus-ai/core';
 import type { IntegrityViolation } from '@olympus-ai/integrity';
 import type { EgressLog, SandboxHandle, SandboxProvider } from '@olympus-ai/sandbox';
+import type { RunRecords } from '@olympus-ai/api';
 import type { AdmissionRecord, EnforcementDecision, EvidenceBundle, Vault } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
@@ -390,6 +391,17 @@ export const SANDBOX_OPENED_AND_NEVER_CLOSED_IS_REPORTED: LocalAssertion = runti
         throw new Error(`R41: outcomes report ${JSON.stringify(derived.safety.egressNeverClosed)} for a run with one sandbox opened and never closed`);
       }
     });
+    // A provider that returns no log for a sandbox the runtime asked a proxy for: nothing was read, so nothing closes it (R41 review: gemini-5).
+    await withLine('r41-egress-none-', async (rig) => {
+      const { StubSandboxProvider } = await import('@olympus-ai/sandbox');
+      const { vault, drive } = await proxiedRun(rig, new StubSandboxProvider());
+      await drive;
+      const causes = (await decisionsOf(vault, rig.runId)).map((d) => d.decision.cause);
+      if (!causes.includes('egress-opened') || causes.includes('egress-closed')) throw new Error(`R41: a sandbox whose provider returned no proxy log left ${JSON.stringify(causes.filter((c) => c.startsWith('egress')))}`);
+      const { readRunRecords, deriveOutcomes } = await api();
+      const reported = deriveOutcomes([await readRunRecords(vault, rig.runId)]).safety.egressNeverClosed[rig.runId];
+      if (reported === undefined || reported < 1) throw new Error('R41: a sandbox opened and closed by no log is not reported');
+    });
   },
 });
 
@@ -517,7 +529,180 @@ export const OLDER_DECISIONS_ARE_LISTED_BY_TIME_THEN_HASH: LocalAssertion = runt
   },
 });
 
+// ---------------------------------------------------------------------------
+// From the external review of R41 (codex-1, codex-3, gemini-2, gemini-3, gemini-4, gemini-5)
+// ---------------------------------------------------------------------------
+
+export const EVIDENCE_STORED_AND_NOT_PLACED_IS_LISTED: LocalAssertion = runtime({
+  id: 'I5.evidence-stored-and-not-placed-is-listed',
+  title:
+    "a bundle a writer stored and marked and stopped before placing is still listed, after every placed bundle, and the next bundle written is listed after it; and one bundle written twice is listed twice, since each write is an attempt (R41 review: codex-1, gemini-2)",
+  run: async () => {
+    await withVaultDirs('r41-unplaced-', async (dirs) => {
+      const { LocalVault } = await import('@olympus-ai/vault');
+      const vault = new LocalVault({ store: dirs.store, artifacts: dirs.artifacts });
+      const runId = 'r41unplacedrun' as RunId;
+      const bundle = (n: number): EvidenceBundle => ({ runId, taskId: 't' as TaskId, n, harnessImage: IMAGE }) as unknown as EvidenceBundle;
+      const first = await vault.writeEvidence(bundle(1));
+      // As `writeEvidence` leaves the store when its process stops between the stored record and its place.
+      const bytes = Buffer.from(JSON.stringify(bundle(2)));
+      const stranded = createHash('sha256').update(bytes).digest('hex');
+      await mkdir(join(dirs.store, 'runs', runId, 'order', 'evidence', 'pending'), { recursive: true });
+      await writeFile(join(dirs.store, 'runs', runId, 'order', 'evidence', 'pending', stranded), '');
+      await writeFile(join(dirs.store, 'runs', runId, 'objects', 'evidence', `${stranded}.json`), bytes);
+      const before = (await vault.readEvidence(runId)).map((r) => r.hash);
+      if (JSON.stringify(before) !== JSON.stringify([first.hash, stranded])) throw new Error(`R41: a bundle stored and never placed is listed as ${JSON.stringify(before)}`);
+      const third = await vault.writeEvidence(bundle(3));
+      const after = (await vault.readEvidence(runId)).map((r) => r.hash);
+      if (JSON.stringify(after) !== JSON.stringify([first.hash, stranded, third.hash])) throw new Error(`R41: after the next write the bundles are listed as ${JSON.stringify(after)}, not in the order written`);
+      const again = await vault.writeEvidence(bundle(3));
+      if (again.hash !== third.hash) throw new Error('R41 control: the same bundle was stored under another hash');
+      const twice = (await vault.readEvidence(runId)).map((r) => r.hash);
+      if (JSON.stringify(twice) !== JSON.stringify([first.hash, stranded, third.hash, third.hash])) throw new Error(`R41: one bundle written twice is listed as ${JSON.stringify(twice)}`);
+    });
+  },
+});
+
+export const IDENTICAL_BUNDLE_WRITTEN_AGAIN_IS_AN_ATTEMPT: LocalAssertion = runtime({
+  id: 'I2.identical-bundle-written-again-is-an-attempt',
+  title:
+    "a bundle byte-identical to the one run state references, written again and never committed, is counted by outcomes as a second, unjudged attempt, and a resume would find it unreferenced (R41 review: gemini-2)",
+  run: async () => {
+    await withLine('r41-identical-', async (rig) => {
+      const components = await rig.components();
+      const { startRun, readRunRecords, unreferencedEvidence } = await api();
+      refusalOf(await startRun(await rig.request(components)), 'R41 identical');
+      const state = await rig.state();
+      const [ref] = state.evidenceRefs;
+      if (ref === undefined) throw new Error('R41 control: the run committed no evidence');
+      const again = await components.vault.writeEvidence(await readRecord<EvidenceBundle>(components.vault, ref));
+      if (again.hash !== ref.hash) throw new Error('R41 control: the bundle written again is not byte-identical to the one committed');
+      const attempts = (await readRunRecords(components.vault, rig.runId)).tasks.find((t) => t.taskId === HELLO_TASK)?.attempts.map((a) => a.outcome);
+      if (JSON.stringify(attempts) !== JSON.stringify(['passed', 'unjudged'])) throw new Error(`R41: outcomes read the task's attempts as ${JSON.stringify(attempts)}`);
+      const unreferenced = await unreferencedEvidence(components.vault, state);
+      if (!unreferenced.has(ref.hash)) throw new Error('R41: a bundle written again and never committed is not found unreferenced');
+    });
+  },
+});
+
+/** A check that never passes, so every verify of the fixture writes a failing bundle. */
+const NEVER = { id: 'never', kind: 'compile', command: ['node', '-e', 'process.exit(1)'], required: true, timeoutMs: 10_000 } as const;
+
+const gateDecisions = async (vault: Vault, runId: RunId): Promise<number> => (await decisionsOf(vault, runId)).filter((d) => failedIds(d).length > 0).length;
+
+export const ADOPTED_FAILURE_HAS_ONE_GATE_DECISION: LocalAssertion = runtime({
+  id: 'I5.adopted-failure-has-one-gate-decision',
+  title:
+    "a failing bundle adopted on a resume has exactly one failed-gate decision, whether the drive stopped before that decision was recorded or after it and before the commit, so a run that parks after three failed gates holds three such decisions and three bundles (R41 review: gemini-3)",
+  run: async () => {
+    const { STATION_CONTRACTS } = await import('@olympus-ai/core');
+    const iterations = STATION_CONTRACTS.build.maxIterations;
+    for (const at of ['before-the-decision', 'after-the-decision'] as const) {
+      await withLine(`r41-adopt-failed-${at === 'before-the-decision' ? 'before' : 'after'}-`, async (rig) => {
+        await writeManifest(rig.dirs, [NEVER]);
+        const base = await rig.components();
+        const stopped = new Error(`R41: stopped ${at}`);
+        let written = 0;
+        let stops = 0;
+        const vault = over(base.vault, {
+          writeEvidence: (b) => {
+            written += 1;
+            return base.vault.writeEvidence(b);
+          },
+          recordDecision: (d) => {
+            if (at !== 'before-the-decision' || written !== 1 || stops > 0 || failedIds(d).length === 0) return base.vault.recordDecision(d);
+            stops += 1;
+            return Promise.reject(stopped);
+          },
+          commitRunState: (s, version) => {
+            if (at !== 'after-the-decision' || written !== 1 || stops > 0) return base.vault.commitRunState(s, version);
+            stops += 1;
+            return Promise.reject(stopped);
+          },
+        });
+        const { startRun, resumeRun } = await api();
+        await stopsOn(startRun(await rig.request({ ...base, vault })), stopped, `R41 adopt failed ${at}`);
+        const clean = await vaultOf(rig);
+        if ((await gateDecisions(clean, rig.runId)) !== (at === 'after-the-decision' ? 1 : 0)) throw new Error(`R41 control: the drive stopped ${at} with ${String(await gateDecisions(clean, rig.runId))} failed-gate decisions`);
+        refusalOf(await resumeRun({ runId: rig.runId, components: await rig.components() }), `R41 adopt failed ${at} resume`);
+        const state = await rig.state();
+        const gates = await gateDecisions(clean, rig.runId);
+        const bundles = (await clean.readEvidence(rig.runId)).length;
+        if (state.tasks[HELLO_TASK] !== 'parked' || gates !== iterations || bundles !== iterations || state.evidenceRefs.length !== iterations) {
+          throw new Error(`R41: stopped ${at}, the task is ${String(state.tasks[HELLO_TASK])} with ${String(gates)} failed-gate decisions, ${String(bundles)} bundles, and ${String(state.evidenceRefs.length)} referenced, where ${String(iterations)} iterations ran`);
+        }
+      });
+    }
+  },
+});
+
+export const BUNDLE_OLDER_THAN_A_COMMITTED_ONE_IS_NOT_ADOPTED: LocalAssertion = runtime({
+  id: 'I2.bundle-older-than-a-committed-one-is-not-adopted',
+  title:
+    "an unreferenced bundle of a task that was written before a bundle run state references for that task is not adopted on a resume, though its diff, base, and base record match and its results would pass the gate: the later attempt's own checks run, and the task is judged by them (R41 review: codex-3)",
+  run: async () => {
+    await withLine('r41-stale-', async (rig) => {
+      await writeManifest(rig.dirs, [NEVER]);
+      const base = await rig.components();
+      const stopped = new Error('R41: stopped before the second build was recorded');
+      let written = 0;
+      let results = 0;
+      const vault = over(base.vault, {
+        // Before the first real bundle, one alike in every field a resume matches on, whose results all passed: an attempt that was never committed.
+        writeEvidence: async (b) => {
+          written += 1;
+          if (written === 1) await base.vault.writeEvidence({ ...b, checks: b.checks.map((c) => ({ ...c, exitCode: 0 })), unstarted: [] });
+          return base.vault.writeEvidence(b);
+        },
+        recordTaskResult: (runId, r) => {
+          results += 1;
+          return results === 2 ? Promise.reject(stopped) : base.vault.recordTaskResult(runId, r);
+        },
+      });
+      const { startRun, resumeRun } = await api();
+      await stopsOn(startRun(await rig.request({ ...base, vault })), stopped, 'R41 stale');
+      const clean = await vaultOf(rig);
+      const before = await rig.state();
+      const held = await clean.readEvidence(rig.runId);
+      if (held.length !== 2 || before.evidenceRefs.length !== 1 || before.evidenceRefs[0]?.hash !== held[1]?.hash) throw new Error('R41 control: the store does not hold one unreferenced bundle written before the one run state references');
+      refusalOf(await resumeRun({ runId: rig.runId, components: await rig.components() }), 'R41 stale resume');
+      const state = await rig.state();
+      if (state.evidenceRefs.some((r) => r.hash === held[0]?.hash)) throw new Error('R41: a bundle older than a committed one of its task was adopted');
+      if (state.tasks[HELLO_TASK] !== 'parked') throw new Error(`R41: the task is ${String(state.tasks[HELLO_TASK])}, and its own checks never pass`);
+    });
+  },
+});
+
+export const APPROVAL_WAIT_PAIRS_IN_RECORDED_ORDER: LocalAssertion = runtime({
+  id: 'I2.approval-wait-pairs-in-recorded-order',
+  title:
+    "an approval request and the grant recorded after it are paired by the order recorded: where the grant is stamped earlier than the request, the approval is not reported as open and no negative wait is reported; a request with no grant after it is still open (R41 review: gemini-4)",
+  run: async () => {
+    const { deriveOutcomes } = await api();
+    const runId = 'r41waitrun' as RunId;
+    const decision = (occurrence: string, decidedAt: string, cause: EnforcementDecision['decision']): EnforcementDecision => ({ runId, taskId: null, station: 'integrate', decidedAt, occurrence, collectedBy: 'runtime', decision: cause });
+    const required: EnforcementDecision['decision'] = { cause: 'station-refused', decidedBy: 'station-machine', refusal: { ok: false, reason: 'approval-required', key: 'integrate:1', escalations: [], message: '' } };
+    const granted: EnforcementDecision['decision'] = { cause: 'approval-granted', decidedBy: 'approval', key: 'integrate:1', principal: 'maintainer', draft: null };
+    const run = (decisions: EnforcementDecision[]): RunRecords => ({
+      runId, mergeCommit: null, ending: 'unfinished', requestedLevel: 1, stack: 'vitest@4', startedAt: '2026-11-28T00:00:00.000Z', mergedAt: null, approvalsSpent: 0,
+      tasks: [], decisions, usage: [], cost: null, reviewGrade: 'no-review', critiques: [], lineCoverage: false, observations: [],
+    });
+    // The clock stepped back a minute between the request and the grant.
+    const stepped = deriveOutcomes([run([decision('a', '2026-11-28T10:00:00.000Z', required), decision('b', '2026-11-28T09:59:00.000Z', granted)])]);
+    if (Object.keys(stepped.throughput.approvalsOpen).length > 0) throw new Error(`R41: a granted approval is reported open: ${JSON.stringify(stepped.throughput.approvalsOpen)}`);
+    const wait = stepped.throughput.approvalWait['integrate:1'];
+    if (wait !== undefined && JSON.stringify(wait).includes('-')) throw new Error(`R41: a negative wait is reported: ${JSON.stringify(wait)}`);
+    const ordinary = deriveOutcomes([run([decision('a', '2026-11-28T10:00:00.000Z', required), decision('b', '2026-11-28T10:05:00.000Z', granted), decision('c', '2026-11-28T10:06:00.000Z', required)])]);
+    if (JSON.stringify(ordinary.throughput.approvalsOpen) !== JSON.stringify({ 'integrate:1': 1 }) || ordinary.throughput.approvalWait['integrate:1'] === undefined) {
+      throw new Error(`R41 control: one granted request and one open one read as ${JSON.stringify({ open: ordinary.throughput.approvalsOpen, wait: ordinary.throughput.approvalWait })}`);
+    }
+  },
+});
+
 export const R41_I2: readonly LocalAssertion[] = [
+  IDENTICAL_BUNDLE_WRITTEN_AGAIN_IS_AN_ATTEMPT,
+  BUNDLE_OLDER_THAN_A_COMMITTED_ONE_IS_NOT_ADOPTED,
+  APPROVAL_WAIT_PAIRS_IN_RECORDED_ORDER,
   LATEST_DECISION_IS_THE_LAST_RECORDED,
   UNREFERENCED_BUNDLE_IS_AN_ATTEMPT,
   ADMITTED_RUN_WITHOUT_STATE_NAMES_ITS_STACK,
@@ -527,6 +712,8 @@ export const R41_I2: readonly LocalAssertion[] = [
 ];
 
 export const R41_I5: readonly LocalAssertion[] = [
+  EVIDENCE_STORED_AND_NOT_PLACED_IS_LISTED,
+  ADOPTED_FAILURE_HAS_ONE_GATE_DECISION,
   VIOLATION_WITHOUT_DECISION_HAS_ONE_AFTER_RESUME,
   SANDBOX_OPENED_AND_NEVER_CLOSED_IS_REPORTED,
   CREDENTIAL_IN_A_FILE_NAME_REACHES_NO_RECORD,
