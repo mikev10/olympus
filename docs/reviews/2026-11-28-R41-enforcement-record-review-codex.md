@@ -1,3 +1,19 @@
+# External review of R41, codex, 2026-11-28
+
+A review of R41, which makes the enforcement record keep its order, be read whole, and hold no credential a file was named for. The triage is `2026-11-28-R41-enforcement-record-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** gemini raised one of these too: codex-2, the digest exemption in the redaction (gemini-1). codex-1 (a stored bundle with no place is hidden), codex-3 (adoption across attempts), and the unnumbered note on a tooling test were raised by codex alone. The triage cites that note as codex-4.
+- **Date:** 2026-11-28 (codex) and 2026-11-29 (gemini's counted run)
+- **Bundle:** `2026-11-28-R41-enforcement-record-review-bundle.txt`, SHA-256 `f1bd24a7f1949cdd7c602a0ccd573fa00fe56620438026f9ae45d7b8c84587c3`, base `50dda4a` (`reviewed/R78`), head `f7beb08` (the unit branch when R41 was marked done). It held every new file in full and every modified file as a function-context diff, 36 sections, among them review-runner tooling that merged in the same range. `docs/decisions/`, `docs/reviews/`, `docs/plan/`, and `pnpm-lock.yaml` were excluded. Prompt: `2026-11-28-R41-enforcement-record-review-prompt.txt`.
+- **Prior context and lookups:** it stated no prior context and no lookups, and that it executed no tests. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 and 3 are answered by the three numbered findings; item 2 by the note on the tooling test; item 4 by a paragraph finding no bypass; item 6 by the list of mechanisms it found sound; item 7 by its closing paragraph. Item 5 (configuration satisfied without doing what it appears to do) came back empty: the reply says nothing of it.
+- **Citations:** line numbers refer to positions in the bundle's diffs, not to the repository. Each finding was located by the function it names.
+
+---
+
 Prior context: none. Lookups: none. Reviewed only the supplied bundle; no tests executed.
 
 BASE: reviewed/R78  

@@ -1,3 +1,19 @@
+# External review of R41, gemini, 2026-11-29
+
+A review of R41, which makes the enforcement record keep its order, be read whole, and hold no credential a file was named for. The triage is `2026-11-28-R41-enforcement-record-triage.md`. This is the third Gemini run against this bundle; the first two returned no reply and are kept as `.attempt-1` and `.attempt-2`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to `gemini-4-neon`, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration.
+- **Cross-family agreement:** codex raised one of these too: gemini-1, the digest exemption in the redaction (codex-2). gemini-2 (identical bundles collapse), gemini-3 (`gateRecorded` and a name-only failure), gemini-4 (approval waits paired by time), and gemini-5 (a closing with no log) were raised by gemini alone.
+- **Date:** 2026-11-28 (codex) and 2026-11-29 (gemini's counted run)
+- **Bundle:** `2026-11-28-R41-enforcement-record-review-bundle.txt`, SHA-256 `f1bd24a7f1949cdd7c602a0ccd573fa00fe56620438026f9ae45d7b8c84587c3`, base `50dda4a` (`reviewed/R78`), head `f7beb08` (the unit branch when R41 was marked done). It held every new file in full and every modified file as a function-context diff, 36 sections, among them review-runner tooling that merged in the same range. `docs/decisions/`, `docs/reviews/`, `docs/plan/`, and `pnpm-lock.yaml` were excluded. Prompt: `2026-11-28-R41-enforcement-record-review-prompt.txt`.
+- **Prior context and lookups:** it stated no prior context and no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 and 3 are answered by the five numbered findings, item 6 and item 7 under their own headings. Items 2 (tautological checks), 4 (language escape hatches), and 5 (configuration) have no section; item 2 is touched only by a sentence in item 6 calling the conformance assertions non-tautological.
+- **Citations:** line numbers refer to positions in the bundle's diffs, not to the repository. Each finding was located by the function it names.
+
+---
+
 reviewed/R78
 f7beb08
 scripts/run-external-review.ts
