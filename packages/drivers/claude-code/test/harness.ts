@@ -204,9 +204,11 @@ export const RECORDED_TOOL_CALL_ID = 'toolu_recorded';
 
 /**
  * Whether a messages request is the one a scripted tool call answers: it
- * offers the tool, and its last message is not already a tool's result. Read
- * from the request alone, so the endpoint counts no turns, and a side call
- * that offers no tools is answered with text as before.
+ * offers the tool, and no message in it already holds the recorded call's
+ * result. Read from the request alone, so the endpoint counts no turns, and a
+ * side call that offers no tools is answered with text as before. Any message,
+ * not the last: a CLI that sent something after the result would otherwise be
+ * answered with the same call for ever (gemini-4).
  */
 function awaitsToolCall(body: string, call: RecordedToolCall): boolean {
   let request: { tools?: unknown; messages?: unknown };
@@ -217,9 +219,11 @@ function awaitsToolCall(body: string, call: RecordedToolCall): boolean {
   }
   const field = (value: unknown, key: string): unknown => (value !== null && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined);
   if (!Array.isArray(request.tools) || !request.tools.some((tool: unknown) => field(tool, 'name') === call.name)) return false;
-  const last: unknown = Array.isArray(request.messages) ? request.messages.at(-1) : undefined;
-  const content = field(last, 'content');
-  return !(Array.isArray(content) && content.some((block: unknown) => field(block, 'type') === 'tool_result'));
+  const messages: readonly unknown[] = Array.isArray(request.messages) ? request.messages : [];
+  return !messages.some((message: unknown) => {
+    const content = field(message, 'content');
+    return Array.isArray(content) && content.some((block: unknown) => field(block, 'type') === 'tool_result' && field(block, 'tool_use_id') === RECORDED_TOOL_CALL_ID);
+  });
 }
 
 /** What the recording endpoint answers every message with. */
