@@ -1,3 +1,19 @@
+# External review of R68, gemini, 2026-11-28
+
+A review of R68, which lets the Claude Code driver's recording endpoint answer a turn with a tool call and adds an assertion that instruction files the CLI would load during a `Read` do not reach the session. The triage is `2026-11-28-R68-instructions-during-tool-use-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to `gemini-4-neon`, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration. This is the family's second run against this bundle: the first was `FAILED` with HTTP 402 (prepayment credits depleted) and returned no reply; its manifest is kept as `-review-gemini.attempt-1.run.json`.
+- **Cross-family agreement:** codex raised one of these six too: gemini-2 (the baseline and the planted case share a session and a container; codex-1). gemini-1, gemini-3, gemini-4, gemini-5, and gemini-6 were raised by gemini alone.
+- **Date:** 2026-11-28
+- **Bundle:** `2026-11-28-R68-instructions-during-tool-use-review-bundle.txt`, SHA-256 `6e9b4d0e444b83d8eba282476db634dda7e960b0f58876f0d35df8f1c7627964`, base `50dda4a` (`reviewed/R78`), head `7bde679` (the unit branch after `v2` was merged into it). It held every new file in full and every modified file as a function-context diff, 12 sections, among them the review runner's tooling changes merged to `v2` since the base. `docs/decisions/`, `docs/reviews/`, `docs/plan/`, and `pnpm-lock.yaml` were excluded. Prompt: `2026-11-28-R68-instructions-during-tool-use-review-prompt.txt`.
+- **Prior context and lookups:** it stated no prior context and no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** all seven items are answered: items 1, 3, and 4 by its findings, item 7 as finding 3, and items 2, 5, and 6 under "Notes on Other Prompt Items". None came back empty.
+- **Citations:** line numbers refer to the bundle's diffs, not located in the repository; each finding was checked against the construct it names.
+
+---
+
 reviewed/R78
 7bde679
 scripts/run-external-review.ts
