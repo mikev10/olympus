@@ -106,7 +106,7 @@ node scripts/unit-status.ts
 | R65 | Start-up checks every key the host holds | M2 | R6, R26, R55 | **open** |
 | R66 | The relay meters what it forwards, and starts on Windows | M2 | P13, R6, R26, R38, R56 | done |
 | R67 | Committed directories named like dependency trees are judged or refused | M2 | R17, R34 | **open** |
-| R68 | Instruction files loaded during tool use are covered | M2 | R24, R38, R52 | **open** |
+| R68 | Instruction files loaded during tool use are covered | M2 | R24, R38, R52 | done |
 | R69 | A Python build runs its tests in its own sandbox | M2 | R29, R57 | **open** |
 | R70 | The benchmark can tell two critics apart, and a real model builds | M2 | R7, R19, R54 | **open** |
 | R71 | A committed benchmark result is bound to the run that produced it | M2 | R7, R38, R54 | **open** |
@@ -118,5 +118,6 @@ node scripts/unit-status.ts
 | R77 | Test runs are deterministic and leave nothing behind | M2 | P1, P2, R53 | done |
 | R78 | The registry shards across runners, and the paid suites run side by side | M2 | F3, P5, R26, I1a | done |
 | R79 | The sweep keeps what a live owner still holds | M2 | R77 | **open** |
-| R80 | A security scan that could find nothing is refused | M2 | R47 | **open** |
+| R80 | A security scan that could find nothing is refused | M2 | R47 | done |
 | R81 | The registry's reports are read where a change cannot write them, and kept for the merge | M2 | R78 | **open** |
+| R83 | A security scan that read part of the tree is refused | M2 | R80 | **open** |

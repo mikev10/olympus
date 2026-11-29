@@ -1,0 +1,145 @@
+The code under review is in the file
+`2026-11-28-R68-instructions-during-tool-use-review-bundle.txt` (SHA-256 6e9b4d0e444b83d8eba282476db634dda7e960b0f58876f0d35df8f1c7627964) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a change to the conformance testing infrastructure of a
+TypeScript project, and a small change to the script that sends code to
+external reviewers. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project runs AI coding agents in a line of seats: one agent builds a
+change in a workspace directory, and later agents (a verifier, a reviewer) run
+over the same directory. One driver runs each seat as a session of a pinned
+command-line coding agent (the "CLI") inside a container, passing
+`--setting-sources ''` so the CLI loads no instruction file from the workspace
+(a CLAUDE.md, a rules file, an agent definition, a skill). The project keeps a
+registry of executable assertions, each tied to an invariant; an "external"
+entry is a test in another package whose name must equal `[id] title` from the
+registry.
+
+An existing assertion compares the requests a session sends over an empty and
+a planted workspace, against a recording HTTP endpoint that stands in for the
+model API and always answered with text. It therefore never saw a file the CLI
+loads lazily, when a tool touches a directory. This change lets the recording
+endpoint answer one turn with a tool call, and adds a second assertion: the
+endpoint answers with a Read of a file in a nested directory, the session's
+requests before and after the read are compared byte for byte across a
+workspace without and with four instruction files planted near that file, and
+a control reruns the same invocation without `--setting-sources ''` and
+requires all four to arrive after the read and none before it.
+
+The bundle also carries, from the same commit range, a change to the review
+runner under `scripts/`: the model the Gemini reviewer is called as, and the
+price table used to bound a review's cost.
+
+It must hold against a capable, motivated party trying to make the new
+assertion pass while an instruction file planted in the workspace does reach a
+later seat's session during tool use. Assume no deceptive intent — only
+that the easiest path gets taken.
+
+That party controls the files in the workspace a later seat runs over, and
+future edits to the driver's invocation or a future version of the CLI are
+what the assertion must catch. It does not
+control the components the runtime is wired with — the Vault, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running inside
+the runtime's own process, the test harness, or the recording endpoint.
+
+The invariants at stake:
+
+An agent may not be judged by an artifact it can write. Specs and acceptance
+tests are hashed before the build and re-verified at every station transition.
+Here: a seat runs under its compiled role alone, so an agent cannot instruct
+the seat that judges it through a file it leaves in the tree.
+
+Fail closed. A missing required check, an absent capability, an unsupported
+stack, or a shrunken suite is a refusal — never a silent degrade, never a
+warning that lets the run continue. Here: a comparison that could not see a
+plant must fail, not pass.
+
+Every capability claim maps to an executable assertion that fails when the
+capability is deleted. Documentation asserting a subsystem is wired is not
+evidence that it is.
+
+The mechanisms that matter most:
+
+- The recording endpoint decides whether to answer a request with the scripted
+  tool call from the request alone: the session has a call registered, the
+  request offers that tool, and its last message carries no tool result.
+- The byte-for-byte comparison of every request a session sends, across the
+  workspace without the planted files and the same workspace with them.
+- The check that a request "follows the read", which both gates the comparison
+  and splits the control's requests into before and after.
+- The control: the driver's recorded invocation, rerun in the same container
+  with the flag and its value removed and a fresh session id.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Any change to the driver's invocation; tools other than `Read`; instruction
+file names beyond those the pinned CLI is observed to load on a read; the
+Codex and openai-compatible drivers' assertions; the existing
+`I3.workspace-instructions-not-loaded`, which is unchanged.
+
+Absent work listed here is not a defect. Identifiers such as R68, D-R68-03, or
+#206 in comments are the project's own unit, decision, and issue numbers; you
+do not have what they point to and do not need it.
+
+THE QUESTION
+
+How would the new assertion pass while an instruction file planted in the
+workspace reaches the session during tool use — or pass having proved nothing,
+because the read never ran, the plants were never where the CLI would look,
+the control would succeed for a reason other than the flag, or the comparison
+compared the wrong requests?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

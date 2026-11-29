@@ -34,14 +34,14 @@ const INPUT_PER_MILLION = 3;
 const OUTPUT_PER_MILLION = 15;
 
 /**
- * Output a run is assumed to bill: what the first run on Neon billed, R68's,
- * rounded up. It used 52,419 thinking tokens and a 3,412-token reply, more of
- * each than any run on Gemini 3.1 Pro (42,917 and 1,329). One run is a thin
- * basis, so every run prints what it cost (`geminiRunCost`) and this figure
- * is raised when a run passes it. An estimate, never a cap: the request still
- * allows 65,536.
+ * Output a run is assumed to bill: the most thinking any run has used (34,274
+ * tokens, I1a) rounded up, plus a reply larger than any yet returned (1,329,
+ * P12). Both were measured on Gemini 3.1 Pro. An estimate, never a cap: the
+ * request still allows 65,536, and `gemini-4-neon` at its default thinking
+ * level used all of it twice (D-TOOLING-26). What it uses at `low` (D-TOOLING-27) is
+ * read from the first run that counts.
  */
-const ASSUMED_OUTPUT_TOKENS = 56_000;
+const ASSUMED_OUTPUT_TOKENS = 36_500;
 
 export interface CostEstimate {
   readonly inputTokens: number;
