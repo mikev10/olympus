@@ -13,7 +13,7 @@ import type { Family, Invocation, Manifest } from './review-runner/evidence.ts';
 import { CODEX_KEEP, RECORDABLE_ENV, outcomeOf, redactEnv, stripSessionLog } from './review-runner/evidence.ts';
 import type { GeminiResult } from './review-runner/gemini.ts';
 import { GEMINI_MODEL, GeminiRequestError, callGemini, geminiRequest, isTimeout } from './review-runner/gemini.ts';
-import { estimateGeminiCost, PAYLOAD_BYTES_CEILING, PROMPT_TOKEN_TIER } from './review-runner/cost.ts';
+import { estimateGeminiCost, PAYLOAD_BYTES_CEILING } from './review-runner/cost.ts';
 import { verifyIngestion } from './review-runner/ingestion.ts';
 import type { BundleMarkers } from './review-runner/integrity.ts';
 import { bundleMarkers, verifyEcho } from './review-runner/integrity.ts';
@@ -865,12 +865,12 @@ function prepare(args: RunArgs, deps: RunnerDeps): Prepared {
   // one, and the delimiters are built from it.
   const payload = composePayload(promptText, artifacts.bundleFile, bundleText, markers.endNonce);
   const payloadBytes = Buffer.byteLength(payload, 'utf8');
-  // Past the ceiling the request is billed at the long-context rate, about
-  // double, and a bundle that large should be cut down, not paid for.
+  // The ceiling bounds what one review costs. A bundle past it should be cut
+  // down, not paid for.
   if (payloadBytes > PAYLOAD_BYTES_CEILING) {
     throw new Error(
       `step 5: the payload is ${String(payloadBytes)} bytes, over the ${String(PAYLOAD_BYTES_CEILING)}-byte ceiling ` +
-        `that keeps it under Gemini's ${String(PROMPT_TOKEN_TIER)}-token pricing tier. Regenerate the bundle ` +
+        `that bounds what one review costs. Regenerate the bundle ` +
         `with review-request ${args.unit}, which sends modified files as function-context diffs, or split the range.`,
     );
   }
