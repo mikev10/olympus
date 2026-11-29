@@ -10,12 +10,11 @@
  * the paid init suite's to prove (`packages/api/test/paid/`). The installed
  * host's own refusal is in `release.ts`.
  */
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
-import { workspaceRoot } from '../kit/workspace.js';
 
 const api = async () => import('@olympus-ai/api');
 
@@ -164,7 +163,7 @@ export const HOST_CHECKS_THE_ENDPOINT_KEY: LocalAssertion = runtime({
     "an endpoint file's keyCheckPath is asked twice, each a GET with no body to the endpoint's own origin: first with no credential, which the endpoint must refuse with a 401 or a 403, " +
     'and only then with the key as the relay writes it, and start-up refuses unless that answer is a 2xx: 401 and 403 as a rejected key, a path that answers without a credential, ' +
     'any other status or no answer as a key that could not be checked, naming the variable and never its value, and the key is never sent to a path that asked for none; ' +
-    'a file that names no keyCheckPath is accepted, asked nothing, and reported as unchecked on the accepted result, which the host executable prints; ' +
+    'a file that names no keyCheckPath is accepted, asked nothing, and reported as unchecked on the accepted result, which I9.packaged-host-runs shows the installed host printing; ' +
     'and a keyCheckPath that is not a plain path, or that stands beside scheme none or a local upstream, is refused (R65, #239)',
   run: async () => {
     const { checkStartup, probeEndpointKey, ENDPOINT_KEY_UNCHECKED, LOCAL_ENDPOINT_KEY_UNCHECKED } = await api();
@@ -262,10 +261,6 @@ export const HOST_CHECKS_THE_ENDPOINT_KEY: LocalAssertion = runtime({
       if (undeclared.notices.length !== 1 || undeclared.notices[0] !== ENDPOINT_KEY_UNCHECKED || !ENDPOINT_KEY_UNCHECKED.startsWith('FACTORY_ENDPOINT_KEY is unchecked')) {
         throw new Error(`I5: an endpoint key with no declared check is not reported as unchecked: ${JSON.stringify(undeclared.notices)}`);
       }
-      // The executable prints what start-up reports: the accepted result's notices go to stderr from the host's entry.
-      const entry = await readFile(join(workspaceRoot(), 'packages', 'api', 'src', 'host', 'main.ts'), 'utf8');
-      if (!entry.includes('for (const notice of startup.notices) process.stderr.write(')) throw new Error('I5: the host executable does not print the notices start-up reports, so an unchecked key is never said to be one');
-
       // A local endpoint with no key has none to check and nothing to report.
       const local = { upstream: { local: 'docker-host', port: 11434 }, scheme: 'none' };
       const keyless = await start(local, answering(401, unasked), '');
