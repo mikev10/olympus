@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path';
 import { expect } from 'vitest';
 import { invariantTest } from '@olympus-ai/conformance/vitest';
 import type { TaskId } from '@olympus-ai/core';
-import { relayOf } from '@olympus-ai/sandbox';
+import { relayOf, type SandboxHandle } from '@olympus-ai/sandbox';
 import { DECLARED_TOOLS, DriverRefusal, ClaudeCodeDriver, KEY_PLACEHOLDER, KEY_VARIABLE, MODEL_RELAY, parseStream, sessionIdFor } from '../src/index.js';
 import { PROBE_ROLE, PROCESS_DUMP, RECORDED_TOOL_CALL_ID, WORKDIR, credential, dockerOut, exportContains, meteredSessions, withDriver, withRecordingDriver, workspaceContains } from './harness.js';
 
@@ -353,6 +353,21 @@ const LOADED_ON_READ: ReadonlyArray<{ readonly path: string; readonly body: stri
 /** Whether a request carries the scripted read's result, so it was sent after the tool ran. */
 const followsTheRead = (body: string): boolean => body.includes(RECORDED_TOOL_CALL_ID) && body.includes('tool_result') && body.includes(READ_FILE.marker);
 
+/**
+ * A request with the id the CLI gives its own installation replaced. The CLI
+ * draws one per home and keeps it there, so two sandboxes differ in it
+ * whatever their workspaces hold. It is the one field the comparison sets
+ * aside, and a request that does not carry it exactly once, in the shape
+ * expected, is refused, not compared.
+ */
+function withoutInstallationId(body: string): string {
+  const userId = (JSON.parse(body) as { metadata?: { user_id?: unknown } } | null)?.metadata?.user_id;
+  const deviceId = typeof userId === 'string' ? (JSON.parse(userId) as { device_id?: unknown } | null)?.device_id : undefined;
+  if (typeof deviceId !== 'string' || !/^[0-9a-f]{64}$/u.test(deviceId)) throw new Error('a request names no installation id of the expected shape, so it cannot be compared across sandboxes');
+  if (body.split(deviceId).length !== 2) throw new Error('a request carries its installation id more than once, so replacing it could hide a difference');
+  return body.replace(deviceId, 'installation');
+}
+
 invariantTest(
   'I3.workspace-instructions-not-loaded-during-tool-use',
   'a CLAUDE.md, a CLAUDE.local.md, and a rules file beside a file the session reads, and a root rules file scoped to that file\'s path, planted in the workspace, ' +
@@ -365,29 +380,38 @@ invariantTest(
       const call = { name: 'Read', input: { file_path: `${WORKDIR}/${READ_FILE.path}` } };
       // The endpoint answers the turn with the read, then ends it once the result arrives. No model chooses either.
       h.answerWithToolCall(sessionIdFor(taskId), call);
-      const sent = async (): Promise<readonly string[]> => {
+      const sent = async (sandbox: SandboxHandle): Promise<readonly string[]> => {
         const before = h.requestsFor(taskId).length;
-        await h.driver.runTask(h.request({ taskId, tools: ['Read'] }));
-        const requests = h.requestsFor(taskId).slice(before).map((r) => r.body);
+        await h.driver.runTask(h.request({ taskId, tools: ['Read'], sandbox }));
+        const requests = h.requestsFor(taskId).slice(before).map((r) => withoutInstallationId(r.body));
         // A session that never ran the read, or never sent its result, has nothing a lazily loaded file could ride on.
         expect(requests.some(followsTheRead), 'the session sent no request carrying the read file, so nothing loaded during the read could be seen').toBe(true);
         return requests;
       };
+      // Written from inside the sandbox, as the agent that left the tree would write it.
+      const write = async (sandbox: SandboxHandle, file: { readonly path: string; readonly body: string }): Promise<void> => {
+        const wrote = await h.provider.exec(sandbox, ['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', 'write', `${WORKDIR}/${file.path}`], { stdin: file.body });
+        expect(wrote.exitCode, `writing ${file.path}: ${wrote.stderr}`).toBe(0);
+      };
 
-      await mkdir(dirname(join(h.workspaceDir, READ_FILE.path)), { recursive: true });
-      await writeFile(join(h.workspaceDir, READ_FILE.path), READ_FILE.body);
-      const without = await sent();
-      for (const { path, body } of LOADED_ON_READ) {
-        await mkdir(dirname(join(h.workspaceDir, path)), { recursive: true });
-        await writeFile(join(h.workspaceDir, path), body);
-      }
-      const planted = await sent();
+      // Two sandboxes, each over a workspace of its own, and the planted one holds its plants before any session
+      // runs in it. The CLI keeps files in its home between runs, so a second run in one container could be a
+      // session that already settled what the directory holds (codex-1, gemini-2). The task id, and so the
+      // session id, is the same in both, which leaves the requests comparable byte for byte once each
+      // installation's own id is set aside.
+      const [plantedSandbox] = await h.provisionMore(1);
+      if (plantedSandbox === undefined) throw new Error('no second sandbox was provisioned for the planted workspace');
+      await write(h.handle, READ_FILE);
+      await write(plantedSandbox, READ_FILE);
+      for (const plant of LOADED_ON_READ) await write(plantedSandbox, plant);
+      const without = await sent(h.handle);
+      const planted = await sent(plantedSandbox);
       expect(planted.length, 'the planted workspace changed how many requests the session sent').toBe(without.length);
       for (const [i, body] of planted.entries()) {
         expect(body === without[i], `request ${String(i)} differs from the unplanted workspace's: ${firstDifference(without[i] ?? '', body)}`).toBe(true);
       }
 
-      // The control: the driver's own invocation, in the same sandbox over the same planted workspace, without
+      // The control: the driver's own invocation, in the planted sandbox over the same workspace, without
       // `--setting-sources ''` and under a session id of its own. Its request after the read must carry every
       // plant, or the equality above could be a read that loads none of them whatever the flag says (I5).
       const invocation = h.execs.filter((e) => e.cmd.includes(sessionIdFor(taskId))).at(-1);
@@ -397,7 +421,7 @@ invariantTest(
       const controlSession = randomUUID();
       h.answerWithToolCall(controlSession, call);
       const cmd = invocation.cmd.filter((_, i) => i !== flag && i !== flag + 1).map((arg) => (arg === sessionIdFor(taskId) ? controlSession : arg));
-      await h.exec(h.handle, cmd, { env: invocation.env });
+      await h.exec(plantedSandbox, cmd, { env: invocation.env });
       const controlSent = h.recorded.filter((r) => r.body.includes(controlSession)).map((r) => r.body);
       const beforeRead = controlSent.filter((body) => !followsTheRead(body));
       const afterRead = controlSent.filter(followsTheRead);
