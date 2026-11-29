@@ -25,6 +25,18 @@ const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models
 // `gemini-4-neon` reports the same 65,536 ceiling (D-TOOLING-25).
 const MAX_OUTPUT_TOKENS = 65_536;
 
+/**
+ * How hard the model thinks before it answers (D-TOOLING-26). Neon's own
+ * default is `high`, and on 2026-11-28 it spent all 65,536 output tokens
+ * thinking over a 281,720-byte payload, twice, and returned no reply. Google
+ * gives no cap on thinking apart from the output limit, which is already at
+ * the model's ceiling, and Neon's thinking cannot be turned off; the level is
+ * the one control there is. `medium` is the next one down. It is a request
+ * and no guarantee: a reply still cut off is still `FAILED`, never a short
+ * review. Lowercase, as the API takes it; a value it does not know is a 400.
+ */
+export const GEMINI_THINKING_LEVEL = 'medium';
+
 export interface GeminiPart {
   readonly text: string;
 }
@@ -36,7 +48,10 @@ export interface GeminiContent {
 
 export interface GeminiRequestBody {
   readonly contents: readonly GeminiContent[];
-  readonly generationConfig: { readonly maxOutputTokens: number };
+  readonly generationConfig: {
+    readonly maxOutputTokens: number;
+    readonly thinkingConfig: { readonly thinkingLevel: typeof GEMINI_THINKING_LEVEL };
+  };
 }
 
 export interface GeminiRequest {
@@ -65,7 +80,7 @@ export function geminiRequest(payload: string): GeminiRequest {
     url: keylessUrl(GEMINI_ENDPOINT),
     body: {
       contents: [{ role: 'user', parts: [{ text: payload }] }],
-      generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS },
+      generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS, thinkingConfig: { thinkingLevel: GEMINI_THINKING_LEVEL } },
     },
     headerNames: ['x-goog-api-key', 'content-type'],
   };
