@@ -132,6 +132,6 @@ function describe(m: BaseMismatch): string {
     case 'suite-count':
       return `exited ${String(m.exitCode)} over suites that could not be counted or counted short`;
     case 'did-not-load':
-      return `exited ${String(m.exitCode)} without what it names loading and failing, so it reproduces nothing`;
+      return `exited ${String(m.exitCode)} because what it names did not load and fail there, which no change could make pass`;
   }
 }

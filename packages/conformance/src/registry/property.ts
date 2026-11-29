@@ -248,8 +248,9 @@ export const PROPERTY_CHECK_RUNS_EVERY_PINNED_CASE: LocalAssertion = runtime({
         if (!named) throw new Error(`R25: the comparison for ${file} did not name ${field}: ${JSON.stringify(result?.expectation)}`);
       });
     }
-    // A file that imports what the base does not have yet never reaches a property there: with the framework
-    // configured, that reproduces as an acceptance check's import failure does, and the build then makes it hold (gemini-3).
+    // A file that imports what the base does not have yet never reaches a property there. It exits non-zero on the base
+    // and after any build that does not add the module alike, so it did not load and reproduces nothing, as an acceptance
+    // check's import failure has not since R60. R25 read it as a failure (gemini-3); R44a ended that reading (#286).
     await withLine('r25-cases-new-module-', async (rig) => {
       await withProperties(rig);
       await writeManifest(rig.dirs, [COMPILES, property('greets', [NEW_MODULE_PROPERTY], 'fails')]);
@@ -257,7 +258,9 @@ export const PROPERTY_CHECK_RUNS_EVERY_PINNED_CASE: LocalAssertion = runtime({
       const driver = await writing(NEW_MODULE, 'export function greet(n) {\n  return `hello ${n}`;\n}\n', sandbox);
       const components = await rig.components({ sandbox, driver, reviewer: driver });
       const refusal = refusalOf(await startRun(await rig.request(components, { artifacts: PROPERTY_ARTIFACTS })), 'R25 new module');
-      if (refusal.at !== 'integrate') throw new Error(`R25: a property over a module the base lacks stopped at ${refusal.at}: ${JSON.stringify(refusal.transition)}`);
+      if (refusal.at !== 'test-design' || refusal.transition.reason !== 'base-mismatch') throw new Error(`R44a: a property over a module the base lacks stopped at ${refusal.at}: ${JSON.stringify(refusal.transition)}`);
+      const named = refusal.transition.mismatched.map((m) => `${m.checkId}:${String(m.declared)}:${m.cause}`);
+      if (JSON.stringify(named) !== '["greets:fails:did-not-load"]') throw new Error(`R44a: a property file that reached no property was refused as ${JSON.stringify(named)}`);
       const result = await baseResult(rig, components, 'greets');
       if (result?.property?.runs.length !== 0 || result.exitCode === 0) throw new Error(`R25: the base run of a module it lacks left ${JSON.stringify(result?.property)}`);
     });
