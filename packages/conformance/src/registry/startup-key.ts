@@ -268,6 +268,19 @@ export const HOST_CHECKS_THE_ENDPOINT_KEY: LocalAssertion = runtime({
 
 const CODEX_KEY = 'sk-made-up-codex-key-for-the-start-up-assertion';
 
+/** The body the provider gives a request whose key it accepted and whose model is missing, as it was recorded on 2026-11-28. */
+const MISSING_MODEL = JSON.stringify({
+  error: { message: 'Missing required parameter: \'model\'. A body start-up must not print.', type: 'invalid_request_error', param: 'model', code: 'missing_required_parameter' },
+});
+
+/** A provider that answers every request with `status` and `body`, and records what it was asked. */
+function answeringWith(status: number, body: string, seen: Seen[]): typeof fetch {
+  return (input, init) => {
+    seen.push({ url: input instanceof Request ? input.url : String(input), init });
+    return Promise.resolve(new Response(body, { status }));
+  };
+}
+
 /**
  * R65 (#239): the Codex key is checked with the request a model call makes,
  * emptied of its model. No request leaves this process; what the real
@@ -278,8 +291,8 @@ export const HOST_CHECKS_THE_CODEX_KEY: LocalAssertion = runtime({
   id: 'I5.host-checks-the-codex-key',
   title:
     "where the Codex seats are set, start-up asks the Codex relay's provider once, with a POST of an empty object to the one path the relay grants, carrying the key in the relay's header and scheme, " +
-    'and refuses unless the answer is the 400 the provider gives a request whose key it accepted and whose model is missing: 401 and 403 as a rejected key, ' +
-    'any other status, a 2xx among them, or no answer as a key that could not be checked, naming the variable and never its value; ' +
+    'and refuses unless the answer is the 400 the provider gives a request whose key it accepted and whose model is missing, read from its body: 401 and 403 as a rejected key, ' +
+    'a 400 whose body does not name the missing model, any other status, a 2xx among them, or no answer as a key that could not be checked, naming the variable and never its value or the body; ' +
     'with no Codex seats nothing is asked, and half the pair is listed once and not asked about (R65, #239)',
   run: async () => {
     const { checkStartup, probeCodexKey, CODEX_KEY_PROBE_URL, CODEX_KEY_PROBE_BODY } = await api();
@@ -298,7 +311,7 @@ export const HOST_CHECKS_THE_CODEX_KEY: LocalAssertion = runtime({
     try {
       // An accepted key starts, and the request is the model call's own, with no model in it.
       const seen: Seen[] = [];
-      const ok = await start(env, answering(400, seen));
+      const ok = await start(env, answeringWith(400, MISSING_MODEL, seen));
       if (!ok.ok) throw new Error(`I5: start-up refused a Codex key the provider accepted: ${ok.problems.join('; ')}`);
       const [asked] = seen;
       if (seen.length !== 1 || asked === undefined) throw new Error(`I5: start-up asked the Codex provider ${String(seen.length)} times, not once`);
@@ -308,7 +321,8 @@ export const HOST_CHECKS_THE_CODEX_KEY: LocalAssertion = runtime({
       }
       if (new Headers(asked.init?.headers).get(MODEL_RELAY.header) !== `Bearer ${CODEX_KEY}`) throw new Error(`I5: the Codex key was not sent as a bearer token in ${MODEL_RELAY.header}`);
       if (asked.init?.method !== 'POST') throw new Error('I5: the Codex check is not the POST a model call makes, so a key that passes it may still be unable to run a model');
-      if (asked.init.body !== CODEX_KEY_PROBE_BODY || Object.keys(JSON.parse(CODEX_KEY_PROBE_BODY) as object).length !== 0) throw new Error('I5: the Codex check names a model or an input, so it may spend');
+      // The body is exactly the empty object: nothing else is known to name no model (review: gemini-8).
+      if (asked.init.body !== CODEX_KEY_PROBE_BODY || asked.init.body !== '{}') throw new Error('I5: the Codex check does not send exactly the empty object, so it may name a model and spend');
       if (asked.init.redirect !== 'error') throw new Error('I5: the Codex check follows a redirect, which would carry the key to another origin');
       if (!(asked.init.signal instanceof AbortSignal)) throw new Error('I5: the Codex check carries no time limit');
 
@@ -326,8 +340,19 @@ export const HOST_CHECKS_THE_CODEX_KEY: LocalAssertion = runtime({
         const line = await refusedWith(answering(status, []), `the Codex provider answered ${String(status)}`);
         if (!line.includes('was rejected') || !line.includes(String(status))) throw new Error(`I5: a ${String(status)} is not reported as a rejected Codex key: ${line}`);
       }
+      // A 400 that is not the provider's own refusal for the missing model is not an acceptance (review: codex-2, gemini-2).
+      const notTheProviders = [
+        '', '<html><body>400 Bad Request. A body start-up must not print.</body></html>', '[]', 'null', '{"error":"must not print"}',
+        JSON.stringify({ error: { code: 'missing_required_parameter', param: 'input', message: 'must not print' } }),
+        JSON.stringify({ error: { code: 'invalid_api_key', param: 'model', message: 'must not print' } }),
+        `${' '.repeat(9000)}${MISSING_MODEL}`,
+      ];
+      for (const body of notTheProviders) {
+        const line = await refusedWith(answeringWith(400, body, []), `the Codex provider answered 400 with the body ${JSON.stringify(body.slice(0, 60))}`);
+        if (!line.includes('could not be checked') || !line.includes('400')) throw new Error(`I5: a 400 that does not name the missing model is not reported as a Codex key that could not be checked: ${line}`);
+      }
       for (const status of [200, 201, 404, 422, 429, 500]) {
-        const line = await refusedWith(answering(status, []), `the Codex provider answered ${String(status)}`);
+        const line = await refusedWith(answeringWith(status, MISSING_MODEL, []), `the Codex provider answered ${String(status)}`);
         if (!line.includes('could not be checked') || !line.includes(String(status))) throw new Error(`I5: a ${String(status)} is not reported as a Codex key that could not be checked: ${line}`);
       }
       const unreachable = await refusedWith(() => Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } })), 'the Codex provider could not be reached');

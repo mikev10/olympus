@@ -97,16 +97,57 @@ export const CODEX_KEY_PROBE_URL = codexProbeUrl();
 export const CODEX_KEY_PROBE_BODY = '{}';
 
 /**
- * The status that says the key was accepted. The provider reads the key
- * before the body, so a request it refuses for its missing `model` is one
- * whose key it accepted. A 2xx is not an acceptance: this request cannot
- * succeed, and an answer that says it did is not one the check understands.
+ * The status that says the key was accepted, when its body names the missing
+ * `model`. The provider reads the key before the body, so a request it
+ * refuses for its missing `model` is one whose key it accepted. A 2xx is not
+ * an acceptance: this request cannot succeed, and an answer that says it did
+ * is not one the check understands.
  */
 export const CODEX_KEY_ACCEPTED_STATUS = 400;
 
+/** The most of a 400's body the check reads. The provider's refusal is a few hundred bytes. */
+const CODEX_REFUSAL_BYTES = 8192;
+
+/** At most `CODEX_REFUSAL_BYTES` of a response's body, as text; the rest is not read. */
+async function boundedText(response: Response): Promise<string> {
+  const body: ReadableStream<Uint8Array> | null = response.body;
+  if (body === null) return '';
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let held = 0;
+  while (held < CODEX_REFUSAL_BYTES) {
+    const read = await reader.read();
+    if (read.done) break;
+    const value = read.value;
+    chunks.push(value);
+    held += value.byteLength;
+  }
+  await reader.cancel();
+  return Buffer.concat(chunks).subarray(0, CODEX_REFUSAL_BYTES).toString('utf8');
+}
+
+/**
+ * Whether a 400's body is the provider's refusal of a request for its missing
+ * `model`, which it gives only after accepting the key (D-R65-07). A 400 from
+ * anything else on the way, or for another reason, is not an acceptance
+ * (review: codex-2, gemini-2).
+ */
+function namesTheMissingModel(body: string): boolean {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return false;
+  }
+  const error = (parsed as { error?: unknown } | null)?.error;
+  if (typeof error !== 'object' || error === null) return false;
+  const { code, param } = error as { code?: unknown; param?: unknown };
+  return code === 'missing_required_parameter' && param === 'model';
+}
+
 /**
  * Asks the Codex relay's provider whether it accepts `key`. Null only for
- * the one status above. The key goes in the relay's own header and scheme to
+ * the one status above with the provider's own refusal as its body. The key goes in the relay's own header and scheme to
  * the relay's own origin; a redirect is an error. Neither line holds the key
  * or anything the provider sent but its status.
  */
@@ -115,6 +156,7 @@ export async function probeCodexKey(
 ): Promise<string | null> {
   const host = new URL(CODEX_KEY_PROBE_URL).host;
   let status: number;
+  let recognised = false;
   try {
     const response = await request(CODEX_KEY_PROBE_URL, {
       method: 'POST',
@@ -124,12 +166,16 @@ export async function probeCodexKey(
       signal: AbortSignal.timeout(timeoutMs),
     });
     status = response.status;
-    // The body is not read: only the status decides, and nothing of it is printed.
-    await response.body?.cancel();
+    // Only a 400's body is read, to tell the provider's own refusal from another's; nothing of any body is printed.
+    if (status === CODEX_KEY_ACCEPTED_STATUS) recognised = namesTheMissingModel(await boundedText(response));
+    else await response.body?.cancel();
   } catch (error) {
     return `${CODEX_KEY_VARIABLE} could not be checked: ${host} could not be reached (${failure(error)}); the host does not start on a key it could not check`;
   }
-  if (status === CODEX_KEY_ACCEPTED_STATUS) return null;
+  if (status === CODEX_KEY_ACCEPTED_STATUS && recognised) return null;
+  if (status === CODEX_KEY_ACCEPTED_STATUS) {
+    return `${CODEX_KEY_VARIABLE} could not be checked: ${host} answered 400 without naming the missing model, so the answer is not known to be the provider's own; the host does not start on a key it could not check`;
+  }
   if (status === 401 || status === 403) return `${CODEX_KEY_VARIABLE} was rejected by ${host} (${String(status)}): every call of the seats it fills would fail, so set a key the provider accepts for model calls`;
   return `${CODEX_KEY_VARIABLE} could not be checked: ${host} answered ${String(status)}; the host does not start on a key it could not check`;
 }
