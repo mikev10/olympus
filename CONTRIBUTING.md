@@ -168,6 +168,17 @@ without creating a workspace cycle. The conformance package reads the
 report your package's tests write, so run your package's tests before
 `pnpm conformance`; `node scripts/local-check.ts full` keeps that order.
 
+**How the registry runs.** `pnpm conformance` is two runs. The first runs
+the registry's own entries, which are split by invariant into the files
+under `packages/conformance/test/registry/`, and writes a report of what
+ran. The second, `test/registry.test.ts`, runs no entry: it evaluates the
+registry once against that report and the other packages' reports, and
+prints the summary. An entry no report says ran and passed against the
+tree as it is now fails there, by name. CI gives the entry files to several
+runners and evaluates in one last job, so a new entry needs no workflow
+change, and a new file under `test/registry/` must be added to a runner's
+list in `.github/workflows/ci.yml` or the registry job refuses its entries.
+
 **Pending entries.** An assertion that cannot exist yet is recorded as
 pending, with the unit that owes it and the reason:
 
@@ -241,7 +252,8 @@ type, so omitting one is a compile error.
   anything adjacent.
 - CI runs `pnpm typecheck`, `pnpm lint`, the tests, and `pnpm conformance`,
   with the tests split across jobs (the sandbox package, the other packages,
-  and the paid suites), and the tooling's own `pnpm typecheck:tooling` and
+  each suite that writes a run report, and the registry's entries across
+  four runners), and the tooling's own `pnpm typecheck:tooling` and
   `pnpm test:tooling`. All of them must pass. Run them locally first; they need Node 22, pnpm 12, and
   a Docker daemon. `node scripts/local-check.ts preflight` runs typecheck,
   lint, and the tests of the packages your branch changed, in minutes;

@@ -19,9 +19,18 @@
  * field this one needs is a refusal, never a reason to accept the assertion on
  * weaker evidence.
  */
-import { RUN_REPORT_PATH, RUN_REPORT_VERSION, packageTreeHash, readRunReport } from './run-report.js';
-import type { ExternalAssertion } from './types.js';
-import { workspacePackages, type WorkspacePackage } from './workspace.js';
+import {
+  RUN_REPORT_PATH,
+  RUN_REPORT_VERSION,
+  SHARD_REPORT_DIR,
+  packageTreeHash,
+  readRunReport,
+  readShardReports,
+  workspaceTreeHash,
+  type ShardReport,
+} from './run-report.js';
+import type { ExternalAssertion, LocalAssertion } from './types.js';
+import { conformanceRoot, workspacePackages, type WorkspacePackage } from './workspace.js';
 
 /**
  * Why an external assertion was not accepted. The five the P5 acceptance
@@ -39,6 +48,7 @@ export type ReconciliationRefusal =
   | 'tree-moved-during-run'
   | 'title-mismatch'
   | 'id-not-run'
+  | 'id-ran-twice'
   | 'file-mismatch'
   | 'test-skipped'
   | 'test-failed'
@@ -177,4 +187,109 @@ export function reconcileExternalAssertion(
   }
 
   return { ok: true, ranIn: `${assertion.package} ${inNamedFile.module}` };
+}
+
+/** The package whose entry files write shard reports. */
+const SHARD_REPORT_PACKAGE = '@olympus-ai/conformance';
+
+export interface LocalReconcileOptions {
+  /** The shard reports to read. Default: every report under the conformance package. */
+  readonly reports?: readonly ShardReport[];
+  /** The hash of the tree being evaluated. Default: the workspace as it is now. */
+  readonly treeHash?: string;
+}
+
+/**
+ * Whether one of the registry's own entries ran and passed in a shard (R78).
+ *
+ * The registry's entries run as several files so several runners can share
+ * them, and the evaluation no longer runs in the process that ran them. So a
+ * local entry is held to what an external one is: a report says it ran, under
+ * the registry's own title, passed, and did so against these bytes. A shard
+ * that did not run leaves no report, and every entry it owned is refused as
+ * not run; the gate does not depend on anything noticing a job is absent.
+ *
+ * One entry, one report. An entry two reports carry is refused even when both
+ * passed: accepting it would let a passing copy stand in for one that did not,
+ * and a split that runs an entry twice is a mistake to see.
+ *
+ * The reports and the hash are read once, when the reconciler is made.
+ */
+export function localReconciler(options: LocalReconcileOptions = {}): (assertion: LocalAssertion) => ReconciliationVerdict {
+  const reports = options.reports ?? readShardReports(conformanceRoot());
+  const current = options.treeHash ?? workspaceTreeHash();
+  const carriers = new Map<string, Array<{ shard: ShardReport; test: ShardReport['report']['tests'][number] }>>();
+  for (const shard of reports) {
+    for (const test of shard.report.tests) {
+      const list = carriers.get(test.id) ?? [];
+      list.push({ shard, test });
+      carriers.set(test.id, list);
+    }
+  }
+
+  return (assertion) => {
+    if (reports.length === 0) {
+      return refuse(
+        'report-missing',
+        `${assertion.id}: no shard report under ${SHARD_REPORT_DIR}. Run the registry's entry files before the registry; `
+          + 'an entry nobody ran is not coverage',
+      );
+    }
+    const carrying = carriers.get(assertion.id) ?? [];
+    const [only, second] = carrying;
+    if (only === undefined) {
+      return refuse(
+        'id-not-run',
+        `${assertion.id}: ${String(reports.length)} shard report(s) (${reports.map((r) => r.name).join(', ')}) and none carried this entry. `
+          + 'A shard that did not run, or a file no shard was given, ran nothing',
+      );
+    }
+    if (second !== undefined) {
+      return refuse(
+        'id-ran-twice',
+        `${assertion.id}: carried ${String(carrying.length)} times (${carrying.map((c) => `${c.shard.name} ${c.test.module}`).join(', ')}); `
+          + 'an entry runs in exactly one shard, so one copy cannot vouch for another',
+      );
+    }
+    const { shard, test } = only;
+    const { report } = shard;
+    if (report.version !== RUN_REPORT_VERSION) {
+      return refuse(
+        'report-version',
+        `${assertion.id}: shard ${shard.name} wrote a version ${String(report.version)} report and this kit reads version ${String(RUN_REPORT_VERSION)}`,
+      );
+    }
+    if (report.package !== SHARD_REPORT_PACKAGE) {
+      return refuse('report-foreign', `${assertion.id}: shard ${shard.name}'s report says it was written by ${report.package}`);
+    }
+    if (report.treeHash !== current) {
+      return refuse(
+        'tree-changed',
+        `${assertion.id}: the workspace has changed since shard ${shard.name} ran (report ${report.treeHash.slice(0, 12)}, `
+          + `tree ${current.slice(0, 12)}); the report is evidence about other bytes than the ones being evaluated`,
+      );
+    }
+    if (report.startedFromHash !== report.treeHash) {
+      return refuse(
+        'tree-moved-during-run',
+        `${assertion.id}: shard ${shard.name} started against ${report.startedFromHash.slice(0, 12)} and ended against `
+          + `${report.treeHash.slice(0, 12)}; the source changed while it ran, so the results belong to neither tree`,
+      );
+    }
+    if (test.state !== 'passed') {
+      const refusal: ReconciliationRefusal =
+        test.state === 'skipped' ? 'test-skipped' : test.state === 'failed' ? 'test-failed' : 'test-incomplete';
+      return refuse(refusal, `${assertion.id}: shard ${shard.name} reported '${test.name}' as ${test.state} in ${test.module}`);
+    }
+    // The registry's own words, as for an external entry: the entry files name
+    // each test `[id] title` under its group's heading.
+    const expected = `[${assertion.id}] ${assertion.title}`;
+    if (test.name !== expected && !test.name.endsWith(` > ${expected}`)) {
+      return refuse(
+        'title-mismatch',
+        `${assertion.id}: the registry registers '${expected}' and shard ${shard.name} reported '${test.name}'`,
+      );
+    }
+    return { ok: true, ranIn: `${shard.name} ${test.module}` };
+  };
 }

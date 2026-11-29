@@ -15,6 +15,7 @@ import {
   type InvariantEntry,
   type InvariantId,
   type InvariantState,
+  type LocalAssertion,
   type PendingAssertion,
   type Registry,
   type UnitId,
@@ -55,6 +56,8 @@ export interface RegistryEvaluation {
   readonly problems: readonly string[];
   /** One verdict per external assertion, keyed by assertion id. */
   readonly external: ReadonlyMap<string, ReconciliationVerdict>;
+  /** One verdict per local assertion, keyed by assertion id. Empty when the evaluation took no local reconciler. */
+  readonly local: ReadonlyMap<string, ReconciliationVerdict>;
   readonly counts: {
     readonly asserted: number;
     readonly partial: number;
@@ -64,6 +67,9 @@ export interface RegistryEvaluation {
     readonly external: number;
     /** External assertions reconciled against a passing test in the owning package's own run. */
     readonly externalAccepted: number;
+    readonly local: number;
+    /** Local assertions a shard report says ran and passed; undefined when the evaluation took no local reconciler. */
+    readonly localAccepted: number | undefined;
     readonly pendingEntries: number;
     /** Sum of the baseline over every entry that has one; undefined when no baseline was supplied. */
     readonly pendingBaseline: number | undefined;
@@ -87,18 +93,36 @@ export interface EvaluateOptions {
    * exists to end.
    */
   readonly reconcile?: ExternalReconciler;
+  /**
+   * How a local assertion is reconciled against the report of the shard that
+   * ran it (`localReconciler`, R78). The evaluation that judges the registry
+   * supplies it, because that evaluation no longer runs in the process that
+   * ran the entries. Without it a local assertion counts as live, which is
+   * right only for a caller that is itself running them: a registry entry
+   * that evaluates the registry from inside a shard cannot wait for its own
+   * shard's report.
+   */
+  readonly reconcileLocal?: LocalReconciler;
 }
+
+/** Decides whether one local assertion ran and passed in a shard. */
+export type LocalReconciler = (assertion: LocalAssertion) => ReconciliationVerdict;
+
+/** What a refused local assertion's problem line names, where an external one names `EXTERNAL_RECONCILIATION_ID`. */
+export const LOCAL_RECONCILIATION_LABEL = 'registry shard report';
 
 /**
  * Live assertions are the local ones plus every external one reconciled
  * against a passing test in the owning package's own run. An external
- * assertion that was not reconciled is not coverage and does not count.
+ * assertion that was not reconciled is not coverage and does not count, and
+ * neither is a local one a shard report was asked about and did not vouch for.
  */
 export function stateOf(
   entry: { assertions: readonly Assertion[]; pending: readonly PendingAssertion[] },
   accepted: ReadonlySet<string> = new Set(),
+  refusedLocal: ReadonlySet<string> = new Set(),
 ): InvariantState {
-  const live = entry.assertions.some((a) => a.kind === 'local' || accepted.has(a.id));
+  const live = entry.assertions.some((a) => (a.kind === 'local' ? !refusedLocal.has(a.id) : accepted.has(a.id)));
   if (live) return entry.pending.length > 0 ? 'partial' : 'asserted';
   if (entry.pending.length > 0) return 'pending';
   return 'missing';
@@ -124,6 +148,8 @@ function validateEntry(
   problems: string[],
   external: Map<string, ReconciliationVerdict>,
   reconcile: ExternalReconciler,
+  local: Map<string, ReconciliationVerdict>,
+  reconcileLocal: LocalReconciler | undefined,
 ): void {
   const prefix = `${ownerId}.`;
   const belongs = (id: string): boolean => id === ownerId || id.startsWith(prefix);
@@ -137,6 +163,10 @@ function validateEntry(
       const verdict = reconcile(a);
       external.set(a.id, verdict);
       if (!verdict.ok) problems.push(`${verdict.detail} (${EXTERNAL_RECONCILIATION_ID}: ${verdict.refusal})`);
+    } else if (reconcileLocal !== undefined) {
+      const verdict = reconcileLocal(a);
+      local.set(a.id, verdict);
+      if (!verdict.ok) problems.push(`${verdict.detail} (${LOCAL_RECONCILIATION_LABEL}: ${verdict.refusal})`);
     }
   }
   for (const p of entry.pending) {
@@ -181,6 +211,9 @@ export function evaluateRegistry(registry: Registry, options: EvaluateOptions = 
   const problems: string[] = [];
   const seen = new Map<string, string>();
   const external = new Map<string, ReconciliationVerdict>();
+  const local = new Map<string, ReconciliationVerdict>();
+  const reconcileLocal = options.reconcileLocal;
+  const refusedLocal = (): ReadonlySet<string> => new Set([...local].filter(([, verdict]) => !verdict.ok).map(([id]) => id));
   /** The ids reconciled so far. An entry's own externals are resolved before its state is derived. */
   const accepted = (): ReadonlySet<string> =>
     new Set([...external].filter(([, verdict]) => verdict.ok).map(([id]) => id));
@@ -194,8 +227,8 @@ export function evaluateRegistry(registry: Registry, options: EvaluateOptions = 
       invariants.push({ id, title: '', state: 'missing', assertions: [], pending: [], baseline: undefined });
       continue;
     }
-    validateEntry(id, entry, seen, problems, external, reconcile);
-    const state = stateOf(entry, accepted());
+    validateEntry(id, entry, seen, problems, external, reconcile, local, reconcileLocal);
+    const state = stateOf(entry, accepted(), refusedLocal());
     if (state === 'missing') problems.push(`${id}: missing (no assertion and no pending owner)`);
     const allowed = ratchet(id, baseline?.invariants, entry.pending.length, problems);
     invariants.push({ id, title: entry.title, state, assertions: entry.assertions, pending: entry.pending, baseline: allowed });
@@ -207,8 +240,8 @@ export function evaluateRegistry(registry: Registry, options: EvaluateOptions = 
   const claims: ClaimReport[] = [];
   for (const [id, entry] of Object.entries(registry.claims) as Array<[ClaimId, ClaimEntry]>) {
     if (!id.startsWith('driver.') && !id.startsWith('sandbox.')) problems.push(`${id}: not a capability claim`);
-    validateEntry(id, entry, seen, problems, external, reconcile);
-    const state = stateOf(entry, accepted());
+    validateEntry(id, entry, seen, problems, external, reconcile, local, reconcileLocal);
+    const state = stateOf(entry, accepted(), refusedLocal());
     if (state === 'missing') problems.push(`${id}: missing (no assertion and no pending owner)`);
     const allowed = ratchet(id, baseline?.claims, entry.pending.length, problems);
     claims.push({ id, state, assertions: entry.assertions, pending: entry.pending, baseline: allowed });
@@ -230,6 +263,7 @@ export function evaluateRegistry(registry: Registry, options: EvaluateOptions = 
     claims,
     problems,
     external,
+    local,
     counts: {
       asserted: all.filter((r) => r.state === 'asserted').length,
       partial: all.filter((r) => r.state === 'partial').length,
@@ -238,6 +272,8 @@ export function evaluateRegistry(registry: Registry, options: EvaluateOptions = 
       assertions: assertions.length,
       external: assertions.filter((a) => a.kind === 'external').length,
       externalAccepted: [...external.values()].filter((v) => v.ok).length,
+      local: assertions.filter((a) => a.kind === 'local').length,
+      localAccepted: reconcileLocal === undefined ? undefined : [...local.values()].filter((v) => v.ok).length,
       pendingEntries: all.reduce((n, r) => n + r.pending.length, 0),
       pendingBaseline: baseline === undefined ? undefined : all.reduce((n, r) => n + (r.baseline ?? 0), 0),
     },
@@ -294,6 +330,9 @@ export function formatReport(evaluation: RegistryEvaluation): string {
   lines.push(
     `Assertions: ${String(c.assertions)}${externalNote}  asserted: ${String(c.asserted)}  partial: ${String(c.partial)}  pending: ${String(c.pending)}  missing: ${String(c.missing)}`,
   );
+  if (c.localAccepted !== undefined) {
+    lines.push(`Local entries: ${String(c.local)}, of which ${String(c.localAccepted)} ran and passed in a shard report`);
+  }
   lines.push('');
   lines.push(`Pending entries: ${String(c.pendingEntries)}${baselineNote(c.pendingEntries, c.pendingBaseline)}; each names the unit that owes the assertion`);
   const pending = [...evaluation.invariants, ...evaluation.claims].flatMap((r) => r.pending);

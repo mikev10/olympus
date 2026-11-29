@@ -106,6 +106,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R63.md](R63.md) | R63: Drafted files stay out of the person's tree, and approved tests ship with the change |
 | [R66.md](R66.md) | R66 — The relay meters what it forwards, and starts on Windows |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
+| [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r77.md](amendment-backlog-after-r77.md) | Amendment: the backlog after R77 |

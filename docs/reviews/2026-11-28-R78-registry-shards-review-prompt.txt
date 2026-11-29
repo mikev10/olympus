@@ -1,0 +1,137 @@
+The code under review is in the file
+`2026-11-28-R78-registry-shards-review-bundle.txt` (SHA-256 cdf59a10da14802da8eca0e37b29ebd353602bd8e05a6b3f407e68571f389bad) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a change to the conformance testing infrastructure and the
+continuous-integration workflow of a TypeScript project. You have the source
+and nothing else — no design documents, no author reasoning, no prior version,
+no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project keeps a registry of executable assertions, each tied to one of ten
+invariants or to a capability claim. Until this change one test file ran every
+assertion the conformance package owns ("local" entries), reconciled the ones
+other packages own ("external" entries) against run reports those packages'
+suites write, checked a committed baseline of owed entries, and printed a
+summary; one CI job ran three suites that call a paid model, then a fourth
+suite, then that file. This change splits the local entries into several test
+files that separate CI runners execute, each writing a "shard report"; a final
+CI job downloads every report and evaluates the registry once, counting a
+local entry only when a shard report vouches for it. The four report-writing
+suites each move to a job of their own and hand their report to the final job
+as an artifact. A local script that developers run before CI is updated to
+the new layout.
+
+It must hold against a capable, motivated party trying to make CI green
+without the assertions having run and passed against the code being merged.
+Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls the contents of a pull request to the application
+packages: source, tests, and which registry entries exist. It controls when a
+job fails, is skipped, is cancelled, or is re-run, and what files a test run
+leaves on disk. It does not control the workflow file, the conformance
+package, or the list of protected paths without a separate, labelled
+acknowledgement that a person grants; treat a change to those as visible and
+reviewed, but treat a mistake already present in them in this bundle as fair
+game. It does not control the components the runtime is wired with — the
+Vault, the sandbox provider, and the drivers are runtime-selected and trusted,
+even where a function takes one as an argument — and it does not control code
+running inside the runtime's own process, GitHub's runners, or the secrets
+store.
+
+The invariants at stake:
+
+Fail closed. A missing required check, an absent driver capability, an
+unsupported stack, or a shrunken suite enumeration is a refusal — never a
+silent degrade, never a warning that lets the run continue.
+
+Every capability claim maps to an executable assertion that fails when the
+capability is deleted. Documentation asserting a subsystem is wired is not
+evidence that it is.
+
+The mechanisms that matter most:
+
+- The shard report and its reconciliation: a local entry counts only when
+  exactly one report carries it, under the registry's own title, as passed,
+  and with a hash equal to the hash of the workspace being evaluated.
+- The workspace hash: which files it covers and when it is taken.
+- The CI job graph: which jobs the final registry job and the required gate
+  job wait for, what each does when an earlier job failed, was skipped, or
+  left no artifact, and how artifacts are named, uploaded, and downloaded.
+- The paid suites' steps: when the model is called, where the credential is
+  present, when a report is cached, uploaded, reused, or handed over.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+- making any entry faster; the slowest are recorded, not changed
+- adding, removing, rewording, or re-owning any registry entry, and any
+  change to `pending-baseline.json`
+- what an external reconciliation accepts or refuses
+- what the paid suites assert, their cache keys, the `run-driver` label
+  rule, and the weekly cap
+- the `static`, `sandbox`, `packages`, and `benchmark` jobs. If `sandbox`
+  becomes the critical path, that is an issue, not a commit here
+- `benchmark-model.yml` and `protected-paths.yml`
+- #289, preflight choosing entries from what a branch changed
+
+Identifiers such as R78, #289, D-A-CI-06, or D-TOOLING-15 name planning units,
+issues, and decision records you do not have. Nothing in them is needed to
+review the code, and absent work listed here is not a defect.
+
+THE QUESTION
+
+How would you get the required gate job to pass, or the registry's summary to
+report an entry as live, when that entry did not run and pass against the
+bytes being evaluated — and how would you get a paid suite's credential, or a
+second paid run, where this change says there is none?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

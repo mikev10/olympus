@@ -22,9 +22,9 @@
  * rejects everywhere else.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { toPosix, walkFiles, workspacePackages } from './workspace.js';
+import { toPosix, walkFiles, workspacePackages, workspaceRoot } from './workspace.js';
 
 /** Directory, relative to a package root, holding the report. Gitignored. */
 export const RUN_REPORT_DIR = '.conformance';
@@ -110,9 +110,65 @@ function isInput(path: string): boolean {
  * collision). Sorted, so directory-read order never changes the answer.
  */
 export function packageTreeHash(dir: string): string {
+  return hashRoots(executionInputs(dir));
+}
+
+/**
+ * The same hash over every package in the workspace, for a report about the
+ * registry's own entries (R78).
+ *
+ * Those entries reach their subjects through the conformance tsconfig's
+ * `paths`, not through a package.json dependency (D-F3-04), so
+ * `packageTreeHash` of the conformance package would cover the kit and none of
+ * the packages its entries are about. Every package is hashed instead: an
+ * entry may import any of them, and a report that survived a change to one
+ * would be evidence about other bytes.
+ *
+ * And what stands beside the packages, because entries read it: the files at
+ * the repository root (the shared compiler configuration a type-level entry
+ * compiles under, the lockfile, the manifests), every directory there that
+ * is not a tool's (`scripts`, `examples`, the documents), and `.github`. A
+ * directory at the root whose name starts with a dot is a tool's own state
+ * and is left out, `.github` excepted: a maintainer's checkout holds whole
+ * worktrees under one.
+ */
+export function workspaceTreeHash(root: string = workspaceRoot()): string {
+  const packages = workspacePackages(root);
+  const roots: HashRoot[] = packages.map((pkg) => ({ name: pkg.name, dir: pkg.dir }));
+  roots.sort((a, b) => a.name.localeCompare(b.name));
+  const packageDirs = new Set(packages.map((pkg) => toPosix(resolve(pkg.dir))));
+  const beside: HashRoot[] = [];
+  const rootFiles: string[] = [];
+  for (const name of readdirSync(root).sort()) {
+    const full = join(root, name);
+    if (!statSync(full).isDirectory()) rootFiles.push(full);
+    else if (!NOT_INPUT.includes(name) && (!name.startsWith('.') || name === '.github')) {
+      // A package is hashed under its own name; what holds packages is walked for the rest.
+      beside.push({ name: `root:${name}`, dir: full, skip: packageDirs });
+    }
+  }
+  return hashRoots([...roots, { name: 'root:', dir: root, files: rootFiles }, ...beside]);
+}
+
+interface HashRoot {
+  readonly name: string;
+  readonly dir: string;
+  /** The files to hash, where they are not every file under `dir`. */
+  readonly files?: readonly string[];
+  /** Directories under `dir`, as resolved POSIX paths, whose files another root hashes. */
+  readonly skip?: ReadonlySet<string>;
+}
+
+function hashRoots(roots: readonly HashRoot[]): string {
   const hash = createHash('sha256');
-  for (const root of executionInputs(dir)) {
-    const files = walkFiles(root.dir, { extensions: [''], skipDirs: NOT_INPUT }).filter(isInput);
+  for (const root of roots) {
+    const within = (file: string): boolean => {
+      if (root.skip === undefined) return true;
+      const path = toPosix(resolve(file));
+      for (const dir of root.skip) if (path.startsWith(`${dir}/`)) return false;
+      return true;
+    };
+    const files = (root.files ?? walkFiles(root.dir, { extensions: [''], skipDirs: NOT_INPUT })).filter(isInput).filter(within);
     hash.update(`package:${root.name}:`);
     for (const file of files.sort()) {
       const rel = toPosix(relative(root.dir, file));
@@ -202,6 +258,10 @@ export function writeRunReport(packageDir: string, report: ConformanceRunReport)
 export function readRunReport(packageDir: string): ConformanceRunReport | undefined {
   const file = runReportFile(packageDir);
   if (!existsSync(file)) return undefined;
+  return parseRunReport(file);
+}
+
+function parseRunReport(file: string): ConformanceRunReport {
   const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
   if (typeof parsed !== 'object' || parsed === null) {
     throw new Error(`conformance: ${toPosix(file)} is not a run report`);
@@ -237,4 +297,58 @@ function toReportedTest(file: string): (value: unknown) => ReportedTest {
     }
     return { id, name, state: state as ReportedTestState, module };
   };
+}
+
+/**
+ * Where the registry's own entries leave their reports (R78): one file per
+ * run of some of them, named for the shard that ran. The registry's entries
+ * run as several files so several runners can share them, and the one
+ * evaluation reads every report here to decide whether each entry ran and
+ * passed (`reconcile.ts`). Beside the package's `run.json`, which is a
+ * different claim: what a package's suite ran for the registry.
+ */
+export const SHARD_REPORT_DIR = `${RUN_REPORT_DIR}/registry`;
+
+/** The name a run with no shard name writes under: every entry file, on one machine. */
+export const WHOLE_RUN_SHARD = 'local';
+
+/** One shard's report, with the name of the file it was read from. */
+export interface ShardReport {
+  readonly name: string;
+  readonly report: ConformanceRunReport;
+}
+
+/** Lower-case letters, digits, and hyphens: a name is a file name and must not be a path. */
+export function isShardName(name: string): boolean {
+  return /^[a-z0-9][a-z0-9-]*$/u.test(name);
+}
+
+/** Absolute path of one shard's report under the conformance package. */
+export function shardReportFile(conformanceDir: string, name: string): string {
+  if (!isShardName(name)) {
+    throw new Error(`conformance: ${JSON.stringify(name)} is not a shard name (lower-case letters, digits, and hyphens)`);
+  }
+  return join(conformanceDir, SHARD_REPORT_DIR, `${name}.json`);
+}
+
+export function writeShardReport(conformanceDir: string, name: string, report: ConformanceRunReport): void {
+  const file = shardReportFile(conformanceDir, name);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+}
+
+/**
+ * Every shard report under the conformance package, in name order. No
+ * directory is no reports. A file that is not a report throws, as it does for
+ * a package's own: nothing here is skipped for being unreadable.
+ */
+export function readShardReports(conformanceDir: string): ShardReport[] {
+  const dir = join(conformanceDir, SHARD_REPORT_DIR);
+  if (!existsSync(dir)) return [];
+  const out: ShardReport[] = [];
+  for (const entry of readdirSync(dir).sort()) {
+    if (!entry.endsWith('.json')) throw new Error(`conformance: ${toPosix(join(dir, entry))} is not a shard report`);
+    out.push({ name: entry.slice(0, -'.json'.length), report: parseRunReport(join(dir, entry)) });
+  }
+  return out;
 }

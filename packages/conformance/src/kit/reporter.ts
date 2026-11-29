@@ -49,6 +49,28 @@ function packageName(dir: string): string {
   return name;
 }
 
+/** Every test whose name carries an assertion id, in the order vitest reported them. */
+export function reportedTests(testModules: readonly TestModule[]): ReportedTest[] {
+  const tests: ReportedTest[] = [];
+  for (const module of testModules) {
+    for (const test of module.children.allTests()) {
+      const id = assertionIdInName(test.fullName);
+      if (id === undefined) continue;
+      tests.push({
+        id,
+        name: test.fullName,
+        // A test vitest collected but never ran has no result. The type says
+        // it always does; the guard is here because a crash in the reporter
+        // writes no report at all, which refuses for the wrong reason and
+        // hides whatever actually went wrong in the suite.
+        state: (test.result() as { state?: ReportedTestState } | undefined)?.state ?? 'pending',
+        module: module.relativeModuleId,
+      });
+    }
+  }
+  return tests;
+}
+
 export class ConformanceRunReporter implements Reporter {
   private readonly packageDir: string;
 
@@ -73,23 +95,7 @@ export class ConformanceRunReporter implements Reporter {
   }
 
   onTestRunEnd(testModules: readonly TestModule[]): void {
-    const tests: ReportedTest[] = [];
-    for (const module of testModules) {
-      for (const test of module.children.allTests()) {
-        const id = assertionIdInName(test.fullName);
-        if (id === undefined) continue;
-        tests.push({
-          id,
-          name: test.fullName,
-          // A test vitest collected but never ran has no result. The type says
-          // it always does; the guard is here because a crash in the reporter
-          // writes no report at all, which refuses for the wrong reason and
-          // hides whatever actually went wrong in the suite.
-          state: (test.result() as { state?: ReportedTestState } | undefined)?.state ?? 'pending',
-          module: module.relativeModuleId,
-        });
-      }
-    }
+    const tests = reportedTests(testModules);
     const report: ConformanceRunReport = {
       version: RUN_REPORT_VERSION,
       package: packageName(this.packageDir),

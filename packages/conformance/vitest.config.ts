@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import { conformanceAliases } from './src/kit/paths.js';
 
 export default defineConfig({
@@ -13,6 +13,9 @@ export default defineConfig({
     // Before any test, what a killed run left on the shared daemon is removed (#260).
     globalSetup: ['../sandbox/test/sweep-setup.ts'],
     include: ['test/**/*.test.ts'],
+    // The registry's own entries run under vitest.config.entries.ts, which writes
+    // the shard report test/registry.test.ts reads (R78).
+    exclude: [...configDefaults.exclude, 'test/registry/**'],
     // Fixture compilation loads @types/node once per worker; allow for it.
     testTimeout: 60_000,
     hookTimeout: 60_000,
