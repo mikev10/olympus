@@ -34,12 +34,14 @@ const INPUT_PER_MILLION = 3;
 const OUTPUT_PER_MILLION = 15;
 
 /**
- * Output a run is assumed to bill: the most thinking any run has used (34,274
- * tokens, I1a) rounded up, plus a reply larger than any yet returned (1,329,
- * P12). Both were measured on Gemini 3.1 Pro. An estimate, never a cap: the
- * request still allows 65,536.
+ * Output a run is assumed to bill: what the first run on Neon billed, R68's,
+ * rounded up. It used 52,419 thinking tokens and a 3,412-token reply, more of
+ * each than any run on Gemini 3.1 Pro (42,917 and 1,329). One run is a thin
+ * basis, so every run prints what it cost (`geminiRunCost`) and this figure
+ * is raised when a run passes it. An estimate, never a cap: the request still
+ * allows 65,536.
  */
-const ASSUMED_OUTPUT_TOKENS = 36_500;
+const ASSUMED_OUTPUT_TOKENS = 56_000;
 
 export interface CostEstimate {
   readonly inputTokens: number;
@@ -52,4 +54,29 @@ export function estimateGeminiCost(payloadBytes: number): CostEstimate {
   const inputTokens = Math.ceil(payloadBytes / BYTES_PER_TOKEN_LOW);
   const dollars = (inputTokens * INPUT_PER_MILLION + ASSUMED_OUTPUT_TOKENS * OUTPUT_PER_MILLION) / 1_000_000;
   return { inputTokens, outputTokens: ASSUMED_OUTPUT_TOKENS, dollars };
+}
+
+export interface RunCost {
+  readonly inputTokens: number;
+  readonly thinkingTokens: number;
+  readonly replyTokens: number;
+  readonly dollars: number;
+}
+
+/**
+ * What a finished call cost, from the counts Google's service reported for
+ * it: the prompt at the input price, and the reply and the thinking at the
+ * output price. Null when the prompt count or both output counts are absent,
+ * so a figure is never made from a count nobody reported. A call that failed
+ * after the model ran is billed too, and reports its counts the same way.
+ */
+export function geminiRunCost(usage: Readonly<Record<string, number>> | null): RunCost | null {
+  const inputTokens = usage?.promptTokenCount;
+  const thinking = usage?.thoughtsTokenCount;
+  const reply = usage?.candidatesTokenCount;
+  if (inputTokens === undefined || (thinking === undefined && reply === undefined)) return null;
+  const thinkingTokens = thinking ?? 0;
+  const replyTokens = reply ?? 0;
+  const dollars = (inputTokens * INPUT_PER_MILLION + (thinkingTokens + replyTokens) * OUTPUT_PER_MILLION) / 1_000_000;
+  return { inputTokens, thinkingTokens, replyTokens, dollars };
 }
