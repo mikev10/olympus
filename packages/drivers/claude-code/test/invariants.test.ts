@@ -447,6 +447,7 @@ invariantTest(
       const invocation = h.execs.filter((e) => e.cmd.includes(sessionIdFor(taskId))).at(-1);
       if (invocation?.env === undefined) throw new Error("the driver's invocation was not recorded with its environment, so there is nothing to rerun as the control");
       const flag = invocation.cmd.indexOf('--setting-sources');
+      expect(flag, "the driver's invocation does not pass --setting-sources, so there is no flag to remove for the control").toBeGreaterThanOrEqual(0);
       expect(invocation.cmd[flag + 1]).toBe('');
       const controlSession = randomUUID();
       h.answerWithToolCall(controlSession, call);
