@@ -18,10 +18,10 @@ import type { ExecOptions, ExecResult, SandboxHandle, SandboxProvider, SandboxSp
 import type { EvidenceBundle } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
-import { HELLO_TASK, readRecord, withLine, type LineRig } from './line.js';
+import { HELLO_TASK, readRecord, stubDriver, withLine, type LineRig } from './line.js';
 import { withProvider } from './local-sandbox.js';
 import { nightlyPolicy, recordOn, SECURITY, withNightly } from './nightly.js';
-import { bundles, inTask, runHello, writes } from './verification.js';
+import { bundles, inTask, writes } from './verification.js';
 
 const api = async () => import('@olympus-ai/api');
 const adapters = async () => import('@olympus-ai/adapters');
@@ -255,14 +255,19 @@ async function lineOverRealScanners(prefix: string, files: Files, change: Files,
       { id: 'secret-scan', kind: 'secret-scan', image: SCANNERS.secretScan.image, config: pins.secret, required: true, timeoutMs: 300_000 },
       { id: 'static-analysis', kind: 'static-analysis', image: SCANNERS.staticAnalysis.image, config: pins.rules, required: true, timeoutMs: 300_000 },
     ];
-    await writeFile(file, JSON.stringify({ ...manifest, checks: [...manifest.checks, ...pinned] }));
+    // In place of any the fixture pins: each kind is pinned once.
+    const others = manifest.checks.filter((c) => !pinned.some((mine) => mine.kind === (c as { kind?: unknown }).kind));
+    await writeFile(file, JSON.stringify({ ...manifest, checks: [...others, ...pinned] }));
     const docker = await LocalDockerProvider.create({ vaultPaths: [rig.dirs.store] });
     const sandbox = new ScannersOnDocker(new StubSandboxProvider(), docker, new Set([SCANNERS.secretScan.image, SCANNERS.staticAnalysis.image]));
-    const { state, vault, requests } = await runHello(rig, {
-      // The helper's own stub provisioned nothing: the task's sandbox is this graph's.
-      during: async (_unused, req) => { if (Object.keys(change).length > 0) await inTask(sandbox, req, writes({ ...change })); },
-      overrides: { sandbox, scanners: SCANNERS },
-    });
+    const { startRun } = await api();
+    // The task writes through this graph's sandbox, which is the one that provisioned it.
+    const driver = await stubDriver({ during: async (req) => { if (req.taskId === HELLO_TASK && Object.keys(change).length > 0) await inTask(sandbox, req, writes({ ...change })); } });
+    const components = await rig.components({ sandbox, driver, reviewer: driver, scanners: SCANNERS });
+    const { vault } = components;
+    const outcome = await startRun(await rig.request(components));
+    const state = await rig.state().catch(() => { throw new Error(`R80: the run was not admitted: ${JSON.stringify(outcome)}`); });
+    const { requests } = driver;
     const baseRef = await vault.readBaseRun(rig.runId, null);
     const baseRecord = baseRef === null ? { unstarted: [] } : await readRecord<{ unstarted: ReadonlyArray<{ checkId: string; reason: string }> }>(vault, baseRef);
     const evidence: EvidenceBundle[] = await bundles(vault, state);
