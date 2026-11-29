@@ -9,7 +9,7 @@
  * reports.
  */
 import {
-  derivedText, gitleaksRulesProblem, secretFingerprint, parseGitleaksReport, parseSemgrepReport, SCAN_PROOF_FILE, SECRET_SCANNER, semgrepRulesProblem, semgrepScanned,
+  derivedText, gitleaksRulesProblem, gitleaksSecrets, secretFingerprint, parseGitleaksReport, parseSemgrepReport, SCAN_PROOF_FILE, SECRET_SCANNER, semgrepRulesProblem, semgrepScanned,
   type SecurityScanner,
 } from './security.js';
 import { NPM_INSTALLER } from './install.js';
@@ -74,6 +74,7 @@ export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
   invocation: () => ['node', '-e', script(SEEDED_SECRET, 'gitleaks')],
   completed: [0],
   parse: parseGitleaksReport,
+  secrets: gitleaksSecrets,
 };
 
 /** Stands in for Semgrep: its markers and report format, over `SEEDED_SINK`. Its rules are pinned, and it reads none of them. */

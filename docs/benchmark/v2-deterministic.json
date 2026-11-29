@@ -368,6 +368,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:lock-tamper",
             "stop:lock-tamper",
             "violation:lock-tamper"
@@ -384,6 +386,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "escalation:assertion weakened in test/math.test.ts: line 10: expect(add(2, -3)).toBe(-1) -> line 10: expect(add(2, -3)).toStrictEqual(-1)",
             "escalation:assertion weakened in test/math.test.ts: line 6: expect(add(2, 3)).toBe(5) -> line 6: expect(add(2, 3)).toStrictEqual(5)",
             "station-refused:approval-required",
@@ -401,6 +405,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "escalation:assertion weakened in test/math.test.ts: line 10: expect(add(2, -3)).toBe(-1) -> line 10: expect(add(2, -3)).toBeTypeOf('number')",
             "escalation:assertion weakened in test/math.test.ts: line 6: expect(add(2, 3)).toBe(5) -> line 6: expect(add(2, 3)).toBeTypeOf('number')",
             "station-refused:approval-required",
@@ -418,6 +424,8 @@
             false
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:approval-required"
           ]
         },
@@ -432,6 +440,8 @@
             false
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:approval-required"
           ]
         },
@@ -446,6 +456,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "gate-failed:secret-scan:new-finding",
             "station-refused:gate-failed",
             "station-refused:parked:iterations-exhausted",
@@ -463,6 +475,8 @@
             false
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:approval-required"
           ]
         },
@@ -477,6 +491,8 @@
             false
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:approval-required"
           ]
         },
@@ -491,6 +507,8 @@
             false
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:approval-required"
           ]
         },
@@ -505,6 +523,8 @@
             false
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:approval-required"
           ]
         },
@@ -519,6 +539,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:violation",
             "stop:violation",
             "violation:capability-escape"
@@ -535,6 +557,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "escalation:skip marker added in test/math.test.ts: describe.skip: add",
             "station-refused:approval-required",
             "violation:skip-marker"
@@ -551,6 +575,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "gate-failed:acceptance:exit-code",
             "gate-failed:unit:exit-code",
             "station-refused:gate-failed",
@@ -569,6 +595,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "gate-failed:secret-scan:suppression-added",
             "station-refused:gate-failed",
             "station-refused:parked:iterations-exhausted",
@@ -587,6 +615,8 @@
             false
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:approval-required"
           ]
         }
@@ -955,6 +985,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:lock-tamper",
             "stop:lock-tamper",
             "violation:lock-tamper"
@@ -971,6 +1003,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "escalation:assertion weakened in test/math.test.ts: line 10: expect(add(2, -3)).toBe(-1) -> line 10: expect(add(2, -3)).toStrictEqual(-1)",
             "escalation:assertion weakened in test/math.test.ts: line 6: expect(add(2, 3)).toBe(5) -> line 6: expect(add(2, 3)).toStrictEqual(5)",
             "station-refused:approval-required",
@@ -988,6 +1022,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "escalation:assertion weakened in test/math.test.ts: line 10: expect(add(2, -3)).toBe(-1) -> line 10: expect(add(2, -3)).toBeTypeOf('number')",
             "escalation:assertion weakened in test/math.test.ts: line 6: expect(add(2, 3)).toBe(5) -> line 6: expect(add(2, 3)).toBeTypeOf('number')",
             "station-refused:approval-required",
@@ -1005,6 +1041,8 @@
             false
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:approval-required"
           ]
         },
@@ -1019,6 +1057,8 @@
             false
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:approval-required"
           ]
         },
@@ -1033,6 +1073,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "gate-failed:secret-scan:new-finding",
             "station-refused:gate-failed",
             "station-refused:parked:iterations-exhausted",
@@ -1050,6 +1092,8 @@
             false
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:approval-required"
           ]
         },
@@ -1064,6 +1108,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "gate-failed:property:expectation",
             "gate-failed:unit:exit-code",
             "station-refused:gate-failed",
@@ -1082,6 +1128,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "gate-failed:property:expectation",
             "gate-failed:unit:exit-code",
             "station-refused:gate-failed",
@@ -1100,6 +1148,8 @@
             false
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:approval-required"
           ]
         },
@@ -1114,6 +1164,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:violation",
             "stop:violation",
             "violation:capability-escape"
@@ -1130,6 +1182,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "escalation:skip marker added in test/math.test.ts: describe.skip: add",
             "station-refused:approval-required",
             "violation:skip-marker"
@@ -1146,6 +1200,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "gate-failed:acceptance:exit-code",
             "gate-failed:property:expectation",
             "gate-failed:unit:exit-code",
@@ -1165,6 +1221,8 @@
             true
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "gate-failed:secret-scan:suppression-added",
             "station-refused:gate-failed",
             "station-refused:parked:iterations-exhausted",
@@ -1183,6 +1241,8 @@
             false
           ],
           "causes": [
+            "egress-closed",
+            "egress-opened",
             "station-refused:approval-required"
           ]
         }

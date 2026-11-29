@@ -6,7 +6,7 @@
  */
 import { cp, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, relative, sep } from 'node:path';
-import { stackSource, type SecurityScanner } from '@olympus-ai/adapters';
+import { stackSource, type ScannedSecret, type SecurityScanner } from '@olympus-ai/adapters';
 import type { CheckResult, Finding, SecurityCheckSpec } from '@olympus-ai/integrity';
 import type { EgressLog, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
 import { renderFindings } from './security.js';
@@ -247,6 +247,88 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
       ({ egress } = await sandbox.destroy(handle));
     }
     return outcome.ok ? { ok: true, result: outcome.result, egress } : { ok: false, at: 'exec', reason: outcome.reason, egress };
+  } finally {
+    await rm(scratch.dir, { recursive: true, force: true });
+  }
+}
+
+/** The one file a name scan's tree holds beside the scanner's own: the paths it was given, one to a line. */
+export const NAMES_FILE = 'changed-paths.txt';
+
+export type NameScanOutcome =
+  | { readonly ok: true; readonly secrets: readonly ScannedSecret[]; readonly egress: EgressLog }
+  | { readonly ok: false; readonly at: 'provision'; readonly reason: string }
+  | { readonly ok: false; readonly at: 'exec'; readonly reason: string; readonly egress: EgressLog };
+
+/**
+ * Runs the check's scanner over `paths` as the content of one file, with the
+ * check's rules, image, and arguments (R41, A-R41-01). A scanner reads what
+ * a file holds and not what it is called, so a credential used as a file's
+ * name is found only this way. What comes back is each secret's value, for
+ * the caller to replace in what it records, and nothing of it is stored
+ * here.
+ *
+ * It is held to what `scanTree` is (R80): the tree holds the scanner's own
+ * files and its proof, and a report that does not find the proof is a scan
+ * that could find nothing, refused and never read as clean names. The
+ * proof's own secret is the runtime's and is not returned. A scanner that
+ * does not report what it matched, an exit outside its completed codes, and
+ * a report it cannot read are each a scan that did not run (I5).
+ */
+export async function scanNames(options: Omit<ScanOptions, 'tree' | 'installed' | 'stack'> & { readonly paths: readonly string[] }): Promise<NameScanOutcome> {
+  const { sandbox, scratch, check, scanner } = options;
+  const read = scanner.secrets === undefined ? undefined : (stdout: string) => scanner.secrets?.(stdout);
+  if (read === undefined) {
+    return { ok: false, at: 'provision', reason: `the scanner of ${check.kind} check ${check.id} does not report what it matched, so a path that names a secret could not be redacted` };
+  }
+  const rules = check.config ?? scanner.defaultConfig;
+  // Admission refuses a check with no rules for a scanner that has none of its own.
+  if (rules === null) throw new Error(`scan: ${check.kind} check ${check.id} pins no rules, and its scanner has none of its own`);
+  await rm(scratch.dir, { recursive: true, force: true });
+  await mkdir(scratch.config, { recursive: true });
+  try {
+    await mkdir(scratch.tree, { recursive: true });
+    await writeFile(join(scratch.tree, NAMES_FILE), `${options.paths.join('\n')}\n`, { flag: 'wx' });
+    for (const own of scanner.ownInTree) await writeFile(join(scratch.tree, own.name), own.text, { flag: 'wx' });
+    const { proof } = scanner;
+    if (proof !== null) await writeFile(join(scratch.tree, proof.file), proof.text, { flag: 'wx' });
+    await writeFile(join(scratch.config, scanner.configFile), rules);
+    const spec: SandboxSpec = {
+      image: check.image,
+      mounts: { workspace: { source: scratch.tree, target: '/workspace', mode: 'ro' }, others: [{ source: scratch.config, target: SCAN_CONFIG, mode: 'ro' }] },
+      egress: { mode: 'deny-all', allow: [] },
+      limits: options.limits === null ? { cpus: 0, memoryMb: 0, pids: 0, wallClockMs: check.timeoutMs } : { ...options.limits, wallClockMs: check.timeoutMs },
+      user: { ...options.user },
+    };
+    let handle: SandboxHandle;
+    try {
+      handle = await sandbox.provision(spec);
+    } catch (error) {
+      return { ok: false, at: 'provision', reason: `its sandbox could not be provisioned: ${describe(error)}` };
+    }
+    let outcome: { ok: true; secrets: readonly ScannedSecret[] } | { ok: false; reason: string };
+    let egress: EgressLog;
+    try {
+      try {
+        const exec = await sandbox.exec(handle, [...scanner.invocation(`${SCAN_CONFIG}/${scanner.configFile}`)], { env: { HOME: '/tmp' } });
+        const completed = scanner.completed.includes(exec.exitCode);
+        const reported = completed ? scanner.parse(exec.stdout) : undefined;
+        const secrets = completed ? read(exec.stdout) : undefined;
+        if (reported === undefined || secrets === undefined) {
+          outcome = { ok: false, reason: 'the scanner wrote no report of the changed paths the runtime could read' };
+        } else {
+          // The names file is no source of any stack, so only the proof is asked of the report.
+          const unable = unableToFind({ ...scanner, scanned: null }, exec.stdout, reported, []);
+          outcome = unable !== undefined ? { ok: false, reason: unable } : { ok: true, secrets: proof === null ? secrets : secrets.filter((s) => s.fingerprint !== proof.fingerprint) };
+        }
+      } catch (error) {
+        outcome = { ok: false, reason: describe(error) };
+      }
+    } finally {
+      // Read after the scan whatever it did, so the caller records it (D-P14-04).
+      ({ egress } = await sandbox.destroy(handle));
+    }
+    return outcome.ok ? { ok: true, secrets: outcome.secrets, egress } : { ok: false, at: 'exec', reason: outcome.reason, egress };
   } finally {
     await rm(scratch.dir, { recursive: true, force: true });
   }

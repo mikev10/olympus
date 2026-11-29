@@ -129,6 +129,9 @@ function decisionFields(d: EnforcementDecision, violation: IntegrityViolation | 
     case 'draft-sent-back': return { ...base, sentBackBy: decision.sentBack.by };
     case 'draft-floor-applied': return { ...base, level: decision.level, failedConditions: [...decision.failed].sort().join(',') };
     case 'egress-connection': return { ...base, verdict: decision.connection.verdict };
+    // The id pairs an opening with its closing and says nothing else; the count is the proxy's (A-R41-01).
+    case 'egress-opened': return base;
+    case 'egress-closed': return { ...base, connections: decision.connections };
     case 'violation-recorded': return { ...base, violation: violation?.kind ?? null, role: violation?.role ?? null };
     case 'relay-refused': return { ...base, refused: decision.refused, exhausted: decision.exhausted };
     case 'tier-escalated': return { ...base, from: decision.from, to: decision.to, failedGates: decision.failedGates };

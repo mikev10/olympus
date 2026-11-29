@@ -55,6 +55,9 @@ export class StubVault implements Vault {
   private readonly decisions = new Map<RunId, VaultRef[]>();
   private readonly integration = new Map<RunId, VaultRef[]>();
   private readonly usage = new Map<RunId, VaultRef[]>();
+  private readonly evidence = new Map<RunId, VaultRef[]>();
+  private readonly violations = new Map<RunId, VaultRef[]>();
+  private readonly admissions = new Map<RunId, VaultRef>();
   private readonly admitted = new Set<RunId>();
   private readonly baseRuns = new Map<string, VaultRef>();
   private readonly draftLocks = new Map<string, string>();
@@ -126,11 +129,34 @@ export class StubVault implements Vault {
     // As the filesystem Vault refuses it: a bundle names the image its build call ran in (A-R53-01).
     const image = harnessImageProblem((b as { harnessImage?: unknown }).harnessImage);
     if (image !== undefined) return Promise.reject(new Error(`StubVault: refusing an evidence bundle: ${image}`));
-    return Promise.resolve(this.store(b.runId, 'evidence', b));
+    const ref = this.store(b.runId, 'evidence', b);
+    // Every write is listed, a repeat of the same bytes included: each is an attempt (R41 review, gemini-2).
+    const refs = this.evidence.get(b.runId) ?? [];
+    refs.push(ref);
+    this.evidence.set(b.runId, refs);
+    return Promise.resolve(ref);
+  }
+
+  /** In the order written, referenced by run state or not (A-R41-01). */
+  readEvidence(runId: RunId): Promise<readonly VaultRef[]> {
+    return Promise.resolve([...(this.evidence.get(runId) ?? [])]);
   }
 
   recordViolation(v: IntegrityViolation): Promise<VaultRef> {
-    return Promise.resolve(this.store(v.runId, 'violation', v));
+    const ref = this.store(v.runId, 'violation', v);
+    const refs = this.violations.get(v.runId) ?? [];
+    if (!refs.some((r) => r.hash === ref.hash)) refs.push(ref);
+    this.violations.set(v.runId, refs);
+    return Promise.resolve(ref);
+  }
+
+  /** Sorted by hash, as the filesystem Vault lists them (A-R41-01). */
+  readViolations(runId: RunId): Promise<readonly VaultRef[]> {
+    return Promise.resolve([...(this.violations.get(runId) ?? [])].sort((a, b) => (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : 0)));
+  }
+
+  readAdmission(runId: RunId): Promise<VaultRef | null> {
+    return Promise.resolve(this.admissions.get(runId) ?? null);
   }
 
   recordAdmission(a: AdmissionRecord): Promise<VaultRef> {
@@ -148,7 +174,9 @@ export class StubVault implements Vault {
       return Promise.reject(new Error(`StubVault: run ${runId} already has an admission record; nothing was stored`));
     }
     this.admitted.add(runId);
-    return Promise.resolve(this.store(runId, 'admission', a));
+    const ref = this.store(runId, 'admission', a);
+    this.admissions.set(runId, ref);
+    return Promise.resolve(ref);
   }
 
   recordTaskResult(runId: RunId, r: TaskResult): Promise<VaultRef> {

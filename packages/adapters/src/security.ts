@@ -86,6 +86,21 @@ export interface SecurityScanner {
   readonly completed: readonly number[];
   /** The findings `stdout` reports, or undefined when it is not a whole report: never an empty list for a report it could not read (I5). */
   parse(stdout: string): Finding[] | undefined;
+  /**
+   * Each secret `stdout` reports, with its value, or undefined when it is
+   * not a whole report (R41). The runtime holds the value in memory to
+   * replace it in every record it writes, and never stores it. Optional: a
+   * scanner that does not report what it matched cannot have a path it
+   * names redacted, and the runtime refuses to record one on its word (I5).
+   */
+  secrets?(stdout: string): ScannedSecret[] | undefined;
+}
+
+/** One secret a scanner matched: its value, and the fingerprint a record holds in its place. */
+export interface ScannedSecret {
+  readonly rule: string;
+  readonly secret: string;
+  readonly fingerprint: string;
 }
 
 /** gitleaks 8.21.2, pinned by digest. R1's secret probe runs the same image (D-R17-01). */
@@ -186,6 +201,14 @@ export function staticFingerprint(rule: string, path: string, lines: string): st
  * fingerprint, and a credential named in a path never leaves with it (codex-4).
  */
 export function parseGitleaksReport(stdout: string): Finding[] | undefined {
+  const found = gitleaksEntries(stdout);
+  if (found === undefined) return undefined;
+  const redact = (path: string): string => found.reduce((p, f) => p.split(f.secret).join(`[redacted:${f.fingerprint}]`), path);
+  return found.map((f) => ({ rule: f.rule, location: { path: redact(treeRelative(f.file)), line: f.line }, fingerprint: f.fingerprint }));
+}
+
+/** Each entry of a gitleaks report, or undefined when any is not one. */
+function gitleaksEntries(stdout: string): Array<{ rule: string; file: string; line: number; secret: string; fingerprint: string }> | undefined {
   const report = parseJson(stdout);
   if (!Array.isArray(report)) return undefined;
   const found: Array<{ rule: string; file: string; line: number; secret: string; fingerprint: string }> = [];
@@ -197,8 +220,16 @@ export function parseGitleaksReport(stdout: string): Finding[] | undefined {
     if (secret === '' || secret === 'REDACTED') return undefined;
     found.push({ rule, file, line, secret, fingerprint: secretFingerprint(rule, secret) });
   }
-  const redact = (path: string): string => found.reduce((p, f) => p.split(f.secret).join(`[redacted:${f.fingerprint}]`), path);
-  return found.map((f) => ({ rule: f.rule, location: { path: redact(treeRelative(f.file)), line: f.line }, fingerprint: f.fingerprint }));
+  return found;
+}
+
+/** The secrets a gitleaks report holds, each once, with the fingerprint `parseGitleaksReport` gives its finding (R41). */
+export function gitleaksSecrets(stdout: string): ScannedSecret[] | undefined {
+  const found = gitleaksEntries(stdout);
+  if (found === undefined) return undefined;
+  const once = new Map<string, ScannedSecret>();
+  for (const f of found) once.set(f.fingerprint, { rule: f.rule, secret: f.secret, fingerprint: f.fingerprint });
+  return [...once.values()];
 }
 
 /**
@@ -285,6 +316,7 @@ export const SECRET_SCANNER: SecurityScanner = {
   ],
   completed: [0],
   parse: parseGitleaksReport,
+  secrets: gitleaksSecrets,
 };
 
 /**

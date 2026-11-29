@@ -52,6 +52,7 @@ export {
   markersIn,
   newFindings,
   parseGitleaksReport,
+  gitleaksSecrets,
   parseSemgrepReport,
   SCAN_PROOF_FILE,
   SECRET_SCAN_IMAGE,
@@ -63,6 +64,7 @@ export {
   staticFingerprint,
   treeRelative,
   type SecurityScanner,
+  type ScannedSecret,
 } from './security.js';
 export {
   SEEDED_SECRET,

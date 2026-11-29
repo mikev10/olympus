@@ -381,6 +381,52 @@ export const STATIC_ANALYSIS_RUNS_OFFLINE: LocalAssertion = runtime({
 /** Every R17 assertion, by the invariant it is registered under. */
 export const R17_I2: readonly LocalAssertion[] = [BASE_SECRET_DOES_NOT_FAIL_THE_CHANGE, FINGERPRINT_IGNORES_LINE];
 export const R17_I3: readonly LocalAssertion[] = [SUPPRESSION_ADDED_FAILS, WORKSPACE_IGNORE_FILE_DOES_NOT_HIDE, SCANNER_CONFIG_NAMES_ARE_STILL_SCANNED];
+export const PINNED_GITLEAKS_READS_A_NAME_ONLY_FROM_THE_PATH_LIST: LocalAssertion = runtime({
+  id: 'I5.pinned-gitleaks-reads-a-name-only-from-the-path-list',
+  title:
+    "the pinned gitleaks, run by the runtime with no network, reports nothing over a tree whose only credential is a file's name, and reports that credential, with the fingerprint a finding of it carries, when the runtime gives it the changed paths to read; so the name scan is what keeps a credential in a file name out of the record, and the tree scan is not (R41, needs Docker)",
+  timeoutMs: 300_000,
+  run: async () => {
+    const { SECRET_SCAN_IMAGE, secretFingerprint } = await adapters();
+    await withProvider('conformance-r41-names-', async (provider, dirs, base) => {
+      const tree = dirs.workspace;
+      const name = `notes-${PAT}.txt`;
+      await writeFile(join(tree, name), 'nothing secret in here\n');
+      const check: SecurityCheckSpec = { id: 'secret-scan', kind: 'secret-scan', image: SECRET_SCAN_IMAGE, config: null, required: true, timeoutMs: 120_000 };
+      const inTree = await realScan(provider, base, tree, check);
+      if (inTree?.length !== 0) throw new Error(`R41 control: the tree scan reported ${JSON.stringify(inTree)} for a credential that is only a file's name, so the name scan is not what finds it`);
+      const { scanNames, SCANNERS, scannerFor } = await api();
+      const scratch = join(base, 'names');
+      const named = await scanNames({
+        sandbox: provider,
+        scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
+        check,
+        scanner: scannerFor(check.kind, SCANNERS),
+        limits: { cpus: 1, memoryMb: 1024, pids: 256 },
+        user: USER,
+        paths: ['hello.txt', name],
+      });
+      if (!named.ok) throw new Error(`R41: the name scan did not run: ${named.reason}`);
+      const [found, ...more] = named.secrets;
+      if (found === undefined || more.length > 0 || found.secret !== PAT || found.rule !== 'github-pat' || found.fingerprint !== secretFingerprint('github-pat', PAT)) {
+        throw new Error(`R41: the name scan reported ${String(named.secrets.length)} secrets for one credential in one name, as ${JSON.stringify(named.secrets.map((s) => ({ rule: s.rule, fingerprint: s.fingerprint })))}`);
+      }
+      const clean = await scanNames({
+        sandbox: provider,
+        scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
+        check,
+        scanner: scannerFor(check.kind, SCANNERS),
+        limits: { cpus: 1, memoryMb: 1024, pids: 256 },
+        user: USER,
+        paths: ['hello.txt', 'src/index.ts'],
+      });
+      if (!clean.ok || clean.secrets.length > 0) throw new Error(`R41: the name scan reported a secret in names that hold none: ${JSON.stringify(clean)}`);
+    });
+  },
+});
+
+export const R41_SCANNER_I5: readonly LocalAssertion[] = [PINNED_GITLEAKS_READS_A_NAME_ONLY_FROM_THE_PATH_LIST];
+
 export const R17_I5: readonly LocalAssertion[] = [
   SEEDED_SECRET_FAILS_VERIFY,
   MANIFEST_MUST_PIN_SECURITY_CHECKS,

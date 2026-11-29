@@ -312,7 +312,10 @@ the scanner image the runtime declares for it:
 - `secret-scan` runs gitleaks
   (`zricethezav/gitleaks@sha256:0e99e8821643ea5b235718642b93bb32486af9c8162c8b8731f7cbdc951a7f46`).
   `config` may be `null`, for gitleaks' default rules, or a gitleaks TOML
-  config as a string.
+  config as a string. It also reads the names of the files a task changed,
+  which gitleaks does not on its own: a name its rules match fails the
+  task's gate, and every record holds the name with the secret's
+  fingerprint in its place.
 - `static-analysis` runs Semgrep
   (`semgrep/semgrep@sha256:30e6afa99ebd8e7b4115d4904898108eb4bf77025819e9263f09cf14e6f6e549`)
   on a repository whose stack has a static-analysis scanner: today one with
