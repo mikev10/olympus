@@ -418,9 +418,11 @@ invariantTest(
         expect(requests.some(followsTheRead), 'the session sent no request carrying the read file, so nothing loaded during the read could be seen').toBe(true);
         return requests;
       };
-      // Written from inside the sandbox, as the agent that left the tree would write it.
+      // Written from inside the sandbox, as the agent that left the tree would write it. With no umask, so the
+      // directories it makes can be emptied by the host user that removes the workspace afterwards: on a CI
+      // runner that user is not the container's, and the first labelled run failed in teardown on exactly that.
       const write = async (sandbox: SandboxHandle, file: { readonly path: string; readonly body: string }): Promise<void> => {
-        const wrote = await h.provider.exec(sandbox, ['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', 'write', `${WORKDIR}/${file.path}`], { stdin: file.body });
+        const wrote = await h.provider.exec(sandbox, ['sh', '-c', 'umask 0 && mkdir -p "$(dirname "$1")" && cat > "$1"', 'write', `${WORKDIR}/${file.path}`], { stdin: file.body });
         expect(wrote.exitCode, `writing ${file.path}: ${wrote.stderr}`).toBe(0);
       };
 
