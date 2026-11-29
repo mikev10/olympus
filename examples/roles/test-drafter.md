@@ -36,7 +36,13 @@ describes, not an implementation you have seen.
   rule in that entry's `deniesRule`. Where the spec holds a `defect.json`,
   set `reproduces` to `true` on the entry whose test follows its steps. A
   test the framework does not run, because it runs the product itself, also
-  gives `command`: an array of strings that runs it and names its `path`.
+  gives `command`: a program's bare name and then the test's `path`, such
+  as `["node", "checks/cli.check.cjs"]`, with no flag, no inline code and no
+  other file. A file the framework would run as a suite takes no `command`.
+  Such a test reports a failed check by exiting with code 40, and passes by
+  exiting 0: catch what fails and call the exit yourself. Any other exit
+  code, which is what an error nothing caught or a file that could not load
+  gives, is not a failure, and the draft is sent back.
   The runtime builds the manifest from this file. It writes every check's
   `id`, `kind`, `required`, `timeoutMs` and `tests`, so do not write
   them, and an `acceptance.json` you write is not read. A file of one entry:

@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import type { DraftedChecksGrant } from '@olympus-ai/core';
 import { DRAFT_DIR } from './spec-parts.js';
-import type { RequestProblem } from './validate.js';
+import { DECLARED_FAILURE_EXIT, type RequestProblem } from './validate.js';
 
 /** Where a test drafter writes its declarations. */
 export function declarationsDraftPath(runId: string): string {
@@ -51,6 +51,30 @@ function isText(value: unknown): value is string {
 
 function isArgv(value: unknown): value is readonly [string, ...string[]] {
   return Array.isArray(value) && value.length > 0 && value.every(isText);
+}
+
+/** A program named as the image's PATH finds it: never a path, which would be a file of the tree. */
+const PROGRAM = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/u;
+
+/**
+ * Whether a drafted command is a bare program name followed only by files,
+ * each a path from the root in its normal form (R44a, #67). A flag, inline
+ * code, or a shell string can run something other than the files named, and
+ * a token of one can name a path nobody wrote yet, which the builder could
+ * then write and be judged by (I3). Which files the operands may be is
+ * decided where the trees are known (`commandOperands`).
+ */
+export function isDraftedCommand(command: readonly [string, ...string[]]): boolean {
+  const [program, ...operands] = command;
+  return PROGRAM.test(program) && operands.length > 0 && operands.every((operand) => (
+    !operand.startsWith('-') && !operand.startsWith('/') && !operand.includes('\\') && !/\s/u.test(operand)
+    && posix.normalize(operand) === operand && operand !== '.' && operand !== '..' && !operand.startsWith('../')
+  ));
+}
+
+/** The files a drafted command names: every element after the program. */
+export function commandOperands(command: readonly [string, ...string[]]): string[] {
+  return command.slice(1);
 }
 
 /** The declarations a drafter wrote, held to their shape and nothing else; anything wrong is a problem, by path. */
@@ -85,6 +109,9 @@ export function parseDeclarations(value: unknown, at: string): { ok: true; decla
     if (property !== undefined && property !== true) report(`${one}.property`, 'property is true or absent');
     if (command !== undefined && !isArgv(command)) report(`${one}.command`, 'command is an argument vector: a non-empty list of non-empty strings');
     if (command !== undefined && property === true) report(`${one}.command`, 'a property test is run by the test framework and takes no command');
+    if (isArgv(command) && !isDraftedCommand(command)) {
+      report(`${one}.command`, "command is a program's bare name, then only files: the test's path, as you wrote it with no './', and no flag, no inline code and no shell string");
+    }
     if (!isText(path) || (onBase !== 'fails' && onBase !== 'passes')) return;
     const normal = posix.normalize(path);
     seen.add(normal);
@@ -139,7 +166,8 @@ export function buildManifest(
   const checks = declarations.map((d, i): Record<string, unknown> => {
     const common = { id: ids[i], onBase: d.onBase, required: true, timeoutMs: grant.timeoutMs };
     const judged = { ...(d.deniesRule === undefined ? {} : { deniesRule: d.deniesRule }), ...(d.reproduces === undefined ? {} : { reproduces: true }) };
-    if (d.command !== undefined) return { ...common, kind: 'behavioral', command: [...d.command], ...judged };
+    // The runtime writes the failure code, so a drafted behavioral check is never judged on a bare non-zero exit (R44a).
+    if (d.command !== undefined) return { ...common, kind: 'behavioral', command: [...d.command], failsWith: DECLARED_FAILURE_EXIT, ...judged };
     if (d.property === true) {
       const bytes = bytesOf(d.path);
       return { ...common, kind: 'property', tests: [d.path], seed: bytes === undefined ? 0 : seedOf(bytes), numRuns: grant.propertyRuns, ...judged };

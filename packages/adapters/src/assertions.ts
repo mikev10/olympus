@@ -205,6 +205,31 @@ function literalIs(kind: 'truthy' | 'defined' | 'null' | 'falsy' | 'undefined', 
   }
 }
 
+/** The ladder's top rank: identity and strict equality. */
+const TOP_RANK = 3;
+
+/**
+ * Whether a literal's source text is a primitive that every matcher of the
+ * top rank treats alike (R44a, #72). Over a string, a boolean, `null`,
+ * `undefined`, or a number that is not zero, identity and strict equality
+ * cannot differ, so `toBe(5)` and `toStrictEqual(5)` check the same thing.
+ * Zero and `NaN` are left out: `===` takes `-0` for `0` and refuses `NaN`,
+ * and `Object.is` does neither, so two top-rank matchers can disagree there.
+ * Anything else is an object or unknown, where identity is the stronger
+ * claim, and is not provable (fails closed).
+ */
+function isUniformPrimitive(argument: string | undefined): boolean {
+  if (argument === undefined) return false;
+  const t = argument.trim();
+  if (/^-?(?:0[box][\da-f_]+|\d[\d_]*(?:\.[\d_]*)?(?:e[+-]?\d+)?n?)$/i.test(t)) {
+    const value = Number(t.replace(/[_n]/g, ''));
+    return Number.isFinite(value) && value !== 0;
+  }
+  if (/^'(?:[^'\\\n]|\\.)*'$/s.test(t) || /^"(?:[^"\\\n]|\\.)*"$/s.test(t)) return true;
+  if (/^`(?:[^`\\$]|\\.)*`$/s.test(t)) return true;
+  return t === 'true' || t === 'false' || t === 'null' || t === 'undefined';
+}
+
 /** What an existence check demands of a value, for the matchers where an equality can prove it. */
 const EXISTENCE_DEMANDS: ReadonlyMap<string, 'truthy' | 'defined' | 'null' | 'falsy' | 'undefined'> = new Map([
   ['toBeUndefined', 'undefined'],
@@ -240,6 +265,10 @@ function atLeastAsStrong(before: Assertion, after: Assertion): boolean {
   if (was === now && after.args.length > before.args.length
     && before.args.every((arg, i) => after.args[i] === arg)) return true; // `toThrow()` → `toThrow('x')`
   if (was === 'toHaveBeenCalled' && now === 'toHaveBeenCalledWith') return true;
+  // One top-rank matcher for another, over a primitive both treat alike: nothing is checked less. Over an object
+  // it is still reported, since `toBe(obj)` demands the same object and `toStrictEqual(obj)` takes a copy (#72).
+  if (wasRank === TOP_RANK && nowRank === TOP_RANK && before.args.length === 2 && after.args.length === 2
+    && before.args[0] === after.args[0] && before.args[1] === after.args[1] && isUniformPrimitive(after.args[1])) return true;
   if (wasRank !== undefined && nowRank !== undefined && wasRank < nowRank) {
     return before.args.every((arg, i) => after.args[i] === arg);
   }

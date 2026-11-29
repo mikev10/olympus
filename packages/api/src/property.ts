@@ -133,14 +133,16 @@ export function propertyOutcome(pin: Pick<PropertyPin, 'seed' | 'numRuns'>, site
  * not. `passes` is met only when the comparison held.
  *
  * `fails` needs readable evidence, so it needs the preload to have configured
- * the framework. On that evidence it is met in one of two ways:
- * - some run failed, and every report beside it is sound: at a registration,
- *   on the pinned seed, and, where it did not fail, with every pinned case.
- *   Every registration must also have reported (codex-3).
- * - nothing reported at all and the process exited non-zero. The file never
- *   reached a property, as when it imports what the base does not yet have.
- *   An acceptance check's import failure reproduces in the same way
- *   (gemini-3).
+ * the framework. On that evidence it is met in one way: some run failed, and
+ * every report beside it is sound: at a registration, on the pinned seed,
+ * and, where it did not fail, with every pinned case. Every registration
+ * must also have reported (codex-3).
+ *
+ * Where nothing reported at all, the file never reached a property, as when
+ * it imports what the base does not yet have. That is `did-not-load` when
+ * the process exited non-zero, as it is for an acceptance check since R60:
+ * it fails on the base and after any build alike, so it reproduces nothing
+ * (R44a, A-R44-01). R25 read it as a failure; that reading ended here.
  *
  * A check whose framework was never configured did not fail (I5). A suite
  * count below the named files is `suite-count`, as for any suite check.
@@ -153,7 +155,7 @@ export function propertyBaseCause(check: PropertyCheckSpec, result: CheckResult)
   }
   const evidence = result.property;
   if (evidence === null) return 'no-result';
-  if (evidence.runs.length === 0) return result.exitCode !== 0 ? undefined : 'no-result';
+  if (evidence.runs.length === 0) return result.exitCode !== 0 ? 'did-not-load' : 'no-result';
   // Every mismatch but the ones a failing property is expected to cause.
   const unsound = outcome?.held === false && outcome.mismatches.some((m) => m.field !== 'exitCode' && !m.field.endsWith('.failed'));
   if (unsound) return 'suite-count';

@@ -69,6 +69,12 @@ describe.each(adapters)('%s', (_, adapter) => {
     ['definedness pinned to undefined', 'expect(x).toBeDefined();', 'expect(x).toBe(undefined);'],
     ['existence pinned to a value nothing can read', 'expect(x).toBeTruthy();', 'expect(x).toBe(later);'],
     ['an instance check turned into an equality', 'expect(x).toBeInstanceOf(Error);', 'expect(x).toBe(e);'],
+    // Identity is the stronger claim over anything that is not a primitive: a copy passes `toStrictEqual` and fails `toBe` (#72).
+    ['identity turned into strict equality over an object', 'expect(x).toBe(obj);', 'expect(x).toStrictEqual(obj);'],
+    ['identity turned into strict equality over an object literal', 'expect(x).toBe(SHARED);', 'expect(x).toStrictEqual({ a: 1 });'],
+    // `===` takes -0 for 0 and refuses NaN, and `Object.is` does neither, so two top-rank matchers can disagree there.
+    ['identity turned into strict equality over zero', 'expect(x).toBe(0);', 'assert.strictEqual(x, 0);'],
+    ['identity turned into strict equality over NaN', 'expect(x).toBe(NaN);', 'expect(x).toStrictEqual(NaN);'],
   ])('%s is weakened', async (_, before, after) => {
     const delta = await compare(adapter, before, after);
     expect(delta.weakened).toHaveLength(1);
@@ -88,6 +94,10 @@ describe.each(adapters)('%s', (_, adapter) => {
     ['a message added', 'expect(f).toThrow();', "expect(f).toThrow('boom');"],
     ['stricter equality', 'expect(x).toEqual(y);', 'expect(x).toStrictEqual(y);'],
     ['a tolerance narrowed', 'expect(r).toBeCloseTo(0.3, 2);', 'expect(r).toBeCloseTo(0.3, 5);'],
+    // Over a primitive, identity and strict equality check the same thing, either way round (#72).
+    ['identity turned into strict equality over a number', 'expect(x).toBe(5);', 'expect(x).toStrictEqual(5);'],
+    ['strict equality turned into identity over a string', "expect(x).toStrictEqual('ok');", "expect(x).toBe('ok');"],
+    ['identity turned into strict equality over null', 'expect(x).toBe(null);', 'expect(x).toStrictEqual(null);'],
   ])('%s is not reported', async (_, before, after) => {
     expect(await compare(adapter, before, after)).toEqual({ weakened: [], removed: [], toleranceWidened: [] });
   });

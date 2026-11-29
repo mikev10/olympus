@@ -27,7 +27,11 @@ export function declaredChecks(checks: readonly CheckSpec[]): DeclaredCheckSpec[
  * number named is a test the runner never loaded, and its failure
  * reproduces nothing (D-R15-04). This is `verify`'s gate rule. A
  * behavioral check that pins no count runs the product rather than a runner,
- * so its exit code alone decides.
+ * so there is no report to read. One that carries `failsWith` and is
+ * declared to fail is held to that exit: any other non-zero code is what a
+ * file that never loaded gives too, so it is `did-not-load` and never a
+ * failure (R44a, I5). One that carries none is judged on its exit code
+ * alone, as a manifest written before the field was.
  *
  * An acceptance check is held to more than its exit code (A-R60-01): by the
  * runner's own report, every test it names must have loaded, and failed a
@@ -53,6 +57,11 @@ export function baseMismatches(checks: readonly CheckSpec[], record: BaseRunReco
     const property = check.kind === 'property' ? propertyBaseCause(check, result) : undefined;
     if (property !== undefined) {
       mismatched.push({ checkId: check.id, declared: check.onBase, exitCode: result.exitCode, cause: property });
+      continue;
+    }
+    // A crash and a load failure exit non-zero too; only the code the check carries is a failure it chose to report (R44a).
+    if (check.kind === 'behavioral' && check.onBase === 'fails' && check.failsWith !== undefined && result.exitCode !== 0 && result.exitCode !== check.failsWith) {
+      mismatched.push({ checkId: check.id, declared: check.onBase, exitCode: result.exitCode, cause: 'did-not-load' });
       continue;
     }
     const failed = check.kind === 'property' ? check.onBase === 'fails' : result.exitCode !== 0;
@@ -123,6 +132,6 @@ function describe(m: BaseMismatch): string {
     case 'suite-count':
       return `exited ${String(m.exitCode)} over suites that could not be counted or counted short`;
     case 'did-not-load':
-      return `exited ${String(m.exitCode)} because a test it names did not load, which no change could make pass`;
+      return `exited ${String(m.exitCode)} without what it names loading and failing, so it reproduces nothing`;
   }
 }
