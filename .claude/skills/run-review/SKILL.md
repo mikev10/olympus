@@ -37,7 +37,7 @@ Codex sign-in, Windows or the push is missing. Do the fifth before every unit.
   enabled, in the environment the runner starts from. Paid, because on the free
   tier Google's terms let it use submitted content to improve its products and
   let human reviewers read it, and the bundle carries the source of every
-  changed file. The pinned model, `gemini-3.1-pro-preview`, has no free tier, so
+  changed file. The pinned model, `gemini-4-neon`, has no free tier, so
   a free key fails loudly and the run records `FAILED` — but only after the
   request, bundle included, has reached Google. Check billing before the first
   run, not after it.

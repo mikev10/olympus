@@ -6,14 +6,14 @@ import { DEFAULT_TIMEOUT_MS } from './codex.ts';
 /**
  * Pinned, which the rest of this design avoids — every other reviewer picks
  * its own default model, but a direct API call has to name one. There is
- * deliberately NO fallback list: if this preview model is retired, the call
+ * deliberately NO fallback list: if this model is retired, the call
  * must fail loudly (a 404 from Google) rather than quietly retry against a
  * weaker model nobody chose as the adversary. The probe script that measured
  * this endpoint used a fallback loop for convenience; production code must
  * not. `modelVersion` on the response is recorded separately (see
  * `GeminiResult.modelVersion`) so the manifest still shows what actually ran.
  */
-export const GEMINI_MODEL = 'gemini-3.1-pro-preview';
+export const GEMINI_MODEL = 'gemini-4-neon';
 
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
@@ -22,6 +22,7 @@ const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models
 // so a truncated reply can never be mistaken for a short-but-complete one.
 // Set to the model's ceiling: thinking tokens count against this limit, and
 // on 2026-10-02 the I1a review spent 31458 of 32768 thinking and was cut off.
+// `gemini-4-neon` reports the same 65,536 ceiling (D-TOOLING-25).
 const MAX_OUTPUT_TOKENS = 65_536;
 
 export interface GeminiPart {
@@ -172,7 +173,7 @@ export function parseGeminiResponse(response: unknown): GeminiResult {
   const texts: string[] = [];
   for (const part of parts) {
     const partRecord = asRecord(part);
-    // Gemini 3.1 Pro is a thinking model: a part flagged thought === true
+    // Gemini 4 Neon is a thinking model: a part flagged thought === true
     // carries the model's private reasoning, not its answer. Splicing that
     // into the reply would commit the model's working to a review file as
     // though it were a finding, so it is skipped. Checked strictly against

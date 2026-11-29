@@ -23,7 +23,7 @@ const SENTINEL = 'AIzaSySentinelSentinelSentinelSentinel';
 
 describe('GEMINI_MODEL', () => {
   it('is pinned to the measured model id, with no fallback list anywhere', () => {
-    expect(GEMINI_MODEL).toBe('gemini-3.1-pro-preview');
+    expect(GEMINI_MODEL).toBe('gemini-4-neon');
   });
 });
 
@@ -31,7 +31,7 @@ describe('geminiRequest', () => {
   const request = geminiRequest('the whole review bundle');
 
   it('builds a URL ending in the pinned model\'s generateContent path, with no query string', () => {
-    expect(request.url.endsWith('models/gemini-3.1-pro-preview:generateContent')).toBe(true);
+    expect(request.url.endsWith('models/gemini-4-neon:generateContent')).toBe(true);
     expect(request.url).not.toContain('?');
     expect(request.url).not.toContain('key=');
   });
@@ -42,7 +42,7 @@ describe('geminiRequest', () => {
     // it ends up: SENTINEL is distinct from every other value in this file, so
     // if it reached the URL or the body these assertions would see it.
     expect(request.url).toBe(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-pro-preview:generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent',
     );
 
     let capturedUrl = '';
@@ -107,14 +107,14 @@ describe('parseGeminiResponse', () => {
           finishReason: 'STOP',
         },
       ],
-      modelVersion: 'gemini-3.1-pro-preview',
+      modelVersion: 'gemini-4-neon',
       usageMetadata: { promptTokenCount: 126_072 },
     };
 
     const result = parseGeminiResponse(response);
 
     expect(result.reply).toBe('Finding one. Finding two.');
-    expect(result.modelVersion).toBe('gemini-3.1-pro-preview');
+    expect(result.modelVersion).toBe('gemini-4-neon');
     expect(result.promptTokenCount).toBe(126_072);
     expect(result.complete).toBe(true);
     expect(result.incompleteReason).toBeNull();
@@ -162,13 +162,13 @@ describe('parseGeminiResponse', () => {
   });
 
   it('reports plainly, rather than an empty reply, when there are no candidates at all', () => {
-    const result = parseGeminiResponse({ modelVersion: 'gemini-3.1-pro-preview' });
+    const result = parseGeminiResponse({ modelVersion: 'gemini-4-neon' });
 
     expect(result.complete).toBe(false);
     expect(result.reply).toBeNull();
     expect(result.incompleteReason).toBe('no candidates');
     // Fields independent of candidates are still read.
-    expect(result.modelVersion).toBe('gemini-3.1-pro-preview');
+    expect(result.modelVersion).toBe('gemini-4-neon');
   });
 
   it('reports plainly, rather than an empty reply, when candidates is an empty array', () => {
@@ -322,7 +322,7 @@ describe('callGemini', () => {
         status: 404,
         statusText: 'Not Found',
         json: () => Promise.resolve({}),
-        text: () => Promise.resolve('model gemini-3.1-pro-preview not found'),
+        text: () => Promise.resolve('model gemini-4-neon not found'),
       });
 
     let error: unknown;
@@ -335,7 +335,7 @@ describe('callGemini', () => {
     expect(error).toBeInstanceOf(Error);
     const message = error instanceof Error ? error.message : String(error);
     expect(message).toContain('404');
-    expect(message).toContain('model gemini-3.1-pro-preview not found');
+    expect(message).toContain('model gemini-4-neon not found');
     expect(String(error)).not.toContain(FAKE_KEY);
     expect(JSON.stringify(error)).not.toContain(FAKE_KEY);
   });
