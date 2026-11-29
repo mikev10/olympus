@@ -235,7 +235,7 @@ every problem in one list.
 | `FACTORY_ENDPOINT_CONFIG` | no | no | A JSON file naming an OpenAI-compatible endpoint, the seats it fills, and optionally `keyCheckPath`, a path start-up may `GET` to check the key. |
 | `FACTORY_ENDPOINT_KEY` | no | yes | That endpoint's credential. Not set for an endpoint declaring scheme `none`. |
 | `FACTORY_CODEX_SEATS` | no | no | The seats the Codex driver fills, comma-separated. Both or neither with its key. |
-| `FACTORY_CODEX_KEY` | no | yes | The OpenAI key the Codex relay is given. |
+| `FACTORY_CODEX_KEY` | no | yes | The OpenAI key the Codex relay is given. It needs permission to write responses and no other. |
 | `FACTORY_CHECKS_TOKEN` | no | yes | Reads check runs, for runs with an observation window. Unset, such a run is refused when its window closes. |
 | `FACTORY_WEBHOOK_*` | no | yes | Each webhook subscription's secret, by the full name the policy gives it. Unset, that subscription verifies no delivery. |
 
@@ -375,6 +375,9 @@ environment: a name the host does not read is refused, and so is one set in
 both with different values. Before it listens it asks the model provider
 whether it accepts `ANTHROPIC_API_KEY`, with one request that spends nothing,
 and does not start on a key the provider rejects or one it could not check.
+Where the Codex seats are set it asks the same of `FACTORY_CODEX_KEY`, with
+a request that names no model and so runs none: a key that cannot make a
+model call is refused, and a restricted key that can is accepted.
 An endpoint's key is checked the same way where its file names a
 `keyCheckPath`, such as `/v1/models`: one `GET` of that path on the
 endpoint's own origin, carrying the key, which you declare spends nothing.

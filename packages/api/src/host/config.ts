@@ -14,7 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 import { MIN_TOKEN_LENGTH } from '../http/server.js';
 import { containerUser, parseCodexSeats, parseEndpointFile, type HostCodex, type HostEndpoint } from './compose.js';
-import { probeEndpointKey, probeModelKey, type KeyProbe, type OtherKeyProbes } from './key-probe.js';
+import { probeCodexKey, probeEndpointKey, probeModelKey, type KeyProbe, type OtherKeyProbes } from './key-probe.js';
 import { probeSymlinks, type MakeLink } from './symlinks.js';
 import type { ContainerUser } from '../workspace.js';
 
@@ -87,7 +87,7 @@ export interface HostSettings {
  */
 export type HostConfigResult =
   | { readonly ok: true; readonly settings: HostSettings }
-  | { readonly ok: false; readonly problems: readonly string[]; readonly trees: string; readonly endpoint: HostSettings['endpoint']; readonly modelKey: string };
+  | { readonly ok: false; readonly problems: readonly string[]; readonly trees: string; readonly endpoint: HostSettings['endpoint']; readonly modelKey: string; readonly codexKey: string };
 
 function declared(name: string): HostVariable | undefined {
   return HOST_VARIABLES.find((v) => (v.prefix === true ? name.startsWith(v.name) && name.length > v.name.length : v.name === name));
@@ -161,7 +161,7 @@ export function readHostConfig(env: Readonly<Record<string, string | undefined>>
   const rubricsDirectory = optional('FACTORY_RUBRICS_DIR');
   const checksToken = optional('FACTORY_CHECKS_TOKEN');
 
-  if (problems.length > 0) return { ok: false, problems, trees, modelKey, endpoint: endpointFile === '' ? null : { file: endpointFile, key: endpointKey } };
+  if (problems.length > 0) return { ok: false, problems, trees, modelKey, codexKey: codex?.key ?? '', endpoint: endpointFile === '' ? null : { file: endpointFile, key: endpointKey } };
   return {
     ok: true,
     settings: {
@@ -208,8 +208,9 @@ export const ENDPOINT_KEY_UNCHECKED = 'FACTORY_ENDPOINT_KEY is unchecked: the en
  * Every check start-up makes before it composes, all of them, into one list:
  * the environment, the endpoint file named, whether the trees directory can
  * hold a symbolic link, whether the provider accepts the model key (R55,
- * #176), and whether the endpoint accepts its key at the path its file
- * declares (R65, #239). A check whose input is unset is skipped, since the
+ * #176), whether the Codex relay's provider accepts the Codex key, and
+ * whether the endpoint accepts its key at the path its file declares (R65,
+ * #239). A check whose input is unset is skipped, since the
  * missing variable is already listed (I5, review: codex-5).
  *
  * An endpoint key whose file declares no check is not a problem: it is a
@@ -242,6 +243,12 @@ export async function checkStartup(
   const modelKey = read.ok ? read.settings.modelKey : read.modelKey;
   if (modelKey !== '') {
     const rejected = await probeKey(modelKey);
+    if (rejected !== null) problems.push(rejected);
+  }
+  // The Codex key, where the seats and the key were both read: half a pair is already listed, and is not asked about.
+  const codexKey = read.ok ? read.settings.codex?.key ?? '' : read.codexKey;
+  if (codexKey !== '') {
+    const rejected = await (others.codex ?? probeCodexKey)(codexKey);
     if (rejected !== null) problems.push(rejected);
   }
   const notices: string[] = [];

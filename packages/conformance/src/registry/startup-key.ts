@@ -266,5 +266,111 @@ export const HOST_CHECKS_THE_ENDPOINT_KEY: LocalAssertion = runtime({
   },
 });
 
+const CODEX_KEY = 'sk-made-up-codex-key-for-the-start-up-assertion';
+
+/**
+ * R65 (#239): the Codex key is checked with the request a model call makes,
+ * emptied of its model. No request leaves this process; what the real
+ * provider answers a real key, and a restricted one, is D-R65-05's and the
+ * paid suite's.
+ */
+export const HOST_CHECKS_THE_CODEX_KEY: LocalAssertion = runtime({
+  id: 'I5.host-checks-the-codex-key',
+  title:
+    "where the Codex seats are set, start-up asks the Codex relay's provider once, with a POST of an empty object to the one path the relay grants, carrying the key in the relay's header and scheme, " +
+    'and refuses unless the answer is the 400 the provider gives a request whose key it accepted and whose model is missing: 401 and 403 as a rejected key, ' +
+    'any other status, a 2xx among them, or no answer as a key that could not be checked, naming the variable and never its value; ' +
+    'with no Codex seats nothing is asked, and half the pair is listed once and not asked about (R65, #239)',
+  run: async () => {
+    const { checkStartup, probeCodexKey, CODEX_KEY_PROBE_URL, CODEX_KEY_PROBE_BODY } = await api();
+    const { MODEL_RELAY } = await import('@olympus-ai/driver-codex');
+    const dir = await mkdtemp(join(tmpdir(), 'r65-codex-'));
+    const facts = { uids: true };
+    const accepted = (): Promise<null> => Promise.resolve(null);
+    const env: Record<string, string> = {
+      FACTORY_API_TOKEN: 'x'.repeat(32), FACTORY_LISTEN_PORT: '7300', FACTORY_POLICY_FILE: '/p.yaml', FACTORY_ROLES_DIR: '/roles',
+      FACTORY_VAULT_STORE: '/store', FACTORY_REPOSITORY: '/repo', FACTORY_TREES: join(dir, 'trees'), ANTHROPIC_API_KEY: KEY,
+      FACTORY_GIT_REPOSITORY: 'o/r', FACTORY_GIT_BASE_BRANCH: 'main', FACTORY_GIT_TOKEN: 't',
+      FACTORY_CODEX_SEATS: 'reviewer', FACTORY_CODEX_KEY: CODEX_KEY,
+    };
+    const start = (over: Record<string, string>, request: typeof fetch, timeoutMs?: number): ReturnType<typeof checkStartup> =>
+      checkStartup(over, undefined, facts, accepted, { codex: (key) => probeCodexKey(key, request, timeoutMs) });
+    try {
+      // An accepted key starts, and the request is the model call's own, with no model in it.
+      const seen: Seen[] = [];
+      const ok = await start(env, answering(400, seen));
+      if (!ok.ok) throw new Error(`I5: start-up refused a Codex key the provider accepted: ${ok.problems.join('; ')}`);
+      const [asked] = seen;
+      if (seen.length !== 1 || asked === undefined) throw new Error(`I5: start-up asked the Codex provider ${String(seen.length)} times, not once`);
+      const [granted] = MODEL_RELAY.paths;
+      if (typeof MODEL_RELAY.upstream !== 'string' || granted === undefined || asked.url !== CODEX_KEY_PROBE_URL || asked.url !== `${MODEL_RELAY.upstream}${granted}`) {
+        throw new Error(`I5: the Codex key was sent to ${asked.url}, not to the one path the Codex relay grants on its own origin`);
+      }
+      if (new Headers(asked.init?.headers).get(MODEL_RELAY.header) !== `Bearer ${CODEX_KEY}`) throw new Error(`I5: the Codex key was not sent as a bearer token in ${MODEL_RELAY.header}`);
+      if (asked.init?.method !== 'POST') throw new Error('I5: the Codex check is not the POST a model call makes, so a key that passes it may still be unable to run a model');
+      if (asked.init.body !== CODEX_KEY_PROBE_BODY || Object.keys(JSON.parse(CODEX_KEY_PROBE_BODY) as object).length !== 0) throw new Error('I5: the Codex check names a model or an input, so it may spend');
+      if (asked.init.redirect !== 'error') throw new Error('I5: the Codex check follows a redirect, which would carry the key to another origin');
+      if (!(asked.init.signal instanceof AbortSignal)) throw new Error('I5: the Codex check carries no time limit');
+
+      // Every other answer refuses, and says which kind of refusal it is.
+      const refusedWith = async (request: typeof fetch, what: string, timeoutMs?: number): Promise<string> => {
+        const result = await start(env, request, timeoutMs);
+        if (result.ok) throw new Error(`I5: the host would start although ${what}`);
+        const [line] = result.problems;
+        if (result.problems.length !== 1 || line === undefined) throw new Error(`I5: ${what}, and start-up listed ${JSON.stringify(result.problems)}`);
+        if (!line.startsWith('FACTORY_CODEX_KEY ')) throw new Error(`I5: the refusal does not name the variable: ${line}`);
+        if (line.includes(CODEX_KEY) || line.includes('must not print')) throw new Error(`I5: the refusal prints the key or the provider's body: ${line}`);
+        return line;
+      };
+      for (const status of [401, 403]) {
+        const line = await refusedWith(answering(status, []), `the Codex provider answered ${String(status)}`);
+        if (!line.includes('was rejected') || !line.includes(String(status))) throw new Error(`I5: a ${String(status)} is not reported as a rejected Codex key: ${line}`);
+      }
+      for (const status of [200, 201, 404, 422, 429, 500]) {
+        const line = await refusedWith(answering(status, []), `the Codex provider answered ${String(status)}`);
+        if (!line.includes('could not be checked') || !line.includes(String(status))) throw new Error(`I5: a ${String(status)} is not reported as a Codex key that could not be checked: ${line}`);
+      }
+      const unreachable = await refusedWith(() => Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } })), 'the Codex provider could not be reached');
+      if (!unreachable.includes('could not be checked') || !unreachable.includes('ENOTFOUND')) throw new Error(`I5: an unreachable Codex provider is not reported as such: ${unreachable}`);
+      const never: typeof fetch = (_input, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => { reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error('aborted')); });
+      });
+      const silent = await refusedWith(never, 'the Codex provider never answered', 50);
+      if (!silent.includes('could not be checked') || !silent.includes('TimeoutError')) throw new Error(`I5: a Codex provider that never answered is not reported as unchecked: ${silent}`);
+
+      // Beside the other problems, in one list.
+      const several = await start({ ...env, FACTORY_API_TOKEN: 'short' }, answering(401, []));
+      if (several.ok || several.problems.length !== 2 || !several.problems.some((p) => p.includes('FACTORY_API_TOKEN')) || !several.problems.some((p) => p.startsWith('FACTORY_CODEX_KEY was rejected'))) {
+        throw new Error(`I5: a rejected Codex key is not listed beside the other start-up problems: ${JSON.stringify(several.ok ? [] : several.problems)}`);
+      }
+
+      // No Codex seats: nothing to ask. Half the pair: listed once by the pair's own check, and not asked about.
+      const unasked: Seen[] = [];
+      const reached = (): number => unasked.length;
+      const { FACTORY_CODEX_SEATS: _seats, FACTORY_CODEX_KEY: _key, ...without } = env;
+      const none = await start(without, answering(401, unasked));
+      if (!none.ok || reached() !== 0) throw new Error('I5: a host with no Codex seats was refused or asked the Codex provider something');
+      const half = await start({ ...without, FACTORY_CODEX_KEY: CODEX_KEY }, answering(401, unasked));
+      if (half.ok || reached() !== 0 || half.problems.length !== 1 || !(half.problems[0] ?? '').includes('must both be set')) {
+        throw new Error(`I5: a Codex key with no seats was not refused once, unasked: ${JSON.stringify(half.ok ? [] : half.problems)}`);
+      }
+
+      // No check passed: the real one runs. The global is stood in for here, so the request goes nowhere.
+      const real = globalThis.fetch;
+      const byDefault: Seen[] = [];
+      globalThis.fetch = answering(401, byDefault);
+      try {
+        const result = await checkStartup(env, undefined, facts, accepted);
+        if (result.ok || !result.problems.some((p) => p.startsWith('FACTORY_CODEX_KEY was rejected'))) throw new Error('I5: start-up with no Codex check named does not check the Codex key');
+        if (byDefault.length !== 1 || byDefault[0]?.url !== CODEX_KEY_PROBE_URL) throw new Error(`I5: start-up's own Codex check asked ${JSON.stringify(byDefault.map((s) => s.url))}`);
+      } finally {
+        globalThis.fetch = real;
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+});
+
 export const R55_I5: readonly LocalAssertion[] = [HOST_REFUSES_A_REJECTED_KEY];
-export const R65_I5: readonly LocalAssertion[] = [HOST_CHECKS_THE_ENDPOINT_KEY];
+export const R65_I5: readonly LocalAssertion[] = [HOST_CHECKS_THE_CODEX_KEY, HOST_CHECKS_THE_ENDPOINT_KEY];

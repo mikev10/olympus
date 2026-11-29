@@ -8,8 +8,12 @@
  * The origin and the header are the relay's own (`MODEL_RELAY`), so the key
  * is checked against the provider the relay will send it to. Nothing in the
  * environment turns the check off or points it elsewhere.
+ *
+ * The Codex key and an endpoint's key are checked here too (R65, #239), each
+ * with its own request, below.
  */
 import { KEY_VARIABLE, MODEL_RELAY } from '@olympus-ai/driver-claude-code';
+import { MODEL_RELAY as CODEX_RELAY } from '@olympus-ai/driver-codex';
 
 /** The relay's provider. A relay to a local upstream would have no provider to ask, and the host does not load. */
 function providerOrigin(): string {
@@ -66,6 +70,70 @@ export async function probeModelKey(
   return `${KEY_VARIABLE} could not be checked: ${host} answered ${String(status)}; the host does not start on a key it could not check`;
 }
 
+/** The variable the Codex relay's key is set in, as the refusal names it. */
+const CODEX_KEY_VARIABLE = 'FACTORY_CODEX_KEY';
+
+/** The Codex relay's provider and the one path the relay grants, which is the path the check asks. */
+function codexProbeUrl(): string {
+  const [path] = CODEX_RELAY.paths;
+  if (typeof CODEX_RELAY.upstream !== 'string' || path === undefined || CODEX_RELAY.paths.length !== 1) {
+    throw new Error('factory-host: the Codex relay does not name one provider and one path, so there is no request to check its key with');
+  }
+  return `${CODEX_RELAY.upstream}${path}`;
+}
+
+/**
+ * The Codex key's one request (R65, #239): a `POST` of an empty object to the
+ * path the relay grants. It names no model, so no model runs and nothing is
+ * billed, and it is the request a model call makes, so a key that may not
+ * make it cannot run a model and one that may is not refused for lacking
+ * some other permission. A restricted key allowed only to write responses is
+ * answered as an unrestricted one is; one allowed only to list models is
+ * rejected (D-R65-05).
+ */
+export const CODEX_KEY_PROBE_URL = codexProbeUrl();
+
+/** The body: no model, so the provider refuses the request after it has accepted the key. */
+export const CODEX_KEY_PROBE_BODY = '{}';
+
+/**
+ * The status that says the key was accepted. The provider reads the key
+ * before the body, so a request it refuses for its missing `model` is one
+ * whose key it accepted. A 2xx is not an acceptance: this request cannot
+ * succeed, and an answer that says it did is not one the check understands.
+ */
+export const CODEX_KEY_ACCEPTED_STATUS = 400;
+
+/**
+ * Asks the Codex relay's provider whether it accepts `key`. Null only for
+ * the one status above. The key goes in the relay's own header and scheme to
+ * the relay's own origin; a redirect is an error. Neither line holds the key
+ * or anything the provider sent but its status.
+ */
+export async function probeCodexKey(
+  key: string, request: typeof fetch = (input, init) => fetch(input, init), timeoutMs: number = MODEL_KEY_PROBE_TIMEOUT_MS,
+): Promise<string | null> {
+  const host = new URL(CODEX_KEY_PROBE_URL).host;
+  let status: number;
+  try {
+    const response = await request(CODEX_KEY_PROBE_URL, {
+      method: 'POST',
+      headers: { [CODEX_RELAY.header]: CODEX_RELAY.scheme === 'bearer' ? `Bearer ${key}` : key, 'content-type': 'application/json' },
+      body: CODEX_KEY_PROBE_BODY,
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    status = response.status;
+    // The body is not read: only the status decides, and nothing of it is printed.
+    await response.body?.cancel();
+  } catch (error) {
+    return `${CODEX_KEY_VARIABLE} could not be checked: ${host} could not be reached (${failure(error)}); the host does not start on a key it could not check`;
+  }
+  if (status === CODEX_KEY_ACCEPTED_STATUS) return null;
+  if (status === 401 || status === 403) return `${CODEX_KEY_VARIABLE} was rejected by ${host} (${String(status)}): every call of the seats it fills would fail, so set a key the provider accepts for model calls`;
+  return `${CODEX_KEY_VARIABLE} could not be checked: ${host} answered ${String(status)}; the host does not start on a key it could not check`;
+}
+
 /** The variable an endpoint's key is set in, as the refusal names it. */
 const ENDPOINT_KEY_VARIABLE = 'FACTORY_ENDPOINT_KEY';
 
@@ -118,5 +186,6 @@ export async function probeEndpointKey(
 
 /** The checks of the keys other than the model's. A caller that names none gets the real ones; only a test passes another. */
 export interface OtherKeyProbes {
+  readonly codex?: KeyProbe;
   readonly endpoint?: EndpointKeyProbe;
 }
