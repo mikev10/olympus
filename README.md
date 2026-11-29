@@ -331,7 +331,8 @@ config whose scan does not report it, such as one that allowlists every
 match, is refused. Semgrep's report says which files it scanned, and rules
 that cover none of the repository's source (`.ts`, `.js` and their variants
 with a `package.json`, `.py` in a Python project) are refused. Semgrep reads
-every directory of the copy, `test/`, `dist/` and `build/` included.
+every directory of the copy, `test/`, `dist/` and `build/` included, and
+files of any size. A partly covered tree is not refused (#321).
 
 A finding the change adds fails the run; one the base already had does not.
 

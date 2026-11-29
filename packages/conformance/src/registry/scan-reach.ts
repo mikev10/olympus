@@ -48,6 +48,8 @@ const ALLOW_EVERY_MATCH = `${DEFAULT}\n[allowlist]\nregexes = ['''.*''']\n`;
 const ALLOW_EVERY_PATH = `${DEFAULT}\n[allowlist]\npaths = ['''.*''']\n`;
 const OWN_RULE_ALLOWS_ALL = "[[rules]]\nid = \"own\"\nregex = '''ghp_[0-9a-zA-Z]{36}'''\n[rules.allowlist]\nregexes = ['''.*''']\n";
 /** A configuration of its own rules alone: legitimate until R80, and one no seeded default-rule secret can prove. */
+/** codex-3: the seeded token is allowed, and a rule of the configuration's own reports the text beside it in the seeded file. */
+const PROOF_BY_ANOTHER_RULE = `${DEFAULT}\n[allowlist]\nregexes = ['''ghp_[0-9A-Za-z]{36}''']\n\n[[rules]]\nid = "token-label"\nregex = '''TOKEN='''\n`;
 const OWN_RULES_ALONE = "[[rules]]\nid = \"own\"\nregex = '''MYCO-[0-9]{12}'''\n";
 
 const EVAL_TS = 'export const f = (x: string) => eval(x);\n';
@@ -74,7 +76,7 @@ async function scan(provider: SandboxProvider, scratch: string, tree: string, ki
   const check: SecurityCheckSpec = { id: kind, kind, image: scanner.image, config, required: true, timeoutMs: 300_000 };
   const outcome = await scanTree({
     sandbox: provider, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
-    check, scanner, limits: LIMITS, user: USER, installed: [],
+    check, scanner, limits: LIMITS, user: USER, installed: [], stack: tree,
   });
   if (!outcome.ok) return { ok: false, reason: outcome.reason };
   if (outcome.result.findings === null) throw new Error(`R80: the ${kind} scan over ${JSON.stringify(config)} wrote no whole report (exit ${String(outcome.result.exitCode)})`);
@@ -114,12 +116,15 @@ const NO_SOURCE_READ_IS_REFUSED = runtime({
 const NO_DIRECTORY_SKIPPED = runtime({
   id: 'I5.static-analysis-skips-no-directory-of-its-own-accord',
   title:
-    "the pinned Semgrep, run by the runtime, reports a seeded sink under test/, tests/, dist/, build/ and vendor/, and in a node_modules the runtime's install did not make: with the tree's .semgrepignore set aside and none in its place Semgrep skips every one of them, so the runtime writes an empty one of its own into the copy it scans; a tree whose only source is under test/ is scanned, not refused (needs Docker)",
+    "the pinned Semgrep, run by the runtime, reports a seeded sink under test/, tests/, dist/, build/ and vendor/, in a node_modules the runtime's install did not make, and in a source file over 1 MB: with the tree's .semgrepignore set aside and none in its place Semgrep skips every one of them, so the runtime writes an empty one of its own into the copy it scans; a tree whose only source is under test/ is scanned, not refused (needs Docker)",
   timeoutMs: 600_000,
   run: async () => {
     await withProvider('conformance-r80-skipped-', async (provider, _dirs, base) => {
-      const places = ['test/a.test.ts', 'tests/b.ts', 'dist/c.ts', 'build/d.ts', 'vendor/e.ts', 'node_modules/x/f.ts'];
-      const tree = await lay(join(base, 'tree'), { 'package.json': NODE_MANIFEST, '.semgrepignore': 'dist/\n', ...Object.fromEntries(places.map((p) => [p, EVAL_TS])) });
+      const places = ['test/a.test.ts', 'tests/b.ts', 'dist/c.ts', 'build/d.ts', 'vendor/e.ts', 'node_modules/x/f.ts', 'src/large.ts'];
+      const files = Object.fromEntries(places.map((p) => [p, EVAL_TS]));
+      // Over the 1 MB above which Semgrep skips a file with no error (gemini-1).
+      files['src/large.ts'] = `${EVAL_TS}${'// padding padding padding padding padding padding padding padding\n'.repeat(20_000)}`;
+      const tree = await lay(join(base, 'tree'), { 'package.json': NODE_MANIFEST, '.semgrepignore': 'dist/\n', ...files });
       const outcome = await scan(provider, join(base, 'scratch'), tree, 'static-analysis', TYPESCRIPT);
       if (!outcome.ok) throw new Error(`I5: a tree whose source is under directories Semgrep skips by default was refused: ${outcome.reason}`);
       if (JSON.stringify(outcome.paths) !== JSON.stringify([...places].sort())) throw new Error(`I5: the scan reported sinks at ${JSON.stringify(outcome.paths)}, not at ${JSON.stringify(places)}`);
@@ -145,6 +150,7 @@ const SECRET_SCAN_PROVED = runtime({
         ['an allowlist of every path', ALLOW_EVERY_PATH, false],
         ['a rule of its own that allows every match', OWN_RULE_ALLOWS_ALL, false],
         ['rules of its own alone', OWN_RULES_ALONE, false],
+        ['an allowlist of the seeded token beside a rule that reports its label', PROOF_BY_ANOTHER_RULE, false],
       ];
       for (const [index, [label, config, admitted]] of cases.entries()) {
         const outcome = await scan(provider, join(base, `scratch-${String(index)}`), tree, 'secret-scan', config);
@@ -237,8 +243,8 @@ interface LineRun {
   readonly task: string | undefined;
   /** Why each check did not start at the base, by check id. */
   readonly base: ReadonlyMap<string, string>;
-  /** Why each check did not start at `verify`, by check id, over every iteration. */
-  readonly verify: ReadonlyMap<string, string>;
+  /** Why each check did not start at `verify`, by check id, one map per iteration. */
+  readonly verify: ReadonlyArray<ReadonlyMap<string, string>>;
   readonly driverCalls: number;
   readonly stored: string;
 }
@@ -274,7 +280,7 @@ async function lineOverRealScanners(prefix: string, files: Files, change: Files,
     return {
       task: Object.hasOwn(state.tasks, HELLO_TASK) ? state.tasks[HELLO_TASK] : undefined,
       base: new Map(baseRecord.unstarted.map((u) => [u.checkId, u.reason])),
-      verify: new Map(evidence.flatMap((b) => b.unstarted.map((u) => [u.checkId, u.reason] as const))),
+      verify: evidence.map((b) => new Map(b.unstarted.map((u) => [u.checkId, u.reason] as const))),
       driverCalls: requests.length,
       stored: JSON.stringify([baseRecord, evidence]),
     };
@@ -306,11 +312,14 @@ const REFUSED_WHERE_EVERY_SCAN_RUNS = runtime({
     // The base holds no source, so its scan has none to have read; the change writes the first.
     const atVerify = await lineOverRealScanners('r80-verify-', node, source, { secret: null, rules: RUBY });
     if (atVerify.base.size !== 0) throw new Error(`I5 control: a base with no source did not pass its scans: ${JSON.stringify([...atVerify.base])}`);
-    if (!names(atVerify.verify.get('static-analysis'), 'semgrep/semgrep', 'scanned none of the')) throw new Error(`I5: verify under rules that cover none of the change's source left ${JSON.stringify([...atVerify.verify])}`);
+    // Every iteration, not any one of them (gemini-7).
+    if (atVerify.verify.length === 0 || !atVerify.verify.every((iteration) => names(iteration.get('static-analysis'), 'semgrep/semgrep', 'scanned none of the'))) {
+      throw new Error(`I5: verify under rules that cover none of the change's source left ${JSON.stringify(atVerify.verify.map((iteration) => [...iteration]))}`);
+    }
     if (atVerify.task === 'passed') throw new Error('I5: a task whose static analysis read none of its source passed');
 
     const control = await lineOverRealScanners('r80-control-', node, source, { secret: null, rules: JAVASCRIPT });
-    if (control.task !== 'passed') throw new Error(`I5 control: the same run under rules that cover its source left its task ${String(control.task)}: ${JSON.stringify([[...control.base], [...control.verify]])}`);
+    if (control.task !== 'passed') throw new Error(`I5 control: the same run under rules that cover its source left its task ${String(control.task)}: ${JSON.stringify([[...control.base], control.verify.map((iteration) => [...iteration])])}`);
     for (const run of [atBase, baseSecret, atVerify, control]) {
       if (run.stored.includes(token) || run.stored.includes(proof.file)) throw new Error('I5: the seeded secret or its file reached a base record or an evidence bundle');
     }

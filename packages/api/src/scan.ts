@@ -32,6 +32,14 @@ export interface ScanOptions {
    * scanned whatever it is called (R36b review, codex-1 and gemini-1).
    */
   readonly installed: readonly string[];
+  /**
+   * The tree whose manifests name the stack a static-analysis scan must have
+   * read source of: the run's base for the line, which no task writes, and
+   * the scanned tree itself where nothing but the runtime wrote it. Never
+   * the tree a change wrote, or removing a manifest there would turn the
+   * check off (R80 review, codex-2 and gemini-4).
+   */
+  readonly stack: string;
 }
 
 /**
@@ -61,14 +69,15 @@ export const SET_ASIDE_SUFFIX = '.scan-set-aside';
  */
 async function setAsideNamed(root: string, names: readonly string[]): Promise<string | undefined> {
   if (names.length === 0) return undefined;
-  const wanted = new Set(names);
+  // By lower case: on a host whose filesystem folds case, a scanner in a container reads `.GITLEAKSIGNORE` as its own (gemini-5).
+  const wanted = new Set(names.map((name) => name.toLowerCase()));
   const visit = async (dir: string): Promise<string | undefined> => {
     const entries = await readdir(dir, { withFileTypes: true });
-    const present = new Set(entries.map((e) => e.name));
+    const present = new Set(entries.map((e) => e.name.toLowerCase()));
     for (const entry of entries) {
       let path = join(dir, entry.name);
-      if (wanted.has(entry.name)) {
-        if (present.has(`${entry.name}${SET_ASIDE_SUFFIX}`)) return path;
+      if (wanted.has(entry.name.toLowerCase())) {
+        if (present.has(`${entry.name}${SET_ASIDE_SUFFIX}`.toLowerCase())) return path;
         await rename(path, `${path}${SET_ASIDE_SUFFIX}`);
         path = `${path}${SET_ASIDE_SUFFIX}`;
       }
@@ -134,7 +143,7 @@ function named(scanner: SecurityScanner): string {
  */
 export function unableToFind(scanner: SecurityScanner, stdout: string, findings: readonly Finding[], source: readonly string[]): string | undefined {
   const { proof } = scanner;
-  if (proof !== null && !findings.some((f) => f.location.path === proof.file)) {
+  if (proof !== null && !findings.some((f) => f.location.path === proof.file && f.fingerprint === proof.fingerprint)) {
     return `${named(scanner)} did not report the secret the runtime seeded in the copy it scanned; rules that cannot find it cannot show the tree holds none`;
   }
   if (scanner.scanned === null) return undefined;
@@ -181,13 +190,13 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
       return { ok: false, at: 'provision', reason: `its copy of the tree could not set ${name} aside: the tree already holds ${name}${SET_ASIDE_SUFFIX}` };
     }
     const { proof } = scanner;
-    if (proof !== null && (await readdir(scratch.tree)).includes(proof.file)) {
+    if (proof !== null && (await readdir(scratch.tree)).some((name) => name.toLowerCase() === proof.file.toLowerCase())) {
       return { ok: false, at: 'provision', reason: `its copy of the tree could not hold the runtime's ${proof.file}: the tree already holds one` };
     }
     // After the tree's own were set aside, so each is the only file of its name the scanner reads.
     for (const own of scanner.ownInTree) await writeFile(join(scratch.tree, own.name), own.text, { flag: 'wx' });
     // Before the proof is written, which is the runtime's and no source of the tree.
-    const source = scanner.scanned === null ? [] : await filesWith(scratch.tree, await stackSource(scratch.tree));
+    const source = scanner.scanned === null ? [] : await filesWith(scratch.tree, await stackSource(options.stack));
     if (proof !== null) await writeFile(join(scratch.tree, proof.file), proof.text, { flag: 'wx' });
     await writeFile(join(scratch.config, scanner.configFile), rules);
     const spec: SandboxSpec = {

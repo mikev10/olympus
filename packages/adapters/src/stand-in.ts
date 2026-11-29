@@ -9,7 +9,7 @@
  * reports.
  */
 import {
-  derivedText, gitleaksRulesProblem, parseGitleaksReport, parseSemgrepReport, SCAN_PROOF_FILE, SECRET_SCANNER, semgrepRulesProblem, semgrepScanned,
+  derivedText, gitleaksRulesProblem, secretFingerprint, parseGitleaksReport, parseSemgrepReport, SCAN_PROOF_FILE, SECRET_SCANNER, semgrepRulesProblem, semgrepScanned,
   type SecurityScanner,
 } from './security.js';
 import { NPM_INSTALLER } from './install.js';
@@ -56,6 +56,8 @@ function script(pattern: RegExp, report: 'gitleaks' | 'semgrep'): string {
   ].join('\n');
 }
 
+const STAND_IN_PROOF = ['SEEDED', 'SECRET', derivedText('stand-in proof', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 20)].join('-');
+
 /** Stands in for gitleaks: the same markers, in-tree files, and report format, over `SEEDED_SECRET`. */
 export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
   kind: 'secret-scan',
@@ -66,7 +68,7 @@ export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
   rulesProblem: gitleaksRulesProblem,
   ownInTree: [],
   // The shape this stand-in finds, seeded as the real scanner's is, so a run on it is held to the same proof (D-R80-05).
-  proof: Object.freeze({ file: SCAN_PROOF_FILE, text: `${['SEEDED', 'SECRET', derivedText('stand-in proof', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 20)].join('-')}\n` }),
+  proof: Object.freeze({ file: SCAN_PROOF_FILE, text: `${STAND_IN_PROOF}\n`, fingerprint: secretFingerprint('seeded-secret', STAND_IN_PROOF) }),
   scanned: null,
   configFile: SECRET_SCANNER.configFile,
   invocation: () => ['node', '-e', script(SEEDED_SECRET, 'gitleaks')],

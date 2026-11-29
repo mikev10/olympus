@@ -116,8 +116,10 @@ export class ScriptedProvider implements SandboxProvider {
       return report;
     }
     if (!Array.isArray(findings)) return report;
-    const { SCAN_PROOF_FILE } = await adapters();
-    return JSON.stringify([...(findings as unknown[]), { RuleID: 'github-pat', File: SCAN_PROOF_FILE, StartLine: 1, Secret: 'seeded-by-the-runtime' }]);
+    const { SECRET_SCANNER } = await adapters();
+    const proof = SECRET_SCANNER.proof;
+    if (proof === null) return report;
+    return JSON.stringify([...(findings as unknown[]), { RuleID: 'github-pat', File: proof.file, StartLine: 1, Secret: proof.text.trim().split('=').at(-1) }]);
   }
   destroy(h: SandboxHandle): Promise<Teardown> {
     return Promise.resolve({ meter: { kind: 'unmetered' }, egress: this.#images.get(h) === this.auditImage ? this.auditEgress : { kind: 'none' } });

@@ -63,11 +63,14 @@ export interface SecurityScanner {
   /**
    * A file the runtime seeds at the root of the copy, holding a secret the
    * scanner's default rules report, or null for a scanner that finds no
-   * secrets. A report with no finding at `file` came from rules that cannot
-   * find, and is refused; every finding there is the runtime's own, and is
+   * secrets. `fingerprint` is the finding its default rule makes of that
+   * secret. A report with no such finding at `file` came from rules that
+   * cannot find it, and is refused: another finding there, such as one a rule
+   * of the configuration's own makes of the text beside the secret, proves
+   * nothing (codex-3). Every finding at `file` is the runtime's own, and is
    * removed before a result is built (R80).
    */
-  readonly proof: { readonly file: string; readonly text: string } | null;
+  readonly proof: { readonly file: string; readonly text: string; readonly fingerprint: string } | null;
   /**
    * The files `stdout` reports as scanned, as the tree names them, or
    * undefined when the report does not say; null for a scanner whose report
@@ -252,10 +255,8 @@ export function derivedText(label: string, alphabet: string, length: number): st
  * source reports it, and derived rather than drawn at random, so a scan is
  * the same scan twice (D-R80-02).
  */
-const SECRET_PROOF = Object.freeze({
-  file: SCAN_PROOF_FILE,
-  text: `TOKEN=${['ghp', derivedText('secret-scan proof', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 36)].join('_')}\n`,
-});
+const PROOF_TOKEN = ['ghp', derivedText('secret-scan proof', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 36)].join('_');
+const SECRET_PROOF = Object.freeze({ file: SCAN_PROOF_FILE, text: `TOKEN=${PROOF_TOKEN}\n`, fingerprint: secretFingerprint('github-pat', PROOF_TOKEN) });
 
 /**
  * gitleaks over the tree. `--config` always names the runtime's file, since
@@ -294,6 +295,9 @@ export const SECRET_SCANNER: SecurityScanner = {
  * (D-R17-03). With none at all Semgrep 1.95.0 applies a list of its own and
  * skips `test/`, `tests/`, `dist/`, `build/`, `vendor/` and `node_modules/`,
  * so the runtime writes an empty one, which skips nothing (run for R80).
+ * `--max-target-bytes 0` lifts the size above which Semgrep skips a file
+ * without an error: a source file over 1 MB was left out of the scan and of
+ * its findings (gemini-1, run for R80).
  */
 export const STATIC_ANALYSIS_SCANNER: SecurityScanner = {
   kind: 'static-analysis',
@@ -309,7 +313,7 @@ export const STATIC_ANALYSIS_SCANNER: SecurityScanner = {
   configFile: 'rules.yaml',
   invocation: (config) => [
     'semgrep', 'scan', '--config', config, '--json', '--metrics=off', '--disable-version-check',
-    '--disable-nosem', '--no-git-ignore', '--quiet', '.',
+    '--disable-nosem', '--no-git-ignore', '--max-target-bytes', '0', '--quiet', '.',
   ],
   completed: [0],
   parse: parseSemgrepReport,

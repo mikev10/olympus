@@ -46,7 +46,7 @@ async function scanListing(files: readonly string[], installed: readonly string[
   const scratch = join(root, 'scratch');
   const outcome = await scanTree({
     sandbox, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
-    check, scanner, limits: null, user: { uid: 1000, gid: 1000 }, installed,
+    check, scanner, limits: null, user: { uid: 1000, gid: 1000 }, installed, stack: tree,
   });
   expect(outcome.ok, JSON.stringify(outcome)).toBe(true);
   return sandbox.listed.split('\n').sort();
@@ -70,7 +70,7 @@ test('anything the install did not make is scanned, whatever it is named', async
 });
 
 // R80: a scan that could find nothing is refused, never read as clean.
-async function scanWith(files: Readonly<Record<string, string>>, scanner: SecurityScanner, config: string | null = null) {
+async function scanWith(files: Readonly<Record<string, string>>, scanner: SecurityScanner, config: string | null = null, stack?: string) {
   const tree = join(root, 'tree');
   await mkdir(tree, { recursive: true });
   for (const [name, text] of Object.entries(files)) {
@@ -82,7 +82,7 @@ async function scanWith(files: Readonly<Record<string, string>>, scanner: Securi
   const scratch = join(root, 'scratch');
   const outcome = await scanTree({
     sandbox, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
-    check, scanner, limits: null, user: { uid: 1000, gid: 1000 }, installed: [],
+    check, scanner, limits: null, user: { uid: 1000, gid: 1000 }, installed: [], stack: stack ?? tree,
   });
   return { outcome, listed: sandbox.listed };
 }
@@ -145,4 +145,41 @@ test('the scanner\'s own in-tree file replaces the tree\'s, which is set aside a
   const { outcome, listed } = await scanWith({ '.semgrepignore': 'src/\n', 'src/app.js': 'x\n' }, lists, RULES);
   expect(outcome.ok, JSON.stringify(outcome)).toBe(true);
   expect(listed.split('\n').sort()).toEqual(['.semgrepignore', '.semgrepignore.scan-set-aside', 'src/app.js']);
+});
+
+// R80 review fixes: each fails against the scan as first shipped.
+test('codex-3: a finding at the seeded file that is not the seeded secret does not prove the scanner', async () => {
+  const other: SecurityScanner = {
+    ...STAND_IN_SECRET_SCANNER,
+    parse: () => [{ rule: 'token-label', location: { path: SCAN_PROOF_FILE, line: 1 }, fingerprint: 'f'.repeat(64) }],
+  };
+  const { outcome } = await scanWith({ 'a.txt': 'x\n' }, other);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+});
+
+test('gemini-6: a secret the tree holds is still reported once the seeded one is removed', async () => {
+  const { outcome } = await scanWith({ 'a.txt': `${['SEEDED', 'SECRET', 'ABCDEFGHIJ0123456789'].join('-')}\n` }, STAND_IN_SECRET_SCANNER);
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(outcome.result.findings?.map((f) => f.location.path)).toEqual(['a.txt']);
+  expect(JSON.stringify(outcome.result)).not.toContain(SCAN_PROOF_FILE);
+});
+
+test('codex-2: the source a scan must have read is named by the stack tree, not by a manifest the scanned tree holds or lacks', async () => {
+  const stack = join(root, 'base');
+  await mkdir(stack, { recursive: true });
+  await writeFile(join(stack, 'package.json'), '{ "name": "x" }');
+  const readsNothing: SecurityScanner = { ...STAND_IN_STATIC_ANALYSIS_SCANNER, scanned: () => [] };
+  // The scanned tree has dropped its manifest; the base still names the stack.
+  const { outcome } = await scanWith({ 'src/app.js': 'module.exports = 1;\n' }, readsNothing, RULES, stack);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+});
+
+test('gemini-5: a scanner\'s in-tree file and the seeded file\'s name are matched whatever their case', async () => {
+  const lists: SecurityScanner = { ...STAND_IN_SECRET_SCANNER, proof: null, invocation: () => ['node', '-e', LIST], parse: () => [] };
+  const aside = await scanWith({ '.GITLEAKSIGNORE': 'x.py:github-pat:1\n', 'x.py': 'x\n' }, lists);
+  expect(aside.outcome.ok, JSON.stringify(aside.outcome)).toBe(true);
+  expect(aside.listed.split('\n').sort()).toEqual(['.GITLEAKSIGNORE.scan-set-aside', 'x.py']);
+  await rm(join(root, 'tree'), { recursive: true, force: true });
+  const clash = await scanWith({ [SCAN_PROOF_FILE.toUpperCase()]: 'mine\n' }, STAND_IN_SECRET_SCANNER);
+  expect(clash.outcome).toMatchObject({ ok: false, at: 'provision' });
 });
