@@ -1140,6 +1140,11 @@ on evidence the learner could not see, R7's held-out corpus, and one that
 improves a rate by shrinking what is measured — smaller tasks, fewer checks, a
 shorter suite — is refused (D-A-LC-05).
 
+How runs left unfinished count against a stack is decided here, before any
+proposal reads a per-stack rate: a party that controls when a run stops can
+keep its likely failures out of the sample (D-R18-06, issue #59, passed on
+by A-R41-01).
+
 ### R12 — Telemetry export (OpenTelemetry)
 
 **Spec:** `docs/plan/R12-telemetry.md`, written when the unit started (D-R12-01). Where this entry and the spec differ, the spec is the one verified against the code: no record timed a station, task, or attempt, so call and station times are contract amendments (A-R12-01, A-R12-02), and tool calls are the driver's account, exported as its claim.
@@ -3185,21 +3190,59 @@ Issues [#164](https://github.com/mikev10/olympus/issues/164),
 [#59](https://github.com/mikev10/olympus/issues/59),
 [#44](https://github.com/mikev10/olympus/issues/44).
 
-- **Order** (#164, #24): a decision carries a wall-clock `decidedAt` and no
-  sequence, so readers that want the latest one trust the host clock
-  (R37's triage, D-R37-04). Decisions get a recording order per run that
-  every "latest" reader uses. This changes a Vault contract type, so the
-  unit opens with an amendment.
-- **Completeness** (#24, #59): a decision can be lost between its effect and
-  its record, and outcomes miss records no run state references (evidence
-  written before its commit, an orphaned admission). #59's recorded owner
-  was R10, which shipped without it (D-R18-06); this unit takes it.
+- **Order** (#164, #24): the Vault lists a run's decisions in the order
+  recorded (A-R77-01), and four readers still pick the latest by the
+  wall-clock `decidedAt` (R37's triage, D-R37-04), so a host clock that
+  steps backward misorders them. Every "latest" reader takes the Vault's
+  order. A record stored before the order was kept is listed by
+  `decidedAt`, then hash, ahead of the rest. The decision gains no field.
+- **Completeness, read** (#59): the Vault lists a run's evidence, in the
+  order recorded, its violations, and its admission, whether or not run
+  state references them. Outcomes counts an attempt whose bundle was
+  written before its commit, and names the stack of a run with an
+  admission and no state. #59's recorded owner was R10, which shipped
+  without it (D-R18-06); this unit takes it.
+- **Completeness, write** (#24, #59): a resume finishes a record stored
+  before a stop. A violation with no decision is given one, and a bundle
+  run state does not reference is adopted with its verdict derived again,
+  so one attempt is one bundle.
+- **Egress** (#24): the runtime records a decision when a sandbox with a
+  proxy starts and another when its verdicts are written, with the proxy's
+  closing count. An opening with no closing is reported by outcomes as
+  verdicts that never reached the record.
 - **Content** (#44): a credential in a file name reaches the Vault through
-  the diff record (D-R17-08). A path the secret scanner flags is refused or
-  redacted before it reaches the record.
+  the diff record (D-R17-08). Where a run declares a secret scan, the
+  changed paths go through it before any record names one. A hit fails
+  the iteration, and the records it writes hold the path redacted.
 
-**Out of scope:** authenticating the store's history against tampering
-(R49).
+The unit opens with an amendment, A-R41-01 in `docs/decisions/R41.md`,
+which records each choice and what was rejected.
+
+**Out of scope:**
+
+- Authenticating the store's history against tampering (R49).
+- A secret in a check's output or in the agent's claim. Both are stored as
+  written.
+- A name scan for a run that declares no secret scan.
+- Recovering egress verdicts from a container left behind by a stopped
+  process. The gap is reported, not filled.
+- How runs left unfinished count against a stack (R11).
+
+**Done when:** `node scripts/local-check.ts full` passes, and within it a
+registry entry for each of these, each seen failing on the old code first:
+of two decisions, the one recorded later and stamped earlier is the one
+`status`, a retry, and outcomes read as latest; a bundle written and never
+committed is counted as an attempt; a run with an admission and no state
+reports its stack; a violation stored with no decision has one after a
+resume; a sandbox opened and never closed is reported; and after a build
+that names a file for a credential, no object in the store holds it.
+
+**Gate paths:** `packages/vault/src/types.ts`, for the three read methods,
+the two decision causes, and the order promised for older records;
+`packages/conformance/`, for the entries; and
+`packages/adapters/src/types.ts` or `packages/integrity/src/types.ts` if
+the name scan needs a field there. The pull request carries the
+`gate-change` label.
 
 **Why M2:** status, retries, and outcomes all read "the latest decision",
 and R2's numbers are only as complete as the record.

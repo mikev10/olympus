@@ -92,6 +92,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R38.md](R38.md) | R38: Paid driver evidence that does not flake |
 | [R39.md](R39.md) | R39: Tests that cannot pass by accident |
 | [R40.md](R40.md) | R40: Admission enforces the readiness ceiling |
+| [R41.md](R41.md) | A-R41-01: what R41 builds, and the contract changes it opens with |
 | [R44.md](R44.md) | A-R44-01: R44 splits, and what R44a opens with |
 | [R44a.md](R44a.md) | R44a: What a drafted check may be judged by |
 | [R47.md](R47.md) | A-R47-01: what R47 builds, and the contract changes it opens with |
