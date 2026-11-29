@@ -4307,10 +4307,41 @@ What the unit delivers:
 - A pinned secret-scan config is proved able to find before it is trusted:
   the runtime runs the pinned scanner with the pinned config over a tree it
   seeds with a secret the default rules report, and refuses the run when
-  the secret is not found. Whether every config must extend the default
-  rule set, so that the proof covers all of them, is decided at start; the
-  issue leans that way.
+  the secret is not found. Every pinned config must extend the default
+  rule set, so that the proof covers all of them (A-R80-01).
 - Each refusal names the scanner and the reason. Neither is a warning.
+
+**Decided at start** (A-R80-01, confirmed 2026-11-28):
+
+- A static-analysis scan is refused when the tree holds source of its stack
+  and the scanner's report lists none of that source as scanned. An empty
+  list is one case of it: a rule set for `json` reads a Node.js tree's
+  `package.json` and none of its code.
+- The runtime writes its own empty `.semgrepignore` into the copy it scans.
+  With the tree's own set aside and none in its place, Semgrep falls back to
+  a built-in list and skips `test/`, `tests/`, `dist/`, `build/`, `vendor/`
+  and `node_modules/`, so code a change wrote there was never read.
+- The secret is seeded into the copy every secret scan already scans, at the
+  base, at `verify` and in the nightly sweep. The report must hold it, and
+  the runtime removes it before any finding is stored. A configuration that
+  does not extend the default set is refused before any scan, at each point
+  R47 refuses rules that hold none.
+
+**Done when:** through the real images, rules that cover none of a tree's
+source are refused at the base, at `verify` and in the nightly sweep, each
+naming the scanner and the reason, and the same rules over a tree that
+holds no source of its stack are not; a report that does not say what it
+scanned is refused; source under `test/` and `dist/` is scanned; each of
+#297's three catch-all configurations is refused; a configuration of its own
+rules alone is refused at each admission point; the default configuration
+and one with a path allowlist for fixtures pass; the seeded secret is in no
+finding and no stored output; and deleting either check fails an assertion.
+
+**Gate paths:** `packages/conformance/`, for those assertions. The pull
+request carries the `gate-change` label and the squash body carries
+`Gate-Change: acknowledged`. No contract file changes: each refusal travels
+as the reason a check did not start, and as `scan-failed` in the nightly
+record.
 
 **Out of scope:** judging whether a rule is any good; inline
 `gitleaks:allow` comments, which the runtime's arguments already ignore;

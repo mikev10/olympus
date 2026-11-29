@@ -242,3 +242,11 @@ Found by R58's external review (codex-2, codex-3), which carried `scripts/local-
 - **Cost of the choice:** the second reviewing family reasons less deeply than Neon's default. D-TOOLING-25 chose Neon for strength, so this gives some of that back. Whether `medium` finds less is not measured.
 - **Not verified until the next paid run:** that `medium` leaves room for a reply on a payload of this size, and how many thinking tokens it uses. It is a request to the model and no guarantee. A reply still cut off is still `FAILED`, as it was here. `ASSUMED_OUTPUT_TOKENS` in `cost.ts` stays at 36,500 until that run reports.
 - **Reverse:** remove `thinkingConfig` from `geminiRequest`.
+
+### D-TOOLING-27: the level is `low`, on the maintainer's word
+
+- **Problem:** D-TOOLING-26 set `medium` and could not show that it leaves room for a reply; only a paid run on a payload of R44a's size would. A third failed run on that bundle costs about as much as the first two and delays the unit again.
+- **Chosen:** `thinkingLevel: "low"`, the least `gemini-4-neon` takes. The maintainer chose it on 2026-11-29, to be tried before `medium`. A request of a few tokens with the runner's key showed the API accepts it (HTTP 200, `finishReason: STOP`).
+- **Cost of the choice:** the second reviewing family reasons least deeply of the levels Neon offers. Whether it finds less than `medium` or `high` would is not measured. Cross-family agreement and the Codex review carry what this gives up.
+- **Not verified until the next paid run:** that a reply fits, and how many thinking tokens `low` uses on a full bundle. That run's `thoughtsTokenCount` says how much room there is, and whether `medium` would also have fit.
+- **Reverse:** set `GEMINI_THINKING_LEVEL` back to `medium`, once a run at `low` shows thinking well under the output limit.

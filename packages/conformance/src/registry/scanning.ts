@@ -168,7 +168,8 @@ const AUDIT_HOST_IS_THE_AUDITORS = runtime({
 });
 
 const GITLEAKS_NO_RULES = 'title = "no rules"\n';
-const GITLEAKS_ONE_RULE = '[[rules]]\nid = "github-pat"\nregex = \'\'\'ghp_[0-9a-zA-Z]{36}\'\'\'\n';
+/** A rule of its own beside the default set, which every configuration extends since R80. */
+const GITLEAKS_ONE_RULE = '[extend]\nuseDefault = true\n\n[[rules]]\nid = "own-token"\nregex = \'\'\'MYCO-[0-9]{12}\'\'\'\n';
 const SEMGREP_NO_RULES = 'rules: []\n';
 const SEMGREP_ONE_RULE = 'rules:\n  - id: os-system\n    pattern: os.system(...)\n    message: shell\n    languages: [python]\n    severity: ERROR\n';
 /** A token gitleaks' default rules call a GitHub personal access token. It grants nothing. */
@@ -243,7 +244,7 @@ const EMPTY_RULES_REFUSED = runtime({
 const EMPTY_RULES_REAL_SCANNERS = runtime({
   id: 'I8.empty-rules-check-agrees-with-the-real-scanners',
   title:
-    "the pinned gitleaks, given a configuration with no rule and no extension of the default set, exits as a completed scan reporting nothing over a tree that holds a token its default rules report, which is why such rules are refused before a scan; and every rules text the admission check accepts is one the pinned scanner runs to a whole report, while Semgrep over an empty rule list does not complete",
+    "the pinned gitleaks, given a configuration with no rule and no extension of the default set, reports nothing over a tree that holds a token its default rules report, the secret the runtime seeds included, so its scan is refused (R80), which is why such rules are refused before a scan; and every rules text the admission check accepts is one the pinned scanner runs to a whole report, while Semgrep over an empty rule list does not complete",
   timeoutMs: 600_000,
   run: async () => {
     const { scanTree, SCANNERS, scannerFor } = await api();
@@ -253,20 +254,22 @@ const EMPTY_RULES_REAL_SCANNERS = runtime({
       const tree = dirs.workspace;
       await writeFile(join(tree, 'x.py'), `import os\nTOKEN = '${PAT}'\nos.system(TOKEN)\n`);
       let n = 0;
-      const scan = async (kind: 'secret-scan' | 'static-analysis', config: string | null): Promise<number | null> => {
+      const scan = async (kind: 'secret-scan' | 'static-analysis', config: string | null): Promise<number | null | 'could-not-find'> => {
         const scratch = join(base, `scratch-${String(n += 1)}`);
         await mkdir(scratch, { recursive: true });
         const check: SecurityCheckSpec = { id: kind, kind, image: kind === 'secret-scan' ? SECRET_SCAN_IMAGE : STATIC_ANALYSIS_IMAGE, config, required: true, timeoutMs: 300_000 };
         const outcome = await scanTree({
           sandbox: provider, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
-          check, scanner: scannerFor(kind, SCANNERS), limits: { cpus: 1, memoryMb: 1024, pids: 256 }, user, installed: [],
+          check, scanner: scannerFor(kind, SCANNERS), limits: { cpus: 1, memoryMb: 1024, pids: 256 }, user, installed: [], stack: tree,
         });
+        // A report without the secret the runtime seeded is a scan that ran and could find nothing (R80).
+        if (!outcome.ok && outcome.reason.includes('did not report the secret the runtime seeded')) return 'could-not-find';
         if (!outcome.ok) throw new Error(`R47: the ${kind} scan did not run: ${outcome.reason}`);
         return outcome.result.findings === null ? null : outcome.result.findings.length;
       };
-      const cases: ReadonlyArray<readonly ['secret-scan' | 'static-analysis', string | null, number | null]> = [
-        // The hole: a completed scan, nothing found, over a tree holding the token.
-        ['secret-scan', GITLEAKS_NO_RULES, 0],
+      const cases: ReadonlyArray<readonly ['secret-scan' | 'static-analysis', string | null, number | null | 'could-not-find']> = [
+        // The hole: a completed scan, nothing found, over a tree holding the token and the seeded secret.
+        ['secret-scan', GITLEAKS_NO_RULES, 'could-not-find'],
         ['secret-scan', null, 1],
         ['secret-scan', GITLEAKS_ONE_RULE, 1],
         // Semgrep does not complete over no rule; the admission check says so before it runs.
