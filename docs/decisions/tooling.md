@@ -232,3 +232,21 @@ Found by R58's external review (codex-2, codex-3), which carried `scripts/local-
 - **Not verified until the first paid run:** that Neon's reply parses as the old model's did (thought parts flagged `thought: true`, a `finishReason`, `modelVersion`); how much thinking it uses, which the 36,500-token output estimate assumes from Gemini 3.1 Pro; and its bytes-per-token ratio, which the 3.16 in `cost.ts` assumes. The first review run on Neon reports all three, and `cost.ts` is corrected from its manifest.
 - **Limit:** a model named with no version suffix can change under the name. `modelVersion` in each manifest records what answered.
 - **Reverse:** revert this commit. `gemini-3.1-pro-preview` was still on the model list on 2026-11-28.
+
+### D-TOOLING-26: the review runner asks Gemini for `medium` thinking
+
+- **Problem:** R44a's review was the first on `gemini-4-neon`. Both of its Gemini runs came back `FAILED` with `MAX_TOKENS` and no reply. Each took in the whole payload (79,318 input tokens for 281,720 bytes) and reported `thoughtsTokenCount: 65536`, the entire output limit (`docs/reviews/2026-11-28-R44a-judged-checks-review-gemini.session.jsonl` and its `.attempt-1`). D-TOOLING-25 had left how much Neon thinks as not verified until the first paid run.
+- **Verified:** Google's thinking guide, read on 2026-11-28, says Neon thinks at `high` by default, that thinking cannot be turned off on any Gemini 4 model, that `maxOutputTokens` counts thought tokens and is the only hard limit, and that the remedy for a reply cut off while thinking is a lower `thinkingLevel`. Neon takes `low`, `medium`, `high` and `xhigh`. `thinkingBudget` is deprecated for Gemini 4. Two requests of a few tokens each, sent with the runner's key, showed that `generationConfig.thinkingConfig.thinkingLevel: "medium"` is accepted (HTTP 200, `finishReason: STOP`) and that a value the API does not know is refused (HTTP 400), so the field is read and not ignored.
+- **Chosen:** every Gemini request carries `thinkingLevel: "medium"`. The output limit stays at the model's ceiling.
+- **Rejected:** `low`, which gives up more of the reviewer's reasoning than one failure justifies. Raising the output limit, which is already the ceiling. Reading a reply across several continued calls, which Google offers for long output: it would make one review several requests, and the runner's evidence rests on one. Going back to Hydrogen or to Gemini 3.1 Pro, which is the maintainer's choice of adversary and not this change's.
+- **Cost of the choice:** the second reviewing family reasons less deeply than Neon's default. D-TOOLING-25 chose Neon for strength, so this gives some of that back. Whether `medium` finds less is not measured.
+- **Not verified until the next paid run:** that `medium` leaves room for a reply on a payload of this size, and how many thinking tokens it uses. It is a request to the model and no guarantee. A reply still cut off is still `FAILED`, as it was here. `ASSUMED_OUTPUT_TOKENS` in `cost.ts` stays at 36,500 until that run reports.
+- **Reverse:** remove `thinkingConfig` from `geminiRequest`.
+
+### D-TOOLING-27: the level is `low`, on the maintainer's word
+
+- **Problem:** D-TOOLING-26 set `medium` and could not show that it leaves room for a reply; only a paid run on a payload of R44a's size would. A third failed run on that bundle costs about as much as the first two and delays the unit again.
+- **Chosen:** `thinkingLevel: "low"`, the least `gemini-4-neon` takes. The maintainer chose it on 2026-11-29, to be tried before `medium`. A request of a few tokens with the runner's key showed the API accepts it (HTTP 200, `finishReason: STOP`).
+- **Cost of the choice:** the second reviewing family reasons least deeply of the levels Neon offers. Whether it finds less than `medium` or `high` would is not measured. Cross-family agreement and the Codex review carry what this gives up.
+- **Not verified until the next paid run:** that a reply fits, and how many thinking tokens `low` uses on a full bundle. That run's `thoughtsTokenCount` says how much room there is, and whether `medium` would also have fit.
+- **Reverse:** set `GEMINI_THINKING_LEVEL` back to `medium`, once a run at `low` shows thinking well under the output limit.

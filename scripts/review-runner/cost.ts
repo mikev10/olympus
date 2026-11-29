@@ -37,7 +37,9 @@ const OUTPUT_PER_MILLION = 15;
  * Output a run is assumed to bill: the most thinking any run has used (34,274
  * tokens, I1a) rounded up, plus a reply larger than any yet returned (1,329,
  * P12). Both were measured on Gemini 3.1 Pro. An estimate, never a cap: the
- * request still allows 65,536.
+ * request still allows 65,536, and `gemini-4-neon` at its default thinking
+ * level used all of it twice (D-TOOLING-26). What it uses at `low` (D-TOOLING-27) is
+ * read from the first run that counts.
  */
 const ASSUMED_OUTPUT_TOKENS = 36_500;
 
