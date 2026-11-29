@@ -161,7 +161,7 @@ export type NameScanOutcome =
  */
 export async function scanNames(options: Omit<ScanOptions, 'tree' | 'installed'> & { readonly paths: readonly string[] }): Promise<NameScanOutcome> {
   const { scanner, check } = options;
-  const read = scanner.secrets;
+  const read = scanner.secrets === undefined ? undefined : (stdout: string) => scanner.secrets?.(stdout);
   if (read === undefined) {
     return { ok: false, at: 'provision', reason: `the scanner of ${check.kind} check ${check.id} does not report what it matched, so a path that names a secret could not be redacted` };
   }

@@ -357,8 +357,8 @@ export async function egressBracketScenario(): Promise<void> {
     const opening = decisions[opened];
     const closing = decisions[closed];
     if (opening?.decision.cause !== 'egress-opened' || closing?.decision.cause !== 'egress-closed') throw new Error('R41: unreachable');
-    if (opening.decision.decidedBy !== 'line' || opening.taskId !== HELLO_TASK || opening.station !== 'build') throw new Error(`R41: the opening is ${JSON.stringify(opening)}`);
-    if (closing.decision.decidedBy !== 'egress-proxy' || closing.decision.sandbox !== opening.decision.sandbox || closing.decision.connections !== 2 || closing.taskId !== HELLO_TASK) {
+    if ((opening.decision.decidedBy as string) !== 'line' || opening.taskId !== HELLO_TASK || opening.station !== 'build') throw new Error(`R41: the opening is ${JSON.stringify(opening)}`);
+    if ((closing.decision.decidedBy as string) !== 'egress-proxy' || closing.decision.sandbox !== opening.decision.sandbox || closing.decision.connections !== 2 || closing.taskId !== HELLO_TASK) {
       throw new Error(`R41: the closing is ${JSON.stringify(closing)}, for opening ${opening.decision.sandbox}`);
     }
     if (connections.length !== 2 || connections.some((i) => i < opened || i > closed)) throw new Error(`R41: the connections are recorded at ${JSON.stringify(connections)}, outside the opening at ${String(opened)} and the closing at ${String(closed)}`);
@@ -398,7 +398,7 @@ export const SANDBOX_OPENED_AND_NEVER_CLOSED_IS_REPORTED: LocalAssertion = runti
 // ---------------------------------------------------------------------------
 
 /** Matches the stand-in secret scanner's one rule, and is a file name on every host. */
-const NAMED_SECRET = `SEEDED-SECRET-${'R41NAMEDCREDENTIAL00'}`;
+const NAMED_SECRET = 'SEEDED-SECRET-R41NAMEDCREDENTIAL00';
 
 export const CREDENTIAL_IN_A_FILE_NAME_REACHES_NO_RECORD: LocalAssertion = runtime({
   id: 'I5.credential-in-a-file-name-reaches-no-record',
