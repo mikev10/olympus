@@ -118,12 +118,13 @@ import type {
   TaskStatus,
   VaultRef,
 } from '@olympus-ai/core';
-import type { CheckResult, CheckSpec, IntegrityViolation, SecurityCheckSpec, TamperReport } from '@olympus-ai/integrity';
-import { scanTree } from './scan.js';
-import { denialRefusal, isSecurityCheck, scannerFor, securityShortfall, specPartRefusal, type SecurityPart } from './security.js';
+import type { CheckResult, CheckSpec, Finding, IntegrityViolation, SecurityCheckSpec, TamperReport } from '@olympus-ai/integrity';
+import { scanNames, scanTree } from './scan.js';
+import { denialRefusal, isSecurityCheck, renderFindings, scannerFor, securityShortfall, specPartRefusal, type SecurityPart } from './security.js';
+import { namedSecrets, nameSecrets, redact } from './redaction.js';
 import { baseRefusal, declaredChecks } from './base.js';
 import { readUsage } from './cost.js';
-import { recordDecision, recordEgress, stationDecider } from './decisions.js';
+import { openEgress, recordDecision, recordEgress, stationDecider } from './decisions.js';
 import { requiredShortfall } from './gate.js';
 import type { EgressPolicy, ExecResult, RelayMeter, SandboxHandle, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
 import { splitFrontMatter } from '@olympus-ai/compiler';
@@ -218,6 +219,15 @@ export interface LineContext {
   /** Replaced by every commit. */
   state: RunState;
   /**
+   * On a resume, the hashes of the bundles the Vault held and run state did
+   * not reference when it began: each a verify that stopped before its
+   * commit. `verify` adopts one for the task it was written for and removes
+   * that task's from here, so a bundle is adopted once, by the verify that
+   * replays the one that wrote it, and a bundle this drive writes is never
+   * among them (A-R41-01).
+   */
+  readonly adoptable?: Set<string>;
+  /**
    * Asked between steps, never during one: a cancellation it returns is
    * committed by the line itself, so no step in flight loses a commit to a
    * version race, and the usage record of a call already made is kept (D-P9-04).
@@ -289,10 +299,13 @@ export async function runLine(ctx: LineContext, changed: readonly TamperedPath[]
         }
         break;
       }
-      case 'verify':
+      case 'verify': {
         task = step.task.id;
-        refusal = await verify(ctx, step.task);
+        const made = await verify(ctx, step.task);
+        // A refusal can quote a changed path; one that names a secret leaves here as its records hold it (R41).
+        refusal = made === undefined ? undefined : redact(made, namedSecrets(ctx.components.vault));
         break;
+      }
       case 'review':
         task = step.task.id;
         refusal = await review(ctx, step.task);
@@ -898,7 +911,8 @@ async function gateRetry(ctx: LineContext, task: Task): Promise<string | undefin
     if (d.taskId !== task.id) continue;
     const gate = d.decision.cause === 'station-refused' && d.decision.refusal.reason === 'gate-failed';
     if (!gate && d.decision.cause !== 'task-conflict') continue;
-    if (latest === null || d.decidedAt >= latest.decidedAt) latest = d;
+    // The last recorded: the Vault lists decisions in that order, and a host clock that stepped back does not reorder them (A-R41-01, #164).
+    latest = d;
   }
   if (latest?.decision.cause !== 'station-refused' || latest.decision.refusal.reason !== 'gate-failed') return undefined;
   return gateRetrySuffix(latest.decision.refusal.failed);
@@ -1210,7 +1224,11 @@ export async function runTask(
   // The call is recorded before it is made: a process stop during it leaves this record and nothing after it, and a resume finds it (D-I1a-12).
   // Its start is the runtime's clock, never the driver's account of how long it took (I2, A-R12-01).
   const startedAt = new Date().toISOString();
+  const site = { vault: ctx.components.vault, runId: ctx.run.id, taskId: task.id, station: ctx.state.station };
+  let opened: string | null;
   try {
+    // A sandbox with a proxy is opened in the record before the call can connect through it (A-R41-01).
+    opened = await openEgress(site, { egress: egressFor(scope.network) });
     await recordPending(ctx, task, model, role, driver.provenanceId(), image, startedAt);
   } catch (error) {
     await sandbox.destroy(handle).catch(() => undefined);
@@ -1253,8 +1271,7 @@ export async function runTask(
       { cause: error },
     );
   }
-  const site = { vault: ctx.components.vault, runId: ctx.run.id, taskId: task.id, station: ctx.state.station };
-  await recordEgress(site, teardown.egress);
+  await recordEgress(site, teardown.egress, opened);
   const { meter } = teardown;
   const usage = await recordUsage(ctx, task, meter, model, role, driver.provenanceId(), image, ended(startedAt));
   // A call whose relay refused anything is a decision the relay made, recorded as a count against its usage record (D-P14-05).
@@ -1811,6 +1828,10 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
 
   const { start, work } = attemptPaths(workspaces, ctx.run.id, task.id, attemptsOf(ctx.state, task).iterations);
   const written = await ownDiff(start, work);
+  // A file's name is the agent's to choose, so the changed paths are read by the run's secret scan before any record
+  // names one. A secret found is named to the Vault this line writes through, and fails this iteration's gate below (R41).
+  const named = await scanChangedPaths(ctx, task, written.map((entry) => entry.path));
+  if (!named.ok) return spendRetry(ctx, task, named.reason);
   // A path the role is not given, written or created, is refused: an omitted file is never replaced unseen (D-R10-05).
   const sensitive = withheldOf(withheldGlobs(ctx, task.role), written.map((entry) => entry.path));
   if (sensitive.length > 0) return recordEscape(ctx, task, sensitive);
@@ -1843,6 +1864,23 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
   await materialize(workspaces, ctx.run.id, tree, diff, (path) => (fromTask.has(path) ? work : prior.tree));
   const built = await tamperedIn(ctx, tree);
   if (built.length > 0) return recordTamper(ctx, 'verify', task, built, { phase: 'tree' });
+  // The `test-design` exit is not crossed without a base record, so a task at verify has one (D-A-BF-01).
+  const baseRun = await vault.readBaseRun(ctx.run.id, testDraftOf(ctx));
+  if (baseRun === null) throw new Error(`line: run ${ctx.run.id} reached verify with no base record`);
+  const baseRecord = await readRecord<BaseRunRecord>(ctx, baseRun);
+  // Results stay aligned with the specs by position, never matched up by id afterwards.
+  const specs = ctx.checks;
+  // A bundle this verify wrote before a stop took its commit is finished, not written again: its verdict is derived
+  // from what it holds and the base record, as it was the first time, and no check runs twice (A-R41-01).
+  const stored = await storedBundle(ctx, task, diffSha256, baseRun);
+  if (stored !== null) {
+    const since = [...(await tamperedPaths(ctx)), ...(await tamperedIn(ctx, tree))];
+    if (since.length > 0) return recordTamper(ctx, 'verify', task, since, { phase: 'after-checks', checks: [...stored.bundle.checks] });
+    // A stored bundle holds its results by id, which admission holds unique across both manifests.
+    const held = specs.map((check) => stored.bundle.checks.find((r) => r.checkId === check.id));
+    const failed = failedChecks(ctx, specs, held, baseRecord, stored.bundle.tamper, named.findings);
+    return settle(ctx, task, stored.ref, failed, [...stored.bundle.unstarted], await gateRecorded(ctx, task, failed, baseRecord));
+  }
   // R34: the tree's lockfile, the change's included, is installed by the runtime, and every
   // dependency tree base or task left is replaced by that install before any check runs.
   const installed = await installInto(ctx, tree, basePath(workspaces, ctx.run.id), task.id, ctx.state.station);
@@ -1858,8 +1896,6 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
     markers: [...new Set(security.map((c) => c.kind))].map((kind) => ({ kind, markers: scannerFor(kind, ctx.components.scanners).markers })),
   });
 
-  // Results stay aligned with the specs by position, never matched up by id afterwards.
-  const specs = ctx.checks;
   const results: Array<CheckResult | undefined> = [];
   const unstarted: UnstartedCheck[] = [];
   // Each check gets a sandbox of its own, whose wall clock is the check's pinned timeout. A check
@@ -1869,7 +1905,7 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
   for (const [index, check] of specs.entries()) {
     if (isSecurityCheck(check)) {
       const scanned = await runSecurity(ctx, tree, installed.ok ? installed.trees : [], diffSha256, index, check, task.id);
-      if (scanned.ok) results.push(scanned.result);
+      if (scanned.ok) results.push(withNamed(scanned.result, named.findings.get(check.id)));
       else if (scanned.at === 'provision') return spendRetry(ctx, task, scanned.reason);
       else {
         results.push(undefined);
@@ -1935,18 +1971,7 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
   const after = [...(await tamperedPaths(ctx)), ...(await tamperedIn(ctx, tree))];
   if (after.length > 0) return recordTamper(ctx, 'verify', task, after, { phase: 'after-checks', checks });
 
-  // The `test-design` exit is not crossed without a base record, so a task at verify has one (D-A-BF-01).
-  const baseRun = await vault.readBaseRun(ctx.run.id, testDraftOf(ctx));
-  if (baseRun === null) throw new Error(`line: run ${ctx.run.id} reached verify with no base record`);
-  const baseRecord = await readRecord<BaseRunRecord>(ctx, baseRun);
-  const failed: FailedCheck[] = [];
-  specs.forEach((check, i) => {
-    // A security check is judged by its findings against the base's, never by its exit code alone (D-A-SC-02).
-    const shortfall = isSecurityCheck(check)
-      ? securityShortfall(check, results[i], baseRecord.checks.find((r) => r.checkId === check.id)?.findings ?? [], scannerFor(check.kind, ctx.components.scanners), tamper)
-      : requiredShortfall(check, results[i]);
-    if (shortfall !== undefined) failed.push(shortfall);
-  });
+  const failed = failedChecks(ctx, specs, results, baseRecord, tamper, named.findings);
   const differences = claimEvidenceDiff(result.claim, own);
   if (differences.length > 0) {
     // Recorded, and deliberately not entered in run state: every entry there halts the run, and a
@@ -1985,22 +2010,181 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
     contractVersion: driver.contractVersion,
   };
   const ref = await vault.writeEvidence(evidence);
+  return settle(ctx, task, ref, failed, unstarted, false);
+}
+
+/**
+ * The end of a verify whose bundle is in the Vault: the gate's decision, and
+ * the commit that references the bundle. `gateIsRecorded` is true only for
+ * an adopted bundle whose decision the stopped verify already wrote.
+ */
+async function settle(ctx: LineContext, task: Task, ref: VaultRef, failed: FailedCheck[], unstarted: UnstartedCheck[], gateIsRecorded: boolean): Promise<StationRefusal | undefined> {
+  const { vault } = ctx.components;
   // The status follows the verdict and nothing else (I2). A failure with no iteration left parks the task;
   // an iteration a conflict sent back was judged by no gate and spends none of them (D-R4-03).
   const spent = gatedIterations(attemptsOf(ctx.state, task));
   const status: TaskStatus = failed.length === 0 ? 'passed' : spent >= STATION_CONTRACTS[task.station].maxIterations ? 'parked' : 'failed';
   // A failed gate is a decision, recorded before the status it sets is committed, at every iteration, so each failure is counted by its cause (R17, D-R17-06).
   if (failed.length > 0) {
-    await recordDecision(
-      { vault, runId: ctx.run.id, taskId: task.id, station: 'verify' },
-      { cause: 'station-refused', decidedBy: 'line', refusal: { ok: false, reason: 'gate-failed', failed, message: `the gate failed on ${failed.map((f) => `${f.checkId} (${f.cause})`).join(', ')}` } },
-    );
+    if (!gateIsRecorded) {
+      await recordDecision(
+        { vault, runId: ctx.run.id, taskId: task.id, station: 'verify' },
+        { cause: 'station-refused', decidedBy: 'line', refusal: { ok: false, reason: 'gate-failed', failed, message: `the gate failed on ${failed.map((f) => `${f.checkId} (${f.cause})`).join(', ')}` } },
+      );
+    }
     ctx.onGateFailed?.(task.id, gateFailure(failed, unstarted));
   }
   // The station machine returns this park to the line on its next step; it is recorded here, first.
   if (status === 'parked') await park(ctx, task, { evidence: ref }, 'iterations-exhausted');
   else await commit(ctx, { tasks: { [task.id]: status }, evidence: ref });
   return undefined;
+}
+
+/**
+ * The checks that fail the gate, from each check's result, the base record,
+ * and the tamper report: everything a bundle holds, so a stored bundle's
+ * verdict is derived again exactly as it was the first time (I2, A-R41-01).
+ * `results` is aligned with `specs` by position.
+ */
+function failedChecks(
+  ctx: LineContext, specs: readonly CheckSpec[], results: ReadonlyArray<CheckResult | undefined>, baseRecord: BaseRunRecord,
+  tamper: Pick<TamperReport, 'suppressionMarkersAdded'>, named: ReadonlyMap<string, readonly Finding[]>,
+): FailedCheck[] {
+  const failed: FailedCheck[] = [];
+  specs.forEach((check, i) => {
+    const result = results[i];
+    // A security check is judged by its findings against the base's, never by its exit code alone (D-A-SC-02).
+    // A changed path that names a secret fails the scan that read it, whatever the base held and whatever `required` says (A-R41-01).
+    const shortfall = isSecurityCheck(check)
+      ? securityShortfall(check, result, baseRecord.checks.find((r) => r.checkId === check.id)?.findings ?? [], scannerFor(check.kind, ctx.components.scanners), tamper)
+        ?? (named.has(check.id) ? { checkId: check.id, exitCode: result?.exitCode ?? null, cause: 'new-finding' as const } : undefined)
+      : requiredShortfall(check, result);
+    if (shortfall !== undefined) failed.push(shortfall);
+  });
+  return failed;
+}
+
+/** What the run's secret scans made of the changed paths: each declaring check's findings, or why one could not read them. */
+type NamedPaths =
+  | { readonly ok: true; readonly findings: ReadonlyMap<string, readonly Finding[]> }
+  | { readonly ok: false; readonly reason: string };
+
+/**
+ * Puts the changed paths through every secret scan the run declares, as the
+ * content of one file (R41, A-R41-01). A secret one finds is named to the
+ * line's Vault at once, so no record written from here on holds it, and is
+ * returned as that check's finding at line 0 of the path, redacted: a
+ * finding in a name has no line. A run that declares no secret scan scans no
+ * names. A scan that could not read the paths is no scan, and the caller
+ * spends the attempt without recording one (I5).
+ */
+async function scanChangedPaths(ctx: LineContext, task: Task, paths: readonly string[]): Promise<NamedPaths> {
+  const { sandbox, vault, workspaces, profile } = ctx.components;
+  const findings = new Map<string, readonly Finding[]>();
+  if (paths.length === 0) return { ok: true, findings };
+  for (const [index, check] of ctx.checks.entries()) {
+    if (!isSecurityCheck(check) || check.kind !== 'secret-scan') continue;
+    const scanned = await scanNames({
+      sandbox,
+      scratch: scanPaths(workspaces, ctx.run.id, 'names', index),
+      check,
+      scanner: scannerFor(check.kind, ctx.components.scanners),
+      limits: profile === null ? null : profile.limits,
+      user: workspaces.user,
+      paths,
+    });
+    if (scanned.ok || scanned.at === 'exec') await recordEgress({ vault, runId: ctx.run.id, taskId: task.id, station: ctx.state.station }, scanned.egress);
+    if (!scanned.ok) return { ok: false, reason: `check ${check.id} could not read the changed paths for a secret in a name: ${scanned.reason}` };
+    if (scanned.secrets.length === 0) continue;
+    nameSecrets(vault, scanned.secrets);
+    findings.set(check.id, scanned.secrets.flatMap((s) => paths.filter((path) => path.includes(s.secret)).map((path): Finding => ({
+      rule: s.rule, location: { path: redact(path, scanned.secrets), line: 0 }, fingerprint: s.fingerprint,
+    }))));
+  }
+  return { ok: true, findings };
+}
+
+/** A secret scan's result with the findings its name scan made, so the bundle shows what failed it. A report that could not be read stays unread. */
+function withNamed(result: CheckResult, named: readonly Finding[] | undefined): CheckResult {
+  if (named === undefined || named.length === 0 || result.findings === null) return result;
+  const findings = [...result.findings, ...named];
+  return { ...result, findings, stdout: renderFindings(findings) };
+}
+
+/**
+ * The bundle a stopped verify wrote for this task over this diff, this base,
+ * and this base record, or null (A-R41-01). Only a bundle the resume found
+ * unreferenced is looked at, and every such bundle of the task is spent by
+ * this call whatever it holds: a later iteration never adopts one. Of
+ * several, the last written.
+ */
+async function storedBundle(ctx: LineContext, task: Task, diffSha256: string, baseRun: VaultRef): Promise<{ ref: VaultRef; bundle: EvidenceBundle } | null> {
+  const adoptable = ctx.adoptable;
+  if (adoptable === undefined || adoptable.size === 0) return null;
+  let found: { ref: VaultRef; bundle: EvidenceBundle } | null = null;
+  for (const ref of await ctx.components.vault.readEvidence(ctx.run.id)) {
+    if (!adoptable.has(ref.hash)) continue;
+    const bundle = await readBundle(ctx, ref);
+    if (bundle.taskId !== task.id) continue;
+    adoptable.delete(ref.hash);
+    const same = bundle.diffSha256 === diffSha256 && bundle.baseTreeSha256 === ctx.baseTreeSha256 && bundle.baseRun.hash === baseRun.hash;
+    if (same && (bundle.collectedBy as string) === 'runtime') found = { ref, bundle };
+  }
+  return found;
+}
+
+/**
+ * Whether the gate's decision for an adopted failure is already recorded.
+ * Each failed verify writes one after its bundle and before its commit, so
+ * the task has one more failed-gate decision than failed bundles in run
+ * state exactly when the stopped verify wrote this bundle's, and it carries
+ * the same failed checks (A-R41-01).
+ */
+async function gateRecorded(ctx: LineContext, task: Task, failed: readonly FailedCheck[], baseRecord: BaseRunRecord): Promise<boolean> {
+  if (failed.length === 0) return false;
+  const { vault } = ctx.components;
+  let gates = 0;
+  let last: readonly FailedCheck[] | null = null;
+  for (const ref of await vault.readDecisions(ctx.run.id)) {
+    const d = await readRecord<EnforcementDecision>(ctx, ref);
+    if (d.taskId !== task.id || d.decision.cause !== 'station-refused' || d.decision.refusal.reason !== 'gate-failed') continue;
+    gates += 1;
+    last = d.decision.refusal.failed;
+  }
+  let committed = 0;
+  for (const ref of ctx.state.evidenceRefs) {
+    const bundle = await readBundle(ctx, ref);
+    if (bundle.taskId !== task.id) continue;
+    const held = ctx.checks.map((check) => bundle.checks.find((r) => r.checkId === check.id));
+    if (failedChecks(ctx, ctx.checks, held, baseRecord, bundle.tamper, new Map()).length > 0) committed += 1;
+  }
+  return gates === committed + 1 && JSON.stringify(last) === JSON.stringify(failed);
+}
+
+/**
+ * Gives every violation the Vault holds for the run, and no decision names,
+ * its decision (A-R41-01). The line writes a violation and then its decision
+ * (D-P14-08), so a stop between the two leaves a violation nothing counts.
+ * A resume calls this before it decides anything else.
+ */
+export async function decideStoredViolations(vault: Vault, state: RunState): Promise<void> {
+  const decided = new Set<string>();
+  for (const ref of await vault.readDecisions(state.runId)) {
+    const d = JSON.parse(decode(await vault.read(ref))) as EnforcementDecision;
+    if (d.decision.cause === 'violation-recorded') decided.add(d.decision.violation.hash);
+  }
+  for (const ref of await vault.readViolations(state.runId)) {
+    if (decided.has(ref.hash)) continue;
+    const violation = JSON.parse(decode(await vault.read(ref))) as IntegrityViolation;
+    // The state the stopped drive wrote it at: nothing was committed between a violation and its decision.
+    await recordDecision({ vault, runId: state.runId, taskId: violation.taskId, station: state.station }, { cause: 'violation-recorded', decidedBy: 'line', violation: ref });
+  }
+}
+
+/** The hashes of the bundles the Vault holds for the run and run state does not reference (A-R41-01). */
+export async function unreferencedEvidence(vault: Vault, state: RunState): Promise<Set<string>> {
+  const referenced = new Set(state.evidenceRefs.map((ref) => ref.hash));
+  return new Set((await vault.readEvidence(state.runId)).map((ref) => ref.hash).filter((hash) => !referenced.has(hash)));
 }
 
 /**

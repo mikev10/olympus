@@ -8,7 +8,7 @@
  * are parsed by its parser, so the runtime reads them as it reads the real
  * reports.
  */
-import { gitleaksRulesProblem, parseGitleaksReport, parseSemgrepReport, SECRET_SCANNER, semgrepRulesProblem, type SecurityScanner } from './security.js';
+import { gitleaksRulesProblem, gitleaksSecrets, parseGitleaksReport, parseSemgrepReport, SECRET_SCANNER, semgrepRulesProblem, type SecurityScanner } from './security.js';
 import { NPM_INSTALLER } from './install.js';
 import type { DependencyInstaller } from './types.js';
 
@@ -65,6 +65,7 @@ export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
   invocation: () => ['node', '-e', script(SEEDED_SECRET, 'gitleaks')],
   completed: [0],
   parse: parseGitleaksReport,
+  secrets: gitleaksSecrets,
 };
 
 /** Stands in for Semgrep: its markers and report format, over `SEEDED_SINK`. Its rules are pinned, and it reads none of them. */

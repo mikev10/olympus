@@ -6,9 +6,9 @@
  */
 import { cp, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
-import type { SecurityScanner } from '@olympus-ai/adapters';
+import type { ScannedSecret, SecurityScanner } from '@olympus-ai/adapters';
 import type { CheckResult, SecurityCheckSpec } from '@olympus-ai/integrity';
-import type { EgressLog, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
+import type { EgressLog, ExecResult, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
 import { renderFindings } from './security.js';
 
 /** Where a security check's rules are mounted in its sandbox, beside the tree at `/workspace` and outside it. */
@@ -111,6 +111,85 @@ async function copyScanned(source: string, target: string, installed: readonly s
  * `null`: never an empty list (I5).
  */
 export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
+  const { check, scanner } = options;
+  const ran = await runScanner(options, async (tree) => {
+    await copyScanned(options.tree, tree, options.installed);
+    const clash = await setAsideNamed(tree, scanner.inTreeConfig);
+    if (clash === undefined) return undefined;
+    const name = relative(tree, clash).replace(/\\/g, '/');
+    return `its copy of the tree could not set ${name} aside: the tree already holds ${name}${SET_ASIDE_SUFFIX}`;
+  });
+  if (!ran.ok) return ran;
+  const { exec } = ran;
+  const findings = scanner.completed.includes(exec.exitCode) ? scanner.parse(exec.stdout) ?? null : null;
+  return {
+    ok: true,
+    result: {
+      checkId: check.id,
+      exitCode: exec.exitCode,
+      stdout: renderFindings(findings),
+      stderr: exec.stderr,
+      suiteCount: null,
+      expectation: null,
+      findings,
+      property: null,
+      tests: null,
+      durationMs: exec.durationMs,
+      startedAt: ran.startedAt,
+    },
+    egress: ran.egress,
+  };
+}
+
+/** The one file a name scan's tree holds: the paths it was given, one to a line. */
+export const NAMES_FILE = 'changed-paths.txt';
+
+export type NameScanOutcome =
+  | { readonly ok: true; readonly secrets: readonly ScannedSecret[]; readonly egress: EgressLog }
+  | { readonly ok: false; readonly at: 'provision'; readonly reason: string }
+  | { readonly ok: false; readonly at: 'exec'; readonly reason: string; readonly egress: EgressLog };
+
+/**
+ * Runs the check's scanner over `paths` as the content of one file, with the
+ * check's rules, image, and arguments (R41, A-R41-01). A scanner reads what
+ * a file holds and not what it is called, so a credential used as a file's
+ * name is found only this way. What comes back is each secret's value, for
+ * the caller to replace in what it records, and nothing of it is stored
+ * here. A scanner that does not report what it matched, an exit outside its
+ * completed codes, and a report it cannot read are each a scan that did not
+ * run, never one that found nothing (I5).
+ */
+export async function scanNames(options: Omit<ScanOptions, 'tree' | 'installed'> & { readonly paths: readonly string[] }): Promise<NameScanOutcome> {
+  const { scanner, check } = options;
+  const read = scanner.secrets;
+  if (read === undefined) {
+    return { ok: false, at: 'provision', reason: `the scanner of ${check.kind} check ${check.id} does not report what it matched, so a path that names a secret could not be redacted` };
+  }
+  const ran = await runScanner(options, async (tree) => {
+    await mkdir(tree, { recursive: true });
+    await writeFile(join(tree, NAMES_FILE), `${options.paths.join('\n')}\n`);
+    return undefined;
+  });
+  if (!ran.ok) return ran;
+  const secrets = scanner.completed.includes(ran.exec.exitCode) ? read(ran.exec.stdout) : undefined;
+  if (secrets === undefined) return { ok: false, at: 'exec', reason: 'the scanner wrote no report of the changed paths the runtime could read', egress: ran.egress };
+  return { ok: true, secrets, egress: ran.egress };
+}
+
+type ScannerRun =
+  | { readonly ok: true; readonly exec: ExecResult; readonly startedAt: string; readonly egress: EgressLog }
+  | { readonly ok: false; readonly at: 'provision'; readonly reason: string }
+  | { readonly ok: false; readonly at: 'exec'; readonly reason: string; readonly egress: EgressLog };
+
+/**
+ * One run of the check's scanner over a tree `fill` writes under the
+ * scratch directory, which is removed when the run ends. `fill` returns why
+ * the tree could not be made, or undefined.
+ */
+async function runScanner(
+  options: Pick<ScanOptions, 'sandbox' | 'scratch' | 'check' | 'scanner' | 'limits' | 'user'>,
+  fill: (tree: string) => Promise<string | undefined>,
+): Promise<ScannerRun> {
   const { sandbox, scratch, check, scanner } = options;
   const rules = check.config ?? scanner.defaultConfig;
   // Admission refuses a check with no rules for a scanner that has none of its own.
@@ -118,12 +197,8 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
   await rm(scratch.dir, { recursive: true, force: true });
   await mkdir(scratch.config, { recursive: true });
   try {
-    await copyScanned(options.tree, scratch.tree, options.installed);
-    const clash = await setAsideNamed(scratch.tree, scanner.inTreeConfig);
-    if (clash !== undefined) {
-      const name = relative(scratch.tree, clash).replace(/\\/g, '/');
-      return { ok: false, at: 'provision', reason: `its copy of the tree could not set ${name} aside: the tree already holds ${name}${SET_ASIDE_SUFFIX}` };
-    }
+    const unfilled = await fill(scratch.tree);
+    if (unfilled !== undefined) return { ok: false, at: 'provision', reason: unfilled };
     await writeFile(join(scratch.config, scanner.configFile), rules);
     const spec: SandboxSpec = {
       // The image is the check's pin, never the host's profile; a sandbox that runs no image ignores it.
@@ -139,30 +214,14 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
     } catch (error) {
       return { ok: false, at: 'provision', reason: `its sandbox could not be provisioned: ${describe(error)}` };
     }
-    let outcome: { ok: true; result: CheckResult } | { ok: false; reason: string };
+    let outcome: { ok: true; exec: ExecResult; startedAt: string } | { ok: false; reason: string };
     let egress: EgressLog;
     try {
       const startedAt = new Date().toISOString();
       try {
         // A scanner writes caches under its home; the container's own is not the runtime's to assume writable.
         const exec = await sandbox.exec(handle, [...scanner.invocation(`${SCAN_CONFIG}/${scanner.configFile}`)], { env: { HOME: '/tmp' } });
-        const findings = scanner.completed.includes(exec.exitCode) ? scanner.parse(exec.stdout) ?? null : null;
-        outcome = {
-          ok: true,
-          result: {
-            checkId: check.id,
-            exitCode: exec.exitCode,
-            stdout: renderFindings(findings),
-            stderr: exec.stderr,
-            suiteCount: null,
-            expectation: null,
-            findings,
-            property: null,
-            tests: null,
-            durationMs: exec.durationMs,
-            startedAt,
-          },
-        };
+        outcome = { ok: true, exec, startedAt };
       } catch (error) {
         outcome = { ok: false, reason: describe(error) };
       }
@@ -170,7 +229,7 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
       // Read after the scan whatever it did, so the caller records it (D-P14-04).
       ({ egress } = await sandbox.destroy(handle));
     }
-    return outcome.ok ? { ok: true, result: outcome.result, egress } : { ok: false, at: 'exec', reason: outcome.reason, egress };
+    return outcome.ok ? { ok: true, exec: outcome.exec, startedAt: outcome.startedAt, egress } : { ok: false, at: 'exec', reason: outcome.reason, egress };
   } finally {
     await rm(scratch.dir, { recursive: true, force: true });
   }

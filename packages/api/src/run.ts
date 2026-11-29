@@ -84,7 +84,8 @@ import { resolveCommit, type ReadinessCeiling } from '@olympus-ai/readiness';
 import { readUsage, unsettledCalls, worstCaseCost, type WorstCaseCost } from './cost.js';
 import { estimateCost, type CostEstimate, type EstimateCell } from './outcomes.js';
 import { problemCodes, recordDecision } from './decisions.js';
-import { gateFailure, integrateEscalations, readIntegration, runLine, stepGraph, type GateFailure, type LineArtifacts, type LineContext } from './line.js';
+import { decideStoredViolations, gateFailure, integrateEscalations, readIntegration, runLine, stepGraph, unreferencedEvidence, type GateFailure, type LineArtifacts, type LineContext } from './line.js';
+import { redactingVault } from './redaction.js';
 import { criticNote, draftBaseParts, draftFloorOf, lockedArtifacts, NOT_DRAFTING, seatDriver, settleBase, type DraftingContext, type DraftingDrivers } from './drafting.js';
 import { readRubrics, rubricsProblems, type ReadRubric } from './rubrics.js';
 import { parsePlan } from './observation-plan.js';
@@ -1539,7 +1540,8 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
         securityPart: admitted.admitted.securityPart,
         requirements: admitted.admitted.requirements,
         drafting: { drafted: admitted.admitted.drafted, ...draftingIntent, template, rubrics, graphBound: admitted.admitted.bound },
-        components: req.components,
+        // The line writes through a Vault that keeps a secret a path names out of its records (R41).
+        components: { ...req.components, vault: redactingVault(req.components.vault) },
         baseTreeSha256,
         state,
         ...hooks,
@@ -1819,6 +1821,8 @@ export async function resumeRun(req: ResumeRequest, hooks: DriveHooks = {}): Pro
   const { vault } = req.components;
   const state = await vault.readRunState(req.runId);
   const { record, policy } = await readAdmission(vault, state);
+  // A record stored before the stop is finished first, whatever this resume then decides (A-R41-01).
+  await decideStoredViolations(vault, state);
   const level = record.run.requestedLevel;
   const draftedAt = draftedOf(record.artifacts);
   const drafted = DRAFT_STATIONS.filter((station) => draftedAt[station]);
@@ -1875,9 +1879,11 @@ export async function resumeRun(req: ResumeRequest, hooks: DriveHooks = {}): Pro
     securityPart: loaded.securityPart,
     requirements: loaded.requirements,
     drafting: loaded.drafting,
-    components: req.components,
+    components: { ...req.components, vault: redactingVault(vault) },
     baseTreeSha256: expected,
     state,
+    // Read once, here: a bundle this resume writes is never one it adopts (A-R41-01).
+    adoptable: await unreferencedEvidence(vault, state),
     ...hooks,
   };
   if (loaded.changed.length > 0) return runLine(ctx, loaded.changed);
@@ -2126,7 +2132,8 @@ async function lastFailureOf(vault: Vault, state: RunState, refusal: StationRefu
     if (d.taskId !== refusal.task) continue;
     const gate = d.decision.cause === 'station-refused' && d.decision.refusal.reason === 'gate-failed';
     if (!gate && d.decision.cause !== 'attempt-failed') continue;
-    if (last === null || d.decidedAt >= last.decidedAt) last = d;
+    // The Vault lists decisions in the order recorded, so the last match is the latest whatever a host clock stamped it (A-R41-01, #164).
+    last = d;
   }
   if (last === null) return null;
   const at = { task: refusal.task, station: last.station, decidedAt: last.decidedAt };
@@ -2164,7 +2171,8 @@ async function refusedAt(vault: Vault, state: RunState): Promise<Extract<RunStan
   for (const ref of await vault.readDecisions(state.runId)) {
     const d = JSON.parse(new TextDecoder().decode(await vault.read(ref))) as EnforcementDecision;
     if (d.decision.cause !== 'station-refused') continue;
-    if (last === null || d.decidedAt >= last.decidedAt) last = d;
+    // The last recorded, never the latest stamped (A-R41-01, #164).
+    last = d;
   }
   if (last?.decision.cause !== 'station-refused' || last.station === null) return null;
   const { refusal, stateVersion } = last.decision;

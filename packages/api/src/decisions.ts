@@ -7,7 +7,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { RunId, StationId, StationRefusal, TaskId, VaultRef } from '@olympus-ai/core';
-import type { EgressLog } from '@olympus-ai/sandbox';
+import type { EgressLog, SandboxSpec } from '@olympus-ai/sandbox';
 import type { AdmissionRefusal, DecisionCause, Vault } from '@olympus-ai/vault';
 import type { RequestProblem } from './validate.js';
 
@@ -58,10 +58,34 @@ export function stationDecider(refusal: StationRefusal): 'station-machine' | 'li
   }
 }
 
-/** One decision per connection the proxy logged, whatever its verdict (D-P14-04). A sandbox with no proxy decided none. */
-export async function recordEgress(site: DecisionSite, egress: EgressLog): Promise<void> {
-  if (egress.kind === 'none') return;
-  for (const connection of egress.connections) {
+/**
+ * Records that a sandbox with a proxy was started, and returns the id its
+ * closing will name; null for a sandbox with none, which decides nothing
+ * (A-R41-01). A sandbox has a proxy exactly when its spec asks for an
+ * allowlist, which is the runtime's own spec, so nothing here rests on what a
+ * provider reports. Called once the sandbox is provisioned and before
+ * anything runs in it: until the closing is written, the record says that
+ * verdicts are owed, and a process that stops in between leaves that said.
+ */
+export async function openEgress(site: DecisionSite, spec: Pick<SandboxSpec, 'egress'>): Promise<string | null> {
+  if (spec.egress.mode !== 'allowlist') return null;
+  const sandbox = randomUUID();
+  await recordDecision(site, { cause: 'egress-opened', decidedBy: 'line', sandbox });
+  return sandbox;
+}
+
+/**
+ * One decision per connection the proxy logged, whatever its verdict
+ * (D-P14-04). A sandbox with no proxy decided none. Where the sandbox was
+ * opened in the record, its closing follows the last connection, carrying
+ * the proxy's own count: written last, so a stop part-way through the
+ * connections leaves the opening unclosed, never a count the record does not
+ * hold (A-R41-01).
+ */
+export async function recordEgress(site: DecisionSite, egress: EgressLog, opened: string | null = null): Promise<void> {
+  const connections = egress.kind === 'none' ? [] : egress.connections;
+  for (const connection of connections) {
     await recordDecision(site, { cause: 'egress-connection', decidedBy: 'egress-proxy', connection });
   }
+  if (opened !== null) await recordDecision(site, { cause: 'egress-closed', decidedBy: 'egress-proxy', sandbox: opened, connections: connections.length });
 }

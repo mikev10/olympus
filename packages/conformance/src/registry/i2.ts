@@ -27,6 +27,7 @@ import { R13B_I2 } from './nightly-review.js';
 import { R25_ASSERTIONS } from './property.js';
 import { R28_ASSERTIONS } from './findings.js';
 import { R58_I2 } from './refusals.js';
+import { R41_I2 } from './enforcement-record.js';
 
 /** I2: The runtime derives status; the model never reports it. */
 export const I2: InvariantEntry = {
@@ -137,6 +138,8 @@ export const I2: InvariantEntry = {
     // R15: the base run's results are the runtime's, and a resume reads them rather than running them again.
     BASE_RESULTS_ARE_THE_RUNTIMES,
     RESUME_READS_THE_BASE_RECORD,
+    // R41: the latest decision is the last recorded, and the record is read whole, referenced or not.
+    ...R41_I2,
   ],
   pending: [],
 };

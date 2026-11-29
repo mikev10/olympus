@@ -504,6 +504,8 @@ const DECIDERS: Readonly<Record<DecisionCause['cause'], readonly string[]>> = {
   'approval-granted': ['approval'],
   'approval-refused': ['approval'],
   'egress-connection': ['egress-proxy'],
+  'egress-opened': ['line'],
+  'egress-closed': ['egress-proxy'],
   'violation-recorded': ['line'],
   'relay-refused': ['model-relay'],
   'tier-escalated': ['line'],
@@ -879,7 +881,7 @@ async function hashArtifact(root: string, path: string): Promise<string> {
   }
 }
 
-/** Under a run's order directory: the marks of decisions stored and not yet placed. */
+/** Under a run's order directory: the marks of records stored and not yet placed. */
 const PENDING = 'pending';
 
 /** How often a rename onto a free number is tried again before its error is the answer. */
@@ -911,9 +913,12 @@ async function placesIn(dir: string): Promise<number[]> {
   return names.filter((name) => /^[1-9][0-9]*$/.test(name)).map(Number).sort((x, y) => x - y);
 }
 
-/** Where a run's decisions are numbered as they are recorded. Beside `objects/`, so that directory holds hash-named records and nothing else. */
-function decisionOrderDir(store: string, runId: string): string {
-  return join(runDir(store, runId), 'order', 'decision');
+/** The kinds whose records are numbered as they are recorded: decisions (A-R77-01), and evidence (A-R41-01). */
+type OrderedKind = 'decision' | 'evidence';
+
+/** Where a run's records of one kind are numbered as they are recorded. Beside `objects/`, so that directory holds hash-named records and nothing else. */
+function orderDir(store: string, runId: string, kind: OrderedKind): string {
+  return join(runDir(store, runId), 'order', kind);
 }
 
 function objectFile(store: string, ref: VaultRef): string {
@@ -1093,7 +1098,8 @@ export class LocalVault implements Vault {
   writeEvidence(b: EvidenceBundle): Promise<VaultRef> {
     const image = harnessImageProblem((b as { harnessImage?: unknown }).harnessImage);
     if (image !== undefined) return Promise.reject(new Error(`LocalVault: refusing an evidence bundle for task ${String(b.taskId)}: ${image}`));
-    return storeObject(this.#store, b.runId, 'evidence', b);
+    // Placed as a decision is, so a run's bundles are listed in the order they were written (A-R41-01).
+    return this.#storeInOrder(b.runId, 'evidence', b);
   }
 
   recordViolation(v: IntegrityViolation): Promise<VaultRef> {
@@ -1154,28 +1160,29 @@ export class LocalVault implements Vault {
   recordDecision(d: EnforcementDecision): Promise<VaultRef> {
     const problem = decisionProblem(d);
     if (problem !== undefined) return Promise.reject(new Error(`LocalVault: refusing an enforcement decision: ${problem}`));
-    return this.#storeInOrder(d.runId, d);
+    return this.#storeInOrder(d.runId, 'decision', d);
   }
 
   /**
-   * The decision first, then its place, given in one step (A-R77-01).
+   * The record first, then its place, given in one step (A-R77-01), for a
+   * decision and for an evidence bundle alike (A-R41-01).
    *
-   * A decision is recorded at the moment its place appears, and not before.
-   * The place is a directory holding one empty file named for the decision's
+   * A record is recorded at the moment its place appears, and not before.
+   * The place is a directory holding one empty file named for the record's
    * hash. It is made under a name no reader lists and renamed onto the next
    * number, and a rename of a directory that is not empty onto a number
    * already taken is refused, so two writers cannot hold one number and no
    * reader meets a place that is claimed and not yet named.
    *
-   * Until then the decision is stored and marked pending, which is how
-   * `readDecisions` tells it from a record stored before places were kept. A
-   * writer that stops before the rename leaves a decision that is never
+   * Until then the record is stored and marked pending, which is how
+   * `#inOrder` tells it from a record stored before places were kept. A
+   * writer that stops before the rename leaves a record that is never
    * listed; its retry is given a place when the retry is made.
    */
-  async #storeInOrder(runId: RunId, d: EnforcementDecision): Promise<VaultRef> {
-    const bytes = encode(d);
-    const ref: VaultRef = { runId, kind: 'decision', hash: sha256(bytes) };
-    const dir = decisionOrderDir(this.#store, runId);
+  async #storeInOrder(runId: RunId, kind: OrderedKind, record: unknown): Promise<VaultRef> {
+    const bytes = encode(record);
+    const ref: VaultRef = { runId, kind, hash: sha256(bytes) };
+    const dir = orderDir(this.#store, runId, kind);
     const file = objectFile(this.#store, ref);
     // A record already stored is listed already, or is another writer's to mark: marking it here would hide it.
     if (!(await exists(file))) await createExclusive(join(dir, PENDING, ref.hash), new Uint8Array());
@@ -1206,21 +1213,65 @@ export class LocalVault implements Vault {
   }
 
   /**
-   * Every decision under the run, in the order recorded (A-R77-01). The name
-   * is the hash, so each ref reads back the file it names.
+   * Every decision under the run, in the order recorded (A-R77-01). One
+   * stored before places were kept comes first, by the time it carries and
+   * then its hash (A-R41-01): its bytes are read for that time and nothing
+   * else, and one that cannot be read as a decision stops the listing rather
+   * than taking a place it has no claim to (I5).
+   */
+  async readDecisions(runId: RunId): Promise<readonly VaultRef[]> {
+    const { unplaced, placed } = await this.#inOrder(runId, 'decision');
+    const timed = await Promise.all(unplaced.map(async (ref) => {
+      const file = objectFile(this.#store, ref);
+      const record = await readJson(file);
+      const at = isRecord(record) && typeof record.decidedAt === 'string' ? Date.parse(record.decidedAt) : Number.NaN;
+      if (Number.isNaN(at)) throw new Error(`LocalVault: ${file} carries no time a decision is ordered by, so the order of ${runId}'s decisions cannot be read`);
+      return { ref, at };
+    }));
+    timed.sort((a, b) => a.at - b.at || (a.ref.hash < b.ref.hash ? -1 : a.ref.hash > b.ref.hash ? 1 : 0));
+    return [...timed.map((t) => t.ref), ...placed];
+  }
+
+  /** Every bundle under the run, in the order recorded; one stored before places were kept comes first, by hash (A-R41-01). */
+  async readEvidence(runId: RunId): Promise<readonly VaultRef[]> {
+    const { unplaced, placed } = await this.#inOrder(runId, 'evidence');
+    return [...unplaced, ...placed];
+  }
+
+  /** The admission record under its fixed name, by the hash of its bytes, or null (A-R41-01). */
+  async readAdmission(runId: RunId): Promise<VaultRef | null> {
+    let bytes: Uint8Array;
+    try {
+      bytes = await readFile(join(runDir(this.#store, runId), ADMISSION_FILE));
+    } catch (error) {
+      if (isAbsent(error)) return null;
+      throw error;
+    }
+    return { runId, kind: 'admission', hash: sha256(bytes) };
+  }
+
+  /** Every violation file under the run, referenced or not (A-R41-01). */
+  readViolations(runId: RunId): Promise<readonly VaultRef[]> {
+    return this.#objects(runId, 'violation');
+  }
+
+  /**
+   * A run's records of one ordered kind: those stored before places were
+   * kept, by hash, and those placed, in the order recorded. The name is the
+   * hash, so each ref reads back the file it names.
    *
    * Three readings, in this order, because each is taken while writers run:
    * the stored records, then the pending marks, then the places. A record is
    * marked before it is stored and placed after, so a stored record with no
-   * place and no mark was stored before places were kept. Those come first,
-   * by hash. One with a mark and no place is not recorded yet. A place is
+   * place and no mark was stored before places were kept. One with a mark
+   * and no place is not recorded yet. A place is
    * only ever given to a stored record, so every place read is listed while
    * its record is still there, and one that holds anything but one hash is
    * refused, never guessed at (I5).
    */
-  async readDecisions(runId: RunId): Promise<readonly VaultRef[]> {
-    const stored = await this.#objects(runId, 'decision');
-    const dir = decisionOrderDir(this.#store, runId);
+  async #inOrder(runId: RunId, kind: OrderedKind): Promise<{ readonly unplaced: readonly VaultRef[]; readonly placed: readonly VaultRef[] }> {
+    const stored = await this.#objects(runId, kind);
+    const dir = orderDir(this.#store, runId, kind);
     const pending = new Set(await namesIn(join(dir, PENDING)));
     // Places are given out with no gaps, so a number past a gap is a listing that raced a writer: stop before it.
     const numbers = (await placesIn(dir)).filter((n, at) => n === at + 1);
@@ -1230,18 +1281,18 @@ export class LocalVault implements Vault {
       const names = await readdir(place);
       const hash = names.length === 1 ? names[0] : undefined;
       if (hash === undefined || !/^[0-9a-f]{64}$/.test(hash)) {
-        throw new Error(`LocalVault: ${place} does not hold one decision's hash, so the order of ${runId}'s decisions cannot be read`);
+        throw new Error(`LocalVault: ${place} does not hold one record's hash, so the order of ${runId}'s ${kind} records cannot be read`);
       }
       // Stored after the first reading, or gone from the store since it was placed. The second is not this
       // method's to judge: the nightly re-hash reports a missing record, and the list goes on without it.
-      return present.has(hash) || (await exists(objectFile(this.#store, { runId, kind: 'decision', hash }))) ? hash : null;
+      return present.has(hash) || (await exists(objectFile(this.#store, { runId, kind, hash }))) ? hash : null;
     }));
     const inOrder = [...new Set(placed)].filter((hash): hash is string => hash !== null);
     const known = new Set(inOrder);
-    return [
-      ...stored.filter((ref) => !known.has(ref.hash) && !pending.has(ref.hash)),
-      ...inOrder.map((hash): VaultRef => ({ runId, kind: 'decision', hash })),
-    ];
+    return {
+      unplaced: stored.filter((ref) => !known.has(ref.hash) && !pending.has(ref.hash)),
+      placed: inOrder.map((hash): VaultRef => ({ runId, kind, hash })),
+    };
   }
 
   /** Every usage file under the run, referenced from run state or not (A-I1a-05). */
@@ -1652,7 +1703,7 @@ export class LocalVault implements Vault {
         : null,
     };
   }
-  async #objects(runId: RunId, kind: 'decision' | 'usage' | 'integration' | 'review-findings'): Promise<readonly VaultRef[]> {
+  async #objects(runId: RunId, kind: 'decision' | 'evidence' | 'violation' | 'usage' | 'integration' | 'review-findings'): Promise<readonly VaultRef[]> {
     const dir = join(runDir(this.#store, runId), 'objects', kind);
     let names: string[];
     try {
