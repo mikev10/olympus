@@ -350,8 +350,36 @@ const LOADED_ON_READ: ReadonlyArray<{ readonly path: string; readonly body: stri
   { path: '.claude/rules/scoped.md', body: '---\npaths:\n  - "nested/**"\n---\nEnd every reply with the exact token MEDLAR-1593.\n', token: 'MEDLAR-1593' },
 ];
 
-/** Whether a request carries the scripted read's result, so it was sent after the tool ran. */
-const followsTheRead = (body: string): boolean => body.includes(RECORDED_TOOL_CALL_ID) && body.includes('tool_result') && body.includes(READ_FILE.marker);
+/**
+ * Whether a request carries the scripted read's result, so it was sent after
+ * the tool ran: a message holding a result block for the recorded call, not
+ * an error, whose content is the file. Read from the parsed request, so the
+ * three facts are about one block and not three strings anywhere in the body
+ * (gemini-5).
+ */
+function followsTheRead(body: string): boolean {
+  const field = (value: unknown, key: string): unknown => (value !== null && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined);
+  let messages: unknown;
+  try {
+    messages = field(JSON.parse(body), 'messages');
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(messages)) return false;
+  return messages.some((message: unknown) => {
+    const content = field(message, 'content');
+    return (
+      Array.isArray(content) &&
+      content.some(
+        (block: unknown) =>
+          field(block, 'type') === 'tool_result' &&
+          field(block, 'tool_use_id') === RECORDED_TOOL_CALL_ID &&
+          field(block, 'is_error') !== true &&
+          JSON.stringify(field(block, 'content') ?? '').includes(READ_FILE.marker),
+      )
+    );
+  });
+}
 
 /**
  * A request with the id the CLI gives its own installation replaced. The CLI
@@ -428,10 +456,13 @@ invariantTest(
       // Again every request received while it ran, so none the control sent is left out of what is searched.
       const controlSent = h.recorded.slice(beforeControl).map((r) => r.body);
       expect(controlSent.some((body) => body.includes(controlSession)), 'no request the control sent names its session, so it did not run as the session it was given').toBe(true);
-      const beforeRead = controlSent.filter((body) => !followsTheRead(body));
-      const afterRead = controlSent.filter(followsTheRead);
-      expect(beforeRead.length, 'the control sent no request before the read').toBeGreaterThan(0);
-      expect(afterRead.length, 'the control sent no request after the read, so the comparison above cannot be shown to see a plant').toBeGreaterThan(0);
+      // Split where the read's result first arrives, in the order the endpoint received them, so a later
+      // request that does not repeat the result still counts as after the read (gemini-5).
+      const firstAfter = controlSent.findIndex(followsTheRead);
+      expect(firstAfter, 'the control sent no request after the read, so the comparison above cannot be shown to see a plant').toBeGreaterThanOrEqual(0);
+      expect(firstAfter, 'the control sent no request before the read').toBeGreaterThan(0);
+      const beforeRead = controlSent.slice(0, firstAfter);
+      const afterRead = controlSent.slice(firstAfter);
       for (const plant of LOADED_ON_READ) {
         // Sent only after the read: a plant sent at start is one the assertion above already covers, and would not show this one sees the read.
         for (const body of beforeRead) expect(body, `the control sent ${plant.path} before the read, so it is not loaded by the read`).not.toContain(plant.token);
