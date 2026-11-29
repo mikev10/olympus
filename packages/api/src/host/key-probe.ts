@@ -65,3 +65,58 @@ export async function probeModelKey(
   if (status === 401 || status === 403) return `${KEY_VARIABLE} was rejected by ${host} (${String(status)}): every model call would fail, so set a key the provider accepts`;
   return `${KEY_VARIABLE} could not be checked: ${host} answered ${String(status)}; the host does not start on a key it could not check`;
 }
+
+/** The variable an endpoint's key is set in, as the refusal names it. */
+const ENDPOINT_KEY_VARIABLE = 'FACTORY_ENDPOINT_KEY';
+
+/**
+ * What the endpoint file declares for its key's check (R65, #239): the
+ * endpoint's own origin, the header and scheme it reads a key in, and
+ * `keyCheckPath`, a path the operator states a `GET` may ask and that spends
+ * nothing. Only an endpoint with a key and a declared path has one.
+ */
+export interface EndpointKeyCheck {
+  readonly origin: string;
+  readonly path: string;
+  readonly header: string;
+  readonly scheme: 'raw' | 'bearer';
+  readonly key: string;
+}
+
+/** An endpoint key's check: null when the endpoint accepted it, or the line start-up lists. */
+export type EndpointKeyProbe = (check: EndpointKeyCheck) => Promise<string | null>;
+
+/**
+ * Asks the endpoint whether it accepts its key, with the one `GET` the file
+ * declared. The key is written as the relay writes it, to the origin the
+ * relay sends it to and no other: a redirect is an error. Null only for a
+ * 2xx answer, under the same rules as the model key's check.
+ */
+export async function probeEndpointKey(
+  check: EndpointKeyCheck, request: typeof fetch = (input, init) => fetch(input, init), timeoutMs: number = MODEL_KEY_PROBE_TIMEOUT_MS,
+): Promise<string | null> {
+  const url = `${check.origin}${check.path}`;
+  const host = new URL(url).host;
+  let status: number;
+  try {
+    const response = await request(url, {
+      method: 'GET',
+      headers: { [check.header]: check.scheme === 'bearer' ? `Bearer ${check.key}` : check.key },
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    status = response.status;
+    // The body is not read: only the status decides, and nothing of it is printed.
+    await response.body?.cancel();
+  } catch (error) {
+    return `${ENDPOINT_KEY_VARIABLE} could not be checked: ${host} could not be reached (${failure(error)}); the host does not start on a key it could not check`;
+  }
+  if (status >= 200 && status < 300) return null;
+  if (status === 401 || status === 403) return `${ENDPOINT_KEY_VARIABLE} was rejected by ${host} (${String(status)}): every call to the endpoint would fail, so set a key it accepts`;
+  return `${ENDPOINT_KEY_VARIABLE} could not be checked: ${host} answered ${String(status)} at ${check.path}; the host does not start on a key it could not check`;
+}
+
+/** The checks of the keys other than the model's. A caller that names none gets the real ones; only a test passes another. */
+export interface OtherKeyProbes {
+  readonly endpoint?: EndpointKeyProbe;
+}

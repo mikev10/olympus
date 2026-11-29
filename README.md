@@ -232,7 +232,7 @@ every problem in one list.
 | `FACTORY_GIT_TOKEN` | yes | yes | The token that merges, held by the host and given to no sandbox. |
 | `FACTORY_CONTAINER_UID` | no | no | The uid sandboxes run as. Both or neither with the gid. Required on a host with no uids, such as native Windows, where the host refuses to start without it; any non-root uid works there, and `init` writes `1000`. |
 | `FACTORY_CONTAINER_GID` | no | no | The gid sandboxes run as. |
-| `FACTORY_ENDPOINT_CONFIG` | no | no | A JSON file naming an OpenAI-compatible endpoint and the seats it fills. |
+| `FACTORY_ENDPOINT_CONFIG` | no | no | A JSON file naming an OpenAI-compatible endpoint, the seats it fills, and optionally `keyCheckPath`, a path start-up may `GET` to check the key. |
 | `FACTORY_ENDPOINT_KEY` | no | yes | That endpoint's credential. Not set for an endpoint declaring scheme `none`. |
 | `FACTORY_CODEX_SEATS` | no | no | The seats the Codex driver fills, comma-separated. Both or neither with its key. |
 | `FACTORY_CODEX_KEY` | no | yes | The OpenAI key the Codex relay is given. |
@@ -375,6 +375,11 @@ environment: a name the host does not read is refused, and so is one set in
 both with different values. Before it listens it asks the model provider
 whether it accepts `ANTHROPIC_API_KEY`, with one request that spends nothing,
 and does not start on a key the provider rejects or one it could not check.
+An endpoint's key is checked the same way where its file names a
+`keyCheckPath`, such as `/v1/models`: one `GET` of that path on the
+endpoint's own origin, carrying the key, which you declare spends nothing.
+A file that names none is accepted, and the host prints that
+`FACTORY_ENDPOINT_KEY` is unchecked.
 Once it listens it prints one line, and stays in the foreground until Ctrl+C:
 
 ```

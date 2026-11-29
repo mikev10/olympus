@@ -10,11 +10,12 @@
  * the paid init suite's to prove (`packages/api/test/paid/`). The installed
  * host's own refusal is in `release.ts`.
  */
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
+import { workspaceRoot } from '../kit/workspace.js';
 
 const api = async () => import('@olympus-ai/api');
 
@@ -121,4 +122,149 @@ export const HOST_REFUSES_A_REJECTED_KEY: LocalAssertion = runtime({
   },
 });
 
+const PRICE = { inputPerMTok: 1, outputPerMTok: 1, cacheReadPerMTok: 1, cacheWritePerMTok: 0, cacheWrite1hPerMTok: 0 };
+
+/** An endpoint file, as an operator writes one, with whatever `extra` adds or replaces. */
+function endpointFile(extra: Record<string, unknown>): string {
+  return JSON.stringify({
+    upstream: 'https://models.example', path: '/v1/chat/completions', header: 'api-key', scheme: 'raw',
+    provider: 'example', family: 'example-family', version: '1', models: { fast: 'm', standard: 'm', deep: 'm' }, prices: { m: PRICE },
+    maxOutputTokens: 1024, ceilingField: 'max_tokens', parallelism: 1, maxTurns: 10, seats: ['reviewer'], ...extra,
+  });
+}
+
+const ENDPOINT_KEY = 'made-up-endpoint-key-for-the-start-up-assertion';
+
+/**
+ * R65 (#239): the endpoint's key is checked at the path its file declares,
+ * and a file that declares none is accepted and said to be unchecked. As
+ * above, no request leaves this process.
+ */
+export const HOST_CHECKS_THE_ENDPOINT_KEY: LocalAssertion = runtime({
+  id: 'I5.host-checks-the-endpoint-key',
+  title:
+    "an endpoint file's keyCheckPath is asked once, with a GET to the endpoint's own origin that carries the key as the relay writes it and no body, and start-up refuses unless the answer is a 2xx: " +
+    '401 and 403 as a rejected key, any other status or no answer as a key that could not be checked, naming the variable and never its value; ' +
+    'a file that names no keyCheckPath is accepted, asked nothing, and reported as unchecked on the accepted result, which the host executable prints; ' +
+    'and a keyCheckPath that is not a plain path, or that stands beside scheme none or a local upstream, is refused (R65, #239)',
+  run: async () => {
+    const { checkStartup, probeEndpointKey, ENDPOINT_KEY_UNCHECKED } = await api();
+    const dir = await mkdtemp(join(tmpdir(), 'r65-startup-'));
+    const facts = { uids: true };
+    const accepted = (): Promise<null> => Promise.resolve(null);
+    const base: Record<string, string> = {
+      FACTORY_API_TOKEN: 'x'.repeat(32), FACTORY_LISTEN_PORT: '7300', FACTORY_POLICY_FILE: '/p.yaml', FACTORY_ROLES_DIR: '/roles',
+      FACTORY_VAULT_STORE: '/store', FACTORY_REPOSITORY: '/repo', FACTORY_TREES: join(dir, 'trees'), ANTHROPIC_API_KEY: KEY,
+      FACTORY_GIT_REPOSITORY: 'o/r', FACTORY_GIT_BASE_BRANCH: 'main', FACTORY_GIT_TOKEN: 't',
+    };
+    let files = 0;
+    /** Start-up over an endpoint file holding `extra`, with the endpoint's answers stood in for by `request`. */
+    const start = async (extra: Record<string, unknown>, request: typeof fetch | null, key: string = ENDPOINT_KEY, timeoutMs?: number): Promise<Awaited<ReturnType<typeof checkStartup>>> => {
+      files += 1;
+      const file = join(dir, `endpoint-${String(files)}.json`);
+      await writeFile(file, endpointFile(extra));
+      const env = { ...base, FACTORY_ENDPOINT_CONFIG: file, ...(key === '' ? {} : { FACTORY_ENDPOINT_KEY: key }) };
+      return checkStartup(env, undefined, facts, accepted, request === null ? {} : { endpoint: (check) => probeEndpointKey(check, request, timeoutMs) });
+    };
+    try {
+      // An accepted key starts, with nothing to report, and the request is the one the file declared.
+      const seen: Seen[] = [];
+      const ok = await start({ keyCheckPath: '/v1/models' }, answering(200, seen));
+      if (!ok.ok) throw new Error(`I5: start-up refused an endpoint key the endpoint accepted: ${ok.problems.join('; ')}`);
+      if (ok.notices.length !== 0) throw new Error(`I5: a checked endpoint key is reported: ${JSON.stringify(ok.notices)}`);
+      const [asked] = seen;
+      if (seen.length !== 1 || asked === undefined) throw new Error(`I5: start-up asked the endpoint ${String(seen.length)} times, not once`);
+      if (asked.url !== 'https://models.example/v1/models') throw new Error(`I5: the endpoint key was sent to ${asked.url}, not to the declared path on the endpoint's own origin`);
+      if (new Headers(asked.init?.headers).get('api-key') !== ENDPOINT_KEY) throw new Error('I5: the endpoint key was not sent raw in the header the file names');
+      if ((asked.init?.method ?? 'GET') !== 'GET' || asked.init?.body != null) throw new Error('I5: the endpoint check is not a GET with no body, so it may spend');
+      if (asked.init?.redirect !== 'error') throw new Error('I5: the endpoint check follows a redirect, which would carry the key to another origin');
+      if (!(asked.init.signal instanceof AbortSignal)) throw new Error('I5: the endpoint check carries no time limit');
+
+      // Under the bearer scheme the key is written as the relay writes it.
+      const bearer: Seen[] = [];
+      const withBearer = await start({ keyCheckPath: '/v1/models', header: 'authorization', scheme: 'bearer' }, answering(201, bearer));
+      if (!withBearer.ok || new Headers(bearer[0]?.init?.headers).get('authorization') !== `Bearer ${ENDPOINT_KEY}`) throw new Error('I5: under the bearer scheme the endpoint key was not sent as a bearer token');
+
+      // Every other answer refuses, and says which kind of refusal it is.
+      const refusedWith = async (request: typeof fetch, what: string, timeoutMs?: number): Promise<string> => {
+        const result = await start({ keyCheckPath: '/v1/models' }, request, ENDPOINT_KEY, timeoutMs);
+        if (result.ok) throw new Error(`I5: the host would start although ${what}`);
+        const [line] = result.problems;
+        if (result.problems.length !== 1 || line === undefined) throw new Error(`I5: ${what}, and start-up listed ${JSON.stringify(result.problems)}`);
+        if (!line.startsWith('FACTORY_ENDPOINT_KEY ')) throw new Error(`I5: the refusal does not name the variable: ${line}`);
+        if (line.includes(ENDPOINT_KEY) || line.includes('must not print')) throw new Error(`I5: the refusal prints the key or the endpoint's body: ${line}`);
+        return line;
+      };
+      for (const status of [401, 403]) {
+        const line = await refusedWith(answering(status, []), `the endpoint answered ${String(status)}`);
+        if (!line.includes('was rejected') || !line.includes(String(status))) throw new Error(`I5: a ${String(status)} is not reported as a rejected endpoint key: ${line}`);
+      }
+      for (const status of [301, 400, 404, 429, 500]) {
+        const line = await refusedWith(answering(status, []), `the endpoint answered ${String(status)}`);
+        if (!line.includes('could not be checked') || !line.includes(String(status))) throw new Error(`I5: a ${String(status)} is not reported as an endpoint key that could not be checked: ${line}`);
+      }
+      const unreachable = await refusedWith(() => Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } })), 'the endpoint could not be reached');
+      if (!unreachable.includes('could not be checked') || !unreachable.includes('ENOTFOUND')) throw new Error(`I5: an unreachable endpoint is not reported as such: ${unreachable}`);
+      const never: typeof fetch = (_input, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => { reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error('aborted')); });
+      });
+      const silent = await refusedWith(never, 'the endpoint never answered', 50);
+      if (!silent.includes('could not be checked') || !silent.includes('TimeoutError')) throw new Error(`I5: an endpoint that never answered is not reported as unchecked: ${silent}`);
+
+      // No check declared: accepted, asked nothing, and said to be unchecked.
+      const unasked: Seen[] = [];
+      /** How many requests reached an endpoint that should have been asked nothing. */
+      const reached = (): number => unasked.length;
+      const undeclared = await start({}, answering(401, unasked));
+      if (!undeclared.ok) throw new Error(`I5: an endpoint file that names no keyCheckPath was refused: ${undeclared.problems.join('; ')}`);
+      if (reached() !== 0) throw new Error('I5: an endpoint whose file declares no check was asked something');
+      if (undeclared.notices.length !== 1 || undeclared.notices[0] !== ENDPOINT_KEY_UNCHECKED || !ENDPOINT_KEY_UNCHECKED.startsWith('FACTORY_ENDPOINT_KEY is unchecked')) {
+        throw new Error(`I5: an endpoint key with no declared check is not reported as unchecked: ${JSON.stringify(undeclared.notices)}`);
+      }
+      // The executable prints what start-up reports: the accepted result's notices go to stderr from the host's entry.
+      const entry = await readFile(join(workspaceRoot(), 'packages', 'api', 'src', 'host', 'main.ts'), 'utf8');
+      if (!entry.includes('for (const notice of startup.notices) process.stderr.write(')) throw new Error('I5: the host executable does not print the notices start-up reports, so an unchecked key is never said to be one');
+
+      // A local endpoint with no key has none to check and nothing to report.
+      const local = { upstream: { local: 'docker-host', port: 11434 }, scheme: 'none' };
+      const keyless = await start(local, answering(401, unasked), '');
+      if (!keyless.ok || keyless.notices.length !== 0 || reached() !== 0) throw new Error('I5: a keyless local endpoint was refused, asked, or reported');
+
+      // A declared check start-up cannot make as declared is refused when the file is read.
+      const misdeclared: ReadonlyArray<[Record<string, unknown>, string, RegExp]> = [
+        [{ keyCheckPath: '/v1/models?limit=1' }, ENDPOINT_KEY, /plain path/u],
+        [{ keyCheckPath: 'https://elsewhere.example/v1/models' }, ENDPOINT_KEY, /plain path/u],
+        [{ keyCheckPath: '/v1/../admin' }, ENDPOINT_KEY, /plain path/u],
+        [{ keyCheckPath: '' }, ENDPOINT_KEY, /plain path/u],
+        [{ keyCheckPath: 7 }, ENDPOINT_KEY, /plain path/u],
+        [{ keyCheckPath: null }, ENDPOINT_KEY, /plain path/u],
+        [{ ...local, keyCheckPath: '/v1/models' }, '', /scheme 'none'/u],
+        [{ ...local, scheme: 'bearer', keyCheckPath: '/v1/models' }, ENDPOINT_KEY, /local upstream/u],
+      ];
+      for (const [extra, key, why] of misdeclared) {
+        const result = await start(extra, answering(200, unasked), key);
+        if (result.ok || result.problems.length !== 1 || !why.test(result.problems[0] ?? '')) {
+          throw new Error(`I5: an endpoint file with ${JSON.stringify(extra)} was not refused for its keyCheckPath: ${JSON.stringify(result.ok ? [] : result.problems)}`);
+        }
+      }
+      if (reached() !== 0) throw new Error('I5: a refused endpoint file was asked about anyway');
+
+      // No check passed: the real one runs. The global is stood in for here, so the request goes nowhere.
+      const real = globalThis.fetch;
+      const byDefault: Seen[] = [];
+      globalThis.fetch = answering(401, byDefault);
+      try {
+        const result = await start({ keyCheckPath: '/v1/models' }, null);
+        if (result.ok || !result.problems.some((p) => p.startsWith('FACTORY_ENDPOINT_KEY was rejected'))) throw new Error('I5: start-up with no endpoint check named does not check the endpoint key');
+        if (byDefault.length !== 1 || byDefault[0]?.url !== 'https://models.example/v1/models') throw new Error(`I5: start-up's own endpoint check asked ${JSON.stringify(byDefault.map((s) => s.url))}`);
+      } finally {
+        globalThis.fetch = real;
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+});
+
 export const R55_I5: readonly LocalAssertion[] = [HOST_REFUSES_A_REJECTED_KEY];
+export const R65_I5: readonly LocalAssertion[] = [HOST_CHECKS_THE_ENDPOINT_KEY];

@@ -14,7 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 import { MIN_TOKEN_LENGTH } from '../http/server.js';
 import { containerUser, parseCodexSeats, parseEndpointFile, type HostCodex, type HostEndpoint } from './compose.js';
-import { probeModelKey, type KeyProbe } from './key-probe.js';
+import { probeEndpointKey, probeModelKey, type KeyProbe, type OtherKeyProbes } from './key-probe.js';
 import { probeSymlinks, type MakeLink } from './symlinks.js';
 import type { ContainerUser } from '../workspace.js';
 
@@ -198,21 +198,30 @@ HostRefusal.prototype.name = 'HostRefusal';
 
 /** What start-up composes from: the checked settings and the endpoint file, read and parsed. */
 export type StartupResult =
-  | { readonly ok: true; readonly settings: HostSettings; readonly endpoint: HostEndpoint | null }
+  | { readonly ok: true; readonly settings: HostSettings; readonly endpoint: HostEndpoint | null; readonly notices: readonly string[] }
   | { readonly ok: false; readonly problems: readonly string[] };
+
+/** What start-up says of an endpoint key no check was declared for (R65): accepted, and never called checked. */
+export const ENDPOINT_KEY_UNCHECKED = 'FACTORY_ENDPOINT_KEY is unchecked: the endpoint file names no keyCheckPath, so a key the endpoint rejects is found by the first run that uses it';
 
 /**
  * Every check start-up makes before it composes, all of them, into one list:
  * the environment, the endpoint file named, whether the trees directory can
- * hold a symbolic link, and whether the provider accepts the model key (R55,
- * #176). A check whose input is unset is skipped, since the missing variable
- * is already listed (I5, review: codex-5).
+ * hold a symbolic link, whether the provider accepts the model key (R55,
+ * #176), and whether the endpoint accepts its key at the path its file
+ * declares (R65, #239). A check whose input is unset is skipped, since the
+ * missing variable is already listed (I5, review: codex-5).
  *
- * `probeKey` defaults to the real request, so a caller that names none gets
- * the check; only a test passes another.
+ * An endpoint key whose file declares no check is not a problem: it is a
+ * notice on the accepted result, which the host prints, so an unchecked key is
+ * never read as a checked one.
+ *
+ * `probeKey` and `others` default to the real requests, so a caller that names
+ * none gets the checks; only a test passes another.
  */
 export async function checkStartup(
   env: Readonly<Record<string, string | undefined>>, makeLink?: MakeLink, facts: HostFacts = hostFacts(), probeKey: KeyProbe = probeModelKey,
+  others: OtherKeyProbes = {},
 ): Promise<StartupResult> {
   const read = readHostConfig(env, facts);
   const problems = read.ok ? [] : [...read.problems];
@@ -235,8 +244,20 @@ export async function checkStartup(
     const rejected = await probeKey(modelKey);
     if (rejected !== null) problems.push(rejected);
   }
+  const notices: string[] = [];
+  if (endpoint !== null && endpoint.key !== null) {
+    const { config, key, keyCheckPath } = endpoint;
+    if (keyCheckPath === null) notices.push(ENDPOINT_KEY_UNCHECKED);
+    // `parseEndpointFile` refuses a declared check beside a local upstream or scheme 'none', so both hold wherever a path does.
+    else if (typeof config.upstream === 'string' && config.scheme !== 'none') {
+      const rejected = await (others.endpoint ?? probeEndpointKey)({ origin: config.upstream, path: keyCheckPath, header: config.header, scheme: config.scheme, key });
+      if (rejected !== null) problems.push(rejected);
+    } else {
+      problems.push('FACTORY_ENDPOINT_KEY could not be checked: the endpoint file declares a check the host cannot make');
+    }
+  }
   if (!read.ok || problems.length > 0) return { ok: false, problems };
-  return { ok: true, settings: read.settings, endpoint };
+  return { ok: true, settings: read.settings, endpoint, notices };
 }
 
 /**
