@@ -204,6 +204,9 @@ export type StartupResult =
 /** What start-up says of an endpoint key no check was declared for (R65): accepted, and never called checked. */
 export const ENDPOINT_KEY_UNCHECKED = 'FACTORY_ENDPOINT_KEY is unchecked: the endpoint file names no keyCheckPath, so a key the endpoint rejects is found by the first run that uses it';
 
+/** The same of a keyed endpoint on a local upstream, which cannot declare a check: the notice says so, not that one was left out (review: gemini-6). */
+export const LOCAL_ENDPOINT_KEY_UNCHECKED = 'FACTORY_ENDPOINT_KEY is unchecked: the endpoint is a local upstream, which the host has no address to ask, so a key the endpoint rejects is found by the first run that uses it';
+
 /**
  * Every check start-up makes before it composes, all of them, into one list:
  * the environment, the endpoint file named, whether the trees directory can
@@ -254,7 +257,7 @@ export async function checkStartup(
   const notices: string[] = [];
   if (endpoint !== null && endpoint.key !== null) {
     const { config, key, keyCheckPath } = endpoint;
-    if (keyCheckPath === null) notices.push(ENDPOINT_KEY_UNCHECKED);
+    if (keyCheckPath === null) notices.push(typeof config.upstream === 'string' ? ENDPOINT_KEY_UNCHECKED : LOCAL_ENDPOINT_KEY_UNCHECKED);
     // `parseEndpointFile` refuses a declared check beside a local upstream or scheme 'none', so both hold wherever a path does.
     else if (typeof config.upstream === 'string' && config.scheme !== 'none') {
       const rejected = await (others.endpoint ?? probeEndpointKey)({ origin: config.upstream, path: keyCheckPath, header: config.header, scheme: config.scheme, key });

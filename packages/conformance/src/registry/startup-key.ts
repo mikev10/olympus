@@ -167,7 +167,7 @@ export const HOST_CHECKS_THE_ENDPOINT_KEY: LocalAssertion = runtime({
     'a file that names no keyCheckPath is accepted, asked nothing, and reported as unchecked on the accepted result, which the host executable prints; ' +
     'and a keyCheckPath that is not a plain path, or that stands beside scheme none or a local upstream, is refused (R65, #239)',
   run: async () => {
-    const { checkStartup, probeEndpointKey, ENDPOINT_KEY_UNCHECKED } = await api();
+    const { checkStartup, probeEndpointKey, ENDPOINT_KEY_UNCHECKED, LOCAL_ENDPOINT_KEY_UNCHECKED } = await api();
     const dir = await mkdtemp(join(tmpdir(), 'r65-startup-'));
     const facts = { uids: true };
     const accepted = (): Promise<null> => Promise.resolve(null);
@@ -287,6 +287,17 @@ export const HOST_CHECKS_THE_ENDPOINT_KEY: LocalAssertion = runtime({
         if (result.ok || result.problems.length !== 1 || !why.test(result.problems[0] ?? '')) {
           throw new Error(`I5: an endpoint file with ${JSON.stringify(extra)} was not refused for its keyCheckPath: ${JSON.stringify(result.ok ? [] : result.problems)}`);
         }
+      }
+      // A key pasted into keyCheckPath is refused without being printed (review: codex-3).
+      const pasted = await start({ keyCheckPath: ENDPOINT_KEY }, answering(200, unasked));
+      if (pasted.ok || pasted.problems.length !== 1 || !(pasted.problems[0] ?? '').includes('plain path') || pasted.problems.some((p) => p.includes(ENDPOINT_KEY))) {
+        throw new Error(`I5: a key written in keyCheckPath was accepted, or printed in the refusal: ${JSON.stringify(pasted.ok ? [] : pasted.problems.map((p) => p.replaceAll(ENDPOINT_KEY, '<the key>')))}`);
+      }
+      // A keyed endpoint on a local upstream cannot declare a check, and is told that, not that it left one out (review: gemini-6).
+      const keyedLocal = await start({ ...local, scheme: 'bearer' }, answering(200, unasked));
+      if (!keyedLocal.ok || keyedLocal.notices.length !== 1 || keyedLocal.notices[0] !== LOCAL_ENDPOINT_KEY_UNCHECKED
+        || !LOCAL_ENDPOINT_KEY_UNCHECKED.startsWith('FACTORY_ENDPOINT_KEY is unchecked') || LOCAL_ENDPOINT_KEY_UNCHECKED.includes('keyCheckPath')) {
+        throw new Error(`I5: a keyed local endpoint is not reported as unchecked for being local: ${JSON.stringify(keyedLocal.ok ? keyedLocal.notices : keyedLocal.problems)}`);
       }
       if (reached() !== 0) throw new Error('I5: a refused endpoint file was asked about anyway');
 

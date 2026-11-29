@@ -144,7 +144,8 @@ export function parseEndpointFile(text: string, key: string): HostEndpoint {
   }
   if (keyCheckPath === undefined) return { config: checked, key, seats: named, keyCheckPath: null };
   if (typeof keyCheckPath !== 'string' || !KEY_CHECK_PATH.test(keyCheckPath)) {
-    throw new Error(`factory-host: the endpoint file's keyCheckPath must be a plain path with no query, such as '/v1/models', not ${JSON.stringify(keyCheckPath)}`);
+    // The value is not printed: a key pasted into the wrong field would be (review: codex-3).
+    throw new Error("factory-host: the endpoint file's keyCheckPath must be a plain path with no query, such as '/v1/models'; its value is not shown, in case it is a key");
   }
   // The host process is given no route to a local upstream; only the relay's container is (A-R21-01). A guessed address would refuse a working endpoint.
   if (typeof checked.upstream !== 'string') {

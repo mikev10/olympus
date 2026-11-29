@@ -59,6 +59,9 @@ describe('the endpoint file (R6, D-R6-07)', () => {
     for (const bad of ['/v1/models?limit=1', 'v1/models', '/v1/models/', '/v1/../x', 'https://elsewhere.example/x', '', 7, null, ['/v1/models']]) {
       expect(() => parseEndpointFile(file({ seats: ['reviewer'], keyCheckPath: bad }), 'key'), JSON.stringify(bad)).toThrow(/plain path/u);
     }
+    // The refused value is not printed: it may be a key in the wrong field (review: codex-3).
+    expect(() => parseEndpointFile(file({ seats: ['reviewer'], keyCheckPath: 'sk-a-key-in-the-wrong-field' }), 'key')).not.toThrow(/sk-a-key/u);
+    expect(() => parseEndpointFile(file({ seats: ['reviewer'], keyCheckPath: 'sk-a-key-in-the-wrong-field' }), 'key')).toThrow(/plain path/u);
     const local = { seats: ['reviewer'], upstream: { local: 'docker-host', port: 11434 } };
     expect(() => parseEndpointFile(file({ ...local, scheme: 'none', keyCheckPath: '/v1/models' }), '')).toThrow(/no key to check/u);
     expect(() => parseEndpointFile(file({ ...local, keyCheckPath: '/v1/models' }), 'key')).toThrow(/local upstream/u);
