@@ -106,7 +106,7 @@ node scripts/unit-status.ts
 | R65 | Start-up checks every key the host holds | M2 | R6, R26, R55 | **open** |
 | R66 | The relay meters what it forwards, and starts on Windows | M2 | P13, R6, R26, R38, R56 | done |
 | R67 | Committed directories named like dependency trees are judged or refused | M2 | R17, R34 | **open** |
-| R68 | Instruction files loaded during tool use are covered | M2 | R24, R38, R52 | **open** |
+| R68 | Instruction files loaded during tool use are covered | M2 | R24, R38, R52 | done |
 | R69 | A Python build runs its tests in its own sandbox | M2 | R29, R57 | **open** |
 | R70 | The benchmark can tell two critics apart, and a real model builds | M2 | R7, R19, R54 | **open** |
 | R71 | A committed benchmark result is bound to the run that produced it | M2 | R7, R38, R54 | **open** |
