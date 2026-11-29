@@ -79,7 +79,7 @@ node scripts/unit-status.ts
 | R38 | Paid driver evidence that does not flake | M2 | P5, P12, R23, R26, R36a | done |
 | R39 | Tests that cannot pass by accident | M2 | P10, P11, R1, I1b | done |
 | R40 | Admission enforces the readiness ceiling | M2 | R1, P4, P14, R36b | done |
-| R41 | The enforcement record: order, completeness, and what it may hold | M2 | P1, P14, R2, R37 | **open** |
+| R41 | The enforcement record: order, completeness, and what it may hold | M2 | P1, P14, R2, R37 | done |
 | R42 | Getting-started docs and readable readiness | M2 | R35, R36b | **open** |
 | R43 | Readiness installs from manifests, with granted hosts | M2 | R1, R29, R34, R40 | **open** |
 | R44 | Drafting and judging findings from the benchmark | M2 | P7, R7, R8b, R19, R60 | **open** |
