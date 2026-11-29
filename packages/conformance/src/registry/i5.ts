@@ -4,7 +4,7 @@ import { ADAPTER_REFUSAL_REFUSES_L3_END_TO_END, UNANALYSED_TESTS_ESCALATE_THE_AP
 import { FAILED_INTEGRATION_NEVER_REPORTS_DONE, INTEGRATE_MERGES_THE_VERIFIED_TREE } from './integration.js';
 import { R4_I5 } from './parallel.js';
 import { INVARIANTS, type InvariantEntry } from '../kit/types.js';
-import { R17_I5 } from './security.js';
+import { R17_I5, R41_SCANNER_I5 } from './security.js';
 import { OVER_REQUEST_REFUSED_AT_ADMISSION, STATION_MISSING_CAPABILITY_REFUSED, TASK_ATTEMPTS_ARE_BOUNDED } from './line-assertions.js';
 import { doingTheWork, RIG_TOOLS, withLine } from './line.js';
 import { UNSUPPORTED_STACK_IS_LOUD } from './adapters.js';
@@ -97,6 +97,7 @@ export const I5: InvariantEntry = {
     ...R37_I5,
     // R41: a resume finishes a stored record, an unclosed sandbox shows, and a credential in a file name reaches no record.
     ...R41_I5,
+    ...R41_SCANNER_I5,
     // R58: a call the relay refused for a spent budget parks its task without a retry.
     ...R58_I5,
     ...R36B_I5,
