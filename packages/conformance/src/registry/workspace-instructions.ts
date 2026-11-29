@@ -78,6 +78,19 @@ export const R23_I3 = [
     package: CLAUDE_CODE,
     file: 'test/invariants.test.ts',
   }),
+  // R68 (#206): the same harness, with the endpoint answering a turn with a Read, so a file the CLI would load
+  // while a tool runs is seen. A second entry, not a wider title above: a failure names which of the two broke (D-R68-03).
+  external({
+    id: 'I3.workspace-instructions-not-loaded-during-tool-use',
+    title:
+      "a CLAUDE.md, a CLAUDE.local.md, and a rules file beside a file the session reads, and a root rules file scoped to that file's path, planted in the workspace, "
+      + 'leave every request the session sends, before and after its Read of that file returns, byte-identical to the same task over a workspace without them, '
+      + "while the same session without --setting-sources '' sends all four after the read and none of them before it: "
+      + 'an instruction file the CLI would pick up while a tool runs instructs the next seat no more than one it would load at start',
+    level: 'runtime',
+    package: CLAUDE_CODE,
+    file: 'test/invariants.test.ts',
+  }),
   external({
     id: 'I3.openai-compatible-workspace-instructions-not-loaded',
     title:

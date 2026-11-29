@@ -679,6 +679,7 @@ order between them is settled before any of them is picked up.
 | R80 | A security scan that could find nothing is refused ([#294](https://github.com/mikev10/olympus/issues/294), [#297](https://github.com/mikev10/olympus/issues/297)) | M2 | R47 | — |
 | R81 | The registry's reports are read where a change cannot write them, and kept for the merge ([#298](https://github.com/mikev10/olympus/issues/298), [#299](https://github.com/mikev10/olympus/issues/299)) | M2 | R78 | — |
 | R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | — |
+| R83 | A security scan that read part of the tree is refused ([#321](https://github.com/mikev10/olympus/issues/321)) | M2 | R80 | — |
 
 ### R1 — Readiness
 
@@ -3947,6 +3948,20 @@ nested instruction file picked up when a read touches its directory.
 
 A coverage gap, not observed behaviour of the pinned CLI.
 
+**Out of scope:** any change to the driver's invocation; tools other than
+`Read`; instruction file names beyond those the pinned CLI is observed to
+load on a read; the Codex and openai-compatible drivers' assertions; the
+existing `I3.workspace-instructions-not-loaded`, which is unchanged.
+
+**Done when:** `I3.workspace-instructions-not-loaded-during-tool-use`
+passes, and fails with `--setting-sources ''` removed from the driver's
+invocation; `pnpm typecheck`, `pnpm lint`, `pnpm test`, and
+`pnpm conformance` pass.
+
+**Gate paths:** `packages/conformance/` is protected, so the pull request
+carries the `gate-change` label and the squash body carries
+`Gate-Change: acknowledged`.
+
 ### R69 — A Python build runs its tests in its own sandbox
 
 Issue [#241](https://github.com/mikev10/olympus/issues/241). R57 gives the builder the runtime's install so it can run the
@@ -4308,10 +4323,41 @@ What the unit delivers:
 - A pinned secret-scan config is proved able to find before it is trusted:
   the runtime runs the pinned scanner with the pinned config over a tree it
   seeds with a secret the default rules report, and refuses the run when
-  the secret is not found. Whether every config must extend the default
-  rule set, so that the proof covers all of them, is decided at start; the
-  issue leans that way.
+  the secret is not found. Every pinned config must extend the default
+  rule set, so that the proof covers all of them (A-R80-01).
 - Each refusal names the scanner and the reason. Neither is a warning.
+
+**Decided at start** (A-R80-01, confirmed 2026-11-28):
+
+- A static-analysis scan is refused when the tree holds source of its stack
+  and the scanner's report lists none of that source as scanned. An empty
+  list is one case of it: a rule set for `json` reads a Node.js tree's
+  `package.json` and none of its code.
+- The runtime writes its own empty `.semgrepignore` into the copy it scans.
+  With the tree's own set aside and none in its place, Semgrep falls back to
+  a built-in list and skips `test/`, `tests/`, `dist/`, `build/`, `vendor/`
+  and `node_modules/`, so code a change wrote there was never read.
+- The secret is seeded into the copy every secret scan already scans, at the
+  base, at `verify` and in the nightly sweep. The report must hold it, and
+  the runtime removes it before any finding is stored. A configuration that
+  does not extend the default set is refused before any scan, at each point
+  R47 refuses rules that hold none.
+
+**Done when:** through the real images, rules that cover none of a tree's
+source are refused at the base, at `verify` and in the nightly sweep, each
+naming the scanner and the reason, and the same rules over a tree that
+holds no source of its stack are not; a report that does not say what it
+scanned is refused; source under `test/` and `dist/` is scanned; each of
+#297's three catch-all configurations is refused; a configuration of its own
+rules alone is refused at each admission point; the default configuration
+and one with a path allowlist for fixtures pass; the seeded secret is in no
+finding and no stored output; and deleting either check fails an assertion.
+
+**Gate paths:** `packages/conformance/`, for those assertions. The pull
+request carries the `gate-change` label and the squash body carries
+`Gate-Change: acknowledged`. No contract file changes: each refusal travels
+as the reason a check did not start, and as `scan-failed` in the nightly
+record.
 
 **Out of scope:** judging whether a rule is any good; inline
 `gitleaks:allow` comments, which the runtime's arguments already ignore;
@@ -4361,6 +4407,56 @@ tampering in a pull request the maintainer reads, every shard job must
 still be green, and the missed upload costs one paid run and turns nothing
 green that should be red.
 
+### The backlog after R80: one review finding no unit owned
+
+Placed on 2026-11-29, after R80 merged (#320). Both external reviews of R80
+found that it refuses a scan that could find nothing and admits one that
+read only part of the tree. That goes past what R80 was confirmed to build,
+and no open unit owned security scanning, so the finding was filed as
+[#321](https://github.com/mikev10/olympus/issues/321) and is placed here (D-A-BL-04). The spec is written when the unit
+starts and verified against the code then.
+
+### R83 — A security scan that read part of the tree is refused
+
+Issue [#321](https://github.com/mikev10/olympus/issues/321), raised by both families' reviews of R80 (codex-1,
+gemini-2, gemini-3) and confirmed by running the pinned scanners. R80
+refuses a scan that read none of a tree's source and a secret scan that
+does not report the secret the runtime seeds. Two scans still read as clean
+having read part of the tree:
+
+- Semgrep passes as soon as one source file of the stack is in its scanned
+  list. Rules for `javascript` on a TypeScript repository pass where the
+  tree holds one `.js` configuration file, and rules for one language pass
+  in a tree that declares two.
+- gitleaks, given `[allowlist] paths = ['''/''']`, reports the seeded secret
+  at the root of the copy and no file in any subdirectory.
+
+What the unit delivers:
+
+- A static-analysis scan is refused when a source file the tree holds is
+  not in the scanner's scanned list. Whether that is every source file, or
+  one per language family the tree holds, is decided at start: the first
+  refuses `languages: [typescript]` on a repository with one `.js` file,
+  and the second admits a rule set that leaves most of a language unread.
+- The secret scan's proof is seeded where a path allowlist that spares the
+  root does not spare it: a second seeded secret under a subdirectory, in a
+  file with a source extension. Where it is placed, and how a tree that
+  already holds that path is refused, are decided at start.
+- Source the stack's manifests do not name at the root is counted: a
+  manifest in a subdirectory, and an extension in another case.
+- Each refusal names the scanner and the file that was not read.
+
+**Out of scope:** judging whether a rule is any good; an allowlist written
+to exclude every path but the seeded ones, which no seeded path closes;
+scanners R47 does not pin.
+
+**Why M2, and before the publish:** it is R80's gap one step further in. A
+scan that read part of the tree is a check that ran over less than it
+reports, and the first people to write these rule sets are the people the
+publish reaches. The rules are locked in the Vault and held to the base
+before any task runs, so no agent can reach this: what it closes is an
+operator's rule set covering less than it appears to.
+
 ### The order to daily use
 
 Set on 2026-11-28 (D-A-DU-01). "Daily use" is the first v2 publish, R46: a
@@ -4388,7 +4484,9 @@ table says so.
    Python, and a scanner with no rules validates), R80 (a scan that could
    find nothing reads as clean; added on 2026-11-28, D-A-BL-01, which makes
    eighteen before the publish), R82 (the Codex driver's half of R68; added
-   on 2026-11-28, D-A-BL-03, which makes nineteen).
+   on 2026-11-28, D-A-BL-03, which makes nineteen), R83 (a scan that read
+   part of the tree reads as clean; added on 2026-11-29, D-A-BL-04, which
+   makes twenty).
 3. **Repositories that are refused or slow today:** R45 (npm and pnpm
    workspaces), R43 (readiness installs, with granted hosts), R62 (the base
    install reused), R69 (a Python build runs its tests).

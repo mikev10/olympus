@@ -106,11 +106,14 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R61.md](R61.md) | A-R61-01: R61's saving is measured in `report`, not in the benchmark |
 | [R63.md](R63.md) | R63: Drafted files stay out of the person's tree, and approved tests ship with the change |
 | [R66.md](R66.md) | R66 — The relay meters what it forwards, and starts on Windows |
+| [R68.md](R68.md) | R68: Instruction files loaded during tool use are covered |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
+| [R80.md](R80.md) | A-R80-01: what R80 builds, and what proves it done |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r77.md](amendment-backlog-after-r77.md) | Amendment: the backlog after R77 |
+| [amendment-backlog-after-r80.md](amendment-backlog-after-r80.md) | Amendment: the backlog after R80 |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |

@@ -676,6 +676,8 @@ async function runSecurity(
     limits: profile === null ? null : profile.limits,
     user: workspaces.user,
     installed,
+    // The base names the stack at the base and at `verify` alike: a task's tree cannot rename it (R80).
+    stack: basePath(workspaces, ctx.run.id),
   });
   if (scanned.ok || scanned.at === 'exec') {
     await recordEgress({ vault, runId: ctx.run.id, taskId, station: ctx.state.station }, scanned.egress);
