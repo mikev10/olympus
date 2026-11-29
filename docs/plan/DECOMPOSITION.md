@@ -4249,6 +4249,12 @@ the sweep takes thirty minutes of being dead as proof the owner is gone.
   wait, not to remove.
 - The sweep still finds objects by the label alone, never removes a running
   container, and never forces a removal.
+- The browser tests count only the containers their own run made. Found
+  while R68 merged (D-A-BL-05): `browseContainers` in
+  `packages/sandbox/test/browse.test.ts` lists every `browse-` container on
+  the daemon, so a second test run on the same machine makes "none is left"
+  fail, and the test that waits to see a container can take another run's.
+  With an owner on the label, the listing is held to this run's owner.
 
 **Out of scope:** removing a running container; anything unlabelled;
 images and build cache; a removal conditional on a finish time, which
