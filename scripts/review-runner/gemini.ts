@@ -25,6 +25,15 @@ const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models
 // `gemini-4-neon` reports the same 65,536 ceiling (D-TOOLING-25).
 const MAX_OUTPUT_TOKENS = 65_536;
 
+// The ceiling alone leaves the reply no room. On 2026-11-28 both of R41's
+// runs, the first on `gemini-4-neon`, ended MAX_TOKENS: the second spent
+// 65,066 tokens thinking and 470 on a reply it never finished. So thinking is
+// given a budget below the ceiling, and what is left, 16,384 tokens, is the
+// reply's: more than twelve times the largest reply yet returned (1,329
+// tokens, P12). A budget and not a level: a level names no number, so it
+// reserves nothing (D-TOOLING-26).
+const THINKING_BUDGET_TOKENS = 49_152;
+
 export interface GeminiPart {
   readonly text: string;
 }
@@ -36,7 +45,7 @@ export interface GeminiContent {
 
 export interface GeminiRequestBody {
   readonly contents: readonly GeminiContent[];
-  readonly generationConfig: { readonly maxOutputTokens: number };
+  readonly generationConfig: { readonly maxOutputTokens: number; readonly thinkingConfig: { readonly thinkingBudget: number } };
 }
 
 export interface GeminiRequest {
@@ -65,7 +74,7 @@ export function geminiRequest(payload: string): GeminiRequest {
     url: keylessUrl(GEMINI_ENDPOINT),
     body: {
       contents: [{ role: 'user', parts: [{ text: payload }] }],
-      generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS },
+      generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS, thinkingConfig: { thinkingBudget: THINKING_BUDGET_TOKENS } },
     },
     headerNames: ['x-goog-api-key', 'content-type'],
   };

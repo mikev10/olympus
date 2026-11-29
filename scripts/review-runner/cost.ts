@@ -34,12 +34,13 @@ const INPUT_PER_MILLION = 3;
 const OUTPUT_PER_MILLION = 15;
 
 /**
- * Output a run is assumed to bill: the most thinking any run has used (34,274
- * tokens, I1a) rounded up, plus a reply larger than any yet returned (1,329,
- * P12). Both were measured on Gemini 3.1 Pro. An estimate, never a cap: the
- * request still allows 65,536.
+ * Output a run is assumed to bill: everything the request allows. On
+ * 2026-11-28 `gemini-4-neon` spent 65,066 tokens thinking on R41's bundle,
+ * all it was given, where Gemini 3.1 Pro's most was 34,274 (I1a). The
+ * request now budgets 49,152 for thinking and leaves the rest to the reply
+ * (D-TOOLING-26), so a run bills at most this.
  */
-const ASSUMED_OUTPUT_TOKENS = 36_500;
+const ASSUMED_OUTPUT_TOKENS = 65_536;
 
 export interface CostEstimate {
   readonly inputTokens: number;

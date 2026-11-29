@@ -91,6 +91,13 @@ describe('geminiRequest', () => {
     expect(request.body.generationConfig.maxOutputTokens).toBe(65536);
   });
 
+  it('budgets thinking below the output limit, so a reply always has room left (D-TOOLING-26)', () => {
+    const { maxOutputTokens, thinkingConfig } = request.body.generationConfig;
+    expect(thinkingConfig).toEqual({ thinkingBudget: 49152 });
+    // The largest reply yet returned was 1,329 tokens; the reply's share is held well above it.
+    expect(maxOutputTokens - thinkingConfig.thinkingBudget).toBeGreaterThanOrEqual(16384);
+  });
+
   it('lists x-goog-api-key and content-type as header names, carrying no values', () => {
     expect(request.headerNames).toContain('x-goog-api-key');
     expect(request.headerNames).toContain('content-type');
