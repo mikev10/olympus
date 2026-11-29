@@ -1,3 +1,39 @@
+# External review of R65, gemini, 2026-11-28
+
+A review of R65, "Start-up checks every key the host holds": the host's
+start-up checks of the Codex key and an endpoint's key. Every finding below is
+verified and answered in `2026-11-28-R65-startup-keys-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini.
+  A direct `generateContent` API call to `gemini-4-neon`, offering no tools.
+  `cleanRoom` is `null` because an API call loads no local configuration.
+- **Cross-family agreement:** codex raised three of this review's eight
+  findings too: gemini-1 (codex-1), gemini-2 (codex-2), gemini-3 (codex-4).
+  gemini-4 to gemini-8 it raised alone. Both said under item 7 that an answer
+  the provider controls cannot prove a key will be accepted later.
+- **Date:** 2026-11-28
+- **Bundle:** `2026-11-28-R65-startup-keys-review-bundle.txt`, SHA-256
+  `cac92ec44cc47c684b673c6d32bf03fa7cf7a6d8994a828d4ca70e6b7a408575`, base
+  `50dda4a` (`reviewed/R78`), head `ed00277` (the unit branch after it was
+  merged with `v2` and marked done). It held every changed file in that range:
+  new files in full, modified files as function-context diffs. The range also
+  carries six files of already merged review tooling and skills, which the
+  prompt named as not the subject. `docs/decisions/`, `docs/reviews/`,
+  `docs/plan/` and `pnpm-lock.yaml` were excluded. Prompt:
+  `2026-11-28-R65-startup-keys-review-prompt.txt`.
+- **Prior context and lookups:** it reported no prior context and no lookups.
+  That is a self-report and cannot be verified independently.
+- **Coverage, and any gap:** items 1 and 3 are answered by findings 1, 2, 4
+  and 6; item 2 by findings 3, 5 and 8; item 4 under its own heading; item 5
+  by findings 1 and 6; item 6 under its own heading; item 7 under its own
+  heading, with two corrections to the framing. No item came back empty.
+- **Citations:** line numbers refer to positions in the bundle's diffs, not
+  the repository. Each finding was located by the construct it describes.
+
+---
+
 reviewed/R78
 ed00277
 scripts/run-external-review.ts
