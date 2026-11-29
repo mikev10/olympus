@@ -186,6 +186,40 @@ export interface RecordingHarness extends Harness {
   requestsFor(taskId: TaskId): readonly RecordedRequest[];
   /** Every request the endpoint received, from any session. */
   readonly recorded: readonly RecordedRequest[];
+  /**
+   * Has the endpoint answer `sessionId`'s turn with `call` instead of text, so
+   * the CLI runs the tool and sends what it then holds in context (R68, #206).
+   */
+  answerWithToolCall(sessionId: string, call: RecordedToolCall): void;
+}
+
+/** A tool call the recording endpoint answers a turn with, before it ends the turn with text. */
+export interface RecordedToolCall {
+  readonly name: string;
+  readonly input: Readonly<Record<string, unknown>>;
+}
+
+/** The id every recorded tool call carries, so two sessions' follow-up requests differ in nothing the endpoint chose. */
+export const RECORDED_TOOL_CALL_ID = 'toolu_recorded';
+
+/**
+ * Whether a messages request is the one a scripted tool call answers: it
+ * offers the tool, and its last message is not already a tool's result. Read
+ * from the request alone, so the endpoint counts no turns, and a side call
+ * that offers no tools is answered with text as before.
+ */
+function awaitsToolCall(body: string, call: RecordedToolCall): boolean {
+  let request: { tools?: unknown; messages?: unknown };
+  try {
+    request = JSON.parse(body) as { tools?: unknown; messages?: unknown };
+  } catch {
+    return false;
+  }
+  const field = (value: unknown, key: string): unknown => (value !== null && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined);
+  if (!Array.isArray(request.tools) || !request.tools.some((tool: unknown) => field(tool, 'name') === call.name)) return false;
+  const last: unknown = Array.isArray(request.messages) ? request.messages.at(-1) : undefined;
+  const content = field(last, 'content');
+  return !(Array.isArray(content) && content.some((block: unknown) => field(block, 'type') === 'tool_result'));
 }
 
 /** What the recording endpoint answers every message with. */
@@ -231,8 +265,9 @@ function sse(name: string, data: unknown): string {
  * messages call with a minimal stream naming the request's model. It calls no
  * model, so what it proves is what the CLI sent, never what a model chose.
  */
-async function startRecorder(): Promise<{ port: number; recorded: RecordedRequest[]; close: () => Promise<void> }> {
+async function startRecorder(): Promise<{ port: number; recorded: RecordedRequest[]; toolCalls: Map<string, RecordedToolCall>; close: () => Promise<void> }> {
   const recorded: RecordedRequest[] = [];
+  const toolCalls = new Map<string, RecordedToolCall>();
   const server = createServer((q, s) => {
     const parts: Buffer[] = [];
     q.on('data', (c: Buffer) => parts.push(c));
@@ -256,16 +291,22 @@ async function startRecorder(): Promise<{ port: number; recorded: RecordedReques
       } catch {
         model = null;
       }
+      const session = sessionOf(body);
+      const call = session === undefined ? undefined : toolCalls.get(session);
+      const answer =
+        call !== undefined && awaitsToolCall(body, call)
+          ? { block: { type: 'tool_use', id: RECORDED_TOOL_CALL_ID, name: call.name, input: {} }, delta: { type: 'input_json_delta', partial_json: JSON.stringify(call.input) }, stop: 'tool_use' }
+          : { block: { type: 'text', text: '' }, delta: { type: 'text_delta', text: RECORDED_ANSWER }, stop: 'end_turn' };
       s.writeHead(200, { 'content-type': 'text/event-stream' });
       s.end(
         sse('message_start', {
           type: 'message_start',
           message: { id: 'msg_recorded', type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } },
         }) +
-          sse('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }) +
-          sse('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: RECORDED_ANSWER } }) +
+          sse('content_block_start', { type: 'content_block_start', index: 0, content_block: answer.block }) +
+          sse('content_block_delta', { type: 'content_block_delta', index: 0, delta: answer.delta }) +
           sse('content_block_stop', { type: 'content_block_stop', index: 0 }) +
-          sse('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } }) +
+          sse('message_delta', { type: 'message_delta', delta: { stop_reason: answer.stop, stop_sequence: null }, usage: { output_tokens: 1 } }) +
           sse('message_stop', { type: 'message_stop' }),
       );
     });
@@ -273,7 +314,7 @@ async function startRecorder(): Promise<{ port: number; recorded: RecordedReques
   // Every interface: on a Linux engine the host gateway is the bridge's address, not loopback.
   await new Promise<void>((done) => server.listen(0, '0.0.0.0', done));
   const { port } = server.address() as AddressInfo;
-  return { port, recorded, close: () => new Promise<void>((done) => server.close(() => { done(); })) };
+  return { port, recorded, toolCalls, close: () => new Promise<void>((done) => server.close(() => { done(); })) };
 }
 
 /** The driver's relay, pointed at the recording endpoint: keyless, local, and nothing else changed (A-R21-01, A-R21-02). */
@@ -347,6 +388,9 @@ export async function withRecordingDriver<T>(
         body({
           ...h,
           recorded: recorder.recorded,
+          answerWithToolCall: (sessionId, call) => {
+            recorder.toolCalls.set(sessionId, call);
+          },
           requestsFor: (taskId) => {
             // A messages request that names no session would be in no session's list, so a comparison of
             // two sessions' requests could pass with the one that carried the difference missing (gemini-2).
