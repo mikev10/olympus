@@ -1,39 +1,43 @@
 /**
- * Gemini 3.1 Pro bills a whole request at its long-context rate once the
- * prompt passes 200k tokens: input goes from $2 to $4 per million tokens, and
- * output, thinking included, from $12 to $18. I1a's 681,058-byte payload
- * counted 206,196 tokens and crossed it, so each of its two calls cost about
- * $1.4 where a payload under the line costs about $0.7 (D-TOOLING-07).
+ * The payload ceiling bounds what one review costs and how much one reviewer
+ * is asked to read. It is in bytes, checked locally before anything is sent.
+ * The runner cannot ask Google for a token count first: `countTokens` takes
+ * the payload, which is egress, and an egress refused on its answer would
+ * leave the bundle with Google and no manifest saying so.
  *
- * The runner cannot ask Google for the count first. `countTokens` takes the
- * payload, which is egress, and an egress refused on its answer would leave the
- * bundle with Google and no manifest saying so. The ceiling is therefore in
- * bytes, checked locally before anything is sent, and set from the lowest
- * bytes-per-token ratio any Gemini run has measured: 3.16, P8's 408,788 bytes
- * at 129,275 tokens. Every other run measured between 3.26 and 3.64, and a
- * higher ratio means fewer tokens, so 600,000 bytes is at most about 190k
- * tokens on everything measured so far.
+ * The figure was set for Gemini 3.1 Pro, which billed a whole request at about
+ * double once the prompt passed 200k tokens. I1a's 681,058-byte payload
+ * counted 206,196 tokens and crossed that line (D-TOOLING-07). 600,000 bytes
+ * stayed under it at the lowest bytes-per-token ratio any of those runs
+ * measured: 3.16, P8's 408,788 bytes at 129,275 tokens. Every other run
+ * measured between 3.26 and 3.64.
  *
- * The ceiling holds for both families. A bundle Gemini cannot take at the
- * standard rate cannot get the unit its two reviews, and Codex alone is not a
- * review of the unit.
+ * Gemini 4 Neon, pinned since D-TOOLING-25, lists one price at every prompt
+ * size, so no price step stands behind the ceiling now. It is kept as the
+ * bound it has been: a bundle past it should be cut down, not paid for. The
+ * ratio is carried over from Gemini 3.1 Pro and has not been measured on
+ * Neon, so the estimate below is exact only once a Neon run has reported its
+ * token count.
+ *
+ * The ceiling holds for both families. A bundle one family is refused cannot
+ * get the unit its two reviews, and Codex alone is not a review of the unit.
  */
-export const PROMPT_TOKEN_TIER = 200_000;
 export const BYTES_PER_TOKEN_LOW = 3.16;
 export const PAYLOAD_BYTES_CEILING = 600_000;
 
 /**
- * Standard paid-tier prices for prompts at or under the tier, in dollars per
- * million tokens, as Google's pricing page listed them on 2026-10-04. Thinking
- * tokens are billed as output.
+ * Standard paid-tier prices for `gemini-4-neon`, in dollars per million
+ * tokens, as Google's pricing page listed them on 2026-11-28. Thinking tokens
+ * are billed as output. The page shows no free tier for this model.
  */
-const INPUT_PER_MILLION = 2;
-const OUTPUT_PER_MILLION = 12;
+const INPUT_PER_MILLION = 3;
+const OUTPUT_PER_MILLION = 15;
 
 /**
  * Output a run is assumed to bill: the most thinking any run has used (34,274
  * tokens, I1a) rounded up, plus a reply larger than any yet returned (1,329,
- * P12). An estimate, never a cap: the request still allows 65,536.
+ * P12). Both were measured on Gemini 3.1 Pro. An estimate, never a cap: the
+ * request still allows 65,536.
  */
 const ASSUMED_OUTPUT_TOKENS = 36_500;
 

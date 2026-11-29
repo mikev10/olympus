@@ -108,7 +108,7 @@ describe('redactEnv', () => {
 
 describe('keylessUrl', () => {
   it('accepts a plain endpoint with no query string and no credentials', () => {
-    const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-pro-preview:generateContent';
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent';
     expect(keylessUrl(url)).toBe(url);
   });
 

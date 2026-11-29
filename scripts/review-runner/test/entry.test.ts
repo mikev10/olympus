@@ -541,7 +541,7 @@ function geminiFacts(overrides: Partial<Omit<Manifest, 'outcome'>> = {}): Omit<M
       kind: 'api',
       method: 'POST',
       url: keylessUrl('https://generativelanguage.googleapis.com/v1beta/models/m:generateContent'),
-      modelRequested: 'gemini-3.1-pro-preview',
+      modelRequested: 'gemini-4-neon',
       headerNames: ['x-goog-api-key', 'content-type'],
     },
     cleanRoom: null,
