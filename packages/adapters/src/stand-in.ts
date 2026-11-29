@@ -8,7 +8,10 @@
  * are parsed by its parser, so the runtime reads them as it reads the real
  * reports.
  */
-import { gitleaksRulesProblem, parseGitleaksReport, parseSemgrepReport, SECRET_SCANNER, semgrepRulesProblem, type SecurityScanner } from './security.js';
+import {
+  derivedText, gitleaksRulesProblem, secretFingerprint, parseGitleaksReport, parseSemgrepReport, SCAN_PROOF_FILE, SECRET_SCANNER, semgrepRulesProblem, semgrepScanned,
+  type SecurityScanner,
+} from './security.js';
 import { NPM_INSTALLER } from './install.js';
 import type { DependencyInstaller } from './types.js';
 
@@ -34,13 +37,13 @@ function script(pattern: RegExp, report: 'gitleaks' | 'semgrep'): string {
     `const pattern = new RegExp(${JSON.stringify(pattern.source)}, 'g');`,
     "const skip = new Set(['node_modules', '.git', '.hg', '.sl', '.svn']);",
     "const ignored = new Set(fs.existsSync('.gitleaksignore') ? fs.readFileSync('.gitleaksignore', 'utf8').split(/\\r?\\n/).filter(Boolean) : []);",
-    'const found = [];',
+    'const found = []; const read = [];',
     'const walk = (dir) => {',
     '  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {',
     '    const file = path.join(dir, entry.name);',
     '    if (entry.isDirectory()) { if (!skip.has(entry.name)) walk(file); continue; }',
     '    if (!entry.isFile()) continue;',
-    "    const rel = path.relative('.', file).split(path.sep).join('/');",
+    "    const rel = path.relative('.', file).split(path.sep).join('/'); read.push(rel);",
     "    fs.readFileSync(file, 'latin1').split(/\\r?\\n/).forEach((text, i) => {",
     '      for (const m of text.matchAll(pattern)) found.push({ rel, line: i + 1, text, match: m[0] });',
     '    });',
@@ -49,9 +52,11 @@ function script(pattern: RegExp, report: 'gitleaks' | 'semgrep'): string {
     "walk('.');",
     report === 'gitleaks'
       ? "process.stdout.write(JSON.stringify(found.filter((f) => !ignored.has(`${f.rel}:seeded-secret:${f.line}`)).map((f) => ({ RuleID: 'seeded-secret', File: f.rel, StartLine: f.line, Secret: f.match }))));"
-      : "process.stdout.write(JSON.stringify({ results: found.map((f) => ({ check_id: 'seeded-sink', path: f.rel, start: { line: f.line }, extra: { lines: f.text } })), errors: [] }));",
+      : "process.stdout.write(JSON.stringify({ results: found.map((f) => ({ check_id: 'seeded-sink', path: f.rel, start: { line: f.line }, extra: { lines: f.text } })), errors: [], paths: { scanned: read } }));",
   ].join('\n');
 }
+
+const STAND_IN_PROOF = ['SEEDED', 'SECRET', derivedText('stand-in proof', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 20)].join('-');
 
 /** Stands in for gitleaks: the same markers, in-tree files, and report format, over `SEEDED_SECRET`. */
 export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
@@ -61,6 +66,10 @@ export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
   inTreeConfig: SECRET_SCANNER.inTreeConfig,
   defaultConfig: SECRET_SCANNER.defaultConfig,
   rulesProblem: gitleaksRulesProblem,
+  ownInTree: [],
+  // The shape this stand-in finds, seeded as the real scanner's is, so a run on it is held to the same proof (D-R80-05).
+  proof: Object.freeze({ file: SCAN_PROOF_FILE, text: `${STAND_IN_PROOF}\n`, fingerprint: secretFingerprint('seeded-secret', STAND_IN_PROOF) }),
+  scanned: null,
   configFile: SECRET_SCANNER.configFile,
   invocation: () => ['node', '-e', script(SEEDED_SECRET, 'gitleaks')],
   completed: [0],
@@ -75,6 +84,10 @@ export const STAND_IN_STATIC_ANALYSIS_SCANNER: SecurityScanner = {
   inTreeConfig: ['.semgrepignore'],
   defaultConfig: null,
   rulesProblem: semgrepRulesProblem,
+  ownInTree: [],
+  proof: null,
+  // It lists every file it read, as Semgrep's report does, so a run on it is held to the same account (D-R80-05).
+  scanned: semgrepScanned,
   configFile: 'rules.yaml',
   invocation: () => ['node', '-e', script(SEEDED_SINK, 'semgrep')],
   completed: [0],

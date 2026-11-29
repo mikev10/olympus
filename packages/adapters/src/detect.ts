@@ -182,6 +182,23 @@ async function pythonTest(root: string, reasons: Map<Control, string>): Promise<
   }
 }
 
+const NODE_SOURCE = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'] as const;
+const PYTHON_SOURCE = ['.py'] as const;
+
+/**
+ * The file extensions that are source of the stack `root` declares, by the
+ * manifests `buildAdapterSet` gives a static-analysis scanner for: a
+ * readable `package.json` names Node.js's, a Python project names Python's,
+ * and a tree with both names both. Empty where it declares neither, as the
+ * set then has no scanner. It is what a static-analysis scan is held to
+ * having read (R80, D-R80-01).
+ */
+export async function stackSource(root: string): Promise<readonly string[]> {
+  const manifest = await manifestOf(root, new Map());
+  const python = await isPythonProject(root);
+  return [...(manifest === null ? [] : NODE_SOURCE), ...(python ? PYTHON_SOURCE : [])];
+}
+
 export async function buildAdapterSet(root: string, options: AdapterSetOptions): Promise<StackAdapterSet> {
   const reasons = new Map<Control, string>();
   const nodeReasons = new Map<Control, string>();

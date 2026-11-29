@@ -9,6 +9,11 @@
  * A finding's fingerprint is derived here from the report's fields, never
  * read from the scanner's own: gitleaks fingerprints by line, so a moved line
  * would read as a new finding (D-R17-02).
+ *
+ * A scan that could find nothing is not a clean scan (R80, I5). A secret
+ * scanner declares a secret the runtime seeds into the copy it scans, and a
+ * report without it is refused; a static-analysis scanner's report says what
+ * it scanned, and one that read none of the tree's source is refused.
  */
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
@@ -47,6 +52,32 @@ export interface SecurityScanner {
    * does not judge what a rule matches.
    */
   rulesProblem(config: string): string | null;
+  /**
+   * Files the runtime writes at the root of the copy it scans, after it sets
+   * the tree's own of those names aside. Each name is one of `inTreeConfig`:
+   * where the scanner falls back to a list of its own when the file is
+   * absent, the runtime's file is what keeps it from skipping anything
+   * (R80).
+   */
+  readonly ownInTree: ReadonlyArray<{ readonly name: string; readonly text: string }>;
+  /**
+   * A file the runtime seeds at the root of the copy, holding a secret the
+   * scanner's default rules report, or null for a scanner that finds no
+   * secrets. `fingerprint` is the finding its default rule makes of that
+   * secret. A report with no such finding at `file` came from rules that
+   * cannot find it, and is refused: another finding there, such as one a rule
+   * of the configuration's own makes of the text beside the secret, proves
+   * nothing (codex-3). Every finding at `file` is the runtime's own, and is
+   * removed before a result is built (R80).
+   */
+  readonly proof: { readonly file: string; readonly text: string; readonly fingerprint: string } | null;
+  /**
+   * The files `stdout` reports as scanned, as the tree names them, or
+   * undefined when the report does not say; null for a scanner whose report
+   * never does. Read from the scanner's own account, never from its exit
+   * code (R80).
+   */
+  readonly scanned: ((stdout: string) => string[] | undefined) | null;
   /** The base name the rules are written under in the sandbox: each scanner reads its configuration's format from the extension. */
   readonly configFile: string;
   /** The argument vector, run from the root of the tree it scans, with its rules at `config` in the sandbox. */
@@ -76,10 +107,12 @@ function ruleList(value: unknown): 'none' | 'malformed' | 'some' {
 }
 
 /**
- * A gitleaks configuration's rules: its own `[[rules]]`, or the image's
- * default set where it says `[extend] useDefault = true`. With neither,
- * gitleaks 8.21.2 exits 0 with `[]` over any tree (run for R47), which would
- * read as a tree holding no secret.
+ * A gitleaks configuration's rules: the image's default set, which it must
+ * extend with `[extend] useDefault = true`, and any `[[rules]]` of its own
+ * beside them. With neither, gitleaks 8.21.2 exits 0 with `[]` over any tree
+ * (run for R47), which would read as a tree holding no secret. With its own
+ * rules alone it may find nothing the default rules report, so the secret
+ * the runtime seeds could not show that it finds anything (R80).
  */
 export function gitleaksRulesProblem(config: string): string | null {
   let document: Record<string, unknown>;
@@ -90,8 +123,8 @@ export function gitleaksRulesProblem(config: string): string | null {
   }
   const rules = ruleList(document.rules);
   if (rules === 'malformed') return 'hold an entry under `rules` that is not a rule with an id';
-  if (rules === 'some') return null;
-  return isTable(document.extend) && document.extend.useDefault === true ? null : 'hold no rule and do not extend the default set';
+  if (isTable(document.extend) && document.extend.useDefault === true) return null;
+  return rules === 'some' ? 'do not extend the default set, so nothing shows they can find a secret' : 'hold no rule and do not extend the default set';
 }
 
 /** Semgrep's rules: a `rules` list of at least one rule. Over `rules: []` Semgrep 1.95.0 exits 7 naming no rule file (run for R47). */
@@ -192,6 +225,40 @@ export function parseSemgrepReport(stdout: string): Finding[] | undefined {
 }
 
 /**
+ * What `paths.scanned` of Semgrep's JSON report lists: every file a rule was
+ * run over, whether or not it matched (run for R80). Undefined where the
+ * report holds no such list.
+ */
+export function semgrepScanned(stdout: string): string[] | undefined {
+  const report = parseJson(stdout);
+  if (!isRecord(report) || !isRecord(report.paths) || !Array.isArray(report.paths.scanned)) return undefined;
+  const scanned: string[] = [];
+  for (const path of report.paths.scanned) {
+    if (typeof path !== 'string') return undefined;
+    scanned.push(treeRelative(path));
+  }
+  return scanned;
+}
+
+/** The file a secret scanner's proof is seeded in. A tree that already holds the name is refused: there is no safe name to guess. */
+export const SCAN_PROOF_FILE = 'runtime-scan-proof.txt';
+
+/** `length` characters of `alphabet`, derived from `label`: the same on every load, and written nowhere in source. */
+export function derivedText(label: string, alphabet: string, length: number): string {
+  const digest = createHash('sha512').update(label).digest();
+  return Array.from({ length }, (_, i) => alphabet.charAt((digest[i % digest.length] ?? 0) % alphabet.length)).join('');
+}
+
+/**
+ * A token of the shape gitleaks' default `github-pat` rule reports. It
+ * grants nothing. It is derived rather than written, so no scan of this
+ * source reports it, and derived rather than drawn at random, so a scan is
+ * the same scan twice (D-R80-02).
+ */
+const PROOF_TOKEN = ['ghp', derivedText('secret-scan proof', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 36)].join('_');
+const SECRET_PROOF = Object.freeze({ file: SCAN_PROOF_FILE, text: `TOKEN=${PROOF_TOKEN}\n`, fingerprint: secretFingerprint('github-pat', PROOF_TOKEN) });
+
+/**
  * gitleaks over the tree. `--config` always names the runtime's file, since
  * with none gitleaks reads `.gitleaks.toml` from the tree; it reads
  * `.gitleaksignore` from the tree whatever `--gitleaks-ignore-path` says, so
@@ -207,6 +274,9 @@ export const SECRET_SCANNER: SecurityScanner = {
   inTreeConfig: ['.gitleaksignore', '.gitleaks.toml'],
   defaultConfig: '[extend]\nuseDefault = true\n',
   rulesProblem: gitleaksRulesProblem,
+  ownInTree: [],
+  proof: SECRET_PROOF,
+  scanned: null,
   configFile: 'gitleaks.toml',
   invocation: (config) => [
     'gitleaks', 'dir', '.', '--no-banner', '--log-level', 'error',
@@ -221,7 +291,13 @@ export const SECRET_SCANNER: SecurityScanner = {
  * Semgrep over the tree, with the pinned rules and nothing fetched.
  * `--disable-nosem` reports a suppressed finding, and `--no-git-ignore`
  * scans what `.gitignore` would hide; `.semgrepignore` is read from the tree
- * whatever it is told, so the runtime scans a copy without one (D-R17-03).
+ * whatever it is told, so the runtime scans a copy without the tree's
+ * (D-R17-03). With none at all Semgrep 1.95.0 applies a list of its own and
+ * skips `test/`, `tests/`, `dist/`, `build/`, `vendor/` and `node_modules/`,
+ * so the runtime writes an empty one, which skips nothing (run for R80).
+ * `--max-target-bytes 0` lifts the size above which Semgrep skips a file
+ * without an error: a source file over 1 MB was left out of the scan and of
+ * its findings (gemini-1, run for R80).
  */
 export const STATIC_ANALYSIS_SCANNER: SecurityScanner = {
   kind: 'static-analysis',
@@ -231,10 +307,13 @@ export const STATIC_ANALYSIS_SCANNER: SecurityScanner = {
   inTreeConfig: ['.semgrepignore'],
   defaultConfig: null,
   rulesProblem: semgrepRulesProblem,
+  ownInTree: [{ name: '.semgrepignore', text: '' }],
+  proof: null,
+  scanned: semgrepScanned,
   configFile: 'rules.yaml',
   invocation: (config) => [
     'semgrep', 'scan', '--config', config, '--json', '--metrics=off', '--disable-version-check',
-    '--disable-nosem', '--no-git-ignore', '--quiet', '.',
+    '--disable-nosem', '--no-git-ignore', '--max-target-bytes', '0', '--quiet', '.',
   ],
   completed: [0],
   parse: parseSemgrepReport,
