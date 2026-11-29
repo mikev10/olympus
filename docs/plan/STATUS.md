@@ -120,3 +120,4 @@ node scripts/unit-status.ts
 | R79 | The sweep keeps what a live owner still holds | M2 | R77 | **open** |
 | R80 | A security scan that could find nothing is refused | M2 | R47 | **open** |
 | R81 | The registry's reports are read where a change cannot write them, and kept for the merge | M2 | R78 | **open** |
+| R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | **open** |
