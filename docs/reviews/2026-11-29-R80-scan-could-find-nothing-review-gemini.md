@@ -1,3 +1,17 @@
+# External review of R80, gemini, 2026-11-29
+
+An external review of R80: the refusal of a security scan that could find nothing, a static-analysis scan that read none of its tree's source and a secret scan that does not report the secret the runtime seeds. It was triaged in `2026-11-29-R80-scan-could-find-nothing-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to `gemini-4-neon`, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration.
+- **Cross-family agreement:** gemini-2, gemini-3 and gemini-4 were raised by codex too (codex-1, codex-3, codex-2). It raised gemini-1, gemini-5, gemini-6 and gemini-7 alone.
+- **Date:** 2026-11-29
+- **Bundle:** `2026-11-29-R80-scan-could-find-nothing-review-bundle.txt`, SHA-256 `5f164be244e61177dd111f4159293fc27ee73f138e3b7704cb19b1076f0ea372`, base `50dda4a` (`reviewed/R78`), head `6f66c69` (the unit as shipped, before the review files). It held every new file in full and every modified file as a function-context diff, the review tooling changes merged since the base among them; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were excluded. Prompt: `2026-11-29-R80-scan-could-find-nothing-review-prompt.txt`.
+- **Prior context and lookups:** it stated none of either. A self-report, not independently verifiable.
+- **Coverage, and any gap:** all seven items were answered; item 5 through finding 3.
+- **Citations:** line numbers refer to positions in the bundle's diffs, not the repository. Each finding was located by the construct it names.
+
 reviewed/R78
 6f66c69
 scripts/run-external-review.ts

@@ -1,3 +1,17 @@
+# External review of R80, codex, 2026-11-29
+
+An external review of R80: the refusal of a security scan that could find nothing, a static-analysis scan that read none of its tree's source and a secret scan that does not report the secret the runtime seeds. It was triaged in `2026-11-29-R80-scan-could-find-nothing-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** all three of this review's findings were raised by gemini too: codex-1 with gemini-2, codex-2 with gemini-4, codex-3 with gemini-3. It raised none alone.
+- **Date:** 2026-11-29
+- **Bundle:** `2026-11-29-R80-scan-could-find-nothing-review-bundle.txt`, SHA-256 `5f164be244e61177dd111f4159293fc27ee73f138e3b7704cb19b1076f0ea372`, base `50dda4a` (`reviewed/R78`), head `6f66c69` (the unit as shipped, before the review files). It held every new file in full and every modified file as a function-context diff, the review tooling changes merged since the base among them; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were excluded. Prompt: `2026-11-29-R80-scan-could-find-nothing-review-prompt.txt`.
+- **Prior context and lookups:** it stated no prior project context and no external lookups, and that it did not execute the scanners. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 3, 4, 6 and 7 were answered. Item 2 (tautological checks) was answered only for the scripted nightly rig, and item 5 (configuration satisfied without doing what it appears to) only through finding 3.
+- **Citations:** line numbers refer to positions in the bundle's diffs, not the repository. Each finding was located by the construct it names.
+
 BASE: reviewed/R78  
 HEAD: 6f66c69  
 scripts/run-external-review.ts  
