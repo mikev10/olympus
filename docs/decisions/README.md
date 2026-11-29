@@ -93,6 +93,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R39.md](R39.md) | R39: Tests that cannot pass by accident |
 | [R40.md](R40.md) | R40: Admission enforces the readiness ceiling |
 | [R44.md](R44.md) | A-R44-01: R44 splits, and what R44a opens with |
+| [R44a.md](R44a.md) | R44a: What a drafted check may be judged by |
 | [R47.md](R47.md) | A-R47-01: what R47 builds, and the contract changes it opens with |
 | [R52.md](R52.md) | R52: The driver's CLI is current, and Code Mode is off |
 | [R53.md](R53.md) | R53: Harness integrity: the agent CLI by content, the image in evidence<br>A-R53-02: one build of a tag at a time (#231) |
