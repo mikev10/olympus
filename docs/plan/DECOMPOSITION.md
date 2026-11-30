@@ -3408,6 +3408,15 @@ trigger path; this is one more source.
 Issue [#96](https://github.com/mikev10/olympus/issues/96). The nightly
 integrity check cannot tell a rewritten history from the real one (D-R13a).
 
+- An evidence bundle names the attempt that wrote it (R41's review,
+  codex-3; D-R41-04, D-A-BL-06). A bundle carries its task, diff, base,
+  and base record and nothing of the attempt, so a resume that finds one
+  no committed state references can tell an older attempt's from the one
+  it is replaying only by the order they were written in. One with nothing
+  committed after it can still be adopted by a later attempt over the same
+  diff. The field is a contract change to `EvidenceBundle`, and the unit's
+  start decides what identifies an attempt.
+
 **Why M3:** it needs R41's recording order first, and it guards against a
 host compromise rather than the builder.
 
