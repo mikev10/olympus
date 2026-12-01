@@ -35,7 +35,7 @@ export {
   type ContainerUser,
   type WorkspaceStore,
 } from './workspace.js';
-export { boundTo, egressFor, evidenceFactsOf, integrateEscalations, readIntegration, taskGraphGrant, UNANALYSED_TESTS, type GateFailedCheck, type GateFailure, type LineArtifacts } from './line.js';
+export { boundTo, egressFor, evidenceFactsOf, integrateEscalations, readIntegration, taskGraphGrant, UNANALYSED_TESTS, unreferencedEvidence, type GateFailedCheck, type GateFailure, type LineArtifacts } from './line.js';
 export { builderModels, manifestDraftPath, criticNote, NOT_DRAFTING, readCriticResult, specDraftPaths, type DraftingContext, type DraftingDrivers } from './drafting.js';
 export { DEFAULT_RUBRICS_DIRECTORY, RUBRIC_MAX_BYTES, type ReadRubric } from './rubrics.js';
 export { boundGraph, graphDraftPath, parseDraftedGraph, type GraphBound, type GraphDraftProblem } from './planning.js';
@@ -49,7 +49,7 @@ export { CODEX_KEY_ACCEPTED_STATUS, CODEX_KEY_PROBE_BODY, CODEX_KEY_PROBE_URL, M
 export { awaitingKey, readDraft, type DraftRead } from './draft-view.js';
 export { CONFIG_DIRECTORY_NAME, DEFAULT_PORT, githubRepository, HOST_ENV_FILE, INIT_GRAPH, initReport, initSetup, NO_UID_CONTAINER_USER, RUN_FILES_DIRECTORY, SETUP_DIRECTORY, stackManifest, stackPolicy, type InitOutcome, type InitRefusal, type InitRequest } from './init.js';
 export type * from './http/wire.js';
-export { SCAN_CONFIG, scanTree, type ScanOptions, type ScanOutcome } from './scan.js';
+export { NAMES_FILE, SCAN_CONFIG, scanNames, scanTree, unableToFind, type NameScanOutcome, type ScanOptions, type ScanOutcome } from './scan.js';
 export {
   denialRefusal,
   isSecurityCheck,

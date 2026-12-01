@@ -33,6 +33,7 @@ import { draftingDecision, draftsRejectedPark } from './drafting.js';
 import { inTask, runHello, writes } from './verification.js';
 import { budgetSpentPark } from './refusals.js';
 import { ARTIFACTS, baseOf, HELLO_TASK, lineScope, linePolicy, readRecord, refusalOf, stubDriver, withLine, writeManifest, type LineRig } from './line.js';
+import { egressBracketScenario } from './enforcement-record.js';
 
 const api = async () => import('@olympus-ai/api');
 
@@ -56,6 +57,8 @@ export type CauseKey =
   | 'approval-granted'
   | `approval-refused:${Extract<DecisionCause, { cause: 'approval-refused' }>['reason']}`
   | `egress:${EgressConnection['verdict']}`
+  | 'egress-opened'
+  | 'egress-closed'
   | 'violation-recorded'
   | 'relay-refused'
   | 'tier-escalated'
@@ -82,6 +85,10 @@ export function keyOf(d: DecisionCause): CauseKey {
       return `approval-refused:${d.reason}`;
     case 'egress-connection':
       return `egress:${d.connection.verdict}`;
+    case 'egress-opened':
+      return 'egress-opened';
+    case 'egress-closed':
+      return 'egress-closed';
     case 'violation-recorded':
       return 'violation-recorded';
     case 'relay-refused':
@@ -750,6 +757,9 @@ export const DECISION_TABLE: Readonly<Record<CauseKey, Row>> = {
   'egress:opened': { kind: 'scenario', run: () => egressScenario('opened') },
   'egress:tunnelled': { kind: 'scenario', run: () => egressScenario('tunnelled') },
   'egress:refused': { kind: 'scenario', run: () => egressScenario('refused') },
+  // R41: a sandbox with a proxy is opened by the line and closed with the proxy's count (A-R41-01).
+  'egress-opened': { kind: 'scenario', run: egressBracketScenario },
+  'egress-closed': { kind: 'scenario', run: egressBracketScenario },
   'violation-recorded': {
     kind: 'scenario',
     run: () => escapeScenario(async (rig, vault, state) => {

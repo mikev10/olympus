@@ -312,7 +312,10 @@ the scanner image the runtime declares for it:
 - `secret-scan` runs gitleaks
   (`zricethezav/gitleaks@sha256:0e99e8821643ea5b235718642b93bb32486af9c8162c8b8731f7cbdc951a7f46`).
   `config` may be `null`, for gitleaks' default rules, or a gitleaks TOML
-  config as a string.
+  config as a string. It also reads the names of the files a task changed,
+  which gitleaks does not on its own: a name its rules match fails the
+  task's gate, and every record holds the name with the secret's
+  fingerprint in its place.
 - `static-analysis` runs Semgrep
   (`semgrep/semgrep@sha256:30e6afa99ebd8e7b4115d4904898108eb4bf77025819e9263f09cf14e6f6e549`)
   on a repository whose stack has a static-analysis scanner: today one with
@@ -321,9 +324,18 @@ the scanner image the runtime declares for it:
   `verify.json`; pinning it there is refused.
 
 A `config` string must hold at least one rule, or the run is refused at
-admission: a gitleaks config needs a `[[rules]]` entry or
-`[extend] useDefault = true`, and Semgrep rules need a non-empty `rules`
+admission: a gitleaks config needs `[extend] useDefault = true`, with any
+`[[rules]]` of its own beside it, and Semgrep rules need a non-empty `rules`
 list. A scan that runs no rule finds nothing whatever the tree holds.
+
+A scan that could find nothing is refused too, when it runs. The runtime
+seeds a secret gitleaks' default rules report into the copy it scans, and a
+config whose scan does not report it, such as one that allowlists every
+match, is refused. Semgrep's report says which files it scanned, and rules
+that cover none of the repository's source (`.ts`, `.js` and their variants
+with a `package.json`, `.py` in a Python project) are refused. Semgrep reads
+every directory of the copy, `test/`, `dist/` and `build/` included, and
+files of any size. A partly covered tree is not refused (#321).
 
 A finding the change adds fails the run; one the base already had does not.
 

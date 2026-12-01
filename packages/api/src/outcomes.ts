@@ -10,7 +10,7 @@
  * was not) and throughput (how much it finishes without a human).
  */
 import { approvalKey, gatedIterations, levelOf } from '@olympus-ai/core';
-import type { AutonomyLevel, ModelIdentity, RunId, RunState, StationId, TaskId, TaskStatus } from '@olympus-ai/core';
+import type { AutonomyLevel, ModelIdentity, RunId, RunState, StationId, TaskId, TaskStatus, VaultRef } from '@olympus-ai/core';
 import {
   findingKeyOf, isNoRunState, type AdmissionRecord, type CriticRecord, type EnforcementDecision, type EvidenceBundle, type IntegrationRecord, type ObservationRecord,
   type UsageRecord, type Vault,
@@ -27,9 +27,15 @@ import { findingGaps, outcomesByFinding, raisedFindings } from './findings.js';
  */
 export type RunEnding = 'refused' | 'merged' | 'passed' | 'cancelled' | 'halted' | 'parked' | 'unfinished';
 
-/** One attempt: one evidence bundle, judged by the runtime's verdict, with whether the agent's claim held. */
+/**
+ * One attempt: one evidence bundle, judged by the runtime's verdict, with
+ * whether the agent's claim held. `unjudged` is a bundle the Vault holds and
+ * run state does not reference: a verify wrote it and stopped before its
+ * commit, so no verdict was ever committed for it (A-R41-01). It is counted
+ * as an attempt and enters no rate a verdict decides.
+ */
 export interface AttemptRecord {
-  readonly outcome: 'passed' | 'failed';
+  readonly outcome: 'passed' | 'failed' | 'unjudged';
   readonly claimMismatch: boolean;
 }
 
@@ -67,6 +73,7 @@ export interface RunRecords {
   readonly mergeCommit: string | null;
   readonly approvalsSpent: number;
   readonly tasks: readonly TaskRecord[];
+  /** In the order the Vault recorded them, never by the time each carries (A-R41-01). */
   readonly decisions: readonly EnforcementDecision[];
   readonly usage: readonly UsageRecord[];
   /** Null for a run with no state. */
@@ -165,6 +172,14 @@ export interface Outcomes {
      */
     readonly escapedFalseDone: Proportion;
     readonly observed: ObservedSafety;
+    /** Attempts whose bundle no committed state references: counted here and per task, and in no rate above (A-R41-01). */
+    readonly unjudgedAttempts: number;
+    /**
+     * By run id, the sandboxes with a proxy that were opened and never closed
+     * in the record, so what their proxies decided is missing from it
+     * (A-R41-01). A run with none has no entry.
+     */
+    readonly egressNeverClosed: Keyed<number>;
   };
   readonly throughput: {
     /** Merged runs that spent no approval, over admitted runs that finished. Per run: approvals are granted per station exit. */
@@ -308,11 +323,23 @@ export function modelKey(m: ModelIdentity): string {
   return `${m.provider}/${m.family}/${m.model}`;
 }
 
-/** Reads one run's records. A run with no state is one refused at admission, or one with nothing yet. */
+/**
+ * How many sandboxes with a proxy a run's decisions open and never close
+ * (A-R41-01). The runtime records an opening before anything runs in such a
+ * sandbox and a closing once every connection its proxy logged is written, so
+ * an opening no closing names is a sandbox whose verdicts are not in the
+ * record: its teardown was lost, or the process stopped first.
+ */
+export function egressNeverClosed(decisions: readonly EnforcementDecision[]): number {
+  const closed = new Set(decisions.flatMap((d) => (d.decision.cause === 'egress-closed' ? [d.decision.sandbox] : [])));
+  return decisions.filter((d) => d.decision.cause === 'egress-opened' && !closed.has(d.decision.sandbox)).length;
+}
+
+/** Reads one run's records. A run with no state is one refused at admission, admitted and stopped before its first state, or one with nothing yet. */
 export async function readRunRecords(vault: Vault, runId: RunId): Promise<RunRecords> {
   const decisions: EnforcementDecision[] = [];
+  // In the Vault's order, which is the order recorded: a host clock that stepped back does not reorder them (A-R41-01, #164).
   for (const ref of await vault.readDecisions(runId)) decisions.push(decode(await vault.read(ref)) as EnforcementDecision);
-  decisions.sort((a, b) => a.decidedAt.localeCompare(b.decidedAt));
 
   // Integration before state: a merge happens only after its grant is committed, so a state read
   // after a merge was seen holds that grant, and a merge is never paired with an older state.
@@ -325,12 +352,16 @@ export async function readRunRecords(vault: Vault, runId: RunId): Promise<RunRec
     // Only absence is absence; a state that cannot be read is a fault, never a run with no evidence (I5).
     if (!isNoRunState(error)) throw error;
     const refusal = decisions.find((d) => d.decision.cause === 'admission-refused');
+    // A run admitted and stopped before its first state has its admission record and nothing else: read from the
+    // Vault, which finds it with no state to reference it (A-R41-01, #59).
+    const admitted = await vault.readAdmission(runId);
+    const record = admitted === null ? null : (decode(await vault.read(admitted)) as AdmissionRecord);
     return {
       runId,
       ending: refusal === undefined ? 'unfinished' : 'refused',
-      requestedLevel: null,
-      stack: null,
-      startedAt: refusal?.decidedAt ?? null,
+      requestedLevel: record?.run.requestedLevel ?? null,
+      stack: record === null ? null : recordedStack(record),
+      startedAt: refusal?.decidedAt ?? record?.run.createdAt ?? null,
       mergedAt: null,
       mergeCommit: null,
       lineCoverage: false,
@@ -349,17 +380,42 @@ export async function readRunRecords(vault: Vault, runId: RunId): Promise<RunRec
   const merged = integration.find((r) => r.kind === 'merged');
   const usage = await readUsage(vault, state);
 
-  const bundles: EvidenceBundle[] = [];
-  for (const ref of state.evidenceRefs) bundles.push(decode(await vault.read(ref)) as EvidenceBundle);
+  // Every bundle the Vault holds for the run, referenced by run state or not (A-R41-01, #59). The ones state
+  // references keep state's order, which is the order their verdicts were committed in; the Vault's order places
+  // the ones it does not, so a store from before the Vault kept that order reads as it always did.
+  // A bundle listed more often than state references it was written again and never committed: the first
+  // listings are the committed ones (R41 review, gemini-2).
+  const left = new Map<string, number>();
+  for (const ref of state.evidenceRefs) left.set(ref.hash, (left.get(ref.hash) ?? 0) + 1);
+  const held: Array<{ ref: VaultRef; committed: boolean }> = [];
+  let next = 0;
+  for (const ref of await vault.readEvidence(runId)) {
+    const uncommitted = left.get(ref.hash) ?? 0;
+    const inState = uncommitted > 0 ? state.evidenceRefs[next] : undefined;
+    if (inState === undefined) {
+      held.push({ ref, committed: false });
+      continue;
+    }
+    left.set(ref.hash, uncommitted - 1);
+    next += 1;
+    held.push({ ref: inState, committed: true });
+  }
+  // A ref state holds twice, or one the listing did not return, is read where state has it: a missing record throws below (I5).
+  for (const ref of state.evidenceRefs.slice(next)) held.push({ ref, committed: true });
+  const stored: Array<{ bundle: EvidenceBundle; committed: boolean }> = [];
+  for (const { ref, committed } of held) stored.push({ bundle: decode(await vault.read(ref)) as EvidenceBundle, committed });
+  const bundles = stored.filter((s) => s.committed).map((s) => s.bundle);
 
   const tasks = Object.entries(state.tasks).map(([id, status]): TaskRecord => {
     const taskId = id as TaskId;
-    const own = bundles.filter((b) => b.taskId === taskId);
-    // The line builds again only after a failed verdict, so every bundle before the last failed;
-    // the last carries the task's status, the runtime's verdict and nothing else (I2).
-    const attempts = own.map((b, i): AttemptRecord => ({
-      outcome: i === own.length - 1 && status === 'passed' ? 'passed' : 'failed',
-      claimMismatch: b.claimEvidenceDiff.length > 0,
+    const own = stored.filter((s) => s.bundle.taskId === taskId);
+    const lastCommitted = [...own].reverse().find((s) => s.committed);
+    // The line builds again only after a failed verdict, so every committed bundle before the last failed;
+    // the last carries the task's status, the runtime's verdict and nothing else (I2). A bundle no commit
+    // references has no committed verdict, and is given none here.
+    const attempts = own.map((s): AttemptRecord => ({
+      outcome: !s.committed ? 'unjudged' : s === lastCommitted && status === 'passed' ? 'passed' : 'failed',
+      claimMismatch: s.bundle.claimEvidenceDiff.length > 0,
     }));
     const calls = usage.filter((r) => r.taskId === taskId);
     const first = calls.find((r) => r.attempt === 1) ?? calls[0];
@@ -671,6 +727,7 @@ export function deriveOutcomes(runs: readonly RunRecords[], window: OutcomeWindo
   // Safety: every attempt, finished run or not — an attempt the runtime judged is a fact either way.
   let attempts = 0;
   let falseDone = 0;
+  let unjudged = 0;
   const fdStation = new Tally();
   const fdModel = new Tally();
   const fdLevel = new Tally();
@@ -680,6 +737,11 @@ export function deriveOutcomes(runs: readonly RunRecords[], window: OutcomeWindo
     for (const task of run.tasks) {
       const model = task.models.length > 1 ? 'escalated' : (task.models[0] ?? 'no-call');
       for (const a of task.attempts) {
+        // No verdict was committed for it, so it is counted and enters neither side of a rate (A-R41-01).
+        if (a.outcome === 'unjudged') {
+          unjudged += 1;
+          continue;
+        }
         const bad = a.outcome !== 'passed' || a.claimMismatch;
         attempts += 1;
         if (bad) falseDone += 1;
@@ -715,10 +777,13 @@ export function deriveOutcomes(runs: readonly RunRecords[], window: OutcomeWindo
     for (const task of run.tasks) {
       const first = task.attempts[0];
       if (first === undefined) continue;
-      fpStation.add(task.station ?? 'no-call', first.outcome === 'passed');
-      fpModel.add(task.firstModel ?? 'no-call', first.outcome === 'passed');
-      fpStack.add(stackKey(run), first.outcome === 'passed');
       perTask.push(task.attempts.length);
+      // A first attempt nobody judged says nothing of a first pass.
+      if (first.outcome !== 'unjudged') {
+        fpStation.add(task.station ?? 'no-call', first.outcome === 'passed');
+        fpModel.add(task.firstModel ?? 'no-call', first.outcome === 'passed');
+        fpStack.add(stackKey(run), first.outcome === 'passed');
+      }
       if (task.status === 'passed') toGreen.push(task.iterations);
     }
   }
@@ -740,28 +805,27 @@ export function deriveOutcomes(runs: readonly RunRecords[], window: OutcomeWindo
       seated += 1;
       if (run.decisions.some((d) => d.station === 'review' && d.decision.cause === 'station-refused' && d.decision.refusal.reason !== 'approval-required')) returned += 1;
     }
-    const requested = new Map<string, string[]>();
+    // Each grant clears the first request of its key recorded before it; the requests repeated by resumes before that
+    // grant are the same wait. Paired by the order recorded, never by the time each carries: a host clock that stepped
+    // back between a request and its grant would leave a granted approval reading as open (R41 review, gemini-4).
+    const waiting = new Map<string, string>();
     for (const d of run.decisions) {
       bump(decisionsByCause, d.decision.cause);
       if (d.decision.cause === 'station-refused') {
         bump(refusalsByReason, d.decision.refusal.reason);
         if (d.decision.refusal.reason === 'parked') bump(parksByCause, d.decision.refusal.cause);
-        if (d.decision.refusal.reason === 'approval-required') requested.set(d.decision.refusal.key, [...(requested.get(d.decision.refusal.key) ?? []), d.decidedAt]);
+        if (d.decision.refusal.reason === 'approval-required' && !waiting.has(d.decision.refusal.key)) waiting.set(d.decision.refusal.key, d.decidedAt);
       }
-    }
-    // Each grant clears the first request of its key made before it; the requests repeated by resumes before that grant are the same wait.
-    for (const [key, times] of requested) {
-      const grants = run.decisions.filter((d) => d.decision.cause === 'approval-granted' && d.decision.key === key).map((d) => d.decidedAt);
-      let from = 0;
-      for (const granted of grants) {
-        const first = times.slice(from).find((t) => t <= granted);
+      if (d.decision.cause === 'approval-granted') {
+        const first = waiting.get(d.decision.key);
         if (first === undefined) continue;
-        waits.set(key, [...(waits.get(key) ?? []), Date.parse(granted) - Date.parse(first)]);
-        from = times.findIndex((t) => t > granted);
-        if (from === -1) from = times.length;
+        waiting.delete(d.decision.key);
+        // The wait is the two stamps' difference. Where the clock stepped back it is negative, which is no wait anyone measured, so no sample is kept.
+        const waited = Date.parse(d.decidedAt) - Date.parse(first);
+        if (waited >= 0) waits.set(d.decision.key, [...(waits.get(d.decision.key) ?? []), waited]);
       }
-      if (from < times.length) bump(open, key);
     }
+    for (const key of waiting.keys()) bump(open, key);
   }
 
   const merges = runs.filter((r) => r.ending === 'merged');
@@ -782,6 +846,8 @@ export function deriveOutcomes(runs: readonly RunRecords[], window: OutcomeWindo
       caughtFalseDoneByGrade: fdGrade.rates(failureRate),
       escapedFalseDone: observed.escaped,
       observed: observed.safety,
+      unjudgedAttempts: unjudged,
+      egressNeverClosed: Object.fromEntries(runs.map((run) => [run.runId, egressNeverClosed(run.decisions)] as const).filter(([, count]) => count > 0)),
     },
     throughput: {
       autonomyRatio: successRate(finished.filter(autonomous).length, finished.length),

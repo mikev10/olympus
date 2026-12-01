@@ -27,6 +27,7 @@ export {
   buildAdapterSet,
   missingControls,
   StackAdapterSet,
+  stackSource,
   type AdapterSetOptions,
   type Control,
 } from './detect.js';
@@ -51,15 +52,19 @@ export {
   markersIn,
   newFindings,
   parseGitleaksReport,
+  gitleaksSecrets,
   parseSemgrepReport,
+  SCAN_PROOF_FILE,
   SECRET_SCAN_IMAGE,
   SECRET_SCANNER,
   secretFingerprint,
+  semgrepScanned,
   STATIC_ANALYSIS_IMAGE,
   STATIC_ANALYSIS_SCANNER,
   staticFingerprint,
   treeRelative,
   type SecurityScanner,
+  type ScannedSecret,
 } from './security.js';
 export {
   SEEDED_SECRET,

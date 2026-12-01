@@ -4,7 +4,7 @@ import { ADAPTER_REFUSAL_REFUSES_L3_END_TO_END, UNANALYSED_TESTS_ESCALATE_THE_AP
 import { FAILED_INTEGRATION_NEVER_REPORTS_DONE, INTEGRATE_MERGES_THE_VERIFIED_TREE } from './integration.js';
 import { R4_I5 } from './parallel.js';
 import { INVARIANTS, type InvariantEntry } from '../kit/types.js';
-import { R17_I5 } from './security.js';
+import { R17_I5, R41_SCANNER_I5 } from './security.js';
 import { OVER_REQUEST_REFUSED_AT_ADMISSION, STATION_MISSING_CAPABILITY_REFUSED, TASK_ATTEMPTS_ARE_BOUNDED } from './line-assertions.js';
 import { doingTheWork, RIG_TOOLS, withLine } from './line.js';
 import { UNSUPPORTED_STACK_IS_LOUD } from './adapters.js';
@@ -41,6 +41,7 @@ import { R34_I5 } from './install.js';
 import { R36A_I5 } from './first-run.js';
 import { R40_I5 } from './admission-readiness.js';
 import { R37_I5 } from './gate-retry.js';
+import { R41_I5 } from './enforcement-record.js';
 import { R58_I5 } from './refusals.js';
 import { R36B_I5 } from './init.js';
 import { R55_I5, R65_I5 } from './startup-key.js';
@@ -59,6 +60,7 @@ import { R5A_ASSERTIONS } from './planning.js';
 import { R16_ASSERTIONS } from './bug-fix.js';
 import { R24_I5 } from './repo-instructions.js';
 import { R53_I5 } from './harness-image.js';
+import { R80_I5 } from './scan-reach.js';
 import { R47_I5 } from './scanning.js';
 
 /** The declaration order the graph builder promises: vault, sandbox, driver, then the integrator a stub graph lacks (D-I1b-05). */
@@ -94,6 +96,9 @@ export const I5: InvariantEntry = {
     ...R36A_I5,
     // R37: a run parked on its gate says which check failed.
     ...R37_I5,
+    // R41: a resume finishes a stored record, an unclosed sandbox shows, and a credential in a file name reaches no record.
+    ...R41_I5,
+    ...R41_SCANNER_I5,
     // R58: a call the relay refused for a spent budget parks its task without a retry.
     ...R58_I5,
     ...R36B_I5,
@@ -127,6 +132,8 @@ export const I5: InvariantEntry = {
     ...R4_I5,
     // R47: a Python audit and a scanner with no rule are refused, never read as clean.
     ...R47_I5,
+    // R80: a scan that could find nothing is refused wherever a scan runs.
+    ...R80_I5,
     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.

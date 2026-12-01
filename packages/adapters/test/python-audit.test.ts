@@ -108,10 +108,13 @@ describe('the Python auditors\' declarations', () => {
 });
 
 describe('rules that hold no rule (#97)', () => {
-  test('gitleaks: its own rules or the default set, and nothing else', () => {
+  test('gitleaks: the default set, with or without rules of its own, and nothing else (R80)', () => {
     const problem = SECRET_SCANNER.rulesProblem.bind(SECRET_SCANNER);
+    const own = '[[rules]]\nid = "pat"\nregex = \'\'\'ghp_[0-9a-zA-Z]{36}\'\'\'\n';
     expect(problem('[extend]\nuseDefault = true\n')).toBeNull();
-    expect(problem('[[rules]]\nid = "pat"\nregex = \'\'\'ghp_[0-9a-zA-Z]{36}\'\'\'\n')).toBeNull();
+    expect(problem(`[extend]\nuseDefault = true\n\n${own}`)).toBeNull();
+    // Its own rules alone: no secret the default rules report could show they find anything.
+    expect(problem(own)).toContain('do not extend the default set');
     expect(problem('title = "none"\n')).toContain('hold no rule');
     expect(problem('')).toContain('hold no rule');
     expect(problem('rules = []\n')).toContain('hold no rule');

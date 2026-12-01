@@ -1,5 +1,27 @@
 import { describe, expect, test } from 'vitest';
-import { markersIn, newFindings, parseGitleaksReport, parseSemgrepReport, staticFingerprint, treeRelative } from '../src/index.js';
+import {
+  markersIn, newFindings, parseGitleaksReport, parseSemgrepReport, SCAN_PROOF_FILE, SECRET_SCANNER, SEEDED_SECRET, semgrepScanned, STAND_IN_SECRET_SCANNER,
+  STATIC_ANALYSIS_SCANNER, staticFingerprint, treeRelative,
+} from '../src/index.js';
+
+describe('a scan that could find nothing (R80)', () => {
+  test('Semgrep\'s scanned list is read as the tree names it, and its absence is not an empty list', () => {
+    expect(semgrepScanned(JSON.stringify({ results: [], errors: [], paths: { scanned: ['/workspace/a.py', './b/c.ts'] } }))).toEqual(['a.py', 'b/c.ts']);
+    expect(semgrepScanned(JSON.stringify({ results: [], errors: [], paths: { scanned: [] } }))).toEqual([]);
+    expect(semgrepScanned(JSON.stringify({ results: [], errors: [] }))).toBeUndefined();
+    expect(semgrepScanned(JSON.stringify({ paths: { scanned: [1] } }))).toBeUndefined();
+    expect(semgrepScanned('not json')).toBeUndefined();
+  });
+
+  test('each secret scanner seeds a secret of the shape it reports, and the static-analysis scanner writes its own empty ignore file', () => {
+    expect(SECRET_SCANNER.proof?.file).toBe(SCAN_PROOF_FILE);
+    expect(SECRET_SCANNER.proof?.text).toMatch(/^TOKEN=ghp_[0-9a-zA-Z]{36}\n$/);
+    expect(STAND_IN_SECRET_SCANNER.proof?.text).toMatch(SEEDED_SECRET);
+    expect(STATIC_ANALYSIS_SCANNER.proof).toBeNull();
+    expect(STATIC_ANALYSIS_SCANNER.ownInTree).toEqual([{ name: '.semgrepignore', text: '' }]);
+    expect(STATIC_ANALYSIS_SCANNER.inTreeConfig).toContain('.semgrepignore');
+  });
+});
 
 describe('security scanner reports (R17)', () => {
   test('a gitleaks report becomes findings with the runtime\'s fingerprint, and a redacted or malformed one is no report', () => {

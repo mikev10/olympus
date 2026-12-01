@@ -22,7 +22,7 @@ import type { StationId, TaskId } from '@olympus-ai/core';
 import type { SandboxHandle, SandboxSpec } from '@olympus-ai/sandbox';
 import type { InstallRecord } from '@olympus-ai/vault';
 import { parse as parseYaml } from 'yaml';
-import { recordEgress } from './decisions.js';
+import { openEgress, recordEgress } from './decisions.js';
 import type { LineContext } from './line.js';
 import { installPath, treeDigest } from './workspace.js';
 
@@ -262,6 +262,15 @@ async function install(
     await rm(building, { recursive: true, force: true });
     return { ok: false, at: 'provision', reason: `the install's sandbox could not be provisioned: ${error instanceof Error ? error.message : String(error)}` };
   }
+  // The install's sandbox has a proxy: opened in the record before a step runs in it (A-R41-01).
+  let opened: string | null;
+  try {
+    opened = await openEgress({ vault, runId: ctx.run.id, taskId, station }, spec);
+  } catch (error) {
+    await sandbox.destroy(handle).catch(() => undefined);
+    await rm(building, { recursive: true, force: true });
+    throw error;
+  }
   let failed: string | undefined;
   try {
     // Each step in turn, in the one sandbox, stopping at the first that fails (A-R29-02).
@@ -277,7 +286,7 @@ async function install(
   } finally {
     // Whatever the install's proxy decided is recorded, as every sandbox's is (D-P14-04).
     const { egress } = await sandbox.destroy(handle);
-    await recordEgress({ vault, runId: ctx.run.id, taskId, station }, egress);
+    await recordEgress({ vault, runId: ctx.run.id, taskId, station }, egress, opened);
   }
   if (failed !== undefined) {
     await rm(building, { recursive: true, force: true });

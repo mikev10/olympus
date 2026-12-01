@@ -1,0 +1,48 @@
+{
+  "unit": "R68",
+  "family": "gemini",
+  "artifacts": {
+    "promptFile": "2026-11-28-R68-instructions-during-tool-use-review-prompt.txt",
+    "bundleFile": "2026-11-28-R68-instructions-during-tool-use-review-bundle.txt",
+    "matchingPairs": 1
+  },
+  "invocation": {
+    "kind": "api",
+    "method": "POST",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent",
+    "modelRequested": "gemini-4-neon",
+    "headerNames": [
+      "x-goog-api-key",
+      "content-type"
+    ]
+  },
+  "cleanRoom": null,
+  "exitCode": 1,
+  "timedOut": false,
+  "startedAt": "2026-11-29T02:07:02.179Z",
+  "endedAt": "2026-11-29T02:07:02.367Z",
+  "durationMs": 188,
+  "cliVersion": "api:generativelanguage/v1beta",
+  "modelReported": null,
+  "tokenUsage": null,
+  "payloadSha256": "ece0c9baef8845dfb46dcefe6275fb24fc728bb9eade212484c4b7246eb394ff",
+  "payloadBytes": 108718,
+  "ingestion": {
+    "kind": "unreported",
+    "floor": 21743
+  },
+  "postRunFileCount": null,
+  "recordedApprovalPolicy": null,
+  "bundleSha256": "6e9b4d0e444b83d8eba282476db634dda7e960b0f58876f0d35df8f1c7627964",
+  "integrity": {
+    "kind": "failed",
+    "absent": [
+      "base",
+      "head",
+      "finalSection",
+      "endNonce"
+    ]
+  },
+  "replySha256": null,
+  "outcome": "FAILED"
+}
