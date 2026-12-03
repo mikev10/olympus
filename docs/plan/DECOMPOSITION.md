@@ -678,6 +678,7 @@ order between them is settled before any of them is picked up.
 | R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284)) | M2 | R77 | — |
 | R80 | A security scan that could find nothing is refused ([#294](https://github.com/mikev10/olympus/issues/294), [#297](https://github.com/mikev10/olympus/issues/297)) | M2 | R47 | — |
 | R81 | The registry's reports are read where a change cannot write them, and kept for the merge ([#298](https://github.com/mikev10/olympus/issues/298), [#299](https://github.com/mikev10/olympus/issues/299)) | M2 | R78 | — |
+| R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | — |
 | R83 | A security scan that read part of the tree is refused ([#321](https://github.com/mikev10/olympus/issues/321)) | M2 | R80 | — |
 
 ### R1 — Readiness
@@ -4482,8 +4483,10 @@ table says so.
    rejected key found at start-up, not mid-run), R47 (no dependency audit for
    Python, and a scanner with no rules validates), R80 (a scan that could
    find nothing reads as clean; added on 2026-11-28, D-A-BL-01, which makes
-   eighteen before the publish), R83 (a scan that read part of the tree
-   reads as clean; added on 2026-11-29, D-A-BL-04, which makes nineteen).
+   eighteen before the publish), R82 (the Codex driver's half of R68; added
+   on 2026-11-28, D-A-BL-03, which makes nineteen), R83 (a scan that read
+   part of the tree reads as clean; added on 2026-11-29, D-A-BL-04, which
+   makes twenty).
 3. **Repositories that are refused or slow today:** R45 (npm and pnpm
    workspaces), R43 (readiness installs, with granted hosts), R62 (the base
    install reused), R69 (a Python build runs its tests).
@@ -4502,6 +4505,54 @@ the dependency table orders them.
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
+
+### R82 — The Codex driver's instruction files loaded during tool use are covered
+
+Found by R68, which closed the same gap for the Claude Code driver. No
+issue: a finding joins a unit ("Issues: what stays open", rule 4).
+`I3.codex-workspace-instructions-not-loaded` plants an `AGENTS.md`, an
+override, a nested `AGENTS.md`, skills, and a config, and checks the
+session's request and reply from the root and from a session started in the
+nested directory. Its tasks ask for one word, so no tool ever touches a
+directory, and a CLI that loaded an instruction file when a tool reads or
+runs in a nested directory would pass.
+
+- A session under the driver runs a tool call that reads a file in a nested
+  directory, or runs a command there, and what it sends afterwards carries
+  no planted instruction file.
+- A control shows which plants the pinned Codex CLI does load during tool
+  use without the driver's instruction settings. A plant with no control is
+  not planted, and if the pinned CLI loads none, the unit records that with
+  the run that showed it and registers nothing that could not fail.
+
+**Decided at start:** how the tool call is produced. R68 scripted it from a
+recording endpoint, which calls no model and costs nothing. The Codex
+suite's assertion calls a real model today, where the model would have to
+choose the call. Whether the Codex driver's relay can forward to a
+recording endpoint the same way is read from the code first.
+
+**Not verified:** whether the pinned Codex CLI loads any instruction file
+during tool use at all. A coverage gap, not observed behaviour.
+
+**Out of scope:** the Claude Code driver's assertions; the openai-compatible
+driver, which runs its own tool loop and reads no instruction file; any
+change to the Codex driver's invocation unless the control shows a plant
+reaching a session under it, which is then a stop.
+
+**Done when:** the assertion passes and fails with the driver's instruction
+settings removed, or the unit records that the pinned CLI loads nothing
+during tool use; `pnpm typecheck`, `pnpm lint`, `pnpm test`, and
+`pnpm conformance` pass.
+
+**Gate paths:** `packages/conformance/` is protected, so the pull request
+carries the `gate-change` label and the squash body carries
+`Gate-Change: acknowledged`.
+
+**Why M2, and before the publish:** it is R68's reason, for the second
+driver the publish ships. An agent that can instruct the seat judging it
+through a file it leaves in the tree is judged by something it wrote (I3),
+and an untested path there is evidence the publish would claim and not
+hold.
 
 
 ## Working Rules
