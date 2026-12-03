@@ -55,3 +55,28 @@ export function estimateGeminiCost(payloadBytes: number): CostEstimate {
   const dollars = (inputTokens * INPUT_PER_MILLION + ASSUMED_OUTPUT_TOKENS * OUTPUT_PER_MILLION) / 1_000_000;
   return { inputTokens, outputTokens: ASSUMED_OUTPUT_TOKENS, dollars };
 }
+
+export interface RunCost {
+  readonly inputTokens: number;
+  readonly thinkingTokens: number;
+  readonly replyTokens: number;
+  readonly dollars: number;
+}
+
+/**
+ * What a finished call cost, from the counts Google's service reported for
+ * it: the prompt at the input price, and the reply and the thinking at the
+ * output price. Null when the prompt count or both output counts are absent,
+ * so a figure is never made from a count nobody reported. A call that failed
+ * after the model ran is billed too, and reports its counts the same way.
+ */
+export function geminiRunCost(usage: Readonly<Record<string, number>> | null): RunCost | null {
+  const inputTokens = usage?.promptTokenCount;
+  const thinking = usage?.thoughtsTokenCount;
+  const reply = usage?.candidatesTokenCount;
+  if (inputTokens === undefined || (thinking === undefined && reply === undefined)) return null;
+  const thinkingTokens = thinking ?? 0;
+  const replyTokens = reply ?? 0;
+  const dollars = (inputTokens * INPUT_PER_MILLION + (thinkingTokens + replyTokens) * OUTPUT_PER_MILLION) / 1_000_000;
+  return { inputTokens, thinkingTokens, replyTokens, dollars };
+}
