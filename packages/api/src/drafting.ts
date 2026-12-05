@@ -15,7 +15,7 @@
  * runtime checks itself, never sufficient (D-A-DS-07).
  */
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   capabilityRefusal,
@@ -99,7 +99,7 @@ import { mergedCheckProblems, parseManifest, reproductionProblems } from './vali
 import { frameworkSuitesAmong, suiteBindingProblems, taskResultProblems, writesOutsideGrant } from './verification.js';
 import { propertyAdmissionProblems } from './property.js';
 import { planInstall } from './install.js';
-import { basePath, copyOnly, copyTree, draftBaseRunPath, draftPaths, existsIn, ownDiff, scratchPath, treeDigest, writeFiles } from './workspace.js';
+import { basePath, copyOnly, copyTree, draftBaseRunPath, draftPaths, existsIn, ownDiff, regularFileIn, scratchPath, treeDigest, writeFiles } from './workspace.js';
 
 /** The drivers that seat each drafter and each critic (R19), the planner and the plan critic among them (A-R5a-05). A run that drafts is refused without them. */
 export interface DraftingDrivers {
@@ -735,7 +735,7 @@ async function readTestDraft(ctx: LineContext, start: string, work: string): Pro
     for (const [i, declaration] of declarations.entries()) {
       if (declaration.command === undefined) continue;
       for (const [j, operand] of commandOperands(declaration.command).entries()) {
-        if (tests.includes(operand) || (await isFileIn(base, operand))) continue;
+        if (tests.includes(operand) || (await regularFileIn(base, operand))) continue;
         problems.push({ path: `${declarationsPath}#tests[${String(i)}].command[${String(j + 1)}]`, code: 'unreferenced' });
       }
     }
@@ -766,15 +766,6 @@ async function readTestDraft(ctx: LineContext, start: string, work: string): Pro
   }
   // The declarations were read, so they are not a stray path; a manifest the drafter wrote is, and is named as discarded.
   return { files, discarded: await discardedOf(start, work, (p) => drafted(p) || p === declarationsPath), problems };
-}
-
-/** Whether `path` is a regular file of `root`. A directory or a link is not: what a command given one would run is some other path. */
-async function isFileIn(root: string, path: string): Promise<boolean> {
-  try {
-    return (await lstat(join(root, ...path.split('/')))).isFile();
-  } catch {
-    return false;
-  }
 }
 
 /** The drafter's declarations, read from its workspace and held to their shape; undefined where they are missing or wrong, the problem added. */
