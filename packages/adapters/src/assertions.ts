@@ -210,13 +210,15 @@ const TOP_RANK = 3;
 
 /**
  * Whether a literal's source text is a primitive that every matcher of the
- * top rank treats alike (R44a, #72). Over a string, a boolean, `null`,
- * `undefined`, or a number that is not zero, identity and strict equality
- * cannot differ, so `toBe(5)` and `toStrictEqual(5)` check the same thing.
- * Zero and `NaN` are left out: `===` takes `-0` for `0` and refuses `NaN`,
- * and `Object.is` does neither, so two top-rank matchers can disagree there.
- * Anything else is an object or unknown, where identity is the stronger
- * claim, and is not provable (fails closed).
+ * top rank treats alike (R44a, #72). Over a string, a boolean, `null`, or a
+ * number that is not zero, identity and strict equality cannot differ, so
+ * `toBe(5)` and `toStrictEqual(5)` check the same thing. Zero and `NaN` are
+ * left out: `===` takes `-0` for `0` and refuses `NaN`, and `Object.is` does
+ * neither, so two top-rank matchers can disagree there. `undefined` is left
+ * out too: it is an identifier and no keyword, so a local binding of that
+ * name can hold an object, and this reads text, not bindings (codex-3,
+ * gemini-3). Anything else is an object or unknown, where identity is the
+ * stronger claim, and is not provable (fails closed).
  */
 function isUniformPrimitive(argument: string | undefined): boolean {
   if (argument === undefined) return false;
@@ -227,7 +229,7 @@ function isUniformPrimitive(argument: string | undefined): boolean {
   }
   if (/^'(?:[^'\\\n]|\\.)*'$/s.test(t) || /^"(?:[^"\\\n]|\\.)*"$/s.test(t)) return true;
   if (/^`(?:[^`\\$]|\\.)*`$/s.test(t)) return true;
-  return t === 'true' || t === 'false' || t === 'null' || t === 'undefined';
+  return t === 'true' || t === 'false' || t === 'null';
 }
 
 /** What an existence check demands of a value, for the matchers where an equality can prove it. */

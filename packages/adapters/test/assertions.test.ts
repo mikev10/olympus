@@ -75,6 +75,8 @@ describe.each(adapters)('%s', (_, adapter) => {
     // `===` takes -0 for 0 and refuses NaN, and `Object.is` does neither, so two top-rank matchers can disagree there.
     ['identity turned into strict equality over zero', 'expect(x).toBe(0);', 'assert.strictEqual(x, 0);'],
     ['identity turned into strict equality over NaN', 'expect(x).toBe(NaN);', 'expect(x).toStrictEqual(NaN);'],
+    // `undefined` is an identifier, not a keyword: a local binding of that name can hold an object (codex-3, gemini-3).
+    ['identity turned into strict equality over undefined', 'expect(x).toBe(undefined);', 'expect(x).toStrictEqual(undefined);'],
   ])('%s is weakened', async (_, before, after) => {
     const delta = await compare(adapter, before, after);
     expect(delta.weakened).toHaveLength(1);
