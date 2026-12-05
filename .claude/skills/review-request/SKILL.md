@@ -229,6 +229,20 @@ A vault: *how would I write to it?* A sandbox: *how would I escape the mount or
 reach a read-only path?* A policy engine: *how would I obtain a capability that
 was not granted?* Get this wrong and the review reads like a code-style pass.
 
+**A unit that adds an assertion and no runtime control gets both halves of the
+question.** The party who controls a workspace never touches the assertion's
+own fixture, so "how would that party get past it" has no answer in the code.
+Ask instead what the assertion can be wrong about, in both directions: which
+realistic change to the thing it tests leaves it passing while the property is
+broken, and which harmless change makes it hang or fail, so that weakening it
+becomes the easy path (R68, gemini-3).
+
+**A change that rides in the range gets a question of its own.** The bundle
+runs from the last reviewed tag, so it carries whatever tooling or amendment
+merged since. Name each such change in the context and ask what it would have
+been asked had it been the unit. A sentence that only says it is there gets it
+no review.
+
 **Name both sides of the trust boundary, not just the untrusted one.** Say what
 the party controls *and* what it does not. A boundary stated from one side only
 gets read literally: P4's prompt said the party controls the arguments to the

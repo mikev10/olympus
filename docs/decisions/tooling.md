@@ -250,3 +250,17 @@ Found by R58's external review (codex-2, codex-3), which carried `scripts/local-
 - **Cost of the choice:** the second reviewing family reasons least deeply of the levels Neon offers. Whether it finds less than `medium` or `high` would is not measured. Cross-family agreement and the Codex review carry what this gives up.
 - **Not verified until the next paid run:** that a reply fits, and how many thinking tokens `low` uses on a full bundle. That run's `thoughtsTokenCount` says how much room there is, and whether `medium` would also have fit.
 - **Reverse:** set `GEMINI_THINKING_LEVEL` back to `medium`, once a run at `low` shows thinking well under the output limit.
+
+### D-TOOLING-28: each Gemini review prints what it cost
+
+- **Problem:** the maintainer's Gemini credit ran out during R68's review (HTTP 402), and nothing said what a review had cost: the dry run prints an estimate, and a run printed no figure. D-TOOLING-27 leaves what `low` uses to be "read from the first run that counts", and nothing printed that either.
+- **Verified before building:** R68's manifest, a counted run on `gemini-4-neon` at its default level, before D-TOOLING-26, reports 29,661 prompt tokens, 52,419 thinking tokens, and a 3,412-token reply. At $3 and $15 per million that is about $0.93, against a dry-run estimate of $0.65, and about 85% of it is thinking. The counts are in every response's `usageMetadata`, which the manifest already keeps as `tokenUsage`.
+- **Chosen:** the runner prints a `cost` line for every Gemini run, worked out from those counts: input, thinking, and reply tokens, and the dollars at the standard rate. Where the response reported no output counts it prints that the cost is not known. `run-review`'s report copies the line. `ASSUMED_OUTPUT_TOKENS` is left at 36,500, as D-TOOLING-27 left it: the first run at `low` prints its own figure, and the estimate is set from that.
+- **Also checked: the maintainer's Google subscription cannot pay for reviews.** The Gemini CLI, at 0.60.0 and at 0.71.1, refuses a personal Google account at sign-in: "This client is no longer supported for Gemini Code Assist for individuals", pointing to Antigravity. Nothing was sent in either attempt. Whether Antigravity can run headless and report an input token count was not looked into.
+- **Reverse:** revert this commit.
+
+### D-TOOLING-29: a test-only unit's prompt asks both ways the assertion can be wrong, and a change riding in the range gets its own question
+
+- **Problem:** R68's Gemini review (gemini-3) said the prompt's adversary, who controls workspace files, cannot touch the assertion's own fixture, and that the review runner's changes in the same bundle were named in one sentence with no question. Both were accurate.
+- **Chosen:** two paragraphs in `review-request`, step 3. A unit that adds an assertion and no runtime control is asked which realistic change leaves it passing while the property is broken, and which harmless change makes it hang or fail. A change that merged since the last reviewed tag and rides in the bundle is named and given the question it would have had as a unit.
+- **Reverse:** delete the two paragraphs.

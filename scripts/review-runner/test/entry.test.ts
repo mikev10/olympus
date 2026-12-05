@@ -1200,6 +1200,21 @@ describe('main: egress order', () => {
     });
   }
 
+  it('gemini: a run prints what it cost, from the counts the response reported', async () => {
+    // R68's own counts: the first run on Neon.
+    const h = harness({ usageMetadata: { promptTokenCount: 29661, thoughtsTokenCount: 52419, candidatesTokenCount: 3412 } });
+
+    await main([UNIT, 'gemini'], h.deps);
+    expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain('cost      about $0.93: 29661 input, 52419 thinking and 3412 reply tokens');
+  });
+
+  it('gemini: a run whose response reported no output counts prints no figure', async () => {
+    const h = harness();
+
+    await main([UNIT, 'gemini'], h.deps);
+    expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain('cost      not known');
+  });
+
   it('gemini: --dry-run prints a cost estimate', async () => {
     const h = harness();
 
