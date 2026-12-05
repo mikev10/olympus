@@ -1,0 +1,165 @@
+The code under review is in the file
+`2026-11-28-R41-enforcement-record-review-bundle.txt` (SHA-256 f1bd24a7f1949cdd7c602a0ccd573fa00fe56620438026f9ae45d7b8c84587c3) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a change to the audit record of a TypeScript runtime that
+drives AI coding agents through a fixed line of stations (build, verify,
+review, and others). You have the source and nothing else — no design
+documents, no author reasoning, no prior version, no conversation that produced
+it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime keeps its records in a store it calls the Vault: evidence bundles
+(what the runtime's own checks found for one attempt at a task), integrity
+violations, enforcement decisions (every refusal, failed gate, and egress
+connection, each written by the runtime), an admission record, and a versioned
+run state that references some of these. A model's work happens in a sandbox;
+the runtime, never the model, decides whether a task passed, from the checks it
+ran itself. Statistics ("outcomes") are derived from the Vault's records.
+
+This change does five things to that record. Readers that need "the latest
+decision" (the status shown to a person, the note a retried build is given,
+and outcomes) now take the last decision in the order the Vault recorded them,
+where they used to compare the wall-clock time each decision carries. The
+Vault gains three read operations that list a run's evidence (in the order
+written), its violations, and its admission record whether or not run state
+references them, and outcomes reads evidence through them, counting a bundle
+no committed state references as an attempt with no verdict. When a stopped
+run is resumed, a violation that was stored without its decision is given one,
+and a bundle a verify step wrote before its commit was lost is adopted: its
+verdict is derived again from the bundle and its checks are not run again. A
+sandbox whose only route out is a filtering proxy now has a decision recorded
+when it starts and another when its proxy's log has been written, so a sandbox
+that was opened and never closed can be reported. And where a run declares a
+secret scan, the names of the files a task changed are put through that
+scanner before any record names one; a match fails the task's gate, and the
+Vault handle the line writes through replaces the matched secret with a
+fingerprint in every record written afterwards.
+
+The bundle also carries a few small changes to a review-runner script and its
+documentation that landed in the same range. They are in scope like any other
+file, and are not what the description above is about.
+
+It must hold against a capable, motivated party trying to have the record say
+something other than what happened: to have an older or kinder decision read
+as the latest, to have a failed or unjudged attempt counted as passed or not
+counted at all, to have a resume skip checks it should run, to make network
+verdicts go missing without the record showing a gap, or to get a credential
+it chose as a file's name stored in the Vault. Assume no deceptive intent —
+only that the easiest path gets taken.
+
+That party controls what the model returns, every file and file name in the
+task's workspace, the hosts the task tries to connect to, and when the
+runtime's process stops. It may also be a host whose clock steps backward. It
+does not control the components the runtime is wired with — the Vault, the
+sandbox provider, the scanners, and the drivers are runtime-selected and
+trusted, even where a function takes one as an argument — and it does not
+control code running inside the runtime's own process, or the files of the
+Vault's store on disk.
+
+The invariants at stake:
+
+- No agent writes to the Vault, at any autonomy level, in any role. Every
+  Vault mutation is a named operation the runtime calls; there is no generic
+  write.
+- The runtime derives status; the model never reports it. A task's result
+  carries no status field, an agent's narrative is a claim stored apart from
+  the evidence, and a verdict follows the runtime's own check results and
+  nothing else.
+- Fail closed. A missing required check, an absent capability, an unsupported
+  stack, or a record that cannot be read is a refusal, never a silent degrade
+  and never a warning that lets the run continue.
+- Event payloads and other untrusted text are data, never instructions: text
+  the agent or a container produced is shown or stored, never placed in a
+  prompt.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. The files under `packages/conformance/src/registry/`
+  are those assertions.
+
+The mechanisms that matter most:
+
+- The Vault's ordered listing of decisions and evidence (a numbered place
+  claimed by rename after the record is stored), and the readers that take the
+  last match from it.
+- Outcomes' reading of bundles: which are committed, which are unjudged, and
+  what enters each rate.
+- The resume path: deciding which stored bundle may be adopted, deriving its
+  verdict again, and deciding whether its gate decision is already recorded.
+- The name scan and the redacting Vault handle: when the scan runs relative
+  to the first record that names a path, what it does when it cannot run, and
+  what the redaction covers.
+- The opening and closing decisions around a proxied sandbox, and how an
+  unclosed one is derived.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+- Authenticating the store's history against tampering (R49).
+- A secret in a check's output or in the agent's claim. Both are stored as
+  written.
+- A name scan for a run that declares no secret scan.
+- Recovering egress verdicts from a container left behind by a stopped
+  process. The gap is reported, not filled.
+- How runs left unfinished count against a stack (R11).
+
+Identifiers such as R49, R11, A-R41-01, D-P14-07, or #164 name other units of
+work, recorded decisions, and issues. You do not have them and do not need
+them; an item listed above is work this change deliberately does not do.
+Absent work listed here is not a defect.
+
+THE QUESTION
+
+How would I get this record to misstate what happened — a stale decision read
+as the latest, an attempt miscounted or dropped, checks skipped on a resume,
+network verdicts missing with no gap shown, or a credential I named a file for
+stored in the Vault — without any of the new mechanisms noticing?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

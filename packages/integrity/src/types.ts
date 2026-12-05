@@ -229,6 +229,8 @@ export type ExpectationOutcome =
  * runtime's, derived from the report and independent of line position, so
  * the same finding on the base and after the change is the same string
  * (D-R17-02). A secret's value is never here: its fingerprint is a hash.
+ * A finding at line 0 is one in the path itself: a changed file named for a
+ * secret, with the secret replaced in `path` by its fingerprint (A-R41-01).
  */
 export interface Finding {
   readonly rule: string;

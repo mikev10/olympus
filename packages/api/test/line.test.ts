@@ -235,8 +235,8 @@ describe('hello at L1', () => {
     // The mount follows the station contract's write boundary: `build` grants
     // `**` and gets rw; `review` grants nothing and gets a tree it cannot write.
     expect(STATION_CONTRACTS.review.writeBoundary.workspaceGlobs).toEqual([]);
-    // The base run's check and secret scan, the build, its three checks, the review seat, and the security seat (R9).
-    expect(sandbox.specs.map((s) => s.mounts.workspace.mode)).toEqual(['ro', 'ro', 'rw', 'ro', 'ro', 'ro', 'ro', 'ro']);
+    // The base run's check and secret scan, the build, the scan of its changed paths' names (R41), its three checks, the review seat, and the security seat (R9).
+    expect(sandbox.specs.map((s) => s.mounts.workspace.mode)).toEqual(['ro', 'ro', 'rw', 'ro', 'ro', 'ro', 'ro', 'ro', 'ro']);
     expect(sandbox.destroyed).toEqual(sandbox.provisioned);
     for (const spec of sandbox.specs) expect(spec.egress).toEqual({ mode: 'deny-all', allow: [] });
   });
@@ -349,10 +349,10 @@ describe('each check runs alone (codex-2, codex-7)', () => {
     const sandbox = new RecordingSandbox(new StubSandboxProvider());
     await writeChecks(workspace, [HELLO_CHECK, { ...HELLO_CHECK, id: 'second', timeoutMs: 2_500 }]);
     await startRun(runRequest(runId, workspace, { ...components, sandbox }));
-    // The base run's check and secret scan, build, then one per check, then review and the security seat (R9).
-    expect(sandbox.specs.map((s) => s.mounts.workspace.mode)).toEqual(['ro', 'ro', 'rw', 'ro', 'ro', 'ro', 'ro', 'ro', 'ro']);
-    expect(sandbox.specs.slice(3, 5).map((s) => s.limits.wallClockMs)).toEqual([10_000, 2_500]);
-    expect(new Set(sandbox.provisioned.slice(3, 5)).size).toBe(2);
+    // The base run's check and secret scan, build, the scan of the changed paths' names (R41), then one per check, then review and the security seat (R9).
+    expect(sandbox.specs.map((s) => s.mounts.workspace.mode)).toEqual(['ro', 'ro', 'rw', 'ro', 'ro', 'ro', 'ro', 'ro', 'ro', 'ro']);
+    expect(sandbox.specs.slice(4, 6).map((s) => s.limits.wallClockMs)).toEqual([10_000, 2_500]);
+    expect(new Set(sandbox.provisioned.slice(4, 6)).size).toBe(2);
     expect(sandbox.destroyed).toEqual(sandbox.provisioned);
   });
 });

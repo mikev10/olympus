@@ -193,6 +193,18 @@ export class DelegatingVault implements Vault {
     return this.inner.readUsage(runId);
   }
 
+  readEvidence(runId: RunId): Promise<readonly VaultRef[]> {
+    return this.inner.readEvidence(runId);
+  }
+
+  readAdmission(runId: RunId): Promise<VaultRef | null> {
+    return this.inner.readAdmission(runId);
+  }
+
+  readViolations(runId: RunId): Promise<readonly VaultRef[]> {
+    return this.inner.readViolations(runId);
+  }
+
   readRunState(runId: RunId): Promise<RunState> {
     return this.inner.readRunState(runId);
   }

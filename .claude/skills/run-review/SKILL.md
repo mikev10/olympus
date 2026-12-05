@@ -243,9 +243,15 @@ REVIEW RUNS COMPLETE: <UNIT>
   gemini  <outcome>   model <modelReported>   <date>-<UNIT>-<slug>-review-gemini.md
 
 Committed untouched in <sha>.
+Gemini cost: <the runner's `cost` line for each Gemini run, the earlier one first>
 
 Next: /triage-review <UNIT>
 ```
+
+The runner prints what each Gemini call cost, from the token counts Google
+reported for it. Copy that line; do not work a figure out. A run that failed
+before the model ran prints that the cost is not known, and that is what the
+report says.
 
 `modelReported` is what the vendor reported — Codex in its rollout log, Google
 in the response's `modelVersion` — not what was asked for; print `none

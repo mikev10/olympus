@@ -1,0 +1,132 @@
+The code under review is in the file
+`2026-11-29-R80-scan-could-find-nothing-review-bundle.txt` (SHA-256 5f164be244e61177dd111f4159293fc27ee73f138e3b7704cb19b1076f0ea372) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the security-scan step of a TypeScript project: the code that
+runs a secret scanner (gitleaks) and a static-analysis scanner (Semgrep) over a
+tree and decides whether the result may be read as a scan. You have the source
+and nothing else — no design documents, no author reasoning, no prior version,
+no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a code change, written by a model inside
+a sandbox, through a fixed sequence of gates. Before a change is built, and
+again when it is verified, and once a night over the default branch, the
+runtime copies the tree, runs each pinned scanner over the copy in a container
+with no network, and compares the findings. This change adds two refusals: a
+static-analysis scan whose report lists none of the tree's source files as
+scanned, and a secret scan whose report does not contain a secret the runtime
+itself wrote into the copy. It also makes the runtime write an empty
+`.semgrepignore` into the copy, and requires every gitleaks configuration to
+extend gitleaks' default rules. The bundle also carries a few small changes to
+the project's own review tooling under `scripts/` and `.claude/skills/`, which
+landed in the same range.
+
+It must hold against a capable, motivated party trying to have a scan that
+could not have found anything recorded as a clean scan, or to have a finding
+the scanner made left out of what is recorded. Assume no deceptive intent —
+only that the easiest path gets taken.
+
+That party controls the files in the tree being scanned: every file a change
+writes, including their names, their contents, and whether a manifest such as
+`package.json` or `pyproject.toml` exists. A second party, the person who
+writes the scanner configuration, controls the rules text, and may get it
+wrong by accident; it is fixed before any change is built and the first party
+cannot alter it. Neither controls the scanner images, the arguments the
+runtime runs them with, or the scanner declarations in the source. They do not
+control the components the runtime is wired with — the Vault, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and they do not control code running
+inside the runtime's own process.
+
+The invariants at stake:
+
+- Fail closed. A missing required check, an absent capability, an unsupported
+  stack, or a shrunken suite is a refusal, never a silent degrade and never a
+  warning that lets the run continue. A scan that could not look is a missing
+  check.
+- The runtime derives status; the model never reports it. What a scan found is
+  what the runtime parsed from the scanner's own report.
+- An agent may not be judged by an artifact it can write. The rules a scan runs
+  are fixed before the change is built, and nothing in the tree may change what
+  the scanner reads or skips.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- `unableToFind` and its call in `scanTree` (`packages/api/src/scan.ts`): when
+  a completed report is refused, and what is done with the findings otherwise.
+- The seeded file: where it is written, how a finding is recognised as the
+  runtime's own, and how such findings are removed.
+- `stackSource` and `filesWith`: how the set of source files the tree "holds"
+  is decided, from the copy being scanned.
+- The files the runtime writes into the copy in place of the tree's own, and
+  `gitleaksRulesProblem`, which decides which configurations are admitted.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Judging whether a rule is any good; inline `gitleaks:allow` comments, which the
+runtime's arguments already ignore; scanners R47 does not pin.
+
+"R47" and similar identifiers in the source are the project's own labels for
+units of work and recorded decisions. They mean nothing you need: the scanners
+in scope are the two named above. Absent work listed here is not a defect.
+
+THE QUESTION
+
+How would a tree, or a scanner configuration, get a scan that read none of the
+code that matters, or whose rules could not report a secret, recorded as a scan
+that found nothing? And how would a finding the scanner did make fail to reach
+the result?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

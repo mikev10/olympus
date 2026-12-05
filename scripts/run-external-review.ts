@@ -13,7 +13,7 @@ import type { Family, Invocation, Manifest } from './review-runner/evidence.ts';
 import { CODEX_KEEP, RECORDABLE_ENV, outcomeOf, redactEnv, stripSessionLog } from './review-runner/evidence.ts';
 import type { GeminiResult } from './review-runner/gemini.ts';
 import { GEMINI_MODEL, GeminiRequestError, callGemini, geminiRequest, isTimeout } from './review-runner/gemini.ts';
-import { estimateGeminiCost, PAYLOAD_BYTES_CEILING } from './review-runner/cost.ts';
+import { estimateGeminiCost, geminiRunCost, PAYLOAD_BYTES_CEILING } from './review-runner/cost.ts';
 import { verifyIngestion } from './review-runner/ingestion.ts';
 import type { BundleMarkers } from './review-runner/integrity.ts';
 import { bundleMarkers, verifyEcho } from './review-runner/integrity.ts';
@@ -1440,6 +1440,16 @@ function finish(
   console.log(`${args.unit} ${args.family}: ${manifest.outcome}`);
   console.log(`  model     ${manifest.modelReported ?? 'none reported'}`);
   console.log(`  ingestion ${ingested}`);
+  if (args.family === 'gemini') {
+    // What this call cost, so the spend is read off each run and not off the account's bill.
+    const cost = geminiRunCost(manifest.tokenUsage);
+    console.log(
+      cost === null
+        ? '  cost      not known: the response reported no token counts for its output'
+        : `  cost      about $${cost.dollars.toFixed(2)}: ${String(cost.inputTokens)} input, ${String(cost.thinkingTokens)} thinking and ` +
+            `${String(cost.replyTokens)} reply tokens, at the standard rate`,
+    );
+  }
   for (const path of written) console.log(`  wrote     ${path}`);
   return manifest.outcome === 'counted' ? 0 : 1;
 }

@@ -12,3 +12,12 @@
 - **Rejected:** (a) publishing after only the first-run units (R64, R42, R46), with the rest as patches: it would ship the open I3 path and files left in a person's checkout to people who had not chosen to test them. (b) Moving the four to M3: a milestone is a claim about scope, and this decision is about order only. (c) A strict sequence of all seventeen: the groups exist so that sessions can run side by side.
 - **Limit:** the groups say what can be worked in parallel by package, read from each unit's section, not checked against the code each will touch. Two units that turn out to change the same file merge one after the other.
 - **Reverse:** delete the section from the decomposition. The dependency table is unchanged by it.
+
+### D-A-DU-02: R45 is the next unit started
+
+- **Problem:** on 2026-12-04 the maintainer asked to run the line on this repository's own issues. This repository is a pnpm workspace, and the runtime install refuses one, so the line cannot be used here until R45 lands. D-A-DU-01 put R45 in the third group and named no unit to take first.
+- **Verified before deciding:** `pnpm-workspace.yaml` at the root lists `packages/*` and `packages/drivers/*`, and `pnpm-lock.yaml` records importer dependencies whose version is `link:`. `pnpmPackages` in `packages/adapters/src/install.ts` records an importer's dependency on `link:` or `file:` as unverifiable, and the install in `packages/api/src/install.ts` refuses a lockfile that holds an unverifiable package. `node scripts/unit-status.ts` lists R45 under "Ready to start": R34 and R29 are done.
+- **Chosen:** R45 is the next unit started. One paragraph in "The order to daily use" says so. No group, dependency, or milestone changes.
+- **Rejected:** (a) moving R45 into the first group: the groups are sorted by what a unit touches, and R45 still belongs with the repositories refused today. (b) Leaving the order as it was: any ready unit could be taken first, and the units that do not unblock use of the line here would go ahead of the one that does.
+- **Limit:** R45 landing is necessary for running the line here and has not been shown to be sufficient. Whether this repository then passes readiness and admission is not verified.
+- **Reverse:** delete the paragraph from the decomposition.

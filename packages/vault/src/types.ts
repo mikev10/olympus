@@ -403,6 +403,20 @@ export type DecisionCause =
   | { readonly cause: 'draft-floor-applied'; readonly decidedBy: 'line'; readonly draft: DraftRef; readonly level: AutonomyLevel; readonly failed: readonly DraftCondition[] }
   /** One connection the egress proxy decided, read from its log after it stopped. `host` is the agent's choice: data, never a prompt (I7). */
   | { readonly cause: 'egress-connection'; readonly decidedBy: 'egress-proxy'; readonly connection: EgressConnection }
+  /**
+   * The runtime started a sandbox whose only route out is an egress proxy,
+   * recorded before anything runs in it (A-R41-01). `sandbox` is an id the
+   * runtime made for this record and its closing; it is not the provider's
+   * handle. An opening with no `egress-closed` naming the same id is a
+   * sandbox whose verdicts never reached the record.
+   */
+  | { readonly cause: 'egress-opened'; readonly decidedBy: 'line'; readonly sandbox: string }
+  /**
+   * That sandbox's proxy stopped and every connection it logged was written
+   * as an `egress-connection` decision before this one (A-R41-01).
+   * `connections` is the proxy's own count of what it decided.
+   */
+  | { readonly cause: 'egress-closed'; readonly decidedBy: 'egress-proxy'; readonly sandbox: string; readonly connections: number }
   /** A violation already recorded; the decision points at it rather than copying it (D-P14-08). */
   | { readonly cause: 'violation-recorded'; readonly decidedBy: 'line'; readonly violation: VaultRef }
   /** A driver call whose relay refused anything, pointing at its usage record (D-P14-05). */
@@ -1473,10 +1487,25 @@ export interface Vault {
    * `recordDecision` is listed after an earlier one, so of two decisions
    * carrying the same `decidedAt` the later in the list was written last
    * (A-R77-01). A record stored before the order was kept is listed before
-   * every one stored since, in no promised order among its like. Empty for a
-   * run with none (D-P14-02).
+   * every one stored since, by its `decidedAt` and then its hash, which is
+   * the best order such a record can have (A-R41-01). Empty for a run with
+   * none (D-P14-02).
    */
   readDecisions(runId: RunId): Promise<readonly VaultRef[]>;
+  /**
+   * Every evidence bundle stored for a run, in the order recorded, whether
+   * or not run state references it: a bundle written before a stop took the
+   * commit that would have referenced it is still found (A-R41-01). A bundle
+   * stored before the order was kept is listed before every one stored
+   * since, by hash: it carries no time to order it by. A bundle written twice
+   * is listed twice, since each write is an attempt, and one whose writer
+   * stopped before it was given its place is listed last.
+   */
+  readEvidence(runId: RunId): Promise<readonly VaultRef[]>;
+  /** The run's admission record, or null where it has none, whether or not the run has state (A-R41-01). */
+  readAdmission(runId: RunId): Promise<VaultRef | null>;
+  /** Every violation stored for a run, sorted by hash, whether or not run state or a decision references it (A-R41-01). */
+  readViolations(runId: RunId): Promise<readonly VaultRef[]>;
   /**
    * Every usage record stored for a run, in no promised order, whether or not
    * run state references it: a record stored before a crash took the commit
