@@ -49,3 +49,35 @@ time (pull request #313, which adds R82), so this one is 04 and its unit R83.
 - **Rejected:** fixing the test under R68, which changes nothing in `packages/sandbox`; a tooling change, since the file is a package's test and not session tooling; R76, which uses the browser in the line and has nothing to do with whose container a test counts.
 - **If the cause is otherwise:** should R79 find the provider itself leaves a browser container behind, that is a defect in what R3 shipped, and R79 stops and says so instead of narrowing the listing over it.
 - **Reverse:** delete the bullet from R79's section.
+
+### D-A-BL-06: R49 takes the attempt identity of an evidence bundle
+
+Confirmed by the maintainer on 2026-11-30, in R41's session: the merge-gate
+report recommended R49 for the one limit R41 left with no owner, and the
+maintainer asked for it to be placed. D-A-BL-05 is the id of an amendment
+open at the same time (pull request #325), so this one is 06.
+
+- **Problem:** R41's external review found that a resume could adopt a
+  stored bundle for a later attempt than the one that wrote it (codex-3).
+  R41 closed the case it could without a contract change: a bundle written
+  before one run state references for its task is never adopted
+  (`I2.bundle-older-than-a-committed-one-is-not-adopted`). What is left is
+  a bundle with nothing committed after it, adopted by a later attempt
+  over the same diff, base tree, and base record. D-R41-04 records it as a
+  known limit with no owning unit.
+- **Verified before deciding:** `storedBundle` in
+  `packages/api/src/line.ts` matches on task, `diffSha256`,
+  `baseTreeSha256`, and the base record's hash, and `EvidenceBundle` in
+  `packages/vault/src/types.ts` has no field for an attempt or an
+  iteration. `git grep` finds no open unit section in
+  `docs/plan/DECOMPOSITION.md` that owns evidence's contract.
+- **Chosen:** one bullet in R49's section. R49 is the open unit that
+  changes what the store's records carry so their history can be checked,
+  and it already depends on R41. No new unit, no issue, and no row changes
+  in any table, so `docs/plan/STATUS.md` is as it was.
+- **Rejected:** a unit of its own. The exposure needs a stop, a resume
+  that does not reach the stored bundle, and a later attempt producing the
+  same diff, and the evidence adopted is still of the same bytes; that does
+  not earn a place before the publish. Rejected: an issue with no unit,
+  which the issue policy does not leave open.
+- **Reverse:** remove the bullet from R49's section.
