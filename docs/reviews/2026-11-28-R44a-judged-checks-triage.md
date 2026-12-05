@@ -23,12 +23,12 @@ case where one could be run.
 
 | Finding | What it says | Raised by | Verdict | Outcome |
 |---|---|---|---|---|
-| codex-1 | A drafted command may name a program that reads an operand as code, such as `awk`, over a file that merely exists | codex | Holds | Fixed |
-| codex-2, gemini on the framing | Exit 40 shows the script chose its exit, not that it loaded or saw the behavior absent | both | Holds | Known limit, owned by R44b; the role's wording fixed |
-| codex-3, gemini-3 | `undefined` can be shadowed by a binding that holds an object | both | Holds | Fixed |
-| codex-4 | The base-record stop case never resumes over a record that does not hold | codex | Holds | Fixed |
-| gemini-1 | The check for a file of the base follows a linked directory | gemini | Holds | Fixed |
-| gemini-2 | The grant and rejection stop cases do not show the stop fired or the decision was written | gemini | Holds | Fixed |
+| codex-1 | A drafted command may name a program that reads an operand as code, such as `awk`, over a file that merely exists | codex | Holds | Fixed, 9044186 (registry case in 6a89e23) |
+| codex-2, gemini on the framing | Exit 40 shows the script chose its exit, not that it loaded or saw the behavior absent | both | Holds | Known limit, owned by R44b; the role's wording fixed, e538da0 |
+| codex-3, gemini-3 | `undefined` can be shadowed by a binding that holds an object | both | Holds | Fixed, a8f78f8 |
+| codex-4 | The base-record stop case never resumes over a record that does not hold | codex | Holds | Fixed, 6a89e23 |
+| gemini-1 | The check for a file of the base follows a linked directory | gemini | Holds | Fixed, dcc983d |
+| gemini-2 | The grant and rejection stop cases do not show the stop fired or the decision was written | gemini | Holds | Fixed, 6a89e23 |
 
 ## codex-1: a program that reads an operand as code
 
