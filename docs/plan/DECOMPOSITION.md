@@ -3909,6 +3909,23 @@ of the seats that key fills.
 
 **Changes a configuration shape:** the endpoint file, declared in scope.
 
+**Out of scope:** the model key's check, which R55 delivered and this unit
+leaves as it is; any other secret the host holds (`FACTORY_GIT_TOKEN`,
+`FACTORY_CHECKS_TOKEN`, `FACTORY_API_TOKEN`, a webhook secret); checking a
+key again after start-up, or when it is rotated; checking that a key may use
+the particular models a seat names; a request to an endpoint by any method
+but `GET`, or through the relay or a sandbox.
+
+**Done when:** `pnpm typecheck`, `pnpm lint`, `pnpm test`, and
+`pnpm conformance` pass, with an assertion for each bullet above that fails
+when its behaviour is deleted (I8). The paid suite asserts that the real
+provider accepts the real Codex key at the check and rejects a made-up one.
+
+**Gate paths:** `packages/conformance/`, for those assertions, and
+`.github/workflows/ci.yml`, for the one line that gives the api package's
+paid suite the Codex key CI already holds. The pull request carries
+`gate-change`, and the squash body carries `Gate-Change: acknowledged`.
+
 ### R66 — The relay meters what it forwards, and starts on Windows
 
 Issues [#205](https://github.com/mikev10/olympus/issues/205), [#208](https://github.com/mikev10/olympus/issues/208), [#207](https://github.com/mikev10/olympus/issues/207). Two ways spend can escape the meter, from

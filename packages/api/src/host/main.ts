@@ -16,9 +16,10 @@
  * so the CLI stays a client with no runtime dependency (I9).
  *
  * Only this file in this package writes to a terminal or reads its arguments
- * (A-HS-01, A-HS-03, D-R36b-05), and it writes four things to stderr: why
+ * (A-HS-01, A-HS-03, D-R36b-05), and it writes five things to stderr: why
  * the executable did not start, as the CLI's own entry does; what `init`
- * wrote or why it refused; one line once it listens, naming where and the
+ * wrote or why it refused; that an endpoint key has no declared check
+ * (R65); one line once it listens, naming where and the
  * repository it admits (#139); and the one line the service gives it per
  * failed attempt. Nothing it starts prints anything itself.
  */
@@ -92,6 +93,8 @@ async function start(): Promise<void> {
   if (!startup.ok) refuse(startup.problems);
   const config = startup.settings;
   const { endpoint } = startup;
+  // A key no check was declared for is said to be unchecked, before the host says it listens (R65).
+  for (const notice of startup.notices) process.stderr.write(`factory-host: ${notice}\n`);
 
   let server;
   try {

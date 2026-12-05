@@ -103,7 +103,7 @@ node scripts/unit-status.ts
 | R62 | The base install is reused while the lockfile is unchanged | M2 | R29, R34, R57 | **open** |
 | R63 | Drafted files stay out of the person's tree, and approved tests ship with the change | M2 | R15, R19, R36b, R55 | done |
 | R64 | `init` prepares the first run | M2 | R17, R26, R35, R36b | **open** |
-| R65 | Start-up checks every key the host holds | M2 | R6, R26, R55 | **open** |
+| R65 | Start-up checks every key the host holds | M2 | R6, R26, R55 | done |
 | R66 | The relay meters what it forwards, and starts on Windows | M2 | P13, R6, R26, R38, R56 | done |
 | R67 | Committed directories named like dependency trees are judged or refused | M2 | R17, R34 | **open** |
 | R68 | Instruction files loaded during tool use are covered | M2 | R24, R38, R52 | done |

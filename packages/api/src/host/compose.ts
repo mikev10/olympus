@@ -93,11 +93,20 @@ export interface HostEndpoint {
    */
   readonly key: string | null;
   readonly seats: readonly EndpointSeat[];
+  /**
+   * The path start-up asks, with one `GET` carrying the key, whether the
+   * endpoint accepts it (R65, #239): the file's `keyCheckPath`. Null where the
+   * file names none, and then the key is reported as unchecked.
+   */
+  readonly keyCheckPath: string | null;
 }
+
+/** A path as the relay matches one: plain segments, no dot segment, no query, no encoding, no trailing slash. */
+const KEY_CHECK_PATH = /^(?:\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+$/u;
 
 /**
  * Reads the endpoint file `FACTORY_ENDPOINT_CONFIG` names: the driver's
- * configuration and a `seats` list, nothing else. A file that does not parse
+ * configuration, a `seats` list, and optionally `keyCheckPath`, nothing else. A file that does not parse
  * exactly stops the host before it listens (I5): a seat that was misspelt
  * would otherwise be a seat silently left to the other driver.
  */
@@ -109,7 +118,7 @@ export function parseEndpointFile(text: string, key: string): HostEndpoint {
     throw new Error(`factory-host: the endpoint file is not JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('factory-host: the endpoint file is not a JSON object');
-  const { seats, ...config } = parsed as Record<string, unknown>;
+  const { seats, keyCheckPath, ...config } = parsed as Record<string, unknown>;
   if (!Array.isArray(seats) || seats.length === 0) throw new Error('factory-host: the endpoint file names no seats; an endpoint that fills none has nothing to do');
   const known = new Set<string>(ENDPOINT_SEATS);
   const named: EndpointSeat[] = [];
@@ -127,12 +136,22 @@ export function parseEndpointFile(text: string, key: string): HostEndpoint {
     if (key !== '') {
       throw new Error("factory-host: the endpoint declares scheme 'none', so FACTORY_ENDPOINT_KEY must not be set; a key the endpoint never receives is a configuration that says two things");
     }
-    return { config: checked, key: null, seats: named };
+    if (keyCheckPath !== undefined) throw new Error("factory-host: the endpoint file names keyCheckPath beside scheme 'none'; there is no key to check");
+    return { config: checked, key: null, seats: named, keyCheckPath: null };
   }
   if (key === '') {
     throw new Error("factory-host: the endpoint has no credential; set FACTORY_ENDPOINT_KEY, or declare scheme 'none' for a local endpoint on the Docker host");
   }
-  return { config: checked, key, seats: named };
+  if (keyCheckPath === undefined) return { config: checked, key, seats: named, keyCheckPath: null };
+  if (typeof keyCheckPath !== 'string' || !KEY_CHECK_PATH.test(keyCheckPath)) {
+    // The value is not printed: a key pasted into the wrong field would be (review: codex-3).
+    throw new Error("factory-host: the endpoint file's keyCheckPath must be a plain path with no query, such as '/v1/models'; its value is not shown, in case it is a key");
+  }
+  // The host process is given no route to a local upstream; only the relay's container is (A-R21-01). A guessed address would refuse a working endpoint.
+  if (typeof checked.upstream !== 'string') {
+    throw new Error('factory-host: the endpoint file names keyCheckPath beside a local upstream, which the host has no address to ask; leave it out, and the key is reported as unchecked');
+  }
+  return { config: checked, key, seats: named, keyCheckPath };
 }
 
 /**

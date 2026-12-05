@@ -547,6 +547,8 @@ jobs:
         if: steps.line-report.outputs.cache-hit != 'true' && steps.line-pr-report.outputs.found != 'true' && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-driver'))
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # R65: the start-up check of the Codex key is asserted against the real provider. The request is free.
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: pnpm --filter @olympus-ai/api exec vitest run --config vitest.config.paid.ts
 
       - name: Keep the line report for the next run of the same tree
