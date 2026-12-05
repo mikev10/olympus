@@ -40,6 +40,16 @@ time (pull request #313, which adds R82), so this one is 04 and its unit R83.
   the addition in "The order to daily use", then run
   `node scripts/unit-status.ts write`.
 
+### D-A-BL-05: the browser tests that count another run's containers join R79
+
+- **Problem:** on 2026-11-29, `node scripts/local-check.ts full` on R68's branch failed in `@olympus-ai/sandbox`, a package R68 does not change: "a form in a deny-all sandbox is filled, submitted, and read, and the sandbox is still --network none" expected no browser container and found one, `browse-fa5c36b0-…`. Run again alone, the file failed on a different test, "a call still running when the sandbox ends has its container removed with it", the same way. CI's sandbox job passed on the same commit, twice.
+- **Verified:** `browseContainers` (`packages/sandbox/test/browse.test.ts:88`) runs `docker ps --all --filter name=browse-`, which lists every such container on the daemon, whichever run made it. Three other sessions had units in flight on the same machine and daemon at the time. A CI runner has a daemon to itself.
+- **Not verified:** that the container found belonged to another session's run. It was not inspected before it was gone. The listing being daemon-wide is read from the code; that it is the cause of these two failures is the likeliest reading and no more.
+- **Chosen:** it joins R79, as a bullet. R79 gives the ownership label an owner a sweep can test, on a daemon several runs share, and the same owner is what lets a test count only its own containers. No issue is opened: a finding joins a unit (D-A-ZI-01, rule 4).
+- **Rejected:** fixing the test under R68, which changes nothing in `packages/sandbox`; a tooling change, since the file is a package's test and not session tooling; R76, which uses the browser in the line and has nothing to do with whose container a test counts.
+- **If the cause is otherwise:** should R79 find the provider itself leaves a browser container behind, that is a defect in what R3 shipped, and R79 stops and says so instead of narrowing the listing over it.
+- **Reverse:** delete the bullet from R79's section.
+
 ### D-A-BL-06: R49 takes the attempt identity of an evidence bundle
 
 Confirmed by the maintainer on 2026-11-30, in R41's session: the merge-gate
