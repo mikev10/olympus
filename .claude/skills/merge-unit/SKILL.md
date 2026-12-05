@@ -76,9 +76,11 @@ One line per paid run this skill starts:
 {"at":"<ISO time>","unit":"<id>","pr":<n>,"kind":"label|rerun","usd":0.40}
 ```
 
-Before adding the label or rerunning, sum `usd` over lines from the last 7
-days. If one more run would pass $5.00, stop and ask, naming the total. A
-missing ledger is an empty one. Write the line before starting the run, so a
+Before adding the label or rerunning, sum `usd` over the lines from the last
+7 days whose `kind` is `label` or `rerun`. Lines of any other kind, such as a
+benchmark's, are spend the maintainer approved one at a time and are not
+counted against this cap (D-TOOLING-30). If one more run would pass $5.00,
+stop and ask, naming the total. A missing ledger is an empty one. Write the line before starting the run, so a
 run interrupted after it began is still counted.
 
 Then:
