@@ -1,3 +1,47 @@
+# External review of R44a, codex, 2026-11-28
+
+A review of R44a, what a drafted check may be judged by: the failure code a
+behavioral check carries, the shape of a drafted command, the property rule,
+the matcher rule, and the registry assertions for them. The findings are
+verified and decided in `2026-11-28-R44a-judged-checks-triage.md`. Everything
+below the line that begins `BASE:` is the reviewer's reply, as the runner
+wrote it. The reply numbers its four findings; the triage cites them as
+codex-1 to codex-4.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex.
+  A headless `codex exec` run under a read-only sandbox, with recorded
+  approval policy `never`, in an empty scratch working directory and a scratch
+  config home holding only `auth.json`, with an environment of `CODEX_HOME`
+  alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-3 was also raised by gemini, as gemini-3.
+  codex-2 was also raised by gemini, in its answer on the framing. codex-1 and
+  codex-4 were raised by codex alone.
+- **Date:** 2026-11-28
+- **Bundle:** `2026-11-28-R44a-judged-checks-review-bundle.txt`, SHA-256
+  `f98a10e898e9b709ae2a999b9d41f3f2c4c0857e0b7dbc63c6678a3674a2e8bb`, base
+  `50dda4a` (`reviewed/R78`), head `e49fda4` (the unit branch after its full
+  run and a merge of `v2`). It held 30 files: every new file in full and every
+  modified file as a function-context diff. `docs/decisions/`,
+  `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were excluded. The range
+  also carried review-runner and skill files merged to `v2` since R78, which
+  are not R44a's. Prompt: `2026-11-28-R44a-judged-checks-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior project
+  context, performed no lookups, and ran no tests. That is its own report and
+  cannot be checked independently.
+- **Coverage, and any gap:** items 1, 2 and 3 are answered by the four
+  findings. Item 6, the mechanisms assessed as sound, is answered in four
+  points. Item 7, the framing, is answered: right for command binding,
+  assertion comparison and recovery, and asking more of the exit code than it
+  can show. Items 4 and 5, language escape hatches and configuration, are
+  answered only in passing, by one line on a cast and none on configuration;
+  that silence is recorded and is not a clearance.
+- **Citations:** line numbers refer to the bundle's diffs, not to the
+  repository. Each finding was located by the function it names.
+
+---
+
 BASE: reviewed/R78  
 HEAD: e49fda4  
 scripts/run-external-review.ts  

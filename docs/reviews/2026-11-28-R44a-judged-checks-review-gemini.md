@@ -1,3 +1,48 @@
+# External review of R44a, gemini, 2026-11-28
+
+A review of R44a, what a drafted check may be judged by: the failure code a
+behavioral check carries, the shape of a drafted command, the property rule,
+the matcher rule, and the registry assertions for them. The findings are
+verified and decided in `2026-11-28-R44a-judged-checks-triage.md`. Everything
+below the line that begins `reviewed/R78` is the reviewer's reply, as the
+runner wrote it. The reply numbers its three findings; the triage cites them
+as gemini-1 to gemini-3, and its answer on the framing by name.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini.
+  A direct `generateContent` API call to `gemini-4-neon`, offering no tools.
+  `cleanRoom` is `null` because an API call loads no local configuration.
+  The request asked for `low` thinking (D-TOOLING-27); the response reports
+  9,916 thinking tokens. This is the family's fourth run on this bundle and
+  the first that counted. Two were cut off at the output limit with no reply
+  (`.attempt-1`, `.attempt-2`), at the model's default thinking level, and one
+  was refused for want of credit before anything was read (`.attempt-3`).
+- **Cross-family agreement:** gemini-3 was also raised by codex, as codex-3.
+  Its answer on the framing was also raised by codex, as codex-2. gemini-1 and
+  gemini-2 were raised by gemini alone.
+- **Date:** 2026-12-05, on the bundle of 2026-11-28.
+- **Bundle:** `2026-11-28-R44a-judged-checks-review-bundle.txt`, SHA-256
+  `f98a10e898e9b709ae2a999b9d41f3f2c4c0857e0b7dbc63c6678a3674a2e8bb`, base
+  `50dda4a` (`reviewed/R78`), head `e49fda4` (the unit branch after its full
+  run and a merge of `v2`). It held 30 files: every new file in full and every
+  modified file as a function-context diff. `docs/decisions/`,
+  `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were excluded. The range
+  also carried review-runner and skill files merged to `v2` since R78, which
+  are not R44a's. Prompt: `2026-11-28-R44a-judged-checks-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context and
+  performed no lookups. That is its own report and cannot be checked
+  independently.
+- **Coverage, and any gap:** items 1 to 3 are answered by the three findings.
+  Item 6 is answered for each of the four named mechanisms. Item 7, the
+  framing, is answered with one caveat on the exit code. Items 4 and 5,
+  language escape hatches and configuration, are not answered; that silence
+  is recorded and is not a clearance.
+- **Citations:** line numbers refer to the bundle's diffs, not to the
+  repository. Each finding was located by the function it names.
+
+---
+
 reviewed/R78
 e49fda4
 scripts/run-external-review.ts
