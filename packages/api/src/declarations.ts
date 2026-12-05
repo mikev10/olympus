@@ -53,20 +53,29 @@ function isArgv(value: unknown): value is readonly [string, ...string[]] {
   return Array.isArray(value) && value.length > 0 && value.every(isText);
 }
 
-/** A program named as the image's PATH finds it: never a path, which would be a file of the tree. */
-const PROGRAM = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/u;
+/**
+ * The programs a drafted command may name, as the image's PATH finds them:
+ * never a path, which would be a file of the tree. A closed list, because
+ * each of these runs its first operand as a script file and hands the rest
+ * to it as arguments. A program outside it may read an operand as something
+ * else: `awk` and `sed` take their first as program text, so a file that
+ * merely exists under that name would be code no lock holds (codex-1).
+ */
+const PROGRAM = /^(?:node|python|python3(?:\.\d+)?|sh|bash)$/u;
 
 /**
- * Whether a drafted command is a bare program name followed only by files,
- * each a path from the root in its normal form (R44a, #67). A flag, inline
- * code, or a shell string can run something other than the files named, and
- * a token of one can name a path nobody wrote yet, which the builder could
- * then write and be judged by (I3). Which files the operands may be is
- * decided where the trees are known (`commandOperands`).
+ * Whether a drafted command is one of the programs above, then `test`, the
+ * declared test's own path, then only files, each a path from the root in
+ * its normal form (R44a, #67). The program runs the test file, which the
+ * lock holds; it never runs another file with the test named after it. A
+ * flag, inline code, or a shell string can run something other than the
+ * files named, and a token of one can name a path nobody wrote yet, which
+ * the builder could then write and be judged by (I3). Which files the later
+ * operands may be is decided where the trees are known (`commandOperands`).
  */
-export function isDraftedCommand(command: readonly [string, ...string[]]): boolean {
+export function isDraftedCommand(command: readonly [string, ...string[]], test: string): boolean {
   const [program, ...operands] = command;
-  return PROGRAM.test(program) && operands.length > 0 && operands.every((operand) => (
+  return PROGRAM.test(program) && operands[0] === test && operands.every((operand) => (
     !operand.startsWith('-') && !operand.startsWith('/') && !operand.includes('\\') && !/\s/u.test(operand)
     && posix.normalize(operand) === operand && operand !== '.' && operand !== '..' && !operand.startsWith('../')
   ));
@@ -109,8 +118,8 @@ export function parseDeclarations(value: unknown, at: string): { ok: true; decla
     if (property !== undefined && property !== true) report(`${one}.property`, 'property is true or absent');
     if (command !== undefined && !isArgv(command)) report(`${one}.command`, 'command is an argument vector: a non-empty list of non-empty strings');
     if (command !== undefined && property === true) report(`${one}.command`, 'a property test is run by the test framework and takes no command');
-    if (isArgv(command) && !isDraftedCommand(command)) {
-      report(`${one}.command`, "command is a program's bare name, then only files: the test's path, as you wrote it with no './', and no flag, no inline code and no shell string");
+    if (isArgv(command) && !(isText(path) && isDraftedCommand(command, posix.normalize(path)))) {
+      report(`${one}.command`, "command is node, python, python3, sh or bash, then the test's own path as you wrote it with no './', then only files: no other program, no flag, no inline code and no shell string");
     }
     if (!isText(path) || (onBase !== 'fails' && onBase !== 'passes')) return;
     const normal = posix.normalize(path);

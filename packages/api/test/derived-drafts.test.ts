@@ -47,7 +47,7 @@ describe('a test drafter\'s declarations (R60)', () => {
 
   it('takes a command that is a bare program name and then only files, and refuses any other (R44a, #67)', () => {
     const one = { path: 'checks/a.check.cjs', onBase: 'fails' };
-    const taken: string[][] = [['node', 'checks/a.check.cjs'], ['sh', 'checks/a.check.cjs', 'scripts/serve.sh'], ['python3.12', 'checks/a.check.cjs']];
+    const taken: string[][] = [['node', 'checks/a.check.cjs'], ['sh', 'checks/a.check.cjs', 'scripts/serve.sh'], ['python3.12', 'checks/a.check.cjs'], ['python', 'checks/a.check.cjs'], ['bash', 'checks/a.check.cjs']];
     for (const command of taken) expect(parseDeclarations({ tests: [{ ...one, command }] }, 'd').ok, JSON.stringify(command)).toBe(true);
     const refused: string[][] = [
       // A flag, and inline code: what runs is not the files named.
@@ -60,6 +60,10 @@ describe('a test drafter\'s declarations (R60)', () => {
       ['node', './checks/a.check.cjs'], ['node', 'checks/../checks/a.check.cjs'], ['node', '../a.check.cjs'], ['node', '/workspace/checks/a.check.cjs'], ['node', 'checks\\a.check.cjs'],
       // A program and no file.
       ['node'],
+      // A program that reads its first operand as code and not as a file to run: the file named need only exist (codex-1).
+      ['awk', 'checks/a.check.cjs'], ['sed', 'checks/a.check.cjs'], ['perl', 'checks/a.check.cjs'], ['env', 'checks/a.check.cjs'], ['xargs', 'checks/a.check.cjs'],
+      // The file the program runs is the test itself, never another file with the test named after it.
+      ['node', 'scripts/other.cjs', 'checks/a.check.cjs'],
     ];
     for (const command of refused) {
       const parsed = parseDeclarations({ tests: [{ ...one, command }] }, 'd');
