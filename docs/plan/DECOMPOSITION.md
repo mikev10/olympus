@@ -4499,6 +4499,12 @@ table says so.
 4. **The first run, then the publish:** R64 (`init`), R42 (getting-started
    documents, written last so they describe what ships), R46 (the publish).
 
+**R45 is the next unit started** (set on 2026-12-04, D-A-DU-02). This
+repository is a pnpm workspace, so until R45 lands the line refuses it and
+cannot be run on Olympus itself. R45's dependencies are done and no group
+waits for another, so this changes no dependency, no milestone, and no
+group: it says which ready unit is taken first.
+
 **After the publish:** R61 (one repository map per base commit: a cost
 saving, measured by R59's report), R70 and R71 (the benchmark's critic arm,
 and a result bound to its run: maintainer tooling, on no operator's path),
