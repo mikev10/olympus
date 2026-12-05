@@ -128,12 +128,15 @@ async function runtimeProblems(rig: LineRig): Promise<string[]> {
 export const DRAFTED_COMMAND_NAMES_ONLY_HELD_FILES: LocalAssertion = runtime({
   id: 'I3.drafted-command-names-only-files-the-builder-cannot-make-its-judge',
   title:
-    "a drafted command is a program's bare name and then files, each a drafted test or a file of the base: one holding a flag and inline code, a shell string, or a program that is a path is sent back as not a declaration; one naming a path that is neither drafted nor in the base, which the builder could write and then be judged by, is sent back as unreferenced, naming the element; one naming a directory of the base is too; and one over a file the base's framework runs as a suite is sent back as unbound, since that file is an acceptance check judged by the runner's report. A command naming its test and a file the base holds is taken, and no base check runs for a draft sent back",
+    "a drafted command is node, python, python3, sh or bash, then its own test, then files, each a drafted test or a file of the base: one holding a flag and inline code, a shell string, a program that is a path, a program such as awk that reads an operand as code and not as a file to run, or another file put before the test is sent back as not a declaration; one naming a path that is neither drafted nor in the base, which the builder could write and then be judged by, is sent back as unreferenced, naming the element; one naming a directory of the base is too; and one over a file the base's framework runs as a suite is sent back as unbound, since that file is an acceptance check judged by the runner's report. A command naming its test and a file the base holds is taken, and no base check runs for a draft sent back",
   run: async () => {
     const refused: ReadonlyArray<readonly [string, readonly string[], string]> = [
       ['flag', ['node', '-e', 'process.exit(40)', CHECK], 'declarations.json#declarations.tests[0].command:not-a-declaration'],
       ['shell', ['sh', '-c', `node ${CHECK}`], 'declarations.json#declarations.tests[0].command:not-a-declaration'],
       ['program-path', ['./node', CHECK], 'declarations.json#declarations.tests[0].command:not-a-declaration'],
+      // awk reads its first operand as program text: a file that merely exists under that name would be code no lock holds (codex-1).
+      ['code-reader', ['awk', CHECK], 'declarations.json#declarations.tests[0].command:not-a-declaration'],
+      ['other-first', ['node', 'data/input.txt', CHECK], 'declarations.json#declarations.tests[0].command:not-a-declaration'],
       ['absent', ['node', CHECK, 'scripts/later.cjs'], 'declarations.json#tests[0].command[2]:unreferenced'],
       ['directory', ['node', CHECK, 'data'], 'declarations.json#tests[0].command[2]:unreferenced'],
     ];
@@ -243,19 +246,25 @@ function stoppingAfter(inner: Vault, method: 'recordDraft' | 'recordBaseRun' | '
   return { vault, calls: () => calls };
 }
 
-/** A wrapper whose first commit of run state throws: whatever was recorded before it stands, and the state does not move. */
-function stoppingAtCommit(inner: Vault): Vault {
-  let armed = true;
-  return {
+/** A wrapper whose first commit of run state throws: whatever was recorded before it stands, and the state does not move. `fired` counts the stops. */
+function stoppingAtCommit(inner: Vault): { vault: Vault; fired: () => number } {
+  let fired = 0;
+  const vault: Vault = {
     ...around(inner, {}),
     commitRunState: async (state, ifVersion) => {
-      if (armed) {
-        armed = false;
+      if (fired === 0) {
+        fired += 1;
         throw STOPPED;
       }
       return inner.commitRunState(state, ifVersion);
     },
   };
+  return { vault, fired: () => fired };
+}
+
+/** How many decisions of `cause` the run's record holds. */
+async function decided(vault: Vault, runId: string, cause: string): Promise<number> {
+  return (await decisionsOf(vault, runId)).filter((d) => d.decision.cause === cause).length;
 }
 
 const at = (station: DraftStation) => (record: unknown): boolean => (record as { station?: unknown }).station === station;
@@ -319,7 +328,7 @@ export const DRAFTING_STOP_NEVER_ADVANCES_ON_HALF_WRITTEN_EVIDENCE: LocalAsserti
   id: 'I5.drafting-stop-never-advances-on-incomplete-evidence',
   timeoutMs: 180_000,
   title:
-    "a process stopped between two persistence steps of drafting, then resumed from a runtime built anew, never advances on what the stop left half-written, at spec and at test-design alike: after a stop once the draft is recorded, the draft that reaches a person is recorded under its hash with a critic's result for it; after a stop once a test draft's base record is written, that record is read and the checks are not run over the base again; after a stop once a critic's findings are recorded, the draft still goes back for them and is never read as clean; after a stop between a grant's record and its commit, the run still waits for the approval and locks nothing; after a stop between a rejection's record and its commit, the draft still waits and is not drafted again; and after a stop once a test draft's lock is recorded, or once it is committed and before the files are written, the approved bytes are locked and written and no tamper is recorded",
+    "a process stopped between two persistence steps of drafting, then resumed from a runtime built anew, never advances on what the stop left half-written, at spec and at test-design alike: after a stop once the draft is recorded, the draft that reaches a person is recorded under its hash with a critic's result for it; after a stop once a test draft's base record is written, that record is read and the checks are not run over the base again, and where the record read does not hold the draft goes back for it unread by a critic; after a stop once a critic's findings are recorded, the draft still goes back for them and is never read as clean; after a stop between a grant's record and its commit, shown to have fired with the decision written, the run still waits for the approval and locks nothing; after a stop between a rejection's record and its commit, shown the same way, the draft still waits and is not drafted again; and after a stop once a test draft's lock is recorded, or once it is committed and before the files are written, the approved bytes are locked and written and no tamper is recorded",
   run: async () => {
     const stations: readonly DraftStation[] = ['spec', 'test-design'];
     // Draft: the record is written and the state does not yet name it.
@@ -350,6 +359,19 @@ export const DRAFTING_STOP_NEVER_ADVANCES_ON_HALF_WRITTEN_EVIDENCE: LocalAsserti
       const attempt = await wholeAtGate(rig, r, 'test-design', 'a stop once the base record was written');
       if (attempt.attempt !== 1 || attempt.failed?.includes('base-run-passed') === true) throw new Error(`R44a: the draft that held over the base did not reach its gate holding: ${JSON.stringify(attempt)}`);
     });
+    // The same stop over a record that does not hold: the resume judges the record it reads, so the draft goes back
+    // for it, unread by a critic, and never reaches a person as one that held (codex-4).
+    await withLine('r44a-stop-base-refused-', async (rig) => {
+      const r = await drafting(rig, { tests: (attempt, id) => helloTests(id, attempt === 1 ? DOES_NOT_LOAD : HELLO_CHECK) });
+      await driveIntoStop(rig, r, 'test-design', (inner) => stoppingAfter(inner, 'recordBaseRun', (record) => (record as { draft?: unknown }).draft != null).vault);
+      awaiting(await resumeFresh(rig, r), 'test-design:1', 'the resume after a stop once a base record that does not hold was written');
+      const [first, second] = await attemptsOf(rig, 'test-design');
+      if (first?.sentBack?.by !== 'base-run') throw new Error(`R44a: a draft whose stored base record does not hold was not sent back for it on a resume: ${JSON.stringify(first)}`);
+      const sent = await sentBackByBase((await r.components()).vault, rig.runId);
+      if (JSON.stringify(sent) !== '["drafted-hello:fails:did-not-load"]') throw new Error(`R44a: the resume judged the stored record as ${JSON.stringify(sent)}`);
+      if (r.drivers.testCritic.requests.length !== 1) throw new Error('R44a: a critic read a draft whose stored base record does not hold');
+      if (second?.attempt !== 2 || second.failed?.includes('base-run-passed') === true) throw new Error(`R44a: the draft that holds did not reach its gate holding: ${JSON.stringify(second)}`);
+    });
     // Critic: its findings are recorded and the attempt does not yet name them. They are never lost into a clean result.
     for (const station of stations) {
       await withLine(`r44a-stop-critic-${station}-`, async (rig) => {
@@ -373,8 +395,12 @@ export const DRAFTING_STOP_NEVER_ADVANCES_ON_HALF_WRITTEN_EVIDENCE: LocalAsserti
         const base = await r.components();
         const waiting = lastAttempt(await rig.state(), station);
         const locksBefore = JSON.stringify(await base.vault.readLocks(rig.runId));
-        const granted = await approveStation({ runId: rig.runId, key: keyOf(station), draft: waiting.sha256 ?? '', approvedBy: 'conformance', vault: stoppingAtCommit(base.vault), workspaces: base.workspaces });
+        const stopping = stoppingAtCommit(base.vault);
+        const granted = await approveStation({ runId: rig.runId, key: keyOf(station), draft: waiting.sha256 ?? '', approvedBy: 'conformance', vault: stopping.vault, workspaces: base.workspaces });
         if (granted.ok) throw new Error(`R44a: an approval whose commit did not happen reported that it took effect at ${station}`);
+        // The stop is the one meant: the commit threw once, after the grant's decision was written (gemini-2).
+        if (stopping.fired() !== 1) throw new Error(`R44a: the ${station} approval was refused before its commit, so no stop was reached`);
+        if ((await decided(base.vault, rig.runId, 'approval-granted')) !== (station === 'spec' ? 1 : 2)) throw new Error(`R44a: the ${station} grant's decision was not recorded before its commit`);
         awaiting(await resumeFresh(rig, r), keyOf(station), `the resume after a stop between the ${station} grant's record and its commit`);
         const state = await rig.state();
         if (state.approvals.some((grant) => grant.key === keyOf(station))) throw new Error(`R44a: a grant that was never committed is in the run's state at ${station}`);
@@ -394,8 +420,11 @@ export const DRAFTING_STOP_NEVER_ADVANCES_ON_HALF_WRITTEN_EVIDENCE: LocalAsserti
         const waiting = lastAttempt(await rig.state(), station);
         const words = station === 'spec' ? { notes: 'say why hello' } : { reason: 'not-runnable' as const };
         const drafter = station === 'spec' ? r.drivers.specDrafter : r.drivers.testDrafter;
-        const rejected = await rejectDraft({ runId: rig.runId, key: keyOf(station), draft: waiting.sha256 ?? '', rejectedBy: 'conformance', vault: stoppingAtCommit(base.vault), workspaces: base.workspaces, ...words });
+        const stopping = stoppingAtCommit(base.vault);
+        const rejected = await rejectDraft({ runId: rig.runId, key: keyOf(station), draft: waiting.sha256 ?? '', rejectedBy: 'conformance', vault: stopping.vault, workspaces: base.workspaces, ...words });
         if (rejected.ok) throw new Error(`R44a: a rejection whose commit did not happen reported that it took effect at ${station}`);
+        if (stopping.fired() !== 1) throw new Error(`R44a: the ${station} rejection was refused before its commit, so no stop was reached`);
+        if ((await decided(base.vault, rig.runId, 'approval-rejected')) !== 1) throw new Error(`R44a: the ${station} rejection's decision was not recorded before its commit`);
         awaiting(await resumeFresh(rig, r), keyOf(station), `the resume after a stop between the ${station} rejection's record and its commit`);
         const attempts = await attemptsOf(rig, station);
         if (attempts.length !== 1 || attempts[0]?.sentBack != null || drafter.requests.length !== 1) throw new Error(`R44a: a rejection that was never committed sent the ${station} draft back: ${JSON.stringify(attempts)}`);
