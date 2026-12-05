@@ -32,7 +32,17 @@ describes, not an implementation you have seen.
   rule in that entry's `deniesRule`. Where the spec holds a `defect.json`,
   set `reproduces` to `true` on the entry whose test follows its steps. A
   test the framework does not run, because it runs the product itself, also
-  gives `command`: an array of strings that runs it and names its `path`.
+  gives `command`: `node`, `python`, `python3`, `sh` or `bash`, and then the
+  test's `path`, such as `["node", "checks/cli.check.cjs"]`, with no other
+  program, no flag, no inline code and no other file. A file the framework
+  would run as a suite takes no `command`.
+  Such a test exits with code 40 only once it has run the product and seen
+  the behavior absent, and passes by exiting 0: catch the failed check, and
+  only that, and call the exit yourself. Do not catch a file or a module
+  that fails to load, or a step of setting up that fails, and exit 40 for
+  it: the test would then fail whatever is built, and judge nothing. Any
+  other exit code, which is what an error nothing caught or a file that
+  could not load gives, is not a failure, and the draft is sent back.
   Where the spec states what must hold for every input in a domain, and it
   says the repository declares `fast-check` beside vitest, you may also write
   a property test: a file calling `fc.assert` on at least one property, with

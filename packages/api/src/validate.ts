@@ -16,7 +16,7 @@ import { isAbsolute, posix, win32 } from 'node:path';
 import { isAutonomyLevel, REVIEWING_ROLES, SEAT_TASK_IDS, SECURITY_SEAT_SUFFIX, securitySeatId } from '@olympus-ai/core';
 import type { RoleId, RunId, Task, TaskGraph, TaskId } from '@olympus-ai/core';
 import type { SecurityScanner } from '@olympus-ai/adapters';
-import type { CheckKind, CheckSpec, SecurityCheckKind, SecurityCheckSpec } from '@olympus-ai/integrity';
+import type { CheckKind, CheckSpec, DeclaredFailureExit, SecurityCheckKind, SecurityCheckSpec } from '@olympus-ai/integrity';
 import type { RequestedArtifacts } from './run.js';
 
 export type RequestProblemCode =
@@ -521,6 +521,12 @@ function checkProblems(checks: unknown, report: Report, alone: boolean): void {
       } else if (repro !== true) report(`${at}.reproduces`, 'not-true', `${at}.reproduces is true or absent`);
       else if (c.onBase !== 'fails') report(`${at}.onBase`, 'not-fails', `${at} declares that it reproduces the defect, so it declares onBase 'fails'`);
     }
+    // The failure code is one number, so a manifest cannot name an exit a file that never loaded also gives (R44a).
+    const failsWith = (check as { failsWith?: unknown }).failsWith;
+    if (failsWith !== undefined) {
+      if (c.kind !== 'behavioral') report(`${at}.failsWith`, 'not-applicable', `${at}.failsWith is named on a check that is not a behavioral check; a runner reports what its tests did`);
+      else if (failsWith !== DECLARED_FAILURE_EXIT) report(`${at}.failsWith`, 'not-integer', `${at}.failsWith is ${String(DECLARED_FAILURE_EXIT)} or absent: the one exit a check chooses and no load failure gives`);
+    }
     if (c.kind === 'acceptance' || c.kind === 'property') testsProblems(c.tests, `${at}.tests`, report);
     else if (c.tests !== undefined) {
       report(`${at}.tests`, 'not-applicable', `${at}.tests is named on a check that is neither an acceptance nor a property check; no other kind runs named tests`);
@@ -585,6 +591,9 @@ export function reproductionProblems(checks: readonly CheckSpec[], bugFix: boole
 
 /** The most bytes of UTF-8 a task's objective may hold: it reaches a builder in its context (A-R5a-04). */
 export const OBJECTIVE_MAX_BYTES = 2048;
+
+/** The exit a behavioral check carrying `failsWith` fails with (R44a): the type holds the number, and this is its one value. */
+export const DECLARED_FAILURE_EXIT: DeclaredFailureExit = 40;
 
 export interface GraphBinding {
   readonly runId: RunId;

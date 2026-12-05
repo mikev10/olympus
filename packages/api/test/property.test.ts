@@ -53,9 +53,10 @@ describe('propertyBaseCause', () => {
     expect(propertyBaseCause(check('fails'), result([run(3, { failed: true, seed: 1 }), run(9)], 1))).toBe('suite-count');
   });
 
-  test("'fails' is met by a file that never reached a property, once the framework was configured (gemini-3)", () => {
-    // The evidence is readable only once the preload reported that it configured the framework.
-    expect(propertyBaseCause(check('fails'), result([], 1))).toBeUndefined();
+  test("'fails' is not met by a file that never reached a property: it did not load (R44a, #286)", () => {
+    // The evidence is readable only once the preload reported that it configured the framework. R25 read a
+    // non-zero exit with no run as a failure (gemini-3); a file that reached no property fails after any build too.
+    expect(propertyBaseCause(check('fails'), result([], 1))).toBe('did-not-load');
     expect(propertyBaseCause(check('fails'), result([], 0))).toBe('no-result');
   });
 

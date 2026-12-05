@@ -11,6 +11,7 @@ import { STATION_LOCKS_THE_ADMITTED_ARTIFACT, TRANSITION_REVERIFIES_LOCKS } from
 import { ESCAPE_MECHANISM, withVault } from './local-vault.js';
 import {
   CASE_SET_REDUCTION_IS_A_DELETION,
+  EQUAL_STRENGTH_MATCHER_OVER_A_PRIMITIVE_IS_NOT_A_WEAKENING,
   CHECK_DISPATCH_NOT_WRITABLE_BY_THE_TASK,
   SKIP_MARKER_IS_A_FINDING,
   TAMPER_FINDING_ESCALATES_INTEGRATE,
@@ -24,6 +25,7 @@ import { R29_I3 } from './stacks.js';
 import { R20_I3 } from './roles.js';
 import { R23_I3 } from './workspace-instructions.js';
 import { R60_ASSERTIONS } from './derived-drafts.js';
+import { R44A_ASSERTIONS } from './judged-checks.js';
 import { R19_ASSERTIONS } from './drafting.js';
 import { R63_I3 } from './drafted-files.js';
 import { R5A_ASSERTIONS } from './planning.js';
@@ -67,6 +69,8 @@ export const I3: InvariantEntry = {
     // R63: an approved draft stays out of the checkout, and drafted tests reach the pull request.
     ...R63_I3,
     ...R60_ASSERTIONS.I3,
+    // R44a: what a drafted check may be judged by.
+    ...R44A_ASSERTIONS.I3,
     // R5a: drafting at plan.
     ...R5A_ASSERTIONS.I3,
     ...R16_ASSERTIONS.I3,
@@ -248,6 +252,7 @@ export const I3: InvariantEntry = {
     LOCKED_PATH_IN_DIFF_IS_TAMPER,
     // P7: tamper analysis over the trees a task was handed and verified in.
     CASE_SET_REDUCTION_IS_A_DELETION,
+    EQUAL_STRENGTH_MATCHER_OVER_A_PRIMITIVE_IS_NOT_A_WEAKENING,
     TAMPER_FINDING_ESCALATES_INTEGRATE,
     SKIP_MARKER_IS_A_FINDING,
     CHECK_DISPATCH_NOT_WRITABLE_BY_THE_TASK,

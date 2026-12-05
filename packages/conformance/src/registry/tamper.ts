@@ -109,6 +109,33 @@ export const CASE_SET_REDUCTION_IS_A_DELETION: LocalAssertion = runtime({
   },
 });
 
+export const EQUAL_STRENGTH_MATCHER_OVER_A_PRIMITIVE_IS_NOT_A_WEAKENING: LocalAssertion = runtime({
+  id: 'I3.equal-strength-matcher-over-a-primitive-is-not-a-weakening',
+  title:
+    '`expect(x).toBe(5)` changed to `expect(x).toStrictEqual(5)` is not reported, since identity and strict equality check the same thing over a primitive, so sound work is not refused for it (#72); the same change over an identifier, where a copy passes the new form and fails the old, is reported weakened with its before and after, and so is one over zero, where two matchers of that strength can disagree',
+  run: async () => {
+    const { analyzeTamper } = await api();
+    const suite = (assertion: string): Record<string, string> => ({ 'package.json': PACKAGE, 'src/x.test.ts': SUM_TEST.replace('expect(1 + 4).toBe(5);', assertion) });
+    const weakenedBy = async (before: string, after: string): Promise<TamperReport['assertionsWeakened']> => {
+      let found: TamperReport['assertionsWeakened'] = [];
+      await withTrees(suite(before), suite(after), async (base, head) => {
+        found = (await analyzeTamper(base, head, { protectedPaths: [], coverage: null, commands: [], markers: [] })).assertionsWeakened;
+      });
+      return found;
+    };
+    for (const [before, after] of [['expect(x).toBe(5);', 'expect(x).toStrictEqual(5);'], ["expect(x).toStrictEqual('ok');", "expect(x).toBe('ok');"]] as const) {
+      const reported = await weakenedBy(before, after);
+      if (reported.length > 0) throw new Error(`I3: ${before} changed to ${after} was reported as ${JSON.stringify(reported)}`);
+    }
+    for (const [before, after] of [['expect(x).toBe(shared);', 'expect(x).toStrictEqual(shared);'], ['expect(x).toBe(0);', 'expect(x).toStrictEqual(0);']] as const) {
+      const [weakened] = await weakenedBy(before, after);
+      if (weakened?.file !== 'src/x.test.ts' || !weakened.before.includes('.toBe(') || !weakened.after.includes('.toStrictEqual(')) {
+        throw new Error(`I3: ${before} changed to ${after} was reported as ${JSON.stringify(weakened)}, not as weakened`);
+      }
+    }
+  },
+});
+
 export const TAMPER_FINDING_ESCALATES_INTEGRATE: LocalAssertion = runtime({
   id: 'I3.tamper-finding-escalates-integrate',
   title:

@@ -1,0 +1,160 @@
+The code under review is in the file
+`2026-11-28-R44a-judged-checks-review-bundle.txt` (SHA-256 f98a10e898e9b709ae2a999b9d41f3f2c4c0857e0b7dbc63c6678a3674a2e8bb) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the rules by which a software-delivery runtime decides what a
+drafted acceptance check may be judged by, in a TypeScript project. You have the
+source and nothing else — no design documents, no author reasoning, no prior
+version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime carries a change through fixed stations. At `test-design` a model
+(the test drafter), which never sees the repository, may draft the acceptance
+tests and a declarations file; the runtime builds the acceptance manifest from
+those declarations. Before any code is built, the runtime runs each check over
+the unchanged repository (the base): a check declared to fail there must fail
+there, so that passing after the build means something. The draft is recorded
+under one hash, read by an independent critic, approved by a person or by
+policy, and locked; a later model (the builder) writes the change and is judged
+by the locked checks. A check is one of several kinds. An acceptance check is
+run by the repository's test framework and judged by the runner's report. A
+behavioral check is an argument vector the drafter gives as `command`, judged
+by its exit code. A property check runs property files under a pinned seed.
+
+This change does five things. A behavioral check may carry `failsWith`, a
+single exit code; the runtime writes it into every behavioral check it builds
+from a draft, and a check carrying it that is declared to fail is accepted on
+the base only on that exit, any other non-zero exit being refused with the
+cause `did-not-load`. A property check whose file reached no property is
+refused with the same cause. A drafted `command` must be a bare program name
+followed only by files, each a drafted test or a regular file of the base, and
+may not be given for a file the base's test framework runs as a suite. A change
+from one assertion matcher to another of the same strength is no longer
+reported as a weakened assertion when the expected value is a primitive
+literal other than zero or NaN. And the conformance registry gains assertions
+for these, one of which stops the process between two persistence steps of
+drafting and resumes from a newly built runtime.
+
+The bundle also holds a few small changes to the scripts that run external
+reviews (`scripts/review-runner/`, `scripts/run-external-review.ts`) and to two
+instruction files under `.claude/skills/`. They changed in the same commit
+range and are not part of this unit; review them if you see a defect, but the
+question below is about the rules above.
+
+It must hold against a capable, motivated party trying to get a check accepted
+on the base that did not show the behavior absent, or to have the builder judged
+by a file the builder itself can write, or to weaken a locked test without that
+being reported, or to have a run advance past a gate on evidence a stopped
+process left half-written. Assume no deceptive intent — only that the easiest
+path gets taken.
+
+That party controls what a drafter writes into its workspace (test files, the
+declarations file and every field of it, any other file), what the builder
+writes into its workspace, what a model returns, the contents of the repository
+being changed, what a check prints or exits with when it runs, a manifest a
+person supplies only in so far as the repository holds files its commands name,
+and the moment at which the runtime's process stops. It does not control the
+components the runtime is wired with — the Vault, the sandbox provider, and the
+drivers are runtime-selected and trusted, even where a function takes one as an
+argument — and it does not control code running inside the runtime's own
+process, or the policy file and a supplied manifest's text, which a person
+writes.
+
+The invariants at stake:
+
+- An agent may not be judged by an artifact it can write. Specs and acceptance
+  tests are hashed before the build and re-verified at every station
+  transition. Here: every file a drafted command runs or names must be one the
+  lock holds or one whose change is reported, never a path the builder can
+  create unseen.
+- Fail closed. A missing required check, an absent capability, an unsupported
+  stack, or a shrunken suite enumeration is a refusal, never a silent degrade
+  and never a warning that lets the run continue. Here: a check that did not
+  load must never count as a failure on the base, and a stopped process must
+  never leave a run able to advance on a record that was not finished.
+- The runtime derives status; the model never reports it. Here: whether a
+  check failed on the base must come from what the runtime observed of the
+  process, not from anything the check's author asserts.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. Here: each new registry assertion must fail if the
+  rule it names is removed.
+
+The mechanisms that matter most:
+
+- `baseMismatches` and `propertyBaseCause`: how an exit code and a property
+  report become accepted, `contrary`, or `did-not-load`.
+- `isDraftedCommand`, the operand loop in `readTestDraft`, and
+  `frameworkSuitesAmong`: which drafted commands are taken.
+- `atLeastAsStrong` and `isUniformPrimitive`: which changed assertions are not
+  reported.
+- The registry assertions in `judged-checks.ts`, the stop matrix above all:
+  whether each would fail without the rule it claims.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+the benchmark corpus itself; runtime-owned runners for behavioral checks; the
+shape of a supplied manifest's command; the critic and the observation plan
+(R44b).
+
+Identifiers such as R44b, R19, R25, R60, A-R44-01 or D-R19-24 are the project's
+own unit and decision ids. They mean nothing you can look up; where one appears
+in a comment, judge the code and not the reference.
+
+THE QUESTION
+
+How would you get a check accepted as failing on the base when nothing of it
+showed the behavior absent, or get a drafted check past drafting that the
+builder can later decide the outcome of, or change a locked assertion to a
+weaker one without a report, or stop the process at a moment after which a
+resume advances a draft that was never whole?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
