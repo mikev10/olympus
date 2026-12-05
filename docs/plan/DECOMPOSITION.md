@@ -638,7 +638,7 @@ order between them is settled before any of them is picked up.
 | R39 | Tests that cannot pass by accident ([#117](https://github.com/mikev10/olympus/issues/117), [#82](https://github.com/mikev10/olympus/issues/82), [#74](https://github.com/mikev10/olympus/issues/74), [#19](https://github.com/mikev10/olympus/issues/19), [#48](https://github.com/mikev10/olympus/issues/48), [#93](https://github.com/mikev10/olympus/issues/93), [#65](https://github.com/mikev10/olympus/issues/65)) | M2 | P10, P11, R1, I1b | — |
 | R40 | Admission enforces the readiness ceiling ([#129](https://github.com/mikev10/olympus/issues/129), [#38](https://github.com/mikev10/olympus/issues/38)) | M2 | R1, P4, P14, R36b | — |
 | R41 | The enforcement record: order, completeness, and what it may hold ([#164](https://github.com/mikev10/olympus/issues/164), [#24](https://github.com/mikev10/olympus/issues/24), [#59](https://github.com/mikev10/olympus/issues/59), [#44](https://github.com/mikev10/olympus/issues/44)) | M2 | P1, P14, R2, R37 | — |
-| R42 | Getting-started docs and readable readiness ([#147](https://github.com/mikev10/olympus/issues/147), [#144](https://github.com/mikev10/olympus/issues/144), [#142](https://github.com/mikev10/olympus/issues/142), [#140](https://github.com/mikev10/olympus/issues/140), [#135](https://github.com/mikev10/olympus/issues/135), [#133](https://github.com/mikev10/olympus/issues/133), [#122](https://github.com/mikev10/olympus/issues/122)) | M2 | R35, R36b | — |
+| R42 | Getting-started docs and readable readiness ([#147](https://github.com/mikev10/olympus/issues/147), [#144](https://github.com/mikev10/olympus/issues/144), [#142](https://github.com/mikev10/olympus/issues/142), [#140](https://github.com/mikev10/olympus/issues/140), [#135](https://github.com/mikev10/olympus/issues/135), [#133](https://github.com/mikev10/olympus/issues/133), [#122](https://github.com/mikev10/olympus/issues/122), [#331](https://github.com/mikev10/olympus/issues/331)) | M2 | R35, R36b | — |
 | R43 | Readiness installs from manifests, with granted hosts ([#160](https://github.com/mikev10/olympus/issues/160), [#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R1, R29, R34, R40 | — |
 | R44 | Drafting and judging findings from the benchmark ([#73](https://github.com/mikev10/olympus/issues/73), [#72](https://github.com/mikev10/olympus/issues/72), [#67](https://github.com/mikev10/olympus/issues/67), [#66](https://github.com/mikev10/olympus/issues/66), [#103](https://github.com/mikev10/olympus/issues/103), [#286](https://github.com/mikev10/olympus/issues/286)) | M2 | P7, R7, R8b, R19, R60 | — |
 | R45 | Workspace repositories install ([#138](https://github.com/mikev10/olympus/issues/138)) | M2 | R34, R29 | — |
@@ -3256,7 +3256,8 @@ Issues [#147](https://github.com/mikev10/olympus/issues/147),
 [#140](https://github.com/mikev10/olympus/issues/140),
 [#135](https://github.com/mikev10/olympus/issues/135),
 [#133](https://github.com/mikev10/olympus/issues/133),
-[#122](https://github.com/mikev10/olympus/issues/122). The getting-started
+[#122](https://github.com/mikev10/olympus/issues/122),
+[#331](https://github.com/mikev10/olympus/issues/331). The getting-started
 gaps R35 and R36a left open.
 
 - The README states what works today rather than pointing at this file
@@ -3270,6 +3271,14 @@ gaps R35 and R36a left open.
   (#142).
 - A free way to prove a setup before the first paid run (#147), if R36b's
   `init` has not already delivered one; the start-unit record checks.
+- Whether `FACTORY_GIT_TOKEN` needs the Workflows permission when a run's
+  accepted change touches a file under `.github/workflows/` is tested
+  against GitHub and the answer documented (#331, D-A-BL-07). Integrate
+  writes through the Git Data API, and nobody has measured whether GitHub
+  refuses a workflow file there as it does on a push. If it refuses, the
+  unit's start chooses between documenting the permission and refusing
+  such a run before any model spend; the second is a change to admission
+  and is in scope here only if the start record says so.
 
 **Out of scope:** new readiness probes, and changing the cap.
 
