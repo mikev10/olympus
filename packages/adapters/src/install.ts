@@ -10,6 +10,15 @@
  * disabled by its own flag and is never copied in. Every package must carry
  * an integrity hash and resolve from a registry, so the installer verifies
  * every byte it writes; a lockfile where one does not is refused (I5).
+ *
+ * A workspace installs from its root lockfile (R45, A-R45-01). Its members
+ * are linked, not downloaded, and a link is admitted only where code
+ * installed from the registry cannot resolve to it: its target is a member
+ * the lockfile declares, and no registry package depends on its name. pnpm
+ * is told not to hoist members beside the registry packages, where any of
+ * them could load one by name. Every manifest the install reads is a copy
+ * with its `scripts` removed, since npm runs a linked package's `prepare`
+ * whatever `--ignore-scripts` says.
  */
 import { DEPENDENCY_AUDIT_IMAGE, PNPM_AUDIT_VERSION } from './audit.js';
 import { PIP_INSTALLER, UV_INSTALLER } from './python/install.js';
@@ -44,31 +53,97 @@ function failure(output: string): string | null {
   return null;
 }
 
+/** Whether a lockfile key is a path inside a dependency tree. */
+function inTree(key: string): boolean {
+  return key.startsWith('node_modules/') || key.includes('/node_modules/');
+}
+
+/**
+ * `path` from the directory `from`, as a `/`-separated path relative to the
+ * tree's root, or null when it is absolute, leaves the root, or is the root.
+ */
+function inside(from: string, path: string): string | null {
+  if (path.startsWith('/') || path.includes('\\') || /^[A-Za-z]:/u.test(path)) return null;
+  const out: string[] = from === '' || from === '.' ? [] : from.split('/');
+  for (const segment of path.split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment !== '..') out.push(segment);
+    else if (out.pop() === undefined) return null;
+  }
+  return out.length === 0 ? null : out.join('/');
+}
+
+/** The fields by which an installed package names what it loads. */
+const DEPENDED = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const;
+
+/** Adds each name `entry` depends on to `names`, against `by`, the first package found depending on it. */
+function depends(names: Map<string, string>, by: string, entry: Record<string, unknown>): void {
+  for (const field of DEPENDED) {
+    const listed = entry[field];
+    if (!isRecord(listed)) continue;
+    for (const name of Object.keys(listed)) if (!names.has(name)) names.set(name, by);
+  }
+}
+
+/** Why a link under `name` puts tree code where hashed code loads from, or null (A-R45-01). */
+function shadows(names: ReadonlyMap<string, string>, name: string, target: string): string | null {
+  const by = names.get(name);
+  return by === undefined ? null : `it links ${name} to ${target} in the tree, and ${by}, installed from the registry, depends on ${name}, so hashed code would load code the change can write`;
+}
+
 /**
  * `package-lock.json`, lockfile version 2 or 3: `packages` keyed by install
- * path. The root (`""`) is the project, a `link` is a workspace package in
- * the tree, and an `inBundle` package arrives inside its parent's tarball,
- * which is hashed; none of the three is downloaded on its own.
+ * path. The root (`""`) is the project, and an `inBundle` package arrives
+ * inside its parent's tarball, which is hashed; neither is downloaded on its
+ * own. A `link` is a symlink to a directory of the tree, and an entry outside
+ * `node_modules` is that directory: a workspace member, admitted only as the
+ * target of a link no registry package's dependency names (A-R45-01).
  */
 function npmPackages(document: unknown): ReturnType<DependencyInstaller['packages']> {
   if (!isRecord(document)) return { ok: false, reason: 'package-lock.json is not a JSON object' };
   const version = document.lockfileVersion;
   if (version !== 2 && version !== 3) return { ok: false, reason: `package-lock.json is lockfile version ${JSON.stringify(version)}; only versions 2 and 3 record a hash per installed package` };
   if (!isRecord(document.packages)) return { ok: false, reason: 'package-lock.json has no packages map' };
-  const packages: LockedPackage[] = [];
+  const entries: Array<[string, Record<string, unknown>]> = [];
   for (const [key, entry] of Object.entries(document.packages)) {
     if (key === '') continue;
     if (!isRecord(entry)) return { ok: false, reason: `package-lock.json's entry ${key} is not an object` };
-    if (entry.inBundle === true) continue;
-    const integrity = integrityOf(entry.integrity);
-    // A link installs a symlink into the tree, and an entry outside node_modules is a directory of the tree: either puts
-    // code the change can write where a check loads a dependency, whatever hash it carries (external review, codex-1, gemini-2).
+    entries.push([key, entry]);
+  }
+  const byKey = new Map(entries);
+  // What hashed code loads by name: a link under one of these names would hand it code the change can write.
+  const depended = new Map<string, string>();
+  for (const [key, entry] of entries) if (inTree(key) && entry.link !== true) depends(depended, key, entry);
+  const linkKeys = entries.filter(([, entry]) => entry.link === true).map(([key]) => key);
+  const targeted = new Set<string>();
+  const packages: LockedPackage[] = [];
+  for (const [key, entry] of entries) {
+    if (entry.link !== true) continue;
+    const resolved = typeof entry.resolved === 'string' ? entry.resolved : null;
+    const target = resolved === null ? null : inside('', resolved);
+    if (target !== null) targeted.add(target);
+    const name = key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length);
+    const member = target === null ? undefined : byKey.get(target);
     let unverifiable: string | null;
-    if (entry.link === true) unverifiable = `it links to ${typeof entry.resolved === 'string' ? entry.resolved : 'a directory'} in the tree, not a registry download`;
-    else if (!key.startsWith('node_modules/') && !key.includes('/node_modules/')) unverifiable = 'it is a directory of the tree, not a registry download';
+    if (!inTree(key)) unverifiable = `it is a link at ${key}, outside every dependency tree`;
+    else if (target === null) unverifiable = `it links to ${resolved ?? 'a directory'}, which is not a directory inside the tree`;
+    else if (member === undefined || member.link === true || inTree(target)) unverifiable = `it links to ${target} in the tree, which the lockfile does not declare as a workspace member`;
+    else unverifiable = shadows(depended, name, target);
+    packages.push({ key, integrity: null, unverifiable, link: unverifiable === null && target !== null ? { path: key, target } : null });
+  }
+  for (const [key, entry] of entries) {
+    if (entry.link === true || entry.inBundle === true) continue;
+    // A member some link points at is the tree's own directory, as the root is: not a download, and judged with its link.
+    if (!inTree(key) && targeted.has(key)) continue;
+    const integrity = integrityOf(entry.integrity);
+    const through = linkKeys.find((link) => key.startsWith(`${link}/`));
+    let unverifiable: string | null;
+    // An entry outside node_modules that nothing links is a directory of the tree, and one below a link is written through it into the tree.
+    if (!inTree(key)) unverifiable = 'it is a directory of the tree, not a registry download';
+    else if (through !== undefined) unverifiable = `it is installed through the link ${through}, into a directory of the tree`;
     else if (integrity === null) unverifiable = 'it records no integrity hash';
     else unverifiable = typeof entry.resolved === 'string' ? notRegistry(entry.resolved) : null;
-    packages.push({ key, integrity, unverifiable });
+    packages.push({ key, integrity, unverifiable, link: null });
   }
   return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
 }
@@ -77,7 +152,11 @@ function npmPackages(document: unknown): ReturnType<DependencyInstaller['package
  * `pnpm-lock.yaml`, lockfile version 9: `packages` keyed by `name@version`,
  * each with its `resolution`. A registry package's resolution is its
  * integrity alone; a tarball, git, or directory resolution is not a
- * registry download, whatever hash it carries.
+ * registry download, whatever hash it carries. `importers` are the workspace's
+ * members, and an importer's dependency on `link:` is a symlink to another:
+ * admitted only where its target is an importer and no registry package's
+ * dependency names it (A-R45-01). `file:` copies a directory of the tree into
+ * the install and stays refused.
  */
 function pnpmPackages(document: unknown): ReturnType<DependencyInstaller['packages']> {
   if (!isRecord(document)) return { ok: false, reason: 'pnpm-lock.yaml is not a mapping' };
@@ -88,11 +167,33 @@ function pnpmPackages(document: unknown): ReturnType<DependencyInstaller['packag
     return { ok: false, reason: `pnpm-lock.yaml declares patchedDependencies (${patched}), which change a package's code after its hash is verified` };
   }
   const packages: LockedPackage[] = [];
-  // An importer's dependency on link: or file: is a directory of the tree, installed as a symlink into it (external review, codex-1).
+  // What hashed code loads by name: each registry package's peers, and what each installed copy resolved.
+  const depended = new Map<string, string>();
+  for (const [section, name] of [[document.packages, 'packages'], [document.snapshots, 'snapshots']] as const) {
+    if (section === undefined || section === null) continue;
+    if (!isRecord(section)) return { ok: false, reason: `pnpm-lock.yaml's ${name} is not a mapping` };
+    for (const [key, entry] of Object.entries(section)) {
+      if (!isRecord(entry)) return { ok: false, reason: `pnpm-lock.yaml's ${name} entry ${key} is not a mapping` };
+      depends(depended, key, entry);
+      if (Array.isArray(entry.transitivePeerDependencies)) for (const peer of entry.transitivePeerDependencies) if (typeof peer === 'string' && !depended.has(peer)) depended.set(peer, key);
+      // A registry package whose own dependency resolved to a directory of the tree: a peer a workspace package satisfied.
+      for (const field of DEPENDED) {
+        const listed = entry[field];
+        if (!isRecord(listed)) continue;
+        for (const [dep, resolved] of Object.entries(listed)) {
+          if (typeof resolved === 'string' && (resolved.startsWith('link:') || resolved.startsWith('file:'))) {
+            packages.push({ key: `${key} > ${dep}`, integrity: null, unverifiable: `it is installed from the registry and resolves ${dep} to ${resolved}, a directory of the tree`, link: null });
+          }
+        }
+      }
+    }
+  }
   if (document.importers !== undefined && document.importers !== null) {
     if (!isRecord(document.importers)) return { ok: false, reason: "pnpm-lock.yaml's importers is not a mapping" };
+    const members = new Set(Object.keys(document.importers).map((importer) => inside('', importer)).filter((dir) => dir !== null));
     for (const [importer, deps] of Object.entries(document.importers)) {
       if (!isRecord(deps)) return { ok: false, reason: `pnpm-lock.yaml's importer ${importer} is not a mapping` };
+      const from = inside('', importer) ?? '';
       for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
         const listed = deps[field];
         if (listed === undefined || listed === null) continue;
@@ -100,29 +201,40 @@ function pnpmPackages(document: unknown): ReturnType<DependencyInstaller['packag
         for (const [name, dep] of Object.entries(listed)) {
           const version = isRecord(dep) ? dep.version : undefined;
           if (typeof version !== 'string') return { ok: false, reason: `pnpm-lock.yaml's importer ${importer} names ${name} with no version` };
-          if (version.startsWith('link:') || version.startsWith('file:')) {
-            packages.push({ key: `${importer} > ${name}`, integrity: null, unverifiable: `it is ${version}, a directory of the tree, not a registry download` });
+          const key = `${importer} > ${name}`;
+          // file: copies a directory of the tree into the install, where a hash covers nothing the change cannot rewrite (external review, codex-1).
+          if (version.startsWith('file:')) {
+            packages.push({ key, integrity: null, unverifiable: `it is ${version}, a directory of the tree, not a registry download`, link: null });
+          } else if (version.startsWith('link:')) {
+            const target = inside(from, version.slice('link:'.length));
+            let unverifiable: string | null;
+            if (target === null) unverifiable = `it is ${version}, which is not a directory inside the tree`;
+            else if (!members.has(target) || target === from) unverifiable = `it is ${version}, a directory of the tree the lockfile does not declare as a workspace member`;
+            else unverifiable = shadows(depended, name, target);
+            packages.push({ key, integrity: null, unverifiable, link: unverifiable === null && target !== null ? { path: `${from === '' ? '' : `${from}/`}node_modules/${name}`, target } : null });
           }
         }
       }
     }
   }
   if (document.packages === undefined || document.packages === null) return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
-  if (!isRecord(document.packages)) return { ok: false, reason: "pnpm-lock.yaml's packages is not a mapping" };
-  for (const [key, entry] of Object.entries(document.packages)) {
+  for (const [key, entry] of Object.entries(document.packages as Record<string, unknown>)) {
     if (!isRecord(entry) || !isRecord(entry.resolution)) return { ok: false, reason: `pnpm-lock.yaml's entry ${key} has no resolution` };
     const resolution = entry.resolution;
     const integrity = integrityOf(resolution.integrity);
     let unverifiable: string | null = integrity === null ? 'it records no integrity hash' : null;
     if (typeof resolution.type === 'string') unverifiable = `it is a ${resolution.type} dependency, not a registry download`;
     else if (typeof resolution.tarball === 'string') unverifiable ??= notRegistry(resolution.tarball);
-    packages.push({ key, integrity, unverifiable });
+    packages.push({ key, integrity, unverifiable, link: null });
   }
   return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
 }
 
 /** The environment both installs run with: no prompt, no script, a home they may write. */
 const ENV = Object.freeze({ HOME: '/tmp', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', npm_config_ignore_scripts: 'true' });
+
+/** No install needs a manifest's scripts, and one that reads none can run none (A-R45-01). */
+const STRIPPED = Object.freeze(['scripts']);
 
 /** `npm ci`: the lockfile exactly, no script, no audit or funding request, no retry. */
 export const NPM_INSTALLER: DependencyInstaller = Object.freeze({
@@ -132,6 +244,7 @@ export const NPM_INSTALLER: DependencyInstaller = Object.freeze({
   manifest: 'package.json',
   files: Object.freeze(['package.json', 'package-lock.json']),
   nested: 'package.json',
+  stripped: STRIPPED,
   trees: NODE_DEPENDENCY_TREES,
   image: DEPENDENCY_AUDIT_IMAGE,
   steps: Object.freeze([Object.freeze(['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=0'] as const)] as const),
@@ -140,7 +253,7 @@ export const NPM_INSTALLER: DependencyInstaller = Object.freeze({
   failure,
 });
 
-/** `pnpm install --frozen-lockfile`: the lockfile exactly, no script, no pnpmfile, no retry. */
+/** `pnpm install --frozen-lockfile`: the lockfile exactly, no script, no pnpmfile, no retry, and no workspace member hoisted beside the registry packages. */
 export const PNPM_INSTALLER: DependencyInstaller = Object.freeze({
   stack: 'pnpm',
   lockfile: 'pnpm-lock.yaml',
@@ -148,9 +261,12 @@ export const PNPM_INSTALLER: DependencyInstaller = Object.freeze({
   manifest: 'package.json',
   files: Object.freeze(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']),
   nested: 'package.json',
+  stripped: STRIPPED,
   trees: NODE_DEPENDENCY_TREES,
   image: DEPENDENCY_AUDIT_IMAGE,
-  steps: Object.freeze([Object.freeze(['corepack', `pnpm@${PNPM_AUDIT_VERSION}`, 'install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.fetch-retries=0'] as const)] as const),
+  steps: Object.freeze([Object.freeze([
+    'corepack', `pnpm@${PNPM_AUDIT_VERSION}`, 'install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.fetch-retries=0', '--config.hoist-workspace-packages=false',
+  ] as const)] as const),
   env: ENV,
   packages: pnpmPackages,
   failure,
