@@ -638,7 +638,7 @@ order between them is settled before any of them is picked up.
 | R39 | Tests that cannot pass by accident ([#117](https://github.com/mikev10/olympus/issues/117), [#82](https://github.com/mikev10/olympus/issues/82), [#74](https://github.com/mikev10/olympus/issues/74), [#19](https://github.com/mikev10/olympus/issues/19), [#48](https://github.com/mikev10/olympus/issues/48), [#93](https://github.com/mikev10/olympus/issues/93), [#65](https://github.com/mikev10/olympus/issues/65)) | M2 | P10, P11, R1, I1b | — |
 | R40 | Admission enforces the readiness ceiling ([#129](https://github.com/mikev10/olympus/issues/129), [#38](https://github.com/mikev10/olympus/issues/38)) | M2 | R1, P4, P14, R36b | — |
 | R41 | The enforcement record: order, completeness, and what it may hold ([#164](https://github.com/mikev10/olympus/issues/164), [#24](https://github.com/mikev10/olympus/issues/24), [#59](https://github.com/mikev10/olympus/issues/59), [#44](https://github.com/mikev10/olympus/issues/44)) | M2 | P1, P14, R2, R37 | — |
-| R42 | Getting-started docs and readable readiness ([#147](https://github.com/mikev10/olympus/issues/147), [#144](https://github.com/mikev10/olympus/issues/144), [#142](https://github.com/mikev10/olympus/issues/142), [#140](https://github.com/mikev10/olympus/issues/140), [#135](https://github.com/mikev10/olympus/issues/135), [#133](https://github.com/mikev10/olympus/issues/133), [#122](https://github.com/mikev10/olympus/issues/122)) | M2 | R35, R36b | — |
+| R42 | Getting-started docs and readable readiness ([#147](https://github.com/mikev10/olympus/issues/147), [#144](https://github.com/mikev10/olympus/issues/144), [#142](https://github.com/mikev10/olympus/issues/142), [#140](https://github.com/mikev10/olympus/issues/140), [#135](https://github.com/mikev10/olympus/issues/135), [#133](https://github.com/mikev10/olympus/issues/133), [#122](https://github.com/mikev10/olympus/issues/122), [#331](https://github.com/mikev10/olympus/issues/331)) | M2 | R35, R36b | — |
 | R43 | Readiness installs from manifests, with granted hosts ([#160](https://github.com/mikev10/olympus/issues/160), [#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R1, R29, R34, R40 | — |
 | R44a | What a drafted check may be judged by ([#286](https://github.com/mikev10/olympus/issues/286), [#67](https://github.com/mikev10/olympus/issues/67), [#72](https://github.com/mikev10/olympus/issues/72), [#66](https://github.com/mikev10/olympus/issues/66)) | M2 | P7, R19, R60 | — |
 | R44b | What the critic and the test drafter are told ([#73](https://github.com/mikev10/olympus/issues/73), [#103](https://github.com/mikev10/olympus/issues/103)) | M2 | R7, R8b, R19 | — |
@@ -3257,7 +3257,8 @@ Issues [#147](https://github.com/mikev10/olympus/issues/147),
 [#140](https://github.com/mikev10/olympus/issues/140),
 [#135](https://github.com/mikev10/olympus/issues/135),
 [#133](https://github.com/mikev10/olympus/issues/133),
-[#122](https://github.com/mikev10/olympus/issues/122). The getting-started
+[#122](https://github.com/mikev10/olympus/issues/122),
+[#331](https://github.com/mikev10/olympus/issues/331). The getting-started
 gaps R35 and R36a left open.
 
 - The README states what works today rather than pointing at this file
@@ -3271,6 +3272,14 @@ gaps R35 and R36a left open.
   (#142).
 - A free way to prove a setup before the first paid run (#147), if R36b's
   `init` has not already delivered one; the start-unit record checks.
+- Whether `FACTORY_GIT_TOKEN` needs the Workflows permission when a run's
+  accepted change touches a file under `.github/workflows/` is tested
+  against GitHub and the answer documented (#331, D-A-BL-07). Integrate
+  writes through the Git Data API, and nobody has measured whether GitHub
+  refuses a workflow file there as it does on a push. If it refuses, the
+  unit's start chooses between documenting the permission and refusing
+  such a run before any model spend; the second is a change to admission
+  and is in scope here only if the start record says so.
 
 **Out of scope:** new readiness probes, and changing the cap.
 
@@ -3459,6 +3468,15 @@ trigger path; this is one more source.
 
 Issue [#96](https://github.com/mikev10/olympus/issues/96). The nightly
 integrity check cannot tell a rewritten history from the real one (D-R13a).
+
+- An evidence bundle names the attempt that wrote it (R41's review,
+  codex-3; D-R41-04, D-A-BL-06). A bundle carries its task, diff, base,
+  and base record and nothing of the attempt, so a resume that finds one
+  no committed state references can tell an older attempt's from the one
+  it is replaying only by the order they were written in. One with nothing
+  committed after it can still be adopted by a later attempt over the same
+  diff. The field is a contract change to `EvidenceBundle`, and the unit's
+  start decides what identifies an attempt.
 
 **Why M3:** it needs R41's recording order first, and it guards against a
 host compromise rather than the builder.
@@ -3950,6 +3968,23 @@ of the seats that key fills.
   never as checked.
 
 **Changes a configuration shape:** the endpoint file, declared in scope.
+
+**Out of scope:** the model key's check, which R55 delivered and this unit
+leaves as it is; any other secret the host holds (`FACTORY_GIT_TOKEN`,
+`FACTORY_CHECKS_TOKEN`, `FACTORY_API_TOKEN`, a webhook secret); checking a
+key again after start-up, or when it is rotated; checking that a key may use
+the particular models a seat names; a request to an endpoint by any method
+but `GET`, or through the relay or a sandbox.
+
+**Done when:** `pnpm typecheck`, `pnpm lint`, `pnpm test`, and
+`pnpm conformance` pass, with an assertion for each bullet above that fails
+when its behaviour is deleted (I8). The paid suite asserts that the real
+provider accepts the real Codex key at the check and rejects a made-up one.
+
+**Gate paths:** `packages/conformance/`, for those assertions, and
+`.github/workflows/ci.yml`, for the one line that gives the api package's
+paid suite the Codex key CI already holds. The pull request carries
+`gate-change`, and the squash body carries `Gate-Change: acknowledged`.
 
 ### R66 — The relay meters what it forwards, and starts on Windows
 

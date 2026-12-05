@@ -44,7 +44,7 @@ import { R37_I5 } from './gate-retry.js';
 import { R41_I5 } from './enforcement-record.js';
 import { R58_I5 } from './refusals.js';
 import { R36B_I5 } from './init.js';
-import { R55_I5 } from './startup-key.js';
+import { R55_I5, R65_I5 } from './startup-key.js';
 import { R29_I5 } from './stacks.js';
 import { R25_ASSERTIONS } from './property.js';
 import { R28_ASSERTIONS } from './findings.js';
@@ -106,6 +106,8 @@ export const I5: InvariantEntry = {
     ...R58_I5,
     ...R36B_I5,
     ...R55_I5,
+    // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
+    ...R65_I5,
     ...R16_ASSERTIONS.I5,
     ...R20_I5,
     // R22: the trigger framework.

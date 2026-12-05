@@ -251,7 +251,18 @@ function report(io: CliIo, res: { status: number; body: unknown }): ExitCode {
 
 interface CostRefusal {
   readonly reason: 'cost-unapproved';
-  readonly worstCase: { readonly usd: number; readonly calls: number };
+  readonly worstCase: {
+    readonly usd: number;
+    readonly calls: number;
+    readonly tasks?: ReadonlyArray<{
+      readonly task: string;
+      readonly station: string;
+      readonly role: string;
+      readonly calls: number;
+      readonly maxCostUsdPerCall: number;
+      readonly usd: number;
+    }>;
+  };
   /** Absent from a service that predates R2; the line is then not printed. */
   readonly likely?:
     | { readonly kind: 'likely'; readonly usd: number }
@@ -332,6 +343,9 @@ async function create(io: CliIo, t: Target, args: string[]): Promise<ExitCode> {
     io.err(`the worst-case cost of this run is $${String(usd)}, over at most ${String(calls)} driver calls`);
     const likely = likelyLine(unapproved.likely);
     if (likely !== undefined) io.err(likely);
+    for (const task of unapproved.worstCase.tasks ?? []) {
+      io.err(`  ${task.task} (${task.station}/${task.role}): ${String(task.calls)} call(s) × $${String(task.maxCostUsdPerCall)} = $${String(task.usd)}`);
+    }
     io.err(body.approvedCostUsd === null
       ? `nothing was started; to approve it, run the same command with --approve-cost ${String(usd)}`
       : `nothing was started; --approve-cost ${String(body.approvedCostUsd)} is not that figure`);
