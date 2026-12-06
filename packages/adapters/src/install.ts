@@ -193,7 +193,9 @@ function pnpmPackages(document: unknown): ReturnType<DependencyInstaller['packag
     const members = new Set(Object.keys(document.importers).map((importer) => inside('', importer)).filter((dir) => dir !== null));
     for (const [importer, deps] of Object.entries(document.importers)) {
       if (!isRecord(deps)) return { ok: false, reason: `pnpm-lock.yaml's importer ${importer} is not a mapping` };
-      const from = inside('', importer) ?? '';
+      // Only `.` is the root: any other key that is not a directory of the tree is refused, never read as the root (external review, gemini-4).
+      const from = importer === '.' ? '' : inside('', importer);
+      if (from === null) return { ok: false, reason: `pnpm-lock.yaml's importer ${importer} is not a directory of the tree` };
       for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
         const listed = deps[field];
         if (listed === undefined || listed === null) continue;
