@@ -676,7 +676,7 @@ order between them is settled before any of them is picked up.
 | R76 | The line runs behavioral scenarios from the locked manifest ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | P6, P11, R3 | — |
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
 | R78 | The registry shards across runners, and the paid suites run side by side ([#268](https://github.com/mikev10/olympus/issues/268), [#267](https://github.com/mikev10/olympus/issues/267)) | M2 | F3, P5, R26, I1a | — |
-| R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284)) | M2 | R77 | — |
+| R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284), [#338](https://github.com/mikev10/olympus/issues/338)) | M2 | R77 | — |
 | R80 | A security scan that could find nothing is refused ([#294](https://github.com/mikev10/olympus/issues/294), [#297](https://github.com/mikev10/olympus/issues/297)) | M2 | R47 | — |
 | R81 | The registry's reports are read where a change cannot write them, and kept for the merge ([#298](https://github.com/mikev10/olympus/issues/298), [#299](https://github.com/mikev10/olympus/issues/299)) | M2 | R78 | — |
 | R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | — |
@@ -4403,6 +4403,14 @@ the sweep takes thirty minutes of being dead as proof the owner is gone.
   the daemon, so a second test run on the same machine makes "none is left"
   fail, and the test that waits to see a container can take another run's.
   With an owner on the label, the listing is held to this run's owner.
+- The browser tests' error paths count containers too, and the wait for a
+  running container is held to a deadline ([#338](https://github.com/mikev10/olympus/issues/338), D-A-BL-08). Pull
+  request #326 has since held the listing to a label the suite's own
+  provider writes, so the bullet above describes the file before it. What
+  is left: the tests of a failed call never count, so a browser container
+  that only `destroy` removes passes all of them; and the test that waits
+  to see a running container gives up after 100 looks 100 ms apart, which a
+  slow start on a loaded host fails with nothing wrong.
 
 **Out of scope:** removing a running container; anything unlabelled;
 images and build cache; a removal conditional on a finish time, which
