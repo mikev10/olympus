@@ -1,3 +1,21 @@
+# External review of R45, codex, 2026-12-05
+
+A review of R45, workspace repositories install, from the review bundle alone. Every finding is checked against the code in `2026-12-05-R45-workspace-installs-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** Gemini raised four of these six too: codex-1 (gemini-2), codex-2 (gemini-1), the `.bin` half of codex-5 (gemini-6), and codex-6 (gemini-7). Codex alone raised codex-3, codex-4 and the name-rule half of codex-5.
+- **Date:** 2026-12-05
+- **Bundle:** `2026-12-05-R45-workspace-installs-review-bundle.txt`, SHA-256 `042893983d471afd7b48980e53de62ee6b096b43f8f5e847f8c35a7d2e98b190`, base `7fa207d` (`reviewed/R44a`), head `eba470f` (the unit branch after merging `v2`, before any review fix). It held 21 changed files: each new file in full, each modified file as a function-context diff. Excluded by construction: `docs/decisions/`, `docs/reviews/`, `docs/plan/`, `pnpm-lock.yaml`. Three files in it are not R45's: the browse test (#326) and the review runner's Gemini thinking level (#334) merged since the last reviewed tag. Prompt: `2026-12-05-R45-workspace-installs-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior project context and made no external lookups, and that it ran no tests. A self-report; not independently verifiable.
+- **Coverage, and any gap:** items 1, 3, 4, 6 and 7 were answered. Item 2 (tautological checks) got no answer of its own; codex-3 is the nearest and is a fail-open. Item 5 (configuration satisfied without doing what it appears to) came back empty. On item 7 it called the framing appropriate and named one ambiguity: whether hashed code loading a member by a name no manifest declares is forbidden.
+- **Citations:** line numbers refer to positions in the bundle's diffs and are hints. Each finding was located by the construct it describes, not by its line.
+
+The reply below is as the runner wrote it; `git show 98f8444:docs/reviews/2026-12-05-R45-workspace-installs-review-codex.md | sha256sum` gives the manifest's `replySha256`.
+
+---
+
 BASE: reviewed/R44a
 HEAD: eba470f
 scripts/review-runner/test/gemini.test.ts

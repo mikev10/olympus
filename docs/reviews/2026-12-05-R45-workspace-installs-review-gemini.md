@@ -1,3 +1,21 @@
+# External review of R45, gemini, 2026-12-05
+
+A review of R45, workspace repositories install, from the review bundle alone. Every finding is checked against the code in `2026-12-05-R45-workspace-installs-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to the runner's pinned model, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration.
+- **Cross-family agreement:** Codex raised four of these eight too: gemini-1 (codex-2), gemini-2 (codex-1), gemini-6 (the `.bin` half of codex-5), and gemini-7 (codex-6). Gemini alone raised gemini-3, gemini-4, gemini-5 and gemini-8.
+- **Date:** 2026-12-05
+- **Bundle:** `2026-12-05-R45-workspace-installs-review-bundle.txt`, SHA-256 `042893983d471afd7b48980e53de62ee6b096b43f8f5e847f8c35a7d2e98b190`, base `7fa207d` (`reviewed/R44a`), head `eba470f` (the unit branch after merging `v2`, before any review fix). It held 21 changed files: each new file in full, each modified file as a function-context diff. Excluded by construction: `docs/decisions/`, `docs/reviews/`, `docs/plan/`, `pnpm-lock.yaml`. Three files in it are not R45's: the browse test (#326) and the review runner's Gemini thinking level (#334) merged since the last reviewed tag. Prompt: `2026-12-05-R45-workspace-installs-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated none of either. A self-report; not independently verifiable.
+- **Coverage, and any gap:** all seven items were answered. Item 2 (tautological checks) only for the browse test, where two assertions can pass vacuously. On item 7 it called the framing right and added that reading the lockfile alone cannot hold the rule.
+- **Citations:** line numbers refer to positions in the bundle's diffs and are hints. Each finding was located by the construct it describes, not by its line.
+
+The reply below is as the runner wrote it; `git show 98f8444:docs/reviews/2026-12-05-R45-workspace-installs-review-gemini.md | sha256sum` gives the manifest's `replySha256`.
+
+---
+
 Prior context: none. Lookups performed: none.
 
 reviewed/R44a
