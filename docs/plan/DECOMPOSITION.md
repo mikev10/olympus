@@ -3381,6 +3381,16 @@ Issues [#73](https://github.com/mikev10/olympus/issues/73),
   to the plan's shape. A check's name is text someone outside wrote, so it
   reaches a model only as data, never as an instruction (I7). The route for
   that data is verified against the code when the unit starts.
+- The test critic's rubric gains a point for a test given a `command`: it
+  exits with the failure code only for the behavior it checks, and never
+  for a file that failed to load or a step of setting up that failed.
+  R44a's failure code shows that a check chose its exit; it does not show
+  that the check loaded what it tests or saw the behavior absent, and both
+  external reviews of R44a said so (codex-2, and gemini on the framing;
+  D-R44a-04). The critic reads the script, so this is the control the line
+  has until a runner of the runtime's own exists. The rubric is a person's
+  file: the shipped one changes, and a rubric a person edited needs the
+  same point.
 
 **Out of scope:** the benchmark corpus itself; binding a planned check to
 what it executes (D-R8b-03).
