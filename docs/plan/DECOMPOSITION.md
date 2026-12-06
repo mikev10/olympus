@@ -676,11 +676,12 @@ order between them is settled before any of them is picked up.
 | R76 | The line runs behavioral scenarios from the locked manifest ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | P6, P11, R3 | — |
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
 | R78 | The registry shards across runners, and the paid suites run side by side ([#268](https://github.com/mikev10/olympus/issues/268), [#267](https://github.com/mikev10/olympus/issues/267)) | M2 | F3, P5, R26, I1a | — |
-| R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284)) | M2 | R77 | — |
+| R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284), [#338](https://github.com/mikev10/olympus/issues/338)) | M2 | R77 | — |
 | R80 | A security scan that could find nothing is refused ([#294](https://github.com/mikev10/olympus/issues/294), [#297](https://github.com/mikev10/olympus/issues/297)) | M2 | R47 | — |
 | R81 | The registry's reports are read where a change cannot write them, and kept for the merge ([#298](https://github.com/mikev10/olympus/issues/298), [#299](https://github.com/mikev10/olympus/issues/299)) | M2 | R78 | — |
 | R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | — |
 | R83 | A security scan that read part of the tree is refused ([#321](https://github.com/mikev10/olympus/issues/321)) | M2 | R80 | — |
+| R84 | The install runs pnpm 12, and the line runs on this repository ([#337](https://github.com/mikev10/olympus/issues/337)) | M2 | R45 | — |
 
 ### R1 — Readiness
 
@@ -3257,7 +3258,7 @@ Issues [#147](https://github.com/mikev10/olympus/issues/147),
 [#133](https://github.com/mikev10/olympus/issues/133),
 [#331](https://github.com/mikev10/olympus/issues/331). The getting-started
 gaps R35 and R36a left open. Three of them were closed by pull requests
-before the unit started and are no longer its work (D-A-BL-08): what works
+before the unit started and are no longer its work (D-A-BL-10): what works
 today (#122, by #330), whether a readiness scan spends API credit (#140, by
 #143), and `FACTORY_GIT_TOKEN`'s permissions, the merge mechanism, and the
 example's base branch (#135, by #329).
@@ -3390,6 +3391,25 @@ Issues [#73](https://github.com/mikev10/olympus/issues/73),
   has until a runner of the runtime's own exists. The rubric is a person's
   file: the shipped one changes, and a rubric a person edited needs the
   same point.
+
+**Contract change it opens with** (A-R44-02, confirmed 2026-12-06):
+`InputSource` gains `reported-checks`, the check names read on the base
+commit. No other route reaches the test drafter without a contract change
+or a file in a tree asserted to hold the locked spec alone. The names are
+placed as repository instructions are (D-A-RI-04): in the suffix of the
+drafter's request, never the prefix or a role, and above L2 only after the
+run is narrowed for them. Each is held to the plan's shape first.
+
+**Done when:** a critic-arm result holds each finding's text for each
+repetition, and a run named two items runs those alone; the paid run's
+result is committed and the cause its findings show is recorded, with the
+fix that follows or the corpus's owner; a drafted plan naming a check no
+run reported on the base commit is sent back at `test-design` through the
+real line, a provider that cannot be read stops the run, and a run that
+drafts its plan with no check reader is refused at admission; the test
+drafter's request carries the reported names in its suffix alone, and
+above L2 only in a run narrowed for them; the shipped rubric holds the
+`command` point and the test critic's prompt carries it.
 
 **Out of scope:** the benchmark corpus itself; binding a planned check to
 what it executes (D-R8b-03).
@@ -4377,6 +4397,14 @@ the sweep takes thirty minutes of being dead as proof the owner is gone.
   wait, not to remove.
 - The sweep still finds objects by the label alone, never removes a running
   container, and never forces a removal.
+- The browser tests' error paths count containers too, and the wait for a
+  running container is held to a deadline ([#338](https://github.com/mikev10/olympus/issues/338), D-A-BL-08). Pull
+  request #326 has since held the listing to a label the suite's own
+  provider writes, and the bullet D-A-BL-05 added is gone (D-A-BL-10). What
+  is left: the tests of a failed call never count, so a browser container
+  that only `destroy` removes passes all of them; and the test that waits
+  to see a running container gives up after 100 looks 100 ms apart, which a
+  slow start on a loaded host fails with nothing wrong.
 
 **Out of scope:** removing a running container; anything unlabelled;
 images and build cache; a removal conditional on a finish time, which
@@ -4616,11 +4644,16 @@ table says so.
    makes twenty).
 3. **Repositories that are refused or slow today:** R45 (npm and pnpm
    workspaces), R43 (readiness installs, with granted hosts), R62 (the base
-   install reused), R69 (a Python build runs its tests).
+   install reused), R69 (a Python build runs its tests), R84 (the install runs
+   pnpm 12, so the line runs on this repository; added on 2026-12-06,
+   D-A-BL-09).
 4. **The first run, then the publish:** R64 (`init`), R42 (getting-started
    documents, written last so they describe what ships), R46 (the publish).
 
-**R45 is the next unit started** (set on 2026-12-04, D-A-DU-02). This
+**R84 is the next unit started** (set on 2026-12-06, D-A-BL-09). R45
+merged on 2026-12-06 and installs workspaces with pnpm 10; this repository's
+lockfile is pnpm 12's, so R84 is what lets the line run on Olympus itself.
+Before it, R45 was named next (set on 2026-12-04, D-A-DU-02). This
 repository is a pnpm workspace, so until R45 lands the line refuses it and
 cannot be run on Olympus itself. R45's dependencies are done and no group
 waits for another, so this changes no dependency, no milestone, and no
@@ -4687,6 +4720,61 @@ through a file it leaves in the tree is judged by something it wrote (I3),
 and an untested path there is evidence the publish would claim and not
 hold.
 
+
+### The backlog after R45: the install's own package manager
+
+Placed on 2026-12-06, after R45 merged (#336). R45 installs npm and pnpm
+workspaces with pnpm 10 and found that this repository's own lockfile,
+written by pnpm 12, is one the pinned pnpm refuses (D-R45-02). The
+maintainer chose a unit of its own for the move, taken next, and it takes
+the one review finding of R45 that needed a contract change (D-A-BL-09).
+The spec is written when the unit starts and verified against the code
+then.
+
+### R84 — The install runs pnpm 12, and the line runs on this repository
+
+Issue [#337](https://github.com/mikev10/olympus/issues/337), and the lockfile R45 left out of scope (D-R45-02). The
+runtime installs with pnpm 10.18.3. This repository pins pnpm 12.3.4, which
+writes `pnpm-lock.yaml` as two YAML documents; pnpm 10.18.3 refuses that
+file, so the line cannot run on Olympus itself. Run in the pinned image
+during R45: pnpm 12.3.4 does not honour `--ignore-pnpmfile` or
+`--config.hoist-workspace-packages=false`, the two arguments that keep a
+pnpmfile from running and a workspace member from sitting where registry
+code loads from. And `pnpm-workspace.yaml` reaches the install as written,
+where pnpm reads settings from it: `nodeLinker: hoisted` and `modulesDir`
+are honoured with no lockfile change (#337, found by R45's external review,
+gemini-3).
+
+What the unit delivers:
+
+- The pinned pnpm moves to a version that reads this repository's lockfile.
+  Whether one pin reads both formats or the lockfile's version chooses the
+  pnpm is decided at start, by running each in the pinned image.
+- Every protection R34 and R45 proved under pnpm 10 is proved again under
+  the new pin, each by an assertion that fails when it is removed: no
+  script runs, no pnpmfile runs, no workspace member is hoisted beside the
+  registry packages, the lockfile is installed exactly, and a failed fetch
+  is not retried. An argument the new pnpm ignores is replaced by something
+  it honours, or the install is refused; it is never passed for show.
+- The lockfile reader reads the two-document format, refuses a document it
+  does not know, and keeps every refusal it makes today.
+- Only the keys of `pnpm-workspace.yaml` an install needs reach the
+  install's sandbox: the workspace's packages, and what a frozen install
+  compares against the lockfile. A file that does not parse is refused.
+  The installer declares those keys, which is a contract change on
+  `DependencyInstaller`; the unit opens with it as an amendment.
+- The line runs on this repository: a conformance assertion installs
+  Olympus's own lockfile through the declared install, in its pinned image.
+
+**Out of scope:** workspaces in other package managers; a change that adds
+a workspace package, which stays refused; registry code that loads a member
+by a name it never declares, which `I3.runner-process-loads-only-base-code`
+owns.
+
+**Why M2, and before the publish:** the publish says workspaces install,
+and the first repository anyone will try it against is this one. It is
+also where the two ignored arguments are found before a person's lockfile
+moves the pin for them.
 
 ## Working Rules
 
