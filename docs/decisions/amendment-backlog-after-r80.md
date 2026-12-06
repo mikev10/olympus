@@ -115,3 +115,42 @@ maintainer took the recommendation.
   maintainer's token can run.
 - **Reverse:** remove the bullet and the two #331 links from R42's section
   and row.
+
+### D-A-BL-08: the browser tests' uncounted error paths join R79 (#338)
+
+Confirmed by the maintainer on 2026-12-06: asked to triage the two issues
+that named no unit, #337 and #338. This places #338. #337 is not placed
+here, for the reason under "Not placed".
+
+- **Problem:** #338, found by R45's external reviews (codex-6, gemini-7) in
+  a change that rode in R45's review range from pull request #326. The
+  browser tests of a failed call never count containers, so a browser
+  container left behind on an error path and removed only by `destroy`
+  passes every test. The test of a call still running when the sandbox ends
+  waits for its container with a fixed number of looks, and a slow start on
+  a loaded host fails it with nothing wrong.
+- **Verified before deciding:** in `packages/sandbox/test/browse.test.ts` on
+  `v2`, `browseContainers` (line 98) filters by `name=browse-` and by the
+  suite's label, and is called by three tests only (lines 261, 340 and 347,
+  and 354). The wait is a loop of 100 looks with a 100 ms pause (lines 339
+  to 341). No test of a failed call calls it.
+- **Not verified:** that any error path leaves a container behind. Nothing
+  was run; the finding is that the tests could not tell.
+- **Chosen:** one bullet in R79's section and #338 in its row. R79 already
+  owns what these tests count (D-A-BL-05) and changes the label they count
+  by, so the same unit decides how an error path is counted. No new unit,
+  and no status changes, so `docs/plan/STATUS.md` is as it was.
+- **Rejected:** (a) a pull request of its own, as #326 was: #326 unblocked
+  local runs that were failing, and nothing fails here, so nothing
+  justifies work outside a unit (D-A-ZI-01, rule 4). (b) R76, which uses
+  the browser in the line and has no part in what a test counts. (c) R45,
+  whose review found it: the file is not in R45's scope, and the unit is at
+  its merge gate.
+- **Not placed:** #337 (`pnpm-workspace.yaml` reaches the install as
+  written). Its own text gives it to the unit that moves the pinned pnpm,
+  which R45's decision record says is added by the backlog amendment that
+  follows R45's merge. R45 has not merged (pull request #336), so that unit
+  does not exist yet and no file on `v2` can name it. That amendment
+  places #337; until then it is open with no unit, and the issue says why.
+- **Reverse:** remove the bullet and the #338 link from R79's section and
+  row.
