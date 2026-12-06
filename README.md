@@ -284,7 +284,8 @@ so it stays current:
   lockfile says, and no member's script runs. What is refused is a link that
   would put code the change can write where a package installed from the
   registry loads its own dependencies: a link under a name a registry
-  package depends on, a link to a directory the lockfile does not declare as
+  package depends on (read from the packages as installed, not from the
+  lockfile's word for it), a link to a directory the lockfile does not declare as
   a member, a link the base's lockfile does not already hold (so a change
   cannot add a workspace package), pnpm's `file:` directories, and pnpm's
   patches. A `pnpm-lock.yaml` written by pnpm 11 or later is not read yet:

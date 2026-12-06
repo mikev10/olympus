@@ -66,6 +66,17 @@ async function standInThen(rig: LineRig, then: string): Promise<unknown[]> {
   return [{ ...standIn, steps: [['node', '-e', `${standIn.steps[0].at(-1) ?? ''}\n${then}`]] }];
 }
 
+/** Throws unless the base run was recorded, over an install, with a result for `checkId`: an absent record is no proof that nothing refused. */
+async function ranOnBase(rig: LineRig, components: Awaited<ReturnType<LineRig['components']>>, checkId: string): Promise<void> {
+  const baseRun = await components.vault.readBaseRun(rig.runId, null);
+  const record = baseRun === null ? null : await readRecord<BaseRunRecord>(components.vault, baseRun);
+  if (record === null) throw new Error('R45: the run recorded no base run, so nothing shows its install was made');
+  const unstarted = record.unstarted.find((u) => u.checkId === checkId)?.reason;
+  if (unstarted !== undefined) throw new Error(`R45: the install over a workspace's manifests was refused: ${unstarted}`);
+  if (record.install === null) throw new Error('R45: the base run was recorded with no install');
+  if (!record.checks.some((c) => c.checkId === checkId)) throw new Error(`R45: the base run holds no result for ${checkId}`);
+}
+
 /** The reason the base run left `checkId` unstarted. */
 async function unstartedOnBase(rig: LineRig, components: Awaited<ReturnType<LineRig['components']>>, checkId: string): Promise<string> {
   const baseRun = await components.vault.readBaseRun(rig.runId, null);
@@ -186,7 +197,7 @@ export const WORKSPACE_INSTALLS: LocalAssertion = runtime({
 export const MEMBER_SCRIPTS_NEVER_RUN: LocalAssertion = runtime({
   id: 'I3.workspace-install-runs-no-member-script',
   title:
-    "no workspace member's script runs in an install: the runtime copies each manifest an install reads with its scripts removed, the lockfile as written, and refuses a manifest that is not a JSON object; over those copies npm's declared install, in its pinned image with no network, leaves a member's prepare unrun, where the same install over the manifests as written runs it despite --ignore-scripts; and an install whose sandbox received a script is one the line rig fails (R45, A-R45-01)",
+    "no workspace member's script runs in an install: the runtime copies each manifest an install reads with its scripts removed, the lockfile as written, and refuses a manifest that is not a JSON object; over those copies npm's declared install, in its pinned image with no network, leaves a member's prepare unrun, where the same install over the manifests as written runs it despite --ignore-scripts; and an install whose sandbox received a script is one the line rig fails, where the install over the copies is recorded with the check's result (R45, A-R45-01)",
   timeoutMs: 300_000,
   run: async () => {
     const { NPM_INSTALLER, PNPM_INSTALLER } = await adapters();
@@ -213,8 +224,7 @@ export const MEMBER_SCRIPTS_NEVER_RUN: LocalAssertion = runtime({
       const guard = "for (const f of ['package.json', 'packages/a/package.json']) if ('scripts' in JSON.parse(fs.readFileSync(f, 'utf8'))) { console.error(`${f} reached the install with its scripts`); process.exit(1); }";
       const components = await rig.components({ installers: (await standInThen(rig, guard)) as never });
       await startRun(await rig.request(components));
-      const unstarted = await unstartedOnBase(rig, components, LOADS_MEMBER.id);
-      if (unstarted !== '') throw new Error(`R45: the install over a workspace's manifests was refused: ${unstarted}`);
+      await ranOnBase(rig, components, LOADS_MEMBER.id);
     });
   },
 });
@@ -222,7 +232,7 @@ export const MEMBER_SCRIPTS_NEVER_RUN: LocalAssertion = runtime({
 export const LINKS_NEVER_REACH_HASHED_CODE: LocalAssertion = runtime({
   id: 'I3.workspace-link-never-reaches-hashed-code',
   title:
-    "code installed from the registry never resolves to code the change can write: a link under a name a registry package depends on, a link to a directory the lockfile does not declare as a member, and pnpm's file: dependency are each refused at admission naming the cause; a change whose lockfile links what the base's does not is refused at verify, naming the link, so a change adds no workspace package; an install that writes a command into .bin through a member's link is refused; and a test runner that resolves out of the install, through a link, is no runner (R45, A-R45-01)",
+    "code installed from the registry never resolves to code the change can write: a link under a name a registry package depends on, a link to a directory the lockfile does not declare as a member, and pnpm's file: dependency are each refused at admission naming the cause; a change whose lockfile links what the base's does not is refused at verify, naming the link, so a change adds no workspace package; an install that writes a command into .bin through a member's link is refused, as is one whose installed package names a member as a dependency where its lockfile entry does not, and one that leaves a declared link unwritten; a pnpm importer outside the tree is refused; and a test runner that resolves out of the install, through a link or through a linked dependency tree, is no runner (R45, A-R45-01, D-R45-04)",
   run: async () => {
     const { PNPM_INSTALLER, VitestAdapter } = await adapters();
     const member = { 'packages/a/package.json': '{"name":"@w/a","version":"1.0.0"}' };
@@ -275,6 +285,32 @@ export const LINKS_NEVER_REACH_HASHED_CODE: LocalAssertion = runtime({
       const reason = await unstartedOnBase(rig, components, LOADS_MEMBER.id);
       if (!reason.includes('node_modules/.bin/a-cli')) throw new Error(`R45: an install that linked a member's file into .bin left the check unstarted for '${reason}'`);
     });
+    // The lockfile's own dependency fields are the change's to write: a package whose installed manifest names a member is refused whatever its entry says.
+    await withLine('r45-omitted-', async (rig) => {
+      const { startRun } = await api();
+      await withWorkspace(rig, await workspaceLock());
+      await writeManifest(rig.dirs, [LOADS_MEMBER]);
+      const host = "fs.mkdirSync('node_modules/host', { recursive: true }); fs.writeFileSync('node_modules/host/package.json', JSON.stringify({ name: 'host', version: '1.0.0', peerDependencies: { '@w/a': '*' } }));";
+      const components = await rig.components({ installers: (await standInThen(rig, host)) as never });
+      refusalOf(await startRun(await rig.request(components)), 'R45 omitted dependency');
+      const reason = await unstartedOnBase(rig, components, LOADS_MEMBER.id);
+      if (!reason.includes('node_modules/host depends on @w/a')) throw new Error(`R45: an installed package that depends on a member's name left the check unstarted for '${reason}'`);
+    });
+    // An install that leaves a declared link unwritten: the evidence would name a link that is not there.
+    await withLine('r45-unwritten-', async (rig) => {
+      const { startRun } = await api();
+      await withWorkspace(rig, await workspaceLock());
+      await writeManifest(rig.dirs, [LOADS_MEMBER]);
+      const components = await rig.components({ installers: (await standInThen(rig, "fs.rmSync('node_modules/@w/a');")) as never });
+      refusalOf(await startRun(await rig.request(components)), 'R45 unwritten link');
+      const reason = await unstartedOnBase(rig, components, LOADS_MEMBER.id);
+      if (!reason.includes('did not write node_modules/@w/a -> packages/a')) throw new Error(`R45: an install that left a declared link unwritten left the check unstarted for '${reason}'`);
+    });
+    await withLine('r45-importer-', async (rig) => {
+      const lock = "lockfileVersion: '9.0'\nimporters:\n  .: {}\n  ../out:\n    dependencies:\n      '@w/a':\n        specifier: workspace:*\n        version: link:packages/a\n  packages/a: {}\n";
+      const refused = await admissionOf(rig, { 'pnpm-lock.yaml': lock, ...member }, [PNPM_INSTALLER]);
+      if (!refused.includes('importer ../out is not a directory of the tree')) throw new Error(`R45: a pnpm importer outside the tree was admitted: '${refused}'`);
+    });
     const tree = await mkdtemp(join(tmpdir(), 'r45-runner-'));
     try {
       const runner = new VitestAdapter(4);
@@ -290,6 +326,12 @@ export const LINKS_NEVER_REACH_HASHED_CODE: LocalAssertion = runtime({
       await symlink(join('..', 'judge'), join(tree, 'node_modules', 'vitest'), 'dir');
       const outside = await runner.missingRunner(tree);
       if (outside?.includes('a link out of the install') !== true) throw new Error(`R45: a runner linked to a directory of the tree was ${String(outside)}`);
+      // The dependency tree itself linked to a directory of the tree: it cannot vouch for the runner under it.
+      await mkdir(join(tree, 'linked', 'judge', 'vitest'), { recursive: true });
+      await writeFile(join(tree, 'linked', 'judge', 'vitest', 'vitest.mjs'), '');
+      await symlink('judge', join(tree, 'linked', 'node_modules'), 'dir');
+      const whole = await runner.missingRunner(join(tree, 'linked'));
+      if (whole?.includes('a link out of the install') !== true) throw new Error(`R45: a runner under a linked dependency tree was ${String(whole)}`);
     } finally {
       await rm(tree, { recursive: true, force: true });
     }

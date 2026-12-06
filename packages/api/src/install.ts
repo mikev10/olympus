@@ -167,6 +167,86 @@ async function linkOut(root: string, trees: readonly string[], declared: readonl
   return null;
 }
 
+/**
+ * The first link `declared` that the install did not write, as
+ * `path -> target`, or null. The evidence names every declared link, so one
+ * the installer left out, or wrote as a directory, would be recorded as
+ * installed when it is not (external review, codex-4; D-R45-04).
+ */
+async function linkUnwritten(root: string, declared: readonly LockedLink[]): Promise<string | null> {
+  for (const link of declared) {
+    const absolute = join(root, ...link.path.split('/'));
+    const target = await readlink(absolute).catch(() => null);
+    const to = target === null || isAbsolute(target) ? null : resolve(dirname(absolute), target);
+    if (to !== resolve(root, ...link.target.split('/'))) return `${link.path} -> ${link.target}`;
+  }
+  return null;
+}
+
+/** The fields of an installed package's manifest that name what its code loads. */
+const DEPENDED = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const;
+
+/**
+ * The first installed package whose own manifest depends on a name a
+ * `declared` link carries, as `<package> depends on <name>, which <link>
+ * links to <member>`, or null. The lockfile's record of what a package
+ * depends on is the change's to write, and an installer does not check it
+ * against the package: with the name left out there, the package is
+ * installed and its code loads the member (external review, codex-1,
+ * gemini-2; D-R45-04). The manifest read here is the installed one, whose
+ * bytes the lockfile's hash covers. A package is a directory directly under
+ * a dependency tree's `node_modules`, or under a scope there; links are not
+ * followed, so a member is never read as one. A manifest that does not read
+ * is named, never skipped.
+ */
+async function dependsOnALink(root: string, trees: readonly string[], declared: readonly LockedLink[], manifest: string): Promise<string | null> {
+  if (declared.length === 0) return null;
+  const linked = new Map<string, LockedLink>();
+  for (const link of declared) {
+    const at = link.path.lastIndexOf('node_modules/');
+    linked.set(at < 0 ? link.path : link.path.slice(at + 'node_modules/'.length), link);
+  }
+  const packageAt = async (path: string): Promise<string | null> => {
+    const bytes = await readFile(join(root, ...path.split('/'), manifest), 'utf8').catch(() => null);
+    if (bytes === null) return null;
+    let document: unknown;
+    try {
+      document = JSON.parse(bytes) as unknown;
+    } catch {
+      document = null;
+    }
+    if (typeof document !== 'object' || document === null || Array.isArray(document)) return `${path}/${manifest} is not a JSON object, so what ${path} depends on cannot be read`;
+    for (const field of DEPENDED) {
+      const names = (document as Record<string, unknown>)[field];
+      if (typeof names !== 'object' || names === null) continue;
+      for (const name of Object.keys(names)) {
+        const link = linked.get(name);
+        if (link !== undefined) return `${path} depends on ${name}, which ${link.path} links to ${link.target}`;
+      }
+    }
+    return null;
+  };
+  const walk = async (at: string, holdsPackages: boolean): Promise<string | null> => {
+    for (const entry of await readdir(join(root, ...at.split('/')), { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const path = `${at}/${entry.name}`;
+      const scope = holdsPackages && entry.name.startsWith('@');
+      if (holdsPackages && !scope) {
+        const found = await packageAt(path);
+        if (found !== null) return found;
+      }
+      const found = await walk(path, scope || entry.name === 'node_modules');
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  for (const tree of trees) {
+    const found = await walk(tree, tree === 'node_modules' || tree.endsWith('/node_modules'));
+    if (found !== null) return found;
+  }
+  return null;
+}
+
 /** Every file the installer reads that `tree` holds: its root files, and its nested manifest in every directory outside a dependency tree. */
 async function inputFiles(tree: string, installer: DependencyInstaller, isTree: (name: string) => boolean): Promise<string[]> {
   const files: string[] = [];
@@ -369,6 +449,16 @@ async function install(
   if (escaped !== null) {
     await rm(building, { recursive: true, force: true });
     return { ok: false, at: 'install', reason: `the install from ${installer.lockfile} wrote ${escaped}, a link out of its dependency trees that the lockfile does not declare to a workspace member, so a check would load code the lockfile's hashes do not cover` };
+  }
+  const unwritten = await linkUnwritten(work, links);
+  if (unwritten !== null) {
+    await rm(building, { recursive: true, force: true });
+    return { ok: false, at: 'install', reason: `the install from ${installer.lockfile} did not write ${unwritten}, a link its lockfile declares, so its record would name a link that is not there` };
+  }
+  const shadowed = await dependsOnALink(work, trees, links, installer.manifest);
+  if (shadowed !== null) {
+    await rm(building, { recursive: true, force: true });
+    return { ok: false, at: 'install', reason: `the install from ${installer.lockfile} wrote a package the lockfile does not describe: ${shadowed}, so code installed from the registry would load code the change can write` };
   }
   const baseText = (await isFile(join(base, installer.lockfile))) ? await readFile(join(base, installer.lockfile), 'utf8') : null;
   const baseRead = baseText === null ? null : lockedPackages(installer, baseText);
