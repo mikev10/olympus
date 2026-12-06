@@ -246,8 +246,8 @@ every problem in one list.
 | `ANTHROPIC_API_KEY` | yes | yes | The model key, held by the host's relays and given to no sandbox. |
 | `FACTORY_PRINCIPAL` | no | no | Who a request bearing the token is, as approvals record it. Default `local`. |
 | `FACTORY_GIT_REPOSITORY` | yes | no | The GitHub repository a passed run merges into, as `owner/name`. |
-| `FACTORY_GIT_BASE_BRANCH` | yes | no | The branch a passed run merges into. |
-| `FACTORY_GIT_TOKEN` | yes | yes | The token that merges, held by the host and given to no sandbox. |
+| `FACTORY_GIT_BASE_BRANCH` | yes | no | The pushed GitHub branch a passed run's pull request targets. Check that branch out before taking the run's `--base-commit` SHA, and keep its head unchanged while the run is in flight. For a first experiment, use a disposable branch such as `olympus-trial` rather than `main`. |
+| `FACTORY_GIT_TOKEN` | yes | yes | The token that creates the run branch and pull request and merges it, held by the host and given to no sandbox. Use the fine-grained permissions described below. |
 | `FACTORY_CONTAINER_UID` | no | no | The uid sandboxes run as. Both or neither with the gid. Required on a host with no uids, such as native Windows, where the host refuses to start without it; any non-root uid works there, and `init` writes `1000`. |
 | `FACTORY_CONTAINER_GID` | no | no | The gid sandboxes run as. |
 | `FACTORY_ENDPOINT_CONFIG` | no | no | A JSON file naming an OpenAI-compatible endpoint, the seats it fills, and optionally `keyCheckPath`, a path start-up may `GET` to check the key. |
@@ -256,6 +256,20 @@ every problem in one list.
 | `FACTORY_CODEX_KEY` | no | yes | The OpenAI key the Codex relay is given. It needs permission to write responses and no other. |
 | `FACTORY_CHECKS_TOKEN` | no | yes | Reads check runs, for runs with an observation window. Unset, such a run is refused when its window closes. |
 | `FACTORY_WEBHOOK_*` | no | yes | Each webhook subscription's secret, by the full name the policy gives it. Unset, that subscription verifies no delivery. |
+
+For GitHub, use a fine-grained token restricted to `FACTORY_GIT_REPOSITORY` with
+**Contents: Read and write** and **Pull requests: Read and write**. The runtime
+does not push commits directly to the base branch. It creates a `factory/<run-id>`
+branch through the Git Data API, opens a pull request against
+`FACTORY_GIT_BASE_BRANCH`, and merges that pull request after the required human
+approval. The base branch must already exist on GitHub, and its protection rules must allow
+the token to create the run branch and merge the pull request. The repository must allow merge
+commits, and the base branch must not require linear history, because integration uses a
+two-parent merge commit. For a first trial, create a throwaway `olympus-trial` branch, push it to
+GitHub, and use it as the base instead of an important `main` branch. Check out that branch before
+taking the `--base-commit` SHA, and do not push to it while a run is in flight: integration checks
+that its GitHub head is still the commit the run started from, both when opening and when merging
+the pull request.
 
 The command line needs only the API's address and token: `--url` and
 `--token`, `FACTORY_API_URL` and `FACTORY_API_TOKEN`, or `--env-file`
