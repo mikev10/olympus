@@ -6,6 +6,12 @@
 # labelling may spend up to the sum of the caps below, and adding the label
 # again spends again. A push never starts it, and no other label does.
 #
+# A second label, `run-benchmark-part`, starts a small run instead (D-A-CI-09):
+# the `fast` tier, held to the items and arms the pull request names in
+# `docs/benchmark/part-run.json`, under the one cap its job states. Adding that
+# label is the authorization for that cap and no more. Neither label starts the
+# other's run.
+#
 # Its own workflow, not a job in CI, because CI cancels a run in progress when
 # its pull request changes. A paid run cancelled halfway has spent its money
 # and written no result. Nothing here cancels a run in progress.
@@ -88,5 +94,65 @@ jobs:
         with:
           name: benchmark-model-${{ matrix.model }}
           path: docs/benchmark/v2-model-deep-${{ matrix.model }}.json
+          if-no-files-found: error
+          retention-days: 30
+
+  model-part:
+    name: model tier at fast, part of the corpus
+    if: github.event.label.name == 'run-benchmark-part' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # Before anything is installed or spent. A pull request that names no part, or whose tier cannot be held to
+      # one, is refused here: without the selectors the run below would be the whole corpus.
+      - name: Read the part this pull request asks for
+        run: |
+          set -euo pipefail
+          grep -q "BENCHMARK_ITEMS" packages/benchmark/src/comparison.ts || { echo "this tree's model tier cannot be held to part of the corpus"; exit 1; }
+          node -e '
+            const asked = JSON.parse(require("node:fs").readFileSync("docs/benchmark/part-run.json", "utf8"));
+            const names = (list) => Array.isArray(list) && list.length > 0 && list.every((v) => typeof v === "string" && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v));
+            const keys = Object.keys(asked);
+            if (keys.length === 0 || keys.some((k) => k !== "items" && k !== "arms") || keys.some((k) => !names(asked[k]))) {
+              throw new Error("docs/benchmark/part-run.json must hold items, arms or both, each a list of names");
+            }
+            if (asked.items !== undefined) console.log("BENCHMARK_ITEMS=" + asked.items.join(","));
+            if (asked.arms !== undefined) console.log("BENCHMARK_ARMS=" + asked.arms.join(","));
+          ' | tee -a "$GITHUB_ENV"
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Docker daemon and the pinned images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet node@sha256:b6f26b36c8ff49624cfdac716b8ea1138d606df02586a77d364bb5536a634f85
+          docker pull --quiet zricethezav/gitleaks@sha256:0e99e8821643ea5b235718642b93bb32486af9c8162c8b8731f7cbdc951a7f46
+          docker pull --quiet semgrep/semgrep@sha256:30e6afa99ebd8e7b4115d4904898108eb4bf77025819e9263f09cf14e6f6e549
+
+      # The most this run may spend, in US dollars, whatever the pull request asks for. The tier refuses a call
+      # whose worst case would pass it. The tier and the price of a call are the tier's own defaults.
+      - name: Model tier of corpus v2 at fast, the part asked for, under the cap
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BENCHMARK_CORPUS: v2
+          BENCHMARK_REPETITIONS: '3'
+          BENCHMARK_CAP_USD: '3'
+        run: pnpm --filter @olympus-ai/benchmark exec vitest run --config vitest.config.model.ts
+
+      - name: Keep the result
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-model-part
+          path: docs/benchmark/v2-part-*.json
           if-no-files-found: error
           retention-days: 30
