@@ -123,7 +123,7 @@ function helloTests(runId: string, script = HELLO_CHECK): Record<string, string>
   };
 }
 
-export const HELLO_CHECK = "const fs = require('node:fs');\nprocess.exit(fs.existsSync('hello.txt') && fs.readFileSync('hello.txt', 'utf8').trim() === 'hello' ? 0 : 1);\n";
+export const HELLO_CHECK = "const fs = require('node:fs');\nprocess.exit(fs.existsSync('hello.txt') && fs.readFileSync('hello.txt', 'utf8').trim() === 'hello' ? 0 : 40);\n";
 
 /** Writes `files` into the task's sandbox, as an agent does, through the provider that runs it. */
 export async function writeIn(sandbox: SandboxProvider, req: TaskRequest, files: Record<string, string>): Promise<void> {

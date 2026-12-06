@@ -82,7 +82,8 @@ node scripts/unit-status.ts
 | R41 | The enforcement record: order, completeness, and what it may hold | M2 | P1, P14, R2, R37 | done |
 | R42 | Getting-started docs and readable readiness | M2 | R35, R36b | **open** |
 | R43 | Readiness installs from manifests, with granted hosts | M2 | R1, R29, R34, R40 | **open** |
-| R44 | Drafting and judging findings from the benchmark | M2 | P7, R7, R8b, R19, R60 | **open** |
+| R44a | What a drafted check may be judged by | M2 | P7, R19, R60 | done |
+| R44b | What the critic and the test drafter are told | M2 | R7, R8b, R19 | **open** |
 | R45 | Workspace repositories install | M2 | R34, R29 | **open** |
 | R46 | Release setup for the first v2 publish | M2 | R35, R36b | **open** |
 | R47 | Security scanning beyond TypeScript | M2 | R13a, R17, R29 | done |
@@ -103,7 +104,7 @@ node scripts/unit-status.ts
 | R62 | The base install is reused while the lockfile is unchanged | M2 | R29, R34, R57 | **open** |
 | R63 | Drafted files stay out of the person's tree, and approved tests ship with the change | M2 | R15, R19, R36b, R55 | done |
 | R64 | `init` prepares the first run | M2 | R17, R26, R35, R36b | **open** |
-| R65 | Start-up checks every key the host holds | M2 | R6, R26, R55 | **open** |
+| R65 | Start-up checks every key the host holds | M2 | R6, R26, R55 | done |
 | R66 | The relay meters what it forwards, and starts on Windows | M2 | P13, R6, R26, R38, R56 | done |
 | R67 | Committed directories named like dependency trees are judged or refused | M2 | R17, R34 | **open** |
 | R68 | Instruction files loaded during tool use are covered | M2 | R24, R38, R52 | done |
@@ -120,4 +121,5 @@ node scripts/unit-status.ts
 | R79 | The sweep keeps what a live owner still holds | M2 | R77 | **open** |
 | R80 | A security scan that could find nothing is refused | M2 | R47 | done |
 | R81 | The registry's reports are read where a change cannot write them, and kept for the merge | M2 | R78 | **open** |
+| R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | **open** |
 | R83 | A security scan that read part of the tree is refused | M2 | R80 | **open** |

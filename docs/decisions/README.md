@@ -93,6 +93,8 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R39.md](R39.md) | R39: Tests that cannot pass by accident |
 | [R40.md](R40.md) | R40: Admission enforces the readiness ceiling |
 | [R41.md](R41.md) | A-R41-01: what R41 builds, and the contract changes it opens with<br>D-R41-01: the boundary, and every assumption, before any code<br>D-R41-02: an unreferenced bundle is unjudged, not failed<br>D-R41-03: what was decided while building<br>D-R41-04: what the external review changed<br>D-R41-05: the name scan is held to R80's proof<br>D-R41-06: the deterministic benchmark's committed result gains the two causes |
+| [R44.md](R44.md) | A-R44-01: R44 splits, and what R44a opens with |
+| [R44a.md](R44a.md) | R44a: What a drafted check may be judged by |
 | [R47.md](R47.md) | A-R47-01: what R47 builds, and the contract changes it opens with |
 | [R52.md](R52.md) | R52: The driver's CLI is current, and Code Mode is off |
 | [R53.md](R53.md) | R53: Harness integrity: the agent CLI by content, the image in evidence<br>A-R53-02: one build of a tag at a time (#231) |
@@ -105,6 +107,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R60.md](R60.md) | A-R60-01: what R60 builds, and the contract changes it opens with |
 | [R61.md](R61.md) | A-R61-01: R61's saving is measured in `report`, not in the benchmark |
 | [R63.md](R63.md) | R63: Drafted files stay out of the person's tree, and approved tests ship with the change |
+| [R65.md](R65.md) | R65: Start-up checks every key the host holds |
 | [R66.md](R66.md) | R66 — The relay meters what it forwards, and starts on Windows |
 | [R68.md](R68.md) | R68: Instruction files loaded during tool use are covered |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |

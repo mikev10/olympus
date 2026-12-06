@@ -39,3 +39,79 @@ time (pull request #313, which adds R82), so this one is 04 and its unit R83.
 - **Reverse:** delete the backlog section, R83's section and table row, and
   the addition in "The order to daily use", then run
   `node scripts/unit-status.ts write`.
+
+### D-A-BL-05: the browser tests that count another run's containers join R79
+
+- **Problem:** on 2026-11-29, `node scripts/local-check.ts full` on R68's branch failed in `@olympus-ai/sandbox`, a package R68 does not change: "a form in a deny-all sandbox is filled, submitted, and read, and the sandbox is still --network none" expected no browser container and found one, `browse-fa5c36b0-…`. Run again alone, the file failed on a different test, "a call still running when the sandbox ends has its container removed with it", the same way. CI's sandbox job passed on the same commit, twice.
+- **Verified:** `browseContainers` (`packages/sandbox/test/browse.test.ts:88`) runs `docker ps --all --filter name=browse-`, which lists every such container on the daemon, whichever run made it. Three other sessions had units in flight on the same machine and daemon at the time. A CI runner has a daemon to itself.
+- **Not verified:** that the container found belonged to another session's run. It was not inspected before it was gone. The listing being daemon-wide is read from the code; that it is the cause of these two failures is the likeliest reading and no more.
+- **Chosen:** it joins R79, as a bullet. R79 gives the ownership label an owner a sweep can test, on a daemon several runs share, and the same owner is what lets a test count only its own containers. No issue is opened: a finding joins a unit (D-A-ZI-01, rule 4).
+- **Rejected:** fixing the test under R68, which changes nothing in `packages/sandbox`; a tooling change, since the file is a package's test and not session tooling; R76, which uses the browser in the line and has nothing to do with whose container a test counts.
+- **If the cause is otherwise:** should R79 find the provider itself leaves a browser container behind, that is a defect in what R3 shipped, and R79 stops and says so instead of narrowing the listing over it.
+- **Reverse:** delete the bullet from R79's section.
+
+### D-A-BL-06: R49 takes the attempt identity of an evidence bundle
+
+Confirmed by the maintainer on 2026-11-30, in R41's session: the merge-gate
+report recommended R49 for the one limit R41 left with no owner, and the
+maintainer asked for it to be placed. D-A-BL-05 is the id of an amendment
+open at the same time (pull request #325), so this one is 06.
+
+- **Problem:** R41's external review found that a resume could adopt a
+  stored bundle for a later attempt than the one that wrote it (codex-3).
+  R41 closed the case it could without a contract change: a bundle written
+  before one run state references for its task is never adopted
+  (`I2.bundle-older-than-a-committed-one-is-not-adopted`). What is left is
+  a bundle with nothing committed after it, adopted by a later attempt
+  over the same diff, base tree, and base record. D-R41-04 records it as a
+  known limit with no owning unit.
+- **Verified before deciding:** `storedBundle` in
+  `packages/api/src/line.ts` matches on task, `diffSha256`,
+  `baseTreeSha256`, and the base record's hash, and `EvidenceBundle` in
+  `packages/vault/src/types.ts` has no field for an attempt or an
+  iteration. `git grep` finds no open unit section in
+  `docs/plan/DECOMPOSITION.md` that owns evidence's contract.
+- **Chosen:** one bullet in R49's section. R49 is the open unit that
+  changes what the store's records carry so their history can be checked,
+  and it already depends on R41. No new unit, no issue, and no row changes
+  in any table, so `docs/plan/STATUS.md` is as it was.
+- **Rejected:** a unit of its own. The exposure needs a stop, a resume
+  that does not reach the stored bundle, and a later attempt producing the
+  same diff, and the evidence adopted is still of the same bytes; that does
+  not earn a place before the publish. Rejected: an issue with no unit,
+  which the issue policy does not leave open.
+- **Reverse:** remove the bullet from R49's section.
+
+### D-A-BL-07: R42 takes the Workflows permission question (#331)
+
+Confirmed by the maintainer on 2026-12-05: #331 was filed while reviewing
+pull request #329 and had no unit, R42 was recommended as its home, and the
+maintainer took the recommendation.
+
+- **Problem:** the documented permissions for `FACTORY_GIT_TOKEN` are
+  Contents and Pull requests, read and write (D-I1b-06). GitHub refuses a
+  `git push` that changes a file under `.github/workflows/` unless the
+  token also holds Workflows. Whether it applies the same rule to a ref
+  created through the Git Data API is not known. If it does, a run whose
+  accepted change touches a workflow file passes every gate, spends its
+  model budget, and is refused at `integrate`, with a token set up as
+  documented.
+- **Verified before deciding:** `packages/api/src/integrate.ts` documents
+  the token as contents and pull requests, read and write (line 81), and
+  writes through `POST /git/blobs`, `/git/trees`, `/git/commits`, and
+  `/git/refs` (lines 233 to 274), never `git push`. R42's section already
+  owns documenting the token's permissions (#135).
+- **Not verified:** what GitHub answers. Nothing here has made the call
+  with such a token; that test is the unit's first step.
+- **Chosen:** one bullet in R42's section and #331 in its issue lists. R42
+  is the open unit that documents this token, and the answer is a sentence
+  in the same place whichever way the test goes. No new unit, and no
+  status changes, so `docs/plan/STATUS.md` is as it was.
+- **Rejected:** (a) a unit of its own: the likeliest outcome is one
+  documented permission. (b) Deciding now to refuse such runs at admission:
+  that is a code change whose need rests on an untested answer, so R42's
+  start decides it with the test result in hand. (c) Folding it into pull
+  request #329: an outside contribution should not wait on a test only the
+  maintainer's token can run.
+- **Reverse:** remove the bullet and the two #331 links from R42's section
+  and row.

@@ -1,0 +1,146 @@
+The code under review is in the file
+`2026-11-28-R65-startup-keys-review-bundle.txt` (SHA-256 cac92ec44cc47c684b673c6d32bf03fa7cf7a6d8994a828d4ca70e6b7a408575) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the checks a software factory runtime's host process makes
+of its API keys before it starts listening, in a TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a software change through a fixed line
+of stations, with model calls made by drivers. Its host process,
+`factory-host`, is configured by environment variables and can hold up to
+three model credentials: a key for its main model provider, an optional key
+for a second driver ("Codex", which calls `POST /v1/responses` at
+`https://api.openai.com` through a relay granted that one path), and an
+optional key for an operator-declared OpenAI-compatible endpoint described by
+a JSON "endpoint file". Before this change only the first key was checked
+with its provider at start-up; a host holding a rejected second or third key
+started, admitted work, and failed every model call those keys served. This
+change checks the other two before the host listens. For the Codex key it
+sends one `POST /v1/responses` with the body `{}` and accepts the key only on
+the status 400, which that provider gives a request whose key it accepted and
+whose `model` is missing. For the endpoint key the endpoint file gains an
+optional field, `keyCheckPath`; start-up sends one `GET` of that path on the
+endpoint's own origin carrying the key, and accepts only a 2xx. An endpoint
+file that holds a key and declares no `keyCheckPath` is accepted, and the
+host prints a line saying that key is unchecked. Every refusal joins the one
+list of start-up problems the host prints before exiting.
+
+The bundle's range also carries changes under `scripts/review-runner/`,
+`scripts/run-external-review.ts`, and `.claude/skills/`, which belong to
+other, already merged work and are in the range only because of where it
+starts. They are not what this review is about.
+
+It must hold against a capable, motivated party trying to have the host
+start and admit work while holding a key its provider rejects, to have a key
+that was never checked read as checked, or to have a key sent somewhere other
+than the provider it belongs to or printed. Assume no deceptive intent — only
+that the easiest path gets taken.
+
+That party controls what a provider or an endpoint answers a request with
+(its status, headers, body, redirects, and how long it takes or whether it
+answers at all), and the values an operator may plausibly get wrong: the
+environment variables and every field of the endpoint file. It does not
+control the components the runtime is wired with — the Vault, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running inside
+the runtime's own process, the constants the drivers export (a relay's origin,
+path, header, and scheme), or the network between the host and the origin a
+request names.
+
+The invariants at stake:
+
+Fail closed. A missing required check, an absent capability, or a check that
+could not be made is a refusal — never a silent degrade, never a warning that
+lets the work continue. Here: a key its provider rejects, or a declared check
+that could not be made, stops the host before it listens.
+
+Every capability claim maps to an executable assertion that fails when the
+capability is deleted. Documentation asserting that something is checked is
+not evidence that it is.
+
+The runtime is a service; its command-line tool is a client. Nothing in the
+runtime may assume a terminal. Here: what start-up reports goes to the
+process's standard error.
+
+Default deny. A capability not granted is not available. Here: a key is sent
+only to the origin and path its relay or its endpoint file names.
+
+The mechanisms that matter most:
+
+- `probeCodexKey` and `probeEndpointKey` in `packages/api/src/host/key-probe.ts`: the request each sends, the one status each accepts, and what every other answer becomes.
+- `checkStartup` in `packages/api/src/host/config.ts`: which keys are asked about and when, how the answers join the list of problems, and the `notices` an accepted start-up carries.
+- `parseEndpointFile` in `packages/api/src/host/compose.ts`: what `keyCheckPath` may be, and what it may stand beside.
+- The registry assertions `I5.host-checks-the-codex-key` and `I5.host-checks-the-endpoint-key` in `packages/conformance/src/registry/startup-key.ts`, which stand in for the provider and are the executable form of the claims above.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+the model key's check, which R55 delivered and this unit leaves as it is; any
+other secret the host holds (`FACTORY_GIT_TOKEN`, `FACTORY_CHECKS_TOKEN`,
+`FACTORY_API_TOKEN`, a webhook secret); checking a key again after start-up,
+or when it is rotated; checking that a key may use the particular models a
+seat names; a request to an endpoint by any method but `GET`, or through the
+relay or a sandbox.
+
+"R55" is an identifier of earlier work in this project and means nothing
+beyond that here: the first provider's key check, `probeModelKey`, already
+existed and is not changed.
+
+THE QUESTION
+
+How would I get this host to start and listen while it holds a Codex key or an
+endpoint key that cannot make a model call — or get a key sent to an origin
+other than its own, written to output, or reported as checked when nothing
+checked it?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

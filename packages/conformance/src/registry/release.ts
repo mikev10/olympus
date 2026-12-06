@@ -53,6 +53,9 @@ const REQUIRED = [
 /** The model key the configured host is given: not a real one, and no run is started. */
 const MADE_UP_KEY = 'unused-no-run-is-started';
 
+/** The endpoint key the listening host is given: not a real one, checked by nothing, and sent nowhere. */
+const MADE_UP_ENDPOINT_KEY = 'unused-endpoint-key-no-run-is-started';
+
 interface Ran { readonly code: number | null; readonly stdout: string; readonly stderr: string }
 
 /** The variables a child process needs to find node, git, and Docker, and nothing of the factory's. */
@@ -206,8 +209,18 @@ export async function assertPackagedHostRuns(): Promise<void> {
       throw new Error(`I9: factory-host did not refuse a model key the provider rejects
 ${rejected.stderr}`);
     }
+    // The host that listens holds an endpoint key its file declares no check for: the installed executable must say
+    // so on stderr before it says it listens, so one that dropped the line fails here (R65, review: codex-4, gemini-3).
+    const endpointFile = join(dir, 'endpoint.json');
+    const price = { inputPerMTok: 1, outputPerMTok: 1, cacheReadPerMTok: 1, cacheWritePerMTok: 0, cacheWrite1hPerMTok: 0 };
+    await writeFile(endpointFile, JSON.stringify({
+      upstream: 'https://models.invalid', path: '/v1/chat/completions', header: 'authorization', scheme: 'bearer',
+      provider: 'example', family: 'example-family', version: '1', models: { fast: 'm', standard: 'm', deep: 'm' }, prices: { m: price },
+      maxOutputTokens: 1024, ceilingField: 'max_tokens', parallelism: 1, maxTurns: 10, seats: ['reviewer'],
+    }));
+    const listening = { ...env, FACTORY_ENDPOINT_CONFIG: endpointFile, FACTORY_ENDPOINT_KEY: MADE_UP_ENDPOINT_KEY };
     const launch = invoke(hostCmd, []);
-    const started = spawn(launch.command, launch.args, { cwd: dir, env, stdio: ['ignore', 'ignore', 'pipe'], shell: launch.shell });
+    const started = spawn(launch.command, launch.args, { cwd: dir, env: listening, stdio: ['ignore', 'ignore', 'pipe'], shell: launch.shell });
     host = started;
     started.stderr.on('data', (chunk: Buffer) => { hostErr += chunk.toString('utf8'); });
     const url = `http://127.0.0.1:${String(port)}`;
@@ -222,6 +235,12 @@ ${rejected.stderr}`);
       }
       if (Date.now() > deadline) throw new Error(`I9: factory-host did not answer within ${String(LISTEN_MS)} ms\n${ran.stderr}\n${hostErr}`);
       await new Promise((r) => setTimeout(r, 1000));
+    }
+    const { ENDPOINT_KEY_UNCHECKED } = await import('@olympus-ai/api');
+    const said = hostErr.indexOf(`factory-host: ${ENDPOINT_KEY_UNCHECKED}\n`);
+    const listened = hostErr.indexOf('factory-host: listening on ');
+    if (said === -1 || listened === -1 || said > listened || hostErr.includes(MADE_UP_ENDPOINT_KEY)) {
+      throw new Error(`I9: the installed factory-host did not say, before it listened and without printing the key, that its endpoint key is unchecked\n${hostErr.replaceAll(MADE_UP_ENDPOINT_KEY, '<the key>')}`);
     }
     const unknown = await cli('status', 'no-such-run');
     if (unknown.code !== 1 || !unknown.stderr.includes('error 404')) throw new Error(`I9: the CLI did not report the host's 404 for an unknown run\n${unknown.stderr}`);

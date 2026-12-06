@@ -179,16 +179,20 @@ describe('the CLI is a client of a remote API URL', () => {
     expect(shown.err[0]).toBe('the worst-case cost of this run is $3.75, over at most 15 driver calls');
     // No past run has priced a task here, so the likely figure declines rather than guess (R2).
     expect(shown.err[1]).toMatch(/^no likely cost: fewer than 5 past tasks at build on .+ \(0\), review on .+ \(0\)$/);
-    expect(shown.err[2]).toContain('--approve-cost 3.75');
+    expect(shown.err.at(-1)).toContain('--approve-cost 3.75');
 
     const wrong = await cli(remote(...createArgs('--approve-cost', '3.74')));
     expect(wrong).toMatchObject({ code: 1 });
-    expect(wrong.err[2]).toContain('is not that figure');
+    expect(wrong.err.at(-1)).toContain('is not that figure');
 
     const created = await cli(remote(...createArgs('--approve-cost', '3.75')));
     expect(created.code).toBe(0);
     const run = JSON.parse(created.out.join('\n')) as CreatedRun;
     expect(run.worstCase).toMatchObject({ usd: 3.75, calls: 15 });
+    expect(shown.err.slice(2, -1)).toEqual(run.worstCase.tasks.map((task) =>
+      `  ${task.task} (${task.station}/${task.role}): ${String(task.calls)} call(s) × $${String(task.maxCostUsdPerCall)} = $${String(task.usd)}`));
+    expect(shown.err.some((line) => line.includes('(build/'))).toBe(true);
+    expect(shown.err.some((line) => line.includes('(review/'))).toBe(true);
 
     const events = await cli(remote('events', run.runId));
     expect(events.code).toBe(0);

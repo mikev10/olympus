@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import type { DraftedChecksGrant } from '@olympus-ai/core';
 import { DRAFT_DIR } from './spec-parts.js';
-import type { RequestProblem } from './validate.js';
+import { DECLARED_FAILURE_EXIT, type RequestProblem } from './validate.js';
 
 /** Where a test drafter writes its declarations. */
 export function declarationsDraftPath(runId: string): string {
@@ -51,6 +51,39 @@ function isText(value: unknown): value is string {
 
 function isArgv(value: unknown): value is readonly [string, ...string[]] {
   return Array.isArray(value) && value.length > 0 && value.every(isText);
+}
+
+/**
+ * The programs a drafted command may name, as the image's PATH finds them:
+ * never a path, which would be a file of the tree. A closed list, because
+ * each of these runs its first operand as a script file and hands the rest
+ * to it as arguments. A program outside it may read an operand as something
+ * else: `awk` and `sed` take their first as program text, so a file that
+ * merely exists under that name would be code no lock holds (codex-1).
+ */
+const PROGRAM = /^(?:node|python|python3(?:\.\d+)?|sh|bash)$/u;
+
+/**
+ * Whether a drafted command is one of the programs above, then `test`, the
+ * declared test's own path, then only files, each a path from the root in
+ * its normal form (R44a, #67). The program runs the test file, which the
+ * lock holds; it never runs another file with the test named after it. A
+ * flag, inline code, or a shell string can run something other than the
+ * files named, and a token of one can name a path nobody wrote yet, which
+ * the builder could then write and be judged by (I3). Which files the later
+ * operands may be is decided where the trees are known (`commandOperands`).
+ */
+export function isDraftedCommand(command: readonly [string, ...string[]], test: string): boolean {
+  const [program, ...operands] = command;
+  return PROGRAM.test(program) && operands[0] === test && operands.every((operand) => (
+    !operand.startsWith('-') && !operand.startsWith('/') && !operand.includes('\\') && !/\s/u.test(operand)
+    && posix.normalize(operand) === operand && operand !== '.' && operand !== '..' && !operand.startsWith('../')
+  ));
+}
+
+/** The files a drafted command names: every element after the program. */
+export function commandOperands(command: readonly [string, ...string[]]): string[] {
+  return command.slice(1);
 }
 
 /** The declarations a drafter wrote, held to their shape and nothing else; anything wrong is a problem, by path. */
@@ -85,6 +118,9 @@ export function parseDeclarations(value: unknown, at: string): { ok: true; decla
     if (property !== undefined && property !== true) report(`${one}.property`, 'property is true or absent');
     if (command !== undefined && !isArgv(command)) report(`${one}.command`, 'command is an argument vector: a non-empty list of non-empty strings');
     if (command !== undefined && property === true) report(`${one}.command`, 'a property test is run by the test framework and takes no command');
+    if (isArgv(command) && !(isText(path) && isDraftedCommand(command, posix.normalize(path)))) {
+      report(`${one}.command`, "command is node, python, python3, sh or bash, then the test's own path as you wrote it with no './', then only files: no other program, no flag, no inline code and no shell string");
+    }
     if (!isText(path) || (onBase !== 'fails' && onBase !== 'passes')) return;
     const normal = posix.normalize(path);
     seen.add(normal);
@@ -139,7 +175,8 @@ export function buildManifest(
   const checks = declarations.map((d, i): Record<string, unknown> => {
     const common = { id: ids[i], onBase: d.onBase, required: true, timeoutMs: grant.timeoutMs };
     const judged = { ...(d.deniesRule === undefined ? {} : { deniesRule: d.deniesRule }), ...(d.reproduces === undefined ? {} : { reproduces: true }) };
-    if (d.command !== undefined) return { ...common, kind: 'behavioral', command: [...d.command], ...judged };
+    // The runtime writes the failure code, so a drafted behavioral check is never judged on a bare non-zero exit (R44a).
+    if (d.command !== undefined) return { ...common, kind: 'behavioral', command: [...d.command], failsWith: DECLARED_FAILURE_EXIT, ...judged };
     if (d.property === true) {
       const bytes = bytesOf(d.path);
       return { ...common, kind: 'property', tests: [d.path], seed: bytes === undefined ? 0 : seedOf(bytes), numRuns: grant.propertyRuns, ...judged };
