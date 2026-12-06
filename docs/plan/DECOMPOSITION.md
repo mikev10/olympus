@@ -3362,11 +3362,15 @@ a directory that is not a member, a link the base's lockfile does not hold,
 a pnpm `file:` dependency and a `patchedDependencies` are each refused,
 naming the cause; pnpm's install puts no member where registry code loads
 from, where its default does; an install that writes a link its lockfile did
-not declare is refused; the evidence names the links; and this repository's
-own lockfile is planned as installable.
+not declare is refused; and the evidence names the links.
 
 **Out of scope:** workspaces in other package managers; a change that adds a
-workspace package.
+workspace package; a lockfile the pinned pnpm cannot read. This repository's
+own is one: pnpm 12.3.4 writes two YAML documents, pnpm 10.18.3 refuses them,
+and pnpm 12.3.4 does not honour `--ignore-pnpmfile` or
+`--config.hoist-workspace-packages=false` as pnpm 10 does (D-R45-02). A unit
+of its own moves the pin, with each flag proved again, and the line runs on
+this repository after it.
 
 **Why M2:** a refused workspace cannot use the line at all, and R36b's
 fresh-clone claim should not exclude them.
