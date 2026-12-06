@@ -273,3 +273,11 @@ Found by R58's external review (codex-2, codex-3), which carried `scripts/local-
 - **Rejected:** (a) raising the cap to $10: it would have stopped fewer merges and still counted spend the cap was never about, so one benchmark would again block a week. (b) Keeping benchmark spend out of the ledger: the ledger is the one place the maintainer's paid CI spend is listed.
 - **Limit:** nothing caps benchmark spend but the maintainer's approval of each run, as before.
 - **Reverse:** restore "sum `usd` over lines from the last 7 days" in `merge-unit`, step 2.
+
+### D-TOOLING-31: the level goes back to `medium`, now that `low` has been measured
+
+- **Problem:** D-TOOLING-27 set `low` because nothing showed `medium` left room for a reply. It cost the second reviewing family the most reasoning Neon can give up.
+- **Measured:** R44a's Gemini review at `low`, on 2026-12-05, over a 281,720-byte payload (79,318 input tokens): 9,916 thinking tokens and a 1,384-token reply, against an output limit of 65,536 (`docs/reviews/2026-11-28-R44a-judged-checks-review-gemini.session.jsonl`). `low` used under a sixth of the limit. At the model's default, `high`, the same payload used all of it twice.
+- **Chosen:** `thinkingLevel: "medium"`, on the maintainer's word, 2026-12-05. The API accepted it on 2026-11-28 (D-TOOLING-26).
+- **Not verified until the next paid run:** how much `medium` thinks on a full bundle. Google publishes no figure per level, and the one measurement between `low` and `high` is that `high` exceeds 65,536. A reply cut off at `medium` is `FAILED`, costs one run, and is the signal to return to `low`.
+- **Reverse:** set `GEMINI_THINKING_LEVEL` back to `low`.

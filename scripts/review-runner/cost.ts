@@ -38,7 +38,7 @@ const OUTPUT_PER_MILLION = 15;
  * tokens, I1a) rounded up, plus a reply larger than any yet returned (1,329,
  * P12). Both were measured on Gemini 3.1 Pro. An estimate, never a cap: the
  * request still allows 65,536, and `gemini-4-neon` at its default thinking
- * level used all of it twice (D-TOOLING-26). What it uses at `low` (D-TOOLING-27) is
+ * level used all of it twice (D-TOOLING-26). At `low` a 281,720-byte payload used 9,916 thinking tokens (D-TOOLING-31). What `medium` uses is
  * read from the first run that counts.
  */
 const ASSUMED_OUTPUT_TOKENS = 36_500;
