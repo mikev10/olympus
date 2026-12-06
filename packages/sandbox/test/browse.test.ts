@@ -92,7 +92,7 @@ function steps(first: BrowseStep, ...rest: BrowseStep[]): BrowseRequest {
  * containers of its own at the same time, and counting every one on the host
  * failed these tests for containers they never started.
  */
-const SUITE_LABEL = { key: 'olympus.test.suite', value: `browse-${randomUUID()}` } as const;
+const SUITE_LABEL = { key: 'factory.test.suite', value: `browse-${randomUUID()}` } as const;
 
 /** This file's browser containers, by its own label, and no other suite's. */
 async function browseContainers(): Promise<string[]> {
