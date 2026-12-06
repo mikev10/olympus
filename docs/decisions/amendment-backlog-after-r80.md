@@ -154,3 +154,39 @@ here, for the reason under "Not placed".
   places #337; until then it is open with no unit, and the issue says why.
 - **Reverse:** remove the bullet and the #338 link from R79's section and
   row.
+
+### D-A-BL-10: R42 and R79 drop what pull requests delivered before they started
+
+Confirmed by the maintainer on 2026-12-06, after pull requests #322, #326,
+#329, and #330 merged. D-A-BL-08 and 09 were taken by amendments that
+merged while this one was open (pull requests #340 and #342), so this is 10.
+
+- **Problem:** four pull requests outside any unit delivered work two open
+  units still listed. R42's section claimed #122, #140, and #135, all
+  closed, and all of #144, part of which is done. R79's section carried the
+  browser-test bullet D-A-BL-05 gave it, which #326 delivered as a fix of
+  its own.
+- **Verified before deciding:** #122 closed with #330 (`d0590b2`), #140
+  with #143 (`44725bf`), #135 with #329 (`2fcc4a0`). #322 (`ac6b537`)
+  prints the per-task breakdown before approval and nothing else #144 asks
+  for: `packages/cli/src/cli.ts` prints no model, the no-history line is
+  unchanged, and the README has no tier-to-model table. #322's description
+  closed #144 on merge; it was reopened the next day with what remains.
+  #326 (`48d1f19`) holds `browseContainers` in
+  `packages/sandbox/test/browse.test.ts` to a label its own provider sets.
+- **Chosen:** R42's row and section list the issues still open (#147,
+  #144, #142, #133, #331), name the three delivered ones and the pull
+  request for each, and narrow #144's bullet to what is left. R79's
+  browser-test bullet is removed. No unit's status changes.
+- **Not the same fix as D-A-BL-05 described:** #326 filters by a label
+  unique to the test file's run, not by the owner R79 will put on the
+  ownership label. The effect D-A-BL-05 wanted, a test that counts only
+  its own containers, is delivered. D-A-BL-05's other clause stands: should
+  R79 find the provider itself leaves a browser container behind, that is a
+  defect in what R3 shipped.
+- **Rejected:** leaving the sections as they were for R42's and R79's
+  start records to correct. A plan that claims delivered work reads as work
+  still owed, and the next session to open either unit would verify it
+  again.
+- **Reverse:** restore the three issue links and the two bullets from this
+  commit's parent.

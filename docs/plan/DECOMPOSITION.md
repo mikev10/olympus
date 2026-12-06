@@ -638,7 +638,7 @@ order between them is settled before any of them is picked up.
 | R39 | Tests that cannot pass by accident ([#117](https://github.com/mikev10/olympus/issues/117), [#82](https://github.com/mikev10/olympus/issues/82), [#74](https://github.com/mikev10/olympus/issues/74), [#19](https://github.com/mikev10/olympus/issues/19), [#48](https://github.com/mikev10/olympus/issues/48), [#93](https://github.com/mikev10/olympus/issues/93), [#65](https://github.com/mikev10/olympus/issues/65)) | M2 | P10, P11, R1, I1b | — |
 | R40 | Admission enforces the readiness ceiling ([#129](https://github.com/mikev10/olympus/issues/129), [#38](https://github.com/mikev10/olympus/issues/38)) | M2 | R1, P4, P14, R36b | — |
 | R41 | The enforcement record: order, completeness, and what it may hold ([#164](https://github.com/mikev10/olympus/issues/164), [#24](https://github.com/mikev10/olympus/issues/24), [#59](https://github.com/mikev10/olympus/issues/59), [#44](https://github.com/mikev10/olympus/issues/44)) | M2 | P1, P14, R2, R37 | — |
-| R42 | Getting-started docs and readable readiness ([#147](https://github.com/mikev10/olympus/issues/147), [#144](https://github.com/mikev10/olympus/issues/144), [#142](https://github.com/mikev10/olympus/issues/142), [#140](https://github.com/mikev10/olympus/issues/140), [#135](https://github.com/mikev10/olympus/issues/135), [#133](https://github.com/mikev10/olympus/issues/133), [#122](https://github.com/mikev10/olympus/issues/122), [#331](https://github.com/mikev10/olympus/issues/331)) | M2 | R35, R36b | — |
+| R42 | Getting-started docs and readable readiness ([#147](https://github.com/mikev10/olympus/issues/147), [#144](https://github.com/mikev10/olympus/issues/144), [#142](https://github.com/mikev10/olympus/issues/142), [#133](https://github.com/mikev10/olympus/issues/133), [#331](https://github.com/mikev10/olympus/issues/331)) | M2 | R35, R36b | — |
 | R43 | Readiness installs from manifests, with granted hosts ([#160](https://github.com/mikev10/olympus/issues/160), [#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R1, R29, R34, R40 | — |
 | R44a | What a drafted check may be judged by ([#286](https://github.com/mikev10/olympus/issues/286), [#67](https://github.com/mikev10/olympus/issues/67), [#72](https://github.com/mikev10/olympus/issues/72), [#66](https://github.com/mikev10/olympus/issues/66)) | M2 | P7, R19, R60 | — |
 | R44b | What the critic and the test drafter are told ([#73](https://github.com/mikev10/olympus/issues/73), [#103](https://github.com/mikev10/olympus/issues/103)) | M2 | R7, R8b, R19 | — |
@@ -3255,20 +3255,19 @@ and R2's numbers are only as complete as the record.
 Issues [#147](https://github.com/mikev10/olympus/issues/147),
 [#144](https://github.com/mikev10/olympus/issues/144),
 [#142](https://github.com/mikev10/olympus/issues/142),
-[#140](https://github.com/mikev10/olympus/issues/140),
-[#135](https://github.com/mikev10/olympus/issues/135),
 [#133](https://github.com/mikev10/olympus/issues/133),
-[#122](https://github.com/mikev10/olympus/issues/122),
 [#331](https://github.com/mikev10/olympus/issues/331). The getting-started
-gaps R35 and R36a left open.
+gaps R35 and R36a left open. Three of them were closed by pull requests
+before the unit started and are no longer its work (D-A-BL-10): what works
+today (#122, by #330), whether a readiness scan spends API credit (#140, by
+#143), and `FACTORY_GIT_TOKEN`'s permissions, the merge mechanism, and the
+example's base branch (#135, by #329).
 
-- The README states what works today rather than pointing at this file
-  (#122), says whether a readiness scan spends API credit (#140), gives a
-  PowerShell variant beside every bash block (#133), and documents
-  `FACTORY_GIT_TOKEN`'s permissions, the merge mechanism, and the example's
-  base branch (#135).
-- The cost estimate shows its breakdown, the models it priced, and how to
-  lower it (#144).
+- The README gives a PowerShell variant beside every bash block (#133).
+- The cost estimate names the model each task was priced on, the README
+  says which model each tier resolves to and how to lower the ceiling, and
+  the line printed when there is no history says so without jargon (#144).
+  The per-task breakdown itself was delivered by #322.
 - `readiness` prints a summary and what to fix, with the JSON behind a flag
   (#142).
 - A free way to prove a setup before the first paid run (#147), if R36b's
@@ -4398,16 +4397,10 @@ the sweep takes thirty minutes of being dead as proof the owner is gone.
   wait, not to remove.
 - The sweep still finds objects by the label alone, never removes a running
   container, and never forces a removal.
-- The browser tests count only the containers their own run made. Found
-  while R68 merged (D-A-BL-05): `browseContainers` in
-  `packages/sandbox/test/browse.test.ts` lists every `browse-` container on
-  the daemon, so a second test run on the same machine makes "none is left"
-  fail, and the test that waits to see a container can take another run's.
-  With an owner on the label, the listing is held to this run's owner.
 - The browser tests' error paths count containers too, and the wait for a
   running container is held to a deadline ([#338](https://github.com/mikev10/olympus/issues/338), D-A-BL-08). Pull
   request #326 has since held the listing to a label the suite's own
-  provider writes, so the bullet above describes the file before it. What
+  provider writes, and the bullet D-A-BL-05 added is gone (D-A-BL-10). What
   is left: the tests of a failed call never count, so a browser container
   that only `destroy` removes passes all of them; and the test that waits
   to see a running container gives up after 100 looks 100 ms apart, which a
