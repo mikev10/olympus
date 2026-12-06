@@ -5,7 +5,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, test } from 'vitest';
-import { GitHubCheckReader, decidingRun, judgePlan, parsePlan, type CheckRun } from '../src/index.js';
+import { GitHubCheckReader, decidingRun, judgePlan, parsePlan, unreportedChecks, type CheckRun } from '../src/index.js';
 
 const SHA = (n: number): string => n.toString(16).padStart(40, '0');
 const PLAN = {
@@ -37,6 +37,27 @@ describe('parsePlan', () => {
     const parsed = parsePlan(json, 'plan');
     expect(parsed.ok).toBe(false);
     if (!parsed.ok) expect(parsed.problems.map((p) => p.path)).toContain(path);
+  });
+});
+
+describe('unreportedChecks', () => {
+  const at = (name: string, app: string | null = 'github-actions', conclusion: string | null = 'success'): CheckRun =>
+    ({ id: '1', app, name, headSha: 'a', status: conclusion === null ? 'in_progress' : 'completed', conclusion, completedAt: null });
+  const plan = {
+    works: [{ app: 'github-actions', name: 'test' }],
+    regressed: [{ app: 'github-actions', name: 'smoke' }, { app: 'github-actions', name: 'e2e' }],
+    rollback: { regressed: [0], consecutive: 1 },
+  };
+
+  test('a check is reported where a run carries its app and its name, whatever the run concluded', () => {
+    expect(unreportedChecks(plan, [at('test', 'github-actions', 'failure'), at('smoke', 'github-actions', null), at('e2e', 'github-actions', 'skipped')])).toStrictEqual([]);
+  });
+
+  test("another app's run, a name in other case or spacing, a run with no app, and no run at all report nothing", () => {
+    expect(unreportedChecks(plan, [at('test', 'another-app'), at('Smoke'), at('e2e ', 'github-actions'), at('e2e', null)])).toStrictEqual([
+      { role: 'works', index: 0 }, { role: 'regressed', index: 0 }, { role: 'regressed', index: 1 },
+    ]);
+    expect(unreportedChecks(plan, [])).toHaveLength(3);
   });
 });
 
