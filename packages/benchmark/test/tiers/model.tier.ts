@@ -16,6 +16,10 @@
  * most one call may spend (default 0.15). With a tier or a model named, the
  * result's file name carries both (R54, `src/comparison.ts`).
  *
+ * `BENCHMARK_ITEMS` holds the run to the named items and `BENCHMARK_ARMS` to
+ * `alone`, `critic`, or both, each a list separated by commas. Such a run
+ * writes a file named for what it ran, never the corpus's result (R44b).
+ *
  * The result records tokens per task for each item. Where its file is listed
  * in `TOKEN_BASELINES`, the run fails when an item's tokens per call grow
  * past the listed margin over the committed result (R59, `src/tokens.ts`).
@@ -86,6 +90,7 @@ test('the model tier of the corpus, under the cap', async () => {
     repetitions: plan.repetitions,
     alone: { role, tier: plan.tier, tools: ['Read', 'Bash'], budget },
     critic: { tier: plan.tier, tools: ['Read'], budget },
+    ...(plan.only === null ? {} : { only: plan.only }),
   });
   // Written first: the run is paid for, and its result is the evidence of a regression as much as of a pass.
   await writeFile(join(DOCS, name), serialize(result.result));

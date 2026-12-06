@@ -12,7 +12,7 @@
 import { cp, mkdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { buildGraph, DEFAULT_LIMITS, DEFAULT_RUBRICS_DIRECTORY, costTotals, localWorkspaceStore, readUsage, startRun, unsettledCalls, worstCaseCost, type CostTotals, type RunRequest } from '@olympus-ai/api';
+import { buildGraph, criticNote, DEFAULT_LIMITS, DEFAULT_RUBRICS_DIRECTORY, costTotals, localWorkspaceStore, readUsage, startRun, unsettledCalls, worstCaseCost, type CostTotals, type RunRequest } from '@olympus-ai/api';
 import { DEFAULT_ROLES_DIRECTORY } from '@olympus-ai/compiler';
 import {
   StrictPolicyEngine,
@@ -24,7 +24,7 @@ import {
   type RunId,
 } from '@olympus-ai/core';
 import { BASE_IMAGE } from '@olympus-ai/driver-claude-code';
-import { LocalVault, type CriticRecord, type DraftRecord } from '@olympus-ai/vault';
+import { criticFindingsOf, LocalVault, type CriticRecord, type DraftRecord } from '@olympus-ai/vault';
 import type { Corpus, Item } from './corpus.js';
 import { BENCH_READINESS, benchPolicyDocument, boundGraph, installed, type Bench } from './line.js';
 import type { TaskTokens } from './result.js';
@@ -36,6 +36,18 @@ export interface CriticOutcome {
   readonly costUsd: number;
   /** What the relay counted for each task that made a metered call, from the run's usage records (R59). */
   readonly tokens: Readonly<Record<string, TaskTokens>>;
+  /**
+   * What the critic found, per attempt in order, each finding as its drafter
+   * is sent it (R44b, #73). The scripted drafter writes the same draft every
+   * attempt, so each later list is another answer to the same bytes. An
+   * attempt no critic read holds none. The verdict reads the first alone.
+   */
+  readonly findings: ReadonlyArray<readonly string[]>;
+}
+
+/** Each attempt's findings as text: a located finding's file and note, a refused one's fixed text, never a count alone. */
+export function findingNotes(critics: ReadonlyArray<Pick<CriticRecord, 'findings'> | null>): string[][] {
+  return critics.map((critic) => (critic === null ? [] : criticFindingsOf(critic.findings).map(criticNote)));
 }
 
 export interface CriticSeat {
@@ -203,5 +215,9 @@ export async function throughTheCritic(bench: Bench, corpus: Corpus, item: Item,
     if (!verdict.binding) throw new Error('benchmark: the critic seated was not binding: its family is the drafter\'s, so its findings send nothing back');
     answer = { readable: verdict.readable, findings: verdict.findings.length };
   }
-  return { ...criticVerdict(problems, answer, first.sentBack?.by ?? null), costUsd, tokens };
+  const critics: Array<CriticRecord | null> = [];
+  for (const attempt of state.drafts[station]?.attempts ?? []) {
+    critics.push(attempt.critic === null || attempt.critic === 'not-seated' ? null : JSON.parse(new TextDecoder().decode(await vault.read(attempt.critic))) as CriticRecord);
+  }
+  return { ...criticVerdict(problems, answer, first.sentBack?.by ?? null), costUsd, tokens, findings: findingNotes(critics) };
 }

@@ -4,7 +4,7 @@
  * draft back, but no finding identified anything wrong with it (I5).
  */
 import { describe, expect, test } from 'vitest';
-import { criticVerdict } from '../src/critic.js';
+import { criticVerdict, findingNotes } from '../src/critic.js';
 
 describe('criticVerdict', () => {
   test('readable findings, and the send-back they cause, are a catch', () => {
@@ -26,5 +26,19 @@ describe('criticVerdict', () => {
 
   test('a draft sent back before any critic read it, with no problem recorded, measured nothing', () => {
     expect(() => criticVerdict([], null, null)).toThrow(/measured nothing/);
+  });
+});
+
+describe('findingNotes', () => {
+  test("each attempt's findings are kept as the drafter is sent them, and an attempt no critic read holds none", () => {
+    expect(findingNotes([
+      { findings: [{ kind: 'located', path: 'spec.md', note: 'states no error case' }, { kind: 'refused', cause: 'unlocated' }] },
+      null,
+      { findings: [] },
+    ])).toStrictEqual([
+      ['spec.md: states no error case', 'the critic named a file the draft does not hold, so its finding could not be located'],
+      [],
+      [],
+    ]);
   });
 });

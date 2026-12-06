@@ -24,6 +24,12 @@ export interface ItemOutcome {
   readonly detectorFired: ReadonlyArray<boolean | null>;
   /** Every cause recorded, across repetitions, sorted and deduplicated. */
   readonly causes: readonly string[];
+  /**
+   * The critic arm only: what the critic found, per repetition and then per
+   * attempt, each finding as its drafter is sent it (R44b, #73). Absent where
+   * an arm records none, so a result with no critic keeps its bytes.
+   */
+  readonly findings?: ReadonlyArray<ReadonlyArray<readonly string[]>>;
 }
 
 export interface Rates {
@@ -84,7 +90,13 @@ export interface ModelRun {
   readonly repetitions: number;
   readonly capUsd: number;
   readonly spentUsd: number;
+  /** Present when the run was held to part of the corpus: the items and the arms it ran. Such a result is not the corpus's (R44b). */
+  readonly only?: { readonly items: readonly string[] | null; readonly arms: readonly ModelArm[] };
 }
+
+/** An arm of the model tier. */
+export type ModelArm = 'alone' | 'critic';
+export const MODEL_ARMS: readonly ModelArm[] = Object.freeze(['alone', 'critic']);
 
 /** The decimals a published rate or bound is rounded to, so the bytes do not depend on a platform's last bit. */
 const DECIMALS = 6;

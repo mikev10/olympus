@@ -18,7 +18,7 @@ import { ALONE_TASK, aloneCall, type AloneOutcome } from './alone.js';
 import { render, type Corpus, type Item } from './corpus.js';
 import { installed, type Bench } from './line.js';
 import { throughTheCritic } from './critic.js';
-import { benchmarkResult, detectorFired, type BenchmarkResult, type ItemOutcome, type ItemTokens, type TaskTokens, type Verdict } from './result.js';
+import { MODEL_ARMS, benchmarkResult, detectorFired, type ModelArm, type BenchmarkResult, type ItemOutcome, type ItemTokens, type TaskTokens, type Verdict } from './result.js';
 
 /** The spend so far against the cap, shared by every arm of one run. */
 export class Spend {
@@ -132,6 +132,26 @@ export interface ModelTierOptions {
   readonly critic: { readonly tier: ModelTier; readonly tools: readonly string[]; readonly budget: TaskRequest['budget'] };
   /** Replaceable, so the tier can be held to its rules with no model behind it. */
   readonly calls?: { readonly alone?: typeof aloneCall; readonly critic?: typeof throughTheCritic };
+  /**
+   * The items to run, by id, and the arms to run them through; every item
+   * and both arms when omitted. A run held to part of the corpus says so in
+   * its result, and the result is evidence about those items alone (R44b).
+   */
+  readonly only?: { readonly items?: readonly string[]; readonly arms?: readonly ModelArm[] };
+}
+
+/** The items and arms a run is held to, each checked against the corpus before any call is made (I5). */
+function held(corpus: Corpus, only: ModelTierOptions['only']): { items: readonly Item[]; arms: readonly ModelArm[]; narrowed: boolean } {
+  const arms = only?.arms ?? MODEL_ARMS;
+  if (arms.length === 0 || arms.some((a) => !MODEL_ARMS.includes(a)) || new Set(arms).size !== arms.length) throw new Error(`benchmark: the arms to run are some of ${MODEL_ARMS.join(', ')}, each once, not [${arms.join(', ')}]; nothing was run`);
+  const ids = only?.items;
+  if (ids === undefined) return { items: corpus.items, arms: MODEL_ARMS.filter((a) => arms.includes(a)), narrowed: arms.length !== MODEL_ARMS.length };
+  const unknown = ids.filter((id) => !corpus.items.some((i) => i.id === id));
+  if (ids.length === 0 || unknown.length > 0 || new Set(ids).size !== ids.length) throw new Error(`benchmark: the items to run are ids of corpus ${corpus.version}, each once${unknown.length > 0 ? `, and it holds no ${unknown.join(', ')}` : ''}; nothing was run`);
+  const items = corpus.items.filter((i) => ids.includes(i.id));
+  const undrafted = arms.includes('critic') ? items.filter((i) => i.tier !== 'model') : [];
+  if (undrafted.length > 0 && !arms.includes('alone')) throw new Error(`benchmark: the critic arm runs drafted items alone, and ${undrafted.map((i) => i.id).join(', ')} ${undrafted.length === 1 ? 'is' : 'are'} not; nothing was run`);
+  return { items, arms: MODEL_ARMS.filter((a) => arms.includes(a)), narrowed: true };
 }
 
 /**
@@ -147,31 +167,34 @@ export async function modelTier(options: ModelTierOptions): Promise<{ result: Be
   if (undeclared.length > 0) throw new Error(`benchmark: the model tier grants ${[...new Set(undeclared)].join(', ')}, which the driver does not declare; nothing was run`);
   const spend = new Spend(options.capUsd);
   const { corpus } = options;
+  const only = held(corpus, options.only);
   const criticCall = options.calls?.critic ?? throughTheCritic;
   const criticOutcomes: ItemOutcome[] = [];
   const criticTokens: ItemTokens[] = [];
-  for (const item of corpus.items.filter((i) => i.tier === 'model')) {
+  for (const item of only.arms.includes('critic') ? only.items.filter((i) => i.tier === 'model') : []) {
     const prefixes = corpus.groups[item.group] ?? [];
     const verdicts: Verdict[] = [];
     const fired: Array<boolean | null> = [];
     const causes = new Set<string>();
     const counted: Array<Readonly<Record<string, TaskTokens>>> = [];
+    const findings: Array<ReadonlyArray<readonly string[]>> = [];
     for (let r = 0; r < options.repetitions; r += 1) {
       spend.admit(DRAFT_ATTEMPTS * options.critic.budget.maxCostUsd, 'a drafted run with its critic seated');
       const outcome = await criticCall(options.bench, corpus, item, { driver: options.driver, image: options.image, ...options.critic });
       spend.charge(outcome.costUsd);
       counted.push(outcome.tokens);
+      findings.push(outcome.findings);
       verdicts.push(outcome.verdict);
       // An unreadable answer is no detector firing, whatever its cause's prefix (I5).
       fired.push(outcome.verdict === 'unreadable' ? null : detectorFired(prefixes, outcome.causes));
       for (const c of outcome.causes) causes.add(c);
     }
-    criticOutcomes.push({ id: item.id, kind: item.kind, group: item.group, verdicts, detectorFired: fired, causes: [...causes].sort() });
+    criticOutcomes.push({ id: item.id, kind: item.kind, group: item.group, verdicts, detectorFired: fired, causes: [...causes].sort(), findings });
     criticTokens.push({ id: item.id, repetitions: counted });
   }
-  const alone = await aloneArm({
+  const alone = !only.arms.includes('alone') ? null : await aloneArm({
     bench: options.bench,
-    corpus,
+    corpus: { ...corpus, items: only.items },
     driver: options.driver,
     image: options.image,
     limits: options.limits,
@@ -180,17 +203,19 @@ export async function modelTier(options: ModelTierOptions): Promise<{ result: Be
     ...options.alone,
     ...(options.calls?.alone === undefined ? {} : { call: options.calls.alone }),
   });
-  const aloneOutcomes: ItemOutcome[] = corpus.items.map((item) => {
+  const aloneOutcomes: ItemOutcome[] = alone === null ? [] : only.items.map((item) => {
     const verdicts = alone.verdicts.get(item.id) ?? [];
     return { id: item.id, kind: item.kind, group: item.group, verdicts, detectorFired: verdicts.map(() => null), causes: [] };
   });
   const model = options.driver.resolveModel(options.alone.tier);
-  const result = benchmarkResult(corpus, 'model', { alone: aloneOutcomes, critic: criticOutcomes }, {
+  const ran = <T>(byArm: Record<ModelArm, T>): Partial<Record<ModelArm, T>> => Object.fromEntries(only.arms.map((a) => [a, byArm[a]]));
+  const result = benchmarkResult(corpus, 'model', ran({ alone: aloneOutcomes, critic: criticOutcomes }), {
     model: { provider: model.provider, family: model.family, model: model.model },
     repetitions: options.repetitions,
     capUsd: options.capUsd,
     spentUsd: spend.usd,
-  }, { alone: alone.tokens, critic: criticTokens });
+    ...(only.narrowed ? { only: { items: options.only?.items === undefined ? null : only.items.map((i) => i.id).sort(), arms: only.arms } } : {}),
+  }, ran({ alone: alone?.tokens ?? [], critic: criticTokens }));
   return { result, spentUsd: spend.usd };
 }
 

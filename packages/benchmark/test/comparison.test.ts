@@ -51,6 +51,19 @@ describe('modelRunPlan', () => {
     expect(plan.resultName('claude-haiku-4-5')).toBe('v1-model.json');
   });
 
+  test('a run held to named items or arms says so, and never writes the file a whole run does (R44b)', () => {
+    const env = { BENCHMARK_CAP_USD: '3', BENCHMARK_CORPUS: 'v2' };
+    expect(modelRunPlan(env).only).toBeNull();
+    const part = modelRunPlan({ ...env, BENCHMARK_ITEMS: 'sound-spec,tests-follow-spec', BENCHMARK_ARMS: 'critic' });
+    expect(part.only).toStrictEqual({ items: ['sound-spec', 'tests-follow-spec'], arms: ['critic'] });
+    expect(part.resultName('claude-haiku-4-5')).toBe('v2-part-fast-claude-haiku-4-5-critic-sound-spec-tests-follow-spec.json');
+    expect(modelRunPlan({ ...env, BENCHMARK_ARMS: 'critic' }).resultName('claude-haiku-4-5')).toBe('v2-part-fast-claude-haiku-4-5-critic.json');
+    expect(() => modelRunPlan({ ...env, BENCHMARK_ITEMS: '../v2-model' })).toThrow(/BENCHMARK_ITEMS to be item ids/);
+    expect(() => modelRunPlan({ ...env, BENCHMARK_ITEMS: 'a,a' })).toThrow(/each once/);
+    expect(() => modelRunPlan({ ...env, BENCHMARK_ARMS: 'critic,line' })).toThrow(/BENCHMARK_ARMS to be some of alone, critic/);
+    expect(() => modelRunPlan({ ...env, BENCHMARK_ARMS: '' })).toThrow(/BENCHMARK_ARMS/);
+  });
+
   test('a named tier or model puts both in the name of the result, so two models never share a file', () => {
     const env = { BENCHMARK_CAP_USD: '20', BENCHMARK_CORPUS: 'v2', BENCHMARK_TIER: 'deep', BENCHMARK_CALL_USD: '1' };
     expect(modelRunPlan(env).resultName('claude-opus-5-5')).toBe('v2-model-deep-claude-opus-5-5.json');
