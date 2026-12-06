@@ -6,6 +6,7 @@
  * would prove nothing about where it ran.
  */
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -85,8 +86,17 @@ function steps(first: BrowseStep, ...rest: BrowseStep[]): BrowseRequest {
   return { port: 8080, readyWithinMs: 10_000, steps: [first, ...rest] };
 }
 
+/**
+ * A label only this file's provider puts on what it creates. The Docker host is
+ * shared: another suite, or another checkout's run of this one, has browser
+ * containers of its own at the same time, and counting every one on the host
+ * failed these tests for containers they never started.
+ */
+const SUITE_LABEL = { key: 'factory.test.suite', value: `browse-${randomUUID()}` } as const;
+
+/** This file's browser containers, by its own label, and no other suite's. */
 async function browseContainers(): Promise<string[]> {
-  const { stdout } = await run('docker', ['ps', '--all', '--filter', 'name=browse-', '--format', '{{.Names}}']);
+  const { stdout } = await run('docker', ['ps', '--all', '--filter', 'name=browse-', '--filter', `label=${SUITE_LABEL.key}=${SUITE_LABEL.value}`, '--format', '{{.Names}}']);
   return stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '');
 }
 
@@ -221,7 +231,7 @@ describe('the browser container is started with the probe\'s limits and no more'
 
 describe('browse', () => {
   beforeAll(async () => {
-    provider = await LocalDockerProvider.create({ vaultPaths: [] });
+    provider = await LocalDockerProvider.create({ vaultPaths: [], labels: { [SUITE_LABEL.key]: SUITE_LABEL.value } });
     // Outside any sandbox's clock: a daemon that does not hold the image pulls it here.
     await imageId(BROWSER_IMAGE, { pull: true });
   }, 900_000);
