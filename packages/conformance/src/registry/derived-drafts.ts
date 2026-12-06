@@ -32,18 +32,18 @@ const api = async () => import('@olympus-ai/api');
 const CHECK = 'checks/hello.check.cjs';
 const BEHAVIORAL = { path: CHECK, onBase: 'fails', command: ['node', CHECK] };
 
-const manifestAt = (runId: string): string => `.drafts/${runId}/acceptance.json`;
-const declarationsAt = (runId: string): string => `.drafts/${runId}/declarations.json`;
-const requirementsAt = (runId: string): string => `.drafts/${runId}/run-requirements.json`;
+export const manifestAt = (runId: string): string => `.drafts/${runId}/acceptance.json`;
+export const declarationsAt = (runId: string): string => `.drafts/${runId}/declarations.json`;
+export const requirementsAt = (runId: string): string => `.drafts/${runId}/run-requirements.json`;
 
-function textOf(record: DraftRecord, path: string): string {
+export function textOf(record: DraftRecord, path: string): string {
   const file = record.files.find((f) => f.path === path);
   if (file === undefined) throw new Error(`R60: the draft holds no ${path}: ${JSON.stringify(record.files.map((f) => f.path))}`);
   return Buffer.from(file.base64, 'base64').toString('utf8');
 }
 
 /** Drives a drafted spec to its gate, approves it, and drives on to wherever the test draft stops. */
-async function throughSpec(rig: LineRig, r: Awaited<ReturnType<typeof drafting>>): Promise<Awaited<ReturnType<typeof approveAndResume>>> {
+export async function throughSpec(rig: LineRig, r: Awaited<ReturnType<typeof drafting>>): Promise<Awaited<ReturnType<typeof approveAndResume>>> {
   awaiting(await admitAndDrive(r, { artifacts: artifactsFor(true, true) }), 'spec:1', 'a drafted spec');
   const spec = lastAttempt(await rig.state(), 'spec');
   return approveAndResume(rig, r, 'spec:1', spec.sha256 ?? '');
@@ -69,7 +69,7 @@ export const DRAFTED_MANIFEST_IS_THE_RUNTIMES: LocalAssertion = runtime({
       const paths = record.files.map((f) => f.path);
       if (JSON.stringify(paths) !== JSON.stringify([manifest, CHECK])) throw new Error(`R60: the test draft recorded ${JSON.stringify(paths)}, not the built manifest and the test`);
       const built = JSON.parse(textOf(record, manifest)) as unknown;
-      const expected = { checks: [{ id: 'drafted-hello', onBase: 'fails', required: true, timeoutMs: RIG_DRAFTED_CHECKS.timeoutMs, kind: 'behavioral', command: ['node', CHECK] }] };
+      const expected = { checks: [{ id: 'drafted-hello', onBase: 'fails', required: true, timeoutMs: RIG_DRAFTED_CHECKS.timeoutMs, kind: 'behavioral', command: ['node', CHECK], failsWith: 40 }] };
       if (JSON.stringify(built) !== JSON.stringify(expected)) throw new Error(`R60: the recorded manifest is ${JSON.stringify(built)}, not the one the runtime builds from the declarations`);
       if (!record.discarded.includes(manifest)) throw new Error(`R60: the manifest the drafter wrote is not recorded as discarded: ${JSON.stringify(record.discarded)}`);
       if (record.discarded.includes(declarationsAt(rig.runId))) throw new Error('R60: the declarations the runtime read are recorded as discarded');
@@ -105,8 +105,8 @@ export const DRAFTED_MANIFEST_IS_THE_RUNTIMES: LocalAssertion = runtime({
 });
 
 /** The drafted test of a vitest repository: it loads on any tree, and its one case fails until `hello.txt` is written. */
-const DRAFTED_TEST = 'tests/hello.test.mjs';
-const LOADS = "import { existsSync } from 'node:fs';\ntest('hello.txt is written', () => { if (!existsSync(['hello', 'txt'].join('.'))) throw new Error('hello.txt is not written'); });\n";
+export const DRAFTED_TEST = 'tests/hello.test.mjs';
+export const LOADS = "import { existsSync } from 'node:fs';\ntest('hello.txt is written', () => { if (!existsSync(['hello', 'txt'].join('.'))) throw new Error('hello.txt is not written'); });\n";
 /** The same test, reaching for a module no tree holds as it loads: it fails on the base and after any build alike (#210). */
 const DOES_NOT_LOAD = `import './not-in-any-tree.mjs';\n${LOADS}`;
 
@@ -115,7 +115,7 @@ const DOES_NOT_LOAD = `import './not-in-any-tree.mjs';\n${LOADS}`;
  * runner as the base installed it, and, unless `tests` is false, one suite
  * under `tests/`, which is then the deepest directory holding every suite.
  */
-async function asVitestRepository(rig: LineRig, options: { tests?: boolean } = {}): Promise<void> {
+export async function asVitestRepository(rig: LineRig, options: { tests?: boolean } = {}): Promise<void> {
   const root = rig.dirs.artifacts;
   await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'hello', private: true, devDependencies: { vitest: '4.1.11' } }));
   await mkdir(join(root, 'node_modules', 'vitest'), { recursive: true });
@@ -128,7 +128,7 @@ async function asVitestRepository(rig: LineRig, options: { tests?: boolean } = {
 }
 
 const VITEST_COMMAND = ['node', 'node_modules/vitest/vitest.mjs', 'run'];
-const INTERFACE = 'the file hello.txt at the repository root';
+export const INTERFACE = 'the file hello.txt at the repository root';
 
 export const STACK_FACTS_ARE_READ_FROM_THE_BASE: LocalAssertion = runtime({
   id: 'I3.run-requirements-stack-facts-are-read-from-the-base',

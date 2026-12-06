@@ -81,3 +81,37 @@ open at the same time (pull request #325), so this one is 06.
   not earn a place before the publish. Rejected: an issue with no unit,
   which the issue policy does not leave open.
 - **Reverse:** remove the bullet from R49's section.
+
+### D-A-BL-07: R42 takes the Workflows permission question (#331)
+
+Confirmed by the maintainer on 2026-12-05: #331 was filed while reviewing
+pull request #329 and had no unit, R42 was recommended as its home, and the
+maintainer took the recommendation.
+
+- **Problem:** the documented permissions for `FACTORY_GIT_TOKEN` are
+  Contents and Pull requests, read and write (D-I1b-06). GitHub refuses a
+  `git push` that changes a file under `.github/workflows/` unless the
+  token also holds Workflows. Whether it applies the same rule to a ref
+  created through the Git Data API is not known. If it does, a run whose
+  accepted change touches a workflow file passes every gate, spends its
+  model budget, and is refused at `integrate`, with a token set up as
+  documented.
+- **Verified before deciding:** `packages/api/src/integrate.ts` documents
+  the token as contents and pull requests, read and write (line 81), and
+  writes through `POST /git/blobs`, `/git/trees`, `/git/commits`, and
+  `/git/refs` (lines 233 to 274), never `git push`. R42's section already
+  owns documenting the token's permissions (#135).
+- **Not verified:** what GitHub answers. Nothing here has made the call
+  with such a token; that test is the unit's first step.
+- **Chosen:** one bullet in R42's section and #331 in its issue lists. R42
+  is the open unit that documents this token, and the answer is a sentence
+  in the same place whichever way the test goes. No new unit, and no
+  status changes, so `docs/plan/STATUS.md` is as it was.
+- **Rejected:** (a) a unit of its own: the likeliest outcome is one
+  documented permission. (b) Deciding now to refuse such runs at admission:
+  that is a code change whose need rests on an untested answer, so R42's
+  start decides it with the test result in hand. (c) Folding it into pull
+  request #329: an outside contribution should not wait on a test only the
+  maintainer's token can run.
+- **Reverse:** remove the bullet and the two #331 links from R42's section
+  and row.

@@ -203,6 +203,23 @@ async function linkedParent(root: string, path: string): Promise<string | undefi
   return undefined;
 }
 
+/**
+ * Whether `path` names a regular file of `root`, reached through no link
+ * (R44a, gemini-1). A directory or a link is not one, and neither is a file
+ * beneath a linked directory: that path names whatever the link points at,
+ * and a change to it is reported under its real spelling, not this one.
+ * `lstat` declines to follow the last component alone, so each parent is
+ * read on its own.
+ */
+export async function regularFileIn(root: string, path: string): Promise<boolean> {
+  try {
+    if ((await linkedParent(root, path)) !== undefined) return false;
+    return (await lstat(join(root, ...path.split('/')))).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** Refuses an operation on `path` in `root` that would pass through a link to reach it (I5). */
 async function refuseLinkedParent(root: string, path: string, doing: string): Promise<void> {
   const link = await linkedParent(root, path);

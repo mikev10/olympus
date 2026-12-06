@@ -638,9 +638,10 @@ order between them is settled before any of them is picked up.
 | R39 | Tests that cannot pass by accident ([#117](https://github.com/mikev10/olympus/issues/117), [#82](https://github.com/mikev10/olympus/issues/82), [#74](https://github.com/mikev10/olympus/issues/74), [#19](https://github.com/mikev10/olympus/issues/19), [#48](https://github.com/mikev10/olympus/issues/48), [#93](https://github.com/mikev10/olympus/issues/93), [#65](https://github.com/mikev10/olympus/issues/65)) | M2 | P10, P11, R1, I1b | — |
 | R40 | Admission enforces the readiness ceiling ([#129](https://github.com/mikev10/olympus/issues/129), [#38](https://github.com/mikev10/olympus/issues/38)) | M2 | R1, P4, P14, R36b | — |
 | R41 | The enforcement record: order, completeness, and what it may hold ([#164](https://github.com/mikev10/olympus/issues/164), [#24](https://github.com/mikev10/olympus/issues/24), [#59](https://github.com/mikev10/olympus/issues/59), [#44](https://github.com/mikev10/olympus/issues/44)) | M2 | P1, P14, R2, R37 | — |
-| R42 | Getting-started docs and readable readiness ([#147](https://github.com/mikev10/olympus/issues/147), [#144](https://github.com/mikev10/olympus/issues/144), [#142](https://github.com/mikev10/olympus/issues/142), [#140](https://github.com/mikev10/olympus/issues/140), [#135](https://github.com/mikev10/olympus/issues/135), [#133](https://github.com/mikev10/olympus/issues/133), [#122](https://github.com/mikev10/olympus/issues/122)) | M2 | R35, R36b | — |
+| R42 | Getting-started docs and readable readiness ([#147](https://github.com/mikev10/olympus/issues/147), [#144](https://github.com/mikev10/olympus/issues/144), [#142](https://github.com/mikev10/olympus/issues/142), [#140](https://github.com/mikev10/olympus/issues/140), [#135](https://github.com/mikev10/olympus/issues/135), [#133](https://github.com/mikev10/olympus/issues/133), [#122](https://github.com/mikev10/olympus/issues/122), [#331](https://github.com/mikev10/olympus/issues/331)) | M2 | R35, R36b | — |
 | R43 | Readiness installs from manifests, with granted hosts ([#160](https://github.com/mikev10/olympus/issues/160), [#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R1, R29, R34, R40 | — |
-| R44 | Drafting and judging findings from the benchmark ([#73](https://github.com/mikev10/olympus/issues/73), [#72](https://github.com/mikev10/olympus/issues/72), [#67](https://github.com/mikev10/olympus/issues/67), [#66](https://github.com/mikev10/olympus/issues/66), [#103](https://github.com/mikev10/olympus/issues/103), [#286](https://github.com/mikev10/olympus/issues/286)) | M2 | P7, R7, R8b, R19, R60 | — |
+| R44a | What a drafted check may be judged by ([#286](https://github.com/mikev10/olympus/issues/286), [#67](https://github.com/mikev10/olympus/issues/67), [#72](https://github.com/mikev10/olympus/issues/72), [#66](https://github.com/mikev10/olympus/issues/66)) | M2 | P7, R19, R60 | — |
+| R44b | What the critic and the test drafter are told ([#73](https://github.com/mikev10/olympus/issues/73), [#103](https://github.com/mikev10/olympus/issues/103)) | M2 | R7, R8b, R19 | — |
 | R45 | Workspace repositories install ([#138](https://github.com/mikev10/olympus/issues/138)) | M2 | R34, R29 | — |
 | R46 | Release setup for the first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R35, R36b | — |
 | R47 | Security scanning beyond TypeScript ([#120](https://github.com/mikev10/olympus/issues/120), [#97](https://github.com/mikev10/olympus/issues/97)) | M2 | R13a, R17, R29 | — |
@@ -3084,7 +3085,7 @@ record says so.
 **Suggested order** after R36b: R38 and R39 first, because every merge pays
 for a paid run that an intermittent failure can turn red, and a test that
 passes by accident hides the failures the rest depend on. Then R40, R41,
-R42, R43, R44, R45, R46, R47. The M3 units R48 to R51 wait for M2.
+R42, R43, R44a, R44b, R45, R46, R47. The M3 units R48 to R51 wait for M2.
 
 ### R38 — Paid driver evidence that does not flake
 
@@ -3256,7 +3257,8 @@ Issues [#147](https://github.com/mikev10/olympus/issues/147),
 [#140](https://github.com/mikev10/olympus/issues/140),
 [#135](https://github.com/mikev10/olympus/issues/135),
 [#133](https://github.com/mikev10/olympus/issues/133),
-[#122](https://github.com/mikev10/olympus/issues/122). The getting-started
+[#122](https://github.com/mikev10/olympus/issues/122),
+[#331](https://github.com/mikev10/olympus/issues/331). The getting-started
 gaps R35 and R36a left open.
 
 - The README states what works today rather than pointing at this file
@@ -3270,6 +3272,14 @@ gaps R35 and R36a left open.
   (#142).
 - A free way to prove a setup before the first paid run (#147), if R36b's
   `init` has not already delivered one; the start-unit record checks.
+- Whether `FACTORY_GIT_TOKEN` needs the Workflows permission when a run's
+  accepted change touches a file under `.github/workflows/` is tested
+  against GitHub and the answer documented (#331, D-A-BL-07). Integrate
+  writes through the Git Data API, and nobody has measured whether GitHub
+  refuses a workflow file there as it does on a push. If it refuses, the
+  unit's start chooses between documenting the permission and refusing
+  such a run before any model spend; the second is a change to admission
+  and is in scope here only if the start record says so.
 
 **Out of scope:** new readiness probes, and changing the cap.
 
@@ -3295,39 +3305,99 @@ hosts scores `L0` with no way to grant them (#141).
 **Why M2:** a ceiling derived from an install the line would not perform is
 a ceiling about a different repository.
 
-### R44 — Drafting and judging findings from the benchmark
+### R44a — What a drafted check may be judged by
 
-Issues [#73](https://github.com/mikev10/olympus/issues/73),
-[#72](https://github.com/mikev10/olympus/issues/72),
+Issues [#286](https://github.com/mikev10/olympus/issues/286),
 [#67](https://github.com/mikev10/olympus/issues/67),
-[#66](https://github.com/mikev10/olympus/issues/66),
-[#103](https://github.com/mikev10/olympus/issues/103),
-[#286](https://github.com/mikev10/olympus/issues/286). Found by R7's
-benchmark, R19's review and R60's review:
+[#72](https://github.com/mikev10/olympus/issues/72),
+[#66](https://github.com/mikev10/olympus/issues/66). Found by R7's
+benchmark, R19's review and R60's review. R44 was split on 2026-11-28
+(A-R44-01): these four are rules the runtime decides without a model, and
+the two that need paid evidence first are R44b's.
 
-- R19's critic sends back sound drafts, five of six in R7's runs (#73).
-- P7 refuses a tightened assertion (`toBe` to `toStrictEqual`) as
-  assertion-weakened (#72).
-- A drafted check may name a path neither drafted nor in the base, which the
-  builder can then write (#67, D-R19-24). That path is refused: no artifact
-  the builder can write may judge it (I3).
-- No drafting assertion stops the process between persistence steps (#66,
-  D-R19-22).
-- A drafted observation plan can name only checks the spec states (#103).
-- A drafted behavioral check, and a property check, declared to fail on the
-  base are accepted on a non-zero exit alone, so a file that never loaded
-  counts as failing (#286, D-R60-05). R60 ended that reading for acceptance
-  checks by reading the runner's own report. A drafter chooses the
-  behavioral kind by writing `command`. What such a check must show on the
-  base is a design decision this unit makes at its start, with the
-  maintainer: a check that passes for a reason other than the one it
-  declares is a missing check, and the line refuses on a missing check
-  rather than continue (I5).
+- A drafted behavioral check declared to fail on the base is accepted only
+  on the failure code the runtime wrote into it. Any other non-zero exit is
+  a file that did not load, and a file that did not load did not fail (#286,
+  I5). The check's own process chooses the code, which a file that never
+  ran a statement cannot do.
+- A drafter may not give `command` for a file the base's framework runs as
+  a suite. That file is an acceptance check, judged by the runner's own
+  report (#286, A-R60-01).
+- A property check that reached no property did not load, whatever it
+  exited with (#286). This ends the reading R25's review added.
+- A drafted command is a bare program name followed only by operands, each
+  a drafted test or a file in the base. A flag, inline code, or a path
+  that is neither is refused at drafting, so no drafted command can name a
+  path the builder may later write: no artifact the builder can write may
+  judge it (#67, D-R19-24, I3).
+- A builder that changes a file a supplied command names escalates the
+  exit to a person, asserted end to end (#67).
+- A matcher changed for one of the same strength is not a weakening where
+  the expected value is a primitive literal, since the two then check the
+  same thing. Over any other value it is still reported: `toBe` is identity
+  and `toStrictEqual` is not (#72).
+- A stop-injection matrix over the drafting lifecycle: draft, base record,
+  critic, grant, installation, lock, and rejection. Each stop is followed by
+  a resume from a fresh runtime, which must not advance on incomplete
+  evidence (#66, D-R19-22).
 
-**Out of scope:** the benchmark corpus itself.
+**Contract change it opens with** (A-R44-01, confirmed 2026-11-28):
+`BehavioralCheckSpec` gains an optional failure code, the one exit that
+counts as failing on the base. A supplied manifest that does not set it is
+judged as before.
+
+**Done when:** a probe that throws while it loads is refused as
+`did-not-load`, as a behavioral check and as a property check, through the
+real runner; a drafted command holding a flag, inline code, or an absent
+path is refused, and so is one over a file the framework runs; the
+`toBe(5)` to `toStrictEqual(5)` control is not reported and `toBe(obj)` to
+`toStrictEqual(obj)` is; every stop in the matrix resumes from a fresh
+runtime without advancing on incomplete evidence.
+
+**Out of scope:** the benchmark corpus itself; runtime-owned runners for
+behavioral checks; the shape of a supplied manifest's command; the critic
+and the observation plan (R44b).
 
 **Why M2:** each one either refuses sound work, which costs a paid
 iteration, or lets the builder write its own judge.
+
+### R44b — What the critic and the test drafter are told
+
+Issues [#73](https://github.com/mikev10/olympus/issues/73),
+[#103](https://github.com/mikev10/olympus/issues/103). Split from R44 on
+2026-11-28 (A-R44-01).
+
+- R19's critic sends back sound drafts: five of six in R7's first run, and
+  six of six on each of the two models of the v2 records (#73). No record
+  keeps the text of a finding, so the cause is not known. The unit opens by
+  making the benchmark's critic arm record each finding, then one paid run
+  of the two sound controls, three repetitions, capped at $3. The fix
+  follows what that shows. If the controls themselves break the rubric,
+  that is the corpus, and it is given an owner and not fixed here.
+- A drafted observation plan can name only checks the spec states (#103).
+  The line reads the check runs reported on the base commit at
+  `test-design`, refuses a drafted plan naming a check never reported
+  there, and hands the test drafter the reported names as data, each held
+  to the plan's shape. A check's name is text someone outside wrote, so it
+  reaches a model only as data, never as an instruction (I7). The route for
+  that data is verified against the code when the unit starts.
+- The test critic's rubric gains a point for a test given a `command`: it
+  exits with the failure code only for the behavior it checks, and never
+  for a file that failed to load or a step of setting up that failed.
+  R44a's failure code shows that a check chose its exit; it does not show
+  that the check loaded what it tests or saw the behavior absent, and both
+  external reviews of R44a said so (codex-2, and gemini on the framing;
+  D-R44a-04). The critic reads the script, so this is the control the line
+  has until a runner of the runtime's own exists. The rubric is a person's
+  file: the shipped one changes, and a rubric a person edited needs the
+  same point.
+
+**Out of scope:** the benchmark corpus itself; binding a planned check to
+what it executes (D-R8b-03).
+
+**Why M2:** a critic that sends back sound work costs a paid iteration on
+every draft, and a plan naming a check nobody reports reads `missing` only
+after the merge.
 
 ### R45 — Workspace repositories install
 
@@ -3894,7 +3964,7 @@ in the run's own base, which the runtime owns, and locks are verified there.
 **Out of scope:** removing the files earlier runs left in a checkout;
 carrying a drafted spec, its parts, the acceptance manifest, the observation
 plan, or a drafted graph into the pull request; editing a draft; what a
-builder may write, which is R44's.
+builder may write, which is R44a's.
 
 **Done when:** `pnpm typecheck`, `pnpm lint`, `pnpm test`, and
 `pnpm conformance` pass, with an assertion for each bullet above that fails
@@ -3940,6 +4010,23 @@ of the seats that key fills.
   never as checked.
 
 **Changes a configuration shape:** the endpoint file, declared in scope.
+
+**Out of scope:** the model key's check, which R55 delivered and this unit
+leaves as it is; any other secret the host holds (`FACTORY_GIT_TOKEN`,
+`FACTORY_CHECKS_TOKEN`, `FACTORY_API_TOKEN`, a webhook secret); checking a
+key again after start-up, or when it is rotated; checking that a key may use
+the particular models a seat names; a request to an endpoint by any method
+but `GET`, or through the relay or a sandbox.
+
+**Done when:** `pnpm typecheck`, `pnpm lint`, `pnpm test`, and
+`pnpm conformance` pass, with an assertion for each bullet above that fails
+when its behaviour is deleted (I8). The paid suite asserts that the real
+provider accepts the real Codex key at the check and rejects a made-up one.
+
+**Gate paths:** `packages/conformance/`, for those assertions, and
+`.github/workflows/ci.yml`, for the one line that gives the api package's
+paid suite the Codex key CI already holds. The pull request carries
+`gate-change`, and the squash body carries `Gate-Change: acknowledged`.
 
 ### R66 — The relay meters what it forwards, and starts on Windows
 
@@ -4521,7 +4608,7 @@ table says so.
 
 1. **The tests and CI every later unit pays for:** R77, then R78. R60, which
    was already open, runs beside them.
-2. **What the line may be judged by, and what it may leave behind:** R44 (a
+2. **What the line may be judged by, and what it may leave behind:** R44a (a
    drafted check may name a path the builder can write, I3), R63 (drafted
    files left in the person's checkout, approved tests missing from the
    pull request), R67 (committed directories no check ever reads; needs the

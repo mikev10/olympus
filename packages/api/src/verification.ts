@@ -5,6 +5,7 @@
  * as anything but a claim (I2).
  */
 import { randomBytes } from 'node:crypto';
+import { relative } from 'node:path';
 import picomatch from 'picomatch';
 import { buildAdapterSet, testReporter, type TestFrameworkAdapter } from '@olympus-ai/adapters';
 import type { AgentClaim } from '@olympus-ai/core';
@@ -206,6 +207,26 @@ export async function suiteBindingProblems(checks: readonly CheckSpec[], base: s
     }
   }
   return problems;
+}
+
+/**
+ * Which of `paths` the tree's own test framework runs as a suite (R44a). A
+ * file it runs is judged by the runner's report of whether it loaded; run
+ * by a command it would be judged by an exit code instead. A framework that
+ * cannot say names every path: what cannot be shown is not assumed (I5). A
+ * tree with no supported framework runs none.
+ */
+export async function frameworkSuitesAmong(tree: string, paths: readonly string[]): Promise<string[]> {
+  if (paths.length === 0) return [];
+  const runner = await suiteRunner(tree);
+  if (runner === null) return [];
+  let suites: Set<string>;
+  try {
+    suites = new Set((await runner.enumerateSuites(tree)).map((abs) => relative(tree, abs).replaceAll('\\', '/')));
+  } catch {
+    return [...paths];
+  }
+  return paths.filter((path) => suites.has(path));
 }
 
 /**

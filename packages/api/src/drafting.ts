@@ -64,7 +64,7 @@ import { criticFindingsOf, draftDigest } from '@olympus-ai/vault';
 import { resolveCriticFindings } from './findings.js';
 import type { BaseRunRecord, CriticFinding, CriticRecord, DecisionCause, DraftFile, DraftLockRecord, DraftRecord, Vault } from '@olympus-ai/vault';
 import { baseMismatches, baseRefusal } from './base.js';
-import { buildManifest, declarationsDraftPath, manifestBytes, parseDeclarations, type TestDeclaration } from './declarations.js';
+import { buildManifest, commandOperands, declarationsDraftPath, manifestBytes, parseDeclarations, type TestDeclaration } from './declarations.js';
 import { composeRunRequirements, runRequirementsNote, stackFacts, type StackFacts } from './stack-facts.js';
 import { recordDecision } from './decisions.js';
 import {
@@ -96,10 +96,10 @@ import { worstCaseCost } from './cost.js';
 import { boundGraph, graphDraftPath, parseDraftedGraph, type GraphBound } from './planning.js';
 import { DRAFT_DIR, defectBytes, parseQuestions, parseReproduction, parseRunRequirements, type DefectPart, type RunRequirements } from './spec-parts.js';
 import { mergedCheckProblems, parseManifest, reproductionProblems } from './validate.js';
-import { suiteBindingProblems, taskResultProblems, writesOutsideGrant } from './verification.js';
+import { frameworkSuitesAmong, suiteBindingProblems, taskResultProblems, writesOutsideGrant } from './verification.js';
 import { propertyAdmissionProblems } from './property.js';
 import { planInstall } from './install.js';
-import { basePath, copyOnly, copyTree, draftBaseRunPath, draftPaths, existsIn, ownDiff, scratchPath, treeDigest, writeFiles } from './workspace.js';
+import { basePath, copyOnly, copyTree, draftBaseRunPath, draftPaths, existsIn, ownDiff, regularFileIn, scratchPath, treeDigest, writeFiles } from './workspace.js';
 
 /** The drivers that seat each drafter and each critic (R19), the planner and the plan critic among them (A-R5a-05). A run that drafts is refused without them. */
 export interface DraftingDrivers {
@@ -730,6 +730,15 @@ async function readTestDraft(ctx: LineContext, start: string, work: string): Pro
       // A behavioral check runs the product over its test file, so the vector names it; one that did not would lock a file nothing runs.
       else if (declaration.command !== undefined && !declaration.command.includes(declaration.path)) problems.push({ path: `${at}.command`, code: 'unreferenced' });
     });
+    // Every file a drafted command names is a drafted test, which the lock holds, or a file of the base, which a change to
+    // escalates. A path that is neither is one the builder could write and then be judged by, so it is refused here (#67, I3).
+    for (const [i, declaration] of declarations.entries()) {
+      if (declaration.command === undefined) continue;
+      for (const [j, operand] of commandOperands(declaration.command).entries()) {
+        if (tests.includes(operand) || (await regularFileIn(base, operand))) continue;
+        problems.push({ path: `${declarationsPath}#tests[${String(i)}].command[${String(j + 1)}]`, code: 'unreferenced' });
+      }
+    }
     const declared = new Set(declarations.map((d) => d.path));
     for (const test of tests) if (!declared.has(test)) problems.push({ path: test, code: 'unreferenced' });
   }
@@ -746,6 +755,13 @@ async function readTestDraft(ctx: LineContext, start: string, work: string): Pro
       const unbound = await suiteBindingProblems(checks, tree, tests, installs);
       if (unbound.length === 0) unbound.push(...(await propertyAdmissionProblems(checks, tree)));
       for (const p of unbound) problems.push({ path: `${manifestPath}#${p.path}`, code: p.code });
+      // A file the base's framework runs is an acceptance check, judged by the runner's report of whether it loaded.
+      // Given a command it would be judged by an exit code instead, so the drafter may not choose that (#286, A-R60-01).
+      const commanded = (declarations ?? []).flatMap((d, i) => (d.command === undefined ? [] : [{ path: d.path, i }]));
+      const run = new Set(await frameworkSuitesAmong(tree, commanded.map((c) => c.path)));
+      for (const { path, i } of commanded) {
+        if (run.has(path)) problems.push({ path: `${declarationsPath}#tests[${String(i)}].command`, code: 'unbound' });
+      }
     }
   }
   // The declarations were read, so they are not a stray path; a manifest the drafter wrote is, and is named as discarded.

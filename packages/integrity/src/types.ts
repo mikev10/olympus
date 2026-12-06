@@ -135,9 +135,27 @@ export interface UnitCheckSpec extends SuiteCheckFields {
   numRuns?: never;
 }
 
+/**
+ * The one exit code a behavioral check may carry as its failure (R44a,
+ * A-R44-01). An interpreter gives 1 or 2 for a file it could not load and
+ * for an error nothing caught alike, so neither shows that a statement of
+ * the check ran. No interpreter, shell or runner gives 40 of its own
+ * accord: a process that exits with it chose to. A literal, so a manifest
+ * cannot name a code that a crash also gives.
+ */
+export type DeclaredFailureExit = 40;
+
 export interface BehavioralCheckSpec extends CommandCheckFields, DenialFields {
   kind: 'behavioral';
   onBase?: BaseDeclaration;
+  /**
+   * The exit that counts as failing on the base. With it, a check declared
+   * `fails` that exits with any other non-zero code did not load, and a
+   * check that did not load did not fail (I5). Without it the exit code
+   * alone decides, as it did before the field existed. The runtime writes
+   * it into every behavioral check it builds from a draft.
+   */
+  failsWith?: DeclaredFailureExit;
 }
 
 export interface OtherCheckSpec extends CommandCheckFields {

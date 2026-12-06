@@ -264,3 +264,20 @@ Found by R58's external review (codex-2, codex-3), which carried `scripts/local-
 - **Problem:** R68's Gemini review (gemini-3) said the prompt's adversary, who controls workspace files, cannot touch the assertion's own fixture, and that the review runner's changes in the same bundle were named in one sentence with no question. Both were accurate.
 - **Chosen:** two paragraphs in `review-request`, step 3. A unit that adds an assertion and no runtime control is asked which realistic change leaves it passing while the property is broken, and which harmless change makes it hang or fail. A change that merged since the last reviewed tag and rides in the bundle is named and given the question it would have had as a unit.
 - **Reverse:** delete the two paragraphs.
+
+### D-TOOLING-30: the weekly cap counts the paid runs a merge starts, and nothing else
+
+- **Problem:** `merge-unit` summed every line in the ledger from the last 7 days. On 2026-11-24 a benchmark's actual cost, $16.33, was written there as a line of kind `benchmark-actual`. For the seven days after it every merge was over the $5 cap before it started and stopped to ask (26 of that week's 34 merge-run lines note the maintainer's approval), whatever the merges themselves had spent. D-TOOLING-18 already said a `run-benchmark` labelling is outside the standing authorization and is asked for each time; the sum did not follow it.
+- **Verified before deciding:** the ledger on 2026-12-05 holds 51 lines: 43 `label`, 7 `rerun`, and the one `benchmark-actual`. With that line aged out, the week stood at $3.20 and R65's run did not ask. Merge runs alone came to $10.15 in the 7 days to 2026-12-01, so the cap is still passed in the busiest weeks, by merges and for the reason the cap exists.
+- **Chosen, on the maintainer's word of 2026-12-05:** the sum counts lines whose `kind` is `label` or `rerun`. Other lines stay in the ledger as a record of what was spent and are not counted. The cap stays $5.
+- **Rejected:** (a) raising the cap to $10: it would have stopped fewer merges and still counted spend the cap was never about, so one benchmark would again block a week. (b) Keeping benchmark spend out of the ledger: the ledger is the one place the maintainer's paid CI spend is listed.
+- **Limit:** nothing caps benchmark spend but the maintainer's approval of each run, as before.
+- **Reverse:** restore "sum `usd` over lines from the last 7 days" in `merge-unit`, step 2.
+
+### D-TOOLING-31: the level goes back to `medium`, now that `low` has been measured
+
+- **Problem:** D-TOOLING-27 set `low` because nothing showed `medium` left room for a reply. It cost the second reviewing family the most reasoning Neon can give up.
+- **Measured:** R44a's Gemini review at `low`, on 2026-12-05, over a 281,720-byte payload (79,318 input tokens): 9,916 thinking tokens and a 1,384-token reply, against an output limit of 65,536 (`docs/reviews/2026-11-28-R44a-judged-checks-review-gemini.session.jsonl`). `low` used under a sixth of the limit. At the model's default, `high`, the same payload used all of it twice.
+- **Chosen:** `thinkingLevel: "medium"`, on the maintainer's word, 2026-12-05. The API accepted it on 2026-11-28 (D-TOOLING-26).
+- **Not verified until the next paid run:** how much `medium` thinks on a full bundle. Google publishes no figure per level, and the one measurement between `low` and `high` is that `high` exceeds 65,536. A reply cut off at `medium` is `FAILED`, costs one run, and is the signal to return to `low`.
+- **Reverse:** set `GEMINI_THINKING_LEVEL` back to `low`.
