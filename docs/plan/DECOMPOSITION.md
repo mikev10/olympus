@@ -3392,6 +3392,25 @@ Issues [#73](https://github.com/mikev10/olympus/issues/73),
   file: the shipped one changes, and a rubric a person edited needs the
   same point.
 
+**Contract change it opens with** (A-R44-02, confirmed 2026-12-06):
+`InputSource` gains `reported-checks`, the check names read on the base
+commit. No other route reaches the test drafter without a contract change
+or a file in a tree asserted to hold the locked spec alone. The names are
+placed as repository instructions are (D-A-RI-04): in the suffix of the
+drafter's request, never the prefix or a role, and above L2 only after the
+run is narrowed for them. Each is held to the plan's shape first.
+
+**Done when:** a critic-arm result holds each finding's text for each
+repetition, and a run named two items runs those alone; the paid run's
+result is committed and the cause its findings show is recorded, with the
+fix that follows or the corpus's owner; a drafted plan naming a check no
+run reported on the base commit is sent back at `test-design` through the
+real line, a provider that cannot be read stops the run, and a run that
+drafts its plan with no check reader is refused at admission; the test
+drafter's request carries the reported names in its suffix alone, and
+above L2 only in a run narrowed for them; the shipped rubric holds the
+`command` point and the test critic's prompt carries it.
+
 **Out of scope:** the benchmark corpus itself; binding a planned check to
 what it executes (D-R8b-03).
 
