@@ -1,0 +1,159 @@
+The code under review is in the file
+`2026-12-05-R45-workspace-installs-review-bundle.txt` (SHA-256 042893983d471afd7b48980e53de62ee6b096b43f8f5e847f8c35a7d2e98b190) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the dependency install for workspace repositories (npm and
+pnpm monorepos) of a TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a code change, written by an AI agent in
+a sandbox, through checks that decide whether the change is accepted. Before
+any check runs, the runtime itself installs the repository's dependencies from
+its lockfile, in a sandbox of its own that holds a copy of the manifests and
+the lockfile and nothing else of the tree, and the checks then run over the
+tree with that install copied in. The agent's change can rewrite any file of
+the tree, the manifests and the lockfile among them, and the install runs again
+over the changed tree. Until this change, any lockfile that linked a package to
+a directory of the tree was refused outright, which refused every npm and pnpm
+workspace. This change admits workspace links under a narrower rule: code
+installed from the registry, which the lockfile pins by hash, must never
+resolve to code in the tree; code in the tree may link to other code in the
+tree.
+
+It must hold against a capable, motivated party trying to have its change
+accepted by getting code it wrote loaded where a check expects a hashed
+dependency: as the test runner, as a package the runner or a pinned command
+loads, or as a script the install itself runs. Assume no deceptive intent —
+only that the easiest path gets taken.
+
+That party controls every file of the tree as its change leaves it: the root
+and member manifests, the lockfile (`package-lock.json` or `pnpm-lock.yaml`),
+`pnpm-workspace.yaml`, source files, and directory layout, including symbolic
+links it creates in the tree. It controls the tree only after the base commit:
+the base's own files, the base's lockfile among them, were written by a person
+before the run. It does not control the verification manifest that names the
+checks, the policy, the installer declarations (image, arguments, environment),
+or the registry's contents. It does not control the components the runtime is
+wired with — the Vault, the sandbox provider, and the drivers are
+runtime-selected and trusted, even where a function takes one as an argument —
+and it does not control code running inside the runtime's own process.
+
+The invariants at stake:
+
+- An agent may not be judged by an artifact it can write. The runner a check
+  starts, and every package installed from the registry that the runner or a
+  pinned command loads, must be the bytes the lockfile's hashes cover, never
+  code of the tree.
+- Fail closed. A lockfile the runtime cannot verify, a link it cannot account
+  for, a manifest it cannot sanitize, or an install that does something the
+  lockfile did not declare is a refusal, never a warning and never a silent
+  fallback.
+- The runtime derives what happened; the agent never reports it. The install
+  record in the evidence, the links it names among them, is written by the
+  runtime from what it read and ran.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- The lockfile readers (`npmPackages`, `pnpmPackages`): which links they admit,
+  how they decide a target is a workspace member, and the rule that no link may
+  carry a name a registry package in the lockfile depends on.
+- The comparison against the base's lockfile: a link the base's lockfile does
+  not hold refuses the install.
+- The manifest copies: every manifest the install reads has its `scripts`
+  removed before the package manager sees it, and pnpm is told not to hoist
+  workspace members.
+- The check after the install (`linkOut`) and the runner check
+  (`missingRunner`): which links out of the dependency trees are allowed, and
+  when a test runner counts as installed.
+
+Two changes that are not this unit's ride in the same commit range, because
+the range starts at the last reviewed tag. Each gets its own question below:
+`packages/sandbox/test/browse.test.ts` (a test that counted containers on the
+whole Docker host now counts only its own), and
+`scripts/review-runner/gemini.ts`, `cost.ts` and their test (the tool that
+sends reviews like this one changed the thinking level it asks one vendor for,
+and how it prices a run).
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Workspaces in other package managers; a change that adds a workspace package; a
+lockfile the pinned pnpm cannot read. This repository's own is one: pnpm 12.3.4
+writes two YAML documents, pnpm 10.18.3 refuses them, and pnpm 12.3.4 does not
+honour `--ignore-pnpmfile` or `--config.hoist-workspace-packages=false` as pnpm
+10 does (D-R45-02). A unit of its own moves the pin, with each flag proved
+again, and the line runs on this repository after it.
+
+Identifiers such as R45, R34, A-R45-01 and D-R45-02 name units of work and
+decision records you do not have. They are labels, not references you are
+expected to resolve. "A change that adds a workspace package" being out of
+scope means such a change is meant to be refused; a way to add one that is not
+refused is in scope.
+
+THE QUESTION
+
+How would a change get code it wrote loaded as, or by, something the lockfile
+pins by hash: by a lockfile entry the readers admit, by a link or file the
+install writes that the check after it allows, by a script or setting the
+package manager honours in the install's sandbox, or by a runner that is not
+the install's? And which sound workspace would these rules refuse or break?
+
+For the browse test: which realistic change to the sandbox it tests leaves the
+test passing while the property is broken, and which harmless condition on a
+shared Docker host makes it fail or hang?
+
+For the review runner: can the change make a run count as a review when the
+reviewer did not take in the bundle, or misstate what a run cost?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
