@@ -89,7 +89,7 @@ export async function withDependencies(rig: LineRig, lockfile: string): Promise<
 }
 
 /** The rig's stub builder, made to write `files` into its tree as an agent would. */
-async function writing(files: Readonly<Record<string, string>>, sandbox: SandboxProvider): Promise<Driver> {
+export async function writing(files: Readonly<Record<string, string>>, sandbox: SandboxProvider): Promise<Driver> {
   const driver = await stubDriver();
   return new Proxy(driver, {
     get(target, key, receiver) {
@@ -220,10 +220,10 @@ export const INSTALL_NEEDS_HASHES: LocalAssertion = runtime({
 });
 
 
-/** A package-lock.json that links `vitest` to a directory in the tree, as npm writes one for a `file:` directory, with an invented hash on the target's entry, which npm installs. */
+/** A package-lock.json that links `vitest` to a directory in the tree the lockfile declares no member at, which npm installs. A link to a declared member is R45's (`workspace-install.ts`). */
 const LINKED_RUNNER = JSON.stringify({
   name: 'hello', lockfileVersion: 3, requires: true,
-  packages: { '': { name: 'hello', devDependencies: { vitest: 'file:./judge' } }, 'node_modules/vitest': { resolved: 'judge', link: true }, judge: { name: 'vitest', version: '9.9.9', integrity: `sha512-${'A'.repeat(86)}==` } },
+  packages: { '': { name: 'hello', devDependencies: { vitest: 'file:./judge' } }, 'node_modules/vitest': { resolved: 'judge', link: true } },
 });
 
 /** A pnpm-lock.yaml whose importer links `vitest` to a workspace directory, and one that patches a registry package. */
@@ -231,7 +231,7 @@ const PNPM_LINKED = "lockfileVersion: '9.0'\nimporters:\n  .:\n    devDependenci
 const PNPM_PATCHED = `lockfileVersion: '9.0'\npatchedDependencies:\n  is-number@7.0.0:\n    hash: ${'a'.repeat(64)}\n    path: patches/package.json\nimporters:\n  .:\n    dependencies:\n      is-number:\n        specifier: 7.0.0\n        version: 7.0.0(patch_hash=${'a'.repeat(64)})\npackages:\n  is-number@7.0.0:\n    resolution: {integrity: sha512-${'A'.repeat(86)}==}\n`;
 
 /** The refusal admission gives `files` written into the rig's base, under `installers`. */
-async function admissionOf(rig: LineRig, files: Readonly<Record<string, string>>, installers?: readonly unknown[]): Promise<string> {
+export async function admissionOf(rig: LineRig, files: Readonly<Record<string, string>>, installers?: readonly unknown[]): Promise<string> {
   const { startRun } = await api();
   const root = rig.dirs.artifacts;
   await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'hello', private: true }));
@@ -249,7 +249,7 @@ async function admissionOf(rig: LineRig, files: Readonly<Record<string, string>>
 export const INSTALL_REFUSES_TREE_CODE: LocalAssertion = runtime({
   id: 'I3.install-installs-no-code-from-the-tree',
   title:
-    "an install never puts code the change can write where a check loads a dependency: a lockfile that links a package to a directory in the tree (npm's link entry, pnpm's link: importer), or patches a registry package (pnpm's patchedDependencies), is refused naming it; an install that writes a link resolving outside its own dependency trees is refused; and a node_modules the base holds as a link is removed like any other (R34, external review codex-1, codex-2, gemini-1, gemini-2)",
+    "an install never puts code the change can write where a check loads a dependency: a lockfile that links a package to a directory in the tree it does not declare as a workspace member (npm's link entry, pnpm's link: importer), or patches a registry package (pnpm's patchedDependencies), is refused naming it; an install that writes a link resolving outside its own dependency trees, which its lockfile did not declare to a member, is refused; and a node_modules the base holds as a link is removed like any other (R34, external review codex-1, codex-2, gemini-1, gemini-2)",
   run: async () => {
     const { PNPM_INSTALLER } = await adapters();
     await withLine('r34-npmlink-', async (rig) => {

@@ -103,7 +103,9 @@ export const STAND_IN_STATIC_ANALYSIS_SCANNER: SecurityScanner = {
  * package the registry does not hold fails the install. It is selected by
  * the lockfile npm's is, so the runtime plans, refuses, and records it as
  * it does npm's; the graph builder declares it unsafe, so no run on it goes
- * above L1. It fetches nothing and verifies no hash.
+ * above L1. It fetches nothing and verifies no hash. A `link` entry is
+ * written as npm writes one, a relative link to the directory it names, and
+ * that directory's own entry installs nothing (R45).
  */
 export function standInNpmInstaller(registry: string): DependencyInstaller {
   const script = [
@@ -111,6 +113,9 @@ export function standInNpmInstaller(registry: string): DependencyInstaller {
     `const registry = ${JSON.stringify(registry)};`,
     "const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));",
     "for (const key of Object.keys(lock.packages).filter((k) => k !== '')) {",
+    '  const entry = lock.packages[key];',
+    "  if (entry.link === true) { fs.mkdirSync(path.dirname(key), { recursive: true }); fs.symlinkSync(path.relative(path.dirname(key), entry.resolved), key, 'dir'); continue; }",
+    "  if (!key.startsWith('node_modules/') && !key.includes('/node_modules/')) continue;",
     '  const from = path.join(registry, ...key.split("/"));',
     "  if (!fs.existsSync(from)) { console.error(`stand-in registry holds no ${key}`); process.exit(1); }",
     '  fs.cpSync(from, key, { recursive: true, verbatimSymlinks: true });',

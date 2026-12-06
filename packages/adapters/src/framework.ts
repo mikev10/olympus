@@ -4,8 +4,8 @@
  * forms vitest adds are recorded as what they are, and each framework's own
  * markers are detected in either — so the two differ only in enumeration.
  */
-import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { realpath, stat } from 'node:fs/promises';
+import { join, sep } from 'node:path';
 import { compareAssertions, extractAssertions } from './assertions.js';
 import { jestSuites, treeRelative, vitestSelection, vitestSuites } from './discovery.js';
 import { readRegularFile, SOURCE_FILE_CAP } from './files.js';
@@ -62,10 +62,18 @@ abstract class ExpectFrameworkAdapter implements TestFrameworkAdapter {
     return extractCases(await parseTestFile(file), file);
   }
 
-  /** The runner is the install's copy of the framework; with none there, `node` exits 1 for a module it cannot find. */
+  /**
+   * The runner is the install's copy of the framework; with none there, `node` exits 1 for a module it cannot find.
+   * A runner that resolves out of the dependency tree it is named in is a workspace member linked under the
+   * framework's name: code of the tree, which the change can write, so it is no runner at all (I3, A-R45-01).
+   */
   async missingRunner(tree: string): Promise<string | null> {
-    const facts = await stat(join(tree, ...this.runner.split('/'))).catch(() => null);
-    return facts?.isFile() === true ? null : `${this.stack}'s runner is not installed at ${this.runner}, so the check cannot start`;
+    const path = join(tree, ...this.runner.split('/'));
+    const facts = await stat(path).catch(() => null);
+    if (facts?.isFile() !== true) return `${this.stack}'s runner is not installed at ${this.runner}, so the check cannot start`;
+    const [real, installed] = await Promise.all([realpath(path), realpath(join(tree, this.runner.split('/')[0] ?? ''))]);
+    if (real.startsWith(`${installed}${sep}`)) return null;
+    return `${this.stack}'s runner at ${this.runner} is a link out of the install, to a directory of the tree the change can write, so the check cannot start`;
   }
 
   /** `line 3: expect(x).toBe(5)`. */
