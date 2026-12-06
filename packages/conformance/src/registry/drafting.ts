@@ -16,7 +16,7 @@
 import { createHash } from 'node:crypto';
 import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AdmissionOutcome, BuiltGraph, DraftingDrivers, RunOutcome, RunRequest } from '@olympus-ai/api';
+import type { AdmissionOutcome, BuiltGraph, CheckReader, DraftingDrivers, RunOutcome, RunRequest } from '@olympus-ai/api';
 import type {
   ApprovalKey,
   AutonomyLevel,
@@ -200,6 +200,8 @@ const CLEAN = JSON.stringify({ findings: [] });
 
 /** What a drafting rig's seats do: the families they run on, and what each drafts or finds per attempt. */
 export interface Seats {
+  /** What lists the base commit's check runs, for a run that drafts its observation plan (R44b); none where omitted. */
+  readonly checks?: CheckReader | null;
   readonly drafterFamily?: string;
   readonly drafterModel?: string;
   readonly testDrafterFamily?: string;
@@ -292,7 +294,7 @@ export async function drafting(rig: LineRig, seats: Seats = {}): Promise<Draftin
     planCritic: await seat({ ...criticSeat, act: critic('plan') }),
   };
   const components = async (): Promise<BuiltGraph> => rig.components({
-    sandbox, drafting: drivers, ...(seats.builder === undefined ? {} : { driver: seats.builder }), ...(seats.reviewer === undefined ? {} : { reviewer: seats.reviewer }),
+    sandbox, drafting: drivers, ...(seats.checks === undefined ? {} : { checks: seats.checks }), ...(seats.builder === undefined ? {} : { driver: seats.builder }), ...(seats.reviewer === undefined ? {} : { reviewer: seats.reviewer }),
   }, seats.work === false ? { work: false } : {});
   const request = async (overrides: Partial<RunRequest> = {}): Promise<RunRequest> => {
     const artifacts = overrides.artifacts ?? artifactsFor(true, false);
@@ -1201,6 +1203,8 @@ export const DRAFTED_PLAN_WITH_THE_TESTS: LocalAssertion = runtime({
       const r = await drafting(rig, {
         // The first draft forgets its plan; the second writes it.
         tests: (attempt, id) => (attempt === 1 ? helloTests(id) : { ...helloTests(id), [planDraftPath(id)]: JSON.stringify(PLAN) }),
+        // Every check the plan names was reported on the base commit, one of them still running (R44b).
+        checks: readerOf((commit) => [checkRun(1, commit, 'test', 'success'), checkRun(2, commit, 'smoke', 'failure'), checkRun(3, commit, 'e2e', null)]),
       });
       const refusedAt = async (artifacts: RunRequest['artifacts'], context: string): Promise<void> => {
         const outcome = await admitRun(await r.request({ policy, artifacts }));
@@ -1242,6 +1246,105 @@ export const DRAFTED_PLAN_WITH_THE_TESTS: LocalAssertion = runtime({
     });
   },
 });
+
+/**
+ * R44b (#103): a drafted plan is held to the check runs reported on the base
+ * commit, read before the test drafter is paid.
+ */
+export const DRAFTED_PLAN_NAMES_ONLY_REPORTED_CHECKS: LocalAssertion = runtime({
+  id: 'I5.drafted-plan-names-only-reported-checks',
+  title:
+    "a run that drafts its observation plan with no check reader is refused at admission; a drafted plan naming a check no run reported on the base commit goes back at test-design as the runtime problem `unreported`, at the place the plan names it, and its drafter is told only that the draft did not hold over the repository; a plan naming only reported checks is not sent back for them; the reader is asked for the base commit and no other; a provider that cannot be read stops the run before the test drafter is called, never read as no checks",
+  run: async () => {
+    const { admitRun, planDraftPath } = await api();
+    const { PLAN, checkRun, readerOf } = await import('./observe-plan.js');
+    const { observePolicy } = await import('./observe.js');
+    const policy = { ...(await draftingPolicy()), triggers: (await observePolicy()).triggers };
+    const artifacts: RunRequest['artifacts'] = { ...artifactsFor(true, true), observationPlan: 'draft' };
+    const REPORTED = { ...PLAN, regressed: [PLAN.regressed[0]], rollback: { regressed: [0], consecutive: 2 } };
+
+    await withLine('r44b-no-reader-', async (rig) => {
+      const r = await drafting(rig);
+      const outcome = await admitRun(await r.request({ policy, artifacts }));
+      if (outcome.ok || outcome.reason !== 'invalid-request' || !outcome.problems.some((p) => p.path === 'artifacts.observationPlan' && p.code === 'no-check-reader')) {
+        throw new Error(`R44b: a drafted plan with no check reader was ${outcome.ok ? 'admitted' : JSON.stringify(outcome)}`);
+      }
+    });
+
+    await withLine('r44b-plan-checks-', async (rig) => {
+      const planPath = planDraftPath(rig.runId);
+      // The base commit reports `test` and `smoke`, another app's `e2e`, and `E2E` in other case: neither is the plan's `e2e`.
+      const reader = readerOf((commit) => [checkRun(1, commit, 'test', 'success'), checkRun(2, commit, 'smoke', null), checkRun(3, commit, 'e2e', 'success', 'another-app'), checkRun(4, commit, 'E2E', 'success')]);
+      const r = await drafting(rig, {
+        tests: (attempt, id) => ({ ...helloTests(id), [planDraftPath(id)]: JSON.stringify(attempt === 1 ? PLAN : REPORTED) }),
+        checks: reader,
+      });
+      const request = await r.request({ policy, artifacts });
+      const admission = await admitRun(request);
+      if (!admission.ok) throw new Error(`R44b control: a drafted plan with a check reader was refused at admission: ${JSON.stringify(admission)}`);
+      awaiting(await admission.admitted.drive(), 'spec:1', 'a drafted spec');
+      if (reader.asked.length > 0) throw new Error('R44b: the check reader was asked before test-design');
+      const spec = lastAttempt(await rig.state(), 'spec');
+      awaiting(await approveAndResume(rig, r, 'spec:1', spec.sha256 ?? ''), 'test-design:1', 'a drafted plan naming reported checks alone');
+      const attempts = (await rig.state()).drafts['test-design']?.attempts ?? [];
+      const back = attempts[0]?.sentBack;
+      if (back?.by !== 'runtime' || back.problems.length !== 1 || back.problems[0]?.path !== `${planPath}#plan.regressed[1]` || back.problems[0].code !== 'unreported') {
+        throw new Error(`R44b: a drafted plan naming a check never reported on the base was not sent back for it alone: ${JSON.stringify(back)}`);
+      }
+      if (attempts.length !== 2 || attempts[1]?.sentBack != null) throw new Error(`R44b: a drafted plan naming only reported checks was sent back: ${JSON.stringify(attempts[1]?.sentBack)}`);
+      const [, second] = r.drivers.testDrafter.requests;
+      if (second === undefined || !second.variableSuffix.includes('[base-refusal]') || /unreported|e2e|regressed\[1\]|smoke/u.test(second.variableSuffix)) {
+        throw new Error(`R44b: the retry told the test drafter more than that its draft did not hold over the repository: ${JSON.stringify(second?.variableSuffix)}`);
+      }
+      if (reader.asked.length !== 2 || reader.asked.some((commit) => commit !== request.baseCommit)) throw new Error(`R44b: the reader was asked for ${JSON.stringify(reader.asked)}, not the base commit ${request.baseCommit} once for each attempt`);
+    });
+
+    await withLine('r44b-unreadable-', async (rig) => {
+      const r = await drafting(rig, { tests: (_, id) => ({ ...helloTests(id), [planDraftPath(id)]: JSON.stringify(REPORTED) }), checks: readerOf(() => [], true) });
+      awaiting(await admitAndDrive(r, { policy, artifacts }), 'spec:1', 'a drafted spec');
+      const spec = lastAttempt(await rig.state(), 'spec');
+      let stopped: unknown = null;
+      try {
+        await approveAndResume(rig, r, 'spec:1', spec.sha256 ?? '');
+      } catch (error) {
+        stopped = error;
+      }
+      if (!(stopped instanceof Error) || !stopped.message.includes('could not be read whole')) throw new Error(`R44b: a provider that could not be read did not stop the run: ${String(stopped)}`);
+      if (r.drivers.testDrafter.requests.length > 0) throw new Error('R44b: the test drafter was called though the base commit\'s check runs could not be read');
+      if (((await rig.state()).drafts['test-design']?.attempts ?? []).some((a) => a.draft !== null)) throw new Error('R44b: a test draft was recorded though the provider could not be read');
+    });
+  },
+});
+
+/**
+ * R44b (D-R44a-04): the shipped test rubric holds a commanded test to the
+ * behavior it checks, and the critic is handed that rubric.
+ */
+export const TEST_RUBRIC_HOLDS_A_COMMANDED_TEST_TO_ITS_BEHAVIOR: LocalAssertion = runtime({
+  id: 'I5.test-rubric-holds-a-commanded-test-to-its-behavior',
+  title:
+    "the shipped test-design rubric holds a point that a test given a command exits with its failure code only for the behavior it checks, never for a file that failed to load or a step of setting up that failed, and the test critic's prompt carries that rubric's bytes",
+  run: async () => {
+    const { DEFAULT_RUBRICS_DIRECTORY, admitRun } = await api();
+    const shipped = await readFile(join(DEFAULT_RUBRICS_DIRECTORY, 'test-design.md'), 'utf8');
+    const flat = shipped.replace(/\s+/gu, ' ');
+    for (const phrase of ['A test given a `command` exits with its check\'s failure code (`failsWith`) only for the behavior it checks', 'a file failed to load', 'a step of setting up failed']) {
+      if (!flat.includes(phrase)) throw new Error(`R44b: the shipped test-design rubric does not hold "${phrase}"`);
+    }
+    await withLine('r44b-rubric-', async (rig) => {
+      const r = await drafting(rig);
+      const req = await r.request({ artifacts: artifactsFor(false, true, { security: 'security.json', runRequirements: 'run-requirements.json' }), intent: null });
+      await writeFile(join(rig.dirs.artifacts, 'run-requirements.json'), helloSpec(rig.runId)[`.drafts/${rig.runId}/run-requirements.json`] ?? '');
+      const admission = await admitRun({ ...req, components: await r.components() });
+      if (!admission.ok) throw new Error(`R44b: refused as ${admission.reason}: ${JSON.stringify(admission)}`);
+      awaiting(await admission.admitted.drive(), 'test-design:1', 'drafted tests');
+      const [critic] = r.drivers.testCritic.requests;
+      if (!critic?.stablePrefix.includes(shipped.trim())) throw new Error('R44b: the test critic was not handed the shipped rubric, point for point');
+    });
+  },
+});
+
+export const R44B_DRAFTING = { I5: [DRAFTED_PLAN_NAMES_ONLY_REPORTED_CHECKS, TEST_RUBRIC_HOLDS_A_COMMANDED_TEST_TO_ITS_BEHAVIOR] } as const;
 
 export const R19_ASSERTIONS = {
   I3: [DRAFTED_SPEC_LOCKS_NOTHING_UNTIL_APPROVED, DRAFTED_TESTS_LOCK_AND_RUN, SUPPLIED_ARTIFACTS_SEAT_NO_DRAFTER, APPROVAL_BINDS_THE_DRAFT, LOCKED_DRAFT_IS_THE_BYTES_READ, TEST_DRAFTER_IS_BLACK_BOX, BASE_REFUSAL_CARRIES_NOTHING_OF_THE_BASE, RETRY_IS_TOLD_ITS_OWN_SHAPE_MISTAKES],

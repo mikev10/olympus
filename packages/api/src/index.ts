@@ -70,7 +70,7 @@ export { NightlyJobs, SETTLED, flattenFigures, settledForRates, type NightlyOpti
 export { planOf, recordSignal, walkHistory, type ObserveTarget, type RunPlan, type Walked } from './observe.js';
 export {
   FAILING_CONCLUSIONS, decidingRun, judgePlan, parsePlan, planDraftPath,
-  type CheckReader, type CheckRun, type Judged, type JudgedCheck, type ParsedPlan, type PlanProblem, type Verdict,
+  unreportedChecks, type CheckReader, type CheckRun, type Judged, type JudgedCheck, type ParsedPlan, type PlanProblem, type Verdict,
 } from './observation-plan.js';
 export { GitHubCheckReader, type GitHubCheckReaderOptions } from './checks.js';
 export { GitHubBranchProtection, readinessScanner, type ReadinessScanner, type ReadinessScannerOptions } from './readiness-scan.js';

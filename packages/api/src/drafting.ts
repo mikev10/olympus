@@ -91,7 +91,7 @@ import {
   type LineContext,
 } from './line.js';
 import { denialRefusal, parseSecurityPart, type SecurityPart } from './security.js';
-import { parsePlan, planDraftPath } from './observation-plan.js';
+import { parsePlan, planDraftPath, unreportedChecks, type CheckRun } from './observation-plan.js';
 import { worstCaseCost } from './cost.js';
 import { boundGraph, graphDraftPath, parseDraftedGraph, type GraphBound } from './planning.js';
 import { DRAFT_DIR, defectBytes, parseQuestions, parseReproduction, parseRunRequirements, type DefectPart, type RunRequirements } from './spec-parts.js';
@@ -393,7 +393,7 @@ function sha256(bytes: Uint8Array): string {
  * holds: a drafted path the base already has, and a suite check the base's
  * framework would not run as named (A-R19-11).
  */
-const BASE_PROBLEMS: ReadonlySet<string> = new Set(['exists', 'unbound']);
+const BASE_PROBLEMS: ReadonlySet<string> = new Set(['exists', 'unbound', 'unreported']);
 
 /**
  * What the previous attempt's ending tells the next drafter, typed, and
@@ -425,6 +425,24 @@ async function retryParts(ctx: LineContext, station: DraftStation, previous: Dra
       // Notes at `spec` and `plan`; at `test-design` a reason from the fixed set and no text (D-A-DS-02, R5a).
       if (station !== 'test-design') return back.notes === null ? [] : [{ kind: 'notes', notes: back.notes }];
       return back.reason === null ? [] : [{ kind: 'rejection-reason', reason: back.reason }];
+  }
+}
+
+/**
+ * The check runs reported on the base commit, where the run drafts an
+ * observation plan; null where it drafts none. The provider's answer is read
+ * whole or the run stops: an unreadable provider is never an empty list,
+ * which would send back every plan as though no check existed (I5,
+ * D-A-OB-14). The names are compared and never prompted (I7, D-A-OB-10).
+ */
+async function reportedOnBase(ctx: LineContext): Promise<readonly CheckRun[] | null> {
+  if (ctx.policy.triggers.observe === undefined) return null;
+  const { checks } = ctx.components;
+  if (checks === null) throw new Error('line: the run drafts its observation plan and no check reader is seated; admission refuses that');
+  try {
+    return await checks.checkRuns(ctx.run.baseCommit);
+  } catch (error) {
+    throw new Error(`line: the check runs on the base commit ${ctx.run.baseCommit} could not be read whole, so a drafted plan cannot be held to them and the test drafter is not run (I5): ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
 }
 
@@ -471,6 +489,9 @@ async function draft(ctx: LineContext, station: DraftStation, current: DraftAtte
   const facts = station === 'spec' ? await stackFacts(basePath(ctx.components.workspaces, ctx.run.id)) : null;
   const suffix = [draftDestination(ctx, station, facts), retrySuffix(station, current.attempt, await retryParts(ctx, station, previous))].join('\n');
 
+  // Read before the drafter is paid: a provider that cannot be read stops the run here, never after the call (R44b, I5).
+  const reported = station === 'test-design' ? await reportedOnBase(ctx) : null;
+
   const started = await startAttempt(ctx, seat);
   if (started !== undefined) return started;
   const { workspaces } = ctx.components;
@@ -499,7 +520,7 @@ async function draft(ctx: LineContext, station: DraftStation, current: DraftAtte
   const result = await ctx.components.vault.recordTaskResult(ctx.run.id, ran.result);
   await commit(ctx, { tasks: { [seat.id]: 'verifying' }, results: { [seat.id]: result } });
 
-  const read = station === 'spec' ? await readSpecDraft(ctx, start, work) : station === 'plan' ? await readGraphDraft(ctx, start, work) : await readTestDraft(ctx, start, work);
+  const read = station === 'spec' ? await readSpecDraft(ctx, start, work) : station === 'plan' ? await readGraphDraft(ctx, start, work) : await readTestDraft(ctx, start, work, reported);
   // A drafted path the drafter's policy grant does not cover is a problem, as a build's write outside it is an escape (I4, A-R19-11).
   const entries = read.files.map((f) => ({ path: f.path, change: 'added' as const, sha256: f.sha256 }));
   for (const path of writesOutsideGrant(entries, scopeFor(ctx, seat).writableGlobs, STATION_CONTRACTS[station].writeBoundary.workspaceGlobs)) {
@@ -676,7 +697,7 @@ function under(dir: string, path: string): boolean {
  * the base with the draft in it. Problems are paths and codes, never base
  * output, which carries the repository.
  */
-async function readTestDraft(ctx: LineContext, start: string, work: string): Promise<ReadDraft> {
+async function readTestDraft(ctx: LineContext, start: string, work: string, reported: readonly CheckRun[] | null): Promise<ReadDraft> {
   const requirements = ctx.requirements;
   if (requirements === null) throw new Error('line: drafted tests reached test-design with no run-requirements part locked; admission refuses that');
   const grant = ctx.policy.draftedChecks;
@@ -705,6 +726,13 @@ async function readTestDraft(ctx: LineContext, start: string, work: string): Pro
     else {
       const parsed = parsePlan(json, 'plan');
       if (!parsed.ok) for (const p of parsed.problems) problems.push({ path: `${planPath}#${p.path}`, code: p.code, message: p.message });
+      else {
+        // A check no run reported on the base commit would read `missing` only after the merge, so the plan goes back now (#103).
+        // The problem is a path and a code with no message, and the drafter is told only that its draft did not hold over the
+        // repository: which names the repository's CI reports is the repository's (A-R19-11).
+        if (reported === null) throw new Error('line: a drafted plan was read with no check runs of the base commit to hold it to; the drafter is never run without them');
+        for (const u of unreportedChecks(parsed.plan, reported)) problems.push({ path: `${planPath}#plan.${u.role}[${String(u.index)}]`, code: 'unreported' });
+      }
     }
   }
   if (tests.length === 0) problems.push({ path: testDir, code: 'missing' });
