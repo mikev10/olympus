@@ -71,7 +71,8 @@ abstract class ExpectFrameworkAdapter implements TestFrameworkAdapter {
     const path = join(tree, ...this.runner.split('/'));
     const facts = await stat(path).catch(() => null);
     if (facts?.isFile() !== true) return `${this.stack}'s runner is not installed at ${this.runner}, so the check cannot start`;
-    const [real, installed] = await Promise.all([realpath(path), realpath(join(tree, this.runner.split('/')[0] ?? ''))]);
+    // The tree is resolved, the dependency tree under it is not: one that is itself a link cannot vouch for what it holds (external review, gemini-5).
+    const [real, installed] = await Promise.all([realpath(path), realpath(tree).then((root) => join(root, this.runner.split('/')[0] ?? ''))]);
     if (real.startsWith(`${installed}${sep}`)) return null;
     return `${this.stack}'s runner at ${this.runner} is a link out of the install, to a directory of the tree the change can write, so the check cannot start`;
   }
