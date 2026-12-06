@@ -282,10 +282,11 @@ export interface StationEntry {
 
 /**
  * A later source of input that narrows a run before its input reaches a model
- * (A-R10-03, D-R10-04): R16's extracted trigger fields and R24's repository
- * instructions. Closed: a source a unit adds is a contract edit.
+ * (A-R10-03, D-R10-04): R16's extracted trigger fields, R24's repository
+ * instructions, and R44b's check names, read on the base commit for the
+ * test drafter (A-R44-02). Closed: a source a unit adds is a contract edit.
  */
-export type InputSource = 'trigger-fields' | 'repo-instructions';
+export type InputSource = 'trigger-fields' | 'repo-instructions' | 'reported-checks';
 
 /**
  * Why a run was narrowed. `author-trust` and `sensitive-grant` are decided at

@@ -78,9 +78,11 @@ import {
   readText,
   repoInstructionsFor,
   withInstructions,
+  narrowRun,
   recordTamper,
   runOnBase,
   runTask,
+  type WithheldInput,
   roleScope,
   scopeFor,
   spendRetry,
@@ -91,7 +93,7 @@ import {
   type LineContext,
 } from './line.js';
 import { denialRefusal, parseSecurityPart, type SecurityPart } from './security.js';
-import { parsePlan, planDraftPath, unreportedChecks, type CheckRun } from './observation-plan.js';
+import { parsePlan, planDraftPath, renderReportedChecks, reportedChecks, unreportedChecks, type CheckRun } from './observation-plan.js';
 import { worstCaseCost } from './cost.js';
 import { boundGraph, graphDraftPath, parseDraftedGraph, type GraphBound } from './planning.js';
 import { DRAFT_DIR, defectBytes, parseQuestions, parseReproduction, parseRunRequirements, type DefectPart, type RunRequirements } from './spec-parts.js';
@@ -393,7 +395,7 @@ function sha256(bytes: Uint8Array): string {
  * holds: a drafted path the base already has, and a suite check the base's
  * framework would not run as named (A-R19-11).
  */
-const BASE_PROBLEMS: ReadonlySet<string> = new Set(['exists', 'unbound', 'unreported']);
+const BASE_PROBLEMS: ReadonlySet<string> = new Set(['exists', 'unbound']);
 
 /**
  * What the previous attempt's ending tells the next drafter, typed, and
@@ -487,10 +489,16 @@ async function draft(ctx: LineContext, station: DraftStation, current: DraftAtte
   // Where the draft is written, named by the runtime: a drafter granted no listing tool cannot find it otherwise (#151).
   // The stack facts the runtime derives from the base, so a spec drafter is told which fields of the part it owes (R60).
   const facts = station === 'spec' ? await stackFacts(basePath(ctx.components.workspaces, ctx.run.id)) : null;
-  const suffix = [draftDestination(ctx, station, facts), retrySuffix(station, current.attempt, await retryParts(ctx, station, previous))].join('\n');
-
   // Read before the drafter is paid: a provider that cannot be read stops the run here, never after the call (R44b, I5).
   const reported = station === 'test-design' ? await reportedOnBase(ctx) : null;
+  // The names a plan may use, placed as the target's instructions are: in the suffix, and above L2 only as input a
+  // narrowing released. By the admitted level, so where they are placed never moves mid-run (A-R44-02, D-A-RI-04, I7).
+  const names = reported === null ? null : renderReportedChecks(reportedChecks(reported));
+  const released = names === null || ctx.run.requestedLevel <= 2 ? undefined : await narrowRun(ctx, 'reported-checks', names, seat.id);
+  const suffix = [
+    draftDestination(ctx, station, facts), retrySuffix(station, current.attempt, await retryParts(ctx, station, previous)),
+    ...(names === null || released !== undefined ? [] : [names]),
+  ].join('\n');
 
   const started = await startAttempt(ctx, seat);
   if (started !== undefined) return started;
@@ -511,7 +519,7 @@ async function draft(ctx: LineContext, station: DraftStation, current: DraftAtte
   await mkdir(join(work, DRAFT_DIR, ctx.run.id), { recursive: true });
 
   const role = pinnedRole(ctx, DRAFT_ROLES[station].drafter);
-  const ran = await runTask(ctx, seat, driver, role, context, work, { suffix, inputs: instructions.input === undefined ? [] : [instructions.input] });
+  const ran = await runTask(ctx, seat, driver, role, context, work, { suffix, inputs: [instructions.input, released].filter((i): i is WithheldInput => i !== undefined) });
   if (!ran.ok) return spendRetry(ctx, seat, ran.error, ran.budgetSpent);
   const problems = taskResultProblems(ran.result);
   if (problems.length > 0) {
@@ -728,8 +736,7 @@ async function readTestDraft(ctx: LineContext, start: string, work: string, repo
       if (!parsed.ok) for (const p of parsed.problems) problems.push({ path: `${planPath}#${p.path}`, code: p.code, message: p.message });
       else {
         // A check no run reported on the base commit would read `missing` only after the merge, so the plan goes back now (#103).
-        // The problem is a path and a code with no message, and the drafter is told only that its draft did not hold over the
-        // repository: which names the repository's CI reports is the repository's (A-R19-11).
+        // The drafter was handed every name it may use, so being told which of its own is not among them tells it nothing new.
         if (reported === null) throw new Error('line: a drafted plan was read with no check runs of the base commit to hold it to; the drafter is never run without them');
         for (const u of unreportedChecks(parsed.plan, reported)) problems.push({ path: `${planPath}#plan.${u.role}[${String(u.index)}]`, code: 'unreported' });
       }
