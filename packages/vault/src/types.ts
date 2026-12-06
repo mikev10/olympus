@@ -71,6 +71,13 @@ export interface InstallRecord {
   readonly lockfileDiff: { readonly added: readonly string[]; readonly removed: readonly string[]; readonly changed: readonly string[] };
   /** The digest of every dependency tree the install wrote. */
   readonly installedTreeSha256: string;
+  /**
+   * Every link the lockfile declares from a dependency tree to a workspace
+   * member of the tree, by where it is written and what it points at
+   * (A-R45-01): the directories of the tree the checks loaded as packages.
+   * Empty for a tree that is one package.
+   */
+  readonly links: ReadonlyArray<{ readonly path: string; readonly target: string }>;
   readonly collectedBy: 'runtime';
 }
 

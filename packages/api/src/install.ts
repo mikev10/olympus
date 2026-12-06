@@ -13,11 +13,19 @@
  * second lockfile, an unsupported one, or a manifest with none is refused,
  * naming it (I5). The install reaches the checks inside the tree they mount
  * read-only, since the sandbox refuses a mount nested in another (D-R34-03).
+ *
+ * A workspace installs from its root lockfile (R45, A-R45-01). Its members
+ * are linked into the dependency trees, and the links are the only ones that
+ * may leave them: each is one the lockfile declares, to a member it declares,
+ * and one the base's lockfile already held, so a change cannot add a package
+ * under a name some hashed package loads. Every manifest the install reads
+ * is a copy with the fields its installer names removed, `scripts` among
+ * them, so no member's script runs whatever the package manager does.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFile, cp, mkdir, readdir, readFile, readlink, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, readlink, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { UNSUPPORTED_LOCKFILES, VCS_DIRECTORIES, type DependencyInstaller, type LockedPackage } from '@olympus-ai/adapters';
+import { UNSUPPORTED_LOCKFILES, VCS_DIRECTORIES, type DependencyInstaller, type LockedLink, type LockedPackage } from '@olympus-ai/adapters';
 import type { StationId, TaskId } from '@olympus-ai/core';
 import type { SandboxHandle, SandboxSpec } from '@olympus-ai/sandbox';
 import type { InstallRecord } from '@olympus-ai/vault';
@@ -119,23 +127,32 @@ async function dependencyTrees(root: string, isTree: (name: string) => boolean, 
 }
 
 /**
- * The first link under the install's trees whose target leaves them, as
- * `path -> target`, or null. A link out of the install resolves, in the tree
- * the checks run over, to code the change can write, which no lockfile hash
- * covers (external review, codex-1, gemini-2, gemini-3).
+ * The first link under the install's trees that is neither inside them nor
+ * one `declared`, as `path -> target`, or null. A link out of the install
+ * resolves, in the tree the checks run over, to code the change can write,
+ * which no lockfile hash covers (external review, codex-1, gemini-2,
+ * gemini-3). The links a lockfile declares to its workspace's members are the
+ * exception, each at its own path and to its own member (A-R45-01); a link
+ * that reaches a member through one of them, as a `.bin` entry for a
+ * member's command would, is refused with the rest, so no member's file
+ * becomes a command a check runs by name.
  */
-async function linkOut(root: string, trees: readonly string[]): Promise<string | null> {
-  const inside = (absolute: string): boolean => trees.some((t) => {
-    const base = resolve(root, ...t.split('/'));
+async function linkOut(root: string, trees: readonly string[], declared: readonly LockedLink[]): Promise<string | null> {
+  const under = (absolute: string, path: string): boolean => {
+    const base = resolve(root, ...path.split('/'));
     return absolute === base || absolute.startsWith(`${base}${sep}`);
-  });
+  };
+  const members = new Map(declared.map((link) => [link.path, resolve(root, ...link.target.split('/'))]));
+  const inside = (absolute: string): boolean => trees.some((t) => under(absolute, t)) && !declared.some((link) => under(absolute, link.path));
   const walk = async (at: string): Promise<string | null> => {
     for (const entry of await readdir(join(root, ...at.split('/')), { withFileTypes: true })) {
       const path = `${at}/${entry.name}`;
       const absolute = join(root, ...path.split('/'));
       if (entry.isSymbolicLink()) {
         const target = await readlink(absolute);
-        if (isAbsolute(target) || !inside(resolve(dirname(absolute), target))) return `${path} -> ${target}`;
+        const to = isAbsolute(target) ? null : resolve(dirname(absolute), target);
+        if (to !== null && members.get(path) === to) continue;
+        if (to === null || !inside(to)) return `${path} -> ${target}`;
       } else if (entry.isDirectory()) {
         const found = await walk(path);
         if (found !== null) return found;
@@ -145,6 +162,86 @@ async function linkOut(root: string, trees: readonly string[]): Promise<string |
   };
   for (const tree of trees) {
     const found = await walk(tree);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/**
+ * The first link `declared` that the install did not write, as
+ * `path -> target`, or null. The evidence names every declared link, so one
+ * the installer left out, or wrote as a directory, would be recorded as
+ * installed when it is not (external review, codex-4; D-R45-04).
+ */
+async function linkUnwritten(root: string, declared: readonly LockedLink[]): Promise<string | null> {
+  for (const link of declared) {
+    const absolute = join(root, ...link.path.split('/'));
+    const target = await readlink(absolute).catch(() => null);
+    const to = target === null || isAbsolute(target) ? null : resolve(dirname(absolute), target);
+    if (to !== resolve(root, ...link.target.split('/'))) return `${link.path} -> ${link.target}`;
+  }
+  return null;
+}
+
+/** The fields of an installed package's manifest that name what its code loads. */
+const DEPENDED = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const;
+
+/**
+ * The first installed package whose own manifest depends on a name a
+ * `declared` link carries, as `<package> depends on <name>, which <link>
+ * links to <member>`, or null. The lockfile's record of what a package
+ * depends on is the change's to write, and an installer does not check it
+ * against the package: with the name left out there, the package is
+ * installed and its code loads the member (external review, codex-1,
+ * gemini-2; D-R45-04). The manifest read here is the installed one, whose
+ * bytes the lockfile's hash covers. A package is a directory directly under
+ * a dependency tree's `node_modules`, or under a scope there; links are not
+ * followed, so a member is never read as one. A manifest that does not read
+ * is named, never skipped.
+ */
+async function dependsOnALink(root: string, trees: readonly string[], declared: readonly LockedLink[], manifest: string): Promise<string | null> {
+  if (declared.length === 0) return null;
+  const linked = new Map<string, LockedLink>();
+  for (const link of declared) {
+    const at = link.path.lastIndexOf('node_modules/');
+    linked.set(at < 0 ? link.path : link.path.slice(at + 'node_modules/'.length), link);
+  }
+  const packageAt = async (path: string): Promise<string | null> => {
+    const bytes = await readFile(join(root, ...path.split('/'), manifest), 'utf8').catch(() => null);
+    if (bytes === null) return null;
+    let document: unknown;
+    try {
+      document = JSON.parse(bytes) as unknown;
+    } catch {
+      document = null;
+    }
+    if (typeof document !== 'object' || document === null || Array.isArray(document)) return `${path}/${manifest} is not a JSON object, so what ${path} depends on cannot be read`;
+    for (const field of DEPENDED) {
+      const names = (document as Record<string, unknown>)[field];
+      if (typeof names !== 'object' || names === null) continue;
+      for (const name of Object.keys(names)) {
+        const link = linked.get(name);
+        if (link !== undefined) return `${path} depends on ${name}, which ${link.path} links to ${link.target}`;
+      }
+    }
+    return null;
+  };
+  const walk = async (at: string, holdsPackages: boolean): Promise<string | null> => {
+    for (const entry of await readdir(join(root, ...at.split('/')), { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const path = `${at}/${entry.name}`;
+      const scope = holdsPackages && entry.name.startsWith('@');
+      if (holdsPackages && !scope) {
+        const found = await packageAt(path);
+        if (found !== null) return found;
+      }
+      const found = await walk(path, scope || entry.name === 'node_modules');
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  for (const tree of trees) {
+    const found = await walk(tree, tree === 'node_modules' || tree.endsWith('/node_modules'));
     if (found !== null) return found;
   }
   return null;
@@ -166,6 +263,47 @@ async function inputFiles(tree: string, installer: DependencyInstaller, isTree: 
   };
   await walk('');
   return files.sort();
+}
+
+/**
+ * The bytes of `path` as the install reads it: a manifest with the fields its
+ * installer names removed, anything else as it is (A-R45-01). A manifest that
+ * is not a JSON object cannot have a field removed and is refused, never
+ * copied as written.
+ */
+export function installInput(installer: DependencyInstaller, path: string, bytes: Buffer): { readonly ok: true; readonly bytes: Buffer } | { readonly ok: false; readonly reason: string } {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  if (installer.stripped.length === 0 || (name !== installer.manifest && name !== installer.nested)) return { ok: true, bytes };
+  let document: unknown;
+  try {
+    document = JSON.parse(bytes.toString('utf8')) as unknown;
+  } catch {
+    document = null;
+  }
+  if (typeof document !== 'object' || document === null || Array.isArray(document)) {
+    return { ok: false, reason: `${path} is not a JSON object, so its ${installer.stripped.join(', ')} cannot be removed before the install reads it` };
+  }
+  const kept = Object.fromEntries(Object.entries(document).filter(([field]) => !installer.stripped.includes(field)));
+  return { ok: true, bytes: Buffer.from(JSON.stringify(kept)) };
+}
+
+/** The links `packages` declares to workspace members, by path. */
+function linksOf(packages: readonly LockedPackage[]): LockedLink[] {
+  return packages.flatMap((p) => (p.link === null ? [] : [{ path: p.link.path, target: p.link.target }])).sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/**
+ * The links the lockfile declares that the base's lockfile does not, each as
+ * `path -> target` (A-R45-01). A base with no lockfile, or one that does not
+ * read, holds none.
+ */
+async function linksTheBaseLacks(installer: DependencyInstaller, packages: readonly LockedPackage[], base: string): Promise<string[]> {
+  const links = linksOf(packages);
+  if (links.length === 0) return [];
+  const baseText = (await isFile(join(base, installer.lockfile))) ? await readFile(join(base, installer.lockfile), 'utf8') : null;
+  const baseRead = baseText === null ? null : lockedPackages(installer, baseText);
+  const held = new Set((baseRead?.ok === true ? linksOf(baseRead.packages) : []).map((l) => `${l.path}\0${l.target}`));
+  return links.filter((l) => !held.has(`${l.path}\0${l.target}`)).map((l) => `${l.path} -> ${l.target}`);
 }
 
 /** The lockfile's diff against the base's, by package key. A base lockfile that does not read is diffed as empty. */
@@ -211,10 +349,17 @@ export async function installInto(ctx: LineContext, tree: string, base: string, 
   if (plan.kind === 'none') return { ok: true, install: null, trees: [] };
   if (plan.kind === 'refused') return { ok: false, at: 'plan', reason: `no dependency was installed: ${plan.reason}` };
   const { installer } = plan;
+  // A link the base did not hold is a package the change added, under a name the base's install never placed (A-R45-01).
+  const added = await linksTheBaseLacks(installer, plan.packages, base);
+  if (added.length > 0) {
+    const named = added.slice(0, NAMED).join('; ');
+    const more = added.length > NAMED ? `; and ${String(added.length - NAMED)} more` : '';
+    return { ok: false, at: 'plan', reason: `no dependency was installed: ${installer.lockfile} links ${named}${more}, which the base's ${installer.lockfile} does not, and a change may not add a workspace package where a check loads its dependencies` };
+  }
 
   const inputs = await inputFiles(tree, installer, isTree);
   const key = createHash('sha256');
-  key.update(`${installer.stack}\0${installer.image}\0${JSON.stringify(installer.steps)}\0${JSON.stringify(installer.env)}\n`);
+  key.update(`${installer.stack}\0${installer.image}\0${JSON.stringify(installer.steps)}\0${JSON.stringify(installer.env)}\0${JSON.stringify(installer.stripped)}\n`);
   for (const path of inputs) key.update(`${path}\0${sha256(await readFile(join(tree, ...path.split('/'))))}\n`);
   const dir = installPath(ctx.components.workspaces, ctx.run.id, key.digest('hex'));
 
@@ -245,7 +390,12 @@ async function install(
   for (const path of inputs) {
     const target = join(work, ...path.split('/'));
     await mkdir(dirname(target), { recursive: true });
-    await copyFile(join(tree, ...path.split('/')), target);
+    const input = installInput(installer, path, await readFile(join(tree, ...path.split('/'))));
+    if (!input.ok) {
+      await rm(building, { recursive: true, force: true });
+      return { ok: false, at: 'install', reason: `the install from ${installer.lockfile} did not run: ${input.reason}` };
+    }
+    await writeFile(target, input.bytes);
   }
   const spec: SandboxSpec = {
     image: installer.image,
@@ -294,10 +444,21 @@ async function install(
   }
 
   const trees = await dependencyTrees(work, treeNamer([installer]));
-  const escaped = await linkOut(work, trees);
+  const links = linksOf(plan.packages);
+  const escaped = await linkOut(work, trees, links);
   if (escaped !== null) {
     await rm(building, { recursive: true, force: true });
-    return { ok: false, at: 'install', reason: `the install from ${installer.lockfile} wrote ${escaped}, a link out of its dependency trees, so a check would load code the lockfile's hashes do not cover` };
+    return { ok: false, at: 'install', reason: `the install from ${installer.lockfile} wrote ${escaped}, a link out of its dependency trees that the lockfile does not declare to a workspace member, so a check would load code the lockfile's hashes do not cover` };
+  }
+  const unwritten = await linkUnwritten(work, links);
+  if (unwritten !== null) {
+    await rm(building, { recursive: true, force: true });
+    return { ok: false, at: 'install', reason: `the install from ${installer.lockfile} did not write ${unwritten}, a link its lockfile declares, so its record would name a link that is not there` };
+  }
+  const shadowed = await dependsOnALink(work, trees, links, installer.manifest);
+  if (shadowed !== null) {
+    await rm(building, { recursive: true, force: true });
+    return { ok: false, at: 'install', reason: `the install from ${installer.lockfile} wrote a package the lockfile does not describe: ${shadowed}, so code installed from the registry would load code the change can write` };
   }
   const baseText = (await isFile(join(base, installer.lockfile))) ? await readFile(join(base, installer.lockfile), 'utf8') : null;
   const baseRead = baseText === null ? null : lockedPackages(installer, baseText);
@@ -310,6 +471,7 @@ async function install(
     baseLockfileSha256: baseText === null ? null : sha256(baseText),
     lockfileDiff: lockfileDiff(plan.packages, baseRead?.ok === true ? baseRead.packages : []),
     installedTreeSha256: await installedDigest(work, trees),
+    links,
     collectedBy: 'runtime',
   };
   await writeFile(join(building, RECORD), JSON.stringify(record));

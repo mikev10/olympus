@@ -279,10 +279,17 @@ so it stays current:
   every package pinned by hash) in a sandbox of its own with no lifecycle
   scripts, and the checks run over that install with no network. A
   repository that declares dependencies under a policy granting no registry,
-  or with a lockfile that is missing or unhashed, is refused, and so is one
-  whose lockfile links a package to a directory of the repository (an npm or
-  pnpm workspace, a `file:` directory) or patches one: either would put code
-  the change can write where a check loads a dependency.
+  or with a lockfile that is missing or unhashed, is refused. An npm or pnpm
+  workspace installs from its root lockfile, each member linked where the
+  lockfile says, and no member's script runs. What is refused is a link that
+  would put code the change can write where a package installed from the
+  registry loads its own dependencies: a link under a name a registry
+  package depends on (read from the packages as installed, not from the
+  lockfile's word for it), a link to a directory the lockfile does not declare as
+  a member, a link the base's lockfile does not already hold (so a change
+  cannot add a workspace package), pnpm's `file:` directories, and pnpm's
+  patches. A `pnpm-lock.yaml` written by pnpm 11 or later is not read yet:
+  the install runs pnpm 10.
 - [examples/roles/](examples/roles): the instructions for each seat. A role
   named in the policy must have a file here. Point `FACTORY_ROLES_DIR` at a
   copy you own, outside the repository.

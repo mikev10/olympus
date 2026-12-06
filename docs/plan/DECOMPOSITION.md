@@ -3407,8 +3407,40 @@ accepted that for R34 (D-R34-11) until workspace support is safe.
 
 - Install a workspace from its root lockfile, with each package's scripts
   held to the same rules as a single package's.
+- The rule that replaces "no link at all" (A-R45-01): code installed from
+  the registry never resolves to code in the tree; code in the tree may link
+  to other code in the tree. A link is admitted only to a workspace member
+  the lockfile declares, never under a name a registry package in the
+  lockfile depends on, and never where the base's lockfile holds no such
+  link, so a change that adds a workspace package is refused, naming it.
+- pnpm installs with `--config.hoist-workspace-packages=false`, and every
+  manifest an install reads is a copy with its `scripts` removed: npm 10.9.8
+  runs a linked package's `prepare` despite `--ignore-scripts`.
 
-**Out of scope:** workspaces in other package managers.
+**Contract changes it opens with** (A-R45-01, confirmed 2026-12-05):
+`LockedPackage` gains `link`, the member a link entry points at;
+`DependencyInstaller` gains the manifest fields removed from the copies its
+install reads; `InstallRecord` gains `links`, every link the install wrote.
+
+**Done when:** an npm workspace and a pnpm workspace each install from the
+root lockfile through the real installer in its pinned image, pnpm's with
+the network open for corepack's fetch alone, and a check in one member loads
+another member and a registry package; a member's `prepare` leaves no mark
+under npm's declared install, where the same install over the manifests as
+written runs it; a link named as a registry package's dependency, a link to
+a directory that is not a member, a link the base's lockfile does not hold,
+a pnpm `file:` dependency and a `patchedDependencies` are each refused,
+naming the cause; pnpm's install puts no member where registry code loads
+from, where its default does; an install that writes a link its lockfile did
+not declare is refused; and the evidence names the links.
+
+**Out of scope:** workspaces in other package managers; a change that adds a
+workspace package; a lockfile the pinned pnpm cannot read. This repository's
+own is one: pnpm 12.3.4 writes two YAML documents, pnpm 10.18.3 refuses them,
+and pnpm 12.3.4 does not honour `--ignore-pnpmfile` or
+`--config.hoist-workspace-packages=false` as pnpm 10 does (D-R45-02). A unit
+of its own moves the pin, with each flag proved again, and the line runs on
+this repository after it.
 
 **Why M2:** a refused workspace cannot use the line at all, and R36b's
 fresh-clone claim should not exclude them.

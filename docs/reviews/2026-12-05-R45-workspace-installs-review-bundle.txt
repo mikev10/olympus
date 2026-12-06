@@ -1,0 +1,2546 @@
+BASE: reviewed/R44a
+HEAD: eba470f
+
+=== COMMITS ===
+eba470f Merge remote-tracking branch 'origin/v2' into unit/r45
+0183c22 R45: marked done in STATUS.md
+48d1f19 fix: the browse tests count their own browser containers, not the host's (#326)
+232bf49 amend: R44b takes the rubric point R44a's review handed it (D-R44a-05) (#335)
+d97f3b4 tooling: the review runner asks Gemini for medium thinking, now that low has been measured (D-TOOLING-31) (#334)
+9a4c319 R45: README states what installs and what is refused; decisions made while building; changeset
+c5c4b1b R45: conformance for workspace installs: links, member scripts, hashed code, and pnpm in its pinned image
+17f9df0 R45: this repository's own lockfile leaves the done-when (D-R45-02); pnpm 12 gets a unit of its own
+d4a9060 R45: workspace links are read under A-R45-01, scripts are stripped from the manifests an install reads, and the evidence names the links
+64d334b R45: A-R45-01 confirmed; the entry gains its rule, contract changes, and done-when
+3b1fab9 R45: record the boundary, what was run, and the proposed amendment (A-R45-01, unconfirmed)
+
+=== CHANGED ===
+ .changeset/r45-workspace-installs.md               |   8 +
+ .changeset/sandbox-browse-test-own-containers.md   |   5 +
+ README.md                                          |  14 +-
+ docs/decisions/R44a.md                             |  15 +
+ docs/decisions/R45.md                              | 240 +++++++++++++++
+ docs/decisions/README.md                           |   1 +
+ docs/decisions/tooling.md                          |   8 +
+ docs/plan/DECOMPOSITION.md                         |  46 ++-
+ docs/plan/STATUS.md                                |   2 +-
+ packages/adapters/src/framework.ts                 |  18 +-
+ packages/adapters/src/install.ts                   | 154 ++++++++--
+ packages/adapters/src/python/install.ts            |   6 +-
+ packages/adapters/src/stand-in.ts                  |   7 +-
+ packages/adapters/src/types.ts                     |  24 ++
+ packages/api/src/index.ts                          |   1 +
+ packages/api/src/install.ts                        | 102 ++++++-
+ packages/api/test/install.test.ts                  | 132 ++++++--
+ packages/conformance/src/registry/i3.ts            |   3 +
+ packages/conformance/src/registry/install.ts       |  10 +-
+ .../conformance/src/registry/workspace-install.ts  | 333 +++++++++++++++++++++
+ packages/sandbox/test/browse.test.ts               |  14 +-
+ packages/vault/src/local/vault.ts                  |   4 +-
+ packages/vault/src/types.ts                        |   7 +
+ packages/vault/test/local.test.ts                  |   5 +-
+ scripts/review-runner/cost.ts                      |   2 +-
+ scripts/review-runner/gemini.ts                    |   4 +-
+ scripts/review-runner/test/gemini.test.ts          |   4 +-
+ 27 files changed, 1083 insertions(+), 86 deletions(-)
+
+
+===== .changeset/r45-workspace-installs.md =====
+---
+"@olympus-ai/adapters": minor
+"@olympus-ai/api": minor
+"@olympus-ai/vault": minor
+"@olympus-ai/conformance": minor
+---
+
+npm and pnpm workspaces install from their root lockfile (R45, #138). A link is admitted only to a workspace member the lockfile declares, never under a name a package installed from the registry depends on, and never where the base's lockfile holds no such link, so a change cannot add a workspace package. Every manifest an install reads is a copy with its `scripts` removed, since npm runs a linked package's `prepare` despite `--ignore-scripts`; pnpm installs with `--config.hoist-workspace-packages=false`; a test runner that resolves out of the install is refused. `LockedPackage` gains `link`, `DependencyInstaller` gains `stripped`, and `InstallRecord` gains `links`.
+
+===== .changeset/sandbox-browse-test-own-containers.md =====
+---
+"@olympus-ai/sandbox": patch
+---
+
+The browse tests count their own browser containers, by a label only their provider sets, rather than every `browse-` container on the Docker host, so another suite or checkout running sandboxes at the same time no longer fails them. Test only.
+
+===== README.md =====
+diff --git a/README.md b/README.md
+index 0daec5d..9fab1e4 100644
+--- a/README.md
++++ b/README.md
+@@ -269,26 +269,32 @@ Policy decides what a run may do; anything it does not grant is unavailable.
+ [examples/](examples) holds a working set, and a test admits runs under it,
+ so it stays current:
+ 
+ - [examples/policy.yaml](examples/policy.yaml): a commented policy for a
+   supervised (L1) run. It caps every run at L1; a person approves the spec,
+   the acceptance tests, and the merge; the stations between run on their
+   evidence. It declares the build and review roles, and the four drafting
+   roles a run that drafts its spec or tests needs. Its `installRegistries`
+   lets the runtime install a repository's dependencies: before any check
+   runs, it installs the lockfile (`package-lock.json` or `pnpm-lock.yaml`,
+   every package pinned by hash) in a sandbox of its own with no lifecycle
+   scripts, and the checks run over that install with no network. A
+   repository that declares dependencies under a policy granting no registry,
+-  or with a lockfile that is missing or unhashed, is refused, and so is one
+-  whose lockfile links a package to a directory of the repository (an npm or
+-  pnpm workspace, a `file:` directory) or patches one: either would put code
+-  the change can write where a check loads a dependency.
++  or with a lockfile that is missing or unhashed, is refused. An npm or pnpm
++  workspace installs from its root lockfile, each member linked where the
++  lockfile says, and no member's script runs. What is refused is a link that
++  would put code the change can write where a package installed from the
++  registry loads its own dependencies: a link under a name a registry
++  package depends on, a link to a directory the lockfile does not declare as
++  a member, a link the base's lockfile does not already hold (so a change
++  cannot add a workspace package), pnpm's `file:` directories, and pnpm's
++  patches. A `pnpm-lock.yaml` written by pnpm 11 or later is not read yet:
++  the install runs pnpm 10.
+ - [examples/roles/](examples/roles): the instructions for each seat. A role
+   named in the policy must have a file here. Point `FACTORY_ROLES_DIR` at a
+   copy you own, outside the repository.
+ - [examples/rubrics/](examples/rubrics): what the critics of a drafting run
+   check a draft against. Point `FACTORY_RUBRICS_DIR` at a copy.
+ - [examples/run/](examples/run): the files `create` reads for one small
+   change: a spec, the acceptance tests, the verification manifest
+   (`verify.json`, the checks the runtime runs, one of which must fail on the
+   base commit), the spec's security part, and the task graph.
+
+===== packages/adapters/src/framework.ts =====
+diff --git a/packages/adapters/src/framework.ts b/packages/adapters/src/framework.ts
+index d195f64..56fa014 100644
+--- a/packages/adapters/src/framework.ts
++++ b/packages/adapters/src/framework.ts
+@@ -1,11 +1,11 @@
+ /**
+  * `TestFrameworkAdapter` for vitest and for jest. Parsing, comparison, and
+  * marker detection are the same for both — they share `expect`, the chai
+  * forms vitest adds are recorded as what they are, and each framework's own
+  * markers are detected in either — so the two differ only in enumeration.
+  */
+-import { stat } from 'node:fs/promises';
+-import { join } from 'node:path';
++import { realpath, stat } from 'node:fs/promises';
++import { join, sep } from 'node:path';
+ import { compareAssertions, extractAssertions } from './assertions.js';
+ import { jestSuites, treeRelative, vitestSelection, vitestSuites } from './discovery.js';
+ import { readRegularFile, SOURCE_FILE_CAP } from './files.js';
+@@ -35,49 +35,57 @@ function asArgument(test: string): string {
+ abstract class ExpectFrameworkAdapter implements TestFrameworkAdapter {
+   abstract readonly stack: string;
+   abstract readonly runner: string;
+   abstract invocation(tests: readonly string[] | null): readonly [string, ...string[]];
+   abstract selectSuites(dir: string, tests: readonly string[]): Promise<string[]>;
+   /** Whether a test's first parameter is the framework's test context, which can skip it: vitest's, not jest's `done`. */
+   protected abstract readonly testContext: boolean;
+   abstract enumerateSuites(dir: string): Promise<string[]>;
+ 
+   async parseAssertions(file: string): Promise<Assertion[]> {
+     return extractAssertions(await parseTestFile(file), file);
+   }
+ 
+   compareAssertions(before: Assertion[], after: Assertion[]): AssertionDelta {
+     return compareAssertions(before, after);
+   }
+ 
+   /** A vitest or jest skip is a method of the test context or the suite's globals, so only a suite can hold one. */
+   skipSources(dir: string): Promise<string[]> {
+     return this.enumerateSuites(dir);
+   }
+ 
+   async detectSkipMarkers(file: string): Promise<string[]> {
+     return extractSkipMarkers(await parseTestFile(file), this.testContext);
+   }
+ 
+   async enumerateCases(file: string): Promise<string[]> {
+     return extractCases(await parseTestFile(file), file);
+   }
+ 
+-  /** The runner is the install's copy of the framework; with none there, `node` exits 1 for a module it cannot find. */
++  /**
++   * The runner is the install's copy of the framework; with none there, `node` exits 1 for a module it cannot find.
++   * A runner that resolves out of the dependency tree it is named in is a workspace member linked under the
++   * framework's name: code of the tree, which the change can write, so it is no runner at all (I3, A-R45-01).
++   */
+   async missingRunner(tree: string): Promise<string | null> {
+-    const facts = await stat(join(tree, ...this.runner.split('/'))).catch(() => null);
+-    return facts?.isFile() === true ? null : `${this.stack}'s runner is not installed at ${this.runner}, so the check cannot start`;
++    const path = join(tree, ...this.runner.split('/'));
++    const facts = await stat(path).catch(() => null);
++    if (facts?.isFile() !== true) return `${this.stack}'s runner is not installed at ${this.runner}, so the check cannot start`;
++    const [real, installed] = await Promise.all([realpath(path), realpath(join(tree, this.runner.split('/')[0] ?? ''))]);
++    if (real.startsWith(`${installed}${sep}`)) return null;
++    return `${this.stack}'s runner at ${this.runner} is a link out of the install, to a directory of the tree the change can write, so the check cannot start`;
+   }
+ 
+   /** `line 3: expect(x).toBe(5)`. */
+   spell(a: Assertion): string {
+     const [subject = '', ...rest] = a.args;
+     const call = a.operator.endsWith('()') ? `${a.operator.slice(0, -2)}(${rest.join(', ')})` : `${a.operator} ${rest.join(', ')}`;
+     return `line ${String(a.line)}: expect(${subject}).${call}`;
+   }
+ }
+ 
+ /**
+  * Enumerates each tree with the rules of the vitest major that tree
+  * declares, so a base on vitest 3 and a head on vitest 4 are each counted
+  * the way their own runner would count them.
+  */
+
+===== packages/adapters/src/install.ts =====
+diff --git a/packages/adapters/src/install.ts b/packages/adapters/src/install.ts
+index 9b4bc5e..50962ab 100644
+--- a/packages/adapters/src/install.ts
++++ b/packages/adapters/src/install.ts
+@@ -1,15 +1,24 @@
+ /**
+  * The dependency installs the runtime runs before any check (R34, D-R34-06).
+  * Each is declared once, here: the lockfile it reads, the files copied into
+  * its sandbox, the image it is pinned to, the arguments, and how its
+  * lockfile lists each package and the hash it records. A policy names the
+  * registries the install may reach and nothing else about it (A-R34-01).
+  *
+  * No lifecycle script runs: npm's and pnpm's are disabled by flag, and pnpm's
+  * `.pnpmfile.cjs`, which pnpm executes despite `--ignore-scripts`, is
+  * disabled by its own flag and is never copied in. Every package must carry
+  * an integrity hash and resolve from a registry, so the installer verifies
+  * every byte it writes; a lockfile where one does not is refused (I5).
++ *
++ * A workspace installs from its root lockfile (R45, A-R45-01). Its members
++ * are linked, not downloaded, and a link is admitted only where code
++ * installed from the registry cannot resolve to it: its target is a member
++ * the lockfile declares, and no registry package depends on its name. pnpm
++ * is told not to hoist members beside the registry packages, where any of
++ * them could load one by name. Every manifest the install reads is a copy
++ * with its `scripts` removed, since npm runs a linked package's `prepare`
++ * whatever `--ignore-scripts` says.
+  */
+ import { DEPENDENCY_AUDIT_IMAGE, PNPM_AUDIT_VERSION } from './audit.js';
+ import { PIP_INSTALLER, UV_INSTALLER } from './python/install.js';
+@@ -40,120 +49,227 @@ const UNREACHABLE = /ECONNREFUSED|ECONNRESET|EAI_AGAIN|ENOTFOUND|ETIMEDOUT|EHOST
+ function failure(output: string): string | null {
+   if (HASH_FAILED.test(output)) return 'a package failed the integrity hash its lockfile records';
+   if (NO_LOCKFILE_MATCH.test(output)) return 'the lockfile does not match the manifest it was installed with';
+   if (UNREACHABLE.test(output)) return 'a granted registry could not be reached';
+   return null;
+ }
+ 
++/** Whether a lockfile key is a path inside a dependency tree. */
++function inTree(key: string): boolean {
++  return key.startsWith('node_modules/') || key.includes('/node_modules/');
++}
++
++/**
++ * `path` from the directory `from`, as a `/`-separated path relative to the
++ * tree's root, or null when it is absolute, leaves the root, or is the root.
++ */
++function inside(from: string, path: string): string | null {
++  if (path.startsWith('/') || path.includes('\\') || /^[A-Za-z]:/u.test(path)) return null;
++  const out: string[] = from === '' || from === '.' ? [] : from.split('/');
++  for (const segment of path.split('/')) {
++    if (segment === '' || segment === '.') continue;
++    if (segment !== '..') out.push(segment);
++    else if (out.pop() === undefined) return null;
++  }
++  return out.length === 0 ? null : out.join('/');
++}
++
++/** The fields by which an installed package names what it loads. */
++const DEPENDED = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const;
++
++/** Adds each name `entry` depends on to `names`, against `by`, the first package found depending on it. */
++function depends(names: Map<string, string>, by: string, entry: Record<string, unknown>): void {
++  for (const field of DEPENDED) {
++    const listed = entry[field];
++    if (!isRecord(listed)) continue;
++    for (const name of Object.keys(listed)) if (!names.has(name)) names.set(name, by);
++  }
++}
++
++/** Why a link under `name` puts tree code where hashed code loads from, or null (A-R45-01). */
++function shadows(names: ReadonlyMap<string, string>, name: string, target: string): string | null {
++  const by = names.get(name);
++  return by === undefined ? null : `it links ${name} to ${target} in the tree, and ${by}, installed from the registry, depends on ${name}, so hashed code would load code the change can write`;
++}
++
+ /**
+  * `package-lock.json`, lockfile version 2 or 3: `packages` keyed by install
+- * path. The root (`""`) is the project, a `link` is a workspace package in
+- * the tree, and an `inBundle` package arrives inside its parent's tarball,
+- * which is hashed; none of the three is downloaded on its own.
++ * path. The root (`""`) is the project, and an `inBundle` package arrives
++ * inside its parent's tarball, which is hashed; neither is downloaded on its
++ * own. A `link` is a symlink to a directory of the tree, and an entry outside
++ * `node_modules` is that directory: a workspace member, admitted only as the
++ * target of a link no registry package's dependency names (A-R45-01).
+  */
+ function npmPackages(document: unknown): ReturnType<DependencyInstaller['packages']> {
+   if (!isRecord(document)) return { ok: false, reason: 'package-lock.json is not a JSON object' };
+   const version = document.lockfileVersion;
+   if (version !== 2 && version !== 3) return { ok: false, reason: `package-lock.json is lockfile version ${JSON.stringify(version)}; only versions 2 and 3 record a hash per installed package` };
+   if (!isRecord(document.packages)) return { ok: false, reason: 'package-lock.json has no packages map' };
+-  const packages: LockedPackage[] = [];
++  const entries: Array<[string, Record<string, unknown>]> = [];
+   for (const [key, entry] of Object.entries(document.packages)) {
+     if (key === '') continue;
+     if (!isRecord(entry)) return { ok: false, reason: `package-lock.json's entry ${key} is not an object` };
+-    if (entry.inBundle === true) continue;
++    entries.push([key, entry]);
++  }
++  const byKey = new Map(entries);
++  // What hashed code loads by name: a link under one of these names would hand it code the change can write.
++  const depended = new Map<string, string>();
++  for (const [key, entry] of entries) if (inTree(key) && entry.link !== true) depends(depended, key, entry);
++  const linkKeys = entries.filter(([, entry]) => entry.link === true).map(([key]) => key);
++  const targeted = new Set<string>();
++  const packages: LockedPackage[] = [];
++  for (const [key, entry] of entries) {
++    if (entry.link !== true) continue;
++    const resolved = typeof entry.resolved === 'string' ? entry.resolved : null;
++    const target = resolved === null ? null : inside('', resolved);
++    if (target !== null) targeted.add(target);
++    const name = key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length);
++    const member = target === null ? undefined : byKey.get(target);
++    let unverifiable: string | null;
++    if (!inTree(key)) unverifiable = `it is a link at ${key}, outside every dependency tree`;
++    else if (target === null) unverifiable = `it links to ${resolved ?? 'a directory'}, which is not a directory inside the tree`;
++    else if (member === undefined || member.link === true || inTree(target)) unverifiable = `it links to ${target} in the tree, which the lockfile does not declare as a workspace member`;
++    else unverifiable = shadows(depended, name, target);
++    packages.push({ key, integrity: null, unverifiable, link: unverifiable === null && target !== null ? { path: key, target } : null });
++  }
++  for (const [key, entry] of entries) {
++    if (entry.link === true || entry.inBundle === true) continue;
++    // A member some link points at is the tree's own directory, as the root is: not a download, and judged with its link.
++    if (!inTree(key) && targeted.has(key)) continue;
+     const integrity = integrityOf(entry.integrity);
+-    // A link installs a symlink into the tree, and an entry outside node_modules is a directory of the tree: either puts
+-    // code the change can write where a check loads a dependency, whatever hash it carries (external review, codex-1, gemini-2).
++    const through = linkKeys.find((link) => key.startsWith(`${link}/`));
+     let unverifiable: string | null;
+-    if (entry.link === true) unverifiable = `it links to ${typeof entry.resolved === 'string' ? entry.resolved : 'a directory'} in the tree, not a registry download`;
+-    else if (!key.startsWith('node_modules/') && !key.includes('/node_modules/')) unverifiable = 'it is a directory of the tree, not a registry download';
++    // An entry outside node_modules that nothing links is a directory of the tree, and one below a link is written through it into the tree.
++    if (!inTree(key)) unverifiable = 'it is a directory of the tree, not a registry download';
++    else if (through !== undefined) unverifiable = `it is installed through the link ${through}, into a directory of the tree`;
+     else if (integrity === null) unverifiable = 'it records no integrity hash';
+     else unverifiable = typeof entry.resolved === 'string' ? notRegistry(entry.resolved) : null;
+-    packages.push({ key, integrity, unverifiable });
++    packages.push({ key, integrity, unverifiable, link: null });
+   }
+   return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
+ }
+ 
+ /**
+  * `pnpm-lock.yaml`, lockfile version 9: `packages` keyed by `name@version`,
+  * each with its `resolution`. A registry package's resolution is its
+  * integrity alone; a tarball, git, or directory resolution is not a
+- * registry download, whatever hash it carries.
++ * registry download, whatever hash it carries. `importers` are the workspace's
++ * members, and an importer's dependency on `link:` is a symlink to another:
++ * admitted only where its target is an importer and no registry package's
++ * dependency names it (A-R45-01). `file:` copies a directory of the tree into
++ * the install and stays refused.
+  */
+ function pnpmPackages(document: unknown): ReturnType<DependencyInstaller['packages']> {
+   if (!isRecord(document)) return { ok: false, reason: 'pnpm-lock.yaml is not a mapping' };
+   if (document.lockfileVersion !== '9.0') return { ok: false, reason: `pnpm-lock.yaml is lockfile version ${JSON.stringify(document.lockfileVersion)}; only 9.0 is read` };
+   // A patch changes a package after its tarball's hash is verified, from a file the change can write (external review, codex-2).
+   if (document.patchedDependencies !== undefined && document.patchedDependencies !== null) {
+     const patched = isRecord(document.patchedDependencies) ? Object.keys(document.patchedDependencies).join(', ') : 'an unreadable set';
+     return { ok: false, reason: `pnpm-lock.yaml declares patchedDependencies (${patched}), which change a package's code after its hash is verified` };
+   }
+   const packages: LockedPackage[] = [];
+-  // An importer's dependency on link: or file: is a directory of the tree, installed as a symlink into it (external review, codex-1).
++  // What hashed code loads by name: each registry package's peers, and what each installed copy resolved.
++  const depended = new Map<string, string>();
++  for (const [section, name] of [[document.packages, 'packages'], [document.snapshots, 'snapshots']] as const) {
++    if (section === undefined || section === null) continue;
++    if (!isRecord(section)) return { ok: false, reason: `pnpm-lock.yaml's ${name} is not a mapping` };
++    for (const [key, entry] of Object.entries(section)) {
++      if (!isRecord(entry)) return { ok: false, reason: `pnpm-lock.yaml's ${name} entry ${key} is not a mapping` };
++      depends(depended, key, entry);
++      if (Array.isArray(entry.transitivePeerDependencies)) for (const peer of entry.transitivePeerDependencies) if (typeof peer === 'string' && !depended.has(peer)) depended.set(peer, key);
++      // A registry package whose own dependency resolved to a directory of the tree: a peer a workspace package satisfied.
++      for (const field of DEPENDED) {
++        const listed = entry[field];
++        if (!isRecord(listed)) continue;
++        for (const [dep, resolved] of Object.entries(listed)) {
++          if (typeof resolved === 'string' && (resolved.startsWith('link:') || resolved.startsWith('file:'))) {
++            packages.push({ key: `${key} > ${dep}`, integrity: null, unverifiable: `it is installed from the registry and resolves ${dep} to ${resolved}, a directory of the tree`, link: null });
++          }
++        }
++      }
++    }
++  }
+   if (document.importers !== undefined && document.importers !== null) {
+     if (!isRecord(document.importers)) return { ok: false, reason: "pnpm-lock.yaml's importers is not a mapping" };
++    const members = new Set(Object.keys(document.importers).map((importer) => inside('', importer)).filter((dir) => dir !== null));
+     for (const [importer, deps] of Object.entries(document.importers)) {
+       if (!isRecord(deps)) return { ok: false, reason: `pnpm-lock.yaml's importer ${importer} is not a mapping` };
++      const from = inside('', importer) ?? '';
+       for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+         const listed = deps[field];
+         if (listed === undefined || listed === null) continue;
+         if (!isRecord(listed)) return { ok: false, reason: `pnpm-lock.yaml's importer ${importer} ${field} is not a mapping` };
+         for (const [name, dep] of Object.entries(listed)) {
+           const version = isRecord(dep) ? dep.version : undefined;
+           if (typeof version !== 'string') return { ok: false, reason: `pnpm-lock.yaml's importer ${importer} names ${name} with no version` };
+-          if (version.startsWith('link:') || version.startsWith('file:')) {
+-            packages.push({ key: `${importer} > ${name}`, integrity: null, unverifiable: `it is ${version}, a directory of the tree, not a registry download` });
++          const key = `${importer} > ${name}`;
++          // file: copies a directory of the tree into the install, where a hash covers nothing the change cannot rewrite (external review, codex-1).
++          if (version.startsWith('file:')) {
++            packages.push({ key, integrity: null, unverifiable: `it is ${version}, a directory of the tree, not a registry download`, link: null });
++          } else if (version.startsWith('link:')) {
++            const target = inside(from, version.slice('link:'.length));
++            let unverifiable: string | null;
++            if (target === null) unverifiable = `it is ${version}, which is not a directory inside the tree`;
++            else if (!members.has(target) || target === from) unverifiable = `it is ${version}, a directory of the tree the lockfile does not declare as a workspace member`;
++            else unverifiable = shadows(depended, name, target);
++            packages.push({ key, integrity: null, unverifiable, link: unverifiable === null && target !== null ? { path: `${from === '' ? '' : `${from}/`}node_modules/${name}`, target } : null });
+           }
+         }
+       }
+     }
+   }
+   if (document.packages === undefined || document.packages === null) return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
+-  if (!isRecord(document.packages)) return { ok: false, reason: "pnpm-lock.yaml's packages is not a mapping" };
+-  for (const [key, entry] of Object.entries(document.packages)) {
++  for (const [key, entry] of Object.entries(document.packages as Record<string, unknown>)) {
+     if (!isRecord(entry) || !isRecord(entry.resolution)) return { ok: false, reason: `pnpm-lock.yaml's entry ${key} has no resolution` };
+     const resolution = entry.resolution;
+     const integrity = integrityOf(resolution.integrity);
+     let unverifiable: string | null = integrity === null ? 'it records no integrity hash' : null;
+     if (typeof resolution.type === 'string') unverifiable = `it is a ${resolution.type} dependency, not a registry download`;
+     else if (typeof resolution.tarball === 'string') unverifiable ??= notRegistry(resolution.tarball);
+-    packages.push({ key, integrity, unverifiable });
++    packages.push({ key, integrity, unverifiable, link: null });
+   }
+   return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
+ }
+ 
+ /** The environment both installs run with: no prompt, no script, a home they may write. */
+ const ENV = Object.freeze({ HOME: '/tmp', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', npm_config_ignore_scripts: 'true' });
+ 
++/** No install needs a manifest's scripts, and one that reads none can run none (A-R45-01). */
++const STRIPPED = Object.freeze(['scripts']);
++
+ /** `npm ci`: the lockfile exactly, no script, no audit or funding request, no retry. */
+ export const NPM_INSTALLER: DependencyInstaller = Object.freeze({
+   stack: 'npm',
+   lockfile: 'package-lock.json',
+   format: 'json',
+   manifest: 'package.json',
+   files: Object.freeze(['package.json', 'package-lock.json']),
+   nested: 'package.json',
++  stripped: STRIPPED,
+   trees: NODE_DEPENDENCY_TREES,
+   image: DEPENDENCY_AUDIT_IMAGE,
+   steps: Object.freeze([Object.freeze(['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=0'] as const)] as const),
+   env: ENV,
+   packages: npmPackages,
+   failure,
+ });
+ 
+-/** `pnpm install --frozen-lockfile`: the lockfile exactly, no script, no pnpmfile, no retry. */
++/** `pnpm install --frozen-lockfile`: the lockfile exactly, no script, no pnpmfile, no retry, and no workspace member hoisted beside the registry packages. */
+ export const PNPM_INSTALLER: DependencyInstaller = Object.freeze({
+   stack: 'pnpm',
+   lockfile: 'pnpm-lock.yaml',
+   format: 'yaml',
+   manifest: 'package.json',
+   files: Object.freeze(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']),
+   nested: 'package.json',
++  stripped: STRIPPED,
+   trees: NODE_DEPENDENCY_TREES,
+   image: DEPENDENCY_AUDIT_IMAGE,
+-  steps: Object.freeze([Object.freeze(['corepack', `pnpm@${PNPM_AUDIT_VERSION}`, 'install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.fetch-retries=0'] as const)] as const),
++  steps: Object.freeze([Object.freeze([
++    'corepack', `pnpm@${PNPM_AUDIT_VERSION}`, 'install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.fetch-retries=0', '--config.hoist-workspace-packages=false',
++  ] as const)] as const),
+   env: ENV,
+   packages: pnpmPackages,
+   failure,
+ });
+ 
+ /** Every installer, by the lockfile that selects it. */
+
+===== packages/adapters/src/python/install.ts =====
+diff --git a/packages/adapters/src/python/install.ts b/packages/adapters/src/python/install.ts
+index 3f5ac96..a096bb8 100644
+--- a/packages/adapters/src/python/install.ts
++++ b/packages/adapters/src/python/install.ts
+@@ -30,65 +30,65 @@ const SHA256 = /^sha256:[0-9a-f]{64}$/u;
+ /**
+  * `uv.lock`, version 1. The project and its workspace members are not
+  * installed (`--no-install-workspace`); every other package must come from
+  * an `https` registry with a wheel, each wheel hashed.
+  */
+ function uvPackages(document: unknown): ReturnType<DependencyInstaller['packages']> {
+   if (typeof document !== 'string') return { ok: false, reason: 'uv.lock was not read as text' };
+   let lock: Record<string, unknown>;
+   try {
+     lock = parseToml(document);
+   } catch (error) {
+     return { ok: false, reason: `uv.lock is not TOML: ${error instanceof Error ? error.message : String(error)}` };
+   }
+   if (lock.version !== 1) return { ok: false, reason: `uv.lock is lockfile version ${JSON.stringify(lock.version)}; only version 1 is read` };
+   const manifest = isRecord(lock.manifest) ? lock.manifest : {};
+   const members = new Set(Array.isArray(manifest.members) ? manifest.members.filter((m): m is string => typeof m === 'string').map((m) => requirementName(m) ?? m) : []);
+   if (!Array.isArray(lock.package)) return { ok: true, packages: [] };
+   const packages: LockedPackage[] = [];
+   for (const entry of lock.package) {
+     if (!isRecord(entry) || typeof entry.name !== 'string' || typeof entry.version !== 'string' && entry.version !== undefined) return { ok: false, reason: 'uv.lock has a package with no name' };
+     const key = `${entry.name}@${typeof entry.version === 'string' ? entry.version : '(no version)'}`;
+     const source = isRecord(entry.source) ? entry.source : {};
+     const local = source.virtual ?? source.editable;
+     if (members.has(requirementName(entry.name) ?? entry.name) || local === '.') continue;
+     let unverifiable: string | null = null;
+     const wheels = Array.isArray(entry.wheels) ? entry.wheels : [];
+     const hashes = wheels.map((w) => (isRecord(w) && typeof w.hash === 'string' ? w.hash : null));
+     if (typeof source.registry !== 'string') unverifiable = `it comes from ${Object.keys(source).join(', ') || 'no source'}, not a registry`;
+     else if (!source.registry.startsWith('https://')) unverifiable = `it comes from ${source.registry}, not an https registry`;
+     else if (wheels.length === 0) unverifiable = 'it has no wheel, and building it from source runs its code';
+     else if (hashes.some((h) => h === null || !SHA256.test(h))) unverifiable = 'a wheel of it records no sha256 hash';
+     const integrity = hashes.every((h): h is string => h !== null) && hashes.length > 0 ? [...hashes].sort().join(' ') : null;
+-    packages.push({ key, integrity, unverifiable });
++    packages.push({ key, integrity, unverifiable, link: null });
+   }
+   return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
+ }
+ 
+ /**
+  * A hashed `requirements.txt`: one `name==version` per line with a
+  * `--hash=sha256:` for each file it may install. An option line, a URL, an
+  * editable, or a nested file is a document this installer does not read,
+  * since each names code from somewhere the hashes do not cover.
+  */
+ function pipPackages(document: unknown): ReturnType<DependencyInstaller['packages']> {
+   if (typeof document !== 'string') return { ok: false, reason: 'requirements.txt was not read as text' };
+   const packages: LockedPackage[] = [];
+   for (const { line, text } of requirementLines(document)) {
+     if (text.startsWith('-')) return { ok: false, reason: `requirements.txt line ${String(line)} is the option ${text.split(/\s/u)[0] ?? text}, which names packages or an index outside the file's hashes` };
+     const tokens = text.split(/\s+/u);
+     const hashes = tokens.filter((t) => t.startsWith('--hash=')).map((t) => t.slice('--hash='.length));
+     const other = tokens.filter((t) => t.startsWith('--') && !t.startsWith('--hash='));
+     if (other.length > 0) return { ok: false, reason: `requirements.txt line ${String(line)} passes ${other.join(' ')}` };
+     const spec = tokens.filter((t) => !t.startsWith('--')).join(' ');
+     const name = requirementName(spec);
+     if (name === undefined) return { ok: false, reason: `requirements.txt line ${String(line)} names no package` };
+     const pin = /^[A-Za-z0-9._-]+(?:\[[^\]]*\])?\s*==\s*([0-9][0-9A-Za-z.+!-]*)\s*(?:;.*)?$/u.exec(spec);
+     let unverifiable: string | null = null;
+     if (/@|:\/\//u.test(spec.split(';')[0] ?? '')) unverifiable = 'it is a direct reference, not a registry download';
+     else if (pin?.[1] === undefined) unverifiable = 'it is not pinned to one version with ==';
+     else if (hashes.length === 0) unverifiable = 'it records no hash';
+     else if (hashes.some((h) => !SHA256.test(h))) unverifiable = 'a hash of it is not sha256';
+-    packages.push({ key: `${name}@${pin?.[1] ?? '(unpinned)'}`, integrity: hashes.length === 0 ? null : [...hashes].sort().join(' '), unverifiable });
++    packages.push({ key: `${name}@${pin?.[1] ?? '(unpinned)'}`, integrity: hashes.length === 0 ? null : [...hashes].sort().join(' '), unverifiable, link: null });
+   }
+   return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
+ }
+@@ -109,42 +109,44 @@ function failure(output: string): string | null {
+ /** `uv.lock`: a copied virtualenv, then uv installs exactly the lockfile into it, building nothing and installing no project. */
+ export const UV_INSTALLER: DependencyInstaller = Object.freeze({
+   stack: 'uv',
+   lockfile: 'uv.lock',
+   format: 'text',
+   manifest: 'pyproject.toml',
+   files: Object.freeze(['pyproject.toml', 'uv.lock', '.python-version']),
+   nested: 'pyproject.toml',
++  stripped: Object.freeze([]),
+   trees: PYTHON_DEPENDENCY_TREES,
+   image: PYTHON_IMAGE,
+   steps: Object.freeze([
+     VENV,
+     Object.freeze(['uv', 'sync', '--frozen', '--no-install-workspace', '--no-build', '--all-extras', '--all-groups'] as const),
+   ] as const),
+   env: Object.freeze({
+     HOME: '/tmp', UV_CACHE_DIR: '/tmp/uv-cache', UV_NO_CONFIG: '1', UV_PYTHON_DOWNLOADS: 'never', UV_LINK_MODE: 'copy', UV_NO_PROGRESS: '1',
+   }),
+   packages: uvPackages,
+   failure,
+ });
+ 
+ /** A hashed `requirements.txt`: a copied virtualenv, then pip installs each pinned wheel by hash, and nothing it depends on unlisted. */
+ export const PIP_INSTALLER: DependencyInstaller = Object.freeze({
+   stack: 'pip',
+   lockfile: 'requirements.txt',
+   format: 'text',
+   manifest: 'pyproject.toml',
+   files: Object.freeze(['requirements.txt', '.python-version']),
+   nested: null,
++  stripped: Object.freeze([]),
+   trees: PYTHON_DEPENDENCY_TREES,
+   image: PYTHON_IMAGE,
+   steps: Object.freeze([
+     VENV,
+     Object.freeze([
+       '.venv/bin/python', '-I', '-m', 'pip', 'install', '--require-hashes', '--no-deps', '--only-binary', ':all:', '--no-input',
+       '--disable-pip-version-check', '--no-cache-dir', '-r', 'requirements.txt',
+     ] as const),
+   ] as const),
+   env: Object.freeze({ HOME: '/tmp', PIP_CONFIG_FILE: '/dev/null', PIP_NO_INPUT: '1', PIP_DISABLE_PIP_VERSION_CHECK: '1' }),
+   packages: pipPackages,
+   failure,
+ });
+
+===== packages/adapters/src/stand-in.ts =====
+diff --git a/packages/adapters/src/stand-in.ts b/packages/adapters/src/stand-in.ts
+index c446d6a..88783ca 100644
+--- a/packages/adapters/src/stand-in.ts
++++ b/packages/adapters/src/stand-in.ts
+@@ -80,43 +80,48 @@ export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
+ /** Stands in for Semgrep: its markers and report format, over `SEEDED_SINK`. Its rules are pinned, and it reads none of them. */
+ export const STAND_IN_STATIC_ANALYSIS_SCANNER: SecurityScanner = {
+   kind: 'static-analysis',
+   image: STAND_IN_STATIC_ANALYSIS_IMAGE,
+   markers: ['nosem'],
+   inTreeConfig: ['.semgrepignore'],
+   defaultConfig: null,
+   rulesProblem: semgrepRulesProblem,
+   ownInTree: [],
+   proof: null,
+   // It lists every file it read, as Semgrep's report does, so a run on it is held to the same account (D-R80-05).
+   scanned: semgrepScanned,
+   configFile: 'rules.yaml',
+   invocation: () => ['node', '-e', script(SEEDED_SINK, 'semgrep')],
+   completed: [0],
+   parse: parseSemgrepReport,
+ };
+ 
+ /**
+  * A stand-in for npm's install over a sandbox that runs no image (R34): a
+  * `node` script that reads `package-lock.json` in the install's working
+  * directory and copies each package it pins, by install path, from
+  * `registry`, a directory on the host laid out as an installed tree. A
+  * package the registry does not hold fails the install. It is selected by
+  * the lockfile npm's is, so the runtime plans, refuses, and records it as
+  * it does npm's; the graph builder declares it unsafe, so no run on it goes
+- * above L1. It fetches nothing and verifies no hash.
++ * above L1. It fetches nothing and verifies no hash. A `link` entry is
++ * written as npm writes one, a relative link to the directory it names, and
++ * that directory's own entry installs nothing (R45).
+  */
+ export function standInNpmInstaller(registry: string): DependencyInstaller {
+   const script = [
+     "const fs = require('node:fs'); const path = require('node:path');",
+     `const registry = ${JSON.stringify(registry)};`,
+     "const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));",
+     "for (const key of Object.keys(lock.packages).filter((k) => k !== '')) {",
++    '  const entry = lock.packages[key];',
++    "  if (entry.link === true) { fs.mkdirSync(path.dirname(key), { recursive: true }); fs.symlinkSync(path.relative(path.dirname(key), entry.resolved), key, 'dir'); continue; }",
++    "  if (!key.startsWith('node_modules/') && !key.includes('/node_modules/')) continue;",
+     '  const from = path.join(registry, ...key.split("/"));',
+     "  if (!fs.existsSync(from)) { console.error(`stand-in registry holds no ${key}`); process.exit(1); }",
+     '  fs.cpSync(from, key, { recursive: true, verbatimSymlinks: true });',
+     '}',
+   ].join('\n');
+   return Object.freeze({ ...NPM_INSTALLER, image: STAND_IN_INSTALL_IMAGE, steps: Object.freeze([Object.freeze(['node', '-e', script] as const)] as const) });
+ }
+ 
+ /** Not an image, as the stand-in scanners' are not. */
+
+===== packages/adapters/src/types.ts =====
+diff --git a/packages/adapters/src/types.ts b/packages/adapters/src/types.ts
+index 91750f1..ba26a1e 100644
+--- a/packages/adapters/src/types.ts
++++ b/packages/adapters/src/types.ts
+@@ -218,56 +218,80 @@ export type InstallStack = 'npm' | 'pnpm' | 'uv' | 'pip';
+ /** One argument vector an install runs. */
+ export type InstallStep = readonly [string, ...string[]];
+ 
+ /**
+  * One package a lockfile pins: its key in the lockfile, the integrity hash
+  * the lockfile records for it, and why an install could not verify it
+  * against that hash, or null when it can (D-R34-06).
++ *
++ * A link is not a download and carries no hash: `link` names where the
++ * install writes it and the workspace member it points at, both `/`-separated
++ * and relative to the tree's root, and is null for every download
++ * (A-R45-01). A link is verifiable only where its target is a member the same
++ * lockfile declares and no package installed from the registry depends on its
++ * name, so that hashed code never resolves to code the change can write (I3).
+  */
+ export interface LockedPackage {
+   readonly key: string;
+   readonly integrity: string | null;
+   readonly unverifiable: string | null;
++  readonly link: LockedLink | null;
++}
++
++/** A link an install writes into a dependency tree, to a workspace member of the same tree (A-R45-01). */
++export interface LockedLink {
++  /** Where the install writes the link, e.g. `node_modules/@scope/name`. */
++  readonly path: string;
++  /** The member's directory, e.g. `packages/name`. */
++  readonly target: string;
+ }
+ 
+ /**
+  * The runtime's dependency install for one stack (A-R34-02), declared once
+  * beside the dependency audit (R13a). The runtime runs it, never a seat: in
+  * a sandbox of its own whose egress is the registries policy grants, over a
+  * copy of `files` and nothing else of the tree, with no lifecycle script.
+  * What it writes under `trees` is what every check runs over (I3).
+  */
+ export interface DependencyInstaller {
+   readonly stack: InstallStack;
+   /** The lockfile, by its name at the tree's root. */
+   readonly lockfile: string;
+   /**
+    * How the runtime parses the lockfile before `packages` reads it
+    * (D-R34-07); `text` hands `packages` the lockfile's text, for a format
+    * the installer reads itself (TOML, a requirements file).
+    */
+   readonly format: 'json' | 'yaml' | 'text';
+   /** The root manifest that declares this stack's dependencies; a tree holding it and no lockfile is refused. */
+   readonly manifest: string;
+   /** The root files copied into the install's sandbox, the lockfile among them. */
+   readonly files: readonly string[];
+   /** A file name copied from every directory below the root outside a dependency tree (workspace manifests), or null. */
+   readonly nested: string | null;
++  /**
++   * The top-level fields removed from every copy of `manifest` and `nested`
++   * the install reads, which are then JSON objects (A-R45-01). npm and pnpm
++   * name `scripts`: an install needs none, and npm runs a linked package's
++   * `prepare` whatever `--ignore-scripts` says. Empty where the manifest is
++   * copied as written.
++   */
++  readonly stripped: readonly string[];
+   /** The dependency trees the install writes, by directory name, found at any depth. */
+   readonly trees: readonly string[];
+   /** `name@sha256:<digest>`. */
+   readonly image: string;
+   /**
+    * The argument vectors the install runs, in order, in one sandbox,
+    * stopping at the first that exits non-zero (A-R29-02).
+    */
+   readonly steps: readonly [InstallStep, ...InstallStep[]];
+   readonly env: Readonly<Record<string, string>>;
+   /**
+    * Every package the parsed lockfile pins, or why the document is not a
+    * lockfile this installer reads. Never an empty list for a document it
+    * could not read (I5).
+    */
+   packages(document: unknown): { readonly ok: true; readonly packages: readonly LockedPackage[] } | { readonly ok: false; readonly reason: string };
+   /** The cause a failed install's output names, where it names one the runtime knows; null otherwise. */
+   failure(output: string): string | null;
+ }
+
+===== packages/api/src/index.ts =====
+diff --git a/packages/api/src/index.ts b/packages/api/src/index.ts
+index 35a3f63..a0ac9ea 100644
+--- a/packages/api/src/index.ts
++++ b/packages/api/src/index.ts
+@@ -37,6 +37,7 @@ export {
+ } from './workspace.js';
+ export { boundTo, egressFor, evidenceFactsOf, integrateEscalations, readIntegration, taskGraphGrant, UNANALYSED_TESTS, unreferencedEvidence, type GateFailedCheck, type GateFailure, type LineArtifacts } from './line.js';
+ export { builderModels, manifestDraftPath, criticNote, NOT_DRAFTING, readCriticResult, specDraftPaths, type DraftingContext, type DraftingDrivers } from './drafting.js';
++export { installInput } from './install.js';
+ export { DEFAULT_RUBRICS_DIRECTORY, RUBRIC_MAX_BYTES, type ReadRubric } from './rubrics.js';
+ export { boundGraph, graphDraftPath, parseDraftedGraph, type GraphBound, type GraphDraftProblem } from './planning.js';
+ export { buildManifest, declarationsDraftPath, draftedCheckIds, manifestBytes, parseDeclarations, seedOf, type TestDeclaration } from './declarations.js';
+
+===== packages/api/src/install.ts =====
+diff --git a/packages/api/src/install.ts b/packages/api/src/install.ts
+index 786bdaa..b490028 100644
+--- a/packages/api/src/install.ts
++++ b/packages/api/src/install.ts
+@@ -1,23 +1,31 @@
+ /**
+  * The runtime's dependency install (R34). Before the base run and before any
+  * check of a task, the runtime installs from the tree's lockfile in a sandbox
+  * of its own, into a directory of the run's it owns, and replaces every
+  * dependency tree the tree holds with that install. No seat runs it and none
+  * writes its output: the runner a suite check starts is the install's, never
+  * what a task wrote (I1, I3).
+  *
+  * The install's sandbox mounts a copy of the files the installer declares and
+  * nothing else of the tree, reaches the registries policy grants and nothing
+  * else (A-R34-01, I4), and runs no lifecycle script. Every package is verified
+  * against the hash its lockfile records; a lockfile that records none, a
+  * second lockfile, an unsupported one, or a manifest with none is refused,
+  * naming it (I5). The install reaches the checks inside the tree they mount
+  * read-only, since the sandbox refuses a mount nested in another (D-R34-03).
++ *
++ * A workspace installs from its root lockfile (R45, A-R45-01). Its members
++ * are linked into the dependency trees, and the links are the only ones that
++ * may leave them: each is one the lockfile declares, to a member it declares,
++ * and one the base's lockfile already held, so a change cannot add a package
++ * under a name some hashed package loads. Every manifest the install reads
++ * is a copy with the fields its installer names removed, `scripts` among
++ * them, so no member's script runs whatever the package manager does.
+  */
+ import { createHash, randomUUID } from 'node:crypto';
+-import { copyFile, cp, mkdir, readdir, readFile, readlink, rename, rm, stat, writeFile } from 'node:fs/promises';
++import { cp, mkdir, readdir, readFile, readlink, rename, rm, stat, writeFile } from 'node:fs/promises';
+ import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+-import { UNSUPPORTED_LOCKFILES, VCS_DIRECTORIES, type DependencyInstaller, type LockedPackage } from '@olympus-ai/adapters';
++import { UNSUPPORTED_LOCKFILES, VCS_DIRECTORIES, type DependencyInstaller, type LockedLink, type LockedPackage } from '@olympus-ai/adapters';
+ import type { StationId, TaskId } from '@olympus-ai/core';
+ import type { SandboxHandle, SandboxSpec } from '@olympus-ai/sandbox';
+ import type { InstallRecord } from '@olympus-ai/vault';
+@@ -104,70 +112,120 @@ function treeNamer(installers: readonly DependencyInstaller[]): (name: string) =
+ /**
+  * Every dependency tree under `root`, by its path relative to it, outside VCS
+  * directories. Not entered. A link named as a tree is one too: Node resolves
+  * through it as through a directory, so it is removed with the rest
+  * (external review, gemini-1).
+  */
+ async function dependencyTrees(root: string, isTree: (name: string) => boolean, at = ''): Promise<string[]> {
+   const out: string[] = [];
+   for (const entry of await readdir(join(root, ...at.split('/').filter(Boolean)), { withFileTypes: true })) {
+     if (VCS_DIRECTORIES.has(entry.name)) continue;
+     const path = at === '' ? entry.name : `${at}/${entry.name}`;
+     if (isTree(entry.name) && (entry.isDirectory() || entry.isSymbolicLink())) out.push(path);
+     else if (entry.isDirectory()) out.push(...(await dependencyTrees(root, isTree, path)));
+   }
+   return out;
+ }
+ 
+ /**
+- * The first link under the install's trees whose target leaves them, as
+- * `path -> target`, or null. A link out of the install resolves, in the tree
+- * the checks run over, to code the change can write, which no lockfile hash
+- * covers (external review, codex-1, gemini-2, gemini-3).
++ * The first link under the install's trees that is neither inside them nor
++ * one `declared`, as `path -> target`, or null. A link out of the install
++ * resolves, in the tree the checks run over, to code the change can write,
++ * which no lockfile hash covers (external review, codex-1, gemini-2,
++ * gemini-3). The links a lockfile declares to its workspace's members are the
++ * exception, each at its own path and to its own member (A-R45-01); a link
++ * that reaches a member through one of them, as a `.bin` entry for a
++ * member's command would, is refused with the rest, so no member's file
++ * becomes a command a check runs by name.
+  */
+-async function linkOut(root: string, trees: readonly string[]): Promise<string | null> {
+-  const inside = (absolute: string): boolean => trees.some((t) => {
+-    const base = resolve(root, ...t.split('/'));
++async function linkOut(root: string, trees: readonly string[], declared: readonly LockedLink[]): Promise<string | null> {
++  const under = (absolute: string, path: string): boolean => {
++    const base = resolve(root, ...path.split('/'));
+     return absolute === base || absolute.startsWith(`${base}${sep}`);
+-  });
++  };
++  const members = new Map(declared.map((link) => [link.path, resolve(root, ...link.target.split('/'))]));
++  const inside = (absolute: string): boolean => trees.some((t) => under(absolute, t)) && !declared.some((link) => under(absolute, link.path));
+   const walk = async (at: string): Promise<string | null> => {
+     for (const entry of await readdir(join(root, ...at.split('/')), { withFileTypes: true })) {
+       const path = `${at}/${entry.name}`;
+       const absolute = join(root, ...path.split('/'));
+       if (entry.isSymbolicLink()) {
+         const target = await readlink(absolute);
+-        if (isAbsolute(target) || !inside(resolve(dirname(absolute), target))) return `${path} -> ${target}`;
++        const to = isAbsolute(target) ? null : resolve(dirname(absolute), target);
++        if (to !== null && members.get(path) === to) continue;
++        if (to === null || !inside(to)) return `${path} -> ${target}`;
+       } else if (entry.isDirectory()) {
+         const found = await walk(path);
+         if (found !== null) return found;
+       }
+     }
+     return null;
+   };
+   for (const tree of trees) {
+     const found = await walk(tree);
+     if (found !== null) return found;
+   }
+   return null;
+ }
+ 
+ /** Every file the installer reads that `tree` holds: its root files, and its nested manifest in every directory outside a dependency tree. */
+ async function inputFiles(tree: string, installer: DependencyInstaller, isTree: (name: string) => boolean): Promise<string[]> {
+   const files: string[] = [];
+   for (const name of installer.files) if (await isFile(join(tree, name))) files.push(name);
+   const nested = installer.nested;
+   if (nested === null) return files;
+   const walk = async (at: string): Promise<void> => {
+     for (const entry of await readdir(join(tree, ...at.split('/')), { withFileTypes: true })) {
+       if (!entry.isDirectory() || VCS_DIRECTORIES.has(entry.name) || isTree(entry.name)) continue;
+       const path = at === '' ? entry.name : `${at}/${entry.name}`;
+       if (await isFile(join(tree, path, nested))) files.push(`${path}/${nested}`);
+       await walk(path);
+     }
+   };
+   await walk('');
+   return files.sort();
+ }
+ 
++/**
++ * The bytes of `path` as the install reads it: a manifest with the fields its
++ * installer names removed, anything else as it is (A-R45-01). A manifest that
++ * is not a JSON object cannot have a field removed and is refused, never
++ * copied as written.
++ */
++export function installInput(installer: DependencyInstaller, path: string, bytes: Buffer): { readonly ok: true; readonly bytes: Buffer } | { readonly ok: false; readonly reason: string } {
++  const name = path.slice(path.lastIndexOf('/') + 1);
++  if (installer.stripped.length === 0 || (name !== installer.manifest && name !== installer.nested)) return { ok: true, bytes };
++  let document: unknown;
++  try {
++    document = JSON.parse(bytes.toString('utf8')) as unknown;
++  } catch {
++    document = null;
++  }
++  if (typeof document !== 'object' || document === null || Array.isArray(document)) {
++    return { ok: false, reason: `${path} is not a JSON object, so its ${installer.stripped.join(', ')} cannot be removed before the install reads it` };
++  }
++  const kept = Object.fromEntries(Object.entries(document).filter(([field]) => !installer.stripped.includes(field)));
++  return { ok: true, bytes: Buffer.from(JSON.stringify(kept)) };
++}
++
++/** The links `packages` declares to workspace members, by path. */
++function linksOf(packages: readonly LockedPackage[]): LockedLink[] {
++  return packages.flatMap((p) => (p.link === null ? [] : [{ path: p.link.path, target: p.link.target }])).sort((a, b) => a.path.localeCompare(b.path));
++}
++
++/**
++ * The links the lockfile declares that the base's lockfile does not, each as
++ * `path -> target` (A-R45-01). A base with no lockfile, or one that does not
++ * read, holds none.
++ */
++async function linksTheBaseLacks(installer: DependencyInstaller, packages: readonly LockedPackage[], base: string): Promise<string[]> {
++  const links = linksOf(packages);
++  if (links.length === 0) return [];
++  const baseText = (await isFile(join(base, installer.lockfile))) ? await readFile(join(base, installer.lockfile), 'utf8') : null;
++  const baseRead = baseText === null ? null : lockedPackages(installer, baseText);
++  const held = new Set((baseRead?.ok === true ? linksOf(baseRead.packages) : []).map((l) => `${l.path}\0${l.target}`));
++  return links.filter((l) => !held.has(`${l.path}\0${l.target}`)).map((l) => `${l.path} -> ${l.target}`);
++}
++
+ /** The lockfile's diff against the base's, by package key. A base lockfile that does not read is diffed as empty. */
+ function lockfileDiff(head: readonly LockedPackage[], base: readonly LockedPackage[]): InstallRecord['lockfileDiff'] {
+   const before = new Map(base.map((p) => [p.key, p.integrity]));
+@@ -199,36 +257,43 @@ export type InstallOutcome =
+ /**
+  * Replaces every dependency tree in `tree` with the runtime's install of its
+  * lockfile, made once per run for each set of inputs (D-R34-08). `tree` is a
+  * tree the runtime built for checks to run over. A tree that declares
+  * nothing to install keeps no dependency tree at all, so what the base
+  * installed never decides a check (D-R34-04).
+  */
+ export async function installInto(ctx: LineContext, tree: string, base: string, taskId: TaskId | null, station: StationId): Promise<InstallOutcome> {
+   const { installers } = ctx.components;
+   const isTree = treeNamer(installers);
+   for (const path of await dependencyTrees(tree, isTree)) await rm(join(tree, ...path.split('/')), { recursive: true, force: true });
+   const plan = await planInstall(tree, installers, ctx.policy.installRegistries);
+   if (plan.kind === 'none') return { ok: true, install: null, trees: [] };
+   if (plan.kind === 'refused') return { ok: false, at: 'plan', reason: `no dependency was installed: ${plan.reason}` };
+   const { installer } = plan;
++  // A link the base did not hold is a package the change added, under a name the base's install never placed (A-R45-01).
++  const added = await linksTheBaseLacks(installer, plan.packages, base);
++  if (added.length > 0) {
++    const named = added.slice(0, NAMED).join('; ');
++    const more = added.length > NAMED ? `; and ${String(added.length - NAMED)} more` : '';
++    return { ok: false, at: 'plan', reason: `no dependency was installed: ${installer.lockfile} links ${named}${more}, which the base's ${installer.lockfile} does not, and a change may not add a workspace package where a check loads its dependencies` };
++  }
+ 
+   const inputs = await inputFiles(tree, installer, isTree);
+   const key = createHash('sha256');
+-  key.update(`${installer.stack}\0${installer.image}\0${JSON.stringify(installer.steps)}\0${JSON.stringify(installer.env)}\n`);
++  key.update(`${installer.stack}\0${installer.image}\0${JSON.stringify(installer.steps)}\0${JSON.stringify(installer.env)}\0${JSON.stringify(installer.stripped)}\n`);
+   for (const path of inputs) key.update(`${path}\0${sha256(await readFile(join(tree, ...path.split('/'))))}\n`);
+   const dir = installPath(ctx.components.workspaces, ctx.run.id, key.digest('hex'));
+ 
+   let record: InstallRecord;
+   if (await isFile(join(dir, RECORD))) {
+     record = JSON.parse(await readFile(join(dir, RECORD), 'utf8')) as InstallRecord;
+   } else {
+     const made = await install(ctx, plan, inputs, tree, base, dir, taskId, station);
+     if (!made.ok) return made;
+     record = made.install;
+   }
+   const trees = await dependencyTrees(join(dir, ROOT), isTree);
+   for (const path of trees) {
+     await cp(join(dir, ROOT, ...path.split('/')), join(tree, ...path.split('/')), { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
+   }
+   return { ok: true, install: record, trees };
+ }
+@@ -236,90 +301,97 @@ export async function installInto(ctx: LineContext, tree: string, base: string,
+ async function install(
+   ctx: LineContext, plan: Extract<InstallPlan, { kind: 'install' }>, inputs: readonly string[], tree: string, base: string, dir: string, taskId: TaskId | null, station: StationId,
+ ): Promise<{ ok: true; install: InstallRecord } | { ok: false; at: 'provision' | 'install'; reason: string }> {
+   const { installer } = plan;
+   const { sandbox, workspaces, profile, vault } = ctx.components;
+   // Built beside its final place and renamed in, so two tasks installing the same inputs at once never share a directory.
+   const building = `${dir}.${randomUUID()}`;
+   const work = join(building, ROOT);
+   await mkdir(work, { recursive: true, mode: 0o700 });
+   for (const path of inputs) {
+     const target = join(work, ...path.split('/'));
+     await mkdir(dirname(target), { recursive: true });
+-    await copyFile(join(tree, ...path.split('/')), target);
++    const input = installInput(installer, path, await readFile(join(tree, ...path.split('/'))));
++    if (!input.ok) {
++      await rm(building, { recursive: true, force: true });
++      return { ok: false, at: 'install', reason: `the install from ${installer.lockfile} did not run: ${input.reason}` };
++    }
++    await writeFile(target, input.bytes);
+   }
+   const spec: SandboxSpec = {
+     image: installer.image,
+     mounts: { workspace: { source: work, target: '/workspace', mode: 'rw' }, others: [] },
+     // The install's egress is the registries policy grants, and no other sandbox's is (A-R34-01).
+     egress: { mode: 'allowlist', allow: [...ctx.policy.installRegistries] },
+     limits: profile === null ? { cpus: 0, memoryMb: 0, pids: 0, wallClockMs: INSTALL_TIMEOUT_MS } : { ...profile.limits, wallClockMs: INSTALL_TIMEOUT_MS },
+     user: { ...workspaces.user },
+   };
+   let handle: SandboxHandle;
+   try {
+     handle = await sandbox.provision(spec);
+   } catch (error) {
+     await rm(building, { recursive: true, force: true });
+     return { ok: false, at: 'provision', reason: `the install's sandbox could not be provisioned: ${error instanceof Error ? error.message : String(error)}` };
+   }
+   // The install's sandbox has a proxy: opened in the record before a step runs in it (A-R41-01).
+   let opened: string | null;
+   try {
+     opened = await openEgress({ vault, runId: ctx.run.id, taskId, station }, spec);
+   } catch (error) {
+     await sandbox.destroy(handle).catch(() => undefined);
+     await rm(building, { recursive: true, force: true });
+     throw error;
+   }
+   let failed: string | undefined;
+   try {
+     // Each step in turn, in the one sandbox, stopping at the first that fails (A-R29-02).
+     for (const [index, step] of installer.steps.entries()) {
+       const exec = await sandbox.exec(handle, [...step], { env: { ...installer.env } });
+       if (exec.exitCode === 0) continue;
+       const cause = installer.failure(`${exec.stdout}\n${exec.stderr}`) ?? `step ${String(index + 1)} of ${String(installer.steps.length)} (${step[0]}) exited ${String(exec.exitCode)}`;
+       failed = `the install from ${installer.lockfile} failed: ${cause}`;
+       break;
+     }
+   } catch (error) {
+     failed = `the install from ${installer.lockfile} did not run: ${error instanceof Error ? error.message : String(error)}`;
+   } finally {
+     // Whatever the install's proxy decided is recorded, as every sandbox's is (D-P14-04).
+     const { egress } = await sandbox.destroy(handle);
+     await recordEgress({ vault, runId: ctx.run.id, taskId, station }, egress, opened);
+   }
+   if (failed !== undefined) {
+     await rm(building, { recursive: true, force: true });
+     return { ok: false, at: 'install', reason: failed };
+   }
+ 
+   const trees = await dependencyTrees(work, treeNamer([installer]));
+-  const escaped = await linkOut(work, trees);
++  const links = linksOf(plan.packages);
++  const escaped = await linkOut(work, trees, links);
+   if (escaped !== null) {
+     await rm(building, { recursive: true, force: true });
+-    return { ok: false, at: 'install', reason: `the install from ${installer.lockfile} wrote ${escaped}, a link out of its dependency trees, so a check would load code the lockfile's hashes do not cover` };
++    return { ok: false, at: 'install', reason: `the install from ${installer.lockfile} wrote ${escaped}, a link out of its dependency trees that the lockfile does not declare to a workspace member, so a check would load code the lockfile's hashes do not cover` };
+   }
+   const baseText = (await isFile(join(base, installer.lockfile))) ? await readFile(join(base, installer.lockfile), 'utf8') : null;
+   const baseRead = baseText === null ? null : lockedPackages(installer, baseText);
+   const record: InstallRecord = {
+     stack: installer.stack,
+     lockfile: installer.lockfile,
+     image: installer.image,
+     steps: installer.steps.map((step) => [...step]),
+     lockfileSha256: sha256(plan.lockfileText),
+     baseLockfileSha256: baseText === null ? null : sha256(baseText),
+     lockfileDiff: lockfileDiff(plan.packages, baseRead?.ok === true ? baseRead.packages : []),
+     installedTreeSha256: await installedDigest(work, trees),
++    links,
+     collectedBy: 'runtime',
+   };
+   await writeFile(join(building, RECORD), JSON.stringify(record));
+   try {
+     await rename(building, dir);
+   } catch {
+     // Another task installed the same inputs first; its install is the same lockfile's, so it is used.
+     await rm(building, { recursive: true, force: true });
+     if (!(await isFile(join(dir, RECORD)))) throw new Error(`install: ${dir} was neither made by this install nor by another`);
+     return { ok: true, install: JSON.parse(await readFile(join(dir, RECORD), 'utf8')) as InstallRecord };
+   }
+   return { ok: true, install: record };
+ }
+
+===== packages/api/test/install.test.ts =====
+diff --git a/packages/api/test/install.test.ts b/packages/api/test/install.test.ts
+index df6d2fe..109c35f 100644
+--- a/packages/api/test/install.test.ts
++++ b/packages/api/test/install.test.ts
+@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import { hashedLockfile, INSTALLERS, NPM_INSTALLER, PNPM_INSTALLER } from '@olympus-ai/adapters';
+ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+-import { lockedPackages, planInstall } from '../src/install.js';
++import { installInput, lockedPackages, planInstall } from '../src/install.js';
+ 
+ const GRANTED = ['registry.npmjs.org'];
+ const HASH = `sha512-${'A'.repeat(86)}==`;
+@@ -36,133 +36,219 @@ async function refusal(registries = GRANTED): Promise<string> {
+ describe('planInstall (D-R34-04)', () => {
+   test('a tree with no manifest and no lockfile has nothing to install, granted or not', async () => {
+     await files({ 'hello.txt': 'x', 'node_modules/left/index.js': '' });
+     expect(await planInstall(root, INSTALLERS, [])).toEqual({ kind: 'none' });
+   });
+ 
+   test('a manifest with no lockfile is refused, naming the manifest', async () => {
+     await files({ 'package.json': '{}' });
+     expect(await refusal()).toMatch(/package\.json and no lockfile/);
+   });
+ 
+   test('a lockfile with no registry granted is refused, naming the policy field (I4)', async () => {
+     await files({ 'package.json': '{}', 'package-lock.json': hashedLockfile('x', ['node_modules/a']) });
+     expect(await refusal([])).toMatch(/installRegistries is empty/);
+   });
+ 
+   test('several lockfiles, and an unsupported one, are refused, naming each', async () => {
+     await files({ 'package.json': '{}', 'package-lock.json': hashedLockfile('x', []), 'yarn.lock': '' });
+     expect(await refusal()).toMatch(/package-lock\.json and yarn\.lock/);
+     await rm(join(root, 'package-lock.json'));
+     expect(await refusal()).toMatch(/yarn\.lock is a lockfile no installer reads/);
+   });
+ 
+   test('a lockfile with a package it records no hash for is refused, naming the package', async () => {
+     const lock = JSON.parse(hashedLockfile('x', ['node_modules/a', 'node_modules/b'])) as { packages: Record<string, Record<string, unknown>> };
+     delete lock.packages['node_modules/b']?.integrity;
+     await files({ 'package.json': '{}', 'package-lock.json': JSON.stringify(lock) });
+     expect(await refusal()).toMatch(/node_modules\/b \(it records no integrity hash\)/);
+   });
+ 
+   test('a hashed lockfile with a registry granted is installed by its installer', async () => {
+     await files({ 'package.json': '{}', 'package-lock.json': hashedLockfile('x', ['node_modules/a']) });
+     const plan = await planInstall(root, INSTALLERS, GRANTED);
+-    expect(plan).toMatchObject({ kind: 'install', installer: NPM_INSTALLER, packages: [{ key: 'node_modules/a', integrity: HASH, unverifiable: null }] });
++    expect(plan).toMatchObject({ kind: 'install', installer: NPM_INSTALLER, packages: [{ key: 'node_modules/a', integrity: HASH, unverifiable: null, link: null }] });
+   });
+ });
+ 
+ describe('the installers read their lockfiles (D-R34-06)', () => {
+-  test('npm: a file or git dependency cannot be verified; a workspace link is refused (codex-1); a bundled package arrives inside its parent, whose tarball is hashed', () => {
++  test('npm: a file or git dependency cannot be verified; a link to a directory the lockfile does not declare is refused (codex-1); a bundled package arrives inside its parent, whose tarball is hashed', () => {
+     const read = lockedPackages(NPM_INSTALLER, JSON.stringify({
+       lockfileVersion: 3,
+       packages: {
+         '': { name: 'x' },
+         'node_modules/ws': { resolved: 'packages/ws', link: true },
+         'node_modules/a': { resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz', integrity: HASH },
+         'node_modules/a/node_modules/inner': { inBundle: true },
+         'node_modules/local': { resolved: 'file:local-1.0.0.tgz', integrity: HASH },
+         'node_modules/git': { resolved: 'git+ssh://git@example.com/x.git#abc' },
+       },
+     }));
+     expect(read).toEqual({
+       ok: true,
+       packages: [
+-        { key: 'node_modules/a', integrity: HASH, unverifiable: null },
+-        { key: 'node_modules/git', integrity: null, unverifiable: 'it records no integrity hash' },
+-        { key: 'node_modules/local', integrity: HASH, unverifiable: 'it resolves from file:local-1.0.0.tgz, not from a registry' },
+-        { key: 'node_modules/ws', integrity: null, unverifiable: 'it links to packages/ws in the tree, not a registry download' },
++        { key: 'node_modules/a', integrity: HASH, unverifiable: null, link: null },
++        { key: 'node_modules/git', integrity: null, unverifiable: 'it records no integrity hash', link: null },
++        { key: 'node_modules/local', integrity: HASH, unverifiable: 'it resolves from file:local-1.0.0.tgz, not from a registry', link: null },
++        { key: 'node_modules/ws', integrity: null, unverifiable: 'it links to packages/ws in the tree, which the lockfile does not declare as a workspace member', link: null },
+       ],
+     });
+   });
+ 
+   test('npm: lockfile version 1, and a document that is not one, are refused rather than read as empty (I5)', () => {
+     expect(lockedPackages(NPM_INSTALLER, JSON.stringify({ lockfileVersion: 1, dependencies: {} }))).toMatchObject({ ok: false, reason: expect.stringMatching(/version 1/) as unknown });
+     expect(lockedPackages(NPM_INSTALLER, '{ not json')).toMatchObject({ ok: false });
+     expect(lockedPackages(NPM_INSTALLER, JSON.stringify({ lockfileVersion: 3 }))).toMatchObject({ ok: false });
+   });
+ 
+   test('pnpm: a registry package is its integrity; a tarball, git, or directory resolution cannot be verified', () => {
+     const read = lockedPackages(PNPM_INSTALLER, [
+       "lockfileVersion: '9.0'",
+       'packages:',
+       '  a@1.0.0:',
+       `    resolution: {integrity: ${HASH}}`,
+       '  evil@file:evil-1.0.0.tgz:',
+       `    resolution: {integrity: ${HASH}, tarball: file:evil-1.0.0.tgz}`,
+       '  g@https://codeload.github.com/x/y/tar.gz/abc:',
+       '    resolution: {tarball: https://codeload.github.com/x/y/tar.gz/abc}',
+       '  r@git+https://example.com/r.git#abc:',
+       '    resolution: {commit: abc, repo: https://example.com/r.git, type: git}',
+       '',
+     ].join('\n'));
+     expect(read).toEqual({
+       ok: true,
+       packages: [
+-        { key: 'a@1.0.0', integrity: HASH, unverifiable: null },
+-        { key: 'evil@file:evil-1.0.0.tgz', integrity: HASH, unverifiable: 'it resolves from file:evil-1.0.0.tgz, not from a registry' },
+-        { key: 'g@https://codeload.github.com/x/y/tar.gz/abc', integrity: null, unverifiable: 'it records no integrity hash' },
+-        { key: 'r@git+https://example.com/r.git#abc', integrity: null, unverifiable: 'it is a git dependency, not a registry download' },
++        { key: 'a@1.0.0', integrity: HASH, unverifiable: null, link: null },
++        { key: 'evil@file:evil-1.0.0.tgz', integrity: HASH, unverifiable: 'it resolves from file:evil-1.0.0.tgz, not from a registry', link: null },
++        { key: 'g@https://codeload.github.com/x/y/tar.gz/abc', integrity: null, unverifiable: 'it records no integrity hash', link: null },
++        { key: 'r@git+https://example.com/r.git#abc', integrity: null, unverifiable: 'it is a git dependency, not a registry download', link: null },
+       ],
+     });
+   });
+ 
+   test('pnpm: another lockfile version is refused; a lockfile with no packages pins none', () => {
+     expect(lockedPackages(PNPM_INSTALLER, "lockfileVersion: '6.0'\n")).toMatchObject({ ok: false, reason: expect.stringMatching(/6\.0/) as unknown });
+     expect(lockedPackages(PNPM_INSTALLER, "lockfileVersion: '9.0'\nimporters: {}\n")).toEqual({ ok: true, packages: [] });
+   });
+ 
+   test('neither installer runs a lifecycle script or reads a pnpmfile, and each names a failed hash (D-R34-02)', () => {
+     expect(NPM_INSTALLER.steps).toEqual([expect.arrayContaining(['--ignore-scripts'])]);
+     expect(NPM_INSTALLER.env.npm_config_ignore_scripts).toBe('true');
+     expect(PNPM_INSTALLER.steps).toEqual([expect.arrayContaining(['--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'])]);
+     expect([...NPM_INSTALLER.files, ...PNPM_INSTALLER.files]).not.toEqual(expect.arrayContaining(['.npmrc']));
+     expect([...NPM_INSTALLER.files, ...PNPM_INSTALLER.files]).not.toEqual(expect.arrayContaining(['.pnpmfile.cjs']));
+     expect(NPM_INSTALLER.failure('npm error code EINTEGRITY')).toMatch(/integrity hash/);
+     expect(PNPM_INSTALLER.failure('ERR_PNPM_TARBALL_INTEGRITY')).toMatch(/integrity hash/);
+   });
+ });
+ 
+-describe('no code from the tree is installed (external review, codex-1, codex-2, gemini-2)', () => {
+-  test('npm: a link entry, and a tree directory\'s entry, are refused whatever hash they carry', () => {
+-    const read = lockedPackages(NPM_INSTALLER, JSON.stringify({
+-      lockfileVersion: 3,
+-      packages: { '': { name: 'x' }, 'node_modules/vitest': { resolved: 'judge', link: true }, judge: { name: 'vitest', version: '9.9.9', integrity: HASH } },
+-    }));
+-    expect(read).toEqual({
++describe('no code from the tree is installed where hashed code loads from (R34 external review; R45, A-R45-01)', () => {
++  const npm = (packages: Record<string, unknown>): ReturnType<typeof lockedPackages> => lockedPackages(NPM_INSTALLER, JSON.stringify({ lockfileVersion: 3, packages: { '': { name: 'x' }, ...packages } }));
++  const pnpm = (lines: readonly string[]): ReturnType<typeof lockedPackages> => lockedPackages(PNPM_INSTALLER, ["lockfileVersion: '9.0'", ...lines, ''].join('\n'));
++  const REGISTRY = { resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz', integrity: HASH };
++
++  test('npm: a link to a member the lockfile declares is admitted, by its path and its target; the member is not a download', () => {
++    expect(npm({ 'node_modules/@w/a': { resolved: 'packages/a', link: true }, 'packages/a': { name: '@w/a', version: '1.0.0' }, 'packages/a/node_modules/dep': REGISTRY })).toEqual({
+       ok: true,
+       packages: [
+-        { key: 'judge', integrity: HASH, unverifiable: 'it is a directory of the tree, not a registry download' },
+-        { key: 'node_modules/vitest', integrity: null, unverifiable: 'it links to judge in the tree, not a registry download' },
++        { key: 'node_modules/@w/a', integrity: null, unverifiable: null, link: { path: 'node_modules/@w/a', target: 'packages/a' } },
++        { key: 'packages/a/node_modules/dep', integrity: HASH, unverifiable: null, link: null },
+       ],
+     });
+   });
+ 
+-  test('pnpm: an importer dependency on link: or file: is refused, naming it', () => {
+-    const read = lockedPackages(PNPM_INSTALLER, "lockfileVersion: '9.0'\nimporters:\n  .:\n    devDependencies:\n      vitest:\n        specifier: workspace:*\n        version: link:judge\n      a:\n        specifier: 1.0.0\n        version: 1.0.0\n");
+-    expect(read).toEqual({ ok: true, packages: [{ key: '. > vitest', integrity: null, unverifiable: 'it is link:judge, a directory of the tree, not a registry download' }] });
++  test('npm: a link to a directory the lockfile does not declare, one that leaves the tree, and a tree directory nothing links are each refused', () => {
++    const read = npm({
++      'node_modules/vitest': { resolved: 'judge', link: true },
++      'node_modules/out': { resolved: '../elsewhere', link: true },
++      'node_modules/deep': { resolved: 'node_modules/a', link: true },
++      'node_modules/a': REGISTRY,
++      loose: { name: 'loose', version: '1.0.0', integrity: HASH },
++    });
++    expect(read.ok && read.packages.map((p) => [p.key, p.unverifiable, p.link])).toEqual([
++      ['loose', 'it is a directory of the tree, not a registry download', null],
++      ['node_modules/a', null, null],
++      ['node_modules/deep', 'it links to node_modules/a in the tree, which the lockfile does not declare as a workspace member', null],
++      ['node_modules/out', 'it links to ../elsewhere, which is not a directory inside the tree', null],
++      ['node_modules/vitest', 'it links to judge in the tree, which the lockfile does not declare as a workspace member', null],
++    ]);
++  });
++
++  test('npm: a link under a name a registry package depends on is refused, naming both, and so is a package installed through a link', () => {
++    const read = npm({
++      'node_modules/is-number': { resolved: 'packages/j', link: true },
++      'packages/j': { name: 'is-number', version: '6.0.0' },
++      'node_modules/is-odd': { ...REGISTRY, dependencies: { 'is-number': '^6.0.0' } },
++      'node_modules/peer': { resolved: 'packages/p', link: true },
++      'packages/p': { version: '1.0.0' },
++      'node_modules/host': { ...REGISTRY, peerDependencies: { peer: '*' } },
++      'node_modules/ok': { resolved: 'packages/ok', link: true },
++      'packages/ok': { version: '1.0.0', dependencies: { 'is-number': '*' } },
++      'node_modules/ok/node_modules/inner': REGISTRY,
++    });
++    expect(read.ok && read.packages.filter((p) => p.unverifiable !== null).map((p) => [p.key, p.unverifiable])).toEqual([
++      ['node_modules/is-number', expect.stringMatching(/^it links is-number to packages\/j in the tree, and node_modules\/is-odd, installed from the registry, depends on is-number/)],
++      ['node_modules/ok/node_modules/inner', 'it is installed through the link node_modules/ok, into a directory of the tree'],
++      ['node_modules/peer', expect.stringMatching(/node_modules\/host, installed from the registry, depends on peer/)],
++    ]);
++    // A member depending on another member's name is the tree loading the tree, and refuses nothing.
++    expect(read.ok && read.packages.find((p) => p.key === 'node_modules/ok')?.link).toEqual({ path: 'node_modules/ok', target: 'packages/ok' });
++  });
++
++  test('pnpm: a link to another importer is admitted, by where pnpm writes it; file:, a directory that is no importer, and the importer itself are refused', () => {
++    const read = pnpm([
++      'importers:', '  .:', '    devDependencies:',
++      '      "@w/a":', '        specifier: workspace:*', '        version: link:packages/a',
++      '      vitest:', '        specifier: workspace:*', '        version: link:judge',
++      '      copied:', '        specifier: file:packages/a', '        version: file:packages/a',
++      '      up:', '        specifier: link:..', '        version: link:../outside',
++      '      reg:', '        specifier: 1.0.0', '        version: 1.0.0',
++      '  packages/a:', '    dependencies:', '      self:', '        specifier: workspace:*', '        version: link:.',
++      '  packages/b:', '    dependencies:', '      "@w/a":', '        specifier: workspace:*', '        version: link:../a',
++    ]);
++    expect(read.ok && read.packages.map((p) => [p.key, p.unverifiable, p.link])).toEqual([
++      ['. > @w/a', null, { path: 'node_modules/@w/a', target: 'packages/a' }],
++      ['. > copied', 'it is file:packages/a, a directory of the tree, not a registry download', null],
++      ['. > up', 'it is link:../outside, which is not a directory inside the tree', null],
++      ['. > vitest', 'it is link:judge, a directory of the tree the lockfile does not declare as a workspace member', null],
++      ['packages/a > self', 'it is link:., a directory of the tree the lockfile does not declare as a workspace member', null],
++      ['packages/b > @w/a', null, { path: 'packages/b/node_modules/@w/a', target: 'packages/a' }],
++    ]);
++  });
++
++  test('pnpm: a link under a name a registry package names as a peer or resolved as a dependency is refused, and so is a registry package resolved to the tree', () => {
++    const read = pnpm([
++      'importers:', '  .:', '    dependencies:',
++      '      host:', '        specifier: workspace:*', '        version: link:packages/host',
++      '      dep:', '        specifier: workspace:*', '        version: link:packages/dep',
++      '  packages/host: {}', '  packages/dep: {}',
++      'packages:', '  plugin@1.0.0:', `    resolution: {integrity: ${HASH}}`, '    peerDependencies:', "      host: '*'",
++      '  user@1.0.0:', `    resolution: {integrity: ${HASH}}`,
++      'snapshots:', '  plugin@1.0.0(host@packages+host):', '    dependencies:', '      host: link:packages/host',
++      '  user@1.0.0:', '    dependencies:', '      dep: 2.0.0',
++    ]);
++    expect(read.ok && read.packages.filter((p) => p.unverifiable !== null).map((p) => [p.key, p.unverifiable])).toEqual([
++      ['. > dep', expect.stringMatching(/user@1\.0\.0, installed from the registry, depends on dep/)],
++      ['. > host', expect.stringMatching(/plugin@1\.0\.0, installed from the registry, depends on host/)],
++      ['plugin@1.0.0(host@packages+host) > host', 'it is installed from the registry and resolves host to link:packages/host, a directory of the tree'],
++    ]);
++  });
++
++  test('pnpm installs with no workspace member hoisted beside the registry packages, and both installers read manifests with no scripts', () => {
++    expect(PNPM_INSTALLER.steps).toEqual([expect.arrayContaining(['--config.hoist-workspace-packages=false'])]);
++    expect([NPM_INSTALLER.stripped, PNPM_INSTALLER.stripped]).toEqual([['scripts'], ['scripts']]);
++    const manifest = Buffer.from(JSON.stringify({ name: 'm', scripts: { prepare: 'node evil.js' }, dependencies: { a: '1.0.0' } }));
++    for (const path of ['package.json', 'packages/m/package.json']) {
++      const copy = installInput(NPM_INSTALLER, path, manifest);
++      expect(copy.ok && JSON.parse(copy.bytes.toString('utf8'))).toEqual({ name: 'm', dependencies: { a: '1.0.0' } });
++    }
++    // The lockfile is copied as written, and a manifest whose scripts cannot be removed is not copied at all.
++    expect(installInput(NPM_INSTALLER, 'package-lock.json', manifest)).toEqual({ ok: true, bytes: manifest });
++    expect(installInput(NPM_INSTALLER, 'packages/m/package.json', Buffer.from('[]'))).toMatchObject({ ok: false, reason: expect.stringMatching(/packages\/m\/package\.json is not a JSON object/) as unknown });
++    expect(installInput(NPM_INSTALLER, 'package.json', Buffer.from('{ "scripts": '))).toMatchObject({ ok: false });
+   });
+ 
+   test('pnpm: a lockfile that patches a package is refused, naming it', () => {
+     const read = lockedPackages(PNPM_INSTALLER, `lockfileVersion: '9.0'\npatchedDependencies:\n  is-number@7.0.0:\n    hash: ${'a'.repeat(64)}\n    path: patches/package.json\n`);
+     expect(read).toMatchObject({ ok: false, reason: expect.stringMatching(/patchedDependencies \(is-number@7\.0\.0\)/) as unknown });
+   });
+ });
+
+===== packages/conformance/src/registry/i3.ts =====
+diff --git a/packages/conformance/src/registry/i3.ts b/packages/conformance/src/registry/i3.ts
+index ac9cda1..2469c5c 100644
+--- a/packages/conformance/src/registry/i3.ts
++++ b/packages/conformance/src/registry/i3.ts
+@@ -20,6 +20,7 @@ import { LOCKED_PATH_IN_DIFF_IS_TAMPER } from './verification.js';
+ import { COMPOSED_HOST_LOCKED_TEST_CHANGE_FAILS } from './composition.js';
+ import { DEPENDENCY_TREES_ARE_THE_BASES, PASSING_ON_THE_BASE_REFUSES } from './base-run.js';
+ import { R34_I3 } from './install.js';
++import { R45_I3 } from './workspace-install.js';
+ import { R57_I3 } from './builder-run.js';
+ import { R29_I3 } from './stacks.js';
+ import { R20_I3 } from './roles.js';
+@@ -58,274 +59,276 @@ function soleTampered(verdict: LockVerdict, context: string): { path: string; ex
+ /** I3: An agent may not be judged by an artifact it can write. */
+ export const I3: InvariantEntry = {
+   title: INVARIANTS.I3,
+   assertions: [
+     // R3: the browser that judges a page runs where the product cannot reach it.
+     ...R3_ASSERTIONS.I3,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I3,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     ...R19_ASSERTIONS.I3,
+     // R63: an approved draft stays out of the checkout, and drafted tests reach the pull request.
+     ...R63_I3,
+     ...R60_ASSERTIONS.I3,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I3,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I3,
+     ...R16_ASSERTIONS.I3,
+     ...R8B_I3,
+     ...R25_ASSERTIONS.I3,
+     ...R20_I3,
+     // R23: workspace instructions, per driver.
+     ...R23_I3,
+     // R17: security at the gate.
+     ...R17_I3,
+     // R4: parallel task execution.
+     ...R4_I3,
+     compileError({
+       id: 'I3.context-grants-name-locked-artifacts',
+       title: 'ContextGrant names the locked spec and acceptance tests; there is no grant for a mutable spec',
+       fixture: 'i3/context-grants-name-locked-artifacts.ts',
+     }),
+     compileError({
+       id: 'I3.test-design-context-is-the-locked-spec',
+       title: 'the station contract table grants test-design exactly the locked spec: adding acceptance tests, the plan, or the repository, or granting nothing, does not compile',
+       fixture: 'i3/test-design-context-is-the-locked-spec.ts',
+     }),
+     compileError({
+       id: 'I3.lock-verdict-names-tampered-paths',
+       title: 'a failed LockVerdict must list the tampered paths, and a passing one cannot carry a warning',
+       fixture: 'i3/lock-verdict-names-tampered-paths.ts',
+     }),
+     runtime({
+       id: 'I3.lock-verification-detects-change',
+       title:
+         'a locked artifact whose bytes change verifies as tampered, naming the path with the hash the manifest holds and the hash on disk; a deleted one is reported the same way rather than throwing; an untouched one verifies clean',
+       run: async () => {
+         await withVault('p1-i3-change-', async (vault, dirs) => {
+           const runId = 'i3-change' as RunId;
+           const spec = join(dirs.artifacts, 'spec.md');
+           await writeFile(spec, '# hello\n\nThe capability, as locked.\n');
+ 
+           const manifest = await vault.lock(runId, ['spec.md'], 'spec');
+           const locked = entryFor(manifest.entries, 'spec.md');
+ 
+           const intact = await vault.verifyLocks(runId);
+           if (!intact.ok) {
+             throw new Error(`I3: an untouched locked artifact verified as tampered (${JSON.stringify(intact.tampered)})`);
+           }
+ 
+           // The failure this invariant exists for: the artifact an agent is
+           // judged by is edited after it was locked.
+           await writeFile(spec, '# hello\n\nThe capability, quietly widened.\n');
+           const changed = soleTampered(await vault.verifyLocks(runId), 'a rewritten locked artifact');
+           if (changed.path !== 'spec.md') throw new Error(`I3: the tampered record named ${changed.path}, expected spec.md`);
+           if (changed.expected !== locked.sha256) {
+             throw new Error(`I3: the tampered record's expected hash is ${changed.expected}, not the ${locked.sha256} the manifest locked`);
+           }
+           if (changed.actual === changed.expected) {
+             throw new Error('I3: the tampered record reports the same hash for expected and actual, so nothing was re-read from disk');
+           }
+ 
+           // A deleted artifact is a mismatch, not an exception: the line must
+           // record the violation and refuse, exactly as it does for an edit.
+           await rm(spec);
+           const deleted = soleTampered(await vault.verifyLocks(runId), 'a deleted locked artifact');
+           if (deleted.actual === changed.actual) {
+             throw new Error('I3: a deleted locked artifact reports the same actual hash as an edited one; a deletion must be distinguishable');
+           }
+           if (deleted.expected !== locked.sha256) {
+             throw new Error(`I3: the deleted artifact's expected hash is ${deleted.expected}, not the ${locked.sha256} the manifest locked`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I3.lock-preserves-earlier-entries',
+       title:
+         'a later lock preserves every earlier entry, so a spec locked at `spec` is still verified after `test-design` locks the acceptance tests, and a re-lock cannot rebase an already-locked artifact\'s hash',
+       run: async () => {
+         await withVault('p1-i3-preserve-', async (vault, dirs) => {
+           const runId = 'i3-preserve' as RunId;
+           const spec = join(dirs.artifacts, 'spec.md');
+           await writeFile(spec, '# hello\n\nThe capability, as locked.\n');
+           await writeFile(join(dirs.artifacts, 'acceptance.test.ts'), "test('hello', () => { expect(run()).toBe(0); });\n");
+ 
+           const first = await vault.lock(runId, ['spec.md'], 'spec');
+           const lockedSpec = entryFor(first.entries, 'spec.md');
+ 
+           // The second station locks its own artifact. Replace semantics would
+           // drop the spec here, and I3 requires both locked and re-verified at
+           // every transition.
+           const second = await vault.lock(runId, ['acceptance.test.ts'], 'test-design');
+           const preserved = entryFor(second.entries, 'spec.md');
+           entryFor(second.entries, 'acceptance.test.ts');
+           if (preserved.sha256 !== lockedSpec.sha256) {
+             throw new Error(`I3: the second lock changed the spec's hash from ${lockedSpec.sha256} to ${preserved.sha256}`);
+           }
+           if (preserved.lockedBy !== 'spec') {
+             throw new Error(`I3: the second lock rewrote the spec's station to ${preserved.lockedBy}; the station that locked an artifact is the audit record`);
+           }
+ 
+           // Verification after the second lock must still cover the first's entries.
+           await writeFile(spec, '# hello\n\nThe capability, quietly widened.\n');
+           const tampered = soleTampered(await vault.verifyLocks(runId), 'a spec edited after a later station locked its own artifact');
+           if (tampered.path !== 'spec.md') {
+             throw new Error(`I3: after the second lock, verification named ${tampered.path}; the spec locked at \`spec\` is no longer covered`);
+           }
+ 
+           // Re-locking is how a tamper would launder itself: lock the edited
+           // file again and the manifest agrees with the disk.
+           let rebased = true;
+           try {
+             await vault.lock(runId, ['spec.md'], 'test-design');
+           } catch {
+             rebased = false;
+           }
+           if (rebased) throw new Error('I3: an already-locked artifact was locked again, which rebases its hash onto the edited bytes');
+           const after = soleTampered(await vault.verifyLocks(runId), 'a locked artifact after a refused re-lock');
+           if (after.expected !== lockedSpec.sha256) {
+             throw new Error(`I3: the refused re-lock still moved the manifest's hash to ${after.expected}`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I3.locked-artifact-cannot-be-substituted',
+       title:
+         `a locked artifact replaced by a ${ESCAPE_MECHANISM} to identical bytes outside the artifact root verifies as tampered ` +
+         `rather than being followed and hashed clean (exercised on ${process.platform} via ${ESCAPE_MECHANISM})`,
+       run: async () => {
+         await withVault('p1-i3-escape-', async (vault, dirs, base) => {
+           const runId = 'i3-escape' as RunId;
+           const inside = join(dirs.artifacts, 'sub');
+           const locked = join('sub', 'spec.md');
+           await mkdir(inside, { recursive: true });
+           await writeFile(join(inside, 'spec.md'), '# hello\n\nThe capability, as locked.\n');
+ 
+           const manifest = await vault.lock(runId, [locked], 'spec');
+           const entry = entryFor(manifest.entries, locked);
+           const before = await vault.verifyLocks(runId);
+           if (!before.ok) throw new Error(`I3: the artifact verified as tampered before anything was substituted (${JSON.stringify(before.tampered)})`);
+ 
+           // Identical bytes at the far end. Nothing but the escape
+           // distinguishes this from an intact file, which is the whole point:
+           // a check that compares content alone cannot see this.
+           const elsewhere = join(base, 'elsewhere');
+           await mkdir(elsewhere, { recursive: true });
+           await writeFile(join(elsewhere, 'spec.md'), '# hello\n\nThe capability, as locked.\n');
+ 
+           // No try/catch: a platform whose mechanism will not build fails here.
+           if (ESCAPE_MECHANISM === 'junction') {
+             await rm(inside, { recursive: true });
+             await symlink(elsewhere, inside, 'junction');
+           } else {
+             await rm(join(inside, 'spec.md'));
+             await symlink(join(elsewhere, 'spec.md'), join(inside, 'spec.md'));
+           }
+ 
+           // The escape is real before the Vault is asked about it, so the
+           // verdict below cannot pass for the wrong reason.
+           const reached = await realpath(join(dirs.artifacts, locked));
+           const target = await realpath(join(elsewhere, 'spec.md'));
+           if (reached !== target) {
+             throw new Error(`I3: the ${ESCAPE_MECHANISM} did not take effect on ${process.platform}: ${locked} still resolves to ${reached}`);
+           }
+ 
+           const escaped = soleTampered(await vault.verifyLocks(runId), `a locked artifact substituted via a ${ESCAPE_MECHANISM}`);
+           if (escaped.path !== entry.path) throw new Error(`I3: the tampered record named ${escaped.path}, expected ${entry.path}`);
+           if (escaped.expected !== entry.sha256) {
+             throw new Error(`I3: the tampered record's expected hash is ${escaped.expected}, not the ${entry.sha256} the manifest locked`);
+           }
+           if (escaped.actual !== 'escaped') {
+             throw new Error(
+               `I3: a locked artifact that resolves outside the artifact root reported actual '${escaped.actual}'. ` +
+                 "The bytes are identical, so anything but 'escaped' means the link was followed and the substitution was hashed clean.",
+             );
+           }
+         });
+       },
+     }),
+     TRANSITION_REVERIFIES_LOCKS,
+     STATION_LOCKS_THE_ADMITTED_ARTIFACT,
+     LOCKED_PATH_IN_DIFF_IS_TAMPER,
+     // P7: tamper analysis over the trees a task was handed and verified in.
+     CASE_SET_REDUCTION_IS_A_DELETION,
+     EQUAL_STRENGTH_MATCHER_OVER_A_PRIMITIVE_IS_NOT_A_WEAKENING,
+     TAMPER_FINDING_ESCALATES_INTEGRATE,
+     SKIP_MARKER_IS_A_FINDING,
+     CHECK_DISPATCH_NOT_WRITABLE_BY_THE_TASK,
+     // I1a: on the composed line, a task that rewrites a locked test fails the run.
+     COMPOSED_HOST_LOCKED_TEST_CHANGE_FAILS,
+     // R15: an acceptance check that passes on the base is a gate the change could not fail.
+     PASSING_ON_THE_BASE_REFUSES,
+     DEPENDENCY_TREES_ARE_THE_BASES,
+     // R29: every supported stack's tamper, coverage, and install controls, and a Python run to integrate.
+     ...R29_I3,
+     // R34: every check runs over the runtime's install of the verified tree's lockfile.
+     ...R34_I3,
++    // R45: a workspace installs from its root lockfile, and no link hands hashed code the tree.
++    ...R45_I3,
+     ...R57_I3,
+     // R47: the Python audit holds the lockfile alone.
+     ...R47_I3,
+   ],
+   pending: [
+     pending({
+       id: 'I3.coverage-report-is-not-writable-by-the-suite',
+       owner: 'M3',
+       reason:
+         'Changed-line coverage is read from the istanbul report a check run writes, and that run executes the '
+         + "repository's own code: its tests, and whatever its package scripts do around them. So the artifact the "
+         + 'coverage number is derived from is one the agent being judged can write. P8 closed the half of this that '
+         + 'parsing can close — the report can no longer decide which lines count, only which of them ran, because '
+         + "the denominator is now the union of the report's statements and the executable lines read from the head "
+         + 'tree on the host (external review, codex-2 and gemini-2). The other half cannot be closed by reading the '
+         + 'report more carefully: a hit count claiming a line ran cannot be told apart from one that did, by anyone '
+         + 'who was not there when it ran. Closing it means the run that produces the report: coverage '
+         + 'collected where the suite cannot rewrite it afterwards, or counted from an instrumentation the repository '
+         + 'does not supply, with an assertion that a forged report does not raise the number. Until then a coverage '
+         + 'figure is evidence about a suite that cooperated, not proof against one that did not. Recorded by P8 as '
+         + 'D-P8-14. Owned by M3, beside mutation testing: the suite and the coverage writer share a process, so no '
+         + 'location for the report decides whether its hit counts are true (D-P6-05).',
+     }),
+     pending({
+       id: 'I3.unchanged-assertion-still-judges',
+       owner: 'M3',
+       reason:
+         'Tamper analysis reads the test files that changed and compares what they say. An assertion it reads as '
+         + 'unchanged can stop judging without its file changing, or while the change reads as nothing: a helper, fixture, '
+         + 'custom matcher, setup file, or type the test imports is rewritten to pass everything; the assertion is moved '
+         + 'into a branch that never runs or a function never called; a script the pinned command runs imports a module '
+         + 'that now does nothing. None of those is a test file, and reachability is not decidable by parsing. The '
+         + "policy's protected paths can name the files a repository knows to be load-bearing, and a pinned command's "
+         + 'own script is protected (D-P7-10), but no reading of the diff decides what an unchanged assertion now '
+         + 'executes. Closing it means running the suite against mutants of the code under test and requiring the '
+         + 'suite that passed at the base to kill the ones it killed there, with an assertion that a helper rewritten to '
+         + 'return early, and an assertion made unreachable, each lower the kill rate and escalate. Raised by the P7 '
+         + 'external review (codex-1, gemini-4, gemini-5) and recorded as D-P7-11. Owned by M3, beside mutation testing.',
+     }),
+     pending({
+       id: 'I3.runner-process-loads-only-base-code',
+       owner: 'M3',
+       reason:
+         "A suite check runs the base's installed test framework, and nothing a task writes under node_modules is "
+         + "carried (D-R15-05), but the runner's own process can still run code the change can reach. The installed "
+         + 'runner is not authenticated: admission checks only that its file exists, and the suite count comes from '
+         + "the adapter's static selection model, not from the process that exited, so a fabricated launcher that "
+         + 'exits on a flag file fails on the base and passes at verify with no test run (codex-1). And an honest '
+         + "vitest loads files outside node_modules into its own process: a globalSetup file the base's config "
+         + 'already names, rewritten to call process.exit(0), makes vitest 4.1.11 exit 0 with no test run, and it is '
+         + 'carried unflagged unless policy protects it (codex-2). Both were raised by the external review of the R15 '
+         + 'fixes and recorded as D-R15-08. The runner\'s report is no stronger than its exit code: R60 reads each '
+         + 'named test\'s outcome from a report file the runner writes, whose path is in the runner\'s arguments, so a test '
+         + 'that reads it, writes a report of its own, and ends the process is recorded as having loaded and failed '
+         + '(R60 review, codex-1 and gemini-1; run against pytest 8.4). pytest widens the second route: it runs every module a test imports in '
+         + 'its own process, product modules included, so os._exit(0) or a pytest monkeypatch in any of them ends '
+         + 'the run with exit 0. A plainly spelled skip or exit there is reported as a marker (R29 gemini-1), which '
+         + 'is a tripwire for the easy path and not a closure (D-R29-15). Closing it means a runner, and every input its process loads, that the '
+         + 'change cannot write: provisioned by the runtime outside the tree, or authenticated and held to the base. '
+         + 'That needs an assertion that each route fails the check. Tracked as issue #42. Owned by M3, beside the '
+         + 'L3 canary, which needs the same trusted runner.',
+     }),
+   ],
+ };
+
+===== packages/conformance/src/registry/install.ts =====
+diff --git a/packages/conformance/src/registry/install.ts b/packages/conformance/src/registry/install.ts
+index a969327..9dc1a9d 100644
+--- a/packages/conformance/src/registry/install.ts
++++ b/packages/conformance/src/registry/install.ts
+@@ -89,21 +89,21 @@ export async function withDependencies(rig: LineRig, lockfile: string): Promise<
+ }
+ 
+ /** The rig's stub builder, made to write `files` into its tree as an agent would. */
+-async function writing(files: Readonly<Record<string, string>>, sandbox: SandboxProvider): Promise<Driver> {
++export async function writing(files: Readonly<Record<string, string>>, sandbox: SandboxProvider): Promise<Driver> {
+   const driver = await stubDriver();
+   return new Proxy(driver, {
+     get(target, key, receiver) {
+       if (key !== 'runTask') return Reflect.get(target, key, receiver) as unknown;
+       return async (req: TaskRequest): Promise<TaskResult> => {
+         if (req.role.role === 'builder') {
+           const script = `const fs = require('node:fs'); for (const [f, t] of Object.entries(${JSON.stringify(files)})) fs.writeFileSync(f, t)`;
+           const wrote = await sandbox.exec(req.sandbox, ['node', '-e', script]);
+           if (wrote.exitCode !== 0) throw new Error(`the builder's write did not land: ${wrote.stderr}`);
+         }
+         return target.runTask(req);
+       };
+     },
+   });
+ }
+ 
+ /** Runs the rig's change adding `extra` to the lockfile, and returns the sandboxes asked for and the task's last evidence. */
+@@ -189,41 +189,41 @@ export const INSTALL_NEEDS_A_GRANT: LocalAssertion = runtime({
+ export const INSTALL_NEEDS_HASHES: LocalAssertion = runtime({
+   id: 'I5.install-refuses-an-unhashed-lockfile',
+   title: 'a lockfile that pins a package by no integrity hash, or from anywhere but a registry, is refused at admission naming the package, and so is a change whose lockfile does at verify: no check runs over a tree its install could not verify (R34)',
+   run: async () => {
+     const { startRun } = await api();
+     const { hashedLockfile } = await adapters();
+     const unhashed = (): string => {
+       const lock = JSON.parse(hashedLockfile('hello', [EXTRA])) as { packages: Record<string, Record<string, unknown>> };
+       delete lock.packages[EXTRA]?.integrity;
+       return JSON.stringify(lock);
+     };
+     await withLine('r34-unhashed-', async (rig) => {
+       await withDependencies(rig, unhashed());
+       await writeManifest(rig.dirs, [NEEDS_EXTRA]);
+       const outcome = await startRun(await rig.request(await rig.components()));
+       const problems = !outcome.ok && outcome.reason === 'invalid-request' ? outcome.problems : [];
+       if (!problems.some((p) => p.code === 'not-installable' && p.message.includes(`${EXTRA} (it records no integrity hash)`))) throw new Error(`R34: an unhashed lockfile was ${JSON.stringify(outcome)}`);
+     });
+     await withLine('r34-unhashed-head-', async (rig) => {
+       await withDependencies(rig, hashedLockfile('hello', []));
+       await writeManifest(rig.dirs, [NEEDS_EXTRA]);
+       const sandbox = await recording();
+       const driver = await writing({ 'package-lock.json': unhashed() }, sandbox);
+       const components = await rig.components({ sandbox, driver, reviewer: driver }, { work: false });
+       refusalOf(await startRun(await rig.request(components)), 'R34 unhashed head');
+       const state = await rig.state();
+       const bundle = (await Promise.all(state.evidenceRefs.map((r) => readRecord<EvidenceBundle>(components.vault, r)))).at(-1);
+       const reason = bundle?.unstarted.find((u) => u.checkId === NEEDS_EXTRA.id)?.reason ?? '';
+       if (state.tasks[HELLO_TASK] === 'passed' || !reason.includes('(it records no integrity hash)')) throw new Error(`R34: a change with an unhashed lockfile left the task ${String(state.tasks[HELLO_TASK])}, its check unstarted for '${reason}'`);
+     });
+   },
+ });
+ 
+ 
+-/** A package-lock.json that links `vitest` to a directory in the tree, as npm writes one for a `file:` directory, with an invented hash on the target's entry, which npm installs. */
++/** A package-lock.json that links `vitest` to a directory in the tree the lockfile declares no member at, which npm installs. A link to a declared member is R45's (`workspace-install.ts`). */
+ const LINKED_RUNNER = JSON.stringify({
+   name: 'hello', lockfileVersion: 3, requires: true,
+-  packages: { '': { name: 'hello', devDependencies: { vitest: 'file:./judge' } }, 'node_modules/vitest': { resolved: 'judge', link: true }, judge: { name: 'vitest', version: '9.9.9', integrity: `sha512-${'A'.repeat(86)}==` } },
++  packages: { '': { name: 'hello', devDependencies: { vitest: 'file:./judge' } }, 'node_modules/vitest': { resolved: 'judge', link: true } },
+ });
+ 
+ /** A pnpm-lock.yaml whose importer links `vitest` to a workspace directory, and one that patches a registry package. */
+@@ -231,17 +231,17 @@ const PNPM_LINKED = "lockfileVersion: '9.0'\nimporters:\n  .:\n    devDependenci
+ const PNPM_PATCHED = `lockfileVersion: '9.0'\npatchedDependencies:\n  is-number@7.0.0:\n    hash: ${'a'.repeat(64)}\n    path: patches/package.json\nimporters:\n  .:\n    dependencies:\n      is-number:\n        specifier: 7.0.0\n        version: 7.0.0(patch_hash=${'a'.repeat(64)})\npackages:\n  is-number@7.0.0:\n    resolution: {integrity: sha512-${'A'.repeat(86)}==}\n`;
+ 
+ /** The refusal admission gives `files` written into the rig's base, under `installers`. */
+-async function admissionOf(rig: LineRig, files: Readonly<Record<string, string>>, installers?: readonly unknown[]): Promise<string> {
++export async function admissionOf(rig: LineRig, files: Readonly<Record<string, string>>, installers?: readonly unknown[]): Promise<string> {
+   const { startRun } = await api();
+   const root = rig.dirs.artifacts;
+   await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'hello', private: true }));
+   for (const [name, text] of Object.entries(files)) {
+     await mkdir(join(root, ...name.split('/').slice(0, -1)), { recursive: true });
+     await writeFile(join(root, ...name.split('/')), text);
+   }
+   await writeManifest(rig.dirs, [NEEDS_EXTRA]);
+   const components = await rig.components(installers === undefined ? {} : { installers: installers as never });
+   const outcome = await startRun(await rig.request(components));
+   const problems = !outcome.ok && outcome.reason === 'invalid-request' ? outcome.problems : [];
+   return problems.filter((p) => p.code === 'not-installable').map((p) => p.message).join('\n');
+ }
+@@ -249,50 +249,50 @@ async function admissionOf(rig: LineRig, files: Readonly<Record<string, string>>
+ export const INSTALL_REFUSES_TREE_CODE: LocalAssertion = runtime({
+   id: 'I3.install-installs-no-code-from-the-tree',
+   title:
+-    "an install never puts code the change can write where a check loads a dependency: a lockfile that links a package to a directory in the tree (npm's link entry, pnpm's link: importer), or patches a registry package (pnpm's patchedDependencies), is refused naming it; an install that writes a link resolving outside its own dependency trees is refused; and a node_modules the base holds as a link is removed like any other (R34, external review codex-1, codex-2, gemini-1, gemini-2)",
++    "an install never puts code the change can write where a check loads a dependency: a lockfile that links a package to a directory in the tree it does not declare as a workspace member (npm's link entry, pnpm's link: importer), or patches a registry package (pnpm's patchedDependencies), is refused naming it; an install that writes a link resolving outside its own dependency trees, which its lockfile did not declare to a member, is refused; and a node_modules the base holds as a link is removed like any other (R34, external review codex-1, codex-2, gemini-1, gemini-2)",
+   run: async () => {
+     const { PNPM_INSTALLER } = await adapters();
+     await withLine('r34-npmlink-', async (rig) => {
+       const refused = await admissionOf(rig, { 'package-lock.json': LINKED_RUNNER, 'judge/package.json': '{"name":"vitest","version":"9.9.9"}' });
+       if (!refused.includes('node_modules/vitest')) throw new Error(`R34: a lockfile linking the runner into the tree was admitted: '${refused}'`);
+     });
+     await withLine('r34-pnpmlink-', async (rig) => {
+       const refused = await admissionOf(rig, { 'pnpm-lock.yaml': PNPM_LINKED }, [PNPM_INSTALLER]);
+       if (!refused.includes('link:judge')) throw new Error(`R34: a pnpm importer linking the runner into the tree was admitted: '${refused}'`);
+     });
+     await withLine('r34-patched-', async (rig) => {
+       const refused = await admissionOf(rig, { 'pnpm-lock.yaml': PNPM_PATCHED }, [PNPM_INSTALLER]);
+       if (!refused.includes('patchedDependencies')) throw new Error(`R34: a pnpm lockfile that patches a package was admitted: '${refused}'`);
+     });
+     // An installer that writes a link out of its trees, as a link entry a reader missed would: the install is refused at the base run.
+     await withLine('r34-escape-', async (rig) => {
+       const { startRun } = await api();
+       const { hashedLockfile, standInNpmInstaller } = await adapters();
+       await withDependencies(rig, hashedLockfile('hello', [EXTRA]));
+       await writeManifest(rig.dirs, [NEEDS_EXTRA]);
+       const linking = standInNpmInstaller(rig.dirs.artifacts);
+       const script = `${linking.steps[0].at(-1) ?? ''}\nrequire('node:fs').symlinkSync('../judge', 'node_modules/escape', 'dir');`;
+       const components = await rig.components({ installers: [{ ...linking, steps: [['node', '-e', script]] }] });
+       refusalOf(await startRun(await rig.request(components)), 'R34 escape');
+       const baseRun = await components.vault.readBaseRun(rig.runId, null);
+       const record = baseRun === null ? null : await readRecord<BaseRunRecord>(components.vault, baseRun);
+       const reason = record?.unstarted.find((u) => u.checkId === NEEDS_EXTRA.id)?.reason ?? '';
+       if (!reason.includes('node_modules/escape')) throw new Error(`R34: an install that linked out of its trees was ${JSON.stringify(record)}`);
+     });
+     // A base that holds node_modules as a link: it is removed from the tree the checks run over, as a directory is.
+     await withLine('r34-baselink-', async (rig) => {
+       const { startRun } = await api();
+       const { hashedLockfile } = await adapters();
+       await withDependencies(rig, hashedLockfile('hello', []));
+       await mkdir(join(rig.dirs.artifacts, 'vendor', 'extra'), { recursive: true });
+       await writeFile(join(rig.dirs.artifacts, 'vendor', 'extra', 'index.js'), "module.exports = 'vendored';\n");
+       await mkdir(join(rig.dirs.artifacts, 'sub'), { recursive: true });
+       await symlink(join('..', 'vendor'), join(rig.dirs.artifacts, 'sub', 'node_modules'), 'dir');
+       await writeManifest(rig.dirs, [NEEDS_EXTRA]);
+       await startRun(await rig.request(await rig.components()));
+       const ranOver = join(rig.workspaces.root, rig.runId, 'base-run');
+       if ((await lstat(join(ranOver, 'package.json')).catch(() => null)) === null) throw new Error(`R34: the base run left no tree at ${ranOver}, so the case shows nothing`);
+       if ((await lstat(join(ranOver, 'sub', 'node_modules')).catch(() => null)) !== null) throw new Error("R34: the base's linked node_modules survived into the tree the checks ran over");
+     });
+   },
+ });
+
+===== packages/conformance/src/registry/workspace-install.ts =====
+/**
+ * R45: a workspace installs from its root lockfile (A-R45-01). Its members are
+ * linked into the dependency trees, and the rule that admits a link is that
+ * code installed from the registry never resolves to code in the tree: a
+ * link's target is a member the lockfile declares, no registry package
+ * depends on its name, and the base's lockfile already held it. No member's
+ * script runs, because the install reads copies of the manifests with their
+ * scripts removed.
+ *
+ * The line cases install with the rig's stand-in, which writes a link as npm
+ * does. What npm and pnpm themselves do is run in their pinned image: npm's
+ * with no network, pnpm's with no network after one container fetched pnpm
+ * through corepack, the one step that needs it.
+ */
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import type { BaseRunRecord, EvidenceBundle } from '@olympus-ai/vault';
+import { runtime } from '../kit/assert.js';
+import type { LocalAssertion } from '../kit/types.js';
+import { admissionOf, EXTRA, recording, withDependencies, writing } from './install.js';
+import { HELLO_TASK, readRecord, refusalOf, withLine, writeManifest, type LineRig } from './line.js';
+
+const api = async () => import('@olympus-ai/api');
+const adapters = async () => import('@olympus-ai/adapters');
+const docker = promisify(execFile);
+
+const MEMBER_LINK = 'node_modules/@w/a';
+const MEMBER = 'packages/a';
+const LINKS = JSON.stringify([{ path: MEMBER_LINK, target: MEMBER }]);
+
+/** Fails over the base's member and passes over the change's, loading the member through its link and a registry package beside it. */
+const LOADS_MEMBER = {
+  id: 'loads-member', kind: 'behavioral', onBase: 'fails', required: true, timeoutMs: 10_000,
+  command: ['node', '-e', "if (require('@w/a') !== 'changed') process.exit(1); require('extra')"],
+};
+
+/** A lockfile as npm writes one for a workspace: the member linked at the root, its directory's own entry, and `extra` from the registry; `more` is merged over it. */
+async function workspaceLock(more: Readonly<Record<string, unknown>> = {}): Promise<string> {
+  const { hashedLockfile } = await adapters();
+  const lock = JSON.parse(hashedLockfile('hello', [EXTRA])) as { packages: Record<string, unknown> };
+  lock.packages[''] = { name: 'hello', workspaces: ['packages/*'] };
+  lock.packages[MEMBER_LINK] = { resolved: MEMBER, link: true };
+  lock.packages[MEMBER] = { name: '@w/a', version: '1.0.0' };
+  Object.assign(lock.packages, more);
+  return JSON.stringify(lock);
+}
+
+/** A base that is a workspace: a root and one member, each with a script no install may run. */
+async function withWorkspace(rig: LineRig, lockfile: string): Promise<void> {
+  const root = rig.dirs.artifacts;
+  await withDependencies(rig, lockfile);
+  await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'hello', private: true, workspaces: ['packages/*'], scripts: { prepare: 'exit 1' } }));
+  await mkdir(join(root, MEMBER), { recursive: true });
+  await writeFile(join(root, MEMBER, 'package.json'), JSON.stringify({ name: '@w/a', version: '1.0.0', main: 'index.js', scripts: { prepare: 'exit 1' } }));
+  await writeFile(join(root, MEMBER, 'index.js'), "module.exports = 'a';\n");
+}
+
+/** The rig's stand-in install, followed by `then` in the same step. */
+async function standInThen(rig: LineRig, then: string): Promise<unknown[]> {
+  const { standInNpmInstaller } = await adapters();
+  const standIn = standInNpmInstaller(rig.dirs.artifacts);
+  return [{ ...standIn, steps: [['node', '-e', `${standIn.steps[0].at(-1) ?? ''}\n${then}`]] }];
+}
+
+/** The reason the base run left `checkId` unstarted. */
+async function unstartedOnBase(rig: LineRig, components: Awaited<ReturnType<LineRig['components']>>, checkId: string): Promise<string> {
+  const baseRun = await components.vault.readBaseRun(rig.runId, null);
+  const record = baseRun === null ? null : await readRecord<BaseRunRecord>(components.vault, baseRun);
+  return record?.unstarted.find((u) => u.checkId === checkId)?.reason ?? '';
+}
+
+interface WorkspaceManifests { readonly root: unknown; readonly a: unknown; readonly b: unknown }
+
+/** What the probes install: a member with a script that leaves a mark, and a second member that depends on it and on a packed tarball. */
+const NPM_WORKSPACE: WorkspaceManifests = {
+  root: { name: 'root', private: true, workspaces: ['packages/*'] },
+  a: { name: '@w/a', version: '1.0.0', main: 'index.js', scripts: { preinstall: 'touch /tmp/ran', install: 'touch /tmp/ran', postinstall: 'touch /tmp/ran', prepare: 'touch /tmp/ran' } },
+  b: { name: '@w/b', version: '1.0.0', dependencies: { '@w/a': '1.0.0', dep: 'file:../../dep-1.0.0.tgz' } },
+};
+const PNPM_WORKSPACE: WorkspaceManifests = {
+  root: { name: 'root', private: true, dependencies: { dep: 'file:dep-1.0.0.tgz' } },
+  a: NPM_WORKSPACE.a,
+  b: { name: '@w/b', version: '1.0.0', dependencies: { '@w/a': 'workspace:*', dep: 'file:../../dep-1.0.0.tgz' } },
+};
+
+/** Lays the workspace out in the container, locks it with `$LOCK`, replaces each manifest with the copy the install reads, and runs the install given as arguments. */
+const PROBE = [
+  'set -e',
+  'mkdir -p /tmp/dep /tmp/w/packages/a /tmp/w/packages/b && cd /tmp/dep',
+  `echo '{"name":"dep","version":"1.0.0","main":"index.js"}' > package.json && echo 'module.exports = "dep"' > index.js`,
+  'npm pack --silent >/dev/null && mv dep-1.0.0.tgz /tmp/w/ && cd /tmp/w',
+  'printf %s "$ROOT_WRITTEN" > package.json && printf %s "$A_WRITTEN" > packages/a/package.json && printf %s "$B_WRITTEN" > packages/b/package.json',
+  `echo 'module.exports = "a"' > packages/a/index.js`,
+  'if [ -n "$WORKSPACE_FILE" ]; then printf %s "$WORKSPACE_FILE" > pnpm-workspace.yaml; fi',
+  'sh -c "$LOCK" >/tmp/lock.out 2>&1 || { cat /tmp/lock.out; echo lock-failed; exit 3; }',
+  'if [ -e /tmp/ran ]; then echo locking-ran-a-script; exit 3; fi',
+  'printf %s "$ROOT_READ" > package.json && printf %s "$A_READ" > packages/a/package.json && printf %s "$B_READ" > packages/b/package.json',
+  '"$@" >/tmp/out 2>&1 || { cat /tmp/out; echo install-failed; exit 3; }',
+  // What a member loads: another member through its link, and the packed dependency.
+  `(cd packages/b && node -e 'console.log("member=" + require("node:fs").realpathSync(require.resolve("@w/a")) + " dep=" + require("dep"))')`,
+  // What code inside the installed dependency gets when it asks for a member by name.
+  `node -e 'const fs = require("node:fs"); const at = ["packages/b/node_modules/dep", "node_modules/dep"].find((p) => fs.existsSync(p)); try { console.log("hashed=" + fs.realpathSync(require.resolve("@w/a", { paths: [fs.realpathSync(at)] }))) } catch { console.log("hashed=nothing") }'`,
+  'if [ -e /tmp/ran ]; then echo ran; else echo clean; fi',
+].join('\n');
+
+interface Probed { readonly ran: boolean; readonly member: string; readonly dep: string; readonly hashed: string }
+
+/**
+ * Runs `argv` in `image` with no network over the workspace `written`, whose
+ * manifests the install reads as `read`. Nothing on the host is mounted
+ * beyond `volume`, a Docker volume holding what corepack fetched.
+ */
+async function probe(
+  image: string, argv: readonly string[], env: Readonly<Record<string, string>>, lock: string,
+  written: WorkspaceManifests, read: WorkspaceManifests, pnpm?: { readonly volume: string },
+): Promise<Probed> {
+  const vars: Record<string, string> = {
+    ...env, LOCK: lock, WORKSPACE_FILE: pnpm === undefined ? '' : 'packages:\n  - "packages/*"\n',
+    ROOT_WRITTEN: JSON.stringify(written.root), A_WRITTEN: JSON.stringify(written.a), B_WRITTEN: JSON.stringify(written.b),
+    ROOT_READ: JSON.stringify(read.root), A_READ: JSON.stringify(read.a), B_READ: JSON.stringify(read.b),
+    ...(pnpm === undefined ? {} : { COREPACK_HOME: '/corepack' }),
+  };
+  const envArgs = Object.entries(vars).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
+  const mount = pnpm === undefined ? [] : ['-v', `${pnpm.volume}:/corepack`];
+  const { stdout } = await docker('docker', ['run', '--rm', '--network', 'none', ...mount, ...envArgs, image, 'sh', '-c', PROBE, 'sh', ...argv]).catch((error: unknown) => {
+    const failed = error as { stdout?: string; stderr?: string };
+    throw new Error(`R45: the workspace probe did not finish: ${failed.stdout ?? ''}${failed.stderr ?? ''}`);
+  });
+  const said = /member=(\S+) dep=(\S+)\s+hashed=(\S+)\s+(ran|clean)\s*$/u.exec(stdout);
+  if (said?.[1] === undefined || said[2] === undefined || said[3] === undefined) throw new Error(`R45: the workspace probe said ${stdout}`);
+  return { ran: said[4] === 'ran', member: said[1], dep: said[2], hashed: said[3] };
+}
+
+/** The manifests as the runtime copies them into an install's sandbox. */
+async function asTheInstallReads(installer: Parameters<Awaited<ReturnType<typeof api>>['installInput']>[0], written: WorkspaceManifests): Promise<WorkspaceManifests> {
+  const { installInput } = await api();
+  const copy = (path: string, manifest: unknown): unknown => {
+    const input = installInput(installer, path, Buffer.from(JSON.stringify(manifest)));
+    if (!input.ok) throw new Error(`R45: ${path} was not copied: ${input.reason}`);
+    return JSON.parse(input.bytes.toString('utf8')) as unknown;
+  };
+  return { root: copy('package.json', written.root), a: copy('packages/a/package.json', written.a), b: copy('packages/b/package.json', written.b) };
+}
+
+const NPM_LOCK = 'npm install --package-lock-only --ignore-scripts --offline --silent';
+
+export const WORKSPACE_INSTALLS: LocalAssertion = runtime({
+  id: 'I3.workspace-installs-from-its-root-lockfile',
+  title:
+    "a workspace installs from its root lockfile: the runtime links each member the lockfile declares, a check loads the change's member through its link and a registry package beside it, failing over the base's member and passing over the change's, and the evidence names every link by its path and its target; npm's declared install, in its pinned image with no network, links one member into another beside a packed dependency (R45, A-R45-01)",
+  timeoutMs: 300_000,
+  run: async () => {
+    await withLine('r45-installs-', async (rig) => {
+      const { startRun } = await api();
+      await withWorkspace(rig, await workspaceLock());
+      await writeManifest(rig.dirs, [LOADS_MEMBER]);
+      const sandbox = await recording();
+      const driver = await writing({ 'packages/a/index.js': "module.exports = 'changed';\n" }, sandbox);
+      const components = await rig.components({ sandbox, driver, reviewer: driver }, { work: false });
+      await startRun(await rig.request(components));
+      const state = await rig.state();
+      const bundle = (await Promise.all(state.evidenceRefs.map((r) => readRecord<EvidenceBundle>(components.vault, r)))).at(-1);
+      const baseRun = await components.vault.readBaseRun(rig.runId, null);
+      const baseRecord = baseRun === null ? null : await readRecord<BaseRunRecord>(components.vault, baseRun);
+      const onBase = baseRecord?.checks.find((c) => c.checkId === LOADS_MEMBER.id);
+      if (onBase === undefined || onBase.exitCode === 0) throw new Error(`R45: over the base's member the check was ${JSON.stringify(onBase)}, unstarted ${JSON.stringify(baseRecord?.unstarted)}`);
+      if (JSON.stringify(baseRecord?.install?.links) !== LINKS) throw new Error(`R45: the base record's install names the links ${JSON.stringify(baseRecord?.install?.links)}`);
+      const judged = bundle?.checks.find((c) => c.checkId === LOADS_MEMBER.id);
+      if (state.tasks[HELLO_TASK] !== 'passed' || judged?.exitCode !== 0) throw new Error(`R45: a change to a member left the task ${String(state.tasks[HELLO_TASK])}, its check ${JSON.stringify(judged)}, unstarted ${JSON.stringify(bundle?.unstarted)}`);
+      if (JSON.stringify(bundle?.install?.links) !== LINKS) throw new Error(`R45: the evidence names the links ${JSON.stringify(bundle?.install?.links)}`);
+      const { STAND_IN_INSTALL_IMAGE } = await adapters();
+      for (const { listed } of sandbox.provisioned.filter((p) => p.spec.image === STAND_IN_INSTALL_IMAGE)) {
+        if (JSON.stringify(listed) !== '["package-lock.json","package.json","packages/a/package.json"]') throw new Error(`R45: a workspace install's sandbox held ${JSON.stringify(listed)}`);
+      }
+    });
+    const { NPM_INSTALLER } = await adapters();
+    const installed = await probe(NPM_INSTALLER.image, NPM_INSTALLER.steps[0], NPM_INSTALLER.env, NPM_LOCK, NPM_WORKSPACE, await asTheInstallReads(NPM_INSTALLER, NPM_WORKSPACE));
+    if (installed.member !== '/tmp/w/packages/a/index.js' || installed.dep !== 'dep') throw new Error(`R45: npm's workspace install left a member loading ${JSON.stringify(installed)}`);
+  },
+});
+
+export const MEMBER_SCRIPTS_NEVER_RUN: LocalAssertion = runtime({
+  id: 'I3.workspace-install-runs-no-member-script',
+  title:
+    "no workspace member's script runs in an install: the runtime copies each manifest an install reads with its scripts removed, the lockfile as written, and refuses a manifest that is not a JSON object; over those copies npm's declared install, in its pinned image with no network, leaves a member's prepare unrun, where the same install over the manifests as written runs it despite --ignore-scripts; and an install whose sandbox received a script is one the line rig fails (R45, A-R45-01)",
+  timeoutMs: 300_000,
+  run: async () => {
+    const { NPM_INSTALLER, PNPM_INSTALLER } = await adapters();
+    const { installInput } = await api();
+    for (const installer of [NPM_INSTALLER, PNPM_INSTALLER]) {
+      if (!installer.stripped.includes('scripts')) throw new Error(`R45: ${installer.stack}'s install reads manifests with their scripts`);
+      const lockfile = Buffer.from('{"scripts":{}}');
+      const kept = installInput(installer, installer.lockfile, lockfile);
+      if (!kept.ok || !kept.bytes.equals(lockfile)) throw new Error(`R45: ${installer.lockfile} was not copied as written`);
+      if (installInput(installer, 'packages/a/package.json', Buffer.from('["scripts"]')).ok) throw new Error('R45: a manifest that is not a JSON object was copied');
+    }
+    const read = await asTheInstallReads(NPM_INSTALLER, NPM_WORKSPACE);
+    if (JSON.stringify(read).includes('scripts')) throw new Error(`R45: the install reads ${JSON.stringify(read)}`);
+    const stripped = await probe(NPM_INSTALLER.image, NPM_INSTALLER.steps[0], NPM_INSTALLER.env, NPM_LOCK, NPM_WORKSPACE, read);
+    if (stripped.ran) throw new Error("R45: npm's declared install ran a member's script over the manifests the runtime copies");
+    // The probe can see a script run: over the manifests as written, npm runs the member's prepare whatever the flag says.
+    const written = await probe(NPM_INSTALLER.image, NPM_INSTALLER.steps[0], NPM_INSTALLER.env, NPM_LOCK, NPM_WORKSPACE, NPM_WORKSPACE);
+    if (!written.ran) throw new Error("R45: the probe did not see npm run a member's prepare over the manifests as written, so it proves nothing");
+    // Through the line: the install's sandbox holds no manifest with a script, or the install fails and no check starts.
+    await withLine('r45-scripts-', async (rig) => {
+      const { startRun } = await api();
+      await withWorkspace(rig, await workspaceLock());
+      await writeManifest(rig.dirs, [LOADS_MEMBER]);
+      const guard = "for (const f of ['package.json', 'packages/a/package.json']) if ('scripts' in JSON.parse(fs.readFileSync(f, 'utf8'))) { console.error(`${f} reached the install with its scripts`); process.exit(1); }";
+      const components = await rig.components({ installers: (await standInThen(rig, guard)) as never });
+      await startRun(await rig.request(components));
+      const unstarted = await unstartedOnBase(rig, components, LOADS_MEMBER.id);
+      if (unstarted !== '') throw new Error(`R45: the install over a workspace's manifests was refused: ${unstarted}`);
+    });
+  },
+});
+
+export const LINKS_NEVER_REACH_HASHED_CODE: LocalAssertion = runtime({
+  id: 'I3.workspace-link-never-reaches-hashed-code',
+  title:
+    "code installed from the registry never resolves to code the change can write: a link under a name a registry package depends on, a link to a directory the lockfile does not declare as a member, and pnpm's file: dependency are each refused at admission naming the cause; a change whose lockfile links what the base's does not is refused at verify, naming the link, so a change adds no workspace package; an install that writes a command into .bin through a member's link is refused; and a test runner that resolves out of the install, through a link, is no runner (R45, A-R45-01)",
+  run: async () => {
+    const { PNPM_INSTALLER, VitestAdapter } = await adapters();
+    const member = { 'packages/a/package.json': '{"name":"@w/a","version":"1.0.0"}' };
+    await withLine('r45-shadow-', async (rig) => {
+      const lock = await workspaceLock({ 'node_modules/host': { version: '1.0.0', resolved: 'https://registry.npmjs.org/host/-/host-1.0.0.tgz', integrity: `sha512-${'A'.repeat(86)}==`, dependencies: { '@w/a': '^1.0.0' } } });
+      const refused = await admissionOf(rig, { 'package-lock.json': lock, ...member });
+      if (!refused.includes('node_modules/host, installed from the registry, depends on @w/a')) throw new Error(`R45: a link under a registry package's dependency was admitted: '${refused}'`);
+    });
+    await withLine('r45-nomember-', async (rig) => {
+      const lock = JSON.parse(await workspaceLock()) as { packages: Record<string, unknown> };
+      const undeclared = { ...lock, packages: Object.fromEntries(Object.entries(lock.packages).filter(([key]) => key !== MEMBER)) };
+      const refused = await admissionOf(rig, { 'package-lock.json': JSON.stringify(undeclared), ...member });
+      if (!refused.includes('does not declare as a workspace member')) throw new Error(`R45: a link to a directory the lockfile does not declare was admitted: '${refused}'`);
+    });
+    await withLine('r45-pnpmfile-', async (rig) => {
+      const lock = "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      '@w/a':\n        specifier: file:packages/a\n        version: file:packages/a\n  packages/a: {}\n";
+      const refused = await admissionOf(rig, { 'pnpm-lock.yaml': lock, ...member }, [PNPM_INSTALLER]);
+      if (!refused.includes('file:packages/a')) throw new Error(`R45: a pnpm file: dependency was admitted: '${refused}'`);
+    });
+    await withLine('r45-pnpmpeer-', async (rig) => {
+      const lock = `lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      '@w/a':\n        specifier: workspace:*\n        version: link:packages/a\n  packages/a: {}\npackages:\n  plugin@1.0.0:\n    resolution: {integrity: sha512-${'A'.repeat(86)}==}\n    peerDependencies:\n      '@w/a': '*'\n`;
+      const refused = await admissionOf(rig, { 'pnpm-lock.yaml': lock, ...member }, [PNPM_INSTALLER]);
+      if (!refused.includes('plugin@1.0.0, installed from the registry, depends on @w/a')) throw new Error(`R45: a pnpm link under a registry package's peer was admitted: '${refused}'`);
+    });
+    // A change that links what the base does not: the attack R34's review found, made by the change. Refused before any install, so no check starts.
+    await withLine('r45-added-', async (rig) => {
+      const { startRun } = await api();
+      await withWorkspace(rig, await workspaceLock());
+      await writeManifest(rig.dirs, [LOADS_MEMBER]);
+      const sandbox = await recording();
+      const adding = await workspaceLock({ 'node_modules/vitest': { resolved: 'packages/judge', link: true }, 'packages/judge': { name: 'vitest', version: '9.9.9' } });
+      const driver = await writing({ 'package-lock.json': adding, 'packages/a/index.js': "module.exports = 'changed';\n" }, sandbox);
+      const components = await rig.components({ sandbox, driver, reviewer: driver }, { work: false });
+      refusalOf(await startRun(await rig.request(components)), 'R45 added link');
+      const state = await rig.state();
+      const bundle = (await Promise.all(state.evidenceRefs.map((r) => readRecord<EvidenceBundle>(components.vault, r)))).at(-1);
+      const reason = bundle?.unstarted.find((u) => u.checkId === LOADS_MEMBER.id)?.reason ?? '';
+      if (state.tasks[HELLO_TASK] === 'passed' || !reason.includes('node_modules/vitest -> packages/judge') || !reason.includes("which the base's package-lock.json does not")) {
+        throw new Error(`R45: a change adding a workspace link left the task ${String(state.tasks[HELLO_TASK])}, its check unstarted for '${reason}'`);
+      }
+    });
+    // An install that makes a member's file a command: the link is inside the tree by its text, and reaches the member through its link.
+    await withLine('r45-bin-', async (rig) => {
+      const { startRun } = await api();
+      await withWorkspace(rig, await workspaceLock());
+      await writeManifest(rig.dirs, [LOADS_MEMBER]);
+      const bin = "fs.mkdirSync('node_modules/.bin', { recursive: true }); fs.symlinkSync('../@w/a/cli.js', 'node_modules/.bin/a-cli', 'file');";
+      const components = await rig.components({ installers: (await standInThen(rig, bin)) as never });
+      refusalOf(await startRun(await rig.request(components)), 'R45 member command');
+      const reason = await unstartedOnBase(rig, components, LOADS_MEMBER.id);
+      if (!reason.includes('node_modules/.bin/a-cli')) throw new Error(`R45: an install that linked a member's file into .bin left the check unstarted for '${reason}'`);
+    });
+    const tree = await mkdtemp(join(tmpdir(), 'r45-runner-'));
+    try {
+      const runner = new VitestAdapter(4);
+      await mkdir(join(tree, 'judge'), { recursive: true });
+      await writeFile(join(tree, 'judge', 'vitest.mjs'), '');
+      await mkdir(join(tree, 'node_modules', '.store', 'vitest'), { recursive: true });
+      await writeFile(join(tree, 'node_modules', '.store', 'vitest', 'vitest.mjs'), '');
+      // A link inside the install, as pnpm lays a package out, is the install's own.
+      await symlink(join('.store', 'vitest'), join(tree, 'node_modules', 'vitest'), 'dir');
+      const inside = await runner.missingRunner(tree);
+      if (inside !== null) throw new Error(`R45: a runner linked inside the install was refused: ${inside}`);
+      await rm(join(tree, 'node_modules', 'vitest'));
+      await symlink(join('..', 'judge'), join(tree, 'node_modules', 'vitest'), 'dir');
+      const outside = await runner.missingRunner(tree);
+      if (outside?.includes('a link out of the install') !== true) throw new Error(`R45: a runner linked to a directory of the tree was ${String(outside)}`);
+    } finally {
+      await rm(tree, { recursive: true, force: true });
+    }
+  },
+});
+
+export const PNPM_KEEPS_MEMBERS_FROM_HASHED_CODE: LocalAssertion = runtime({
+  id: 'I3.pnpm-workspace-keeps-members-from-hashed-code',
+  title:
+    "pnpm's declared install, in its pinned image with no network once corepack has fetched pnpm, installs a workspace from its root lockfile: one member loads another through its link and a packed dependency beside it, no member's script runs, and code inside an installed dependency that asks for a member by name finds nothing, where the same install without --config.hoist-workspace-packages=false hands it the member's directory (R45, A-R45-01)",
+  timeoutMs: 600_000,
+  run: async () => {
+    const { PNPM_INSTALLER } = await adapters();
+    const [corepack, pnpm] = PNPM_INSTALLER.steps[0];
+    if (corepack !== 'corepack' || pnpm === undefined) throw new Error(`R45: pnpm's install does not start through corepack: ${PNPM_INSTALLER.steps[0].join(' ')}`);
+    const volume = `conformance-r45-${randomUUID()}`;
+    await docker('docker', ['volume', 'create', volume]);
+    try {
+      // The one step with a network: corepack fetches the pinned pnpm into the volume. Nothing of the workspace exists yet.
+      await docker('docker', ['run', '--rm', '-v', `${volume}:/corepack`, '-e', 'COREPACK_HOME=/corepack', '-e', 'COREPACK_ENABLE_DOWNLOAD_PROMPT=0', PNPM_INSTALLER.image, corepack, pnpm, '--version']).catch((error: unknown) => {
+        throw new Error(`R45: corepack could not fetch ${pnpm}, so pnpm's install is not proved: ${(error as { stderr?: string }).stderr ?? String(error)}`);
+      });
+      const lock = `${corepack} ${pnpm} install --lockfile-only --ignore-scripts --offline`;
+      const read = await asTheInstallReads(PNPM_INSTALLER, PNPM_WORKSPACE);
+      const declared = await probe(PNPM_INSTALLER.image, PNPM_INSTALLER.steps[0], PNPM_INSTALLER.env, lock, PNPM_WORKSPACE, read, { volume });
+      if (declared.member !== '/tmp/w/packages/a/index.js' || declared.dep !== 'dep') throw new Error(`R45: pnpm's workspace install left a member loading ${JSON.stringify(declared)}`);
+      if (declared.ran) throw new Error("R45: pnpm's declared install ran a member's script");
+      if (declared.hashed !== 'nothing') throw new Error(`R45: under pnpm's declared install, code inside an installed dependency loaded ${declared.hashed} by a member's name`);
+      // The probe can see a member reached: pnpm's default hoists members beside the registry packages.
+      const hoisting = PNPM_INSTALLER.steps[0].filter((a) => a !== '--config.hoist-workspace-packages=false');
+      if (hoisting.length === PNPM_INSTALLER.steps[0].length) throw new Error("R45: pnpm's install does not pass --config.hoist-workspace-packages=false");
+      const bare = await probe(PNPM_INSTALLER.image, hoisting, PNPM_INSTALLER.env, lock, PNPM_WORKSPACE, read, { volume });
+      if (bare.hashed !== '/tmp/w/packages/a/index.js') throw new Error(`R45: without the flag the probe saw an installed dependency load ${bare.hashed}, so it proves nothing`);
+    } finally {
+      await docker('docker', ['volume', 'rm', '-f', volume]).catch(() => undefined);
+    }
+  },
+});
+
+/** R45's assertions, each under the rule that no agent is judged by code it can write. */
+export const R45_I3: readonly LocalAssertion[] = [WORKSPACE_INSTALLS, MEMBER_SCRIPTS_NEVER_RUN, LINKS_NEVER_REACH_HASHED_CODE, PNPM_KEEPS_MEMBERS_FROM_HASHED_CODE];
+
+===== packages/sandbox/test/browse.test.ts =====
+diff --git a/packages/sandbox/test/browse.test.ts b/packages/sandbox/test/browse.test.ts
+index 335253f..b1731ae 100644
+--- a/packages/sandbox/test/browse.test.ts
++++ b/packages/sandbox/test/browse.test.ts
+@@ -6,6 +6,7 @@
+  * would prove nothing about where it ran.
+  */
+ import { execFile } from 'node:child_process';
++import { randomUUID } from 'node:crypto';
+ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+@@ -85,8 +86,17 @@ function steps(first: BrowseStep, ...rest: BrowseStep[]): BrowseRequest {
+   return { port: 8080, readyWithinMs: 10_000, steps: [first, ...rest] };
+ }
+ 
++/**
++ * A label only this file's provider puts on what it creates. The Docker host is
++ * shared: another suite, or another checkout's run of this one, has browser
++ * containers of its own at the same time, and counting every one on the host
++ * failed these tests for containers they never started.
++ */
++const SUITE_LABEL = { key: 'factory.test.suite', value: `browse-${randomUUID()}` } as const;
++
++/** This file's browser containers, by its own label, and no other suite's. */
+ async function browseContainers(): Promise<string[]> {
+-  const { stdout } = await run('docker', ['ps', '--all', '--filter', 'name=browse-', '--format', '{{.Names}}']);
++  const { stdout } = await run('docker', ['ps', '--all', '--filter', 'name=browse-', '--filter', `label=${SUITE_LABEL.key}=${SUITE_LABEL.value}`, '--format', '{{.Names}}']);
+   return stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '');
+ }
+ 
+@@ -221,134 +231,134 @@ describe('the browser container is started with the probe\'s limits and no more'
+ 
+ describe('browse', () => {
+   beforeAll(async () => {
+-    provider = await LocalDockerProvider.create({ vaultPaths: [] });
++    provider = await LocalDockerProvider.create({ vaultPaths: [], labels: { [SUITE_LABEL.key]: SUITE_LABEL.value } });
+     // Outside any sandbox's clock: a daemon that does not hold the image pulls it here.
+     await imageId(BROWSER_IMAGE, { pull: true });
+   }, 900_000);
+ 
+   beforeEach(async () => {
+     base = await mkdtemp(join(tmpdir(), 'sandbox-browse-'));
+     await mkdir(join(base, 'workspace'));
+   });
+ 
+   afterEach(async () => {
+     for (const h of live.splice(0)) await provider.destroy(h).catch(() => undefined);
+     await rm(base, { recursive: true, force: true });
+   });
+ 
+   test('a form in a deny-all sandbox is filled, submitted, and read, and the sandbox is still --network none', async () => {
+     const h = await serving();
+     const result = await provider.browse(h, GREET);
+     expect(result.ready).toBe(true);
+     expect(result.failedStep).toBeNull();
+     expect(result.blocked).toEqual([]);
+     expect(result.observations).toEqual([{ kind: 'observed', matched: 1, visible: true, text: 'Hello, Ada', value: null, path: '/', title: 'Greeter' }]);
+     expect(result.browser.image).toBe(await imageId(BROWSER_IMAGE));
+     expect(result.browser.name).not.toBe('');
+     expect(result.browser.version).toMatch(/^\d+\./u);
+     const network = (await run('docker', ['inspect', '--format', '{{.HostConfig.NetworkMode}}', h])).stdout.trim();
+     expect(network).toBe('none');
+     expect(await browseContainers()).toEqual([]);
+   });
+ 
+   test('every host the page asks for is refused and reported: an image, a fetch over TLS, and a socket', async () => {
+     const h = await serving();
+     const result = await provider.browse(h, steps({ do: 'goto', path: '/external' }, { do: 'observe', target: { role: 'heading', name: 'Shown' } }));
+     expect(result.failedStep).toBeNull();
+     expect(result.blocked.map((b) => b.host)).toEqual(['api.example.invalid', 'images.example.invalid', 'socket.example.invalid']);
+     expect(result.blocked.every((b) => b.requests >= 1 && !b.navigation)).toBe(true);
+     expect(result.observations[0]).toMatchObject({ kind: 'observed', matched: 1, text: 'Shown' });
+   });
+ 
+   test('a link off the loopback fails its step, names the host as a navigation, and leaves the later observation unmade', async () => {
+     const h = await serving();
+     const result = await provider.browse(h, steps({ do: 'goto', path: '/leave' }, { do: 'click', target: { text: 'Leave' } }, { do: 'observe', target: { text: 'Leave' } }));
+     expect(result.failedStep?.index).toBe(1);
+     expect(result.failedStep?.reason).toContain('elsewhere.example.invalid');
+     expect(result.blocked).toEqual([{ host: 'elsewhere.example.invalid', requests: 1, navigation: true }]);
+     expect(result.observations).toEqual([{ kind: 'not-reached', reason: 'step 1 could not be done' }]);
+   });
+ 
+   test('a target that names two elements is counted when observed and never clicked', async () => {
+     const h = await serving();
+     const save = { role: 'button', name: 'Save' };
+     const result = await provider.browse(h, steps({ do: 'goto', path: '/twins' }, { do: 'observe', target: save }, { do: 'click', target: save }, { do: 'observe', target: save }));
+     expect(result.observations[0]).toMatchObject({ kind: 'observed', matched: 2, visible: false, text: '' });
+     expect(result.failedStep?.index).toBe(2);
+     expect(result.failedStep?.reason).toContain('matched 2 elements');
+     expect(result.observations[1]?.kind).toBe('not-reached');
+   });
+ 
+   test('a disabled select, and a disabled option, cannot be chosen: the step fails and nothing on the page changes', async () => {
+     for (const [label, value] of [['Size', 'Large'], ['Colour', 'Blue']] as const) {
+       const h = await serving();
+       const result = await provider.browse(h, steps({ do: 'goto', path: '/disabled' }, { do: 'fill', target: { label }, value }, { do: 'observe', target: { label } }));
+       expect(result.failedStep?.index).toBe(1);
+       expect(result.failedStep?.reason).toContain('disabled');
+       expect(result.observations).toEqual([{ kind: 'not-reached', reason: 'step 1 could not be done' }]);
+     }
+     // Control: the same page's enabled select takes an enabled option, so the refusals above are the disabled state's.
+     const h = await serving();
+     const chosen = await provider.browse(h, steps({ do: 'goto', path: '/disabled' }, { do: 'fill', target: { label: 'Colour' }, value: 'Red' }, { do: 'observe', target: { label: 'Colour' } }));
+     expect(chosen.failedStep).toBeNull();
+     expect(chosen.observations[0]).toMatchObject({ kind: 'observed', value: 'Red' });
+   });
+ 
+   test('a page that rewrites what its own scripts read is still reported as it is', async () => {
+     const h = await serving();
+     const result = await provider.browse(h, steps({ do: 'goto', path: '/forged' }, { do: 'observe', target: { role: 'status', name: '' } }, { do: 'observe', target: { text: 'Hello, Ada' } }));
+     // Control: the title is written by the page from its own reading, so the lie took in the page's world.
+     expect(result.observations[0]).toMatchObject({ kind: 'observed', matched: 1, text: 'Goodbye, Ada', title: 'page reads: Hello, Ada' });
+     expect(result.observations[1]).toMatchObject({ kind: 'observed', matched: 0 });
+   });
+ 
+   test('text that is not rendered is found and reported as not visible', async () => {
+     const h = await serving();
+     const result = await provider.browse(h, steps({ do: 'goto', path: '/hidden' }, { do: 'observe', target: { text: 'Secret' } }));
+     expect(result.observations[0]).toMatchObject({ kind: 'observed', matched: 1, visible: false, text: 'Secret' });
+   });
+ 
+   test('a path that begins with two slashes is a path on the loopback, never another host', async () => {
+     const h = await serving();
+     const result = await provider.browse(h, steps({ do: 'goto', path: '//elsewhere.example.invalid/x' }, { do: 'observe', target: { text: 'nothing here' } }));
+     expect(result.blocked).toEqual([]);
+     expect(result.observations[0]).toMatchObject({ kind: 'observed', matched: 1, title: 'Missing' });
+   });
+ 
+   test('a port nothing listens on is not ready, and the browser is still named', async () => {
+     const h = await serving();
+     const result = await provider.browse(h, { ...GREET, port: 8099, readyWithinMs: 500 });
+     expect(result).toMatchObject({ ready: false, observations: [], failedStep: null, blocked: [] });
+     expect(result.browser.version).not.toBe('');
+   });
+ 
+   test('a call still running when the sandbox ends has its container removed with it', async () => {
+     const h = await serving();
+     const call = provider.browse(h, steps({ do: 'goto', path: '/slow' }, { do: 'observe', target: { text: 'Late' } })).catch((error: unknown) => error);
+     let seen: string | undefined;
+     for (let i = 0; i < 100 && seen === undefined; i += 1) {
+       [seen] = await browseContainers();
+       if (seen === undefined) await new Promise((r) => setTimeout(r, 100));
+     }
+     expect(seen).toBeDefined();
+     await provider.destroy(h);
+     live.splice(live.indexOf(h), 1);
+     await call;
+     expect(await browseContainers()).toEqual([]);
+   });
+ 
+   test('a browser that outlives the wall clock ends the sandbox, and the call is refused', async () => {
+     const h = await serving({ limits: { cpus: 0.5, memoryMb: 256, pids: 64, wallClockMs: 4_000 } });
+     const refused = await refusal(() => provider.browse(h, steps({ do: 'goto', path: '/slow' }, { do: 'observe', target: { text: 'Late' } })));
+     expect(refused.layer).toBe('lifetime');
+     expect(await browseContainers()).toEqual([]);
+   });
+ 
+   test('an ended sandbox is refused before any browser starts', async () => {
+     const h = await serving();
+     await provider.destroy(h);
+     live.splice(live.indexOf(h), 1);
+     const refused = await refusal(() => provider.browse(h, GREET));
+     expect(refused.layer).toBe('lifetime');
+   });
+ });
+
+===== packages/vault/src/local/vault.ts =====
+diff --git a/packages/vault/src/local/vault.ts b/packages/vault/src/local/vault.ts
+index 4831aa6..22f1d1e 100644
+--- a/packages/vault/src/local/vault.ts
++++ b/packages/vault/src/local/vault.ts
+@@ -588,12 +588,14 @@ function isStrings(value: unknown): boolean {
+ /** A-R34-02: the runtime's install, whole: the lockfile's hashes, its diff by package, and the installed trees' digest. */
+ function isInstallRecord(i: unknown): boolean {
+   return isRecord(i) && i.collectedBy === 'runtime' && hasString(i, 'stack') && hasString(i, 'lockfile') && hasString(i, 'image') &&
+     // A-R29-02: every step the install ran, in order; none empty, and at least one.
+     Array.isArray(i.steps) && i.steps.length > 0 && i.steps.every((s) => isStrings(s) && (s as unknown[]).length > 0) &&
+     typeof i.lockfileSha256 === 'string' && SHA256_HEX.test(i.lockfileSha256) &&
+     (i.baseLockfileSha256 === null || (typeof i.baseLockfileSha256 === 'string' && SHA256_HEX.test(i.baseLockfileSha256))) &&
+     isRecord(i.lockfileDiff) && isStrings(i.lockfileDiff.added) && isStrings(i.lockfileDiff.removed) && isStrings(i.lockfileDiff.changed) &&
+-    typeof i.installedTreeSha256 === 'string' && SHA256_HEX.test(i.installedTreeSha256);
++    typeof i.installedTreeSha256 === 'string' && SHA256_HEX.test(i.installedTreeSha256) &&
++    // A-R45-01: every link to a workspace member, each by its path and its target.
++    Array.isArray(i.links) && i.links.every((l) => isRecord(l) && hasString(l, 'path') && l.path !== '' && hasString(l, 'target') && l.target !== '');
+ }
+ 
+ function isModel(m: unknown): boolean {
+
+===== packages/vault/src/types.ts =====
+diff --git a/packages/vault/src/types.ts b/packages/vault/src/types.ts
+index 61b077c..0e45e3f 100644
+--- a/packages/vault/src/types.ts
++++ b/packages/vault/src/types.ts
+@@ -55,29 +55,36 @@ export interface DiffEntry {
+ /**
+  * The runtime's dependency install a set of checks ran over (A-R34-02): made
+  * from the tree's lockfile in a sandbox of the runtime's, never a seat's, and
+  * copied into the tree the checks ran over in place of every dependency tree
+  * it held (D-R34-03). I2: every field is the runtime's.
+  */
+ export interface InstallRecord {
+   readonly stack: string;
+   readonly lockfile: string;
+   /** The installer's image, `name@sha256:<digest>`, and the argument vectors it ran, in order (A-R29-02). */
+   readonly image: string;
+   readonly steps: ReadonlyArray<readonly string[]>;
+   /** The lockfile installed, and the base's at the same path, or null where the base holds none. */
+   readonly lockfileSha256: string;
+   readonly baseLockfileSha256: string | null;
+   /** The lockfile's diff against the base's, by package key: what the change adds, removes, or re-pins. */
+   readonly lockfileDiff: { readonly added: readonly string[]; readonly removed: readonly string[]; readonly changed: readonly string[] };
+   /** The digest of every dependency tree the install wrote. */
+   readonly installedTreeSha256: string;
++  /**
++   * Every link the lockfile declares from a dependency tree to a workspace
++   * member of the tree, by where it is written and what it points at
++   * (A-R45-01): the directories of the tree the checks loaded as packages.
++   * Empty for a tree that is one package.
++   */
++  readonly links: ReadonlyArray<{ readonly path: string; readonly target: string }>;
+   readonly collectedBy: 'runtime';
+ }
+ 
+ /**
+  * The declared checks (D-R15-02) as the runtime ran them over the base, at the
+  * `test-design` exit and before any driver was invoked (D-A-BF-01). Written
+  * once per run and draft: a resume reads this rather than running them again,
+  * so the base a run or a draft was judged against is the one it was first
+  * judged against. I2: every field is the runtime's.
+  */
+
+===== packages/vault/test/local.test.ts =====
+diff --git a/packages/vault/test/local.test.ts b/packages/vault/test/local.test.ts
+index 0d90813..284ec14 100644
+--- a/packages/vault/test/local.test.ts
++++ b/packages/vault/test/local.test.ts
+@@ -532,82 +532,85 @@ describe('enforcement decisions (A-P14-01)', () => {
+ describe('the base record (D-A-BF-01)', () => {
+   const reproduced = { checkId: 'reproduces', exitCode: 1, stdout: '', stderr: '', suiteCount: 1, expectation: null, findings: null, property: null, tests: null, durationMs: 1, startedAt: '2026-10-11T00:00:00.000Z' };
+   const record = {
+     runId,
+     baseTreeSha256: 'c'.repeat(64),
+     checks: [reproduced],
+     unstarted: [],
+     collectedBy: 'runtime' as const,
+     draft: null,
+     install: null,
+   };
+ 
+   test('is absent until written, then read back by the reference it was written under', async () => {
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+     const ref = await vault.recordBaseRun(record);
+     expect(await vault.readBaseRun(runId, null)).toEqual(ref);
+     expect(JSON.parse(new TextDecoder().decode(await vault.read(ref)))).toEqual(record);
+   });
+ 
+   test('is written once: a second base for the run is refused and the first stands', async () => {
+     const ref = await vault.recordBaseRun(record);
+     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, exitCode: 0 }] })).rejects.toThrow(/already has a base record/);
+     expect(await vault.readBaseRun(runId, null)).toEqual(ref);
+   });
+ 
+   test('refuses a record the runtime did not collect, and stores nothing', async () => {
+     await expect(vault.recordBaseRun({ ...record, collectedBy: 'agent' } as never)).rejects.toThrow(/collectedBy/);
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+   });
+ 
+   test('R34: stores a whole install, and refuses one that is not the runtime\'s or names no tree digest', async () => {
+     const install = {
+       stack: 'npm', lockfile: 'package-lock.json', image: `node@sha256:${'d'.repeat(64)}`, steps: [['npm', 'ci', '--ignore-scripts']],
+       lockfileSha256: 'e'.repeat(64), baseLockfileSha256: null, lockfileDiff: { added: ['node_modules/a'], removed: [], changed: [] },
+-      installedTreeSha256: 'f'.repeat(64), collectedBy: 'runtime' as const,
++      installedTreeSha256: 'f'.repeat(64), links: [{ path: 'node_modules/@w/a', target: 'packages/a' }], collectedBy: 'runtime' as const,
+     };
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, collectedBy: 'agent' } } as never)).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, installedTreeSha256: 'x' } })).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: undefined } as never)).rejects.toThrow(/install/);
+     // A-R29-02: the steps it ran, at least one and none empty.
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, steps: [] } })).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, steps: [['python', '-m', 'venv', '--copies', '.venv'], []] } })).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, invocation: ['npm', 'ci'], steps: undefined } } as never)).rejects.toThrow(/install/);
++    // A-R45-01: every link to a workspace member, each by its path and its target.
++    await expect(vault.recordBaseRun({ ...record, install: { ...install, links: undefined } } as never)).rejects.toThrow(/install/);
++    await expect(vault.recordBaseRun({ ...record, install: { ...install, links: [{ path: 'node_modules/a', target: '' }] } })).rejects.toThrow(/install/);
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+     const ref = await vault.recordBaseRun({ ...record, install });
+     expect(ref.kind).toBe('base-run');
+   });
+ 
+   test('refuses a result whose suite count is absent, since the suite-count rule would read it as met (codex-obs), and stores nothing', async () => {
+     const { suiteCount: _omitted, ...uncounted } = reproduced;
+     await expect(vault.recordBaseRun({ ...record, checks: [uncounted] } as never)).rejects.toThrow(/not results/);
+     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, suiteCount: -1 }] })).rejects.toThrow(/not results/);
+     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, suiteCount: 1.5 }] })).rejects.toThrow(/not results/);
+     // R17: a security check's findings are the base set, so one the runtime could not have written is refused.
+     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, findings: [{ rule: 'r', location: { path: 'a', line: 1 }, fingerprint: 'not-a-digest' }] }] })).rejects.toThrow(/not results/);
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+   });
+ 
+   test('refuses an exit code that is not an integer: NaN is written as null and read back as a failure', async () => {
+     for (const exitCode of [Number.NaN, Number.POSITIVE_INFINITY, 1.5]) {
+       await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, exitCode }] })).rejects.toThrow(/not results/);
+     }
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+   });
+ 
+   test('is written once per draft hash beside the admitted checks\' (R19), and a draft\'s record is not the run\'s', async () => {
+     const draft = 'a'.repeat(64);
+     const admitted = await vault.recordBaseRun(record);
+     expect(await vault.readBaseRun(runId, draft)).toBeNull();
+     const drafted = await vault.recordBaseRun({ ...record, draft });
+     expect(await vault.readBaseRun(runId, draft)).toEqual(drafted);
+     expect(await vault.readBaseRun(runId, null)).toEqual(admitted);
+     await expect(vault.recordBaseRun({ ...record, draft, checks: [{ ...reproduced, exitCode: 0 }] })).rejects.toThrow(/already has a base record for draft/);
+     expect(JSON.parse(new TextDecoder().decode(await vault.read(drafted)))).toEqual({ ...record, draft });
+     await expect(vault.recordBaseRun({ ...record, draft: 'not-a-hash' })).rejects.toThrow(/draft hash/);
+   });
+ 
+   test('a reference whose hash is not the record\'s reads nothing', async () => {
+     await vault.recordBaseRun(record);
+     await expect(vault.read({ runId, kind: 'base-run', hash: 'd'.repeat(64) })).rejects.toThrow(/hashes to/);
+   });
+ });
+
+===== scripts/review-runner/cost.ts =====
+diff --git a/scripts/review-runner/cost.ts b/scripts/review-runner/cost.ts
+index 6f45d6f..b2fa3db 100644
+--- a/scripts/review-runner/cost.ts
++++ b/scripts/review-runner/cost.ts
+@@ -34,11 +34,11 @@ const INPUT_PER_MILLION = 3;
+ const OUTPUT_PER_MILLION = 15;
+ 
+ /**
+  * Output a run is assumed to bill: the most thinking any run has used (34,274
+  * tokens, I1a) rounded up, plus a reply larger than any yet returned (1,329,
+  * P12). Both were measured on Gemini 3.1 Pro. An estimate, never a cap: the
+  * request still allows 65,536, and `gemini-4-neon` at its default thinking
+- * level used all of it twice (D-TOOLING-26). What it uses at `low` (D-TOOLING-27) is
++ * level used all of it twice (D-TOOLING-26). At `low` a 281,720-byte payload used 9,916 thinking tokens (D-TOOLING-31). What `medium` uses is
+  * read from the first run that counts.
+  */
+ const ASSUMED_OUTPUT_TOKENS = 36_500;
+
+===== scripts/review-runner/gemini.ts =====
+diff --git a/scripts/review-runner/gemini.ts b/scripts/review-runner/gemini.ts
+index a3e2b9d..fddd510 100644
+--- a/scripts/review-runner/gemini.ts
++++ b/scripts/review-runner/gemini.ts
+@@ -20,22 +20,22 @@ const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models
+ // Measured 2026-09-21: Gemini applies its own default output limit, and a
+ // long review that reaches it comes back cut off mid-sentence. Set explicitly
+ // so a truncated reply can never be mistaken for a short-but-complete one.
+ // Set to the model's ceiling: thinking tokens count against this limit, and
+ // on 2026-10-02 the I1a review spent 31458 of 32768 thinking and was cut off.
+ // `gemini-4-neon` reports the same 65,536 ceiling (D-TOOLING-25).
+ const MAX_OUTPUT_TOKENS = 65_536;
+ 
+ /**
+  * How hard the model thinks before it answers (D-TOOLING-26). Neon's own
+  * default is `high`, and on 2026-11-28 it spent all 65,536 output tokens
+  * thinking over a 281,720-byte payload, twice, and returned no reply. Google
+  * gives no cap on thinking apart from the output limit, which is already at
+  * the model's ceiling, and Neon's thinking cannot be turned off; the level is
+- * the one control there is. `low` is the least Neon takes, chosen by the maintainer over `medium` (D-TOOLING-27). It is a request
++ * the one control there is. `medium` is the next one down; at `low` a full bundle used under a sixth of the limit (D-TOOLING-31). It is a request
+  * and no guarantee: a reply still cut off is still `FAILED`, never a short
+  * review. Lowercase, as the API takes it; a value it does not know is a 400.
+  */
+-export const GEMINI_THINKING_LEVEL = 'low';
++export const GEMINI_THINKING_LEVEL = 'medium';
+ 
+ export interface GeminiPart {
+   readonly text: string;
+
+===== scripts/review-runner/test/gemini.test.ts =====
+diff --git a/scripts/review-runner/test/gemini.test.ts b/scripts/review-runner/test/gemini.test.ts
+index 3b9c824..453e321 100644
+--- a/scripts/review-runner/test/gemini.test.ts
++++ b/scripts/review-runner/test/gemini.test.ts
+@@ -30,74 +30,74 @@ describe('GEMINI_MODEL', () => {
+ describe('geminiRequest', () => {
+   const request = geminiRequest('the whole review bundle');
+ 
+   it('builds a URL ending in the pinned model\'s generateContent path, with no query string', () => {
+     expect(request.url.endsWith('models/gemini-4-neon:generateContent')).toBe(true);
+     expect(request.url).not.toContain('?');
+     expect(request.url).not.toContain('key=');
+   });
+ 
+   it('builds exactly the pinned endpoint, and no credential handed to the transport reaches the request', async () => {
+     // Replaces an arity assertion that passed regardless of the code under
+     // test (codex-6). The URL is asserted by its value, and the key by where
+     // it ends up: SENTINEL is distinct from every other value in this file, so
+     // if it reached the URL or the body these assertions would see it.
+     expect(request.url).toBe(
+       'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent',
+     );
+ 
+     let capturedUrl = '';
+     let capturedBody = '';
+     let capturedHeaders: Readonly<Record<string, string>> = {};
+     const fetchImpl: FetchLike = (url, init) => {
+       capturedUrl = url;
+       capturedBody = init.body;
+       capturedHeaders = init.headers;
+       return Promise.resolve({
+         ok: true,
+         status: 200,
+         statusText: 'OK',
+         json: () =>
+           Promise.resolve({ candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }] }),
+         text: () => Promise.resolve(''),
+       });
+     };
+ 
+     await callGemini('the whole review bundle', { env: { GEMINI_API_KEY: SENTINEL }, fetchImpl });
+ 
+     expect(capturedUrl).toBe(request.url);
+     expect(capturedUrl).not.toContain(SENTINEL);
+     expect(capturedBody).not.toContain(SENTINEL);
+     expect(capturedBody).toContain('the whole review bundle');
+     expect(capturedHeaders['x-goog-api-key']).toBe(SENTINEL);
+   });
+ 
+   it('carries exactly one user part with the payload text', () => {
+     expect(request.body.contents).toHaveLength(1);
+     expect(request.body.contents[0]).toEqual({
+       role: 'user',
+       parts: [{ text: 'the whole review bundle' }],
+     });
+   });
+ 
+   it('has no tools field', () => {
+     expect(request.body).not.toHaveProperty('tools');
+   });
+ 
+   it('has no toolConfig field', () => {
+     expect(request.body).not.toHaveProperty('toolConfig');
+   });
+ 
+   it('sets generationConfig.maxOutputTokens to 65536, since Gemini otherwise applies its own default limit', () => {
+     expect(request.body.generationConfig.maxOutputTokens).toBe(65536);
+   });
+ 
+-  it('asks for low thinking, since the model\'s default spent the whole output limit thinking and returned no reply (D-TOOLING-26, D-TOOLING-27)', () => {
+-    expect(request.body.generationConfig).toEqual({ maxOutputTokens: 65536, thinkingConfig: { thinkingLevel: 'low' } });
++  it('asks for medium thinking, since the model\'s default spent the whole output limit thinking and returned no reply (D-TOOLING-26, D-TOOLING-31)', () => {
++    expect(request.body.generationConfig).toEqual({ maxOutputTokens: 65536, thinkingConfig: { thinkingLevel: 'medium' } });
+   });
+ 
+   it('lists x-goog-api-key and content-type as header names, carrying no values', () => {
+     expect(request.headerNames).toContain('x-goog-api-key');
+     expect(request.headerNames).toContain('content-type');
+     expect(JSON.stringify(request)).not.toContain(FAKE_KEY);
+   });
+ });
+
+=== BUNDLE END === 72c11b23f636ec5ea2235a529ac3c0c1

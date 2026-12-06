@@ -59,7 +59,7 @@ function uvPackages(document: unknown): ReturnType<DependencyInstaller['packages
     else if (wheels.length === 0) unverifiable = 'it has no wheel, and building it from source runs its code';
     else if (hashes.some((h) => h === null || !SHA256.test(h))) unverifiable = 'a wheel of it records no sha256 hash';
     const integrity = hashes.every((h): h is string => h !== null) && hashes.length > 0 ? [...hashes].sort().join(' ') : null;
-    packages.push({ key, integrity, unverifiable });
+    packages.push({ key, integrity, unverifiable, link: null });
   }
   return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
 }
@@ -88,7 +88,7 @@ function pipPackages(document: unknown): ReturnType<DependencyInstaller['package
     else if (pin?.[1] === undefined) unverifiable = 'it is not pinned to one version with ==';
     else if (hashes.length === 0) unverifiable = 'it records no hash';
     else if (hashes.some((h) => !SHA256.test(h))) unverifiable = 'a hash of it is not sha256';
-    packages.push({ key: `${name}@${pin?.[1] ?? '(unpinned)'}`, integrity: hashes.length === 0 ? null : [...hashes].sort().join(' '), unverifiable });
+    packages.push({ key: `${name}@${pin?.[1] ?? '(unpinned)'}`, integrity: hashes.length === 0 ? null : [...hashes].sort().join(' '), unverifiable, link: null });
   }
   return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
 }
@@ -114,6 +114,7 @@ export const UV_INSTALLER: DependencyInstaller = Object.freeze({
   manifest: 'pyproject.toml',
   files: Object.freeze(['pyproject.toml', 'uv.lock', '.python-version']),
   nested: 'pyproject.toml',
+  stripped: Object.freeze([]),
   trees: PYTHON_DEPENDENCY_TREES,
   image: PYTHON_IMAGE,
   steps: Object.freeze([
@@ -135,6 +136,7 @@ export const PIP_INSTALLER: DependencyInstaller = Object.freeze({
   manifest: 'pyproject.toml',
   files: Object.freeze(['requirements.txt', '.python-version']),
   nested: null,
+  stripped: Object.freeze([]),
   trees: PYTHON_DEPENDENCY_TREES,
   image: PYTHON_IMAGE,
   steps: Object.freeze([
