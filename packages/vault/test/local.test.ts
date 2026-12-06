@@ -563,7 +563,7 @@ describe('the base record (D-A-BF-01)', () => {
     const install = {
       stack: 'npm', lockfile: 'package-lock.json', image: `node@sha256:${'d'.repeat(64)}`, steps: [['npm', 'ci', '--ignore-scripts']],
       lockfileSha256: 'e'.repeat(64), baseLockfileSha256: null, lockfileDiff: { added: ['node_modules/a'], removed: [], changed: [] },
-      installedTreeSha256: 'f'.repeat(64), collectedBy: 'runtime' as const,
+      installedTreeSha256: 'f'.repeat(64), links: [{ path: 'node_modules/@w/a', target: 'packages/a' }], collectedBy: 'runtime' as const,
     };
     await expect(vault.recordBaseRun({ ...record, install: { ...install, collectedBy: 'agent' } } as never)).rejects.toThrow(/install/);
     await expect(vault.recordBaseRun({ ...record, install: { ...install, installedTreeSha256: 'x' } })).rejects.toThrow(/install/);
@@ -572,6 +572,9 @@ describe('the base record (D-A-BF-01)', () => {
     await expect(vault.recordBaseRun({ ...record, install: { ...install, steps: [] } })).rejects.toThrow(/install/);
     await expect(vault.recordBaseRun({ ...record, install: { ...install, steps: [['python', '-m', 'venv', '--copies', '.venv'], []] } })).rejects.toThrow(/install/);
     await expect(vault.recordBaseRun({ ...record, install: { ...install, invocation: ['npm', 'ci'], steps: undefined } } as never)).rejects.toThrow(/install/);
+    // A-R45-01: every link to a workspace member, each by its path and its target.
+    await expect(vault.recordBaseRun({ ...record, install: { ...install, links: undefined } } as never)).rejects.toThrow(/install/);
+    await expect(vault.recordBaseRun({ ...record, install: { ...install, links: [{ path: 'node_modules/a', target: '' }] } })).rejects.toThrow(/install/);
     expect(await vault.readBaseRun(runId, null)).toBeNull();
     const ref = await vault.recordBaseRun({ ...record, install });
     expect(ref.kind).toBe('base-run');

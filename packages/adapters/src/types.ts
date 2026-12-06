@@ -222,11 +222,27 @@ export type InstallStep = readonly [string, ...string[]];
  * One package a lockfile pins: its key in the lockfile, the integrity hash
  * the lockfile records for it, and why an install could not verify it
  * against that hash, or null when it can (D-R34-06).
+ *
+ * A link is not a download and carries no hash: `link` names where the
+ * install writes it and the workspace member it points at, both `/`-separated
+ * and relative to the tree's root, and is null for every download
+ * (A-R45-01). A link is verifiable only where its target is a member the same
+ * lockfile declares and no package installed from the registry depends on its
+ * name, so that hashed code never resolves to code the change can write (I3).
  */
 export interface LockedPackage {
   readonly key: string;
   readonly integrity: string | null;
   readonly unverifiable: string | null;
+  readonly link: LockedLink | null;
+}
+
+/** A link an install writes into a dependency tree, to a workspace member of the same tree (A-R45-01). */
+export interface LockedLink {
+  /** Where the install writes the link, e.g. `node_modules/@scope/name`. */
+  readonly path: string;
+  /** The member's directory, e.g. `packages/name`. */
+  readonly target: string;
 }
 
 /**
@@ -252,6 +268,14 @@ export interface DependencyInstaller {
   readonly files: readonly string[];
   /** A file name copied from every directory below the root outside a dependency tree (workspace manifests), or null. */
   readonly nested: string | null;
+  /**
+   * The top-level fields removed from every copy of `manifest` and `nested`
+   * the install reads, which are then JSON objects (A-R45-01). npm and pnpm
+   * name `scripts`: an install needs none, and npm runs a linked package's
+   * `prepare` whatever `--ignore-scripts` says. Empty where the manifest is
+   * copied as written.
+   */
+  readonly stripped: readonly string[];
   /** The dependency trees the install writes, by directory name, found at any depth. */
   readonly trees: readonly string[];
   /** `name@sha256:<digest>`. */
