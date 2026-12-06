@@ -9,6 +9,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 import { CodexDriver, capturedFrom, cliArgs, inspectArgv, KEY_PLACEHOLDER, KEY_VARIABLE, CAPTURE_SOURCE, CAPTURE_SOURCE_VARIABLE, CAPTURE_NONCE_VARIABLE, groupsFor } from '../src/index.js';
+import type { SandboxProvider } from '@olympus-ai/sandbox';
 import type { Harness } from './harness.js';
 import { WORKDIR } from './harness.js';
 
@@ -61,10 +62,21 @@ function instructionSettings(workdir: string): Set<string> {
  * something. No model is called.
  */
 export async function controlRequestBody(h: Harness, tools: readonly string[], workdir: string = WORKDIR): Promise<string> {
-  const settings = instructionSettings(workdir);
   const result = groupsFor(tools);
   if ('refusal' in result) throw new Error(result.refusal);
-  const args = cliArgs(workdir, 'gpt-5.6-luna', h.request({ tools: [...tools] }), result.groups);
+  const kept = lessInstructionSettings(cliArgs(workdir, 'gpt-5.6-luna', h.request({ tools: [...tools] }), result.groups), workdir);
+  const nonce = randomUUID();
+  const exec = await h.provider.exec(h.handle, inspectArgv(workdir, nonce, kept), {
+    env: { [KEY_VARIABLE]: KEY_PLACEHOLDER, [CAPTURE_SOURCE_VARIABLE]: CAPTURE_SOURCE, [CAPTURE_NONCE_VARIABLE]: nonce, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' },
+  });
+  const captured = capturedFrom(exec.stdout, nonce);
+  if ('missing' in captured) throw new Error(`the control could not be captured: ${captured.missing}; stderr: ${exec.stderr}`);
+  return captured.requests.map((r) => r.body ?? '').join('\n');
+}
+
+/** A driver argv for a session in `workdir`, less its instruction settings. Refuses unless every one of them was there to remove. */
+export function lessInstructionSettings(args: readonly string[], workdir: string): string[] {
+  const settings = instructionSettings(workdir);
   const kept: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? '';
@@ -76,13 +88,23 @@ export async function controlRequestBody(h: Harness, tools: readonly string[], w
     kept.push(arg);
   }
   if (kept.length !== args.length - 2 * settings.size) throw new Error('the control did not find every instruction setting in the driver argv');
-  const nonce = randomUUID();
-  const exec = await h.provider.exec(h.handle, inspectArgv(workdir, nonce, kept), {
-    env: { [KEY_VARIABLE]: KEY_PLACEHOLDER, [CAPTURE_SOURCE_VARIABLE]: CAPTURE_SOURCE, [CAPTURE_NONCE_VARIABLE]: nonce, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' },
-  });
-  const captured = capturedFrom(exec.stdout, nonce);
-  if ('missing' in captured) throw new Error(`the control could not be captured: ${captured.missing}; stderr: ${exec.stderr}`);
-  return captured.requests.map((r) => r.body ?? '').join('\n');
+  return kept;
+}
+
+/**
+ * The control for a whole task (R82): a provider that runs every exec a
+ * driver in `workdir` makes, the inspection and the run, less the driver's
+ * instruction settings. A `CodexDriver` over it is the driver's own
+ * `runTask` with nothing else changed.
+ */
+export function withoutInstructionSettings(provider: SandboxProvider, workdir: string): SandboxProvider {
+  return {
+    id: provider.id,
+    provision: (s) => provider.provision(s),
+    destroy: (h) => provider.destroy(h),
+    capabilities: () => provider.capabilities(),
+    exec: (h, cmd, o) => provider.exec(h, lessInstructionSettings(cmd, workdir), o),
+  };
 }
 
 /** A project-root marker, so a session started in `sub/` reads from the workspace root down to it, as it would in a repository. */
