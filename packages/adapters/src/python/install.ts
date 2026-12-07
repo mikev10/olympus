@@ -115,6 +115,7 @@ export const UV_INSTALLER: DependencyInstaller = Object.freeze({
   files: Object.freeze(['pyproject.toml', 'uv.lock', '.python-version']),
   nested: 'pyproject.toml',
   stripped: Object.freeze([]),
+  kept: null,
   trees: PYTHON_DEPENDENCY_TREES,
   image: PYTHON_IMAGE,
   steps: Object.freeze([
@@ -137,6 +138,7 @@ export const PIP_INSTALLER: DependencyInstaller = Object.freeze({
   files: Object.freeze(['requirements.txt', '.python-version']),
   nested: null,
   stripped: Object.freeze([]),
+  kept: null,
   trees: PYTHON_DEPENDENCY_TREES,
   image: PYTHON_IMAGE,
   steps: Object.freeze([

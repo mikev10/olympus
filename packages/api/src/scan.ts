@@ -33,11 +33,13 @@ export interface ScanOptions {
    */
   readonly installed: readonly string[];
   /**
-   * The tree whose manifests name the stack a static-analysis scan must have
-   * read source of: the run's base for the line, which no task writes, and
-   * the scanned tree itself where nothing but the runtime wrote it. Never
-   * the tree a change wrote, or removing a manifest there would turn the
-   * check off (R80 review, codex-2 and gemini-4).
+   * A tree whose manifests name the stack a static-analysis scan must have
+   * read source of, beside the scanned tree's own: the run's base for the
+   * line, which no task writes, and the scanned tree itself where nothing
+   * but the runtime wrote it. Never the tree a change wrote alone, or
+   * removing a manifest there would turn the check off (R80 review, codex-2
+   * and gemini-4). The scanned tree's manifests count too, so a change can
+   * add a stack and never remove one (R83).
    */
   readonly stack: string;
 }
@@ -112,7 +114,14 @@ async function copyScanned(source: string, target: string, installed: readonly s
   });
 }
 
-/** Every regular file under `root` whose extension is one of `extensions`, as `/`-separated paths relative to it. A link is never followed. */
+/**
+ * Every regular file and link under `root` whose extension is one of `extensions`
+ * whatever its case, as `/`-separated paths relative to it, sorted. A file
+ * named `UP.TS` is source as `up.ts` is (R83). A link is never followed, and
+ * one named as source is source: the copy holds it as a link, a runtime can
+ * load it by that name, and a scanner that follows no link never lists it,
+ * so a tree that holds one is refused (R83 review, gemini-4).
+ */
 async function filesWith(root: string, extensions: readonly string[]): Promise<string[]> {
   const wanted = new Set(extensions);
   const found: string[] = [];
@@ -120,11 +129,28 @@ async function filesWith(root: string, extensions: readonly string[]): Promise<s
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) await visit(path);
-      else if (entry.isFile() && wanted.has(extname(entry.name))) found.push(relative(root, path).split(sep).join('/'));
+      else if ((entry.isFile() || entry.isSymbolicLink()) && wanted.has(extname(entry.name).toLowerCase())) found.push(relative(root, path).split(sep).join('/'));
     }
   };
   if (wanted.size > 0) await visit(root);
-  return found;
+  return found.sort();
+}
+
+type Proof = NonNullable<SecurityScanner['proof']>;
+
+/** The entry at the root of `tree` that one of the proof's files would be written at or under, by lower case, or undefined where the tree holds none. */
+async function proofClash(tree: string, proof: Proof): Promise<string | undefined> {
+  const held = new Set((await readdir(tree)).map((name) => name.toLowerCase()));
+  return [...new Set(proof.files.map((file) => file.split('/')[0] ?? file))].find((name) => held.has(name.toLowerCase()));
+}
+
+/** Writes the proof's secret at each of its files under `tree`, none of which the tree holds. */
+async function seedProof(tree: string, proof: Proof): Promise<void> {
+  for (const file of proof.files) {
+    const path = join(tree, ...file.split('/'));
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, proof.text, { flag: 'wx' });
+  }
 }
 
 /** A scanner as a refusal names it: its kind, and its image's name without the digest. */
@@ -133,25 +159,41 @@ function named(scanner: SecurityScanner): string {
 }
 
 /**
- * Why a completed scan shows its scanner could have found nothing, or
- * undefined where it does not (R80, I5). A secret scanner whose report holds
- * no finding at the file the runtime seeded ran rules that cannot find what
- * its default rules report. A static-analysis scanner whose report does not
- * say what it scanned, or lists none of the source the copy holds, read no
- * code. Each is read from the scanner's own report, never from its exit
- * code, and neither judges what a rule matches.
+ * Why a completed scan shows its scanner could have found nothing in some
+ * part of the tree, or undefined where it does not (R80, R83, I5). A secret
+ * scanner whose report lacks the seeded secret at any one of the files the
+ * runtime seeded ran rules that cannot find, there, what its default rules
+ * report: at the root, none at all; under the seeded directory, none in a
+ * subdirectory or in a file of that extension. A static-analysis scanner
+ * whose report does not say what it scanned, or leaves out a source file
+ * the copy holds, did not read that code. Each is read from the scanner's
+ * own report, never from its exit code, and neither judges what a rule
+ * matches.
+ *
+ * A seeded file is described and not named: the reason is stored, and no
+ * seeded path is in anything stored (R80).
  */
 export function unableToFind(scanner: SecurityScanner, stdout: string, findings: readonly Finding[], source: readonly string[]): string | undefined {
   const { proof } = scanner;
-  if (proof !== null && !findings.some((f) => f.location.path === proof.file && f.fingerprint === proof.fingerprint)) {
-    return `${named(scanner)} did not report the secret the runtime seeded in the copy it scanned; rules that cannot find it cannot show the tree holds none`;
+  if (proof !== null) {
+    const unreported = proof.files.find((file) => !findings.some((f) => f.location.path === file && f.fingerprint === proof.fingerprint));
+    if (unreported !== undefined && !unreported.includes('/')) {
+      return `${named(scanner)} did not report the secret the runtime seeded in the copy it scanned; rules that cannot find it cannot show the tree holds none`;
+    }
+    if (unreported !== undefined) {
+      return `${named(scanner)} did not report the secret the runtime seeded in a ${extname(unreported)} file under a directory of the copy it scanned; a path its rules allow hides such a file, and a scan that read part of the tree cannot show the rest holds none`;
+    }
   }
   if (scanner.scanned === null) return undefined;
   const scanned = scanner.scanned(stdout);
   if (scanned === undefined) return `${named(scanner)} wrote a report that does not say which files it scanned`;
   const read = new Set(scanned);
-  if (source.length > 0 && !source.some((file) => read.has(file))) {
+  const unread = source.filter((file) => !read.has(file));
+  if (unread.length > 0 && unread.length === source.length) {
     return `${named(scanner)} scanned none of the ${String(source.length)} source files the tree holds, ${source[0] ?? ''} among them; its rules cover no source of this stack, and a scan that read no source finds nothing`;
+  }
+  if (unread.length > 0) {
+    return `${named(scanner)} did not scan ${String(unread.length)} of the ${String(source.length)} source files the tree holds, ${unread[0] ?? ''} among them; its rules leave that source unread, and a scan that read part of the tree cannot show the rest holds nothing`;
   }
   return undefined;
 }
@@ -172,8 +214,14 @@ export function unableToFind(scanner: SecurityScanner, stdout: string, findings:
  * copy holds the scanner's own files in place of the tree's, so it skips
  * nothing it was not told to, and the scanner's proof, a secret its default
  * rules report. A completed report is held to `unableToFind`, and every
- * finding at the proof's file is the runtime's own and is removed, so the
- * seeded secret is in no result.
+ * finding at one of the proof's files is the runtime's own and is removed,
+ * so the seeded secret is in no result.
+ *
+ * Nor is a scan that read part of the tree (R83). Every source file the copy
+ * holds must be in a static-analysis report's account of what it scanned,
+ * where source is named by the manifests of `stack` and of the copy, at any
+ * depth; and the proof is seeded under a directory once for every source
+ * extension, so a path allowlist that hides source hides a seed.
  */
 export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
   const { sandbox, scratch, check, scanner } = options;
@@ -190,14 +238,15 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
       return { ok: false, at: 'provision', reason: `its copy of the tree could not set ${name} aside: the tree already holds ${name}${SET_ASIDE_SUFFIX}` };
     }
     const { proof } = scanner;
-    if (proof !== null && (await readdir(scratch.tree)).some((name) => name.toLowerCase() === proof.file.toLowerCase())) {
-      return { ok: false, at: 'provision', reason: `its copy of the tree could not hold the runtime's ${proof.file}: the tree already holds one` };
+    const held = proof === null ? undefined : await proofClash(scratch.tree, proof);
+    if (held !== undefined) {
+      return { ok: false, at: 'provision', reason: `its copy of the tree could not hold the runtime's ${held}: the tree already holds one` };
     }
     // After the tree's own were set aside, so each is the only file of its name the scanner reads.
     for (const own of scanner.ownInTree) await writeFile(join(scratch.tree, own.name), own.text, { flag: 'wx' });
     // Before the proof is written, which is the runtime's and no source of the tree.
-    const source = scanner.scanned === null ? [] : await filesWith(scratch.tree, await stackSource(options.stack));
-    if (proof !== null) await writeFile(join(scratch.tree, proof.file), proof.text, { flag: 'wx' });
+    const source = scanner.scanned === null ? [] : await filesWith(scratch.tree, await stackSource([options.stack, scratch.tree], options.installed));
+    if (proof !== null) await seedProof(scratch.tree, proof);
     await writeFile(join(scratch.config, scanner.configFile), rules);
     const spec: SandboxSpec = {
       // The image is the check's pin, never the host's profile; a sandbox that runs no image ignores it.
@@ -222,7 +271,7 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
         const exec = await sandbox.exec(handle, [...scanner.invocation(`${SCAN_CONFIG}/${scanner.configFile}`)], { env: { HOME: '/tmp' } });
         const reported = scanner.completed.includes(exec.exitCode) ? scanner.parse(exec.stdout) ?? null : null;
         const unable = reported === null ? undefined : unableToFind(scanner, exec.stdout, reported, source);
-        const findings = reported === null || proof === null ? reported : reported.filter((f) => f.location.path !== proof.file);
+        const findings = reported === null || proof === null ? reported : reported.filter((f) => !proof.files.includes(f.location.path));
         outcome = unable !== undefined ? { ok: false, reason: unable } : {
           ok: true,
           result: {
@@ -268,9 +317,9 @@ export type NameScanOutcome =
  * the caller to replace in what it records, and nothing of it is stored
  * here.
  *
- * It is held to what `scanTree` is (R80): the tree holds the scanner's own
- * files and its proof, and a report that does not find the proof is a scan
- * that could find nothing, refused and never read as clean names. The
+ * It is held to what `scanTree` is (R80, R83): the tree holds the scanner's
+ * own files and its proof at every file, and a report that does not find
+ * the proof at each is a scan that could find nothing there, refused and never read as clean names. The
  * proof's own secret is the runtime's and is not returned. A scanner that
  * does not report what it matched, an exit outside its completed codes, and
  * a report it cannot read are each a scan that did not run (I5).
@@ -291,7 +340,8 @@ export async function scanNames(options: Omit<ScanOptions, 'tree' | 'installed' 
     await writeFile(join(scratch.tree, NAMES_FILE), `${options.paths.join('\n')}\n`, { flag: 'wx' });
     for (const own of scanner.ownInTree) await writeFile(join(scratch.tree, own.name), own.text, { flag: 'wx' });
     const { proof } = scanner;
-    if (proof !== null) await writeFile(join(scratch.tree, proof.file), proof.text, { flag: 'wx' });
+    // Each file the tree scan seeds, so one configuration is refused by both or by neither (D-R83-02).
+    if (proof !== null) await seedProof(scratch.tree, proof);
     await writeFile(join(scratch.config, scanner.configFile), rules);
     const spec: SandboxSpec = {
       image: check.image,

@@ -14,7 +14,7 @@ describe('a scan that could find nothing (R80)', () => {
   });
 
   test('each secret scanner seeds a secret of the shape it reports, and the static-analysis scanner writes its own empty ignore file', () => {
-    expect(SECRET_SCANNER.proof?.file).toBe(SCAN_PROOF_FILE);
+    expect(SECRET_SCANNER.proof?.files[0]).toBe(SCAN_PROOF_FILE);
     expect(SECRET_SCANNER.proof?.text).toMatch(/^TOKEN=ghp_[0-9a-zA-Z]{36}\n$/);
     expect(STAND_IN_SECRET_SCANNER.proof?.text).toMatch(SEEDED_SECRET);
     expect(STATIC_ANALYSIS_SCANNER.proof).toBeNull();

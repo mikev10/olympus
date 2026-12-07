@@ -26,12 +26,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { cp, mkdir, readdir, readFile, readlink, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { UNSUPPORTED_LOCKFILES, VCS_DIRECTORIES, type DependencyInstaller, type LockedLink, type LockedPackage } from '@olympus-ai/adapters';
-import type { StationId, TaskId } from '@olympus-ai/core';
+import type { Policy, Run, StationId, TaskId } from '@olympus-ai/core';
 import type { SandboxHandle, SandboxSpec } from '@olympus-ai/sandbox';
 import type { InstallRecord } from '@olympus-ai/vault';
-import { parse as parseYaml } from 'yaml';
+import { parseAllDocuments, stringify as stringifyYaml, visit, type Document } from 'yaml';
 import { openEgress, recordEgress } from './decisions.js';
-import type { LineContext } from './line.js';
+import type { BuiltGraph, SandboxProfile } from './graph.js';
 import { installPath, treeDigest } from './workspace.js';
 
 /** An install's wall clock. A lockfile that takes longer is not installed and its checks do not start. */
@@ -51,14 +51,94 @@ function sha256(bytes: string | Buffer): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+/**
+ * What a YAML parser can read into a document that another reads
+ * differently: an anchor, an alias, a merge key, an explicit tag. This
+ * parser leaves a merge key as a key named `<<`, and pnpm's expands it, so a
+ * lockfile could list its packages under one and show the runtime none (run
+ * in the pinned image, external review of R84, codex-1, gemini-5). A file
+ * the runtime reads for an installer is refused unless it has none of them.
+ */
+function notPlain(document: Document): string | null {
+  let found: string | null = null;
+  visit(document, {
+    Alias: () => {
+      found = 'an alias';
+      return visit.BREAK;
+    },
+    Pair: (_, pair) => {
+      if ((pair.key as { value?: unknown } | null)?.value !== '<<') return undefined;
+      found = 'a merge key';
+      return visit.BREAK;
+    },
+    Node: (_, node) => {
+      if (node.anchor === undefined && node.tag === undefined) return undefined;
+      found = node.anchor === undefined ? 'an explicit tag' : 'an anchor';
+      return visit.BREAK;
+    },
+  });
+  return found;
+}
+
+/** The one plain YAML document `text` holds, as data; a refusal names why there is none. */
+function plainYaml(name: string, text: string, count = 0): { ok: true; document: unknown } | { ok: false; reason: string } {
+  const documents = parseAllDocuments(text);
+  const broken = documents.flatMap((d) => d.errors)[0];
+  if (broken !== undefined) return { ok: false, reason: `${name} is not YAML: ${broken.message}` };
+  const [document] = documents;
+  if (documents.length !== 1 || document === undefined) return { ok: false, reason: `${name} holds ${String(count + documents.length)} YAML documents, and one that is not read is not skipped` };
+  const odd = notPlain(document);
+  if (odd !== null) return { ok: false, reason: `${name} uses ${odd}, which one YAML parser reads differently from another, so what the runtime read of it is not what is installed from it` };
+  return { ok: true, document: document.toJS() as unknown };
+}
+
+const DOCUMENT_START = '---\n';
+const DOCUMENT_SEPARATOR = '\n---\n';
+
+/**
+ * A lockfile's documents, split where pnpm 12 splits them and nowhere else
+ * (its `yaml_documents.rs`, read at the pinned version, and run in the
+ * pinned image): a file that opens with `---` holds the package manager's
+ * document up to the next line that is `---`, and the project's after it;
+ * any other file is the project's document whole. Each part is then one
+ * plain document or the file is refused, so the runtime and pnpm never
+ * disagree on which document is the project's (external review of R84,
+ * codex-7).
+ */
+function lockfileDocuments(name: string, written: string): { ok: true; documents: unknown[] } | { ok: false; reason: string } {
+  const text = written.replace(/^\uFEFF/u, '').replaceAll('\r\n', '\n');
+  let parts = [text];
+  if (text.startsWith(DOCUMENT_START)) {
+    const rest = text.slice(DOCUMENT_START.length);
+    const at = rest.indexOf(DOCUMENT_SEPARATOR);
+    if (at === -1) return { ok: false, reason: `${name} opens with a document marker and holds no second document, which pnpm reads as no lockfile at all` };
+    parts = [rest.slice(0, at), rest.slice(at + DOCUMENT_SEPARATOR.length)];
+  }
+  const documents: unknown[] = [];
+  for (const part of parts) {
+    const read = plainYaml(name, part, parts.length - 1);
+    if (!read.ok) return read;
+    documents.push(read.document);
+  }
+  return { ok: true, documents };
+}
+
 /** A lockfile's packages, read by the installer from the document the runtime parsed (D-R34-07). */
 export function lockedPackages(installer: DependencyInstaller, text: string): ReturnType<DependencyInstaller['packages']> {
+  if (installer.format === 'yaml-documents') {
+    const read = lockfileDocuments(installer.lockfile, text);
+    return read.ok ? installer.packages(read.documents) : read;
+  }
+  if (installer.format === 'yaml') {
+    const read = plainYaml(installer.lockfile, text);
+    return read.ok ? installer.packages(read.document) : read;
+  }
+  if (installer.format === 'text') return installer.packages(text);
   let document: unknown;
   try {
-    // A `text` lockfile is read by its installer, which names what it cannot read (D-R29-05).
-    document = installer.format === 'json' ? (JSON.parse(text) as unknown) : installer.format === 'yaml' ? (parseYaml(text) as unknown) : text;
+    document = JSON.parse(text) as unknown;
   } catch (error) {
-    return { ok: false, reason: `${installer.lockfile} is not ${installer.format === 'json' ? 'JSON' : 'YAML'}:${error instanceof Error ? error.message : String(error)}` };
+    return { ok: false, reason: `${installer.lockfile} is not JSON:${error instanceof Error ? error.message : String(error)}` };
   }
   return installer.packages(document);
 }
@@ -272,6 +352,7 @@ async function inputFiles(tree: string, installer: DependencyInstaller, isTree: 
  * copied as written.
  */
 export function installInput(installer: DependencyInstaller, path: string, bytes: Buffer): { readonly ok: true; readonly bytes: Buffer } | { readonly ok: false; readonly reason: string } {
+  if (installer.kept !== null && path === installer.kept.file) return keptSettings(installer.kept, bytes);
   const name = path.slice(path.lastIndexOf('/') + 1);
   if (installer.stripped.length === 0 || (name !== installer.manifest && name !== installer.nested)) return { ok: true, bytes };
   let document: unknown;
@@ -285,6 +366,24 @@ export function installInput(installer: DependencyInstaller, path: string, bytes
   }
   const kept = Object.fromEntries(Object.entries(document).filter(([field]) => !installer.stripped.includes(field)));
   return { ok: true, bytes: Buffer.from(JSON.stringify(kept)) };
+}
+
+/**
+ * A settings file as the install reads it: a mapping of the keys its
+ * installer keeps and nothing else (A-R84-01). Its package manager reads
+ * settings there that no lockfile hash covers, so a key the installer does
+ * not name never reaches the install's sandbox. A file that does not parse,
+ * or is not a mapping, has no keys to choose among and is refused.
+ */
+function keptSettings(kept: NonNullable<DependencyInstaller['kept']>, bytes: Buffer): ReturnType<typeof installInput> {
+  const read = plainYaml(kept.file, bytes.toString('utf8'));
+  if (!read.ok) return { ok: false, reason: `${read.reason}; the keys an install keeps cannot be read from it` };
+  const { document } = read;
+  if (typeof document !== 'object' || document === null || Array.isArray(document)) {
+    return { ok: false, reason: `${kept.file} is not a YAML mapping, so the keys an install keeps cannot be read from it` };
+  }
+  const held = Object.fromEntries(Object.entries(document).filter(([key]) => kept.keys.includes(key)));
+  return { ok: true, bytes: Buffer.from(stringifyYaml(held)) };
 }
 
 /** The links `packages` declares to workspace members, by path. */
@@ -335,13 +434,24 @@ export type InstallOutcome =
   | { readonly ok: false; readonly at: 'plan' | 'provision' | 'install'; readonly reason: string };
 
 /**
+ * What an install reads of the line it runs in: the run it is recorded
+ * under, the registries policy grants, and the components that install,
+ * sandbox, store, and record. A line's context is one.
+ */
+export interface InstallContext {
+  readonly run: Pick<Run, 'id'>;
+  readonly policy: Pick<Policy, 'installRegistries'>;
+  readonly components: Pick<BuiltGraph, 'installers' | 'sandbox' | 'workspaces' | 'vault'> & { readonly profile: Pick<SandboxProfile, 'limits'> | null };
+}
+
+/**
  * Replaces every dependency tree in `tree` with the runtime's install of its
  * lockfile, made once per run for each set of inputs (D-R34-08). `tree` is a
  * tree the runtime built for checks to run over. A tree that declares
  * nothing to install keeps no dependency tree at all, so what the base
  * installed never decides a check (D-R34-04).
  */
-export async function installInto(ctx: LineContext, tree: string, base: string, taskId: TaskId | null, station: StationId): Promise<InstallOutcome> {
+export async function installInto(ctx: InstallContext, tree: string, base: string, taskId: TaskId | null, station: StationId): Promise<InstallOutcome> {
   const { installers } = ctx.components;
   const isTree = treeNamer(installers);
   for (const path of await dependencyTrees(tree, isTree)) await rm(join(tree, ...path.split('/')), { recursive: true, force: true });
@@ -359,7 +469,7 @@ export async function installInto(ctx: LineContext, tree: string, base: string, 
 
   const inputs = await inputFiles(tree, installer, isTree);
   const key = createHash('sha256');
-  key.update(`${installer.stack}\0${installer.image}\0${JSON.stringify(installer.steps)}\0${JSON.stringify(installer.env)}\0${JSON.stringify(installer.stripped)}\n`);
+  key.update(`${installer.stack}\0${installer.image}\0${JSON.stringify(installer.steps)}\0${JSON.stringify(installer.env)}\0${JSON.stringify(installer.stripped)}\0${JSON.stringify(installer.kept)}\n`);
   for (const path of inputs) key.update(`${path}\0${sha256(await readFile(join(tree, ...path.split('/'))))}\n`);
   const dir = installPath(ctx.components.workspaces, ctx.run.id, key.digest('hex'));
 
@@ -379,7 +489,7 @@ export async function installInto(ctx: LineContext, tree: string, base: string, 
 }
 
 async function install(
-  ctx: LineContext, plan: Extract<InstallPlan, { kind: 'install' }>, inputs: readonly string[], tree: string, base: string, dir: string, taskId: TaskId | null, station: StationId,
+  ctx: InstallContext, plan: Extract<InstallPlan, { kind: 'install' }>, inputs: readonly string[], tree: string, base: string, dir: string, taskId: TaskId | null, station: StationId,
 ): Promise<{ ok: true; install: InstallRecord } | { ok: false; at: 'provision' | 'install'; reason: string }> {
   const { installer } = plan;
   const { sandbox, workspaces, profile, vault } = ctx.components;
@@ -467,6 +577,7 @@ async function install(
     lockfile: installer.lockfile,
     image: installer.image,
     steps: installer.steps.map((step) => [...step]),
+    env: { ...installer.env },
     lockfileSha256: sha256(plan.lockfileText),
     baseLockfileSha256: baseText === null ? null : sha256(baseText),
     lockfileDiff: lockfileDiff(plan.packages, baseRead?.ok === true ? baseRead.packages : []),

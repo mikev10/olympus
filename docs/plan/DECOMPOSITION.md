@@ -684,6 +684,7 @@ order between them is settled before any of them is picked up.
 | R84 | The install runs pnpm 12, and the line runs on this repository ([#337](https://github.com/mikev10/olympus/issues/337)) | M2 | R45 | — |
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path ([#345](https://github.com/mikev10/olympus/issues/345), [#350](https://github.com/mikev10/olympus/issues/350), [#351](https://github.com/mikev10/olympus/issues/351), [#352](https://github.com/mikev10/olympus/issues/352)) | M2 | R83 | — |
 | R86 | The paid benchmark run takes its harness and its cap from the base branch ([#353](https://github.com/mikev10/olympus/issues/353)) | M2 | R78 | — |
+| R87 | The nightly audit's sandbox asks the advisory host and nothing else ([#355](https://github.com/mikev10/olympus/issues/355)) | M2 | R84 | — |
 
 ### R1 — Readiness
 
@@ -4600,9 +4601,11 @@ does not report the secret the runtime seeds. Two scans still read as clean
 having read part of the tree:
 
 - Semgrep passes as soon as one source file of the stack is in its scanned
-  list. Rules for `javascript` on a TypeScript repository pass where the
-  tree holds one `.js` configuration file, and rules for one language pass
-  in a tree that declares two.
+  list. Rules for `typescript` pass on a repository that also holds `.js`
+  files, none of which is read, and rules for one language pass in a tree
+  that declares two. (As first written this named `javascript` rules on a
+  TypeScript repository; the pinned Semgrep reads `.ts` under those,
+  A-R83-01.)
 - gitleaks, given `[allowlist] paths = ['''/''']`, reports the seeded secret
   at the root of the copy and no file in any subdirectory.
 
@@ -4621,9 +4624,47 @@ What the unit delivers:
   manifest in a subdirectory, and an extension in another case.
 - Each refusal names the scanner and the file that was not read.
 
+**Decided at start** (A-R83-01, confirmed 2026-12-06):
+
+- Every source file. A static-analysis scan is refused when any source file
+  the tree holds is not in the scanner's scanned list. The pinned Semgrep
+  reads `.mts`, `.cts` and an extension in another case under no language,
+  so a tree that holds one needs a rule that reads it; `init`'s rule set
+  gains one for `.mts` and `.cts`.
+- The secret scan is seeded once for every source extension the runtime
+  knows, under one directory at the root of the copy, whatever the tree's
+  stack, and each seed must be reported. A tree that already holds that
+  directory's name is refused before the scan.
+- The stack is named by manifests at any depth, in the base and in the tree
+  being scanned. A change can widen what a scan must have read and can
+  never narrow it.
+
+**Done when:** through the real images, at the base, at `verify` and in the
+nightly sweep, static-analysis rules that leave one source file of the tree
+unread are refused, each naming the scanner and a file that was not read:
+rules for one language over a tree that holds two, a rule whose `paths`
+exclude a file, a `.mts` file under language rules alone, an extension in
+another case, and source under a manifest in a subdirectory, in the base or
+written by the change; the same trees under rules that read every source
+file are not refused, `init`'s rule set over a tree holding `.mts` and
+`.cts` among them; a secret-scan path allowlist that spares the root, and
+one that names a source extension, are each refused naming the scanner and
+saying which seed was not reported, by its extension and that it was under
+a directory, without the seeded path, which is in nothing stored; the default configuration and one with a path
+allowlist for fixtures pass and report a token in a subdirectory; a tree
+that holds the seeded directory's name is refused before the scan; no
+seeded secret or seeded path is in a finding or a stored output; and
+deleting either check fails an assertion.
+
+**Gate paths:** `packages/conformance/`, for those assertions. The pull
+request carries the `gate-change` label and the squash body carries
+`Gate-Change: acknowledged`. No contract file changes: each refusal travels
+as R80's do.
+
 **Out of scope:** judging whether a rule is any good; an allowlist written
 to exclude every path but the seeded ones, which no seeded path closes;
-scanners R47 does not pin.
+scanners R47 does not pin; the default rule set's own path allowlist
+([#345](https://github.com/mikev10/olympus/issues/345)).
 
 **Why M2, and before the publish:** it is R80's gap one step further in. A
 scan that read part of the tree is a check that ran over less than it
@@ -4667,7 +4708,8 @@ table says so.
    workspaces), R43 (readiness installs, with granted hosts), R62 (the base
    install reused), R69 (a Python build runs its tests), R84 (the install runs
    pnpm 12, so the line runs on this repository; added on 2026-12-06,
-   D-A-BL-09).
+   D-A-BL-09), R87 (the nightly audit's proof that the advisory host was
+   asked; added on 2026-12-06, D-A-BL-12).
 4. **The first run, then the publish:** R64 (`init`), R42 (getting-started
    documents, written last so they describe what ships), R46 (the publish).
 
@@ -4769,10 +4811,15 @@ Issue [#337](https://github.com/mikev10/olympus/issues/337), and the lockfile R4
 runtime installs with pnpm 10.18.3. This repository pins pnpm 12.3.4, which
 writes `pnpm-lock.yaml` as two YAML documents; pnpm 10.18.3 refuses that
 file, so the line cannot run on Olympus itself. Run in the pinned image
-during R45: pnpm 12.3.4 does not honour `--ignore-pnpmfile` or
-`--config.hoist-workspace-packages=false`, the two arguments that keep a
-pnpmfile from running and a workspace member from sitting where registry
-code loads from. And `pnpm-workspace.yaml` reaches the install as written,
+when the unit started (A-R84-01): pnpm 12.3.4 ignores
+`--config.hoist-workspace-packages=false` and `--config.fetch-retries=0`,
+the two arguments that keep a workspace member from sitting where registry
+code loads from and a failed fetch from being retried, and honours both as
+`PNPM_CONFIG_*` environment variables. It honours `--ignore-pnpmfile`,
+which D-R45-02 recorded as ignored and no run here reproduced. It refuses a
+manifest that pins another pnpm, and behind the sandbox's proxy it cannot
+download its own binary unless Node is told to read the proxy variables.
+And `pnpm-workspace.yaml` reaches the install as written,
 where pnpm reads settings from it: `nodeLinker: hoisted` and `modulesDir`
 are honoured with no lockfile change (#337, found by R45's external review,
 gemini-3).
@@ -4781,7 +4828,9 @@ What the unit delivers:
 
 - The pinned pnpm moves to a version that reads this repository's lockfile.
   Whether one pin reads both formats or the lockfile's version chooses the
-  pnpm is decided at start, by running each in the pinned image.
+  pnpm is decided at start, by running each in the pinned image. Decided:
+  one pin, 12.3.4, by hash, which reads both. The nightly audit shares the
+  pin and moves with it.
 - Every protection R34 and R45 proved under pnpm 10 is proved again under
   the new pin, each by an assertion that fails when it is removed: no
   script runs, no pnpmfile runs, no workspace member is hoisted beside the
@@ -4797,6 +4846,35 @@ What the unit delivers:
   `DependencyInstaller`; the unit opens with it as an amendment.
 - The line runs on this repository: a conformance assertion installs
   Olympus's own lockfile through the declared install, in its pinned image.
+
+**Contract changes (A-R84-01, confirmed 2026-12-06):**
+`DependencyInstaller.format` gains `yaml-documents`, and the installer
+declares the keys kept from a root settings file; `InstallRecord` gains
+`env`; `DependencyAuditor.parse` is also given the audit's standard error.
+
+**Done when:** pnpm's declared install, in its pinned image with no network
+once corepack has fetched pnpm, runs no member's or dependency's script,
+loads no pnpmfile, puts no member where registry code loads from, fails on
+a manifest its lockfile does not match and leaves the lockfile unchanged,
+and asks a failing registry once, and for each the same install with that
+one protection removed does the thing; a workspace whose manifest pins
+another pnpm installs from the copies the runtime makes, where pnpm refuses
+the manifests as written; a two-document lockfile is read, and three
+documents, a first document of another shape, and a config dependency are
+each refused, naming the cause, with every refusal that exists today still
+made; a workspace file's `modulesDir` does not reach the install, where the
+file as written moves the dependency tree, each kept key changed after
+locking fails the install, and a file that does not parse is refused; this
+repository's own lockfile installs through the runtime's install and the
+Docker sandbox with egress to the registry alone, failing when the registry
+cannot be reached and never skipped; the audit reads pnpm 12's report and
+names an unreachable advisory host from its standard error; `pnpm
+typecheck`, `pnpm lint`, `pnpm test`, and `pnpm conformance` pass.
+
+**Gate paths:** `packages/adapters/src/types.ts`,
+`packages/vault/src/types.ts` and `packages/conformance/` are protected, so
+the pull request carries the `gate-change` label and the squash body
+carries `Gate-Change: acknowledged`.
 
 **Out of scope:** workspaces in other package managers; a change that adds
 a workspace package, which stays refused; registry code that loads a member
@@ -4903,6 +4981,51 @@ which R81 owns the reports of; a metering service outside GitHub.
 with write access can open a same-repository pull request or add the label,
 and that is the maintainer alone today. It has to land before a second
 person can do either.
+### The backlog after R84: the audit's proof of contact
+
+Placed on 2026-12-06, at R84's merge gate (#349). R84's external review
+found that the nightly audit's proof that the advisory host was reached is
+also met by downloading pnpm from that host (#355). It is older than R84
+and needs a change R84 did not declare, so it has a unit of its own
+(D-A-BL-12). The spec is written when the unit starts and verified against
+the code then.
+
+### R87 — The nightly audit's sandbox asks the advisory host and nothing else
+
+Issue [#355](https://github.com/mikev10/olympus/issues/355). The nightly dependency audit counts a report only where
+its sandbox's proxy recorded a connection to the advisory host. The pnpm
+audit runs `corepack <pinned pnpm> audit` in a Node image that holds no
+pnpm, and corepack downloads pnpm from `registry.npmjs.org`, which is also
+pnpm's advisory host. The proxy records a host and no path, so the
+connection the check looks for is on record before the audit asks for
+anything.
+
+What the unit delivers:
+
+- The sandbox a pnpm audit runs in makes no connection to the advisory host
+  except the audit's own request. How pnpm comes to be present without a
+  download from inside that sandbox is decided at start, by running each
+  way in the pinned image: at least a pinned image that holds it, and a
+  separate fetch step whose result is mounted read-only.
+- Whatever supplies pnpm is held to the same pin as the install's: the
+  exact version and the hash of its package. One that hashes otherwise is
+  not run.
+- An assertion on the real path: a pnpm audit whose advisory request is
+  refused, with pnpm present, records no connection to the advisory host
+  and is refused as unreachable. It fails when the download returns to the
+  audit's sandbox.
+- Every auditor's declared egress is checked the same way: a request the
+  audit's sandbox makes to its advisory host that is not the advisory
+  request is found by a run, and removed or the stack is refused.
+
+**Out of scope:** the install's own fetch of pnpm, which has no proof of
+contact to meet; recording request paths in the proxy; advisory sources
+other than the ones each auditor declares today.
+
+**Why M2, and before the publish:** the publish says a clean nightly audit
+is evidence that the advisory host was asked and found nothing. For pnpm,
+the stack this repository itself uses, one half of that is met by fetching
+the tool.
 
 ## Working Rules
 

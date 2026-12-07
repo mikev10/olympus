@@ -341,7 +341,7 @@ export const LINKS_NEVER_REACH_HASHED_CODE: LocalAssertion = runtime({
 export const PNPM_KEEPS_MEMBERS_FROM_HASHED_CODE: LocalAssertion = runtime({
   id: 'I3.pnpm-workspace-keeps-members-from-hashed-code',
   title:
-    "pnpm's declared install, in its pinned image with no network once corepack has fetched pnpm, installs a workspace from its root lockfile: one member loads another through its link and a packed dependency beside it, no member's script runs, and code inside an installed dependency that asks for a member by name finds nothing, where the same install without --config.hoist-workspace-packages=false hands it the member's directory (R45, A-R45-01)",
+    "pnpm's declared install, in its pinned image with no network once corepack has fetched pnpm, installs a workspace from its root lockfile: one member loads another through its link and a packed dependency beside it, no member's script runs, and code inside an installed dependency that asks for a member by name finds nothing, where the same install without PNPM_CONFIG_HOIST_WORKSPACE_PACKAGES=false in its environment, which is where pnpm 12 reads the setting, hands it the member's directory (R45, A-R45-01; R84, A-R84-01)",
   timeoutMs: 600_000,
   run: async () => {
     const { PNPM_INSTALLER } = await adapters();
@@ -351,7 +351,7 @@ export const PNPM_KEEPS_MEMBERS_FROM_HASHED_CODE: LocalAssertion = runtime({
     await docker('docker', ['volume', 'create', volume]);
     try {
       // The one step with a network: corepack fetches the pinned pnpm into the volume. Nothing of the workspace exists yet.
-      await docker('docker', ['run', '--rm', '-v', `${volume}:/corepack`, '-e', 'COREPACK_HOME=/corepack', '-e', 'COREPACK_ENABLE_DOWNLOAD_PROMPT=0', PNPM_INSTALLER.image, corepack, pnpm, '--version']).catch((error: unknown) => {
+      await docker('docker', ['run', '--rm', '-v', `${volume}:/corepack`, '-e', 'COREPACK_HOME=/corepack', '-e', 'COREPACK_ENABLE_DOWNLOAD_PROMPT=0', '-e', 'HOME=/tmp', PNPM_INSTALLER.image, corepack, pnpm, '--version']).catch((error: unknown) => {
         throw new Error(`R45: corepack could not fetch ${pnpm}, so pnpm's install is not proved: ${(error as { stderr?: string }).stderr ?? String(error)}`);
       });
       const lock = `${corepack} ${pnpm} install --lockfile-only --ignore-scripts --offline`;
@@ -361,10 +361,10 @@ export const PNPM_KEEPS_MEMBERS_FROM_HASHED_CODE: LocalAssertion = runtime({
       if (declared.ran) throw new Error("R45: pnpm's declared install ran a member's script");
       if (declared.hashed !== 'nothing') throw new Error(`R45: under pnpm's declared install, code inside an installed dependency loaded ${declared.hashed} by a member's name`);
       // The probe can see a member reached: pnpm's default hoists members beside the registry packages.
-      const hoisting = PNPM_INSTALLER.steps[0].filter((a) => a !== '--config.hoist-workspace-packages=false');
-      if (hoisting.length === PNPM_INSTALLER.steps[0].length) throw new Error("R45: pnpm's install does not pass --config.hoist-workspace-packages=false");
-      const bare = await probe(PNPM_INSTALLER.image, hoisting, PNPM_INSTALLER.env, lock, PNPM_WORKSPACE, read, { volume });
-      if (bare.hashed !== '/tmp/w/packages/a/index.js') throw new Error(`R45: without the flag the probe saw an installed dependency load ${bare.hashed}, so it proves nothing`);
+      if (PNPM_INSTALLER.env.PNPM_CONFIG_HOIST_WORKSPACE_PACKAGES !== 'false') throw new Error("R45: pnpm's install environment does not set PNPM_CONFIG_HOIST_WORKSPACE_PACKAGES=false");
+      const hoisting = Object.fromEntries(Object.entries(PNPM_INSTALLER.env).filter(([name]) => name !== 'PNPM_CONFIG_HOIST_WORKSPACE_PACKAGES'));
+      const bare = await probe(PNPM_INSTALLER.image, PNPM_INSTALLER.steps[0], hoisting, lock, PNPM_WORKSPACE, read, { volume });
+      if (bare.hashed !== '/tmp/w/packages/a/index.js') throw new Error(`R45: without the setting the probe saw an installed dependency load ${bare.hashed}, so it proves nothing`);
     } finally {
       await docker('docker', ['volume', 'rm', '-f', volume]).catch(() => undefined);
     }
