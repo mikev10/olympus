@@ -160,7 +160,7 @@ export function installStorePath(store: WorkspaceStore): string {
   return join(store.root, '.installs');
 }
 
-/** Where the store keeps the install of one key: the trees a run published, and what it recorded of them. */
+/** Where the store keeps the installs published under one key, each in a directory of its own: the trees a run published, and what it recorded of them. */
 export function storedInstallPath(store: WorkspaceStore, key: string): string {
   return join(installStorePath(store), key);
 }

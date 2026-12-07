@@ -292,8 +292,8 @@ so it stays current:
   runs, it installs the lockfile (`package-lock.json` or `pnpm-lock.yaml`,
   every package pinned by hash) in a sandbox of its own with no lifecycle
   scripts, and the checks run over that install with no network. An install
-  is made once: a later run whose lockfile, manifests, installer image and
-  install steps are all the same takes a copy of it, checked against the
+  is made once: a later run whose lockfile, manifests, installer image,
+  install steps and granted registries are all the same takes a copy of it, checked against the
   hash it was recorded with, and its evidence names the run that made it.
   The installs are kept in `.installs` under `FACTORY_TREES`
   and are not pruned; deleting that directory is safe, and the next run
