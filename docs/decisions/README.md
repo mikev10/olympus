@@ -123,6 +123,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r45.md](amendment-backlog-after-r45.md) | Amendment: the backlog after R45 |
+| [amendment-backlog-after-r64.md](amendment-backlog-after-r64.md) | Amendment: the backlog after R64 |
 | [amendment-backlog-after-r77.md](amendment-backlog-after-r77.md) | Amendment: the backlog after R77 |
 | [amendment-backlog-after-r80.md](amendment-backlog-after-r80.md) | Amendment: the backlog after R80 |
 | [amendment-backlog-after-r44b.md](amendment-backlog-after-r44b.md) | Amendment: the backlog after R44b |
