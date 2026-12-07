@@ -561,7 +561,7 @@ describe('the base record (D-A-BF-01)', () => {
 
   test('R34: stores a whole install, and refuses one that is not the runtime\'s or names no tree digest', async () => {
     const install = {
-      stack: 'npm', lockfile: 'package-lock.json', image: `node@sha256:${'d'.repeat(64)}`, steps: [['npm', 'ci', '--ignore-scripts']],
+      stack: 'npm', lockfile: 'package-lock.json', image: `node@sha256:${'d'.repeat(64)}`, steps: [['npm', 'ci', '--ignore-scripts']], env: { HOME: '/tmp' },
       lockfileSha256: 'e'.repeat(64), baseLockfileSha256: null, lockfileDiff: { added: ['node_modules/a'], removed: [], changed: [] },
       installedTreeSha256: 'f'.repeat(64), links: [{ path: 'node_modules/@w/a', target: 'packages/a' }], collectedBy: 'runtime' as const,
     };
@@ -572,6 +572,9 @@ describe('the base record (D-A-BF-01)', () => {
     await expect(vault.recordBaseRun({ ...record, install: { ...install, steps: [] } })).rejects.toThrow(/install/);
     await expect(vault.recordBaseRun({ ...record, install: { ...install, steps: [['python', '-m', 'venv', '--copies', '.venv'], []] } })).rejects.toThrow(/install/);
     await expect(vault.recordBaseRun({ ...record, install: { ...install, invocation: ['npm', 'ci'], steps: undefined } } as never)).rejects.toThrow(/install/);
+    // A-R84-01: the environment it ran with.
+    await expect(vault.recordBaseRun({ ...record, install: { ...install, env: undefined } } as never)).rejects.toThrow(/install/);
+    await expect(vault.recordBaseRun({ ...record, install: { ...install, env: { HOME: 1 } } } as never)).rejects.toThrow(/install/);
     // A-R45-01: every link to a workspace member, each by its path and its target.
     await expect(vault.recordBaseRun({ ...record, install: { ...install, links: undefined } } as never)).rejects.toThrow(/install/);
     await expect(vault.recordBaseRun({ ...record, install: { ...install, links: [{ path: 'node_modules/a', target: '' }] } })).rejects.toThrow(/install/);

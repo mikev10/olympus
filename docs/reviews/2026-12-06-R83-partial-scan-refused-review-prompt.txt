@@ -1,0 +1,166 @@
+The code under review is in the file
+`2026-12-06-R83-partial-scan-refused-review-bundle.txt` (SHA-256 7b15835eb9ae0ebf081edf75c48306c5e58db8b5c99c2dd11e3ca3531d33702f) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the security-scan coverage checks of a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a code change, written by a model inside
+a sandbox, through a line of gated stations. Two of its gates are security
+scans, run by the runtime over a copy of a tree: gitleaks for secrets and
+Semgrep for static analysis, each in a pinned image with rules a person pinned
+and the runtime locked before any task ran. The scans run over the repository's
+base before any task, over the tree a task wrote at a station named `verify`,
+and over a repository in a nightly sweep. Before this change the runtime
+already refused a scan that could find nothing at all: a Semgrep report listing
+none of the tree's source as scanned, and a gitleaks report that did not hold a
+secret the runtime seeds at the root of the copy. This change refuses a scan
+that read only part of the tree. A Semgrep report must list every source file
+the copy holds, where source is the file extensions named by the manifests
+(`package.json`, `pyproject.toml`, requirements files) found at any depth in
+the base tree and in the scanned tree. The gitleaks secret is seeded at the
+root and once for each source extension under one directory, and every seed
+must be reported. The rule set the project's `init` command writes gains a rule
+that reads `.mts` and `.cts` files, which the pinned Semgrep lists under no
+language rule.
+
+It must hold against a capable, motivated party trying to have a scan that left
+part of a tree unread recorded as a clean scan. Assume no deceptive intent —
+only that the easiest path gets taken.
+
+That party is one of two. The first is the person who writes the pinned rules:
+a Semgrep rule set or a gitleaks configuration that covers less than it appears
+to. The second is the task whose change is scanned at `verify`: it controls
+every file in the tree it wrote, their names, their contents, and which
+manifests the tree holds, and it does not control the base tree, the pinned
+rules, or the scanner's arguments. Neither controls the components the runtime
+is wired with — the Vault, the sandbox provider, and the drivers are
+runtime-selected and trusted, even where a function takes one as an argument —
+and neither controls code running inside the runtime's own process. The
+scanner images are pinned by digest and trusted to report truthfully what they
+scanned and found.
+
+The invariants at stake:
+
+Fail closed. A missing required check, an absent capability, an unsupported
+stack, or a shrunken enumeration is a refusal — never a silent degrade, never a
+warning that lets the run continue.
+
+An agent may not be judged by an artifact it can write. What a check is held to
+must not be something the judged change can remove or narrow.
+
+Every capability claim maps to an executable assertion that fails when the
+capability is deleted. Documentation asserting a control is wired is not
+evidence that it is.
+
+The runtime derives status; the model never reports it. A scan's outcome is
+read from the scanner's own report, never from an exit code alone or from
+anything the task says.
+
+The mechanisms that matter most:
+
+- `unableToFind` in `packages/api/src/scan.ts`, which compares the source files
+  the copy holds with the scanner's list of what it scanned, and the seeded
+  files with the report's findings.
+- `stackSource` in `packages/adapters/src/detect.ts` and `filesWith` in
+  `scan.ts`, which decide what counts as source: which manifests name a stack,
+  from which trees, and which files carry a source extension.
+- The seeding in `scanTree` and `scanNames`: where the proof files are written,
+  the refusal of a tree that already holds their names, and the removal of
+  every finding at a seeded file before a result is built.
+- The assertions in `packages/conformance/src/registry/scan-coverage.ts`, which
+  run the pinned images and are the evidence that the above holds.
+
+Two changes that are not part of this unit ride in the commit range, and each
+gets a question of its own below: a new job, `model-part`, in
+`.github/workflows/benchmark-model.yml`, which a pull-request label starts and
+which spends a model API key under a stated cap; and edits to `.env.example`
+and to `README.md` about the merge token and the base branch of a trial run.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Judging whether a rule is any good; an allowlist written to exclude every path
+but the seeded ones, which no seeded path closes; scanners R47 does not pin;
+the default rule set's own path allowlist (#345).
+
+Identifiers such as R47, R80, R83, D-R80-09 or #345 name units of work,
+recorded decisions, and issues you do not have. "Scanners R47 does not pin"
+means any scanner other than the pinned gitleaks and Semgrep. "The default rule
+set's own path allowlist" is the list of paths gitleaks' built-in rules skip.
+Absent work listed here is not a defect.
+
+THE QUESTION
+
+How would a Semgrep rule set, a gitleaks configuration, or a change written by
+a task get a scan that did not read every source file of the tree, or that
+cannot report a secret in part of it, past these checks and recorded as a scan
+that ran? Consider what counts as source and what does not, what the scanner's
+list and the runtime's list can disagree about, what a task can do to the tree
+between the base and `verify`, and where a seeded file can be told apart from
+the tree's own. Then ask the same of the assertions: which realistic change to
+the checks would leave all three passing while a partial scan is admitted, and
+which harmless change to a repository would make the checks refuse a scan that
+read everything.
+
+For the `model-part` workflow job: how would a pull request make it spend more
+than its stated cap, run without the label that authorizes it, run code or
+selectors the label's author did not see, or expose the key to code the pull
+request controls?
+
+For the `.env.example` and `README.md` edits about the merge token and the
+trial base branch: does following them as written lead a person to a
+configuration that is less safe than the text says, or contradict anything in
+the code you were shown?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

@@ -36,8 +36,9 @@ import { BUILD_CAP, GRANTED_ROLE, ROLE_CEILING, grantingDocument } from './polic
 import { ADAPTER_REFUSAL_ENFORCED_AT_ADMISSION, CHECK_COMMAND_HAS_A_GRAMMAR, MISSING_CHECK_OR_SHRUNKEN_SUITE_REFUSES, WORKSPACE_IS_WRITABLE_BY_THE_TASK } from './verification.js';
 import { INDETERMINATE_PROBE_LOWERS, UNSUPPORTED_STACK_REFUSES, REFUSAL_NAMES_THE_BOUNDING_TERM } from './readiness.js';
 import { R20_I5 } from './roles.js';
-import { R13A_I5 } from './nightly.js';
+import { R13A_I5, R84_NIGHTLY_I5 } from './nightly.js';
 import { R34_I5 } from './install.js';
+import { R84_I5 } from './pnpm-install.js';
 import { R36A_I5 } from './first-run.js';
 import { R40_I5 } from './admission-readiness.js';
 import { R37_I5 } from './gate-retry.js';
@@ -61,6 +62,7 @@ import { R5A_ASSERTIONS } from './planning.js';
 import { R16_ASSERTIONS } from './bug-fix.js';
 import { R24_I5 } from './repo-instructions.js';
 import { R53_I5 } from './harness-image.js';
+import { R83_I5 } from './scan-coverage.js';
 import { R80_I5 } from './scan-reach.js';
 import { R47_I5 } from './scanning.js';
 
@@ -124,6 +126,9 @@ export const I5: InvariantEntry = {
     ...R28_ASSERTIONS.I5,
     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
     ...R34_I5,
+    // R84: pnpm 12's install is frozen and asks a failing registry once; its audit's failed request is read from standard error.
+    ...R84_I5,
+    ...R84_NIGHTLY_I5,
     ...R40_I5,
     ...R8A_I5,
     ...R8B_I5,
@@ -138,6 +143,8 @@ export const I5: InvariantEntry = {
     ...R47_I5,
     // R80: a scan that could find nothing is refused wherever a scan runs.
     ...R80_I5,
+    // R83: a scan that read part of the tree is refused wherever a scan runs.
+    ...R83_I5,
     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.

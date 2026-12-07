@@ -302,8 +302,16 @@ so it stays current:
   lockfile's word for it), a link to a directory the lockfile does not declare as
   a member, a link the base's lockfile does not already hold (so a change
   cannot add a workspace package), pnpm's `file:` directories, and pnpm's
-  patches. A `pnpm-lock.yaml` written by pnpm 11 or later is not read yet:
-  the install runs pnpm 10.
+  patches. The pnpm install runs pnpm 12, pinned by the hash of its package,
+  whatever pnpm the repository pins: it reads the lockfile pnpm 9 and 10
+  write and the two-document lockfile pnpm 11 and 12 write. Of
+  `pnpm-workspace.yaml` it reads the member list and the settings a lockfile
+  records (catalogs, overrides, package extensions, ignored optional
+  dependencies, and the two peer settings); every other setting written
+  there is left out. A lockfile with a config dependency is refused, and so
+  is a pnpm lockfile or workspace file that uses a YAML anchor, alias, merge
+  key, or tag, which pnpm and the runtime could read differently. The
+  nightly audit gives pnpm the same reduced workspace file.
 - [examples/roles/](examples/roles): the instructions for each seat. A role
   named in the policy must have a file here. Point `FACTORY_ROLES_DIR` at a
   copy you own, outside the repository.
@@ -370,11 +378,35 @@ list. A scan that runs no rule finds nothing whatever the tree holds.
 A scan that could find nothing is refused too, when it runs. The runtime
 seeds a secret gitleaks' default rules report into the copy it scans, and a
 config whose scan does not report it, such as one that allowlists every
-match, is refused. Semgrep's report says which files it scanned, and rules
-that cover none of the repository's source (`.ts`, `.js` and their variants
-with a `package.json`, `.py` in a Python project) are refused. Semgrep reads
-every directory of the copy, `test/`, `dist/` and `build/` included, and
-files of any size. A partly covered tree is not refused (#321).
+match, is refused. Semgrep reads every directory of the copy, `test/`,
+`dist/` and `build/` included, and files of any size.
+
+So is a scan that read part of the tree. Semgrep's report says which files
+it scanned, and rules that leave any source file out of it are refused,
+naming a file that was not read. Source is `.ts`, `.js` and their variants
+where the repository holds a `package.json`, and `.py` where it holds a
+`pyproject.toml` or a requirements file, at any depth and whatever the
+extension's case. The pinned Semgrep reads `.mts`, `.cts` and an upper-case
+extension under no language, so a repository that holds one needs a rule
+that reads it, such as the `regex` rule `init` writes for `.mts` and `.cts`.
+The secret is seeded at the root of the copy and once for every source
+extension under a directory, so a gitleaks path allowlist that hides
+subdirectories or a kind of source is refused; one for a directory of
+fixtures is not. A link named as source counts as source, and Semgrep
+follows no link, so a tree that holds one is refused.
+
+What these checks do not show:
+
+- The list is of files any rule read. One rule that reads every file, such
+  as a `regex` rule with no `paths`, puts on it a file a language rule
+  skips (#350).
+- The seeds sample paths. An allowlist of a path no seed sits at, such as
+  an upper-case extension, a directory two levels down, or `.json` files,
+  is not refused (#351), and neither is the default rules' own path
+  allowlist (#345).
+- A file in a language no manifest names, such as a `.py` script in a
+  repository with only a `package.json`, and a script with no extension,
+  are not source (#352).
 
 A finding the change adds fails the run; one the base already had does not.
 
