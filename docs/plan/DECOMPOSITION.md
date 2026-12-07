@@ -685,9 +685,9 @@ order between them is settled before any of them is picked up.
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path ([#345](https://github.com/mikev10/olympus/issues/345), [#350](https://github.com/mikev10/olympus/issues/350), [#351](https://github.com/mikev10/olympus/issues/351), [#352](https://github.com/mikev10/olympus/issues/352)) | M2 | R83 | — |
 | R86 | The paid benchmark run takes its harness and its cap from the base branch ([#353](https://github.com/mikev10/olympus/issues/353)) | M2 | R78 | — |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else ([#355](https://github.com/mikev10/olympus/issues/355)) | M2 | R84 | — |
-| R88 | The example run grants planning, so `--draft-plan` works on a first run ([#256](https://github.com/mikev10/olympus/issues/256)) | M2 | R5a, R64 | — |
-| R89 | Admission reads a run's artifacts only from inside the workspace ([#369](https://github.com/mikev10/olympus/issues/369)) | M2 | R64 | — |
-| R90 | The host can name the identity its commits carry ([#370](https://github.com/mikev10/olympus/issues/370)) | M2 | R64 | — |
+| R90 | The example run grants planning, so `--draft-plan` works on a first run ([#256](https://github.com/mikev10/olympus/issues/256)) | M2 | R5a, R64 | — |
+| R91 | Admission reads a run's artifacts only from inside the workspace ([#369](https://github.com/mikev10/olympus/issues/369)) | M2 | R64 | — |
+| R92 | The host can name the identity its commits carry ([#370](https://github.com/mikev10/olympus/issues/370)) | M2 | R64 | — |
 
 ### R1 — Readiness
 
@@ -4316,7 +4316,7 @@ spec is written when the unit starts and verified against the code then.
 - [#256](https://github.com/mikev10/olympus/issues/256) (the example policy and `init` grant no planning, so
   `--draft-plan` needs a hand edit) was given to R64, which is what a
   first-time operator meets at `init`. R64's entry gave it no deliverable
-  and R64 did not deliver it; R88 owns it since 2026-12-07 (D-A-BL-15). A
+  and R64 did not deliver it; R90 owns it since 2026-12-07 (D-A-BL-15). A
   test holds the setup files to the examples byte for byte, so both change
   together.
 - [#264](https://github.com/mikev10/olympus/issues/264) (the critic-plumbing tier is refused by `buildGraph`
@@ -4751,7 +4751,7 @@ table says so.
    on 2026-11-28, D-A-BL-03, which makes nineteen), R83 (a scan that read
    part of the tree reads as clean; added on 2026-11-29, D-A-BL-04, which
    makes twenty), R85 (a scan's coverage held to what the tree holds; added
-   on 2026-12-06, D-A-BL-11), R89 (admission reads a run's artifacts
+   on 2026-12-06, D-A-BL-11), R91 (admission reads a run's artifacts
    through a link that leaves the workspace; added on 2026-12-07,
    D-A-BL-15).
 3. **Repositories that are refused or slow today:** R45 (npm and pnpm
@@ -4760,7 +4760,7 @@ table says so.
    pnpm 12, so the line runs on this repository; added on 2026-12-06,
    D-A-BL-09), R87 (the nightly audit's proof that the advisory host was
    asked; added on 2026-12-06, D-A-BL-12).
-4. **The first run, then the publish:** R64 (`init`), R88 (the example run
+4. **The first run, then the publish:** R64 (`init`), R90 (the example run
    grants planning; added on 2026-12-07, D-A-BL-15), R42 (getting-started
    documents, written last so they describe what ships), R46 (the publish).
 
@@ -4782,7 +4782,7 @@ daemon against a stall no step makes today, added on 2026-11-28 when R77
 merged), R81 (the registry's reports: this repository's own CI, on no
 operator's path; added on 2026-11-28, D-A-BL-01), R86 (the paid benchmark
 run: this repository's own CI, started only by the maintainer's label; added
-on 2026-12-06, D-A-BL-11), R90 (the identity the runtime's commits carry: a
+on 2026-12-06, D-A-BL-11), R92 (the identity the runtime's commits carry: a
 preview host's convenience, with a workaround in the README; added on
 2026-12-07, D-A-BL-15). The M3 units follow as
 the dependency table orders them.
@@ -5089,7 +5089,7 @@ its external review about a gate it did not change (#369), and the wrong
 premise of one of its own issues (#370). The spec of each is written when
 the unit starts and verified against the code then.
 
-### R88 — The example run grants planning, so `--draft-plan` works on a first run
+### R90 — The example run grants planning, so `--draft-plan` works on a first run
 
 Issue [#256](https://github.com/mikev10/olympus/issues/256). R5a added drafting at `plan` (`create --draft-plan`). It needs
 a `planning` key in the policy, a scope at `plan` for the roles `planner`
@@ -5127,7 +5127,7 @@ getting-started documents (R42) describe the first run as it ships. A
 documented flag that the documented set-up refuses is what the first reader
 meets.
 
-### R89 — Admission reads a run's artifacts only from inside the workspace
+### R91 — Admission reads a run's artifacts only from inside the workspace
 
 Issue [#369](https://github.com/mikev10/olympus/issues/369). Found by both external reviews of R64, which fixed the
 same reading in the pre-check it added. Admission checks an artifact path as
@@ -5171,7 +5171,7 @@ caller and the link from a repository.
 **Gate paths:** `packages/api/src/run.ts`, `packages/api/src/validate.ts`,
 and `packages/conformance/`.
 
-### R90 — The host can name the identity its commits carry
+### R92 — The host can name the identity its commits carry
 
 Issue [#370](https://github.com/mikev10/olympus/issues/370). Every commit the runtime makes is authored by
 `Factory runtime <runtime@factory.invalid>`, fixed in
