@@ -445,6 +445,20 @@ export interface InstallContext {
 }
 
 /**
+ * Removes every directory or link in `tree` named as one of `installers`'
+ * dependency trees, at any depth, and returns the paths removed. It is what
+ * an install does first, so no check runs over a tree the base or a task
+ * left; and it is all of an install a security scan reads, since the trees
+ * an install then puts in are left out of the scan's copy (D-R36b-10). The
+ * readiness pre-check calls it in an install's place (R64).
+ */
+export async function removeDependencyTrees(tree: string, installers: readonly DependencyInstaller[]): Promise<string[]> {
+  const removed = await dependencyTrees(tree, treeNamer(installers));
+  for (const path of removed) await rm(join(tree, ...path.split('/')), { recursive: true, force: true });
+  return removed;
+}
+
+/**
  * Replaces every dependency tree in `tree` with the runtime's install of its
  * lockfile, made once per run for each set of inputs (D-R34-08). `tree` is a
  * tree the runtime built for checks to run over. A tree that declares
@@ -454,7 +468,7 @@ export interface InstallContext {
 export async function installInto(ctx: InstallContext, tree: string, base: string, taskId: TaskId | null, station: StationId): Promise<InstallOutcome> {
   const { installers } = ctx.components;
   const isTree = treeNamer(installers);
-  for (const path of await dependencyTrees(tree, isTree)) await rm(join(tree, ...path.split('/')), { recursive: true, force: true });
+  await removeDependencyTrees(tree, installers);
   const plan = await planInstall(tree, installers, ctx.policy.installRegistries);
   if (plan.kind === 'none') return { ok: true, install: null, trees: [] };
   if (plan.kind === 'refused') return { ok: false, at: 'plan', reason: `no dependency was installed: ${plan.reason}` };

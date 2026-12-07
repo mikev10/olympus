@@ -48,7 +48,7 @@ export * from './host/compose.js';
 export { checkStartup, ENDPOINT_KEY_UNCHECKED, LOCAL_ENDPOINT_KEY_UNCHECKED, HOST_VARIABLES, hostFacts, mergeEnvFile, readHostConfig, type HostFacts, type HostVariable } from './host/config.js';
 export { CODEX_KEY_ACCEPTED_STATUS, CODEX_KEY_PROBE_BODY, CODEX_KEY_PROBE_URL, MODEL_KEY_PROBE_URL, probeCodexKey, probeEndpointKey, probeModelKey, type EndpointKeyCheck, type EndpointKeyProbe, type KeyProbe, type OtherKeyProbes } from './host/key-probe.js';
 export { awaitingKey, readDraft, type DraftRead } from './draft-view.js';
-export { CONFIG_DIRECTORY_NAME, DEFAULT_PORT, githubRepository, HOST_ENV_FILE, INIT_GRAPH, initReport, initSetup, NO_UID_CONTAINER_USER, RUN_FILES_DIRECTORY, SETUP_DIRECTORY, stackManifest, stackPolicy, type InitOutcome, type InitRefusal, type InitRequest } from './init.js';
+export { CONFIG_DIRECTORY_NAME, DEFAULT_PORT, githubRepository, HOST_ENV_FILE, INIT_GRAPH, initReport, initSetup, NO_UID_CONTAINER_USER, RUN_FILES_DIRECTORY, SECOND_FAMILY_LINES, SECOND_FAMILY_SEATS, SETUP_DIRECTORY, stackManifest, stackPolicy, type InitOutcome, type InitRefusal, type InitRequest } from './init.js';
 export type * from './http/wire.js';
 export { NAMES_FILE, SCAN_CONFIG, scanNames, scanTree, unableToFind, type NameScanOutcome, type ScanOptions, type ScanOutcome } from './scan.js';
 export {
@@ -75,6 +75,7 @@ export {
 } from './observation-plan.js';
 export { GitHubCheckReader, type GitHubCheckReaderOptions } from './checks.js';
 export { GitHubBranchProtection, readinessScanner, type ReadinessScanner, type ReadinessScannerOptions } from './readiness-scan.js';
+export { precheckPassed, securityPrecheck, type SecurityPrecheck, type SecurityPrecheckOptions, type SecurityPrecheckResult } from './security-precheck.js';
 export { classifyReversal, parseHunkRanges, type ChangeInverse, type CommitDiff, type HunkRange, type Reversal } from './history.js';
 export {
   dismissFinding, findingId, holdingHunk, listFindings, mapLine, outcomesByFinding, parseFindingId, raisedFindings, readSeatFindings, resolveCodeFindings, resolveCriticFindings, seatCategories,
