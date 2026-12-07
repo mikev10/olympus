@@ -136,7 +136,8 @@ const STACKS: readonly Stack[] = [
     trees: ['.venv'],
     marker: null,
     granted: async () => (await readiness()).PYPI_REGISTRIES,
-    needs: 'pypi.org',
+    // uv.lock records each file's address, so the install asks for the host that serves files and never for the index.
+    needs: 'files.pythonhosted.org',
   },
 ];
 
@@ -204,7 +205,7 @@ export const READINESS_INSTALL_IS_THE_LINES: LocalAssertion = runtime({
         if (install.outcome !== 'supported') problems.push(`build.install was ${install.outcome} with its hosts granted: ${install.detail}`);
         if (stack.name === 'npm') {
           const build = probe(report, 'build.clean');
-          if (build.outcome !== 'absent' || !build.detail.includes('Cannot find module')) problems.push(`build.clean was ${build.outcome} (${build.detail}); the build runs a file only the committed tree holds`);
+          if (build.outcome !== 'absent' || !build.detail.includes("code: 'MODULE_NOT_FOUND'")) problems.push(`build.clean was ${build.outcome} (${build.detail}); the build runs a file only the committed tree holds`);
         }
         if (problems.length > 0) throw new Error(`I3 (${stack.name}): ${problems.join('; ')}`);
       }
