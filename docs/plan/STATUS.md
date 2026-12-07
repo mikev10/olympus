@@ -127,3 +127,6 @@ node scripts/unit-status.ts
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path | M2 | R83 | **open** |
 | R86 | The paid benchmark run takes its harness and its cap from the base branch | M2 | R78 | **open** |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else | M2 | R84 | **open** |
+| R88 | The example run grants planning, so `--draft-plan` works on a first run | M2 | R5a, R64 | **open** |
+| R89 | Admission reads a run's artifacts only from inside the workspace | M2 | R64 | **open** |
+| R90 | The host can name the identity its commits carry | M2 | R64 | **open** |
