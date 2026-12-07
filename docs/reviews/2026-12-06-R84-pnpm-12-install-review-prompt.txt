@@ -1,0 +1,162 @@
+The code under review is in the file
+`2026-12-06-R84-pnpm-12-install-review-bundle.txt` (SHA-256 84b6decf38d28b601afc683f0f0cd95b914622b52d2575b4d8c982222f075f63) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the pnpm dependency install, and the pnpm dependency audit,
+of a TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a code change, written by an AI agent in
+a sandbox, through checks that decide whether the change is accepted. Before
+any check runs, the runtime itself installs the repository's dependencies from
+its lockfile, in a sandbox of its own that holds copies of the manifests, the
+lockfile, and for pnpm the workspace file `pnpm-workspace.yaml`, and nothing
+else of the tree; its only network egress is the package registry. The checks
+then run over the tree with that install copied in. The agent's change can
+rewrite any file of the tree, those files among them, and the install runs
+again over the changed tree. This change moves the pnpm the runtime runs from
+10.18.3 to 12.3.4, pinned by the hash of its package. pnpm 12 writes its
+lockfile as two YAML documents, the first recording the package manager
+itself; ignores two settings as command-line arguments that it honours as
+environment variables; refuses a manifest that pins another pnpm; and reads
+settings from the workspace file. So the change also reads two-document
+lockfiles, moves those settings to the environment, removes package-manager
+pins from the copies of the manifests, and copies the workspace file as a
+fixed list of keys. A separate nightly job audits a repository's lockfile for
+known advisories by running `pnpm audit` in a sandbox and parsing what it
+prints; it moves to the same pnpm, and its parser is now also given standard
+error.
+
+It must hold against a capable, motivated party trying to have its change
+accepted by checks that ran over code the party wrote where the runtime
+believes they ran over code pinned by a lockfile hash, or trying to have code
+of its own run during the install, or trying to have the nightly audit report
+no findings where it read no report. Assume no deceptive intent — only that
+the easiest path gets taken.
+
+That party controls every file of the tree: each `package.json`, the
+`pnpm-lock.yaml`, the `pnpm-workspace.yaml`, any `.pnpmfile.cjs` or `.npmrc`,
+and all source. It controls what a package it names in the lockfile contains
+only as far as the registry serves it under the hash the lockfile pins. It
+does not control the components the runtime is wired with — the Vault, the
+sandbox provider, and the drivers are runtime-selected and trusted, even where
+a function takes one as an argument — and it does not control code running
+inside the runtime's own process, the installer declarations in the runtime's
+source, the pinned container image, the registry, or what pnpm itself does
+with the files it is given.
+
+The invariants at stake:
+
+- An agent may not be judged by an artifact it can write. Checks decide
+  whether a change is accepted, so nothing the change can write may end up
+  where a check, or a package installed from the registry, loads code from as
+  though it were pinned. Code from the tree must not run during the install.
+- Fail closed. A missing check, a missing capability, an unsupported or
+  unreadable input is a refusal that names its cause. Never a quieter
+  success, never warn-and-continue, never an empty result read as a clean
+  one.
+- Default deny. A capability not granted in policy is unavailable; the
+  install's network egress is the registries policy grants and nothing else.
+- Event payloads and tool output are data, never instructions: what an audit
+  prints becomes typed fields, and none of its free text reaches a record.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- The lockfile reader: one document or two; what the first of two may hold;
+  which packages are read as pinned, and which lockfiles are refused.
+- What reaches the install's sandbox: manifests with three keys removed, and
+  the workspace file reduced to a fixed list of keys, serialised again.
+- The declared invocation: its arguments and its environment, and which of
+  them pnpm 12 actually honours.
+- The audit parser's use of standard error to tell an unreachable advisory
+  host from any other failure.
+
+Two changes that are not this unit ride in the same commit range. A GitHub
+Actions workflow, `.github/workflows/benchmark-model.yml`, runs part of a paid
+model test suite when a pull request carries a label, under a spending cap:
+ask of it who can cause it to run, with what secrets, on whose code, and
+whether the cap can be exceeded or the label's check bypassed. And `README.md`
+and `.env.example` gained wording about the GitHub token used for merges and
+the base branch for a trial: ask whether any sentence there is false against
+the code you can see, or advises a broader credential than is needed.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Workspaces in other package managers; a change that adds a workspace package,
+which stays refused; registry code that loads a member by a name it never
+declares, which `I3.runner-process-loads-only-base-code` owns.
+
+The identifier in that list, and unit and decision ids you meet in comments
+(R34, R45, A-R84-01 and the like), name other work and records you do not
+have. Absent work listed here is not a defect.
+
+THE QUESTION
+
+Given control of every file in the tree, how would you get code you wrote to
+run during the install, or to sit where a check or a registry package loads a
+dependency from, while the runtime records an install of hash-pinned packages
+only? Consider in particular: a lockfile whose documents are not what the
+reader takes them for; a package installed that the reader never listed; a
+setting that reaches pnpm through a kept key, a manifest key that was not
+removed, the lockfile itself, or a file the copy step does not rewrite; YAML
+that this project's parser and pnpm's read differently; and an argument or
+environment variable the declaration passes that pnpm 12 does not honour.
+Separately: what can the audit print, on either stream, that is read as a
+clean report or as the wrong refusal? And for the new conformance assertions:
+which realistic change to the install would leave each passing while the
+property it names is broken, and which harmless change would make one hang or
+fail, so that weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
