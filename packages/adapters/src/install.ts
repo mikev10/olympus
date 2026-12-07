@@ -19,8 +19,19 @@
  * them could load one by name. Every manifest the install reads is a copy
  * with its `scripts` removed, since npm runs a linked package's `prepare`
  * whatever `--ignore-scripts` says.
+ *
+ * pnpm is 12.3.4, by the hash of its package (R84, A-R84-01). It reads a
+ * lockfile of one YAML document and one of two, where the first is the
+ * package manager's own record of itself and nothing is installed from it.
+ * It ignores `--config.hoist-workspace-packages=false` and
+ * `--config.fetch-retries=0`, so both are set in its environment, which it
+ * reads and which wins over the workspace file. It refuses a manifest that
+ * pins another pnpm, so the copies it reads carry no such pin: the runtime's
+ * declaration decides which pnpm runs, never the tree. And of
+ * `pnpm-workspace.yaml`, where pnpm reads settings, it is given only the keys
+ * a frozen install compares against the lockfile.
  */
-import { DEPENDENCY_AUDIT_IMAGE, PNPM_AUDIT_VERSION } from './audit.js';
+import { DEPENDENCY_AUDIT_IMAGE, PNPM_PACKAGE } from './audit.js';
 import { PIP_INSTALLER, UV_INSTALLER } from './python/install.js';
 import { NODE_DEPENDENCY_TREES } from './trees.js';
 import type { DependencyInstaller, LockedPackage } from './types.js';
@@ -43,8 +54,8 @@ function integrityOf(value: unknown): string | null {
 
 /** The failures a whole install's output can name, by the code npm or pnpm prints. */
 const HASH_FAILED = /\bEINTEGRITY\b|ERR_PNPM_TARBALL_INTEGRITY|integrity checksum failed/u;
-const NO_LOCKFILE_MATCH = /\bEUSAGE\b|ERR_PNPM_OUTDATED_LOCKFILE|ERR_PNPM_LOCKFILE_CONFIG_MISMATCH|ERR_PNPM_NO_LOCKFILE/u;
-const UNREACHABLE = /ECONNREFUSED|ECONNRESET|EAI_AGAIN|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|getaddrinfo|socket hang up|\b40[37]\b|ERR_PNPM_META_FETCH_FAIL|ERR_PNPM_FETCH_40[37]/u;
+const NO_LOCKFILE_MATCH = /\bEUSAGE\b|ERR_PNPM_OUTDATED_LOCKFILE|ERR_PNPM_FROZEN_LOCKFILE_WITH_OUTDATED_LOCKFILE|ERR_PNPM_LOCKFILE_CONFIG_MISMATCH|ERR_PNPM_NO_LOCKFILE/u;
+const UNREACHABLE = /ECONNREFUSED|ECONNRESET|EAI_AGAIN|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|getaddrinfo|socket hang up|\b40[37]\b|ERR_PNPM_META_FETCH_FAIL|ERR_PNPM_FETCH_40[37]|ERR_PNPM_TARBALL_FETCH_TARBALL|error sending request|dns error/u;
 
 function failure(output: string): string | null {
   if (HASH_FAILED.test(output)) return 'a package failed the integrity hash its lockfile records';
@@ -158,7 +169,7 @@ function npmPackages(document: unknown): ReturnType<DependencyInstaller['package
  * dependency names it (A-R45-01). `file:` copies a directory of the tree into
  * the install and stays refused.
  */
-function pnpmPackages(document: unknown): ReturnType<DependencyInstaller['packages']> {
+function pnpmProject(document: unknown): ReturnType<DependencyInstaller['packages']> {
   if (!isRecord(document)) return { ok: false, reason: 'pnpm-lock.yaml is not a mapping' };
   if (document.lockfileVersion !== '9.0') return { ok: false, reason: `pnpm-lock.yaml is lockfile version ${JSON.stringify(document.lockfileVersion)}; only 9.0 is read` };
   // A patch changes a package after its tarball's hash is verified, from a file the change can write (external review, codex-2).
@@ -232,11 +243,98 @@ function pnpmPackages(document: unknown): ReturnType<DependencyInstaller['packag
   return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
 }
 
+/** The keys pnpm 12 writes at the top of the document that records the package manager itself. */
+const PACKAGE_MANAGER_KEYS = new Set(['lockfileVersion', 'importers', 'packages', 'snapshots']);
+
+/** A package of that document: pnpm, or one of the platform packages that carry its binary. */
+const PACKAGE_MANAGER_PACKAGE = /^(?:pnpm|@pnpm\/exe(?:\.[a-z0-9-]+)?)@/u;
+
+/**
+ * Why `document` is not the record pnpm 12 writes of the package manager a
+ * manifest pins, or null when it is (A-R84-01). It is the first of a
+ * lockfile's two documents: its one importer is the root, naming `pnpm` and
+ * no config dependency, and its packages are pnpm's own. The declared install
+ * runs under corepack, where pnpm does not switch versions, and installs
+ * nothing from it. A config dependency is a registry package that configures
+ * the install, hooks included, so one is refused, never left for a flag to
+ * disarm. Any other shape is one this reader does not know.
+ */
+function notThePackageManagers(document: unknown): string | null {
+  if (!isRecord(document)) return 'its first document is not a mapping';
+  if (document.lockfileVersion !== '9.0') return `its first document is lockfile version ${JSON.stringify(document.lockfileVersion)}; only 9.0 is read`;
+  const unknown = Object.keys(document).filter((key) => !PACKAGE_MANAGER_KEYS.has(key));
+  if (unknown.length > 0) return `its first document holds ${unknown.join(', ')}, which the package manager's own record does not`;
+  if (!isRecord(document.importers)) return 'its first document has no importers';
+  const importers = Object.keys(document.importers);
+  const root = document.importers['.'];
+  if (importers.length !== 1 || !isRecord(root)) return `its first document's importers are ${importers.join(', ') || 'none'}, where the package manager's own record holds the root alone`;
+  const fields = Object.keys(root).filter((key) => key !== 'configDependencies' && key !== 'packageManagerDependencies');
+  if (fields.length > 0) return `its first document's root declares ${fields.join(', ')}, which the package manager's own record does not`;
+  const config = root.configDependencies;
+  if (config !== undefined && config !== null && (!isRecord(config) || Object.keys(config).length > 0)) {
+    return `it declares config dependencies (${isRecord(config) ? Object.keys(config).join(', ') : 'an unreadable set'}), packages that configure the install itself`;
+  }
+  const managers = root.packageManagerDependencies;
+  if (managers !== undefined && managers !== null) {
+    if (!isRecord(managers)) return "its first document's packageManagerDependencies is not a mapping";
+    const others = Object.keys(managers).filter((name) => name !== 'pnpm');
+    if (others.length > 0) return `its first document pins ${others.join(', ')} as a package manager, where only pnpm is one`;
+  }
+  for (const section of ['packages', 'snapshots'] as const) {
+    const entries = document[section];
+    if (entries === undefined || entries === null) continue;
+    if (!isRecord(entries)) return `its first document's ${section} is not a mapping`;
+    const foreign = Object.keys(entries).filter((key) => !PACKAGE_MANAGER_PACKAGE.test(key));
+    if (foreign.length > 0) return `its first document's ${section} hold ${foreign.slice(0, 3).join(', ')}, which is not pnpm`;
+  }
+  return null;
+}
+
+/**
+ * `pnpm-lock.yaml` as a stream of YAML documents (A-R84-01): one, the
+ * project's, or two, where pnpm 12 has written the package manager's own
+ * record before it. Any other count is refused.
+ */
+function pnpmPackages(documents: unknown): ReturnType<DependencyInstaller['packages']> {
+  if (!Array.isArray(documents)) return { ok: false, reason: 'pnpm-lock.yaml was not read as a list of YAML documents' };
+  const [first, second] = documents as unknown[];
+  if (documents.length === 1) return pnpmProject(first);
+  if (documents.length !== 2) return { ok: false, reason: `pnpm-lock.yaml holds ${String(documents.length)} YAML documents; one is read, or two where the first is the package manager's own record` };
+  const reason = notThePackageManagers(first);
+  if (reason !== null) return { ok: false, reason: `pnpm-lock.yaml holds two YAML documents and ${reason}` };
+  return pnpmProject(second);
+}
+
 /** The environment both installs run with: no prompt, no script, a home they may write. */
 const ENV = Object.freeze({ HOME: '/tmp', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', npm_config_ignore_scripts: 'true' });
 
+/**
+ * pnpm's, with what pnpm 12 reads from its environment and ignores as an
+ * argument (A-R84-01): no retry of a failed fetch, and no workspace member
+ * hoisted beside the registry packages. Its wrapper downloads the native
+ * binary with Node's `fetch`, which reads the sandbox's proxy variables only
+ * when told to; without that the install reaches nothing and fails.
+ */
+const PNPM_ENV = Object.freeze({ ...ENV, NODE_USE_ENV_PROXY: '1', PNPM_CONFIG_FETCH_RETRIES: '0', PNPM_CONFIG_HOIST_WORKSPACE_PACKAGES: 'false' });
+
 /** No install needs a manifest's scripts, and one that reads none can run none (A-R45-01). */
 const STRIPPED = Object.freeze(['scripts']);
+
+/** pnpm's also lose the fields that pin a package manager: pnpm 12 refuses a manifest that pins another, and which pnpm runs is declared here (A-R84-01). */
+const PNPM_STRIPPED = Object.freeze(['scripts', 'packageManager', 'devEngines']);
+
+/**
+ * The keys of `pnpm-workspace.yaml` an install is given (A-R84-01): the
+ * workspace's packages, and the settings pnpm records in the lockfile and
+ * compares in a frozen install, so one that differs from what was locked
+ * fails the install. `excludeLinksFromLockfile` and
+ * `injectWorkspacePackages` are compared too and left out, since each changes
+ * what an install links; a lockfile locked with either fails on the mismatch.
+ */
+const PNPM_KEPT = Object.freeze({
+  file: 'pnpm-workspace.yaml',
+  keys: Object.freeze(['packages', 'catalog', 'catalogs', 'overrides', 'packageExtensions', 'ignoredOptionalDependencies', 'autoInstallPeers', 'peersSuffixMaxLength']),
+});
 
 /** `npm ci`: the lockfile exactly, no script, no audit or funding request, no retry. */
 export const NPM_INSTALLER: DependencyInstaller = Object.freeze({
@@ -247,6 +345,7 @@ export const NPM_INSTALLER: DependencyInstaller = Object.freeze({
   files: Object.freeze(['package.json', 'package-lock.json']),
   nested: 'package.json',
   stripped: STRIPPED,
+  kept: null,
   trees: NODE_DEPENDENCY_TREES,
   image: DEPENDENCY_AUDIT_IMAGE,
   steps: Object.freeze([Object.freeze(['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=0'] as const)] as const),
@@ -255,21 +354,26 @@ export const NPM_INSTALLER: DependencyInstaller = Object.freeze({
   failure,
 });
 
-/** `pnpm install --frozen-lockfile`: the lockfile exactly, no script, no pnpmfile, no retry, and no workspace member hoisted beside the registry packages. */
+/**
+ * `pnpm install --frozen-lockfile`: the lockfile exactly, no script, no
+ * pnpmfile, and from its environment no retry and no workspace member
+ * hoisted beside the registry packages.
+ */
 export const PNPM_INSTALLER: DependencyInstaller = Object.freeze({
   stack: 'pnpm',
   lockfile: 'pnpm-lock.yaml',
-  format: 'yaml',
+  format: 'yaml-documents',
   manifest: 'package.json',
   files: Object.freeze(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']),
   nested: 'package.json',
-  stripped: STRIPPED,
+  stripped: PNPM_STRIPPED,
+  kept: PNPM_KEPT,
   trees: NODE_DEPENDENCY_TREES,
   image: DEPENDENCY_AUDIT_IMAGE,
   steps: Object.freeze([Object.freeze([
-    'corepack', `pnpm@${PNPM_AUDIT_VERSION}`, 'install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.fetch-retries=0', '--config.hoist-workspace-packages=false',
+    'corepack', PNPM_PACKAGE, 'install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile',
   ] as const)] as const),
-  env: ENV,
+  env: PNPM_ENV,
   packages: pnpmPackages,
   failure,
 });

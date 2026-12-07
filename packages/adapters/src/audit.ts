@@ -26,8 +26,16 @@ export const PYTHON_AUDIT_IMAGE = 'ghcr.io/google/osv-scanner@sha256:fd62daecbaa
 /** The host osv-scanner asks, and the only one: it resolves nothing (`--no-resolve`). */
 export const OSV_ADVISORY_HOST = 'api.osv.dev';
 
-/** The pnpm an audit runs, by exact version: corepack would otherwise fetch the newest. */
-export const PNPM_AUDIT_VERSION = '10.18.3';
+/** The pnpm an audit and an install run, by exact version: corepack would otherwise fetch the newest. */
+export const PNPM_AUDIT_VERSION = '12.3.4';
+
+/**
+ * That pnpm as corepack is asked for it, with the hash of the package
+ * corepack fetches: one that hashes otherwise is not run (A-R84-01). The
+ * package is pnpm's wrapper, which downloads the native binary on first use
+ * and checks its registry signature.
+ */
+export const PNPM_PACKAGE = `pnpm@${PNPM_AUDIT_VERSION}+sha512.961aa41fb077da3a04a441d9f8e15ebc0c96da8ef710b2eb67bf9ee7cb0610eabd48f1fd85f51cffe73846785fa0f87c56a3a872a1d893f8446741b5cce45457`;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -62,6 +70,9 @@ function ruleOf(url: unknown, ghsa: unknown, id: unknown): string | undefined {
 
 /** A failed request, as npm and pnpm print one: the request, or a network error code. */
 const REQUEST_FAILED = /request to |ECONNREFUSED|ECONNRESET|EAI_AGAIN|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|getaddrinfo|socket hang up|\b40[37]\b/u;
+
+/** A failed request as pnpm 12 prints one, on standard error, with nothing on standard output (A-R84-01). */
+const PNPM_REQUEST_FAILED = /error sending request|dns error|tcp connect error|tunnel error|Failed to request the audit endpoint/u;
 
 /** Whether an output that is not a whole report says the advisory request failed. */
 function unreachable(stdout: string, parsed: unknown): boolean {
@@ -130,18 +141,24 @@ function judged(exitCode: number, findings: AuditFinding[]): { readonly ok: true
   return { ok: true, findings: findings.sort((a, b) => a.fingerprint.localeCompare(b.fingerprint)) };
 }
 
-/** `pnpm audit --json`: `advisories` by id, each naming its module and the versions found. */
+/**
+ * `pnpm audit --json`: `advisories` by id, each naming its module and the
+ * versions found. The manifest is copied as written, and pnpm 12 refuses one
+ * that pins another pnpm, so the audit is told not to hold the tree to its
+ * own pin (`--pm-on-fail=ignore`, D-R84-02). A request that fails prints its
+ * cause to standard error and nothing to standard output.
+ */
 export const PNPM_AUDITOR: DependencyAuditor = Object.freeze({
   stack: 'pnpm',
   lockfile: 'pnpm-lock.yaml',
   files: Object.freeze(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']),
   image: DEPENDENCY_AUDIT_IMAGE,
   advisoryHost: NPM_ADVISORY_HOST,
-  invocation: Object.freeze(['corepack', `pnpm@${PNPM_AUDIT_VERSION}`, 'audit', '--json'] as const),
-  parse(stdout: string, exitCode: number, lockfileText: string) {
+  invocation: Object.freeze(['corepack', PNPM_PACKAGE, 'audit', '--json', '--pm-on-fail=ignore'] as const),
+  parse(stdout: string, exitCode: number, lockfileText: string, stderr: string) {
     const parsed = parseJson(stdout);
     if (!isRecord(parsed) || Object.hasOwn(parsed, 'error') || !isRecord(parsed.advisories) || !isRecord(parsed.metadata)) {
-      return { ok: false, unreachable: unreachable(stdout, parsed) } as const;
+      return { ok: false, unreachable: unreachable(stdout, parsed) || PNPM_REQUEST_FAILED.test(stderr) } as const;
     }
     const findings = new Map<string, AuditFinding>();
     for (const advisory of Object.values(parsed.advisories)) {

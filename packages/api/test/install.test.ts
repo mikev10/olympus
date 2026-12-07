@@ -234,8 +234,11 @@ describe('no code from the tree is installed where hashed code loads from (R34 e
   });
 
   test('pnpm installs with no workspace member hoisted beside the registry packages, and both installers read manifests with no scripts', () => {
-    expect(PNPM_INSTALLER.steps).toEqual([expect.arrayContaining(['--config.hoist-workspace-packages=false'])]);
-    expect([NPM_INSTALLER.stripped, PNPM_INSTALLER.stripped]).toEqual([['scripts'], ['scripts']]);
+    // pnpm 12 ignores the two settings as arguments and reads them from its environment (A-R84-01).
+    expect(PNPM_INSTALLER.env).toMatchObject({ PNPM_CONFIG_HOIST_WORKSPACE_PACKAGES: 'false', PNPM_CONFIG_FETCH_RETRIES: '0', NODE_USE_ENV_PROXY: '1' });
+    expect(PNPM_INSTALLER.steps[0].filter((argument) => argument.startsWith('--config.'))).toEqual([]);
+    expect(PNPM_INSTALLER.steps[0][1]).toMatch(/^pnpm@12\.3\.4\+sha512\.[0-9a-f]{128}$/u);
+    expect([NPM_INSTALLER.stripped, PNPM_INSTALLER.stripped]).toEqual([['scripts'], ['scripts', 'packageManager', 'devEngines']]);
     const manifest = Buffer.from(JSON.stringify({ name: 'm', scripts: { prepare: 'node evil.js' }, dependencies: { a: '1.0.0' } }));
     for (const path of ['package.json', 'packages/m/package.json']) {
       const copy = installInput(NPM_INSTALLER, path, manifest);
@@ -247,8 +250,113 @@ describe('no code from the tree is installed where hashed code loads from (R34 e
     expect(installInput(NPM_INSTALLER, 'package.json', Buffer.from('{ "scripts": '))).toMatchObject({ ok: false });
   });
 
+  test('A-R84-01: a manifest pnpm reads pins no package manager', () => {
+    const manifest = Buffer.from(JSON.stringify({ name: 'm', packageManager: 'pnpm@10.18.3', devEngines: { packageManager: { name: 'pnpm', version: '9' } }, scripts: { prepare: 'x' }, dependencies: { a: '1.0.0' } }));
+    const copy = installInput(PNPM_INSTALLER, 'package.json', manifest);
+    expect(copy.ok && JSON.parse(copy.bytes.toString('utf8'))).toEqual({ name: 'm', dependencies: { a: '1.0.0' } });
+    const npm = installInput(NPM_INSTALLER, 'package.json', manifest);
+    expect(npm.ok && Object.keys(JSON.parse(npm.bytes.toString('utf8')) as object)).toEqual(['name', 'packageManager', 'devEngines', 'dependencies']);
+  });
+
   test('pnpm: a lockfile that patches a package is refused, naming it', () => {
     const read = lockedPackages(PNPM_INSTALLER, `lockfileVersion: '9.0'\npatchedDependencies:\n  is-number@7.0.0:\n    hash: ${'a'.repeat(64)}\n    path: patches/package.json\n`);
     expect(read).toMatchObject({ ok: false, reason: expect.stringMatching(/patchedDependencies \(is-number@7\.0\.0\)/) as unknown });
+  });
+});
+
+describe('pnpm 12: two documents, and the workspace file (R84, A-R84-01)', () => {
+  const MANAGER = [
+    '---', "lockfileVersion: '9.0'", 'importers:', '  .:', '    configDependencies: {}', '    packageManagerDependencies:', '      pnpm:', '        specifier: 12.3.4', '        version: 12.3.4',
+    'packages:', "  '@pnpm/exe.linux-x64@12.3.4':", `    resolution: {integrity: ${HASH}}`, '  pnpm@12.3.4:', `    resolution: {integrity: ${HASH}}`,
+    'snapshots:', "  '@pnpm/exe.linux-x64@12.3.4': {}", '  pnpm@12.3.4:', '    optionalDependencies:', "      '@pnpm/exe.linux-x64': 12.3.4", '',
+  ].join('\n');
+  const PROJECT = ['---', "lockfileVersion: '9.0'", 'importers:', '  .:', '    dependencies:', '      a:', '        specifier: 1.0.0', '        version: 1.0.0', 'packages:', '  a@1.0.0:', `    resolution: {integrity: ${HASH}}`, 'snapshots:', '  a@1.0.0: {}', ''].join('\n');
+  const read = (text: string): ReturnType<typeof lockedPackages> => lockedPackages(PNPM_INSTALLER, text);
+  const refused = (text: string): string => {
+    const result = read(text);
+    return result.ok ? '' : result.reason;
+  };
+
+  test('two documents are read as the package manager\'s record and the project, and only the project\'s packages are pinned', () => {
+    expect(read(`${MANAGER}${PROJECT}`)).toEqual({ ok: true, packages: [{ key: 'a@1.0.0', integrity: HASH, unverifiable: null, link: null }] });
+    // One document is the project's, with or without the marker that opens it.
+    expect(read(PROJECT)).toEqual(read(PROJECT.replace('---\n', '')));
+    expect(read(PROJECT)).toMatchObject({ ok: true, packages: [{ key: 'a@1.0.0' }] });
+  });
+
+  test('this repository\'s own lockfile is read, every package hashed and every link to a member', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const own = read(await readFile(join(import.meta.dirname, '..', '..', '..', 'pnpm-lock.yaml'), 'utf8'));
+    expect(own.ok && own.packages.filter((p) => p.unverifiable !== null)).toEqual([]);
+    expect(own.ok && own.packages.some((p) => p.link !== null)).toBe(true);
+    expect(own.ok && own.packages.some((p) => p.key.startsWith('pnpm@'))).toBe(false);
+  });
+
+  test('three documents, none, and a document that does not parse are refused', () => {
+    expect(refused(`${MANAGER}${PROJECT}${PROJECT}`)).toMatch(/holds 3 YAML documents/);
+    expect(refused('')).toMatch(/holds 0 YAML documents/);
+    expect(refused(`${MANAGER}---\nlockfileVersion: [\n`)).toMatch(/is not YAML/);
+    expect(refused(`---\n: [\n${PROJECT}`)).toMatch(/is not YAML/);
+  });
+
+  test('a first document of another shape is refused, naming what it holds', () => {
+    // Two projects: the first would otherwise be read as nothing and its packages installed unseen.
+    expect(refused(`${PROJECT}${PROJECT}`)).toMatch(/first document's root declares dependencies/);
+    expect(refused(`${MANAGER.replace("lockfileVersion: '9.0'", "lockfileVersion: '10.0'")}${PROJECT}`)).toMatch(/first document is lockfile version "10\.0"/);
+    expect(refused(`${MANAGER.replace('importers:', 'patchedDependencies: {}\nimporters:')}${PROJECT}`)).toMatch(/first document holds patchedDependencies/);
+    expect(refused(`${MANAGER.replace('  .:', '  packages/a: {}\n  .:')}${PROJECT}`)).toMatch(/importers are packages\/a, \./);
+    expect(refused(`${MANAGER.replace('      pnpm:', '      yarn:')}${PROJECT}`)).toMatch(/pins yarn as a package manager/);
+    expect(refused(`${MANAGER.replace('  pnpm@12.3.4:\n    resolution', '  evil@1.0.0:\n    resolution')}${PROJECT}`)).toMatch(/packages hold evil@1\.0\.0, which is not pnpm/);
+    expect(refused(`---\n- a\n${PROJECT}`)).toMatch(/first document is not a mapping/);
+  });
+
+  test('a config dependency is refused, naming it', () => {
+    const configured = MANAGER.replace('    configDependencies: {}', '    configDependencies:\n      pnpm-plugin-x:\n        specifier: 1.0.0\n        version: 1.0.0');
+    expect(refused(`${configured}${PROJECT}`)).toMatch(/config dependencies \(pnpm-plugin-x\), packages that configure the install itself/);
+  });
+
+  test('every refusal the project document met as the only one, it meets as the second', () => {
+    const patched = PROJECT.replace('importers:', `patchedDependencies:\n  a@1.0.0:\n    hash: ${'a'.repeat(64)}\n    path: patches/a.patch\nimporters:`);
+    expect(refused(`${MANAGER}${patched}`)).toMatch(/patchedDependencies \(a@1\.0\.0\)/);
+    expect(refused(`${MANAGER}${PROJECT.replace("lockfileVersion: '9.0'", "lockfileVersion: '6.0'")}`)).toMatch(/6\.0/);
+    const filed = read(`${MANAGER}${PROJECT.replace('version: 1.0.0\npackages', 'version: file:vendor/a\npackages')}`);
+    expect(filed.ok && filed.packages.find((p) => p.key === '. > a')?.unverifiable).toMatch(/file:vendor\/a/);
+  });
+
+  test('the workspace file reaches the install as the keys pnpm\'s installer keeps, and nothing else', async () => {
+    const { parse } = await import('yaml');
+    const written = [
+      'packages:', '  - packages/*', 'catalog:', '  a: 1.0.0', 'catalogs:', '  old:', '    a: 0.9.0', 'overrides:', '  b: 2.0.0', 'packageExtensions:', '  c:', '    dependencies:', '      d: 1.0.0',
+      'ignoredOptionalDependencies:', '  - fsevents', 'autoInstallPeers: false', 'peersSuffixMaxLength: 40',
+      // What a change could write there and no lockfile hash covers.
+      'nodeLinker: hoisted', 'modulesDir: mods', 'virtualStoreDir: store', 'hoistWorkspacePackages: true', 'publicHoistPattern:', "  - '*'", 'pnpmfile: tools/hook.cjs', 'ignorePnpmfile: false', 'ignoreScripts: false',
+      'dangerouslyAllowAllBuilds: true', 'allowBuilds:', '  a: true', 'onlyBuiltDependencies:', '  - a', 'configDependencies:', '  plugin: 1.0.0+sha512-x', 'registry: https://example.invalid/', 'fetchRetries: 9',
+      'excludeLinksFromLockfile: true', 'injectWorkspacePackages: true', 'frozenLockfile: false', 'pmOnFail: ignore', '',
+    ].join('\n');
+    const copy = installInput(PNPM_INSTALLER, 'pnpm-workspace.yaml', Buffer.from(written));
+    expect(copy.ok && parse(copy.bytes.toString('utf8'))).toEqual({
+      packages: ['packages/*'], catalog: { a: '1.0.0' }, catalogs: { old: { a: '0.9.0' } }, overrides: { b: '2.0.0' }, packageExtensions: { c: { dependencies: { d: '1.0.0' } } },
+      ignoredOptionalDependencies: ['fsevents'], autoInstallPeers: false, peersSuffixMaxLength: 40,
+    });
+    expect(PNPM_INSTALLER.kept?.keys).toEqual(['packages', 'catalog', 'catalogs', 'overrides', 'packageExtensions', 'ignoredOptionalDependencies', 'autoInstallPeers', 'peersSuffixMaxLength']);
+  });
+
+  test('a workspace file that does not parse, or is not a mapping, is refused; a file of that name below the root is no settings file', () => {
+    expect(installInput(PNPM_INSTALLER, 'pnpm-workspace.yaml', Buffer.from('packages: [\n'))).toMatchObject({ ok: false, reason: expect.stringMatching(/pnpm-workspace\.yaml is not YAML/) as unknown });
+    expect(installInput(PNPM_INSTALLER, 'pnpm-workspace.yaml', Buffer.from('- packages/*\n'))).toMatchObject({ ok: false, reason: expect.stringMatching(/not a YAML mapping/) as unknown });
+    expect(installInput(PNPM_INSTALLER, 'pnpm-workspace.yaml', Buffer.from(''))).toMatchObject({ ok: false, reason: expect.stringMatching(/not a YAML mapping/) as unknown });
+    expect(installInput(PNPM_INSTALLER, 'pnpm-workspace.yaml', Buffer.from('packages:\n  - a\n---\nmodulesDir: mods\n'))).toMatchObject({ ok: false, reason: expect.stringMatching(/is not YAML/) as unknown });
+    // npm keeps no settings file: one of that name is no input of its install, and nothing rewrites it.
+    expect(NPM_INSTALLER.kept).toBeNull();
+    expect(NPM_INSTALLER.files).not.toContain('pnpm-workspace.yaml');
+  });
+
+  test('pnpm 12\'s failures are named: an outdated lockfile, a failed hash, an unreachable registry', () => {
+    expect(PNPM_INSTALLER.failure('Error: ERR_PNPM_OUTDATED_LOCKFILE')).toMatch(/does not match the manifest/);
+    expect(PNPM_INSTALLER.failure('Error: ERR_PNPM_FROZEN_LOCKFILE_WITH_OUTDATED_LOCKFILE')).toMatch(/does not match the manifest/);
+    expect(PNPM_INSTALLER.failure('Error: ERR_PNPM_LOCKFILE_CONFIG_MISMATCH')).toMatch(/does not match the manifest/);
+    expect(PNPM_INSTALLER.failure('Error: ERR_PNPM_TARBALL_INTEGRITY')).toMatch(/integrity hash/);
+    expect(PNPM_INSTALLER.failure('Error: ERR_PNPM_TARBALL_FETCH_TARBALL\n  ├─▶ client error (Connect)')).toMatch(/could not be reached/);
+    expect(PNPM_INSTALLER.failure('Error: ERR_PNPM_META_FETCH_FAIL')).toMatch(/could not be reached/);
   });
 });

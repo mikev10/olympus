@@ -91,7 +91,7 @@ export class ScriptedProvider implements SandboxProvider {
   readonly execs: string[][] = [];
   readonly #images = new Map<string, string>();
   constructor(
-    private readonly audit: { stdout: string; exitCode: number },
+    private readonly audit: { stdout: string; exitCode: number; stderr?: string },
     private readonly auditImage: string,
     private readonly auditEgress: EgressLog = { kind: 'proxied', connections: [{ verdict: 'tunnelled', host: 'registry.npmjs.org', at: '2026-11-02T03:00:01.000Z' }] },
     private readonly scanReport = '[]',
@@ -104,7 +104,7 @@ export class ScriptedProvider implements SandboxProvider {
   }
   async exec(h: SandboxHandle, cmd: string[]): Promise<ExecResult> {
     this.execs.push([...cmd]);
-    if (this.#images.get(h) === this.auditImage) return { ...this.audit, stderr: '', durationMs: 1 };
+    if (this.#images.get(h) === this.auditImage) return { stderr: '', ...this.audit, durationMs: 1 };
     return { exitCode: 0, stdout: await this.#withProof(this.scanReport), stderr: '', durationMs: 1 };
   }
   /** A scripted gitleaks report with the finding the real scanner reports for the secret the runtime seeds (R80); any other text as it stands. */
@@ -174,7 +174,7 @@ export interface RigOptions {
 /** This process's uid where the host has uids, so a real container can read the copy the runtime made. */
 const HOST_USER = process.getuid === undefined || process.getgid === undefined ? { uid: 0, gid: 0 } : { uid: process.getuid(), gid: process.getgid() };
 
-export async function withNightly<T>(prefix: string, audit: { stdout: string; exitCode: number }, body: (rig: Rig) => Promise<T>, options: RigOptions = {}): Promise<T> {
+export async function withNightly<T>(prefix: string, audit: { stdout: string; exitCode: number; stderr?: string }, body: (rig: Rig) => Promise<T>, options: RigOptions = {}): Promise<T> {
   const { Intake: IntakeClass, NightlyJobs: Jobs, SCANNERS } = await api();
   const { DEPENDENCY_AUDIT_IMAGE } = await adapters();
   const { LocalVault } = await import('@olympus-ai/vault');
@@ -481,6 +481,60 @@ const BASELINE_MUST_BE_RECORDED = runtime({
   },
 });
 
+/** A pnpm target: one package pinned, as pnpm 12.3.4 writes the lockfile of a manifest that pins no pnpm. */
+const PNPM_TREE = {
+  'package.json': JSON.stringify({ name: 'target', private: true, dependencies: { minimist: '1.2.5' } }),
+  'pnpm-lock.yaml': "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      minimist:\n        specifier: 1.2.5\n        version: 1.2.5\n\npackages:\n\n  minimist@1.2.5:\n    resolution: {integrity: sha512-FM9nNUYrRBAELZQT3xeZQ7fmMOBg6nWNmJKTcgsJeaLstP/UODVpGsr5OhXhhXg6f+qtJ8uiZ+PUxkDWcgIXLw==}\n\nsnapshots:\n\n  minimist@1.2.5: {}\n",
+};
+/** As pnpm 12.3.4 printed each in the pinned image (A-R84-01): a report on standard output, and a failed request on standard error alone. */
+const PNPM_REPORT = JSON.stringify({
+  advisories: {
+    1097678: {
+      findings: [{ version: '1.2.5', paths: ['.>minimist'], dev: false, optional: false, bundled: false }],
+      id: 1097678, title: `Prototype Pollution in minimist ${MARKER}`, module_name: 'minimist', vulnerable_versions: '>=1.0.0 <1.2.6', patched_versions: '>=1.2.6',
+      severity: 'critical', cwe: 'CWE-1321', github_advisory_id: 'GHSA-xvch-5gv4-984h', url: 'https://github.com/advisories/GHSA-xvch-5gv4-984h',
+    },
+  },
+  metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 1 }, dependencies: 1, devDependencies: 0, optionalDependencies: 0, totalDependencies: 1 },
+});
+const PNPM_FIRST_RUN = '(node:9) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.\nDownloading the pnpm 12.3.4 binary for linux-x64...\n';
+const PNPM_UNREACHABLE = [
+  'Error: ERR_PNPM_AUDIT_BAD_RESPONSE', '', '  × Failed to request the audit endpoint (at https://registry.npmjs.org/-/npm/', '  │ v1/security/advisories/bulk): error sending request for url (https://',
+  '  │ registry.npmjs.org/-/npm/v1/security/advisories/bulk)', '  ├─▶ client error (Connect)', '  ├─▶ dns error', '  ╰─▶ failed to lookup address information: Temporary failure in name', '      resolution', '',
+].join('\n');
+
+const PNPM_AUDIT_IS_READ = runtime({
+  id: 'I5.nightly-pnpm-audit-reads-a-failed-request-from-stderr',
+  title:
+    "the nightly audit of a pnpm target runs pnpm 12 by the hash of its package, and reads what it prints: a report on standard output becomes its finding, located in the lockfile; a failed request, which pnpm 12 prints to standard error alone, is a refusal naming the advisory host as unreachable, never zero findings; and standard error that names no failed request is a failed audit, never an unreachable one (R84, A-R84-01)",
+  run: async () => {
+    const { PNPM_AUDITOR } = await adapters();
+    const refusal = async (prefix: string, stderr: string): Promise<string[]> =>
+      withNightly(prefix, { stdout: '', stderr, exitCode: 1 }, async ({ vault, intake, policy }) => {
+        await intake.fire(policy, SECURITY, '2026-11-02');
+        const record = await recordOn(vault, 'security', '2026-11-02');
+        if (record.outcome.kind !== 'refused' || record.security?.ran.includes('dependency-audit') === true) throw new Error(`I5: a pnpm audit that printed no report left the job ${record.outcome.kind}`);
+        return record.outcome.refusals.filter((r) => r.part === 'dependency-audit').map((r) => r.cause);
+      }, { tree: PNPM_TREE });
+    const unreachable = await refusal('r84-unreachable-', `${PNPM_FIRST_RUN}${PNPM_UNREACHABLE}`);
+    if (JSON.stringify(unreachable) !== '["advisory-unreachable"]') throw new Error(`I5: a failed request on standard error was refused as ${JSON.stringify(unreachable)}`);
+    // The cause is read from the failed request, not from standard error holding anything at all.
+    const other = await refusal('r84-failed-', PNPM_FIRST_RUN);
+    if (other.length !== 1 || other.includes('advisory-unreachable')) throw new Error(`I5: standard error naming no failed request was refused as ${JSON.stringify(other)}`);
+    await withNightly('r84-report-', { stdout: PNPM_REPORT, stderr: PNPM_FIRST_RUN, exitCode: 1 }, async ({ vault, intake, policy, sandbox }) => {
+      await intake.fire(policy, SECURITY, '2026-11-02');
+      const record = await recordOn(vault, 'security', '2026-11-02');
+      if (record.security?.ran.includes('dependency-audit') !== true) throw new Error(`I5: a whole pnpm 12 report left the audit unrun: ${JSON.stringify(record.outcome)}`);
+      const [entry, ...more] = (await vault.readTriggerDecisions()).filter((e) => e.decision.source === 'nightly:security' && e.candidate !== null);
+      const fields = entry?.candidate?.extracted;
+      if (more.length > 0 || fields?.rule !== 'GHSA-xvch-5gv4-984h' || fields.path !== 'pnpm-lock.yaml' || fields.line !== '13') throw new Error(`I5: the pnpm finding is ${JSON.stringify(fields)}, with ${String(more.length)} more`);
+      const ran = sandbox.execs.find((cmd) => cmd.includes('audit'));
+      if (JSON.stringify(ran) !== JSON.stringify(PNPM_AUDITOR.invocation) || !/^pnpm@12\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/u.test(ran?.[1] ?? '')) throw new Error(`I5: the audit ran ${JSON.stringify(ran)}`);
+    }, { tree: PNPM_TREE });
+  },
+});
+
+export const R84_NIGHTLY_I5: readonly LocalAssertion[] = [PNPM_AUDIT_IS_READ];
 export const R13A_I2: readonly LocalAssertion[] = [JOB_OPENS_NO_CHANGE];
 export const R13A_I4: readonly LocalAssertion[] = [AUDIT_EGRESS_ONE_HOST, SCAN_DENY_ALL];
 export const R13A_I5: readonly LocalAssertion[] = [

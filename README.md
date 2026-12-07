@@ -302,8 +302,13 @@ so it stays current:
   lockfile's word for it), a link to a directory the lockfile does not declare as
   a member, a link the base's lockfile does not already hold (so a change
   cannot add a workspace package), pnpm's `file:` directories, and pnpm's
-  patches. A `pnpm-lock.yaml` written by pnpm 11 or later is not read yet:
-  the install runs pnpm 10.
+  patches. The pnpm install runs pnpm 12, pinned by the hash of its package,
+  whatever pnpm the repository pins: it reads the lockfile pnpm 9 and 10
+  write and the two-document lockfile pnpm 11 and 12 write. Of
+  `pnpm-workspace.yaml` it reads the member list and the settings a lockfile
+  records (catalogs, overrides, package extensions, ignored optional
+  dependencies, and the two peer settings); every other setting written
+  there is left out. A lockfile with a config dependency is refused.
 - [examples/roles/](examples/roles): the instructions for each seat. A role
   named in the policy must have a file here. Point `FACTORY_ROLES_DIR` at a
   copy you own, outside the repository.
