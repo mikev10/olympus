@@ -21,3 +21,4 @@ What the critic and the test drafter are told (R44b; #73, #103, D-R44a-04).
 - conformance: `I5.drafted-plan-names-only-reported-checks`, `I5.test-rubric-holds-a-commanded-test-to-its-behavior`, `I7.above-l2-reported-checks-narrow-the-run-and-ride-the-suffix`.
 
 - benchmark: corpus v3 is current. It is v2 with the two test-drafting items' drafts as declarations, which the runtime has read since A-R60-01; v2 and its results stay. The critic arm's bench policy grants `draftedChecks`.
+- benchmark: a critic-arm result keeps each answer the runtime refused part of, as the critic gave it (`ItemOutcome.refused`, `refusedAnswers`, `MAX_ANSWER`).

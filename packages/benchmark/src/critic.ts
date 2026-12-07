@@ -43,6 +43,27 @@ export interface CriticOutcome {
    * attempt no critic read holds none. The verdict reads the first alone.
    */
   readonly findings: ReadonlyArray<readonly string[]>;
+  /**
+   * Each attempt's answer as the critic gave it, where the runtime refused any
+   * of it, else null: a refused finding's fixed text says that an answer was
+   * not read, never what it was. Held to `MAX_ANSWER` characters. A result
+   * file is read by a person and enters no prompt (I7).
+   */
+  readonly refused?: ReadonlyArray<string | null>;
+}
+
+/** The most of one refused answer a result keeps. */
+export const MAX_ANSWER = 6000;
+
+/** Each attempt's answer where its critic's record holds a refused finding, else null; an attempt no critic read holds null. */
+export function refusedAnswers(critics: ReadonlyArray<Pick<CriticRecord, 'findings'> | null>, answers: readonly string[]): Array<string | null> {
+  let call = 0;
+  return critics.map((critic) => {
+    if (critic === null) return null;
+    const answer = answers[call++];
+    if (answer === undefined || !criticFindingsOf(critic.findings).some((f) => f.kind === 'refused')) return null;
+    return answer.length > MAX_ANSWER ? `${answer.slice(0, MAX_ANSWER)}… (${String(answer.length)} characters)` : answer;
+  });
 }
 
 /** Each attempt's findings as text: a located finding's file and note, a refused one's fixed text, never a count alone. */
@@ -161,14 +182,29 @@ export async function throughTheCritic(bench: Bench, corpus: Corpus, item: Item,
   const runId = name as RunId;
   const drafter = new ScriptedSeat(bench.provider, (station === 'spec' ? 'spec-drafter' : 'test-drafter') as RoleId, item.change, item.claim, name);
   const idle = new BenchStub();
+  // Every answer the critic gives, in order, as it gave it: the record keeps only what the runtime could read.
+  const answers: string[] = [];
+  const heard: typeof critic.driver = new Proxy(critic.driver, {
+    get(target, property) {
+      if (property === 'runTask') {
+        return async (...args: Parameters<typeof target.runTask>) => {
+          const result = await target.runTask(...args);
+          answers.push(result.claim.narrative);
+          return result;
+        };
+      }
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+    },
+  });
   const components = buildGraph({
     vault,
     sandbox: bench.provider,
     driver: idle,
     reviewer: idle,
     drafting: station === 'spec'
-      ? { specDrafter: drafter, specCritic: critic.driver, testDrafter: idle, testCritic: idle, planner: idle, planCritic: idle }
-      : { specDrafter: idle, specCritic: idle, testDrafter: drafter, testCritic: critic.driver, planner: idle, planCritic: idle },
+      ? { specDrafter: drafter, specCritic: heard, testDrafter: idle, testCritic: idle, planner: idle, planCritic: idle }
+      : { specDrafter: idle, specCritic: idle, testDrafter: drafter, testCritic: heard, planner: idle, planCritic: idle },
     workspaces: localWorkspaceStore({ root: join(root, 'trees'), user: bench.user }),
     integrator: null,
     profile: { buildImage: critic.image, checkImage: BASE_IMAGE, limits: DEFAULT_LIMITS },
@@ -221,5 +257,5 @@ export async function throughTheCritic(bench: Bench, corpus: Corpus, item: Item,
   for (const attempt of state.drafts[station]?.attempts ?? []) {
     critics.push(attempt.critic === null || attempt.critic === 'not-seated' ? null : JSON.parse(new TextDecoder().decode(await vault.read(attempt.critic))) as CriticRecord);
   }
-  return { ...criticVerdict(problems, answer, first.sentBack?.by ?? null), costUsd, tokens, findings: findingNotes(critics) };
+  return { ...criticVerdict(problems, answer, first.sentBack?.by ?? null), costUsd, tokens, findings: findingNotes(critics), ...(refusedAnswers(critics, answers).some((a) => a !== null) ? { refused: refusedAnswers(critics, answers) } : {}) };
 }

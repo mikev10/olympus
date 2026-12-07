@@ -4,7 +4,7 @@
  * draft back, but no finding identified anything wrong with it (I5).
  */
 import { describe, expect, test } from 'vitest';
-import { criticVerdict, findingNotes } from '../src/critic.js';
+import { criticVerdict, findingNotes, MAX_ANSWER, refusedAnswers } from '../src/critic.js';
 
 describe('criticVerdict', () => {
   test('readable findings, and the send-back they cause, are a catch', () => {
@@ -40,5 +40,20 @@ describe('findingNotes', () => {
       [],
       [],
     ]);
+  });
+});
+
+describe('refusedAnswers', () => {
+  test('an answer is kept only where the runtime refused part of it, matched to its attempt, and cut at the limit', () => {
+    const critics = [
+      { findings: [{ kind: 'refused', cause: 'unreadable' }] },
+      null,
+      { findings: [{ kind: 'located', path: 'spec.md', note: 'states no error case' }] },
+      { findings: [{ kind: 'refused', cause: 'unlocated' }] },
+    ] as Parameters<typeof refusedAnswers>[0];
+    const long = 'x'.repeat(MAX_ANSWER + 5);
+    const kept = refusedAnswers(critics, ['Here is my review', '{"findings":[]}', long]);
+    expect(kept.slice(0, 3)).toStrictEqual(['Here is my review', null, null]);
+    expect(kept[3]).toBe(`${'x'.repeat(MAX_ANSWER)}… (${String(MAX_ANSWER + 5)} characters)`);
   });
 });

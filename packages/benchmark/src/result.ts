@@ -30,6 +30,8 @@ export interface ItemOutcome {
    * an arm records none, so a result with no critic keeps its bytes.
    */
   readonly findings?: ReadonlyArray<ReadonlyArray<readonly string[]>>;
+  /** Critic arm only, and only where a critic's answer was refused: per repetition, per attempt, the answer as given, else null. */
+  readonly refused?: ReadonlyArray<ReadonlyArray<string | null> | null>;
 }
 
 export interface Rates {

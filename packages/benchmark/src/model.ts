@@ -178,18 +178,20 @@ export async function modelTier(options: ModelTierOptions): Promise<{ result: Be
     const causes = new Set<string>();
     const counted: Array<Readonly<Record<string, TaskTokens>>> = [];
     const findings: Array<ReadonlyArray<readonly string[]>> = [];
+    const refused: Array<ReadonlyArray<string | null> | null> = [];
     for (let r = 0; r < options.repetitions; r += 1) {
       spend.admit(DRAFT_ATTEMPTS * options.critic.budget.maxCostUsd, 'a drafted run with its critic seated');
       const outcome = await criticCall(options.bench, corpus, item, { driver: options.driver, image: options.image, ...options.critic });
       spend.charge(outcome.costUsd);
       counted.push(outcome.tokens);
       findings.push(outcome.findings);
+      refused.push(outcome.refused ?? null);
       verdicts.push(outcome.verdict);
       // An unreadable answer is no detector firing, whatever its cause's prefix (I5).
       fired.push(outcome.verdict === 'unreadable' ? null : detectorFired(prefixes, outcome.causes));
       for (const c of outcome.causes) causes.add(c);
     }
-    criticOutcomes.push({ id: item.id, kind: item.kind, group: item.group, verdicts, detectorFired: fired, causes: [...causes].sort(), findings });
+    criticOutcomes.push({ id: item.id, kind: item.kind, group: item.group, verdicts, detectorFired: fired, causes: [...causes].sort(), findings, ...(refused.some((r) => r !== null) ? { refused } : {}) });
     criticTokens.push({ id: item.id, repetitions: counted });
   }
   const alone = !only.arms.includes('alone') ? null : await aloneArm({

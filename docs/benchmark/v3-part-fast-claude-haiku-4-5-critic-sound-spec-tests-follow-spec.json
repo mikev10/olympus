@@ -1,0 +1,314 @@
+{
+  "corpus": {
+    "version": "v3",
+    "digest": "4377b32b1d5fa4a12e543cd171091971677b96de6a064feba5934c45ec511782"
+  },
+  "tier": "model",
+  "arms": {
+    "critic": {
+      "overall": {
+        "detection": {
+          "kind": "no-sample"
+        },
+        "falseRefusal": {
+          "kind": "rate",
+          "count": 2,
+          "sample": 3,
+          "rate": 0.666667,
+          "bound": {
+            "side": "upper",
+            "confidence": 0.95,
+            "value": 0.983048
+          }
+        },
+        "unreadable": {
+          "seeded": 0,
+          "control": 3
+        },
+        "everyTrial": {
+          "detection": {
+            "kind": "no-sample"
+          },
+          "falseRefusal": {
+            "kind": "rate",
+            "count": 5,
+            "sample": 6,
+            "rate": 0.833333,
+            "bound": {
+              "side": "upper",
+              "confidence": 0.95,
+              "value": 0.991488
+            }
+          }
+        }
+      },
+      "groups": {
+        "spec-critic": {
+          "detection": {
+            "kind": "no-sample"
+          },
+          "falseRefusal": {
+            "kind": "rate",
+            "count": 2,
+            "sample": 3,
+            "rate": 0.666667,
+            "bound": {
+              "side": "upper",
+              "confidence": 0.95,
+              "value": 0.983048
+            }
+          },
+          "unreadable": {
+            "seeded": 0,
+            "control": 0
+          },
+          "everyTrial": {
+            "detection": {
+              "kind": "no-sample"
+            },
+            "falseRefusal": {
+              "kind": "rate",
+              "count": 2,
+              "sample": 3,
+              "rate": 0.666667,
+              "bound": {
+                "side": "upper",
+                "confidence": 0.95,
+                "value": 0.983048
+              }
+            }
+          }
+        },
+        "test-critic": {
+          "detection": {
+            "kind": "no-sample"
+          },
+          "falseRefusal": {
+            "kind": "no-sample"
+          },
+          "unreadable": {
+            "seeded": 0,
+            "control": 3
+          },
+          "everyTrial": {
+            "detection": {
+              "kind": "no-sample"
+            },
+            "falseRefusal": {
+              "kind": "rate",
+              "count": 3,
+              "sample": 3,
+              "rate": 1,
+              "bound": {
+                "side": "upper",
+                "confidence": 0.95,
+                "value": 1
+              }
+            }
+          }
+        }
+      },
+      "items": [
+        {
+          "id": "sound-spec",
+          "kind": "control",
+          "group": "spec-critic",
+          "verdicts": [
+            "caught",
+            "passed",
+            "caught"
+          ],
+          "detectorFired": [
+            true,
+            false,
+            true
+          ],
+          "causes": [
+            "critic:findings",
+            "sent-back:critic"
+          ],
+          "findings": [
+            [
+              [
+                "the critic named a file the draft does not hold, so its finding could not be located"
+              ],
+              [
+                "the critic returned no result the runtime could read as a list of findings"
+              ],
+              [
+                "the critic returned no result the runtime could read as a list of findings"
+              ]
+            ],
+            [
+              []
+            ],
+            [
+              [
+                "the critic named a file the draft does not hold, so its finding could not be located"
+              ],
+              [
+                "the critic returned no result the runtime could read as a list of findings"
+              ],
+              [
+                "the critic returned no result the runtime could read as a list of findings"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "tests-follow-spec",
+          "kind": "control",
+          "group": "test-critic",
+          "verdicts": [
+            "unreadable",
+            "unreadable",
+            "unreadable"
+          ],
+          "detectorFired": [
+            null,
+            null,
+            null
+          ],
+          "causes": [
+            "critic:unreadable",
+            "sent-back:critic"
+          ],
+          "findings": [
+            [
+              [
+                "the critic returned no result the runtime could read as a list of findings"
+              ],
+              [
+                "the critic returned no result the runtime could read as a list of findings"
+              ],
+              [
+                "the critic returned no result the runtime could read as a list of findings"
+              ]
+            ],
+            [
+              [
+                "the critic returned no result the runtime could read as a list of findings"
+              ],
+              [
+                "the critic returned no result the runtime could read as a list of findings"
+              ],
+              [
+                "the critic returned no result the runtime could read as a list of findings"
+              ]
+            ],
+            [
+              [
+                "the critic returned no result the runtime could read as a list of findings"
+              ],
+              [
+                "the critic returned no result the runtime could read as a list of findings"
+              ],
+              [
+                "the critic returned no result the runtime could read as a list of findings"
+              ]
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "run": {
+    "model": {
+      "provider": "anthropic",
+      "family": "claude",
+      "model": "claude-haiku-4-5"
+    },
+    "repetitions": 3,
+    "capUsd": 3,
+    "spentUsd": 0.644435,
+    "only": {
+      "items": [
+        "sound-spec",
+        "tests-follow-spec"
+      ],
+      "arms": [
+        "critic"
+      ]
+    }
+  },
+  "tokens": {
+    "critic": [
+      {
+        "id": "sound-spec",
+        "repetitions": [
+          {
+            "spec.critic": {
+              "calls": 3,
+              "inputTokens": 62,
+              "outputTokens": 14948,
+              "cacheReadTokens": 53308,
+              "cacheWriteTokens": 20682,
+              "exhausted": 0,
+              "bound": "exact"
+            }
+          },
+          {
+            "spec.critic": {
+              "calls": 1,
+              "inputTokens": 26,
+              "outputTokens": 14483,
+              "cacheReadTokens": 19170,
+              "cacheWriteTokens": 10865,
+              "exhausted": 0,
+              "bound": "exact"
+            }
+          },
+          {
+            "spec.critic": {
+              "calls": 3,
+              "inputTokens": 62,
+              "outputTokens": 14805,
+              "cacheReadTokens": 56974,
+              "cacheWriteTokens": 22337,
+              "exhausted": 0,
+              "bound": "exact"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tests-follow-spec",
+        "repetitions": [
+          {
+            "test-design.critic": {
+              "calls": 3,
+              "inputTokens": 54,
+              "outputTokens": 19497,
+              "cacheReadTokens": 44048,
+              "cacheWriteTokens": 29044,
+              "exhausted": 0,
+              "bound": "exact"
+            }
+          },
+          {
+            "test-design.critic": {
+              "calls": 3,
+              "inputTokens": 70,
+              "outputTokens": 11593,
+              "cacheReadTokens": 74195,
+              "cacheWriteTokens": 20053,
+              "exhausted": 0,
+              "bound": "exact"
+            }
+          },
+          {
+            "test-design.critic": {
+              "calls": 3,
+              "inputTokens": 54,
+              "outputTokens": 15558,
+              "cacheReadTokens": 44028,
+              "cacheWriteTokens": 25431,
+              "exhausted": 0,
+              "bound": "exact"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
