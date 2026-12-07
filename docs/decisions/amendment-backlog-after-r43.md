@@ -2,7 +2,7 @@
 
 ## Amendment: the backlog after R43
 
-### D-A-BL-14: #141's remainder becomes R88, #365 becomes R89, and #160's remainder joins R50
+### D-A-BL-16: #141's remainder becomes R88, #365 becomes R89, and #160's remainder joins R50
 
 Confirmed by the maintainer on 2026-12-07, in R43's session: after the
 merge the report recommended one backlog amendment that closes #160 in
@@ -48,3 +48,7 @@ the maintainer answered "do what you recommend for open decisions".
   the two additions in "The order to daily use", and the paragraph and
   the #160 link in R50's section and row, reopen #160, then run
   `node scripts/unit-status.ts write`.
+- **The id:** written as D-A-BL-14 and renumbered the same day. Pull
+  request #368 holds D-A-BL-14 and marks R44b done, and a backlog
+  amendment after R64 was open in another session, so this one takes 16.
+  A commit here that marked R44b done was reverted for the same reason.

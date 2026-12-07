@@ -3617,7 +3617,7 @@ limit: a suite's own process can write the report that judges it, and a
 build can write a file a later tool loads. [#160](https://github.com/mikev10/olympus/issues/160) asked for that to end;
 R43 delivered its other two points and recorded this one as a limit with
 this unit as its owner. The runner this unit builds is the one the scan's
-test probes use (D-A-BL-14).
+test probes use (D-A-BL-16).
 
 ### R51 — Adapter sets after Python
 
@@ -4784,9 +4784,9 @@ merged), R81 (the registry's reports: this repository's own CI, on no
 operator's path; added on 2026-11-28, D-A-BL-01), R86 (the paid benchmark
 run: this repository's own CI, started only by the maintainer's label; added
 on 2026-12-06, D-A-BL-11), R88 (hosts a build may reach: the scan names the
-refused host today, and the grant is new; added on 2026-12-07, D-A-BL-14),
+refused host today, and the grant is new; added on 2026-12-07, D-A-BL-16),
 R89 (a file where a dependency tree belongs: it fails closed today; added
-on 2026-12-07, D-A-BL-14). The M3 units follow as
+on 2026-12-07, D-A-BL-16). The M3 units follow as
 the dependency table orders them.
 
 A unit found necessary for daily use that is not in the seventeen is added
@@ -5087,7 +5087,7 @@ the tool.
 Placed on 2026-12-07, after R43 merged (#362, `reviewed/R43`). R43 narrowed
 [#141](https://github.com/mikev10/olympus/issues/141) and delivered two of [#160](https://github.com/mikev10/olympus/issues/160)'s three points, and its external
 review found one defect in the install the line shares that no open unit
-owns ([#365](https://github.com/mikev10/olympus/issues/365)). Each is placed here (D-A-BL-14). The specs are written
+owns ([#365](https://github.com/mikev10/olympus/issues/365)). Each is placed here (D-A-BL-16). The specs are written
 when the units start and verified against the code then.
 
 ### R88 — Hosts a build or a generation step may reach, granted by policy
