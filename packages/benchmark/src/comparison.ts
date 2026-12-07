@@ -56,6 +56,9 @@ function positive(env: Environment, name: string, fallback: string | null): numb
  * the result's name carries the tier and the model, so two models' runs
  * never share a file.
  */
+/** The most bytes of a part result's name its arms and items may take: with a corpus, a tier and a model id before them, the name stays under the 255 a file system allows. */
+export const MAX_PART_NAME = 150;
+
 export function modelRunPlan(env: Environment): ModelRunPlan {
   const corpus = env.BENCHMARK_CORPUS ?? 'v1';
   if (!CORPUS_VERSION.test(corpus)) throw new Error(`the model tier needs BENCHMARK_CORPUS to be a corpus version such as v2, not '${corpus}'`);
@@ -75,6 +78,9 @@ export function modelRunPlan(env: Environment): ModelRunPlan {
   };
   const items = list('BENCHMARK_ITEMS', (v) => ITEM_ID.test(v), 'item ids');
   const arms = list('BENCHMARK_ARMS', (v) => MODEL_ARMS.includes(v as ModelArm), `some of ${MODEL_ARMS.join(', ')}`) as ModelArm[] | undefined;
+  // A result is written after every call is paid for, so a name no file system takes is refused now (gemini-2).
+  const part = [...MODEL_ARMS.filter((a) => (arms ?? MODEL_ARMS).includes(a)), ...[...(items ?? [])].sort()].join('-');
+  if ((items !== undefined || arms !== undefined) && Buffer.byteLength(part) > MAX_PART_NAME) throw new Error(`the model tier names a part's result for its arms and items, and '${part}' is over ${String(MAX_PART_NAME)} bytes; run fewer items at once`);
   const only = items === undefined && arms === undefined ? null : { ...(items === undefined ? {} : { items }), ...(arms === undefined ? {} : { arms }) };
   return {
     only,
@@ -87,7 +93,7 @@ export function modelRunPlan(env: Environment): ModelRunPlan {
     resultName: (resolved) => {
       if (!MODEL_ID.test(resolved)) throw new Error(`the tier resolved to '${resolved}', which is not a model id a result can be named for`);
       // A run held to part of the corpus never writes the file a whole run does: its name says what it ran.
-      if (only !== null) return `${corpus}-part-${tier}-${resolved}-${[...(arms ?? MODEL_ARMS), ...(items ?? [])].join('-')}.json`;
+      if (only !== null) return `${corpus}-part-${tier}-${resolved}-${part}.json`;
       return named ? `${corpus}-model-${tier}-${resolved}.json` : `${corpus}-model.json`;
     },
   };

@@ -57,6 +57,9 @@ describe('modelRunPlan', () => {
     const part = modelRunPlan({ ...env, BENCHMARK_ITEMS: 'sound-spec,tests-follow-spec', BENCHMARK_ARMS: 'critic' });
     expect(part.only).toStrictEqual({ items: ['sound-spec', 'tests-follow-spec'], arms: ['critic'] });
     expect(part.resultName('claude-haiku-4-5')).toBe('v2-part-fast-claude-haiku-4-5-critic-sound-spec-tests-follow-spec.json');
+    // The same part named in another order writes the same file, and a part whose name no file system takes is refused before any call.
+    expect(modelRunPlan({ ...env, BENCHMARK_ITEMS: 'tests-follow-spec,sound-spec', BENCHMARK_ARMS: 'critic' }).resultName('claude-haiku-4-5')).toBe('v2-part-fast-claude-haiku-4-5-critic-sound-spec-tests-follow-spec.json');
+    expect(() => modelRunPlan({ ...env, BENCHMARK_ITEMS: Array.from({ length: 12 }, (_, i) => `an-item-of-the-corpus-${String(i)}`).join(',') })).toThrow(/over 150 bytes/);
     expect(modelRunPlan({ ...env, BENCHMARK_ARMS: 'critic' }).resultName('claude-haiku-4-5')).toBe('v2-part-fast-claude-haiku-4-5-critic.json');
     expect(() => modelRunPlan({ ...env, BENCHMARK_ITEMS: '../v2-model' })).toThrow(/BENCHMARK_ITEMS to be item ids/);
     expect(() => modelRunPlan({ ...env, BENCHMARK_ITEMS: 'a,a' })).toThrow(/each once/);
