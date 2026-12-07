@@ -165,7 +165,7 @@ export const INDETERMINATE_PROBE_LOWERS: LocalAssertion = runtime({
   },
 });
 
-async function writeFiles(root: string, files: Readonly<Record<string, string>>): Promise<void> {
+export async function writeFiles(root: string, files: Readonly<Record<string, string>>): Promise<void> {
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), text);
@@ -179,7 +179,7 @@ async function gitRepository(root: string, files: Readonly<Record<string, string
 }
 
 /** Commits everything under `root` as a new repository's first commit. */
-async function commitAll(root: string): Promise<void> {
+export async function commitAll(root: string): Promise<void> {
   const git = (...args: string[]) => run('git', ['-C', root, '-c', 'user.email=conformance@example.invalid', '-c', 'user.name=conformance', ...args]);
   await git('init', '--quiet', '--initial-branch=main');
   await git('add', '--all');
@@ -189,7 +189,8 @@ async function commitAll(root: string): Promise<void> {
 /** Scan options over the conformance node image, with modest limits and no branch-protection checker. */
 export async function scanOptions(provider: SandboxProvider, checkout: string): Promise<ScanOptions> {
   const { EGRESS_PROXY_IMAGE } = await import('@olympus-ai/sandbox');
-  const { NPM_REGISTRY, PYPI_REGISTRIES, SECRET_SCAN_IMAGE } = await readiness();
+  const { INSTALLERS } = await import('@olympus-ai/adapters');
+  const { NPM_REGISTRY, SECRET_SCAN_IMAGE } = await readiness();
   return {
     checkout,
     revision: 'HEAD',
@@ -200,7 +201,7 @@ export async function scanOptions(provider: SandboxProvider, checkout: string): 
     user: RUNTIME_USER,
     timeouts: { installMs: 300_000, probeMs: 120_000, coldProvisionMs: 60_000 },
     registries: NPM_REGISTRY,
-    pythonRegistries: PYPI_REGISTRIES,
+    installers: INSTALLERS,
     protectedPaths: ['.github/**', 'package.json'],
     branchProtection: null,
   };
@@ -338,7 +339,7 @@ export const CEILING_BEARING_PROBE_HAS_AN_ASSERTION: LocalAssertion = runtime({
 });
 
 /** A manifest for the fixtures below. */
-function manifest(fields: Readonly<Record<string, unknown>>): string {
+export function manifest(fields: Readonly<Record<string, unknown>>): string {
   return JSON.stringify({ name: 'fixture', version: '1.0.0', private: true, ...fields }, null, 2);
 }
 
@@ -414,9 +415,9 @@ const FIXTURES: Readonly<Record<string, Fixture>> = {
  */
 const NEGATIVE: Readonly<Record<string, { readonly fixture: string; readonly rests: readonly ProbeId[]; readonly names: RegExp; readonly via: ProbeEvidence['via'] }>> = {
   'build.pinned-manifest': { fixture: 'two-lockfiles', rests: [], names: /^several lockfiles are committed \(/u, via: 'static' },
-  // npm ci refuses a lockfile out of step with its manifest with its usage text, which the detail's 400-character
-  // tail keeps; an install that ran and failed (the network, a package) prints none of it (codex-3).
-  'build.install': { fixture: 'stale-lockfile', rests: ['build.pinned-manifest'], names: /^npm install from the lockfile exited 1: .*Run "npm help ci" for more info/u, via: 'executed' },
+  // npm ci refuses a lockfile out of step with its manifest by a code of its own, which the installer reads as this
+  // cause; an install that ran and failed another way (the network, a package's hash) is named otherwise (codex-3, R43).
+  'build.install': { fixture: 'stale-lockfile', rests: ['build.pinned-manifest'], names: /^npm install from package-lock.json, .*: the install from package-lock.json failed: the lockfile does not match the manifest it was installed with$/u, via: 'executed' },
   // The build fails for the one reason the fixture gives it: the prebuilt file is untracked, so the clean tree lacks it.
   'build.clean': { fixture: 'incremental-build-with-a-secret', rests: ['build.install'], names: /^the build script in a fresh container exited 1: .*code: 'ENOENT', syscall: 'access', path: 'dist\/prebuilt\.js'/u, via: 'executed' },
   'testing.adapter': { fixture: 'no-framework', rests: ['build.install'], names: /^no test adapter for this stack: /u, via: 'static' },
@@ -445,7 +446,7 @@ export function negativeFailure(probe: string, fixture: string, result: ProbeRes
 }
 
 /** Resolves `root`'s lockfile in the scan image, so the install a scan runs reproduces the one resolved here. */
-async function resolveLock(provider: SandboxProvider, root: string): Promise<void> {
+export async function resolveLock(provider: SandboxProvider, root: string): Promise<void> {
   const { EGRESS_PROXY_IMAGE } = await import('@olympus-ai/sandbox');
   const { NPM_REGISTRY } = await readiness();
   const handle = await provider.provision({

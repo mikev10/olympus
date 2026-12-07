@@ -48,7 +48,7 @@ export type ProbeId =
 
 /**
  * What a probe observed, and how. An executed probe that ran carries its exit
- * code and a hash of its output; one the sandbox stopped (a timeout, an output
+ * code, a hash of its output, and the hosts its sandbox refused it; one the sandbox stopped (a timeout, an output
  * overrun, a provisioning failure) carries why, and no exit code, because it
  * has none.
  */
@@ -60,6 +60,12 @@ export type ProbeEvidence =
     readonly run:
       | { readonly kind: 'exited'; readonly exitCode: number; readonly durationMs: number; readonly outputSha256: string }
       | { readonly kind: 'stopped'; readonly reason: string; readonly durationMs: number };
+    /**
+     * The hosts the sandbox's egress proxy refused while the command ran, each once, in the order it first refused
+     * them: read from the proxy's own log once the sandbox stopped, never from the command's output (R43). Empty where
+     * it refused none, and where the sandbox had no proxy to refuse one.
+     */
+    readonly refusedHosts: readonly string[];
   }
   | { readonly via: 'static'; readonly read: string }
   | { readonly via: 'checker'; readonly checker: string }
