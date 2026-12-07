@@ -1,0 +1,145 @@
+The code under review is in the file
+`2026-12-06-R82-codex-instructions-during-tool-use-review-bundle.txt` (SHA-256 c384df510b26885d975232d3a56e18633d9adf0ef315f70372122e1d11ca9b82) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a test, and the test harness it runs on, for one driver of a
+TypeScript project: the driver that runs the Codex CLI inside a container. You
+have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project runs coding agents in sequence over one working tree: one agent
+builds, a later one reviews. Each agent is a session of a vendor CLI, started
+by a driver with instructions the runtime compiled. The Codex CLI also reads
+instruction files from the tree it works in (AGENTS.md, AGENTS.override.md,
+skills, a project config), and the driver passes four settings that turn those
+sources off, so an earlier agent cannot instruct a later one by leaving a file
+behind. An existing assertion checks that at session start. This change asks
+whether the pinned CLI also loads such a file later, while a tool runs in a
+nested directory. It adds a recording endpoint on the host that the driver's
+relay forwards to in place of the model API and that answers a turn with
+scripted tool calls, and a test that runs one session without the four settings
+(the control) and one with them, each made to run a command in a nested
+directory, patch a file there, and view an image there. The test asserts that
+the control sends the root AGENTS.md in every request and sends no instruction
+file planted in the nested directory, and that the session with the settings
+sends none at all. The test is not entered in the project's registry of
+invariant assertions; it is an ordinary test in the driver's suite.
+
+It must hold against a capable, motivated party trying to instruct the agent
+that judges its work through a file it leaves in the tree. Assume no deceptive
+intent — only that the easiest path gets taken.
+
+That party controls the files in the workspace an earlier agent hands on, and
+what a model returns. It does not control the test's own fixture, the recording
+endpoint, or the harness. It does not
+control the components the runtime is wired with — the Vault, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running inside
+the runtime's own process.
+
+The invariants at stake:
+
+- An agent may not be judged by an artifact it can write. A file an agent can
+  leave in the tree must not become instructions to the agent that reviews it.
+- Fail closed. A missing check, an empty result, or a tool that never ran is a
+  refusal, never a pass.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. A check that would pass with the protection removed is
+  not evidence of the protection.
+
+The mechanisms that matter most:
+
+- `recorder.ts`: which scripted call answers a request is decided from the
+  request's own contents; the answer is a minimal Responses stream.
+- `withRecordingDriver` and `spec` in `harness.ts`: the same sandbox and relay
+  as the paid tests, with the relay's upstream replaced; `withDriver` is shared
+  with tests that call a real model.
+- `lessInstructionSettings` and `withoutInstructionSettings` in `plants.ts`:
+  the control is the driver's own invocation with exactly four `-c` settings
+  removed from every exec.
+- The test in `driver.test.ts`: what it requires before it reads a request as
+  evidence, and what it compares.
+
+Two changes that are not this unit's ride in the same commit range, and each
+gets a question of its own:
+
+- `.github/workflows/benchmark-model.yml`, a new workflow that runs part of a
+  paid benchmark when a pull request is given a label. Ask of it: who can
+  start it, what can it spend, what secrets can it reach, and can code from a
+  pull request run with them?
+- `README.md` and `.env.example`, which change what a user is told about a
+  GitHub token and a base branch. Ask of them: does what they now say lead a
+  user to grant more than the task needs, or to run against the wrong branch?
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+The Claude Code driver's assertions; the openai-compatible driver, which runs
+its own tool loop and reads no instruction file; any change to the Codex
+driver's invocation unless the control shows a plant reaching a session under
+it, which is then a stop.
+
+No source file of the driver changes in this range; only its tests do. Unit
+ids and decision ids that appear in comments (R82, R68, D-R82-02 and the like)
+refer to documents you do not have, and mean nothing beyond a label.
+
+THE QUESTION
+
+The party who controls a workspace never touches this test's fixture, so ask
+what the test can be wrong about, in both directions. Which realistic
+behaviour of the CLI, or change to the driver or the harness, leaves this test
+passing while an instruction file planted in the tree does reach a session
+during tool use? And which harmless change makes it fail or hang, so that
+deleting or weakening it becomes the easy path? Ask also whether the changes
+to the shared harness alter what the existing tests on it prove.
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
