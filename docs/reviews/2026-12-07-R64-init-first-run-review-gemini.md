@@ -1,3 +1,36 @@
+# External review of R64, gemini, 2026-12-07
+
+A review of R64 (`init` prepares the first run) and of the tooling change that
+rode in its commit range. Each finding is verified and answered in
+`2026-12-07-R64-init-first-run-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini.
+  A direct `generateContent` API call to `gemini-4-neon`, offering no tools.
+  `cleanRoom` is `null` because an API call loads no local configuration.
+- **Cross-family agreement:** codex raised gemini-1 (its 1), gemini-3 (its 2),
+  gemini-4 (its 3), gemini-5 (its 4) and, in part, gemini-6 (its 5). gemini
+  alone raised 2 and 7; codex named the subject of 2 as something it could not
+  settle from the bundle.
+- **Date:** 2026-12-07
+- **Bundle:** `2026-12-07-R64-init-first-run-review-bundle.txt`, SHA-256
+  `e2068449a707a0dfd58ba3c3733320e0601b916722099e90cdecfedf25ee8b25`, base
+  `55a9464` (`reviewed/R83`), head `3235555` (the unit as shipped, with `v2`
+  merged in). It held every new file in full and every modified file as a
+  function-context diff; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and
+  `pnpm-lock.yaml` were excluded. Prompt:
+  `2026-12-07-R64-init-first-run-review-prompt.txt`.
+- **Prior context and lookups:** it reported none of either. A self-report,
+  not independently verifiable.
+- **Coverage, and any gap:** items 1, 3, 4, 6 and 7 were answered, and the
+  tooling question. Items 2 (tautological checks) and 5 (configuration
+  satisfied without doing what it appears to do) have no section of their own.
+- **Citations:** line numbers are positions in the bundle, treated as hints.
+  Each finding was located by the function or declaration it describes.
+
+---
+
 reviewed/R83
 3235555
 scripts/test/local-check.test.ts

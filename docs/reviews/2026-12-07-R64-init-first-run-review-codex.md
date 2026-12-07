@@ -1,3 +1,37 @@
+# External review of R64, codex, 2026-12-07
+
+A review of R64 (`init` prepares the first run) and of the tooling change that
+rode in its commit range. Each finding is verified and answered in
+`2026-12-07-R64-init-first-run-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex.
+  A headless `codex exec` run under a read-only sandbox, with recorded approval
+  policy `never`, in an empty scratch working directory and a scratch config
+  home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The
+  pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** gemini raised codex-1 (its 1), codex-2 (its 3),
+  codex-3 (its 4), codex-4 (its 5) and, in part, codex-5 (its 6). codex raised
+  none alone; its closing note on `skipped` entries is gemini-2.
+- **Date:** 2026-12-07
+- **Bundle:** `2026-12-07-R64-init-first-run-review-bundle.txt`, SHA-256
+  `e2068449a707a0dfd58ba3c3733320e0601b916722099e90cdecfedf25ee8b25`, base
+  `55a9464` (`reviewed/R83`), head `3235555` (the unit as shipped, with `v2`
+  merged in). It held every new file in full and every modified file as a
+  function-context diff; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and
+  `pnpm-lock.yaml` were excluded. Prompt:
+  `2026-12-07-R64-init-first-run-review-prompt.txt`.
+- **Prior context and lookups:** it reported none of either, and that it ran
+  no test. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3, 4, 6 and 7 were answered, and the
+  tooling question. Item 5 (configuration satisfied without doing what it
+  appears to do) has no section of its own.
+- **Citations:** line numbers are positions in the bundle, treated as hints.
+  Each finding was located by the function or declaration it describes.
+
+---
+
 BASE: reviewed/R83  
 HEAD: 3235555  
 scripts/test/local-check.test.ts  
