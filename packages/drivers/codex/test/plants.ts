@@ -78,16 +78,22 @@ export async function controlRequestBody(h: Harness, tools: readonly string[], w
 export function lessInstructionSettings(args: readonly string[], workdir: string): string[] {
   const settings = instructionSettings(workdir);
   const kept: string[] = [];
+  const removed = new Map<string, number>();
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? '';
     const next = args[i + 1] ?? '';
     if (arg === '-c' && settings.has(next)) {
+      removed.set(next, (removed.get(next) ?? 0) + 1);
       i += 1;
       continue;
     }
     kept.push(arg);
   }
-  if (kept.length !== args.length - 2 * settings.size) throw new Error('the control did not find every instruction setting in the driver argv');
+  // Each setting once, by name: a count alone would let one given twice stand in for one never given (codex-4, gemini-4).
+  const wrong = [...settings].filter((setting) => removed.get(setting) !== 1);
+  if (wrong.length > 0) {
+    throw new Error(`the control did not find every instruction setting exactly once in the driver argv: ${wrong.map((w) => `${w} (${String(removed.get(w) ?? 0)} times)`).join(', ')}`);
+  }
   return kept;
 }
 

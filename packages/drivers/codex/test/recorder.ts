@@ -99,6 +99,19 @@ export async function startRecorder(): Promise<Recorder> {
         s.end(JSON.stringify({ error: { message: 'the recording endpoint answers responses only' } }));
         return;
       }
+      // Which call comes next is read from the history a request carries. One that names an earlier response
+      // instead carries only what is new, and would be answered with the first call for ever (codex-6, gemini-3).
+      let linked: unknown;
+      try {
+        linked = field(JSON.parse(body), 'previous_response_id');
+      } catch {
+        linked = undefined;
+      }
+      if (linked !== undefined && linked !== null) {
+        s.writeHead(400, { 'content-type': 'application/json' });
+        s.end(JSON.stringify({ error: { message: 'the recording endpoint reads a request that carries its whole history, and this one names previous_response_id' } }));
+        return;
+      }
       const done = toolOutputsIn(body);
       const next = script.findIndex((call, i) => !done.has(recordedCallId(i)) && offers(body, call.name));
       const call = script[next];
