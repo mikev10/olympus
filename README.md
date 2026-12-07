@@ -597,7 +597,9 @@ The tree is the one a run's base scan reads: the commit, less every
 directory named as a dependency tree, which a run's install removes. Only
 the scanner image declared for a check's kind is run, with no network
 access; a manifest admission would refuse is refused here with the same
-problems, and nothing is scanned. This reports and gates nothing: no run is
+problems, and nothing is scanned. So is a path that leaves the working copy,
+as spelled or through a link, a file over 1 MiB, and a commit holding a
+submodule, which no run can be built over. This reports and gates nothing: no run is
 refused and no ceiling lowered by it. Without the flag the command says the
 security checks were not run.
 

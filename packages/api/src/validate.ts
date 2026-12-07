@@ -73,6 +73,8 @@ export type RequestProblemCode =
   | 'not-a-cost'
   /** An artifact could not be read from the workspace. */
   | 'unreadable'
+  /** A commit whose tree holds what a run's base cannot, such as a submodule: the security pre-check refuses it as a run's base would (R64). */
+  | 'not-a-base'
   /** An artifact that must be JSON is not. */
   | 'not-json'
   /** A task names a station no task may be scheduled at. */

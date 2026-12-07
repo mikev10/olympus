@@ -103,7 +103,7 @@ describe('GET /readiness', () => {
 
 describe('POST /readiness (R64)', () => {
   const PRECHECK: Extract<SecurityPrecheck, { ok: true }> = {
-    ok: true, commit: COMMIT, manifest: '.factory/verify.json', removed: [], skipped: [], collectedBy: 'runtime',
+    ok: true, commit: COMMIT, manifest: '.factory/verify.json', removed: [], collectedBy: 'runtime',
     checks: [{ checkId: 'secret-scan', kind: 'secret-scan', timeoutMs: 120000, collectedBy: 'runtime', outcome: 'finished', durationMs: 900, findings: 0 }],
   };
 

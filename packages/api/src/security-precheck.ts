@@ -16,9 +16,9 @@
  * declared for its kind (I4). A scan that did not finish, or whose report
  * could not be read, is said to be that, never clean (I5).
  */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, open, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, posix, resolve, win32 } from 'node:path';
+import { isAbsolute, join, posix, relative, resolve, sep, win32 } from 'node:path';
 import type { SecurityCheckKind } from '@olympus-ai/integrity';
 import { materialize } from '@olympus-ai/readiness';
 import type { BuiltGraph } from './graph.js';
@@ -54,8 +54,6 @@ export type SecurityPrecheck =
     readonly checks: readonly SecurityPrecheckResult[];
     /** Directories removed before the scans, as an install removes them: every one named as a dependency tree. */
     readonly removed: readonly string[];
-    /** Tree entries the copy could not reproduce, each named, which no scan here read. */
-    readonly skipped: readonly string[];
     readonly collectedBy: 'runtime';
   }
   | { readonly ok: false; readonly problems: readonly RequestProblem[] };
@@ -82,25 +80,65 @@ function pathProblems(path: string): RequestProblem[] {
   if (path.trim() === '') return [{ path: at, code: 'empty', message: `${at} must be a non-empty workspace-relative path` }];
   const problems: RequestProblem[] = [];
   if (posix.isAbsolute(path) || win32.isAbsolute(path)) problems.push({ path: at, code: 'absolute', message: `${at}: '${path}' is absolute; the manifest's path is workspace-relative` });
+  // `C:verify.json` is relative to a drive's own directory, never to the workspace.
+  else if (/^[A-Za-z]:/u.test(path)) problems.push({ path: at, code: 'absolute', message: `${at}: '${path}' names a drive; the manifest's path is workspace-relative` });
   if (path.split(/[\\/]/).includes('..')) problems.push({ path: at, code: 'escapes', message: `${at}: '${path}' contains a '..' segment and could leave the workspace` });
   return problems;
+}
+
+/** More than any manifest: a file past it is refused unread, so a request cannot have the host hold an arbitrary file in memory. */
+export const MANIFEST_MAX_BYTES = 1024 * 1024;
+
+/**
+ * The manifest's text, read from inside the workspace as the file system
+ * resolves the path, not as it is spelled: a link, the file's own or a
+ * directory's on the way, that leads out of the workspace is refused, and so
+ * is anything but a regular file of at most `MANIFEST_MAX_BYTES`. The size is
+ * read from the handle the bytes are then read from.
+ */
+async function readManifest(checkout: string, path: string): Promise<{ ok: true; text: string } | { ok: false; problem: RequestProblem }> {
+  const unreadable = (why: string): { ok: false; problem: RequestProblem } =>
+    ({ ok: false, problem: { path: 'manifest', code: 'unreadable', message: `manifest: '${path}' cannot be read from the workspace${why}` } });
+  let root: string;
+  let file: string;
+  try {
+    root = await realpath(checkout);
+    file = await realpath(resolve(checkout, path));
+  } catch {
+    return unreadable('');
+  }
+  const inside = relative(root, file);
+  if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+    return { ok: false, problem: { path: 'manifest', code: 'escapes', message: `manifest: '${path}' is a link, or lies under one, that leads out of the workspace` } };
+  }
+  try {
+    const handle = await open(file, 'r');
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile()) return unreadable(': it is not a regular file');
+      if (stat.size > MANIFEST_MAX_BYTES) return unreadable(`: it is ${String(stat.size)} bytes, and a manifest is at most ${String(MANIFEST_MAX_BYTES)}`);
+      const bytes = Buffer.alloc(stat.size);
+      const { bytesRead } = await handle.read(bytes, 0, stat.size, 0);
+      return { ok: true, text: new TextDecoder().decode(bytes.subarray(0, bytesRead)) };
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return unreadable('');
+  }
 }
 
 export async function securityPrecheck(options: SecurityPrecheckOptions): Promise<SecurityPrecheck> {
   const { components, checkout, commit } = options;
   const badPath = pathProblems(options.manifest);
   if (badPath.length > 0) return { ok: false, problems: badPath };
+  const read = await readManifest(checkout, options.manifest);
+  if (!read.ok) return { ok: false, problems: [read.problem] };
   let json: unknown;
   try {
-    json = JSON.parse(new TextDecoder().decode(await readFile(resolve(checkout, options.manifest))));
-  } catch (error) {
-    const unreadable = !(error instanceof SyntaxError);
-    return {
-      ok: false,
-      problems: [unreadable
-        ? { path: 'manifest', code: 'unreadable', message: `manifest: '${options.manifest}' cannot be read from the workspace` }
-        : { path: 'manifest', code: 'not-json', message: 'the verification manifest is not JSON' }],
-    };
+    json = JSON.parse(read.text);
+  } catch {
+    return { ok: false, problems: [{ path: 'manifest', code: 'not-json', message: 'the verification manifest is not JSON' }] };
   }
   // Not alone: whether the manifest reproduces a failure is admission's to judge with the run's other files, and no security check's.
   const parsed = parseManifest(json, { alone: false });
@@ -110,6 +148,10 @@ export async function securityPrecheck(options: SecurityPrecheckOptions): Promis
   try {
     const tree = join(dir, 'tree');
     const { skipped } = await materialize(checkout, commit, tree);
+    // A run's base refuses such a tree (a submodule), so no run from this commit would reach a scan; scanning the rest and calling it finished would say otherwise (I5).
+    if (skipped.length > 0) {
+      return { ok: false, problems: [{ path: 'commit', code: 'not-a-base', message: `the tree of ${commit} holds what a run's base cannot, so a run from it is refused before any scan: ${skipped.join('; ')}` }] };
+    }
     // The scanners the commit's own stack is given, as admission reads them from a run's base.
     const set = await adapterSetOf(tree, components);
     const unscanned = securityProblems(parsed.checks, { secretScan: components.scanners.secretScan, staticAnalysis: set.staticAnalysis });
@@ -144,7 +186,7 @@ export async function securityPrecheck(options: SecurityPrecheckOptions): Promis
         checks.push({ ...named, outcome: 'unreadable', durationMs, exitCode, detail });
       } else checks.push({ ...named, outcome: 'finished', durationMs: scanned.result.durationMs, findings: scanned.result.findings.length });
     }
-    return { ok: true, commit, manifest: options.manifest, checks, removed, skipped, collectedBy: 'runtime' };
+    return { ok: true, commit, manifest: options.manifest, checks, removed, collectedBy: 'runtime' };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

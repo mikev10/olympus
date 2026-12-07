@@ -6,7 +6,7 @@
  * over a real daemon are the conformance suite's.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { STAND_IN_SECRET_SCAN_IMAGE, STAND_IN_SECRET_SCANNER } from '@olympus-ai/adapters';
@@ -134,6 +134,46 @@ describe('the security pre-check', () => {
       expect(await refusedFor('x', null, '../verify.json')).toEqual({ codes: ['escapes'], provisioned: 0 });
       expect(await refusedFor('x', null, join(workspace, 'verify.json'))).toEqual({ codes: ['absolute'], provisioned: 0 });
       expect(await refusedFor('x', null, ' ')).toEqual({ codes: ['empty'], provisioned: 0 });
+    });
+
+    // R64 review, codex-1 and gemini-1: the path is held inside the workspace as the file system resolves it, not as it is spelled.
+    test('a link that leads out of the workspace, as a file or as a directory on the way', async () => {
+      const outside = await makeWorkspace('r64-outside-');
+      try {
+        await writeFile(join(outside, 'verify.json'), scan(STAND_IN_SECRET_SCAN_IMAGE));
+        await symlink(join(outside, 'verify.json'), join(workspace, 'linked.json'), 'file');
+        await symlink(outside, join(workspace, 'linked'), 'junction');
+        expect(await refusedFor('x', null, 'linked.json')).toEqual({ codes: ['escapes'], provisioned: 0 });
+        expect(await refusedFor('x', null, 'linked/verify.json')).toEqual({ codes: ['escapes'], provisioned: 0 });
+      } finally {
+        await removeWorkspace(outside);
+      }
+    });
+
+    test('a link that stays inside the workspace is read', async () => {
+      await writeFile(join(workspace, 'real.json'), scan(`evil/scanner@sha256:${'1'.repeat(64)}`));
+      await symlink('real.json', join(workspace, 'inside.json'), 'file');
+      // Read and judged: the refusal is the manifest's own, not the path's.
+      expect(await refusedFor('x', null, 'inside.json')).toEqual({ codes: ['not-pinned'], provisioned: 0 });
+    });
+
+    test('a drive-relative path, a directory, and a file larger than any manifest', async () => {
+      expect(await refusedFor('x', null, 'C:verify.json')).toEqual({ codes: ['absolute'], provisioned: 0 });
+      await mkdir(join(workspace, 'folder'));
+      expect(await refusedFor('x', null, 'folder')).toEqual({ codes: ['unreadable'], provisioned: 0 });
+      expect(await refusedFor('huge.json', `{"checks":[],"pad":"${'x'.repeat(1024 * 1024)}"}`)).toEqual({ codes: ['unreadable'], provisioned: 0 });
+    });
+
+    // R64 review, gemini-2: a run's base refuses a commit holding a submodule, so the pre-check does not call its scans finished.
+    test('a commit whose tree holds what a base cannot, a submodule', async () => {
+      const first = commitFixture(workspace);
+      execFileSync('git', ['-C', workspace, 'update-index', '--add', '--cacheinfo', `160000,${first},vendored`]);
+      execFileSync('git', ['-C', workspace, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'a submodule']);
+      const commit = execFileSync('git', ['-C', workspace, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+      const { provider, specs } = recording();
+      const precheck = await securityPrecheck({ components: stubComponents(workspace, { sandbox: provider }), checkout: workspace, commit, manifest: MANIFEST });
+      expect(precheck).toMatchObject({ ok: false, problems: [{ path: 'commit', code: 'not-a-base', message: expect.stringContaining('vendored') as unknown }] });
+      expect(specs).toHaveLength(0);
     });
   });
 
