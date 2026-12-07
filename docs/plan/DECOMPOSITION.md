@@ -688,8 +688,8 @@ order between them is settled before any of them is picked up.
 | R88 | Hosts a build or a generation step may reach, granted by policy ([#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R43, R34 | — |
 | R89 | The install refuses a file where a dependency tree belongs ([#365](https://github.com/mikev10/olympus/issues/365)) | M2 | R43 | — |
 | R90 | The example run grants planning, so `--draft-plan` works on a first run ([#256](https://github.com/mikev10/olympus/issues/256)) | M2 | R5a, R64 | — |
-| R91 | Admission reads a run's artifacts only from inside the workspace ([#369](https://github.com/mikev10/olympus/issues/369)) | M2 | R64 | — |
 | R92 | The host can name the identity its commits carry ([#370](https://github.com/mikev10/olympus/issues/370)) | M2 | R64 | — |
+| R97 | Admission reads a run's artifacts only from inside the workspace ([#369](https://github.com/mikev10/olympus/issues/369)) | M2 | R64 | — |
 
 ### R1 — Readiness
 
@@ -4790,7 +4790,7 @@ table says so.
    on 2026-11-28, D-A-BL-03, which makes nineteen), R83 (a scan that read
    part of the tree reads as clean; added on 2026-11-29, D-A-BL-04, which
    makes twenty), R85 (a scan's coverage held to what the tree holds; added
-   on 2026-12-06, D-A-BL-11), R91 (admission reads a run's artifacts
+   on 2026-12-06, D-A-BL-11), R97 (admission reads a run's artifacts
    through a link that leaves the workspace; added on 2026-12-07,
    D-A-BL-15).
 3. **Repositories that are refused or slow today:** R45 (npm and pnpm
@@ -5239,7 +5239,7 @@ getting-started documents (R42) describe the first run as it ships. A
 documented flag that the documented set-up refuses is what the first reader
 meets.
 
-### R91 — Admission reads a run's artifacts only from inside the workspace
+### R97 — Admission reads a run's artifacts only from inside the workspace
 
 Issue [#369](https://github.com/mikev10/olympus/issues/369). Found by both external reviews of R64, which fixed the
 same reading in the pre-check it added. Admission checks an artifact path as

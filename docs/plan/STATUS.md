@@ -130,5 +130,5 @@ node scripts/unit-status.ts
 | R88 | Hosts a build or a generation step may reach, granted by policy | M2 | R43, R34 | **open** |
 | R89 | The install refuses a file where a dependency tree belongs | M2 | R43 | **open** |
 | R90 | The example run grants planning, so `--draft-plan` works on a first run | M2 | R5a, R64 | **open** |
-| R91 | Admission reads a run's artifacts only from inside the workspace | M2 | R64 | **open** |
 | R92 | The host can name the identity its commits carry | M2 | R64 | **open** |
+| R97 | Admission reads a run's artifacts only from inside the workspace | M2 | R64 | **open** |

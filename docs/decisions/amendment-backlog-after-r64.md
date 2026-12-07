@@ -2,7 +2,7 @@
 
 ## Amendment: the backlog after R64
 
-### D-A-BL-15: #256 becomes R90, admission's reading of artifacts becomes R91, and the commit identity becomes R92
+### D-A-BL-15: #256 becomes R90, admission's reading of artifacts becomes R97, and the commit identity becomes R92
 
 Confirmed by the maintainer on 2026-12-07, in R64's session. R64's report at
 its merge gate (#363) put four open decisions with a recommendation each,
@@ -11,7 +11,9 @@ here. The fourth, preflight's choice of registry entries (#364), is a
 tooling change with a pull request of its own. D-A-BL-14 is the id of an
 amendment open at the same time (pull request #368), so this one is 15. Its
 units were first numbered R88 to R90; D-A-BL-16 (pull request #371) merged
-first and took R88 and R89, so they are R90, R91 and R92.
+first and took R88 and R89, so they became R90, R91 and R92; pull request
+#379 (D-A-BL-17) names an R91 of its own, so the admission unit is R97, past
+every id an open amendment holds. The three are R90, R92 and R97.
 
 - **Problem.** (a) The backlog after R3 said #256 "joins R64", and R64's
   entry gave it no deliverable, so R64 did not deliver it and the issue had
@@ -39,10 +41,10 @@ first and took R88 and R89, so they are R90, R91 and R92.
   been run against admission.
 - **Not verified.** How far an admitted file's bytes travel after admission:
   into which prompts, and whether into the tests commit of the pull request.
-  It decides how much a link could carry out, and is R91's first step. Which
+  It decides how much a link could carry out, and is R97's first step. Which
   bound on planning admits the README's example, which is R90's.
 - **Chosen.** Three units, all M2. R90 owns #256, depends on R5a and R64,
-  and is before the publish in the fourth group, beside `init`. R91 owns
+  and is before the publish in the fourth group, beside `init`. R97 owns
   #369, depends on R64 (it shares the function R64 wrote), and is before the
   publish in the second group, with the units that guard what a run may be
   judged by. R92 owns #370, depends on R64, and is after the publish. The
@@ -53,7 +55,7 @@ first and took R88 and R89, so they are R90, R91 and R92.
   issue is that a first run needs to. (c) Fixing admission inside R64's
   review fixes: `run.ts` and `validate.ts` are admission's gate, R64
   declared only `packages/conformance/`, and a change to a gate the unit did
-  not declare is a stop condition. (d) R91 after the publish: it is the
+  not declare is a stop condition. (d) R97 after the publish: it is the
   only one of the three that touches what a run is judged by, and the
   publish claims evidence that is tamper-resistant. (e) R92 before the
   publish: nothing is wrong or refused without it, and each unit before the
@@ -63,7 +65,7 @@ first and took R88 and R89, so they are R90, R91 and R92.
 - **Cost.** Two more units before the publish.
 - **Reverse:** remove the three rows and sections, their mentions in the
   order to daily use, and the backlog section, and restore the line about
-  #256. #256, #369 and #370 return to having no unit. To move R91 or R90
+  #256. #256, #369 and #370 return to having no unit. To move R97 or R90
   after the publish, move its mention between the lists and change its "why"
   paragraph; #256 and #369 are labelled bugs, so the publish's release notes
   would then name them.
