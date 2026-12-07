@@ -4627,8 +4627,9 @@ another case, and source under a manifest in a subdirectory, in the base or
 written by the change; the same trees under rules that read every source
 file are not refused, `init`'s rule set over a tree holding `.mts` and
 `.cts` among them; a secret-scan path allowlist that spares the root, and
-one that names source extensions, are each refused naming the scanner and
-the seeded file not reported; the default configuration and one with a path
+one that names a source extension, are each refused naming the scanner and
+saying which seed was not reported, by its extension and that it was under
+a directory, without the seeded path, which is in nothing stored; the default configuration and one with a path
 allowlist for fixtures pass and report a token in a subdirectory; a tree
 that holds the seeded directory's name is refused before the scan; no
 seeded secret or seeded path is in a finding or a stored output; and

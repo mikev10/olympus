@@ -14,6 +14,11 @@
  * scanner declares a secret the runtime seeds into the copy it scans, and a
  * report without it is refused; a static-analysis scanner's report says what
  * it scanned, and one that read none of the tree's source is refused.
+ *
+ * Nor is a scan that read part of the tree (R83). The secret is seeded once
+ * at the root and once for every source extension under a directory, so a
+ * path allowlist that hides source hides a seed; and a static-analysis
+ * report that leaves one source file out of what it scanned is refused.
  */
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
@@ -61,16 +66,19 @@ export interface SecurityScanner {
    */
   readonly ownInTree: ReadonlyArray<{ readonly name: string; readonly text: string }>;
   /**
-   * A file the runtime seeds at the root of the copy, holding a secret the
-   * scanner's default rules report, or null for a scanner that finds no
-   * secrets. `fingerprint` is the finding its default rule makes of that
-   * secret. A report with no such finding at `file` came from rules that
-   * cannot find it, and is refused: another finding there, such as one a rule
-   * of the configuration's own makes of the text beside the secret, proves
-   * nothing (codex-3). Every finding at `file` is the runtime's own, and is
-   * removed before a result is built (R80).
+   * The files the runtime seeds in the copy, as `/`-separated paths from its
+   * root, each holding a secret the scanner's default rules report, or null
+   * for a scanner that finds no secrets. `fingerprint` is the finding its
+   * default rule makes of that secret. A report with no such finding at any
+   * one of `files` came from rules that cannot find it there, and is
+   * refused: another finding there, such as one a rule of the
+   * configuration's own makes of the text beside the secret, proves nothing
+   * (codex-3). One file is at the root and the rest are under one directory,
+   * one for each source extension, so rules that skip a subdirectory or a
+   * kind of source skip a seed (R83). Every finding at one of `files` is the
+   * runtime's own, and is removed before a result is built (R80).
    */
-  readonly proof: { readonly file: string; readonly text: string; readonly fingerprint: string } | null;
+  readonly proof: { readonly files: readonly string[]; readonly text: string; readonly fingerprint: string } | null;
   /**
    * The files `stdout` reports as scanned, as the tree names them, or
    * undefined when the report does not say; null for a scanner whose report
@@ -271,8 +279,23 @@ export function semgrepScanned(stdout: string): string[] | undefined {
   return scanned;
 }
 
-/** The file a secret scanner's proof is seeded in. A tree that already holds the name is refused: there is no safe name to guess. */
+/** The extensions that are Node.js source, and Python's: what a static-analysis scan must have read of a tree that declares the stack (D-R80-01). */
+export const NODE_SOURCE: readonly string[] = Object.freeze(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
+export const PYTHON_SOURCE: readonly string[] = Object.freeze(['.py']);
+
+/** The file a secret scanner's proof is seeded in at the root. A tree that already holds the name is refused: there is no safe name to guess. */
 export const SCAN_PROOF_FILE = 'runtime-scan-proof.txt';
+
+/** The directory the proof is seeded under once for every source extension (R83). A tree whose root holds the name is refused, as for the file. */
+export const SCAN_PROOF_DIR = 'runtime-scan-proof';
+
+/**
+ * Every path a secret scanner's proof is seeded at. A path allowlist that
+ * spares the root hides the seeds under the directory, and one that names an
+ * extension hides that extension's seed, whatever the tree's own stack is: a
+ * change may write source of a kind the base holds none of (D-R83-01).
+ */
+export const SCAN_PROOF_FILES: readonly string[] = Object.freeze([SCAN_PROOF_FILE, ...[...NODE_SOURCE, ...PYTHON_SOURCE].map((extension) => `${SCAN_PROOF_DIR}/proof${extension}`)]);
 
 /** `length` characters of `alphabet`, derived from `label`: the same on every load, and written nowhere in source. */
 export function derivedText(label: string, alphabet: string, length: number): string {
@@ -287,7 +310,7 @@ export function derivedText(label: string, alphabet: string, length: number): st
  * the same scan twice (D-R80-02).
  */
 const PROOF_TOKEN = ['ghp', derivedText('secret-scan proof', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 36)].join('_');
-const SECRET_PROOF = Object.freeze({ file: SCAN_PROOF_FILE, text: `TOKEN=${PROOF_TOKEN}\n`, fingerprint: secretFingerprint('github-pat', PROOF_TOKEN) });
+const SECRET_PROOF = Object.freeze({ files: SCAN_PROOF_FILES, text: `TOKEN=${PROOF_TOKEN}\n`, fingerprint: secretFingerprint('github-pat', PROOF_TOKEN) });
 
 /**
  * gitleaks over the tree. `--config` always names the runtime's file, since

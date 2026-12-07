@@ -7,7 +7,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { Intake, NightlyJobs } from '@olympus-ai/api';
 import type { Policy, RunId, TriggerSchedule } from '@olympus-ai/core';
 import type { EgressLog, ExecResult, SandboxHandle, SandboxProvider, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
@@ -107,7 +107,7 @@ export class ScriptedProvider implements SandboxProvider {
     if (this.#images.get(h) === this.auditImage) return { ...this.audit, stderr: '', durationMs: 1 };
     return { exitCode: 0, stdout: await this.#withProof(this.scanReport), stderr: '', durationMs: 1 };
   }
-  /** A scripted gitleaks report with the finding the real scanner reports for the secret the runtime seeds (R80); any other text as it stands. */
+  /** A scripted gitleaks report with the findings the real scanner reports for the secret the runtime seeds at each of its files (R80, R83); any other text as it stands. */
   async #withProof(report: string): Promise<string> {
     let findings: unknown;
     try {
@@ -119,7 +119,7 @@ export class ScriptedProvider implements SandboxProvider {
     const { SECRET_SCANNER } = await adapters();
     const proof = SECRET_SCANNER.proof;
     if (proof === null) return report;
-    return JSON.stringify([...(findings as unknown[]), { RuleID: 'github-pat', File: proof.file, StartLine: 1, Secret: proof.text.trim().split('=').at(-1) }]);
+    return JSON.stringify([...(findings as unknown[]), ...proof.files.map((file) => ({ RuleID: 'github-pat', File: file, StartLine: 1, Secret: proof.text.trim().split('=').at(-1) }))]);
   }
   destroy(h: SandboxHandle): Promise<Teardown> {
     return Promise.resolve({ meter: { kind: 'unmetered' }, egress: this.#images.get(h) === this.auditImage ? this.auditEgress : { kind: 'none' } });
@@ -141,7 +141,11 @@ async function checkout(dir: string, extra: Readonly<Record<string, string>> = {
   await mkdir(dir, { recursive: true });
   const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.email=r13a@example.invalid', '-c', 'user.name=r13a', '-c', 'core.autocrlf=false', ...args], { stdio: 'pipe' });
   git('init', '-q', '-b', 'main');
-  for (const [name, text] of Object.entries({ ...tree, ...extra })) await writeFile(join(dir, name), text);
+  for (const [name, text] of Object.entries({ ...tree, ...extra })) {
+    // A name may be a path: a manifest in a subdirectory (R83).
+    await mkdir(dirname(join(dir, name)), { recursive: true });
+    await writeFile(join(dir, name), text);
+  }
   git('add', '.');
   git('commit', '-q', '-m', 'target');
 }
