@@ -13,7 +13,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ProbeResult, ReadinessReport, ScanOptions } from '@olympus-ai/readiness';
-import type { SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
+import type { EgressLog, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { workspaceRoot } from '../kit/workspace.js';
@@ -26,7 +26,7 @@ const readiness = () => import('@olympus-ai/readiness');
 const ELSEWHERE = 'example.com';
 
 /** What a provider was asked for, and when: before the sandbox exists, and once it is gone. */
-type Watch = (spec: SandboxSpec, when: 'provision' | 'destroy') => Promise<void>;
+type Watch = (spec: SandboxSpec, when: 'provision' | 'destroy', egress: EgressLog | null) => Promise<void>;
 
 /** `provider`, with `watch` called around every sandbox it provisions. Every other call is the provider's own. */
 function watching(provider: SandboxProvider, watch: Watch): SandboxProvider {
@@ -35,7 +35,7 @@ function watching(provider: SandboxProvider, watch: Watch): SandboxProvider {
     get(target, key) {
       if (key === 'provision') {
         return async (spec: SandboxSpec): Promise<SandboxHandle> => {
-          await watch(spec, 'provision');
+          await watch(spec, 'provision', null);
           const handle = await target.provision(spec);
           specs.set(handle, spec);
           return handle;
@@ -45,7 +45,7 @@ function watching(provider: SandboxProvider, watch: Watch): SandboxProvider {
         return async (handle: SandboxHandle) => {
           const teardown = await target.destroy(handle);
           const spec = specs.get(handle);
-          if (spec !== undefined) await watch(spec, 'destroy');
+          if (spec !== undefined) await watch(spec, 'destroy', teardown.egress);
           return teardown;
         };
       }
@@ -83,8 +83,12 @@ interface Stack {
   readonly files: () => Promise<Record<string, string>>;
   /** Resolve `package-lock.json` in a sandbox before the commit. */
   readonly resolveLock: boolean;
-  /** A file the commit holds inside a dependency tree, relative to the tree's root. */
-  readonly planted: string;
+  /** Files the commit holds inside dependency trees, one at the root and one below it. */
+  readonly planted: readonly string[];
+  /** A file the install writes, which every probe after it must find. */
+  readonly installed: string;
+  /** A file the build writes into a dependency tree, which no probe after it may find, or null where the fixture has no build. */
+  readonly written: string | null;
   /** The files the installer declares, which are all its sandbox may hold before it runs. */
   readonly declared: readonly string[];
   /** The dependency trees the install writes, left out of the listing taken once it is gone. */
@@ -104,7 +108,7 @@ async function pythonFiles(): Promise<Record<string, string>> {
   for (const path of ['pyproject.toml', 'uv.lock', 'hello/__init__.py', 'tests/test_hello.py']) {
     files[path] = await readFile(join(workspaceRoot(), 'packages', 'conformance', 'fixtures', 'python-hello', ...path.split('/')), 'utf8');
   }
-  return { ...files, '.venv/planted.txt': 'committed, and not what an install wrote\n' };
+  return { ...files, '.venv/planted.txt': 'committed, and not what an install wrote\n', 'tools/.venv/planted.txt': 'committed below the root\n' };
 }
 
 const STACKS: readonly Stack[] = [
@@ -112,15 +116,20 @@ const STACKS: readonly Stack[] = [
     name: 'npm',
     files: () => Promise.resolve({
       'package.json': manifest({
-        scripts: { postinstall: `node -e "require('fs').writeFileSync('${MARKER}', '')"`, build: 'node node_modules/planted/index.js' },
+        scripts: { postinstall: `node -e "require('fs').writeFileSync('${MARKER}', '')"`, build: 'node build.js' },
         dependencies: { 'is-number': '7.0.0' },
       }),
       // A stand-in for a tool the build runs: with it left in place the build is clean, whatever the repository holds.
       'node_modules/planted/index.js': 'process.exit(0);\n',
+      'tools/node_modules/planted/index.js': 'process.exit(0);\n',
+      // The build writes a tool of its own where the install wrote, then runs the stand-in the commit held.
+      'build.js': "const fs = require('fs');\nfs.mkdirSync('node_modules/written-by-the-build', { recursive: true });\nfs.writeFileSync('node_modules/written-by-the-build/index.js', '');\nrequire('./node_modules/planted/index.js');\n",
       'src/index.js': "module.exports = require('is-number');\n",
     }),
     resolveLock: true,
-    planted: 'node_modules/planted/index.js',
+    planted: ['node_modules/planted/index.js', 'tools/node_modules/planted/index.js'],
+    installed: 'node_modules/is-number/package.json',
+    written: 'node_modules/written-by-the-build/index.js',
     declared: ['package-lock.json', 'package.json'],
     trees: ['node_modules'],
     marker: MARKER,
@@ -131,7 +140,9 @@ const STACKS: readonly Stack[] = [
     name: 'uv',
     files: pythonFiles,
     resolveLock: false,
-    planted: '.venv/planted.txt',
+    planted: ['.venv/planted.txt', 'tools/.venv/planted.txt'],
+    installed: '.venv/pyvenv.cfg',
+    written: null,
     declared: ['pyproject.toml', 'uv.lock'],
     trees: ['.venv'],
     marker: null,
@@ -162,7 +173,7 @@ export const READINESS_INSTALL_IS_THE_LINES: LocalAssertion = runtime({
   id: 'I3.readiness-install-is-the-lines',
   timeoutMs: 600_000,
   title:
-    "a readiness scan of a commit that holds a dependency tree, a file no installer declares, and a postinstall script: the committed tree is in the scan's copy when the secret scan reads it and in no sandbox provisioned after; the install's sandbox holds a copy of the files its installer declares and nothing else, with the manifest's scripts removed; nothing a script would write is there once it is gone; and the build that could pass only on the committed tree is absent. Node.js and Python (R43, #160)",
+    "a readiness scan of a commit that holds dependency trees at its root and below it, a file no installer declares, a postinstall script, and a build that writes into a dependency tree: the committed trees are in the scan's copy when the secret scan reads it and in no sandbox provisioned after; the install's sandbox holds a copy of the files its installer declares and nothing else, with the manifest's scripts removed, and may reach exactly the hosts granted; nothing a script would write is there once it is gone; every sandbox after the install is provisioned over what the install wrote, and over nothing the build wrote beside it; and the build that could pass only on the committed tree is absent. Node.js and Python (R43, #160)",
   run: async () => {
     const { scan, SECRET_SCAN_IMAGE } = await readiness();
     await withProvider('conformance-readiness-install-', async (provider, _dirs, base) => {
@@ -172,40 +183,54 @@ export const READINESS_INSTALL_IS_THE_LINES: LocalAssertion = runtime({
         const problems: string[] = [];
         const control = { secretScan: false };
         let installs = 0;
+        const granted = await stack.granted();
+        let installed = false;
+        let after = 0;
         const watch: Watch = async (spec, when) => {
           const { source } = spec.mounts.workspace;
           if (isInstall(spec)) {
             if (when === 'provision') {
               installs += 1;
+              if (JSON.stringify(spec.egress.allow) !== JSON.stringify(granted)) problems.push(`the install's sandbox may reach ${spec.egress.allow.join(', ')}, and was granted ${granted.join(', ')}`);
               const held = await listing(source, []);
               if (JSON.stringify(held) !== JSON.stringify(stack.declared)) problems.push(`the install's sandbox was given ${held.join(', ')}, not ${stack.declared.join(', ')}`);
               if (stack.marker !== null) {
                 const copied = JSON.parse(await readFile(join(source, 'package.json'), 'utf8')) as Record<string, unknown>;
                 if ('scripts' in copied) problems.push('the manifest the install read still carried its scripts');
               }
-            } else if (stack.marker !== null && (await listing(source, stack.trees)).includes(stack.marker)) {
-              problems.push(`the install left ${stack.marker}, which only its postinstall script writes`);
+            } else {
+              installed = true;
+              if (stack.marker !== null && (await listing(source, stack.trees)).includes(stack.marker)) problems.push(`the install left ${stack.marker}, which only its postinstall script writes`);
             }
             return;
           }
           if (when !== 'provision') return;
-          const planted = await exists(join(source, 'tree', ...stack.planted.split('/')));
-          if (spec.image === SECRET_SCAN_IMAGE) {
-            // The control: the commit does hold the tree, and the secret scan reads the commit as it is.
-            control.secretScan = true;
-            if (!planted) problems.push(`control: ${stack.planted} was not in the copy the secret scan read, so the fixture commits no dependency tree`);
-          } else if (planted) {
-            problems.push(`${stack.planted}, which the commit holds, was in the tree a sandbox on ${spec.image} was provisioned over`);
+          const inTree = (path: string): Promise<boolean> => exists(join(source, 'tree', ...path.split('/')));
+          for (const planted of stack.planted) {
+            const held = await inTree(planted);
+            if (spec.image === SECRET_SCAN_IMAGE) {
+              // The control: the commit does hold the tree, and the secret scan reads the commit as it is.
+              control.secretScan = true;
+              if (!held) problems.push(`control: ${planted} was not in the copy the secret scan read, so the fixture commits no such dependency tree`);
+            } else if (held) {
+              problems.push(`${planted}, which the commit holds, was in the tree a sandbox on ${spec.image} was provisioned over`);
+            }
           }
+          if (!installed) return;
+          after += 1;
+          if (!(await inTree(stack.installed))) problems.push(`${stack.installed}, which the install wrote, was not in the tree a sandbox on ${spec.image} was provisioned over after it`);
+          if (stack.written !== null && (await inTree(stack.written))) problems.push(`${stack.written}, which the build wrote, was in the tree a later sandbox on ${spec.image} was provisioned over`);
         };
-        const report = await scan(await options(watching(provider, watch), root, await stack.granted()));
+        const report = await scan(await options(watching(provider, watch), root, granted));
+        if (after < 2) problems.push(`control: ${String(after)} sandbox(es) were provisioned after the install, so nothing shows what a later probe runs over`);
         if (!control.secretScan) problems.push('control: no secret scan was provisioned');
         if (installs !== 1) problems.push(`${String(installs)} install sandboxes were provisioned, not 1`);
         const install = probe(report, 'build.install');
         if (install.outcome !== 'supported') problems.push(`build.install was ${install.outcome} with its hosts granted: ${install.detail}`);
         if (stack.name === 'npm') {
           const build = probe(report, 'build.clean');
-          if (build.outcome !== 'absent' || !build.detail.includes("code: 'MODULE_NOT_FOUND'")) problems.push(`build.clean was ${build.outcome} (${build.detail}); the build runs a file only the committed tree holds`);
+          const exited = build.evidence.via === 'executed' && build.evidence.run.kind === 'exited' && build.evidence.run.exitCode !== 0;
+          if (build.outcome !== 'absent' || !exited) problems.push(`build.clean was ${build.outcome} (${build.detail}); the build runs a file only the committed tree holds`);
         }
         if (problems.length > 0) throw new Error(`I3 (${stack.name}): ${problems.join('; ')}`);
       }
@@ -245,18 +270,29 @@ export const READINESS_INSTALL_NAMES_THE_REFUSED_HOST: LocalAssertion = runtime(
   id: 'I5.readiness-install-names-the-refused-host',
   timeoutMs: 900_000,
   title:
-    "a readiness scan whose install needs a host it was not granted: build.install is absent, never supported, and its evidence and its detail name the host from the log of the sandbox's own proxy; granted that host, the same commit installs and nothing is refused. Node.js and Python (R43, #141)",
+    "a readiness scan whose install needs a host it was not granted: build.install is absent, never supported, and its evidence names exactly the hosts the log of the sandbox's own proxy holds as refused, and its detail names them; granted that host, the same commit installs and nothing is refused. Node.js and Python (R43, #141)",
   run: async () => {
     const { scan } = await readiness();
     await withProvider('conformance-readiness-refused-', async (provider, _dirs, base) => {
       for (const stack of STACKS) {
         const root = join(base, stack.name);
         await repository(provider, root, stack);
-        const refused = probe(await scan(await options(provider, root, [ELSEWHERE])), 'build.install');
-        if (refused.outcome === 'supported') throw new Error(`I5 (${stack.name}): build.install was supported with ${stack.needs} ungranted`);
+        // What the provider's own teardown returned for the install's sandbox: the log the report must agree with, host for host.
+        const logged: string[] = [];
+        const watch: Watch = (spec, when, egress) => {
+          if (when === 'destroy' && isInstall(spec) && egress?.kind === 'proxied') {
+            for (const c of egress.connections) if (c.verdict === 'refused' && c.host !== null && !logged.includes(c.host)) logged.push(c.host);
+          }
+          return Promise.resolve();
+        };
+        const refused = probe(await scan(await options(watching(provider, watch), root, [ELSEWHERE])), 'build.install');
+        if (refused.outcome !== 'absent') throw new Error(`I5 (${stack.name}): build.install was ${refused.outcome} with ${stack.needs} ungranted, not absent: ${refused.detail}`);
         if (refused.evidence.via !== 'executed') throw new Error(`I5 (${stack.name}): the refused install was recorded as ${refused.evidence.via}, not executed`);
         if (!refused.evidence.refusedHosts.includes(stack.needs)) {
           throw new Error(`I5 (${stack.name}): the evidence names ${refused.evidence.refusedHosts.join(', ') || 'no host'} as refused, not ${stack.needs} (${refused.detail})`);
+        }
+        if (JSON.stringify(refused.evidence.refusedHosts) !== JSON.stringify(logged)) {
+          throw new Error(`I5 (${stack.name}): the evidence names ${refused.evidence.refusedHosts.join(', ')} as refused, and the proxy's log holds ${logged.join(', ') || 'no refusal'}`);
         }
         if (refused.evidence.refusedHosts.includes(ELSEWHERE)) throw new Error(`I5 (${stack.name}): ${ELSEWHERE} was granted and is named as refused`);
         if (!refused.detail.includes(`refused ${refused.evidence.refusedHosts.join(', ')}`) || !refused.detail.includes('installRegistries')) {
