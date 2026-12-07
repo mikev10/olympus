@@ -122,5 +122,5 @@ node scripts/unit-status.ts
 | R80 | A security scan that could find nothing is refused | M2 | R47 | done |
 | R81 | The registry's reports are read where a change cannot write them, and kept for the merge | M2 | R78 | **open** |
 | R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | **open** |
-| R83 | A security scan that read part of the tree is refused | M2 | R80 | **open** |
+| R83 | A security scan that read part of the tree is refused | M2 | R80 | done |
 | R84 | The install runs pnpm 12, and the line runs on this repository | M2 | R45 | **open** |
