@@ -4580,9 +4580,11 @@ does not report the secret the runtime seeds. Two scans still read as clean
 having read part of the tree:
 
 - Semgrep passes as soon as one source file of the stack is in its scanned
-  list. Rules for `javascript` on a TypeScript repository pass where the
-  tree holds one `.js` configuration file, and rules for one language pass
-  in a tree that declares two.
+  list. Rules for `typescript` pass on a repository that also holds `.js`
+  files, none of which is read, and rules for one language pass in a tree
+  that declares two. (As first written this named `javascript` rules on a
+  TypeScript repository; the pinned Semgrep reads `.ts` under those,
+  A-R83-01.)
 - gitleaks, given `[allowlist] paths = ['''/''']`, reports the seeded secret
   at the root of the copy and no file in any subdirectory.
 
@@ -4601,9 +4603,46 @@ What the unit delivers:
   manifest in a subdirectory, and an extension in another case.
 - Each refusal names the scanner and the file that was not read.
 
+**Decided at start** (A-R83-01, confirmed 2026-12-06):
+
+- Every source file. A static-analysis scan is refused when any source file
+  the tree holds is not in the scanner's scanned list. The pinned Semgrep
+  reads `.mts`, `.cts` and an extension in another case under no language,
+  so a tree that holds one needs a rule that reads it; `init`'s rule set
+  gains one for `.mts` and `.cts`.
+- The secret scan is seeded once for every source extension the runtime
+  knows, under one directory at the root of the copy, whatever the tree's
+  stack, and each seed must be reported. A tree that already holds that
+  directory's name is refused before the scan.
+- The stack is named by manifests at any depth, in the base and in the tree
+  being scanned. A change can widen what a scan must have read and can
+  never narrow it.
+
+**Done when:** through the real images, at the base, at `verify` and in the
+nightly sweep, static-analysis rules that leave one source file of the tree
+unread are refused, each naming the scanner and a file that was not read:
+rules for one language over a tree that holds two, a rule whose `paths`
+exclude a file, a `.mts` file under language rules alone, an extension in
+another case, and source under a manifest in a subdirectory, in the base or
+written by the change; the same trees under rules that read every source
+file are not refused, `init`'s rule set over a tree holding `.mts` and
+`.cts` among them; a secret-scan path allowlist that spares the root, and
+one that names source extensions, are each refused naming the scanner and
+the seeded file not reported; the default configuration and one with a path
+allowlist for fixtures pass and report a token in a subdirectory; a tree
+that holds the seeded directory's name is refused before the scan; no
+seeded secret or seeded path is in a finding or a stored output; and
+deleting either check fails an assertion.
+
+**Gate paths:** `packages/conformance/`, for those assertions. The pull
+request carries the `gate-change` label and the squash body carries
+`Gate-Change: acknowledged`. No contract file changes: each refusal travels
+as R80's do.
+
 **Out of scope:** judging whether a rule is any good; an allowlist written
 to exclude every path but the seeded ones, which no seeded path closes;
-scanners R47 does not pin.
+scanners R47 does not pin; the default rule set's own path allowlist
+([#345](https://github.com/mikev10/olympus/issues/345)).
 
 **Why M2, and before the publish:** it is R80's gap one step further in. A
 scan that read part of the tree is a check that ran over less than it
