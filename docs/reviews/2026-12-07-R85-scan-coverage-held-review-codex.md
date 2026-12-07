@@ -1,3 +1,43 @@
+# External review of R85, codex, 2026-12-07
+
+A review of R85 (a security scan's coverage is held to what the tree holds,
+rule by rule and path by path) by the Codex family, from the bundle alone.
+Each finding is verified in the companion file
+`2026-12-07-R85-scan-coverage-held-triage.md`. Everything below the rule is
+the reviewer's reply as the runner wrote it, unedited.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex.
+  A headless `codex exec` run under a read-only sandbox, with recorded
+  approval policy `never`, in an empty scratch working directory and a
+  scratch config home holding only `auth.json`, with an environment of
+  `CODEX_HOME` alone. The pre-run listing of both is the manifest's
+  `cleanRoom`.
+- **Cross-family agreement:** codex-2 was raised by Gemini too (gemini-4).
+  codex-1 and codex-3 were raised by Codex alone.
+- **Date:** 2026-12-07
+- **Bundle:** `2026-12-07-R85-scan-coverage-held-review-bundle.txt`, SHA-256
+  `d8f41a0298aabc8914c95296206c4dae81426c7685b0467b0a9a6e13e75023d4`, base
+  `26c825b` (`reviewed/R43`), head `33fa477` (the unit branch with v2 merged
+  in). It held every new file in full and every modified file as a diff
+  showing each changed function whole, 26 sections. The decision records,
+  earlier reviews, the plan and the lockfile were excluded. Prompt:
+  `2026-12-07-R85-scan-coverage-held-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior project
+  context and made no external lookups, and that it could run no command, so
+  its findings are from reading. This is a self-report and cannot be checked.
+- **Coverage, and any gap:** items 1, 2, 3, 4, 6 and 7 were answered. Item 5,
+  ways the configuration can be satisfied without doing what it appears to
+  do, was not answered under its own heading; the reply's notes on rule
+  splitting and default-rule ids touch it. Silence on it is not a clearance.
+- **Citations:** line numbers refer to positions in the bundle and are hints.
+  Each finding was located by the function it names.
+- **Ingestion and echo:** 86,510 input tokens reported by the local Codex
+  process against a floor of 55,183; all four bundle markers echoed.
+
+---
+
 BASE: reviewed/R43  
 HEAD: 33fa477  
 packages/conformance/src/registry/security.ts  

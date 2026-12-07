@@ -1,3 +1,43 @@
+# External review of R85, gemini, 2026-12-07
+
+A review of R85 (a security scan's coverage is held to what the tree holds,
+rule by rule and path by path) by the Gemini family, from the bundle alone.
+Each finding is verified in the companion file
+`2026-12-07-R85-scan-coverage-held-triage.md`. Everything below the rule is
+the reviewer's reply as the runner wrote it, unedited.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini.
+  A direct `generateContent` API call to `gemini-4-neon`, offering no tools.
+  `cleanRoom` is `null` because an API call loads no local configuration.
+  This is the second run against this bundle. The first was `FAILED`: HTTP
+  402, the key's prepaid balance was empty, and no reply came back. Its
+  manifest is kept as
+  `2026-12-07-R85-scan-coverage-held-review-gemini.attempt-1.run.json`.
+- **Cross-family agreement:** gemini-4 was raised by Codex too (codex-2).
+  gemini-1, 2, 3, 5, 6 and 7 were raised by Gemini alone. gemini-5 and
+  codex-3 both concern links and are different mechanisms.
+- **Date:** 2026-12-07
+- **Bundle:** `2026-12-07-R85-scan-coverage-held-review-bundle.txt`, SHA-256
+  `d8f41a0298aabc8914c95296206c4dae81426c7685b0467b0a9a6e13e75023d4`, base
+  `26c825b` (`reviewed/R43`), head `33fa477` (the unit branch with v2 merged
+  in). It held every new file in full and every modified file as a diff
+  showing each changed function whole, 26 sections. The decision records,
+  earlier reviews, the plan and the lockfile were excluded. Prompt:
+  `2026-12-07-R85-scan-coverage-held-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context
+  and made no lookups. This is a self-report and cannot be checked.
+- **Coverage, and any gap:** items 1 to 7 were each answered. Item 7 says
+  the adversarial framing fits the agent and overstates the operator's side,
+  where rule quality is out of scope.
+- **Citations:** line numbers refer to positions in the bundle and are hints.
+  Each finding was located by the function it names.
+- **Ingestion and echo:** 80,536 input tokens reported by Google's API
+  against a floor of 55,183; all four bundle markers echoed.
+
+---
+
 reviewed/R43
 33fa477
 packages/conformance/src/registry/security.ts
