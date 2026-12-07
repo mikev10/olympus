@@ -115,9 +115,12 @@ async function copyScanned(source: string, target: string, installed: readonly s
 }
 
 /**
- * Every regular file under `root` whose extension is one of `extensions`
+ * Every regular file and link under `root` whose extension is one of `extensions`
  * whatever its case, as `/`-separated paths relative to it, sorted. A file
- * named `UP.TS` is source as `up.ts` is (R83). A link is never followed.
+ * named `UP.TS` is source as `up.ts` is (R83). A link is never followed, and
+ * one named as source is source: the copy holds it as a link, a runtime can
+ * load it by that name, and a scanner that follows no link never lists it,
+ * so a tree that holds one is refused (R83 review, gemini-4).
  */
 async function filesWith(root: string, extensions: readonly string[]): Promise<string[]> {
   const wanted = new Set(extensions);
@@ -126,7 +129,7 @@ async function filesWith(root: string, extensions: readonly string[]): Promise<s
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) await visit(path);
-      else if (entry.isFile() && wanted.has(extname(entry.name).toLowerCase())) found.push(relative(root, path).split(sep).join('/'));
+      else if ((entry.isFile() || entry.isSymbolicLink()) && wanted.has(extname(entry.name).toLowerCase())) found.push(relative(root, path).split(sep).join('/'));
     }
   };
   if (wanted.size > 0) await visit(root);
