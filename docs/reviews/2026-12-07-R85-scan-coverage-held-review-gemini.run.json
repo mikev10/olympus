@@ -17,32 +17,32 @@
     ]
   },
   "cleanRoom": null,
-  "exitCode": 1,
+  "exitCode": 0,
   "timedOut": false,
-  "startedAt": "2026-12-07T15:08:35.192Z",
-  "endedAt": "2026-12-07T15:08:35.413Z",
-  "durationMs": 221,
+  "startedAt": "2026-12-07T18:07:58.950Z",
+  "endedAt": "2026-12-07T18:12:50.688Z",
+  "durationMs": 291738,
   "cliVersion": "api:generativelanguage/v1beta",
-  "modelReported": null,
-  "tokenUsage": null,
+  "modelReported": "gemini-4-neon",
+  "tokenUsage": {
+    "promptTokenCount": 80536,
+    "candidatesTokenCount": 3461,
+    "totalTokenCount": 114021,
+    "thoughtsTokenCount": 30024
+  },
   "payloadSha256": "86de494520c9d639d7e5e35753ee2797fc409990e83e6ed21dd953481c9f562e",
   "payloadBytes": 275917,
   "ingestion": {
-    "kind": "unreported",
+    "kind": "complete",
+    "inputTokens": 80536,
     "floor": 55183
   },
   "postRunFileCount": null,
   "recordedApprovalPolicy": null,
   "bundleSha256": "d8f41a0298aabc8914c95296206c4dae81426c7685b0467b0a9a6e13e75023d4",
   "integrity": {
-    "kind": "failed",
-    "absent": [
-      "base",
-      "head",
-      "finalSection",
-      "endNonce"
-    ]
+    "kind": "verified"
   },
-  "replySha256": null,
-  "outcome": "FAILED"
+  "replySha256": "57af0bdee81d3b3ec9cea682bc31aec280b97bf2dde7ce51ac56dbbc588468e1",
+  "outcome": "counted"
 }
