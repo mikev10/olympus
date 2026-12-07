@@ -149,6 +149,8 @@ invariantTest(
       expect(req.variableSuffix).toContain(LINE);
       expect(req.stablePrefix).not.toContain(REPORTED);
       expect(req.role.instructions).not.toContain(REPORTED);
+      // The grant the drafter is called with is the narrowed one, not only a record that says so (codex-4).
+      expect(req.tools).toStrictEqual(['Read']);
     }
     expect(above.asked.every((commit) => commit === above.baseCommit)).toBe(true);
 
@@ -158,10 +160,14 @@ invariantTest(
     for (const req of atL2.drafter.requests) {
       expect(req.variableSuffix).toContain(LINE);
       expect(req.stablePrefix).not.toContain(REPORTED);
+      // At L2 nothing was narrowed: the role's own grant.
+      expect(req.tools).toStrictEqual(['Read', 'Write']);
     }
 
     const stuck = await drivenAt('r44b-above-unnarrowed-', 3, false);
     expect(stuck.outcome).toBeInstanceOf(Error);
+    // This refusal and no other error (codex-4, gemini-4).
+    expect(String(stuck.outcome)).toMatch(/input from 'reported-checks' would narrow the run.*role 'test-critic' declares no narrowed scope/u);
     expect(await narrowings(stuck.vault, stuck.runId)).toHaveLength(0);
     expect((await stuck.vault.readRunState(stuck.runId)).narrowed).toBeNull();
     expect(stuck.drafter.requests.some((r) => `${r.stablePrefix}${r.variableSuffix}`.includes(REPORTED))).toBe(false);
