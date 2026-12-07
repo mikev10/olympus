@@ -22,7 +22,7 @@ import { isAbsolute, join, posix, relative, resolve, sep, win32 } from 'node:pat
 import type { SecurityCheckKind } from '@olympus-ai/integrity';
 import { materialize } from '@olympus-ai/readiness';
 import type { BuiltGraph } from './graph.js';
-import { removeDependencyTrees } from './install.js';
+import { removeDependencyTrees } from '@olympus-ai/adapters';
 import { adapterSetOf } from './run.js';
 import { scanTree } from './scan.js';
 import { isSecurityCheck, scannerFor } from './security.js';

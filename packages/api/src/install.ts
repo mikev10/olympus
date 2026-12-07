@@ -106,20 +106,6 @@ export interface InstallContext {
 }
 
 /**
- * Removes every directory or link in `tree` named as one of `installers`'
- * dependency trees, at any depth, and returns the paths removed. It is what
- * an install does first, so no check runs over a tree the base or a task
- * left; and it is all of an install a security scan reads, since the trees
- * an install then puts in are left out of the scan's copy (D-R36b-10). The
- * readiness pre-check calls it in an install's place (R64).
- */
-export async function removeDependencyTrees(tree: string, installers: readonly DependencyInstaller[]): Promise<string[]> {
-  const removed = await dependencyTrees(tree, treeNamer(installers));
-  for (const path of removed) await rm(join(tree, ...path.split('/')), { recursive: true, force: true });
-  return removed;
-}
-
-/**
  * Replaces every dependency tree in `tree` with the runtime's install of its
  * lockfile, made once per run for each set of inputs (D-R34-08). `tree` is a
  * tree the runtime built for checks to run over. A tree that declares
