@@ -641,13 +641,13 @@ order between them is settled before any of them is picked up.
 | R42 | Getting-started docs and readable readiness ([#147](https://github.com/mikev10/olympus/issues/147), [#144](https://github.com/mikev10/olympus/issues/144), [#142](https://github.com/mikev10/olympus/issues/142), [#133](https://github.com/mikev10/olympus/issues/133), [#331](https://github.com/mikev10/olympus/issues/331), [#354](https://github.com/mikev10/olympus/issues/354)) | M2 | R35, R36b | — |
 | R43 | Readiness installs from manifests, with granted hosts ([#160](https://github.com/mikev10/olympus/issues/160), [#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R1, R29, R34, R40 | — |
 | R44a | What a drafted check may be judged by ([#286](https://github.com/mikev10/olympus/issues/286), [#67](https://github.com/mikev10/olympus/issues/67), [#72](https://github.com/mikev10/olympus/issues/72), [#66](https://github.com/mikev10/olympus/issues/66)) | M2 | P7, R19, R60 | — |
-| R44b | What the critic and the test drafter are told ([#73](https://github.com/mikev10/olympus/issues/73), [#103](https://github.com/mikev10/olympus/issues/103)) | M2 | R7, R8b, R19 | — |
+| R44b | What the critic and the test drafter are told ([#103](https://github.com/mikev10/olympus/issues/103)) | M2 | R7, R8b, R19 | — |
 | R45 | Workspace repositories install ([#138](https://github.com/mikev10/olympus/issues/138)) | M2 | R34, R29 | — |
 | R46 | Release setup for the first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R35, R36b | — |
 | R47 | Security scanning beyond TypeScript ([#120](https://github.com/mikev10/olympus/issues/120), [#97](https://github.com/mikev10/olympus/issues/97)) | M2 | R13a, R17, R29 | — |
 | R48 | Code-scanning alerts as a bug-fix intake source ([#50](https://github.com/mikev10/olympus/issues/50)) | M3 | R16, R22 | — |
 | R49 | The store authenticates its own history ([#96](https://github.com/mikev10/olympus/issues/96)) | M3 | R13a, R41 | — |
-| R50 | A runner the change cannot reach ([#42](https://github.com/mikev10/olympus/issues/42)) | M3 | R15, R29 | — |
+| R50 | A runner the change cannot reach ([#42](https://github.com/mikev10/olympus/issues/42), [#160](https://github.com/mikev10/olympus/issues/160)) | M3 | R15, R29 | — |
 | R51 | Adapter sets after Python ([#113](https://github.com/mikev10/olympus/issues/113)) | M3 | R29, R47 | — |
 | R52 | The driver's CLI is current, and Code Mode is off ([#170](https://github.com/mikev10/olympus/issues/170), [#172](https://github.com/mikev10/olympus/issues/172)) | M2 | P5, R36a | — |
 | R53 | Harness integrity: the agent CLI by content, the image in evidence ([#169](https://github.com/mikev10/olympus/issues/169)) (opens with a contract amendment) | M2 | P5, R26, R9, R52 | — |
@@ -667,7 +667,7 @@ order between them is settled before any of them is picked up.
 | R67 | Committed directories named like dependency trees are judged or refused ([#203](https://github.com/mikev10/olympus/issues/203)) | M2 | R17, R34 | — |
 | R68 | Instruction files loaded during tool use are covered ([#206](https://github.com/mikev10/olympus/issues/206)) | M2 | R24, R38, R52 | — |
 | R69 | A Python build runs its tests in its own sandbox ([#241](https://github.com/mikev10/olympus/issues/241)) | M2 | R29, R57 | — |
-| R70 | The benchmark can tell two critics apart, and a real model builds ([#227](https://github.com/mikev10/olympus/issues/227), [#223](https://github.com/mikev10/olympus/issues/223)) | M2 | R7, R19, R54 | — |
+| R70 | The benchmark can tell two critics apart, and a real model builds ([#227](https://github.com/mikev10/olympus/issues/227), [#223](https://github.com/mikev10/olympus/issues/223), [#73](https://github.com/mikev10/olympus/issues/73)) | M2 | R7, R19, R54 | — |
 | R71 | A committed benchmark result is bound to the run that produced it ([#228](https://github.com/mikev10/olympus/issues/228)) | M2 | R7, R38, R54 | — |
 | R72 | The Codex driver's tiers, chosen by the benchmark ([#236](https://github.com/mikev10/olympus/issues/236)) | M2 | P13, R7, R14, R26, R70 | — |
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14 | — |
@@ -685,6 +685,8 @@ order between them is settled before any of them is picked up.
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path ([#345](https://github.com/mikev10/olympus/issues/345), [#350](https://github.com/mikev10/olympus/issues/350), [#351](https://github.com/mikev10/olympus/issues/351), [#352](https://github.com/mikev10/olympus/issues/352)) | M2 | R83 | — |
 | R86 | The paid benchmark run takes its harness and its cap from the base branch ([#353](https://github.com/mikev10/olympus/issues/353)) | M2 | R78 | — |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else ([#355](https://github.com/mikev10/olympus/issues/355)) | M2 | R84 | — |
+| R88 | Hosts a build or a generation step may reach, granted by policy ([#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R43, R34 | — |
+| R89 | The install refuses a file where a dependency tree belongs ([#365](https://github.com/mikev10/olympus/issues/365)) | M2 | R43 | — |
 
 ### R1 — Readiness
 
@@ -3610,6 +3612,13 @@ authenticated and held to the base.
 **Why M3:** the registry already places it beside the L3 canary, which
 needs the same trusted runner.
 
+A readiness scan reads the same reports, so its test probes carry the same
+limit: a suite's own process can write the report that judges it, and a
+build can write a file a later tool loads. [#160](https://github.com/mikev10/olympus/issues/160) asked for that to end;
+R43 delivered its other two points and recorded this one as a limit with
+this unit as its owner. The runner this unit builds is the one the scan's
+test probes use (D-A-BL-16).
+
 ### R51 — Adapter sets after Python
 
 Issue [#113](https://github.com/mikev10/olympus/issues/113). R29 delivered
@@ -4212,6 +4221,12 @@ iterations or parks (#223).
 
 - The six control trials' findings are read and classified first. The
   controls, the rubric, or the count of controls changes on that evidence.
+- What R44b left of [#73](https://github.com/mikev10/olympus/issues/73) (D-A-BL-14): R44b found that at `fast` the
+  critic's answers were sound and the reader refused their form, and fixed
+  the reader. The `deep` results of 2026-11-24 kept no answer text, so
+  whether they had the same cause is not known. The critic arm now keeps the
+  text of a refused answer, so this unit's first `deep` run says, and #73
+  closes on that evidence or is fixed here.
 - An arm in which a real driver builds a small set of tasks through the
   line, reporting attempts per station, parks and metered cost per model,
   each with its sample size. The set includes at least one edge case, one
@@ -4798,7 +4813,10 @@ daemon against a stall no step makes today, added on 2026-11-28 when R77
 merged), R81 (the registry's reports: this repository's own CI, on no
 operator's path; added on 2026-11-28, D-A-BL-01), R86 (the paid benchmark
 run: this repository's own CI, started only by the maintainer's label; added
-on 2026-12-06, D-A-BL-11). The M3 units follow as
+on 2026-12-06, D-A-BL-11), R88 (hosts a build may reach: the scan names the
+refused host today, and the grant is new; added on 2026-12-07, D-A-BL-16),
+R89 (a file where a dependency tree belongs: it fails closed today; added
+on 2026-12-07, D-A-BL-16). The M3 units follow as
 the dependency table orders them.
 
 A unit found necessary for daily use that is not in the seventeen is added
@@ -5093,6 +5111,77 @@ other than the ones each auditor declares today.
 is evidence that the advisory host was asked and found nothing. For pnpm,
 the stack this repository itself uses, one half of that is met by fetching
 the tool.
+
+### The backlog after R43: what its merge left open
+
+Placed on 2026-12-07, after R43 merged (#362, `reviewed/R43`). R43 narrowed
+[#141](https://github.com/mikev10/olympus/issues/141) and delivered two of [#160](https://github.com/mikev10/olympus/issues/160)'s three points, and its external
+review found one defect in the install the line shares that no open unit
+owns ([#365](https://github.com/mikev10/olympus/issues/365)). Each is placed here (D-A-BL-16). The specs are written
+when the units start and verified against the code then.
+
+### R88 — Hosts a build or a generation step may reach, granted by policy
+
+Issue [#141](https://github.com/mikev10/olympus/issues/141). R43 lets the scan's install reach the hosts in the
+policy's `installRegistries` and names a host the proxy refused. Every
+other sandbox of a scan runs with no network, and the install runs with
+lifecycle scripts off. A repository whose build fetches at build time, or
+whose client is generated by a script that downloads (Prisma's engines,
+fonts fetched by a Next.js build), is still held at L0, and its operator
+has no grant to write.
+
+What the unit delivers:
+
+- A policy grant for the hosts a build or a generation step may reach,
+  apart from `installRegistries`, absent by default. Whether it is one
+  list or one per step, and what the field is called, is decided at start.
+- The grant applies to the line's own step and to the scan's probe alike:
+  the ceiling describes a build a run can repeat, which is why R43 did not
+  give egress to the scan's build alone (A-R43-01).
+- How a generation step runs at all, with install scripts off, is decided
+  at start, by running each way on a Prisma fixture: at least a declared
+  step that runs after the install under the grant, and leaving it to the
+  repository's build script.
+- A probe whose sandbox was refused a host names it from the proxy's log,
+  as `build.install` does since R43.
+- Assertions on the real path: with no grant the build's sandbox is given
+  no network; with a grant it reaches that host and no other; each fails
+  when its check is deleted.
+
+**Out of scope:** hosts for test runs; browser downloads (R3's image owns
+the browser); a default list of well-known hosts.
+
+**Depends on:** R43, R34.
+
+**Why M2, and after the publish:** since R43 the report says which host
+was refused, so an operator sees a true L0 with its reason. Letting a
+repository's own code reach the network is a new grant with its own risks,
+and it is not hurried in before the publish.
+
+### R89 — The install refuses a file where a dependency tree belongs
+
+Issue [#365](https://github.com/mikev10/olympus/issues/365). The shared install collects directories and links named
+as a dependency tree, so a regular file named `node_modules` or `.venv`
+is left in place, and placing the installed tree over it throws. R43 made
+the scan report `build.install` as absent in that case. The line's install
+still ends on the thrown error.
+
+What the unit delivers:
+
+- The install's plan refuses a tree that holds anything but a directory or
+  a link under a dependency tree's name, with a reason that names the
+  path, for a run and for a scan alike. Whether to remove such a file
+  instead is decided at start; the line's workspace is the operator's.
+- An assertion on the real path through the line, which fails when the
+  refusal is deleted.
+
+**Out of scope:** any other change to what the install removes or places.
+
+**Depends on:** R43.
+
+**Why M2, and after the publish:** it fails closed today. Nothing passes
+that should not; a run ends on an error where a refusal with a reason is
+owed.
 
 ## Working Rules
 

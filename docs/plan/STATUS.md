@@ -83,7 +83,7 @@ node scripts/unit-status.ts
 | R42 | Getting-started docs and readable readiness | M2 | R35, R36b | **open** |
 | R43 | Readiness installs from manifests, with granted hosts | M2 | R1, R29, R34, R40 | done |
 | R44a | What a drafted check may be judged by | M2 | P7, R19, R60 | done |
-| R44b | What the critic and the test drafter are told | M2 | R7, R8b, R19 | **open** |
+| R44b | What the critic and the test drafter are told | M2 | R7, R8b, R19 | done |
 | R45 | Workspace repositories install | M2 | R34, R29 | done |
 | R46 | Release setup for the first v2 publish | M2 | R35, R36b | **open** |
 | R47 | Security scanning beyond TypeScript | M2 | R13a, R17, R29 | done |
@@ -127,3 +127,5 @@ node scripts/unit-status.ts
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path | M2 | R83 | **open** |
 | R86 | The paid benchmark run takes its harness and its cap from the base branch | M2 | R78 | **open** |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else | M2 | R84 | **open** |
+| R88 | Hosts a build or a generation step may reach, granted by policy | M2 | R43, R34 | **open** |
+| R89 | The install refuses a file where a dependency tree belongs | M2 | R43 | **open** |
