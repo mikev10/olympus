@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 export const CORPUS_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'corpus');
 
 /** The corpus a result is measured against unless a caller names another. */
-export const CURRENT_CORPUS = 'v2';
+export const CURRENT_CORPUS = 'v3';
 
 export type ItemKind = 'seeded' | 'control';
 export type Tier = 'deterministic' | 'model';

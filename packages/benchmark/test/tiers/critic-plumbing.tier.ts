@@ -46,7 +46,7 @@ let image: string;
 beforeAll(async () => {
   base = await mkdtemp(join(tmpdir(), 'benchmark-critic-'));
   bench = await openBench(base);
-  corpus = await loadCorpus(process.env.BENCHMARK_CORPUS ?? 'v1');
+  corpus = await loadCorpus(process.env.BENCHMARK_CORPUS);
   // A driver call runs only in an image named by its content (A-R53-01).
   image = await imageId(BASE_IMAGE, { pull: true });
 });

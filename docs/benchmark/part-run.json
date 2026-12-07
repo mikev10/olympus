@@ -1,1 +1,1 @@
-{ "items": ["sound-spec", "tests-follow-spec"], "arms": ["critic"] }
+{ "corpus": "v3", "items": ["sound-spec", "tests-follow-spec"], "arms": ["critic"] }
