@@ -192,6 +192,12 @@ describe('a run held to part of the corpus (R44b)', () => {
     await expect(modelTier(options({ only: { items: ['no-such-item'] }, calls: { alone, critic: counting } }))).rejects.toThrow(/holds no no-such-item; nothing was run/);
     await expect(modelTier(options({ only: { items: [built.id], arms: ['critic'] }, calls: { alone, critic: counting } }))).rejects.toThrow(/runs drafted items alone/);
     await expect(modelTier(options({ only: { arms: [] }, calls: { alone, critic: counting } }))).rejects.toThrow(/nothing was run/);
+    // Both arms asked for by name over an item no critic reads: refused, not an empty critic arm (gemini-5).
+    await expect(modelTier(options({ only: { items: [built.id], arms: ['alone', 'critic'] }, calls: { alone, critic: counting } }))).rejects.toThrow(/none of .* is a drafted item; nothing was run/);
+    // With no arm named, the run is the other arm's alone, and its record says so.
+    const lone = await modelTier(options({ only: { items: [built.id] }, calls: { alone, critic: counting } }));
+    expect(lone.result.run?.only?.arms).toStrictEqual(['alone']);
+    expect(lone.result.arms.critic).toBeUndefined();
     expect(calls).toBe(0);
   });
 });

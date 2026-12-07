@@ -151,7 +151,11 @@ function held(corpus: Corpus, only: ModelTierOptions['only']): { items: readonly
   const items = corpus.items.filter((i) => ids.includes(i.id));
   const undrafted = arms.includes('critic') ? items.filter((i) => i.tier !== 'model') : [];
   if (undrafted.length > 0 && !arms.includes('alone')) throw new Error(`benchmark: the critic arm runs drafted items alone, and ${undrafted.map((i) => i.id).join(', ')} ${undrafted.length === 1 ? 'is' : 'are'} not; nothing was run`);
-  return { items, arms: MODEL_ARMS.filter((a) => arms.includes(a)), narrowed: true };
+  // The critic arm needs a drafted item, or it runs nothing and its result reads as an arm that ran (gemini-5):
+  // asked for by name, that is refused; left to the default, the run is the other arm's alone and says so.
+  const drafted = items.some((i) => i.tier === 'model');
+  if (!drafted && only?.arms?.includes('critic') === true) throw new Error(`benchmark: the critic arm was asked for and none of ${items.map((i) => i.id).join(', ')} is a drafted item; nothing was run`);
+  return { items, arms: MODEL_ARMS.filter((a) => arms.includes(a) && (drafted || a !== 'critic')), narrowed: true };
 }
 
 /**
