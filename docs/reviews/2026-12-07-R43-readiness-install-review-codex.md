@@ -1,3 +1,18 @@
+# External review of R43, codex, 2026-12-07
+
+An adversarial review of R43 (readiness installs from manifests, with granted hosts), from the committed prompt and bundle alone. What was done with each finding is in `2026-12-07-R43-readiness-install-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex.
+  A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** gemini raised too: codex-1 (a build can replace the tools later probes run; gemini-1), codex-2 (Node.js probes run after a refused install; part of gemini-1), codex-3 (preflight misses indirectly affected entries; gemini-2), codex-5 (gaps in the three assertions; gemini-3 and gemini-4). Raised by codex alone: codex-4 (partial discovery in preflight), codex-6 (a failed teardown reads as an empty log).
+- **Date:** 2026-12-07
+- **Bundle:** `2026-12-07-R43-readiness-install-review-bundle.txt`, SHA-256 `b0ba96eca29dba8843c5a577274193660fea91bf0331a3dcd5402a3e1158297a`, base `55a9464` (`reviewed/R83`), head `54a6617` (the unit branch as shipped, with v2 merged in). It held the commit list, the diff of the range, and the source of every changed file in 20 sections; it excluded `docs/reviews/` and lockfiles. The range also carries v2 commits merged into the branch, among them the preflight tooling change #360, which is not this unit's work. Prompt: `2026-12-07-R43-readiness-install-review-prompt.txt`.
+- **Prior context and lookups:** it stated it had no prior project context, performed no external lookups, and executed no tests. That is a self-report and cannot be independently verified.
+- **Coverage, and any gap:** the reply does not number its answers to the prompt's seven items. Items 1, 2, 3 and 5 are answered through the six findings; item 4 (language escape hatches) with "none found reachable from committed files"; item 6 (sound mechanisms) with a list; item 7 (the framing) with a closing paragraph that accepts it and names what it cannot establish. None was left empty.
+- **Citations:** line numbers refer to positions in the bundle, not the repository. They are hints, and every finding was located by its construct.
+
 BASE: reviewed/R83  
 HEAD: 54a6617  
 scripts/test/local-check.test.ts  

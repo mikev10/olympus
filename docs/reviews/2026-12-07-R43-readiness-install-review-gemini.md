@@ -1,3 +1,18 @@
+# External review of R43, gemini, 2026-12-07
+
+An adversarial review of R43 (readiness installs from manifests, with granted hosts), from the committed prompt and bundle alone. What was done with each finding is in `2026-12-07-R43-readiness-install-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini.
+  A direct `generateContent` API call to `gemini-4-neon`, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration.
+- **Cross-family agreement:** codex raised too: gemini-1 (a build can replace the tools later probes run, and Node.js probes run after a refused install; codex-1 and codex-2), gemini-2 (preflight misses indirectly affected entries; codex-3), gemini-3 and gemini-4 (gaps and wording coupling in the three assertions; codex-5). Raised by gemini alone: gemini-5 (a regular file named as a dependency tree), gemini-6 (the install's teardown is unguarded), gemini-7 (a stale shard report), and within gemini-3 the point that nothing exercises the host's wiring.
+- **Date:** 2026-12-07
+- **Bundle:** `2026-12-07-R43-readiness-install-review-bundle.txt`, SHA-256 `b0ba96eca29dba8843c5a577274193660fea91bf0331a3dcd5402a3e1158297a`, base `55a9464` (`reviewed/R83`), head `54a6617` (the unit branch as shipped, with v2 merged in). It held the commit list, the diff of the range, and the source of every changed file in 20 sections; it excluded `docs/reviews/` and lockfiles. The range also carries v2 commits merged into the branch, among them the preflight tooling change #360, which is not this unit's work. Prompt: `2026-12-07-R43-readiness-install-review-prompt.txt`.
+- **Prior context and lookups:** it stated "Prior context: none. Lookups performed: none." That is a self-report and cannot be independently verified.
+- **Coverage, and any gap:** items 1, 2, 3 and 5 are answered through the seven findings; item 4 (language escape hatches), item 6 (sound mechanisms) and item 7 (the framing) each have a direct answer, and item 7 names a blind spot in the framing: the host's wiring. None was left empty.
+- **Citations:** line numbers refer to positions in the bundle, not the repository. They are hints, and every finding was located by its construct.
+
 reviewed/R83
 54a6617
 scripts/test/local-check.test.ts
