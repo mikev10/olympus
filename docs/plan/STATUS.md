@@ -129,3 +129,4 @@ node scripts/unit-status.ts
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else | M2 | R84 | **open** |
 | R88 | Hosts a build or a generation step may reach, granted by policy | M2 | R43, R34 | **open** |
 | R89 | The install refuses a file where a dependency tree belongs | M2 | R43 | **open** |
+| R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | **open** |

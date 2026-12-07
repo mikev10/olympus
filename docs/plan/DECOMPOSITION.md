@@ -687,6 +687,7 @@ order between them is settled before any of them is picked up.
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else ([#355](https://github.com/mikev10/olympus/issues/355)) | M2 | R84 | — |
 | R88 | Hosts a build or a generation step may reach, granted by policy ([#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R43, R34 | — |
 | R89 | The install refuses a file where a dependency tree belongs ([#365](https://github.com/mikev10/olympus/issues/365)) | M2 | R43 | — |
+| R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | — |
 
 ### R1 — Readiness
 
@@ -4832,7 +4833,9 @@ run: this repository's own CI, started only by the maintainer's label; added
 on 2026-12-06, D-A-BL-11), R88 (hosts a build may reach: the scan names the
 refused host today, and the grant is new; added on 2026-12-07, D-A-BL-16),
 R89 (a file where a dependency tree belongs: it fails closed today; added
-on 2026-12-07, D-A-BL-16). The M3 units follow as
+on 2026-12-07, D-A-BL-16), R98 (the install store pruned: it grows by one
+install for each lockfile a host meets, and deleting it by hand is safe;
+added on 2026-12-07, D-A-BL-19). The M3 units follow as
 the dependency table orders them.
 
 A unit found necessary for daily use that is not in the seventeen is added
@@ -5198,6 +5201,39 @@ What the unit delivers:
 **Why M2, and after the publish:** it fails closed today. Nothing passes
 that should not; a run ends on an error where a refusal with a reason is
 owed.
+
+### R98 — The install store is pruned, and what a stopped publish left is removed
+
+Left open by R62 (D-A-BL-19). Since R62 a run publishes each install it
+makes to a store under the host's trees directory, and later runs take a
+copy. Nothing ever removes an install from it: the store grows by one
+install for every distinct lockfile, manifest set, installer and registry
+grant the host meets. A publish or a removal that stops half way also
+leaves a directory behind, under a name no run reads.
+
+What the unit delivers:
+
+- A bound on the store, set by the host and with a default, and a rule for
+  which installs go first when it is passed. What the bound counts, bytes or
+  age or both, and when pruning runs, are decided at start against the
+  code.
+- Removing an install never breaks a run that is reading it: a run whose
+  copy is cut short installs afresh, as R62 already has it, and an
+  assertion shows that with an install removed between two runs.
+- The directories a stopped publish or a stopped removal left are removed,
+  and never one a live publish is still writing.
+- An assertion for each, which fails when the behaviour is deleted.
+
+**Out of scope:** what an install is keyed by, how a stored install is
+verified, and what a run records of it, which are R62's; sharing the store
+with the readiness scan's or the nightly audit's installs; the copy an
+install makes into each tree its checks run over.
+
+**Depends on:** R62.
+
+**Why M2, and after the publish:** nothing is wrong with a run today. The
+store costs disk, slowly, and deleting `.installs` by hand is safe: the
+next run installs again.
 
 ## Working Rules
 
