@@ -64,6 +64,8 @@ export interface InstallRecord {
   /** The installer's image, `name@sha256:<digest>`, and the argument vectors it ran, in order (A-R29-02). */
   readonly image: string;
   readonly steps: ReadonlyArray<readonly string[]>;
+  /** The environment every step ran with, as its installer declares it: settings an installer reads from there decide the install as its arguments do (A-R84-01). */
+  readonly env: Readonly<Record<string, string>>;
   /** The lockfile installed, and the base's at the same path, or null where the base holds none. */
   readonly lockfileSha256: string;
   readonly baseLockfileSha256: string | null;

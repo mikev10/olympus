@@ -208,8 +208,13 @@ export interface DependencyAuditor {
    * auditor declares, and only where that exit agrees with what it found:
    * a clean report from an abnormal exit, or findings from a clean exit, is
    * not one. Never an empty list for a report it could not read (I5).
+   *
+   * `stderr` is the audit's standard error, read only to say why an output
+   * is not a report: an auditor that prints a failed request there and
+   * nothing to standard output would otherwise never name its host as
+   * unreachable (A-R84-01). No finding is ever read from it.
    */
-  parse(stdout: string, exitCode: number, lockfileText: string): { readonly ok: true; readonly findings: AuditFinding[] } | { readonly ok: false; readonly unreachable: boolean };
+  parse(stdout: string, exitCode: number, lockfileText: string, stderr: string): { readonly ok: true; readonly findings: AuditFinding[] } | { readonly ok: false; readonly unreachable: boolean };
 }
 
 /** A stack the runtime installs from its lockfile (A-R34-02, A-R29-02). */
@@ -260,8 +265,11 @@ export interface DependencyInstaller {
    * How the runtime parses the lockfile before `packages` reads it
    * (D-R34-07); `text` hands `packages` the lockfile's text, for a format
    * the installer reads itself (TOML, a requirements file).
+   * `yaml-documents` hands it a list, one entry for every YAML document the
+   * file holds, for a lockfile that is a stream of them (A-R84-01); a file
+   * where any document does not parse is refused before `packages` sees it.
    */
-  readonly format: 'json' | 'yaml' | 'text';
+  readonly format: 'json' | 'yaml' | 'yaml-documents' | 'text';
   /** The root manifest that declares this stack's dependencies; a tree holding it and no lockfile is refused. */
   readonly manifest: string;
   /** The root files copied into the install's sandbox, the lockfile among them. */
@@ -276,6 +284,17 @@ export interface DependencyInstaller {
    * copied as written.
    */
   readonly stripped: readonly string[];
+  /**
+   * One of `files` that holds settings its package manager reads, and the
+   * top-level keys of it an install keeps, or null (A-R84-01). The file is
+   * YAML and reaches the install's sandbox as a mapping of those keys and
+   * nothing else; one that does not parse, or is not a mapping, is refused.
+   * pnpm names `pnpm-workspace.yaml`: the workspace's packages, and the
+   * settings a frozen install compares against the lockfile, so that
+   * changing one fails the install. Every other setting there is the
+   * change's to write and is left out (I4).
+   */
+  readonly kept: { readonly file: string; readonly keys: readonly string[] } | null;
   /** The dependency trees the install writes, by directory name, found at any depth. */
   readonly trees: readonly string[];
   /** `name@sha256:<digest>`. */
