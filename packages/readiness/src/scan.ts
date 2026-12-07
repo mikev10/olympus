@@ -3,9 +3,12 @@
  *
  * The commit's tree is copied to a directory the scan owns (`tree.ts`), and
  * every executed probe runs in a fresh sandbox over that copy and nothing
- * else: no other mount, so no Vault (I1), and no network except the install,
- * which reaches the package registries named and no other host. The target
- * repository is read through git and never written (R1 §5).
+ * else: no other mount, so no Vault (I1), and no network. The install is the
+ * one the line performs (R34, R43): every dependency tree the commit holds is
+ * removed, and the installer runs in a sandbox of its own over a copy of the
+ * files it declares, with no lifecycle script, reaching the hosts policy
+ * grants and no other. The target repository is read through git and never
+ * written (R1 §5).
  *
  * A probe the sandbox stopped — a timeout, an output overrun, a provisioning
  * failure — is `indeterminate`, and derives as `absent` (I5).
@@ -14,7 +17,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildAdapterSet, JestAdapter, PIP_INSTALLER, PytestAdapter, PYTHON_IMAGE, UV_INSTALLER, VitestAdapter, type AdapterSet, type DependencyInstaller } from '@olympus-ai/adapters';
+import {
+  buildAdapterSet, inputFiles, JestAdapter, PIP_INSTALLER, placeDependencyTrees, planInstall, PytestAdapter, PYTHON_IMAGE, refusedHosts, removeDependencyTrees, runInstall, treeNamer,
+  UV_INSTALLER, VitestAdapter, type AdapterSet, type DependencyInstaller,
+} from '@olympus-ai/adapters';
 import type { EgressPolicy, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
 import picomatch from 'picomatch';
 import { deriveCeiling } from './derive.js';
@@ -25,10 +31,10 @@ import type { ProbeEvidence, ProbeId, ProbeOutcome, ProbeResult, ReadinessCeilin
 /** gitleaks, pinned by digest and declared once beside the scanner `verify` runs, so a scan's secret probe is the one its report names (R17). */
 export { SECRET_SCAN_IMAGE } from '@olympus-ai/adapters';
 
-/** The public npm registry, the one host an install reaches unless the caller names others. */
+/** The public npm registry: what a policy grants an npm or pnpm repository's install. A scan reaches it only where its caller names it. */
 export const NPM_REGISTRY: readonly string[] = ['registry.npmjs.org'];
 
-/** PyPI's index and the host its files are served from: where a Python repository's install reaches (R29). */
+/** PyPI's index and the host its files are served from: what a policy grants a Python repository's install (R29). */
 export { PYPI_REGISTRIES } from '@olympus-ai/adapters';
 
 /** The readiness term for a repository no scan has run on: explicit, never `undefined` (I4). */
@@ -72,10 +78,13 @@ export interface ScanOptions {
     /** How long a cold container may take to provision and answer before the dev-environment probe fails. */
     readonly coldProvisionMs: number;
   };
-  /** The hosts a Node.js install may reach. Every other host is refused by the sandbox's egress proxy. */
+  /**
+   * The hosts the install may reach: the policy's `installRegistries`, as the line's own install reads it (A-R34-01).
+   * Every other host is refused by the sandbox's egress proxy, and none granted installs nothing (I4).
+   */
   readonly registries: readonly string[];
-  /** The hosts a Python install may reach, in the Python image (R29). */
-  readonly pythonRegistries: readonly string[];
+  /** The installers the host's line runs, one of which the lockfile selects. Each declares its own pinned image. */
+  readonly installers: readonly DependencyInstaller[];
   /** The policy's protected-path globs. */
   readonly protectedPaths: readonly string[];
   readonly branchProtection: BranchProtectionChecker | null;
@@ -95,7 +104,6 @@ const DENY_ALL: EgressPolicy = { mode: 'deny-all', allow: [] };
 const AGENT_INSTRUCTIONS = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.github/copilot-instructions.md', '.cursorrules'];
 const SOURCE = /\.(?:[cm]?[jt]sx?)$/u;
 const LOCKFILES = { 'pnpm-lock.yaml': 'pnpm', 'package-lock.json': 'npm', 'npm-shrinkwrap.json': 'npm', 'yarn.lock': 'yarn' } as const;
-type Manager = (typeof LOCKFILES)[keyof typeof LOCKFILES];
 
 /** Runs `argv` with the copied tree as its working directory. The wrapper is part of the argv the report records. */
 function inTree(argv: readonly string[]): string[] {
@@ -104,6 +112,8 @@ function inTree(argv: readonly string[]): string[] {
 
 interface Context {
   readonly options: ScanOptions;
+  /** The scan's own directory, above everything a probe mounts. */
+  readonly base: string;
   readonly scanDir: string;
   readonly tree: string;
   readonly files: readonly string[];
@@ -124,7 +134,7 @@ export async function scan(options: ScanOptions): Promise<ReadinessReport> {
     const { files, skipped } = await materialize(options.checkout, commit, tree);
     await mkdir(join(scanDir, 'home'), { recursive: true });
     await mkdir(join(scanDir, 'out'), { recursive: true });
-    const ctx: Context = { options, scanDir, tree, files };
+    const ctx: Context = { options, base, scanDir, tree, files };
     const seen = new Map<ProbeId, Observation>();
     const record = (id: ProbeId, o: Observation) => { seen.set(id, o); return o; };
 
@@ -132,8 +142,7 @@ export async function scan(options: ScanOptions): Promise<ReadinessReport> {
     const manifest = await readManifest(tree, files);
     const adapters = await adapterSet(tree);
     const python = isPython(adapters, files);
-    const pinned = python ? await pythonPinned(tree, files) : { observation: pinnedManifest(manifest, files), installer: null };
-    const manager = record('build.pinned-manifest', pinned.observation).outcome === 'supported' ? managerOf(files) : null;
+    const pinned = record('build.pinned-manifest', python ? await pythonPinned(tree, files) : pinnedManifest(manifest, files)).outcome === 'supported';
     record('testing.adapter', adapterProbe(adapters));
     record('testing.enumerate', await enumerate(adapters, tree));
     record('testing.tamper-analysis', tamperAnalysis(adapters));
@@ -143,20 +152,21 @@ export async function scan(options: ScanOptions): Promise<ReadinessReport> {
     record('integrate.secret-scan', await secretScan(ctx));
     record('integrate.branch-protection', await branchProtection(options.branchProtection));
 
-    // Then the executed probes over an installed tree, each in its own fresh container.
+    // Then the executed probes over an installed tree, each in its own fresh container. Whatever the commit holds under
+    // a dependency tree's name goes first, lockfile or none: only the install's own trees are what a probe loads (D-R34-04).
+    await removeDependencyTrees(tree, options.installers);
     record('dev.cold-provision', await coldProvision(ctx));
     const framework = adapters.set?.test ?? null;
+    const installed = record('build.install', await install(ctx, pinned, python));
     if (python) {
-      const installed = record('build.install', await pythonInstall(ctx, pinned.installer));
       record('build.clean', installed.outcome === 'supported'
         ? judged(await execute(ctx, inTree(['.venv/bin/python', '-I', '-m', 'compileall', '-q', '-x', '/\\.venv/', '.']), { image: PYTHON_IMAGE }), 'every module compiled in a fresh container')
         : { outcome: 'absent', detail: 'nothing was installed, so no interpreter is there to compile with', evidence: { via: 'not-run', because: 'build.install' } });
       record('testing.green-at-base', await pythonSuite(ctx, framework, 'green'));
       record('testing.coverage', await pythonSuite(ctx, framework, 'coverage'));
     } else {
-      record('build.install', await install(ctx, manager));
-      const runner = manager === 'pnpm' ? ['corepack', 'pnpm'] : ['npm'];
-      record('build.clean', await build(ctx, manifest, runner));
+      // `npm run` whatever wrote the lockfile: it runs the script with the installed commands on its path and fetches nothing (D-R43-02).
+      record('build.clean', await build(ctx, manifest, ['npm']));
       record('testing.green-at-base', await suite(ctx, framework, 'green'));
       record('testing.coverage', await suite(ctx, framework, 'coverage'));
     }
@@ -206,11 +216,6 @@ function lockfilesIn(files: readonly string[]): Array<keyof typeof LOCKFILES> {
   return (Object.keys(LOCKFILES) as Array<keyof typeof LOCKFILES>).filter((name) => files.includes(name));
 }
 
-function managerOf(files: readonly string[]): Manager | null {
-  const [only] = lockfilesIn(files);
-  return only === undefined ? null : LOCKFILES[only];
-}
-
 function pinnedManifest(manifest: Manifest, files: readonly string[]): Observation {
   const evidence: ProbeEvidence = { via: 'static', read: 'the tree listing and package.json' };
   if (manifest.kind === 'none') return { outcome: 'absent', detail: 'the repository has no package.json at its root', evidence };
@@ -245,20 +250,20 @@ const PYTHON_LOCKFILES = ['uv.lock', 'requirements.txt', 'poetry.lock', 'Pipfile
  * installer can verify by hash, as the line's own install requires (R34,
  * D-R29-05).
  */
-async function pythonPinned(tree: string, files: readonly string[]): Promise<{ readonly observation: Observation; readonly installer: DependencyInstaller | null }> {
+async function pythonPinned(tree: string, files: readonly string[]): Promise<Observation> {
   const evidence: ProbeEvidence = { via: 'static', read: 'the tree listing and the Python lockfile' };
   const locks = PYTHON_LOCKFILES.filter((name) => files.includes(name));
-  if (locks.length === 0) return { observation: { outcome: 'absent', detail: 'no uv.lock or hashed requirements.txt is committed, so a clean install cannot reproduce the dependencies', evidence }, installer: null };
-  if (locks.length > 1) return { observation: { outcome: 'absent', detail: `several lockfiles are committed (${locks.join(', ')}), and which is authoritative is not something to guess`, evidence }, installer: null };
+  if (locks.length === 0) return { outcome: 'absent', detail: 'no uv.lock or hashed requirements.txt is committed, so a clean install cannot reproduce the dependencies', evidence };
+  if (locks.length > 1) return { outcome: 'absent', detail: `several lockfiles are committed (${locks.join(', ')}), and which is authoritative is not something to guess`, evidence };
   const installer = [UV_INSTALLER, PIP_INSTALLER].find((i) => i.lockfile === locks[0]);
-  if (installer === undefined) return { observation: { outcome: 'absent', detail: `${locks.join('')} is a lockfile no installer reads`, evidence }, installer: null };
+  if (installer === undefined) return { outcome: 'absent', detail: `${locks.join('')} is a lockfile no installer reads`, evidence };
   const read = installer.packages(await readFile(join(tree, installer.lockfile), 'utf8'));
-  if (!read.ok) return { observation: { outcome: 'absent', detail: read.reason, evidence }, installer: null };
+  if (!read.ok) return { outcome: 'absent', detail: read.reason, evidence };
   const unverifiable = read.packages.filter((p) => p.unverifiable !== null);
   if (unverifiable.length > 0) {
-    return { observation: { outcome: 'absent', detail: `${installer.lockfile} does not pin every package by a hash an install can verify: ${unverifiable.slice(0, 3).map((p) => `${p.key} (${p.unverifiable ?? ''})`).join('; ')}`, evidence }, installer: null };
+    return { outcome: 'absent', detail: `${installer.lockfile} does not pin every package by a hash an install can verify: ${unverifiable.slice(0, 3).map((p) => `${p.key} (${p.unverifiable ?? ''})`).join('; ')}`, evidence };
   }
-  return { observation: { outcome: 'supported', detail: `dependencies are pinned by ${installer.lockfile}`, evidence }, installer };
+  return { outcome: 'supported', detail: `dependencies are pinned by ${installer.lockfile}`, evidence };
 }
 
 async function adapterSet(tree: string): Promise<Adapters> {
@@ -373,39 +378,50 @@ async function execute(
     limits: { ...options.limits, wallClockMs: spec.wallClockMs ?? options.timeouts.probeMs },
     user: { ...options.user },
   };
-  const evidence = (run: Ran['evidence']['run']): Ran['evidence'] => ({ via: 'executed', argv: [...argv], image, run });
+  const evidence = (run: Ran['evidence']['run'], refused: readonly string[]): Ran['evidence'] => ({ via: 'executed', argv: [...argv], image, run, refusedHosts: refused });
   const started = performance.now();
   let handle: SandboxHandle;
   try {
     handle = await options.provider.provision(sandbox);
   } catch (error) {
-    return { evidence: evidence({ kind: 'stopped', reason: `the sandbox could not be provisioned: ${message(error)}`, durationMs: elapsed(started) }), output: '' };
+    return { evidence: evidence({ kind: 'stopped', reason: `the sandbox could not be provisioned: ${message(error)}`, durationMs: elapsed(started) }, []), output: '' };
   }
+  let run: Ran['evidence']['run'];
+  let output = '';
   try {
     const result = await options.provider.exec(handle, [...argv], { env: { ...ENV, ...spec.env } });
-    const outputSha256 = createHash('sha256').update(result.stdout).update('\0').update(result.stderr).digest('hex');
-    return {
-      evidence: evidence({ kind: 'exited', exitCode: result.exitCode, durationMs: result.durationMs, outputSha256 }),
-      output: `${result.stdout}\n${result.stderr}`.trim(),
-    };
+    run = { kind: 'exited', exitCode: result.exitCode, durationMs: result.durationMs, outputSha256: outputSha256(result.stdout, result.stderr) };
+    output = `${result.stdout}\n${result.stderr}`.trim();
   } catch (error) {
-    return { evidence: evidence({ kind: 'stopped', reason: message(error), durationMs: elapsed(started) }), output: '' };
-  } finally {
-    try {
-      await options.provider.destroy(handle);
-    } catch {
-      // A sandbox its wall clock ended is already gone; the observation above stands either way.
-    }
+    run = { kind: 'stopped', reason: message(error), durationMs: elapsed(started) };
   }
+  let refused: string[] = [];
+  try {
+    // What the sandbox's proxy refused is the proxy's own log, read once it has stopped: never the command's account of it (I2).
+    refused = refusedHosts((await options.provider.destroy(handle)).egress);
+  } catch {
+    // A sandbox its wall clock ended is already gone; the observation above stands either way.
+  }
+  return { evidence: evidence(run, refused), output };
+}
+
+function outputSha256(stdout: string, stderr: string): string {
+  return createHash('sha256').update(stdout).update('\0').update(stderr).digest('hex');
+}
+
+/** What a failed probe's detail says of the hosts its sandbox's proxy refused, or nothing where it refused none. */
+function refusal(hosts: readonly string[], grant: string): string {
+  return hosts.length === 0 ? '' : `; the sandbox's proxy refused ${hosts.join(', ')}, which ${grant}`;
 }
 
 /** Exit 0 is supported; any other exit is absent; a stopped run is indeterminate. */
 function judged(ran: Ran, what: string): Observation {
   const { run } = ran.evidence;
-  if (run.kind === 'stopped') return { outcome: 'indeterminate', detail: `${what} did not finish: ${run.reason}`, evidence: ran.evidence };
+  const refused = refusal(ran.evidence.refusedHosts, 'no step of a scan but the install is granted');
+  if (run.kind === 'stopped') return { outcome: 'indeterminate', detail: `${what} did not finish: ${run.reason}${refused}`, evidence: ran.evidence };
   if (run.exitCode === 0) return { outcome: 'supported', detail: `${what} exited 0`, evidence: ran.evidence };
   const missing = run.exitCode === 127 ? ' (command not found)' : '';
-  return { outcome: 'absent', detail: `${what} exited ${String(run.exitCode)}${missing}: ${tail(ran.output)}`, evidence: ran.evidence };
+  return { outcome: 'absent', detail: `${what} exited ${String(run.exitCode)}${missing}: ${tail(ran.output)}${refused}`, evidence: ran.evidence };
 }
 
 async function secretScan(ctx: Context): Promise<Observation> {
@@ -432,36 +448,49 @@ async function coldProvision(ctx: Context): Promise<Observation> {
   return judgedRun.outcome === 'supported' ? { ...judgedRun, detail: `a cold container provisioned and answered in ${String(took)}ms` } : judgedRun;
 }
 
-async function install(ctx: Context, manager: Manager | null): Promise<Observation> {
-  if (manager === null) {
-    return { outcome: 'absent', detail: 'there is no single pinned manifest to install from', evidence: { via: 'not-run', because: 'build.pinned-manifest' } };
+/**
+ * The install the line performs, over the scan's copy (R34, R43): the
+ * installer the root's lockfile selects, in its own pinned image, over a copy
+ * of the files it declares and nothing else of the tree, with no lifecycle
+ * script, reaching the hosts policy grants. What it wrote is checked as the
+ * line checks it, then placed in the copy for the probes that follow. A plan
+ * that is refused provisions nothing.
+ */
+async function install(ctx: Context, pinned: boolean, python: boolean): Promise<Observation> {
+  const { options } = ctx;
+  if (!pinned) {
+    const what = python ? 'there is no single pinned Python lockfile to install from' : 'there is no single pinned manifest to install from';
+    return { outcome: 'absent', detail: what, evidence: { via: 'not-run', because: 'build.pinned-manifest' } };
   }
-  if (manager === 'yarn') {
-    return { outcome: 'indeterminate', detail: 'a yarn install is not one this scan performs; the install is not established', evidence: { via: 'static', read: 'yarn.lock' } };
-  }
-  const argv = manager === 'pnpm' ? ['corepack', 'pnpm', 'install', '--frozen-lockfile'] : ['npm', 'ci', '--no-audit', '--no-fund'];
-  const ran = await execute(ctx, inTree(argv), {
-    egress: { mode: 'allowlist', allow: [...ctx.options.registries] },
-    wallClockMs: ctx.options.timeouts.installMs,
+  const read: ProbeEvidence = { via: 'static', read: 'the lockfile at the root, and the hosts the policy grants an install' };
+  const plan = await planInstall(ctx.tree, options.installers, options.registries);
+  if (plan.kind === 'none') return { outcome: 'absent', detail: 'the root holds no lockfile and no manifest an installer reads, so nothing was installed', evidence: read };
+  if (plan.kind === 'refused') return { outcome: 'absent', detail: `nothing was installed: ${plan.reason}`, evidence: read };
+  const { installer } = plan;
+  const work = join(ctx.base, 'install');
+  const inputs = await inputFiles(ctx.tree, installer, treeNamer(options.installers));
+  const started = performance.now();
+  const ran = await runInstall({
+    plan, tree: ctx.tree, inputs, work, sandbox: options.provider,
+    registries: options.registries,
+    limits: { ...options.limits, wallClockMs: options.timeouts.installMs },
+    user: options.user,
   });
-  return judged(ran, `${manager} install from the lockfile`);
-}
-
-/** The declared installer's steps, each in turn over the scan's copy, in the installer's image, reaching PyPI alone (D-R29-09). */
-async function pythonInstall(ctx: Context, installer: DependencyInstaller | null): Promise<Observation> {
-  if (installer === null) {
-    return { outcome: 'absent', detail: 'there is no single pinned Python lockfile to install from', evidence: { via: 'not-run', because: 'build.pinned-manifest' } };
+  const refused = refusedHosts(ran.egress);
+  const argv = [...(ran.step?.argv ?? installer.steps.at(0) ?? [])];
+  const run: Ran['evidence']['run'] = ran.step?.run.kind === 'exited'
+    ? { kind: 'exited', exitCode: ran.step.run.exitCode, durationMs: ran.step.run.durationMs, outputSha256: outputSha256(ran.step.run.stdout, ran.step.run.stderr) }
+    : { kind: 'stopped', reason: ran.step?.run.reason ?? (ran.ok ? 'the installer declares no step' : ran.reason), durationMs: elapsed(started) };
+  // A copy that was refused before any sandbox was asked for ran nothing, and its evidence says what was read.
+  const evidence: ProbeEvidence = !ran.ok && ran.at === 'install' && ran.step === null ? read : { via: 'executed', argv, image: installer.image, run, refusedHosts: refused };
+  const what = `${installer.stack} install from ${installer.lockfile}, over a copy of the ${String(inputs.length)} file(s) it declares`;
+  if (ran.ok) {
+    if (ran.step === null) return { outcome: 'absent', detail: `${what}: the installer declares no step`, evidence: read };
+    await placeDependencyTrees(work, ran.trees, ctx.tree);
+    return { outcome: 'supported', detail: `${what}, exited 0`, evidence };
   }
-  let last: Observation | undefined;
-  for (const step of installer.steps) {
-    // The installer's cache is under /tmp, which a fresh container holds empty; its HOME is the scan's.
-    const env = { ...installer.env, HOME: `${MOUNT}/home` };
-    last = judged(await execute(ctx, inTree(step), {
-      image: installer.image, env, egress: { mode: 'allowlist', allow: [...ctx.options.pythonRegistries] }, wallClockMs: ctx.options.timeouts.installMs,
-    }), `${installer.stack} install from ${installer.lockfile} (${step.slice(0, 3).join(' ')})`);
-    if (last.outcome !== 'supported') return last;
-  }
-  return last ?? { outcome: 'absent', detail: 'the installer declares no step', evidence: { via: 'static', read: installer.lockfile } };
+  const stopped = ran.at === 'provision' || ran.step?.run.kind === 'stopped';
+  return { outcome: stopped ? 'indeterminate' : 'absent', detail: `${what}: ${ran.reason}${refusal(refused, "the policy's installRegistries does not grant")}`, evidence };
 }
 
 /**
