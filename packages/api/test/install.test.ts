@@ -279,9 +279,11 @@ describe('pnpm 12: two documents, and the workspace file (R84, A-R84-01)', () =>
 
   test('two documents are read as the package manager\'s record and the project, and only the project\'s packages are pinned', () => {
     expect(read(`${MANAGER}${PROJECT}`)).toEqual({ ok: true, packages: [{ key: 'a@1.0.0', integrity: HASH, unverifiable: null, link: null }] });
-    // One document is the project's, with or without the marker that opens it.
-    expect(read(PROJECT)).toEqual(read(PROJECT.replace('---\n', '')));
-    expect(read(PROJECT)).toMatchObject({ ok: true, packages: [{ key: 'a@1.0.0' }] });
+    // One document with no marker is the project's. Behind a marker pnpm reads it as its own record and finds no lockfile (run in the pinned image, codex-7).
+    expect(read(PROJECT.replace('---\n', ''))).toMatchObject({ ok: true, packages: [{ key: 'a@1.0.0' }] });
+    expect(refused(PROJECT)).toMatch(/opens with a document marker and holds no second document/);
+    // pnpm reads a lockfile checked out with CRLF line endings, or behind a byte-order mark, as the same two documents.
+    expect(read(`\uFEFF${MANAGER}${PROJECT}`.replaceAll('\n', '\r\n'))).toEqual(read(`${MANAGER}${PROJECT}`));
   });
 
   test('this repository\'s own lockfile is read, every package hashed and every link to a member', async () => {
@@ -344,8 +346,8 @@ describe('pnpm 12: two documents, and the workspace file (R84, A-R84-01)', () =>
   test('a workspace file that does not parse, or is not a mapping, is refused; a file of that name below the root is no settings file', () => {
     expect(installInput(PNPM_INSTALLER, 'pnpm-workspace.yaml', Buffer.from('packages: [\n'))).toMatchObject({ ok: false, reason: expect.stringMatching(/pnpm-workspace\.yaml is not YAML/) as unknown });
     expect(installInput(PNPM_INSTALLER, 'pnpm-workspace.yaml', Buffer.from('- packages/*\n'))).toMatchObject({ ok: false, reason: expect.stringMatching(/not a YAML mapping/) as unknown });
-    expect(installInput(PNPM_INSTALLER, 'pnpm-workspace.yaml', Buffer.from(''))).toMatchObject({ ok: false, reason: expect.stringMatching(/not a YAML mapping/) as unknown });
-    expect(installInput(PNPM_INSTALLER, 'pnpm-workspace.yaml', Buffer.from('packages:\n  - a\n---\nmodulesDir: mods\n'))).toMatchObject({ ok: false, reason: expect.stringMatching(/is not YAML/) as unknown });
+    expect(installInput(PNPM_INSTALLER, 'pnpm-workspace.yaml', Buffer.from(''))).toMatchObject({ ok: false, reason: expect.stringMatching(/holds 0 YAML documents/) as unknown });
+    expect(installInput(PNPM_INSTALLER, 'pnpm-workspace.yaml', Buffer.from('packages:\n  - a\n---\nmodulesDir: mods\n'))).toMatchObject({ ok: false, reason: expect.stringMatching(/holds 2 YAML documents/) as unknown });
     // npm keeps no settings file: one of that name is no input of its install, and nothing rewrites it.
     expect(NPM_INSTALLER.kept).toBeNull();
     expect(NPM_INSTALLER.files).not.toContain('pnpm-workspace.yaml');
@@ -358,5 +360,44 @@ describe('pnpm 12: two documents, and the workspace file (R84, A-R84-01)', () =>
     expect(PNPM_INSTALLER.failure('Error: ERR_PNPM_TARBALL_INTEGRITY')).toMatch(/integrity hash/);
     expect(PNPM_INSTALLER.failure('Error: ERR_PNPM_TARBALL_FETCH_TARBALL\n  ├─▶ client error (Connect)')).toMatch(/could not be reached/);
     expect(PNPM_INSTALLER.failure('Error: ERR_PNPM_META_FETCH_FAIL')).toMatch(/could not be reached/);
+  });
+});
+
+describe('what the runtime reads of a pnpm file is what pnpm reads of it (R84 external review)', () => {
+  const PACKAGES = ['packages:', '  a@1.0.0:', `    resolution: {integrity: ${HASH}}`, 'snapshots:', '  a@1.0.0: {}', ''].join('\n');
+  const HEAD = ["lockfileVersion: '9.0'", 'importers:', '  .:', '    dependencies:', '      a:', '        specifier: 1.0.0', '        version: 1.0.0', ''].join('\n');
+  const indented = PACKAGES.split('\n').map((line) => (line === '' ? line : `  ${line}`)).join('\n');
+  const refused = (text: string): string => {
+    const result = lockedPackages(PNPM_INSTALLER, text);
+    return result.ok ? `read ${JSON.stringify(result.packages.map((p) => p.key))}` : result.reason;
+  };
+
+  test('codex-1, gemini-5: a lockfile whose packages sit under a merge key, which pnpm expands and this parser does not, is refused', () => {
+    expect(refused(`${HEAD}${PACKAGES}`)).toBe('read ["a@1.0.0"]');
+    expect(refused(`${HEAD}<<:\n${indented}`)).toMatch(/uses a merge key/);
+    expect(refused(`${HEAD}x: &hidden\n${indented}<<: *hidden\n`)).toMatch(/uses an anchor/);
+    expect(refused(`${HEAD}x:\n${indented}y: *nowhere\n`)).toMatch(/is not YAML|uses an alias/);
+    expect(refused(`${HEAD}${PACKAGES.replace('a@1.0.0: {}', 'a@1.0.0: !!map {}')}`)).toMatch(/uses an explicit tag/);
+    // In the package manager's document too.
+    expect(refused(`---\nlockfileVersion: '9.0'\n<<:\n  importers: {}\n---\n${HEAD}${PACKAGES}`)).toMatch(/uses a merge key/);
+  });
+
+  test('codex-1: the workspace file is refused the same way', () => {
+    expect(installInput(PNPM_INSTALLER, 'pnpm-workspace.yaml', Buffer.from('packages:\n  - a\noverrides:\n  <<:\n    b: 2.0.0\n'))).toMatchObject({ ok: false, reason: expect.stringMatching(/uses a merge key/) as unknown });
+    expect(installInput(PNPM_INSTALLER, 'pnpm-workspace.yaml', Buffer.from('packages: &p\n  - a\ncatalog: *p\n'))).toMatchObject({ ok: false, reason: expect.stringMatching(/uses an anchor/) as unknown });
+  });
+
+  test('codex-7: documents are split where pnpm splits them, so no marker pnpm does not know makes a document', () => {
+    // A marker pnpm's splitter does not match (a trailing space, a comment) leaves pnpm one part holding two documents, which it refuses; so does the runtime.
+    expect(refused(`--- \n${HEAD}---\n${HEAD}${PACKAGES}`)).toMatch(/holds 2 YAML documents/);
+    expect(refused(`${HEAD}---\n${HEAD}${PACKAGES}`)).toMatch(/holds 2 YAML documents/);
+    expect(refused(`---\n${HEAD}--- # not pnpm's separator\n${HEAD}${PACKAGES}`)).toMatch(/opens with a document marker and holds no second document/);
+    expect(refused(`---\n${HEAD}---\n${HEAD}${PACKAGES}...\n---\n${HEAD}`)).toMatch(/holds 3 YAML documents/);
+  });
+
+  test('gemini-4: a config dependency named in the project document is refused, as one in the package manager\'s is', () => {
+    expect(refused(`${HEAD.replace('  .:\n', '  .:\n    configDependencies:\n      plug:\n        specifier: 1.0.0\n        version: 1.0.0\n')}${PACKAGES}`)).toMatch(/config dependencies \(plug\)/);
+    expect(refused(`configDependencies:\n  plug: 1.0.0\n${HEAD}${PACKAGES}`)).toMatch(/config dependencies \(plug\)/);
+    expect(refused(`${HEAD.replace('  .:\n', '  .:\n    configDependencies: {}\n')}${PACKAGES}`)).toBe('read ["a@1.0.0"]');
   });
 });

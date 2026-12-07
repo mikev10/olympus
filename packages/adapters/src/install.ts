@@ -177,6 +177,11 @@ function pnpmProject(document: unknown): ReturnType<DependencyInstaller['package
     const patched = isRecord(document.patchedDependencies) ? Object.keys(document.patchedDependencies).join(', ') : 'an unreadable set';
     return { ok: false, reason: `pnpm-lock.yaml declares patchedDependencies (${patched}), which change a package's code after its hash is verified` };
   }
+  // A config dependency is a package pnpm installs and loads before the install it configures. pnpm 12.3.4 reads none
+  // from the project's document (run in the pinned image), and a lockfile that names one there is not one this reader knows (gemini-4).
+  const configured = [document, ...(isRecord(document.importers) ? Object.values(document.importers) : [])]
+    .flatMap((holder) => (isRecord(holder) && isRecord(holder.configDependencies) ? Object.keys(holder.configDependencies) : isRecord(holder) && holder.configDependencies != null ? ['an unreadable set'] : []));
+  if (configured.length > 0) return { ok: false, reason: `pnpm-lock.yaml declares config dependencies (${configured.join(', ')}), packages that configure the install itself` };
   const packages: LockedPackage[] = [];
   // What hashed code loads by name: each registry package's peers, and what each installed copy resolved.
   const depended = new Map<string, string>();

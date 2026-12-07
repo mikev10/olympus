@@ -29,7 +29,7 @@ import { UNSUPPORTED_LOCKFILES, VCS_DIRECTORIES, type DependencyInstaller, type 
 import type { Policy, Run, StationId, TaskId } from '@olympus-ai/core';
 import type { SandboxHandle, SandboxSpec } from '@olympus-ai/sandbox';
 import type { InstallRecord } from '@olympus-ai/vault';
-import { parse as parseYaml, parseAllDocuments, parseDocument, stringify as stringifyYaml } from 'yaml';
+import { parseAllDocuments, stringify as stringifyYaml, visit, type Document } from 'yaml';
 import { openEgress, recordEgress } from './decisions.js';
 import type { BuiltGraph, SandboxProfile } from './graph.js';
 import { installPath, treeDigest } from './workspace.js';
@@ -51,22 +51,94 @@ function sha256(bytes: string | Buffer): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+/**
+ * What a YAML parser can read into a document that another reads
+ * differently: an anchor, an alias, a merge key, an explicit tag. This
+ * parser leaves a merge key as a key named `<<`, and pnpm's expands it, so a
+ * lockfile could list its packages under one and show the runtime none (run
+ * in the pinned image, external review of R84, codex-1, gemini-5). A file
+ * the runtime reads for an installer is refused unless it has none of them.
+ */
+function notPlain(document: Document): string | null {
+  let found: string | null = null;
+  visit(document, {
+    Alias: () => {
+      found = 'an alias';
+      return visit.BREAK;
+    },
+    Pair: (_, pair) => {
+      if ((pair.key as { value?: unknown } | null)?.value !== '<<') return undefined;
+      found = 'a merge key';
+      return visit.BREAK;
+    },
+    Node: (_, node) => {
+      if (node.anchor === undefined && node.tag === undefined) return undefined;
+      found = node.anchor === undefined ? 'an explicit tag' : 'an anchor';
+      return visit.BREAK;
+    },
+  });
+  return found;
+}
+
+/** The one plain YAML document `text` holds, as data; a refusal names why there is none. */
+function plainYaml(name: string, text: string, count = 0): { ok: true; document: unknown } | { ok: false; reason: string } {
+  const documents = parseAllDocuments(text);
+  const broken = documents.flatMap((d) => d.errors)[0];
+  if (broken !== undefined) return { ok: false, reason: `${name} is not YAML: ${broken.message}` };
+  const [document] = documents;
+  if (documents.length !== 1 || document === undefined) return { ok: false, reason: `${name} holds ${String(count + documents.length)} YAML documents, and one that is not read is not skipped` };
+  const odd = notPlain(document);
+  if (odd !== null) return { ok: false, reason: `${name} uses ${odd}, which one YAML parser reads differently from another, so what the runtime read of it is not what is installed from it` };
+  return { ok: true, document: document.toJS() as unknown };
+}
+
+const DOCUMENT_START = '---\n';
+const DOCUMENT_SEPARATOR = '\n---\n';
+
+/**
+ * A lockfile's documents, split where pnpm 12 splits them and nowhere else
+ * (its `yaml_documents.rs`, read at the pinned version, and run in the
+ * pinned image): a file that opens with `---` holds the package manager's
+ * document up to the next line that is `---`, and the project's after it;
+ * any other file is the project's document whole. Each part is then one
+ * plain document or the file is refused, so the runtime and pnpm never
+ * disagree on which document is the project's (external review of R84,
+ * codex-7).
+ */
+function lockfileDocuments(name: string, written: string): { ok: true; documents: unknown[] } | { ok: false; reason: string } {
+  const text = written.replace(/^\uFEFF/u, '').replaceAll('\r\n', '\n');
+  let parts = [text];
+  if (text.startsWith(DOCUMENT_START)) {
+    const rest = text.slice(DOCUMENT_START.length);
+    const at = rest.indexOf(DOCUMENT_SEPARATOR);
+    if (at === -1) return { ok: false, reason: `${name} opens with a document marker and holds no second document, which pnpm reads as no lockfile at all` };
+    parts = [rest.slice(0, at), rest.slice(at + DOCUMENT_SEPARATOR.length)];
+  }
+  const documents: unknown[] = [];
+  for (const part of parts) {
+    const read = plainYaml(name, part, parts.length - 1);
+    if (!read.ok) return read;
+    documents.push(read.document);
+  }
+  return { ok: true, documents };
+}
+
 /** A lockfile's packages, read by the installer from the document the runtime parsed (D-R34-07). */
 export function lockedPackages(installer: DependencyInstaller, text: string): ReturnType<DependencyInstaller['packages']> {
+  if (installer.format === 'yaml-documents') {
+    const read = lockfileDocuments(installer.lockfile, text);
+    return read.ok ? installer.packages(read.documents) : read;
+  }
+  if (installer.format === 'yaml') {
+    const read = plainYaml(installer.lockfile, text);
+    return read.ok ? installer.packages(read.document) : read;
+  }
+  if (installer.format === 'text') return installer.packages(text);
   let document: unknown;
   try {
-    if (installer.format === 'yaml-documents') {
-      // Every document of the stream, or none: one that does not parse is not skipped (A-R84-01).
-      const documents = parseAllDocuments(text);
-      const broken = documents.flatMap((d) => d.errors)[0];
-      if (broken !== undefined) throw broken;
-      document = documents.map((d) => d.toJS() as unknown);
-    } else {
-      // A `text` lockfile is read by its installer, which names what it cannot read (D-R29-05).
-      document = installer.format === 'json' ? (JSON.parse(text) as unknown) : installer.format === 'yaml' ? (parseYaml(text) as unknown) : text;
-    }
+    document = JSON.parse(text) as unknown;
   } catch (error) {
-    return { ok: false, reason: `${installer.lockfile} is not ${installer.format === 'json' ? 'JSON' : 'YAML'}:${error instanceof Error ? error.message : String(error)}` };
+    return { ok: false, reason: `${installer.lockfile} is not JSON:${error instanceof Error ? error.message : String(error)}` };
   }
   return installer.packages(document);
 }
@@ -304,14 +376,9 @@ export function installInput(installer: DependencyInstaller, path: string, bytes
  * or is not a mapping, has no keys to choose among and is refused.
  */
 function keptSettings(kept: NonNullable<DependencyInstaller['kept']>, bytes: Buffer): ReturnType<typeof installInput> {
-  let document: unknown;
-  try {
-    const parsed = parseDocument(bytes.toString('utf8'));
-    if (parsed.errors[0] !== undefined) throw parsed.errors[0];
-    document = parsed.toJS() as unknown;
-  } catch (error) {
-    return { ok: false, reason: `${kept.file} is not YAML, so the keys an install keeps cannot be read from it: ${error instanceof Error ? error.message : String(error)}` };
-  }
+  const read = plainYaml(kept.file, bytes.toString('utf8'));
+  if (!read.ok) return { ok: false, reason: `${read.reason}; the keys an install keeps cannot be read from it` };
+  const { document } = read;
   if (typeof document !== 'object' || document === null || Array.isArray(document)) {
     return { ok: false, reason: `${kept.file} is not a YAML mapping, so the keys an install keeps cannot be read from it` };
   }
