@@ -1,13 +1,16 @@
 /**
  * What a checkout can prove before CI does (D-TOOLING-13, #197), in two sizes:
  *
- *     node scripts/local-check.ts preflight [--base <ref>] [<registry id> ...]
+ *     node scripts/local-check.ts preflight [--base <ref>] [--reached] [<registry id> ...]
  *     node scripts/local-check.ts full
  *
  * `preflight` is minutes: typecheck, lint, the tests of every package the
- * branch changed, the named registry entries, and the entries a changed
- * package can affect (#289), stopping at the first failure. Run it after
- * every change, and before `full`.
+ * branch changed, the named registry entries, and the entries whose own file
+ * names a changed package (#289), stopping at the first failure. Run it after
+ * every change, and before `full`. It also counts the entries that reach the
+ * change through another file or another package, and says how many it did
+ * not run; `--reached` runs those too, which for most packages is nearly the
+ * whole registry (#364).
  *
  * `full` is the acceptance run: every package's tests, each run on its own so
  * one failing package cannot keep another from running, then the conformance
@@ -28,7 +31,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -40,6 +43,7 @@ export const RECONCILIATION_ID = 'I8.external-assertion-execution-reconciled';
 export const ALWAYS_IDS: readonly string[] = ['I10.no-greek-names-in-code'];
 
 const CONFORMANCE = '@olympus-ai/conformance';
+const CONFORMANCE_DIR = 'packages/conformance';
 const API = '@olympus-ai/api';
 
 /**
@@ -88,6 +92,8 @@ export const ENTRIES_CONFIG = 'vitest.config.entries.ts';
  * two, so an entries run names this one again or it would write no report.
  */
 const SHARD_REPORTER = './src/kit/shard-reporter.ts';
+/** The variable that reporter reads a shard's name from. */
+const SHARD_ENV = 'CONFORMANCE_SHARD';
 /** The arguments of a run of the registry's entry files. */
 const ENTRIES_RUN: readonly string[] = ['--config', ENTRIES_CONFIG, `--reporter=${SHARD_REPORTER}`];
 /** The file that evaluates the registry, and the file the aggregate entry runs in. */
@@ -248,7 +254,10 @@ export function unproven(ids: readonly string[], outcomes: readonly TestOutcome[
 /**
  * The local entry ids a `vitest list --json` of the registry's entry files
  * printed, from each test's bracketed id. A list not shaped like one, or one
- * with no id, throws: preflight cannot choose from a list it cannot read.
+ * with no id, throws: preflight cannot choose from a list it cannot read. So
+ * does a test that carries no id and is not the placeholder of an invariant
+ * with no local entry: an entry that lost its id would be left out of every
+ * choice, and nothing later could miss it (#364).
  */
 export function listedIds(list: unknown): string[] {
   if (!Array.isArray(list)) throw new Error('local-check: the registry list is not a list');
@@ -258,10 +267,14 @@ export function listedIds(list: unknown): string[] {
     if (typeof name !== 'string') throw new Error('local-check: a test in the registry list has no name');
     const id = /\[([^\]\s]+)\] /u.exec(name)?.[1];
     if (id !== undefined && isRegistryId(id)) ids.add(id);
+    else if (!name.endsWith(NO_LOCAL_ENTRY)) throw new Error(`local-check: a test in the registry list carries no entry id: ${name}`);
   }
   if (ids.size === 0) throw new Error('local-check: the registry list names no entry');
   return [...ids];
 }
+
+/** The title `packages/conformance/test/registry/entries.ts` gives an invariant whose entries are all external. */
+const NO_LOCAL_ENTRY = ': no local entry; its external entries run in their own packages';
 
 const QUOTES = ["'", '"', '`'] as const;
 
@@ -275,44 +288,133 @@ function holds(text: string, id: string): boolean {
   return QUOTES.some((q) => text.includes(`${q}${id}${q}`));
 }
 
+/** A source file of the conformance package, as preflight reads it. */
+export interface RegistrySource {
+  readonly text: string;
+  /** This file and every file it imports by a relative path, itself or through another, as keys of the same map. */
+  readonly reaches: readonly string[];
+}
+
+const RELATIVE_IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*(['"`])(\.{1,2}\/[^'"`]+)\1/gu;
+
 /**
- * The local entries a change to these packages can affect (#289): every id
- * held by a registry source file that names one of the packages. The script
- * reads file names and quoted strings, never an entry (D-TOOLING-14): which
- * ids exist comes from the registry's own list, and which file holds each is
- * a text search. An id no file holds cannot be placed, so it is chosen.
+ * Each file with what it reaches through relative imports (#364). `files`
+ * maps a path under the conformance package's `src`, with forward slashes,
+ * to its text. An import is read as a quoted relative path after `from` or
+ * `import`, which is how every one in the package is written; a path that
+ * names no file in the map reaches nothing.
+ */
+export function withReach(files: Readonly<Record<string, string>>): Record<string, RegistrySource> {
+  const direct = (path: string): string[] => {
+    const out: string[] = [];
+    for (const match of (files[path] ?? '').matchAll(RELATIVE_IMPORT)) {
+      const spec = match[2];
+      if (spec === undefined) continue;
+      const target = posix.normalize(posix.join(posix.dirname(path), spec));
+      const found = [target.replace(/\.js$/u, '.ts'), `${target}.ts`, `${target}/index.ts`].find((candidate) => candidate in files);
+      if (found !== undefined) out.push(found);
+    }
+    return out;
+  };
+  const out: Record<string, RegistrySource> = {};
+  for (const [path, text] of Object.entries(files)) {
+    const seen = new Set<string>([path]);
+    const queue = [path];
+    for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+      for (const reached of direct(next)) if (!seen.has(reached)) { seen.add(reached); queue.push(reached); }
+    }
+    out[path] = { text, reaches: [...seen] };
+  }
+  return out;
+}
+
+/** The same files, each reaching only itself: what a file names in its own text. */
+export function ownText(sources: Readonly<Record<string, RegistrySource>>): Record<string, RegistrySource> {
+  return Object.fromEntries(Object.entries(sources).map(([path, source]) => [path, { text: source.text, reaches: [path] }]));
+}
+
+/**
+ * The local entries a change can affect (#289, #364): every id held by a
+ * source file that reaches, through its relative imports, a file that names
+ * one of the packages or a file that itself changed. The caller gives the
+ * changed packages with every package that depends on one (`dependents`), so
+ * an entry that reaches a package through another is chosen. The script reads
+ * file names and quoted strings, never an entry (D-TOOLING-14): which ids
+ * exist comes from the registry's own list, and which file holds each is a
+ * text search. An id no file holds cannot be placed, so it is always chosen.
  * The registry-complete entry judges the whole registry, which a run of some
  * entries can never satisfy, so it is never chosen here.
  */
-export function affectedIds(ids: readonly string[], sources: Readonly<Record<string, string>>, packages: readonly string[]): string[] {
-  const texts = Object.values(sources);
-  const naming = texts.filter((text) => packages.some((pkg) => mentions(text, pkg)));
-  if (naming.length === 0) return [];
-  return ids.filter((id) => id !== META_ENTRY && (naming.some((text) => holds(text, id)) || !texts.some((text) => holds(text, id))));
+export function affectedIds(ids: readonly string[], sources: Readonly<Record<string, RegistrySource>>, packages: readonly string[], changed: readonly string[] = []): string[] {
+  const all = Object.values(sources);
+  const hit = new Set(Object.entries(sources).filter(([path, source]) => changed.includes(path) || packages.some((pkg) => mentions(source.text, pkg))).map(([path]) => path));
+  const affected = all.filter((source) => source.reaches.some((path) => hit.has(path)));
+  return ids.filter((id) => id !== META_ENTRY && (affected.some((source) => holds(source.text, id)) || !all.some((source) => holds(source.text, id))));
+}
+
+/**
+ * The changed files of the conformance package that no entry is known to
+ * reach: anything outside `src` (a test, a config, the baseline), and a
+ * source file that no file holding an id imports. Preflight cannot choose
+ * entries for these, so it refuses to pass unless ids were named (#364).
+ * Paths are relative to the package, with forward slashes.
+ */
+export function unplacedChanges(paths: readonly string[], ids: readonly string[], sources: Readonly<Record<string, RegistrySource>>): string[] {
+  const holders = Object.values(sources).filter((source) => ids.some((id) => id !== META_ENTRY && holds(source.text, id)));
+  return paths.filter((path) => !path.startsWith('src/') || !holders.some((source) => source.reaches.includes(path.slice('src/'.length))));
+}
+
+/**
+ * The named packages and every workspace package that depends on one,
+ * directly or through another (#364): an entry that imports the API is
+ * affected by a change to a package the API is built on.
+ */
+export function dependents(changed: readonly string[], packages: readonly WorkspacePackage[]): string[] {
+  const out = new Set(changed);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const pkg of packages) {
+      if (!out.has(pkg.name) && pkg.dependsOn.some((name) => out.has(name))) { out.add(pkg.name); grew = true; }
+    }
+  }
+  return packages.map((pkg) => pkg.name).filter((name) => out.has(name));
 }
 
 export interface WorkspacePackage {
   readonly name: string;
   /** Relative to the repository root, with forward slashes. */
   readonly dir: string;
+  /** The workspace packages its `package.json` depends on, of any kind. */
+  readonly dependsOn: readonly string[];
+  /** Whether it has a `test` script. */
+  readonly tested: boolean;
 }
+
+const DEPENDENCY_KINDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const;
 
 /** Every workspace package with a `test` script. */
 export function testedPackages(root: string = ROOT): WorkspacePackage[] {
+  return workspacePackages(root).filter((pkg) => pkg.tested);
+}
+
+/** Every workspace package, with the workspace packages it depends on. */
+export function workspacePackages(root: string = ROOT): WorkspacePackage[] {
   const out: WorkspacePackage[] = [];
   for (const parent of ['packages', 'packages/drivers']) {
     for (const entry of readdirSync(join(root, parent), { withFileTypes: true })) {
       const file = join(root, parent, entry.name, 'package.json');
       if (!entry.isDirectory() || !existsSync(file)) continue;
-      const pkg = JSON.parse(readFileSync(file, 'utf8')) as { name?: unknown; scripts?: Record<string, unknown> };
-      if (typeof pkg.name === 'string' && typeof pkg.scripts?.test === 'string') out.push({ name: pkg.name, dir: `${parent}/${entry.name}` });
+      const pkg = JSON.parse(readFileSync(file, 'utf8')) as { name?: unknown; scripts?: Record<string, unknown> } & Partial<Record<(typeof DEPENDENCY_KINDS)[number], Record<string, unknown>>>;
+      if (typeof pkg.name !== 'string') continue;
+      const dependsOn = DEPENDENCY_KINDS.flatMap((kind) => Object.entries(pkg[kind] ?? {}).filter(([, range]) => typeof range === 'string' && range.startsWith('workspace:')).map(([name]) => name));
+      out.push({ name: pkg.name, dir: `${parent}/${entry.name}`, dependsOn: [...new Set(dependsOn)], tested: typeof pkg.scripts?.test === 'string' });
     }
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The packages a list of changed paths touches, longest directory first so a driver is not read as `packages/drivers`. */
-export function changedPackages(paths: readonly string[], packages: readonly WorkspacePackage[]): WorkspacePackage[] {
+export function changedPackages<P extends Pick<WorkspacePackage, 'name' | 'dir'>>(paths: readonly string[], packages: readonly P[]): P[] {
   const byDepth = [...packages].sort((a, b) => b.dir.length - a.dir.length);
   const hit = new Set<string>();
   for (const path of paths) {
@@ -328,6 +430,16 @@ interface Ran {
 }
 
 /** Characters cmd.exe gives a meaning; an argument holding one is refused, as `local-release.ts` refuses it. */
+/**
+ * The environment every command here runs in: the caller's, without a shard
+ * name. A run under this script is a whole run. With a shard named, the
+ * registry's reporter keeps the reports of earlier runs, and an entry that
+ * did not run now could be read as passed from one of them (#364).
+ */
+export function wholeRunEnv(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => name !== SHARD_ENV));
+}
+
 const CMD_META = /["%^&|<>!\r\n]/u;
 
 /**
@@ -336,6 +448,7 @@ const CMD_META = /["%^&|<>!\r\n]/u;
  * started directly everywhere, so their arguments are never interpreted.
  */
 function run(command: 'pnpm' | 'node' | 'git', args: readonly string[], cwd: string = ROOT, quiet = false): Promise<Ran> {
+  const env = wholeRunEnv(process.env);
   return new Promise((done, fail) => {
     const viaShell = command === 'pnpm' && process.platform === 'win32';
     if (viaShell) {
@@ -343,8 +456,8 @@ function run(command: 'pnpm' | 'node' | 'git', args: readonly string[], cwd: str
       if (bad !== undefined) { fail(new Error(`local-check: ${JSON.stringify(bad)} holds a character the Windows shell interprets`)); return; }
     }
     const child = viaShell
-      ? spawn([command, ...args.map((a) => `"${a}"`)].join(' '), { cwd, shell: true })
-      : spawn(command === 'node' ? process.execPath : command, [...args], { cwd });
+      ? spawn([command, ...args.map((a) => `"${a}"`)].join(' '), { cwd, shell: true, env })
+      : spawn(command === 'node' ? process.execPath : command, [...args], { cwd, env });
     let output = '';
     const take = (chunk: Buffer): void => {
       output += chunk.toString('utf8');
@@ -423,12 +536,18 @@ async function registryIds(): Promise<string[]> {
   }
 }
 
-/** The registry's source files, by name, as text. */
-function registrySources(): Record<string, string> {
-  const dir = join(ROOT, 'packages', 'conformance', 'src', 'registry');
-  const out: Record<string, string> = {};
-  for (const name of readdirSync(dir)) if (name.endsWith('.ts')) out[name] = readFileSync(join(dir, name), 'utf8');
-  return out;
+/** Every TypeScript file under the conformance package's `src`, at any depth, with what each reaches. */
+function conformanceSources(): Record<string, RegistrySource> {
+  const src = join(ROOT, CONFORMANCE_DIR, 'src');
+  const files: Record<string, string> = {};
+  const walk = (dir: string, prefix: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) walk(join(dir, entry.name), `${prefix}${entry.name}/`);
+      else if (entry.name.endsWith('.ts')) files[`${prefix}${entry.name}`] = readFileSync(join(dir, entry.name), 'utf8');
+    }
+  };
+  walk(src, '');
+  return withReach(files);
 }
 
 function describeVerdict(verdict: Verdict): string | undefined {
@@ -453,24 +572,43 @@ async function staticSteps(steps: Step[], tooling: boolean): Promise<boolean> {
   return step(steps, 'test tooling', command(['test:tooling']));
 }
 
-async function preflight(base: string, ids: readonly string[], steps: Step[]): Promise<void> {
+async function preflight(base: string, ids: readonly string[], reached: boolean, steps: Step[]): Promise<void> {
   const mergeBase = (await git(['merge-base', 'HEAD', base]))[0];
   if (mergeBase === undefined) throw new Error(`local-check: no merge base with ${base}`);
   const paths = [...(await git(['diff', '--name-only', mergeBase])), ...(await git(['ls-files', '--others', '--exclude-standard']))];
-  const touched = changedPackages(paths, testedPackages());
-  const gate = touched.some((pkg) => pkg.name === CONFORMANCE);
+  const workspace = workspacePackages();
+  const changed = changedPackages(paths, workspace);
+  const touched = changed.filter((pkg) => pkg.tested);
+  const gate = changed.some((pkg) => pkg.name === CONFORMANCE);
   if (!(await staticSteps(steps, paths.some((p) => p.startsWith('scripts/'))))) return;
   for (const pkg of touched) {
     if (pkg.name === CONFORMANCE) continue;
     if (!(await step(steps, `tests: ${pkg.name}`, packageTests(pkg)))) return;
   }
-  // The entries the changed packages can affect, so a change is checked against them without naming them (#289).
+  // The entries the change can affect, so it is checked against them without naming them (#289, #364).
+  // Run: those whose own file names a changed package, and those that reach a changed file of the registry's own.
+  // Counted, and run only when asked: those that reach a changed package through another file or another package.
   const affected: string[] = [];
-  const reach = touched.filter((pkg) => pkg.name !== CONFORMANCE).map((pkg) => pkg.name);
-  if (reach.length > 0) {
-    const chosen = await step(steps, `registry entries ${reach.join(', ')} can affect`, async () => {
-      affected.push(...affectedIds(await registryIds(), registrySources(), reach));
-      return { ok: true, note: `${String(affected.length)} chosen` };
+  const named = changed.filter((pkg) => pkg.name !== CONFORMANCE).map((pkg) => pkg.name);
+  const reach = dependents(named, workspace).filter((name) => name !== CONFORMANCE);
+  const own = paths.map((p) => p.replaceAll('\\', '/')).filter((p) => p.startsWith(`${CONFORMANCE_DIR}/`)).map((p) => p.slice(CONFORMANCE_DIR.length + 1));
+  if (named.length > 0 || gate) {
+    const what = [...named, ...(gate ? [`${String(own.length)} changed file(s) of ${CONFORMANCE}`] : [])].join(', ');
+    const chosen = await step(steps, `registry entries a change to ${what} can affect`, async () => {
+      const listed = await registryIds();
+      const sources = conformanceSources();
+      const ownSources = own.filter((p) => p.startsWith('src/')).map((p) => p.slice('src/'.length));
+      const unplaced = unplacedChanges(own, listed, sources);
+      if (unplaced.length > 0 && ids.length === 0) {
+        return { ok: false, note: `no entry is known to reach ${unplaced.join(', ')}, and no registry id was named; name the entries the change touches` };
+      }
+      const all = affectedIds(listed, sources, reach, ownSources);
+      const direct = [...new Set([...affectedIds(listed, ownText(sources), named), ...affectedIds(listed, sources, [], ownSources)])];
+      affected.push(...(reached ? all : direct));
+      const left = all.filter((id) => !affected.includes(id)).length;
+      const rest = left === 0 ? '' : `; ${String(left)} more reach the change through another file or package and were NOT RUN HERE (--reached runs them, and full always does)`;
+      if (affected.length === 0) return { ok: true, note: `NONE CHOSEN: no registry file names ${named.join(', ')}, so no entry checked this change here${rest}` };
+      return { ok: true, note: `${String(affected.length)} of ${String(listed.length)} chosen${rest}` };
     });
     if (!chosen) return;
   }
@@ -489,7 +627,6 @@ async function preflight(base: string, ids: readonly string[], steps: Step[]): P
     if (absent.length > 0) return { ok: false, note: `no passed test carried: ${absent.join(', ')}` };
     return { ok: verdict.failed.length === 0, note: describeVerdict(verdict) };
   });
-  if (gate && ids.length === 0) process.stdout.write('\nnote: packages/conformance changed and no registry id was named; name the entries the change touches.\n');
 }
 
 async function full(steps: Step[]): Promise<void> {
@@ -521,7 +658,7 @@ function summary(mode: string, steps: readonly Step[]): boolean {
   return ok;
 }
 
-const USAGE = 'usage: node scripts/local-check.ts preflight [--base <ref>] [<registry id> ...]\n       node scripts/local-check.ts full\n';
+const USAGE = 'usage: node scripts/local-check.ts preflight [--base <ref>] [--reached] [<registry id> ...]\n       node scripts/local-check.ts full\n';
 
 async function main(argv: readonly string[]): Promise<number> {
   const [mode, ...rest] = argv;
@@ -531,6 +668,7 @@ async function main(argv: readonly string[]): Promise<number> {
   } else if (mode === 'preflight') {
     let base = 'origin/v2';
     const ids: string[] = [];
+    let reached = false;
     for (let i = 0; i < rest.length; i += 1) {
       const arg = rest[i] ?? '';
       if (arg === '--base') {
@@ -538,10 +676,11 @@ async function main(argv: readonly string[]): Promise<number> {
         if (next === undefined || next.startsWith('-')) { process.stderr.write(USAGE); return 2; }
         base = next;
         i += 1;
-      } else if (isRegistryId(arg)) ids.push(arg);
+      } else if (arg === '--reached') reached = true;
+      else if (isRegistryId(arg)) ids.push(arg);
       else { process.stderr.write(`local-check: ${JSON.stringify(arg)} is not a registry id\n${USAGE}`); return 2; }
     }
-    await preflight(base, ids, steps);
+    await preflight(base, ids, reached, steps);
   } else {
     process.stderr.write(USAGE);
     return 2;
