@@ -1,3 +1,21 @@
+# External review of R82, gemini, 2026-12-06
+
+A review of R82, the Codex driver's control for instruction files loaded during tool use, from the review bundle alone. Every finding is checked against the code in `2026-12-06-R82-codex-instructions-during-tool-use-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to the runner's pinned model, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration.
+- **Cross-family agreement:** Codex raised five of these six too: gemini-1 (codex-1), gemini-2 (codex-2), gemini-3 (codex-6), two of gemini-4's three parts (codex-4, codex-5), and gemini-5 (codex-3). Gemini alone raised gemini-6, the first part of gemini-4 (a later driver setting the control would keep), and three parts of gemini-2 (a nested project root, the tools not scripted, the config's eligibility).
+- **Date:** 2026-12-06
+- **Bundle:** `2026-12-06-R82-codex-instructions-during-tool-use-review-bundle.txt`, SHA-256 `c384df510b26885d975232d3a56e18633d9adf0ef315f70372122e1d11ca9b82`, base `82fff79` (`reviewed/R45`), head `0d37929` (the unit branch after merging `v2`, before any review fix). It held 8 changed files: each new file in full, each modified file as a function-context diff. Excluded by construction: `docs/decisions/`, `docs/reviews/`, `docs/plan/`, `pnpm-lock.yaml`. Three files in it are not R82's: the benchmark workflow (#343), and `README.md` and `.env.example` (#329), merged since the last reviewed tag. Prompt: `2026-12-06-R82-codex-instructions-during-tool-use-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated none of either. A self-report; not independently verifiable.
+- **Coverage, and any gap:** all seven items were answered. On item 2 it called the driver session's nested checks tautological today. On item 7 it called the framing mostly right for the test, adding that a negative observation also needs its fixture shown valid, and wrong for the workflow, where the questions are who may run pull-request code with a secret and whether the cap is enforced outside that code.
+- **Citations:** line numbers refer to positions in the bundle's diffs and are hints. Each finding was located by the construct it describes, not by its line.
+
+The reply below is as the runner wrote it; `git show 26269e1:docs/reviews/2026-12-06-R82-codex-instructions-during-tool-use-review-gemini.md | sha256sum` gives the manifest's `replySha256`.
+
+---
+
 reviewed/R45
 0d37929
 packages/drivers/codex/test/recorder.ts

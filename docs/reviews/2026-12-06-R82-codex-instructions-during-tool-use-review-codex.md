@@ -1,3 +1,21 @@
+# External review of R82, codex, 2026-12-06
+
+A review of R82, the Codex driver's control for instruction files loaded during tool use, from the review bundle alone. Every finding is checked against the code in `2026-12-06-R82-codex-instructions-during-tool-use-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** Gemini raised all six too: codex-1 (gemini-1), codex-2 (gemini-2), codex-3 (gemini-5), codex-4 and codex-5 (parts of gemini-4), and codex-6 (gemini-3). Codex raised nothing alone.
+- **Date:** 2026-12-06
+- **Bundle:** `2026-12-06-R82-codex-instructions-during-tool-use-review-bundle.txt`, SHA-256 `c384df510b26885d975232d3a56e18633d9adf0ef315f70372122e1d11ca9b82`, base `82fff79` (`reviewed/R45`), head `0d37929` (the unit branch after merging `v2`, before any review fix). It held 8 changed files: each new file in full, each modified file as a function-context diff. Excluded by construction: `docs/decisions/`, `docs/reviews/`, `docs/plan/`, `pnpm-lock.yaml`. Three files in it are not R82's: the benchmark workflow (#343), and `README.md` and `.env.example` (#329), merged since the last reviewed tag. Prompt: `2026-12-06-R82-codex-instructions-during-tool-use-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated none of either. A self-report; not independently verifiable.
+- **Coverage, and any gap:** all seven items were answered. On item 2 it said the nested absence checks are not tautologies but stay true when the loading capability is absent. On item 7 it called the framing right for automatic discovery during the exercised tools, and too broad if read as proof that workspace content cannot instruct a reviewer: a model can be asked to read a planted file.
+- **Citations:** line numbers refer to positions in the bundle's diffs and are hints. Each finding was located by the construct it describes, not by its line.
+
+The reply below is as the runner wrote it; `git show 26269e1:docs/reviews/2026-12-06-R82-codex-instructions-during-tool-use-review-codex.md | sha256sum` gives the manifest's `replySha256`.
+
+---
+
 BASE: reviewed/R45  
 HEAD: 0d37929  
 packages/drivers/codex/test/recorder.ts  
