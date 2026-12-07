@@ -1356,6 +1356,42 @@ export const TEST_RUBRIC_HOLDS_A_COMMANDED_TEST_TO_ITS_BEHAVIOR: LocalAssertion 
   },
 });
 
+export const CRITIC_ANSWER_IS_ITS_ONE_FENCED_BLOCK: LocalAssertion = runtime({
+  id: 'I5.critic-answer-is-its-one-fenced-block',
+  title:
+    "a critic that explains itself and then answers in one fenced block is read by that block: a clean block passes the draft, and a finding in one sends it back as that finding; a message holding two fenced blocks names no one answer, is recorded unreadable, and sends the draft back, never read as clean",
+  run: async () => {
+    await withLine('r44b-fenced-', async (rig) => {
+      const fence = '`'.repeat(3);
+      const block = (body: string): string => `${fence}json\n${body}\n${fence}`;
+      const finding = JSON.stringify({ findings: [{ path: `.drafts/${rig.runId}/spec.md`, note: 'statement 2 cannot be tested' }] });
+      const r = await drafting(rig, {
+        critic: (_, attempt) => (
+          attempt === 1 ? `Checking the draft.\n\n${block(CLEAN)}\n${block(CLEAN)}`
+            : attempt === 2 ? `Point 1 fails.\n\n${block(finding)}\n\nThat is all.`
+              : `Checking the draft against the rubric:\n\n1. Testable.\n\n${block(CLEAN)}\n\nNo issues found.`
+        ),
+      });
+      awaiting(await admitAndDrive(r), 'spec:1', 'a drafted spec after two critiques');
+      const attempts = (await rig.state()).drafts.spec?.attempts ?? [];
+      const vault = (await r.components()).vault;
+      const records: CriticRecord[] = [];
+      for (const a of attempts) {
+        if (a.critic === null || a.critic === 'not-seated') throw new Error('R44b: an attempt reached no critic');
+        records.push(await readRecord<CriticRecord>(vault, a.critic));
+      }
+      const [two, found, clean] = records;
+      if (attempts.length !== 3 || two === undefined || found === undefined || clean === undefined) throw new Error(`R44b: the spec was not drafted three times: ${String(attempts.length)}`);
+      if (two.readable || attempts[0]?.sentBack?.by !== 'critic') throw new Error(`R44b: an answer holding two fenced blocks was read: ${JSON.stringify(two.findings)}`);
+      const located = found.findings[0];
+      if (!found.readable || found.findings.length !== 1 || located?.kind !== 'located' || located.note !== 'statement 2 cannot be tested' || attempts[1]?.sentBack?.by !== 'critic') {
+        throw new Error(`R44b: a finding in the answer's one fenced block did not send the draft back as that finding: ${JSON.stringify(found.findings)}`);
+      }
+      if (!clean.readable || clean.findings.length !== 0 || (attempts[2]?.sentBack ?? null) !== null) throw new Error(`R44b: a clean answer in one fenced block, with text around it, was not read as clean: ${JSON.stringify(clean.findings)}`);
+    });
+  },
+});
+
 /**
  * No run above L2 can be admitted in M2, so, as for R24's instructions, this
  * clause is the api package's test of the line's own delivery over the
@@ -1370,7 +1406,7 @@ export const ABOVE_L2_REPORTED_CHECKS_NARROW_THE_RUN = external({
   file: 'test/paid/reported-checks.test.ts',
 });
 
-export const R44B_DRAFTING = { I5: [DRAFTED_PLAN_NAMES_ONLY_REPORTED_CHECKS, TEST_RUBRIC_HOLDS_A_COMMANDED_TEST_TO_ITS_BEHAVIOR], I7: [ABOVE_L2_REPORTED_CHECKS_NARROW_THE_RUN] } as const;
+export const R44B_DRAFTING = { I5: [DRAFTED_PLAN_NAMES_ONLY_REPORTED_CHECKS, TEST_RUBRIC_HOLDS_A_COMMANDED_TEST_TO_ITS_BEHAVIOR, CRITIC_ANSWER_IS_ITS_ONE_FENCED_BLOCK], I7: [ABOVE_L2_REPORTED_CHECKS_NARROW_THE_RUN] } as const;
 
 export const R19_ASSERTIONS = {
   I3: [DRAFTED_SPEC_LOCKS_NOTHING_UNTIL_APPROVED, DRAFTED_TESTS_LOCK_AND_RUN, SUPPLIED_ARTIFACTS_SEAT_NO_DRAFTER, APPROVAL_BINDS_THE_DRAFT, LOCKED_DRAFT_IS_THE_BYTES_READ, TEST_DRAFTER_IS_BLACK_BOX, BASE_REFUSAL_CARRIES_NOTHING_OF_THE_BASE, RETRY_IS_TOLD_ITS_OWN_SHAPE_MISTAKES],

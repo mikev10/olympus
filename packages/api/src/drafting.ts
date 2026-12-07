@@ -941,17 +941,33 @@ export function criticNote(f: CriticFinding): string {
   }
 }
 
+/** The text a critic's answer is read from: the message with no fence in it, or what its one fenced block holds; undefined where there is more than one. */
+function answerOf(narrative: string): string | undefined {
+  const parts = narrative.split('```');
+  if (parts.length === 1) return narrative.trim();
+  if (parts.length !== 3) return undefined;
+  // The block's first line is its tag, `json` or none.
+  const block = /^(?:json)?[ \t]*\r?\n([\s\S]*)$/u.exec(parts[1] ?? '');
+  return block?.[1]?.trim();
+}
+
 /**
  * A critic's result is its final message, `{"findings": [{"path", "note"}, …]}`,
  * with no severity, each `path` one of the draft's files (R28). Anything else
  * is one refused finding: a result the runtime cannot read is never a clean
  * one (I5, D-A-DS-07). A finding naming another path is refused `unlocated`,
- * kept, never measured, and still not clean. A single fenced block is
- * unwrapped.
+ * kept, never measured, and still not clean.
+ *
+ * The object is the whole message, or the message's one fenced block: a
+ * model that explains itself first and answers in a block is read by the
+ * block, and the text around it is read by nobody (R44b, #73). A message
+ * with two blocks, or with text around an object in no block, names no one
+ * answer and is unreadable.
  */
 export function readCriticResult(narrative: string, paths: ReadonlySet<string>): { readable: boolean; findings: CriticFinding[] } {
   const unreadable = { readable: false, findings: [{ kind: 'refused', cause: 'unreadable' } as const] };
-  const text = narrative.trim().replace(/^```(?:json)?\s*\n([\s\S]*)\n```$/, '$1').trim();
+  const text = answerOf(narrative);
+  if (text === undefined) return unreadable;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);

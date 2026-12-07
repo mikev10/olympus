@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { readCriticResult } from '@olympus-ai/api';
 /**
  * The critic arm's verdict from the first attempt's record. An answer the
  * runtime could not read is unreadable, never a catch: the line sends such a
@@ -55,5 +58,20 @@ describe('refusedAnswers', () => {
     const kept = refusedAnswers(critics, ['Here is my review', '{"findings":[]}', long]);
     expect(kept.slice(0, 3)).toStrictEqual(['Here is my review', null, null]);
     expect(kept[3]).toBe(`${'x'.repeat(MAX_ANSWER)}… (${String(MAX_ANSWER + 5)} characters)`);
+  });
+});
+
+describe('the refused answers of the committed diagnostic (D-R44b-08)', () => {
+  test('each is read by its one fenced block now, and fifteen of the sixteen are clean', async () => {
+    const result = JSON.parse(await readFile(join(import.meta.dirname, '..', '..', '..', 'docs', 'benchmark', 'v3-part-fast-claude-haiku-4-5-critic-sound-spec-tests-follow-spec.json'), 'utf8')) as {
+      arms: { critic: { items: Array<{ refused?: Array<Array<string | null> | null> }> } };
+    };
+    const answers = result.arms.critic.items.flatMap((i) => (i.refused ?? []).flatMap((r) => r ?? [])).filter((a): a is string => a !== null);
+    expect(answers).toHaveLength(16);
+    // No path is the draft's here, so a finding reads as unlocated: readable, and still not clean.
+    const read = answers.map((a) => readCriticResult(a, new Set<string>()));
+    expect(read.every((r) => r.readable)).toBe(true);
+    expect(read.filter((r) => r.findings.length === 0)).toHaveLength(15);
+    expect(read.filter((r) => r.findings.length > 0).map((r) => r.findings)).toStrictEqual([[{ kind: 'refused', cause: 'unlocated' }]]);
   });
 });

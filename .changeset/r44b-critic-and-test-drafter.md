@@ -22,3 +22,5 @@ What the critic and the test drafter are told (R44b; #73, #103, D-R44a-04).
 
 - benchmark: corpus v3 is current. It is v2 with the two test-drafting items' drafts as declarations, which the runtime has read since A-R60-01; v2 and its results stay. The critic arm's bench policy grants `draftedChecks`.
 - benchmark: a critic-arm result keeps each answer the runtime refused part of, as the critic gave it (`ItemOutcome.refused`, `refusedAnswers`, `MAX_ANSWER`).
+- api: a critic's answer is read from the message's one fenced block when text surrounds it (#73). Two blocks, or an object in no block with text around it, are still unreadable and still send the draft back.
+- conformance: `I5.critic-answer-is-its-one-fenced-block`.

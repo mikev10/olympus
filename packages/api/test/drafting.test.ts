@@ -24,6 +24,29 @@ describe('a critic\'s result (D-A-DS-07)', () => {
     expect(readCriticResult('{"findings": []}', paths)).toEqual({ readable: true, findings: [] });
     expect(readCriticResult('```json\n{"findings": [{"path": "spec.md", "note": "statement 2 is not testable"}]}\n```', paths))
       .toEqual({ readable: true, findings: [{ kind: 'located', path: 'spec.md', note: 'statement 2 is not testable' }] });
+    // The object in the message's one fenced block is the answer, whatever is written around it (R44b, #73).
+    const fence = '`'.repeat(3);
+    const block = (tag: string, body: string): string => `${fence}${tag}\n${body}\n${fence}`;
+    for (const narrative of [
+      `Checking the draft against the rubric:\n\n1. Testable.\n\n${block('json', '{"findings": []}')}`,
+      `I read it.\n\n${block('', '{"findings": []}')}\n\nNo issues found.`,
+    ]) expect(readCriticResult(narrative, paths), narrative).toEqual({ readable: true, findings: [] });
+    expect(readCriticResult(`Point 2 fails.\n${block('json', '{"findings": [{"path": "spec.md", "note": "statement 2 is not testable"}]}')}`, paths))
+      .toEqual({ readable: true, findings: [{ kind: 'located', path: 'spec.md', note: 'statement 2 is not testable' }] });
+    for (const narrative of [
+      // Two blocks name no one answer; an object in no block, with text around it, is not the message; another tag is not the answer's.
+      `${block('json', '{"findings": []}')}\n${block('json', '{"findings": []}')}`,
+      `${block('ts', 'const x = 1;')}\n${block('json', '{"findings": []}')}`,
+      'No issues. {"findings": []}',
+      block('yaml', '{"findings": []}'),
+      `Fine.${fence}json {"findings": []}${fence}`,
+      `${fence}json\n{"findings": []}`,
+      `Clean.\n${block('json', 'none')}`,
+    ]) {
+      const read = readCriticResult(narrative, paths);
+      expect(read.readable, narrative).toBe(false);
+      expect(read.findings, narrative).toEqual([{ kind: 'refused', cause: 'unreadable' }]);
+    }
     for (const narrative of ['Looks good!', '{"findings": [], "severity": "low"}', '{"findings": "none"}', '[]', '']) {
       const read = readCriticResult(narrative, paths);
       expect(read.readable).toBe(false);
