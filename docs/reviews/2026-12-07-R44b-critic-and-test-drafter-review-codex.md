@@ -1,3 +1,19 @@
+# External review of R44b, codex, 2026-12-07
+
+The review of R44b, "What the critic and the test drafter are told", by the Codex family. Its findings are triaged in `2026-12-07-R44b-critic-and-test-drafter-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-2 (text outside the fenced block is discarded) is gemini-1's mechanism; codex-4 (the above-L2 test's assertions) overlaps gemini-4; codex-5 (the workflow is not in the bundle) is gemini-6. codex-1 (check names as a channel) and codex-3 (duplicate keys) were raised by this family alone.
+- **Date:** 2026-12-07
+- **Bundle:** `2026-12-07-R44b-critic-and-test-drafter-review-bundle.txt`, SHA-256 `476462f74c4e083512db1c8fd4faffb87f379ba196f84997a4380c8774bb7f8b`, base `55a9464` (`reviewed/R83`), head `2abe01c` (the unit branch after its last merge of `v2`, before the prompt and bundle were committed). It held every new file in full and every modified file as a function-context diff, 81 sections. Excluded: `docs/reviews/`, `docs/plan/`, `pnpm-lock.yaml`. Not in it, because they merged to `v2` before the base tag: `.github/workflows/benchmark-model.yml` as changed by D-A-CI-09 and D-A-CI-10. Prompt: `2026-12-07-R44b-critic-and-test-drafter-review-prompt.txt`.
+- **Prior context and lookups:** it stated none of either, and that it ran no tests. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3, 5, 6 and 7 are answered. Item 4 (language escape hatches) is answered as nothing found. Item 5 is answered only as "cannot be established" for the paid job, the workflow being absent.
+- **Citations:** line numbers are positions in the bundle's diffs, not located in the repository; each finding was found by its construct.
+
+---
+
 Prior context: none. Lookups: none. This is a source-only review; I did not execute tests.
 
 BASE: reviewed/R83  

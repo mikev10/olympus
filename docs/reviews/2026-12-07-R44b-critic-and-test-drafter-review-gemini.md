@@ -1,3 +1,19 @@
+# External review of R44b, gemini, 2026-12-07
+
+The review of R44b, "What the critic and the test drafter are told", by the Gemini family. Its findings are triaged in `2026-12-07-R44b-critic-and-test-drafter-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to the pinned model, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration.
+- **Cross-family agreement:** gemini-1 (text outside the fenced block is discarded) is codex-2's mechanism, with a different construction; gemini-4 (the negative case accepts any error) is part of codex-4; gemini-6 (the workflow is not in the bundle) is codex-5. gemini-2 (result file name), gemini-3 (which base runs count, and the cut at 500) and gemini-5 (an empty critic arm) were raised by this family alone.
+- **Date:** 2026-12-07
+- **Bundle:** `2026-12-07-R44b-critic-and-test-drafter-review-bundle.txt`, SHA-256 `476462f74c4e083512db1c8fd4faffb87f379ba196f84997a4380c8774bb7f8b`, base `55a9464` (`reviewed/R83`), head `2abe01c` (the unit branch after its last merge of `v2`, before the prompt and bundle were committed). It held every new file in full and every modified file as a function-context diff, 81 sections. Excluded: `docs/reviews/`, `docs/plan/`, `pnpm-lock.yaml`. Not in it, because they merged to `v2` before the base tag: `.github/workflows/benchmark-model.yml` as changed by D-A-CI-09 and D-A-CI-10. Prompt: `2026-12-07-R44b-critic-and-test-drafter-review-prompt.txt`.
+- **Prior context and lookups:** it stated none of either. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 3, 5, 6 and 7 are answered. Item 2 (tautological checks) is answered only through gemini-4. Item 4 (language escape hatches) came back empty: nothing is said of it.
+- **Citations:** line numbers are positions in the bundle's diffs, not located in the repository; each finding was found by its construct.
+
+---
+
 reviewed/R83
 2abe01c
 scripts/test/local-check.test.ts
