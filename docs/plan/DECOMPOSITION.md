@@ -638,7 +638,7 @@ order between them is settled before any of them is picked up.
 | R39 | Tests that cannot pass by accident ([#117](https://github.com/mikev10/olympus/issues/117), [#82](https://github.com/mikev10/olympus/issues/82), [#74](https://github.com/mikev10/olympus/issues/74), [#19](https://github.com/mikev10/olympus/issues/19), [#48](https://github.com/mikev10/olympus/issues/48), [#93](https://github.com/mikev10/olympus/issues/93), [#65](https://github.com/mikev10/olympus/issues/65)) | M2 | P10, P11, R1, I1b | — |
 | R40 | Admission enforces the readiness ceiling ([#129](https://github.com/mikev10/olympus/issues/129), [#38](https://github.com/mikev10/olympus/issues/38)) | M2 | R1, P4, P14, R36b | — |
 | R41 | The enforcement record: order, completeness, and what it may hold ([#164](https://github.com/mikev10/olympus/issues/164), [#24](https://github.com/mikev10/olympus/issues/24), [#59](https://github.com/mikev10/olympus/issues/59), [#44](https://github.com/mikev10/olympus/issues/44)) | M2 | P1, P14, R2, R37 | — |
-| R42 | Getting-started docs and readable readiness ([#147](https://github.com/mikev10/olympus/issues/147), [#144](https://github.com/mikev10/olympus/issues/144), [#142](https://github.com/mikev10/olympus/issues/142), [#133](https://github.com/mikev10/olympus/issues/133), [#331](https://github.com/mikev10/olympus/issues/331)) | M2 | R35, R36b | — |
+| R42 | Getting-started docs and readable readiness ([#147](https://github.com/mikev10/olympus/issues/147), [#144](https://github.com/mikev10/olympus/issues/144), [#142](https://github.com/mikev10/olympus/issues/142), [#133](https://github.com/mikev10/olympus/issues/133), [#331](https://github.com/mikev10/olympus/issues/331), [#354](https://github.com/mikev10/olympus/issues/354)) | M2 | R35, R36b | — |
 | R43 | Readiness installs from manifests, with granted hosts ([#160](https://github.com/mikev10/olympus/issues/160), [#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R1, R29, R34, R40 | — |
 | R44a | What a drafted check may be judged by ([#286](https://github.com/mikev10/olympus/issues/286), [#67](https://github.com/mikev10/olympus/issues/67), [#72](https://github.com/mikev10/olympus/issues/72), [#66](https://github.com/mikev10/olympus/issues/66)) | M2 | P7, R19, R60 | — |
 | R44b | What the critic and the test drafter are told ([#73](https://github.com/mikev10/olympus/issues/73), [#103](https://github.com/mikev10/olympus/issues/103)) | M2 | R7, R8b, R19 | — |
@@ -682,6 +682,8 @@ order between them is settled before any of them is picked up.
 | R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | — |
 | R83 | A security scan that read part of the tree is refused ([#321](https://github.com/mikev10/olympus/issues/321)) | M2 | R80 | — |
 | R84 | The install runs pnpm 12, and the line runs on this repository ([#337](https://github.com/mikev10/olympus/issues/337)) | M2 | R45 | — |
+| R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path ([#345](https://github.com/mikev10/olympus/issues/345), [#350](https://github.com/mikev10/olympus/issues/350), [#351](https://github.com/mikev10/olympus/issues/351), [#352](https://github.com/mikev10/olympus/issues/352)) | M2 | R83 | — |
+| R86 | The paid benchmark run takes its harness and its cap from the base branch ([#353](https://github.com/mikev10/olympus/issues/353)) | M2 | R78 | — |
 
 ### R1 — Readiness
 
@@ -3256,7 +3258,8 @@ Issues [#147](https://github.com/mikev10/olympus/issues/147),
 [#144](https://github.com/mikev10/olympus/issues/144),
 [#142](https://github.com/mikev10/olympus/issues/142),
 [#133](https://github.com/mikev10/olympus/issues/133),
-[#331](https://github.com/mikev10/olympus/issues/331). The getting-started
+[#331](https://github.com/mikev10/olympus/issues/331),
+[#354](https://github.com/mikev10/olympus/issues/354). The getting-started
 gaps R35 and R36a left open. Three of them were closed by pull requests
 before the unit started and are no longer its work (D-A-BL-10): what works
 today (#122, by #330), whether a readiness scan spends API credit (#140, by
@@ -3272,6 +3275,12 @@ example's base branch (#135, by #329).
   (#142).
 - A free way to prove a setup before the first paid run (#147), if R36b's
   `init` has not already delivered one; the start-unit record checks.
+- The token text says what the token reaches: a fine-grained token with
+  Contents and Pull requests, read and write, can write to every branch of
+  the repository a rule does not protect, `main` included, so a trial on a
+  throwaway branch is safe only where `main` is protected or the repository
+  is a scratch one. Which rule governs creating the run branch is checked
+  against GitHub before the sentence about it is reworded (#354, D-A-BL-11).
 - Whether `FACTORY_GIT_TOKEN` needs the Workflows permission when a run's
   accepted change touches a file under `.github/workflows/` is tested
   against GitHub and the answer documented (#331, D-A-BL-07). Integrate
@@ -4652,7 +4661,8 @@ table says so.
    eighteen before the publish), R82 (the Codex driver's half of R68; added
    on 2026-11-28, D-A-BL-03, which makes nineteen), R83 (a scan that read
    part of the tree reads as clean; added on 2026-11-29, D-A-BL-04, which
-   makes twenty).
+   makes twenty), R85 (a scan's coverage held to what the tree holds; added
+   on 2026-12-06, D-A-BL-11).
 3. **Repositories that are refused or slow today:** R45 (npm and pnpm
    workspaces), R43 (readiness installs, with granted hosts), R62 (the base
    install reused), R69 (a Python build runs its tests), R84 (the install runs
@@ -4677,7 +4687,9 @@ R72 (the Codex tier map: it changes which model a seat gets, never whether
 the gate holds), R79 (the sweep's owner test: it guards a shared local
 daemon against a stall no step makes today, added on 2026-11-28 when R77
 merged), R81 (the registry's reports: this repository's own CI, on no
-operator's path; added on 2026-11-28, D-A-BL-01). The M3 units follow as
+operator's path; added on 2026-11-28, D-A-BL-01), R86 (the paid benchmark
+run: this repository's own CI, started only by the maintainer's label; added
+on 2026-12-06, D-A-BL-11). The M3 units follow as
 the dependency table orders them.
 
 A unit found necessary for daily use that is not in the seventeen is added
@@ -4795,6 +4807,102 @@ owns.
 and the first repository anyone will try it against is this one. It is
 also where the two ignored arguments are found before a person's lockfile
 moves the pin for them.
+
+### The backlog after R83: what its reviews found past what it was confirmed to build
+
+Placed on 2026-12-06, at R83's merge gate (pull request #348). Both external
+reviews of R83 found limits that hold and that no review fix closes, because
+each changes what the unit's start decided (A-R83-01) or belongs to a change
+that rode in its review range. Each was filed as an issue at triage and is
+placed here (D-A-BL-11), with [#345](https://github.com/mikev10/olympus/issues/345), which R83's start left to a unit of
+its own. The specs are written when the units start and verified against
+the code then.
+
+### R85 — A security scan's coverage is held to what the tree holds, rule by rule and path by path
+
+Issues [#345](https://github.com/mikev10/olympus/issues/345), [#350](https://github.com/mikev10/olympus/issues/350), [#351](https://github.com/mikev10/olympus/issues/351), [#352](https://github.com/mikev10/olympus/issues/352). R83 refuses a
+static-analysis scan that left a source file out of Semgrep's scanned list,
+and a secret scan that does not report a secret seeded at the root and once
+for each source extension under one directory. Four scans still read as
+clean having covered less than the tree, each run against the pinned images
+at R83's start or triage:
+
+- Semgrep's list is of files any rule read. A `regex` rule with no `paths`
+  puts every file on it, and a `typescript` rule that excludes `src/b.ts`
+  beside it is admitted (#350, R83 review gemini-3).
+- The seeds sample paths. `\.(TS|PY)$`, `^[^/]+\.py$`, `^[^/]+/[^/]+/` and
+  `\.json$` each report every seed and hide a real file, and one rule's
+  secret is the only one seeded (#351, codex-2 and gemini-5).
+- gitleaks' default rules carry a path allowlist of their own: `go.sum`,
+  `package-lock.json` and anything under `node_modules/` are skipped
+  whatever the pinned configuration says (#345).
+- Source is the extensions of the stacks a manifest names. A `.py` file in
+  a repository with only a `package.json`, and a script with no extension,
+  are required of no scan; and a requirements file under `docs/` names
+  Python for the whole tree (#352, codex-4, gemini-4 and gemini-8).
+
+What the unit delivers:
+
+- Each source file is held to a rule of its own language, so a rule that
+  reads every file does not stand in for one that skipped it. Whether that
+  is two scans, language rules apart from `regex` and `generic` ones, or a
+  refusal of such a rule with no `paths.include`, is decided at start. The
+  rule `init` writes for `.mts` and `.cts` keeps passing, by a rule the
+  decision names.
+- The secret scan's proof sits beside what the tree holds: where the seeds
+  go, whether one per directory and extension present in the copy, and how
+  a tree that already holds a seed's name is refused, are decided at start,
+  with the cost in files written per scan measured first.
+- What the default rules' own allowlist skips is either scanned or the
+  refusal says it was not.
+- What counts as source is decided at start: every known source extension
+  wherever a file carries it, or the manifests as today with the limit
+  stated. A repository's stray helper script is the case measured.
+- Each refusal names the scanner and what was not covered, and the README
+  section "What these checks do not show" loses each line the unit closes.
+
+**Out of scope:** judging whether a rule is any good; an allowlist that
+names the seeded files themselves; scanners R47 does not pin; languages no
+adapter supports.
+
+**Why M2, and before the publish:** it is D-A-BL-04's reason one step
+further in. R83's README says what its checks do not show, so nothing is
+overclaimed today; what is left is an operator's rule set covering less
+than it appears to, and the first people to write these rule sets are the
+people the publish reaches. The rules are locked before any task runs, so
+no agent can reach three of the four. The fourth it can: a change may add a
+file in a language the base names no manifest for.
+
+### R86 — The paid benchmark run takes its harness and its cap from the base branch
+
+Issue [#353](https://github.com/mikev10/olympus/issues/353), raised by both families' reviews of R83 (codex-1, gemini-1,
+gemini-2, gemini-7), in whose range the `model-part` job rode
+(D-A-CI-09). `.github/workflows/benchmark-model.yml` checks out the pull
+request, installs it, and runs its vitest configuration with
+`ANTHROPIC_API_KEY`. The cap, the tier and the price of a call are read by
+`packages/benchmark/src/comparison.ts`, which the pull request controls;
+the guard on `BENCHMARK_ITEMS` is a substring match; and nothing ties the
+label to the commit it was added for. `model-tier` has the same shape.
+
+What the unit delivers:
+
+- The code that enforces the cap and holds the key comes from the base
+  branch, and what the pull request names, the items and the arms, is read
+  as data.
+- The run is for the commit the label was added to: a push after it does
+  not change what runs.
+- `model-part` states its tier and its price of a call, as `model-tier`
+  does.
+- The change to the workflow is a CI amendment, declared at the unit's
+  start and confirmed before it is built.
+
+**Out of scope:** what the benchmark measures; the `run-driver` jobs,
+which R81 owns the reports of; a metering service outside GitHub.
+
+**Why after the publish:** this is the repository's own CI. Only a person
+with write access can open a same-repository pull request or add the label,
+and that is the maintainer alone today. It has to land before a second
+person can do either.
 
 ## Working Rules
 
