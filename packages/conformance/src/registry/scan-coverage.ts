@@ -60,7 +60,7 @@ const UNREAD_SOURCE_IS_REFUSED = runtime({
         mixed: { ...node, 'pyproject.toml': PYTHON_MANIFEST, 'tool.py': PLAIN_PY },
         service: { ...node, 'services/api/pyproject.toml': PYTHON_MANIFEST, 'services/api/app.py': PLAIN_PY },
         excluded: { 'package.json': NODE_MANIFEST, 'src/a.ts': EVAL_TS, 'src/b.ts': EVAL_TS },
-        module: { ...node, 'legacy.cts': EVAL_MODULE, 'vitest.config.mts': EVAL_MODULE },
+        module: { ...node, 'legacy.cts': EVAL_MODULE, 'src/mod.mts': EVAL_MODULE, 'vitest.config.mts': EVAL_MODULE },
         cased: { ...node, 'src/UP.TS': EVAL_TS },
         // The base of a change that adds the service: it names Node.js alone.
         nodeOnly: node,
@@ -92,7 +92,7 @@ const UNREAD_SOURCE_IS_REFUSED = runtime({
         const outcome = await scan(provider, join(base, `scratch-${String(index)}`), root(tree), 'static-analysis', rules, stack === undefined ? undefined : root(stack));
         if (outcome.ok !== (unread === null)) throw new Error(`I5: ${label} was ${outcome.ok ? 'read as a scan' : `refused: ${outcome.reason}`}`);
         if (!outcome.ok && unread !== null && !leftUnread(outcome.reason, unread)) throw new Error(`I5: the refusal of ${label} does not name the scanner and ${unread}: ${outcome.reason}`);
-        if (outcome.ok && rules === initRules && JSON.stringify(outcome.paths) !== '["legacy.cts","src/app.ts","vitest.config.mts"]') {
+        if (outcome.ok && rules === initRules && JSON.stringify(outcome.paths) !== '["legacy.cts","src/app.ts","src/mod.mts","vitest.config.mts"]') {
           throw new Error(`I5: init's rules reported eval at ${JSON.stringify(outcome.paths)}, not in the .ts, .mts and .cts files`);
         }
       }
@@ -111,7 +111,11 @@ const HIDDEN_SOURCE_IS_REFUSED = runtime({
     const proof = SCANNERS.secretScan.proof;
     if (proof === null) throw new Error('R83: the secret scanner declares no proof');
     const token = proof.text.trim().split('=').at(-1) ?? proof.text.trim();
-    const extensions = [...NODE_SOURCE, ...PYTHON_SOURCE];
+    // Written out, never built from the constants under test: an extension deleted from one fails here (R83 review, codex-3).
+    const extensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.py'];
+    if (JSON.stringify([...NODE_SOURCE, ...PYTHON_SOURCE]) !== JSON.stringify(extensions)) {
+      throw new Error(`R83: the source extensions are ${JSON.stringify([...NODE_SOURCE, ...PYTHON_SOURCE])}, not ${JSON.stringify(extensions)}`);
+    }
     for (const extension of extensions) {
       if (!proof.files.includes(`${SCAN_PROOF_DIR}/proof${extension}`)) throw new Error(`R83: the proof seeds no ${extension} file under ${SCAN_PROOF_DIR}/`);
     }

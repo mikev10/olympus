@@ -49,6 +49,17 @@ test('a directory the install made is not walked, and one of the same name elsew
   expect(await stackSource([nested], ['node_modules'])).toEqual(NODE_SOURCE);
 });
 
+// Written out, never built from the constants under test: an extension deleted from one fails here (R83 review, codex-3).
+test('the source extensions of each stack are the ones written here', () => {
+  expect(NODE_SOURCE).toEqual(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
+  expect(PYTHON_SOURCE).toEqual(['.py']);
+});
+
 test('the proof is seeded at the root and once for every source extension under one directory', () => {
-  expect(SCAN_PROOF_FILES).toEqual([SCAN_PROOF_FILE, ...[...NODE_SOURCE, ...PYTHON_SOURCE].map((extension) => `${SCAN_PROOF_DIR}/proof${extension}`)]);
+  expect(SCAN_PROOF_FILE).toBe('runtime-scan-proof.txt');
+  expect(SCAN_PROOF_DIR).toBe('runtime-scan-proof');
+  expect(SCAN_PROOF_FILES).toEqual([
+    'runtime-scan-proof.txt',
+    ...['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.py'].map((extension) => `runtime-scan-proof/proof${extension}`),
+  ]);
 });
