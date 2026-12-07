@@ -308,7 +308,10 @@ so it stays current:
   `pnpm-workspace.yaml` it reads the member list and the settings a lockfile
   records (catalogs, overrides, package extensions, ignored optional
   dependencies, and the two peer settings); every other setting written
-  there is left out. A lockfile with a config dependency is refused.
+  there is left out. A lockfile with a config dependency is refused, and so
+  is a pnpm lockfile or workspace file that uses a YAML anchor, alias, merge
+  key, or tag, which pnpm and the runtime could read differently. The
+  nightly audit gives pnpm the same reduced workspace file.
 - [examples/roles/](examples/roles): the instructions for each seat. A role
   named in the policy must have a file here. Point `FACTORY_ROLES_DIR` at a
   copy you own, outside the repository.

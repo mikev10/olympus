@@ -24,3 +24,10 @@ the hash of its package, and the line installs this repository.
   error, where pnpm 12 prints a failed request; `InstallRecord` gains `env`.
 - `@olympus-ai/api` exports `installInto`, `lockedPackages`, and
   `InstallContext`.
+- After the external review: a pnpm lockfile or workspace file that uses a
+  YAML anchor, alias, merge key, or explicit tag is refused, and a lockfile's
+  documents are split where pnpm splits them; a config dependency in the
+  project document is refused; the nightly audit gives pnpm the workspace
+  file as the installer's kept keys, refuses a pnpm report that counts a
+  vulnerability and lists no advisory, and reads "unreachable" only from
+  pnpm's audit error with a request that was not sent.

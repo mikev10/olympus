@@ -1,3 +1,19 @@
+# External review of R84, gemini, 2026-12-06
+
+The pnpm 12 install and audit (R84), with two changes that rode in the range: a benchmark workflow and README wording. Every finding is verified and answered in `2026-12-06-R84-pnpm-12-install-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to `gemini-4-neon`, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration.
+- **Cross-family agreement:** codex raised gemini-1 (as codex-2), gemini-2 in part (codex-3), gemini-3 (codex-4), gemini-5 (codex-1), and parts of gemini-6 (codex-5, codex-6). gemini-4 was raised by gemini alone.
+- **Date:** 2026-12-06
+- **Bundle:** `2026-12-06-R84-pnpm-12-install-review-bundle.txt`, SHA-256 `84b6decf38d28b601afc683f0f0cd95b914622b52d2575b4d8c982222f075f63`, base `reviewed/R45`, head `514677e` (the unit as shipped, before any review fix). It held 22 sections: every new file in full and every modified file as a function-context diff. `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were excluded. Prompt: `2026-12-06-R84-pnpm-12-install-review-prompt.txt`.
+- **Prior context and lookups:** it reported none of either. That is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** items 1, 3, 5, 6 and 7 were answered. Item 2 (tautological checks) and item 4 (language escape hatches) came back empty: neither is mentioned, which clears nothing.
+- **Citations:** line numbers refer to the bundle's diffs, not the repository, and were treated as hints: each finding was located by the construct it names.
+
+---
+
 reviewed/R45
 514677e
 packages/vault/test/local.test.ts

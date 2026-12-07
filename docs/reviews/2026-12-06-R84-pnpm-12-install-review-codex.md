@@ -1,3 +1,19 @@
+# External review of R84, codex, 2026-12-06
+
+The pnpm 12 install and audit (R84), with two changes that rode in the range: a benchmark workflow and README wording. Every finding is verified and answered in `2026-12-06-R84-pnpm-12-install-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** gemini raised codex-1 (as gemini-5), codex-2 (gemini-1), codex-3 in part (gemini-2, which gave the construction), codex-4 (gemini-3), and parts of codex-5 and codex-6 (gemini-6). codex-7 was raised by codex alone.
+- **Date:** 2026-12-06
+- **Bundle:** `2026-12-06-R84-pnpm-12-install-review-bundle.txt`, SHA-256 `84b6decf38d28b601afc683f0f0cd95b914622b52d2575b4d8c982222f075f63`, base `reviewed/R45`, head `514677e` (the unit as shipped, before any review fix). It held 22 sections: every new file in full and every modified file as a function-context diff. `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were excluded. Prompt: `2026-12-06-R84-pnpm-12-install-review-prompt.txt`.
+- **Prior context and lookups:** it reported no prior project context, and lookups of upstream pnpm source, a YAML parser's documentation, and GitHub's documentation, with no search for this project or its author. That is a self-report and is not independently verifiable. It said local execution was blocked.
+- **Coverage, and any gap:** items 1, 3, 5, 6 and 7 were answered. Item 2 (tautological checks) was answered in one sentence, that the probes are not wholly tautological. Item 4 (language escape hatches) was answered as none found.
+- **Citations:** line numbers refer to the bundle's diffs, not the repository, and were treated as hints: each finding was located by the construct it names.
+
+---
+
 BASE: reviewed/R45  
 HEAD: 514677e  
 packages/vault/test/local.test.ts  
