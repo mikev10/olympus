@@ -4950,6 +4950,25 @@ What the unit delivers:
 names the seeded files themselves; scanners R47 does not pin; languages no
 adapter supports.
 
+**Done when:** through the real images, at the base, at `verify` and in the
+nightly sweep: a language rule that skips a source file beside a rule that
+reads every file as text is refused, naming the scanner and the file, and
+`init`'s rule set over a tree holding `.mts` and `.cts` is not; a
+secret-scan path allowlist that hides any file the tree holds is refused
+naming the scanner and a hidden file, the four of #351 among them; a token
+in a file the default rules' own allowlist hides is reported at that file's
+path; a source file in a language no manifest names, and a script with no
+extension, are each refused under rules that do not read them, naming the
+file; a secret-scan rule that reuses a default rule's id is refused where
+rules are admitted; no seeded secret or seeded path is in a finding or a
+stored output; R80's and R83's assertions pass unloosened; deleting any of
+these checks fails an assertion; and `pnpm typecheck`, `pnpm lint`,
+`pnpm test` and `pnpm conformance` pass (D-R85-01).
+
+**Gate paths:** `packages/conformance/`, for those assertions. The pull
+request carries the `gate-change` label and the squash body carries
+`Gate-Change: acknowledged`. No contract file changes.
+
 **Why M2, and before the publish:** it is D-A-BL-04's reason one step
 further in. R83's README says what its checks do not show, so nothing is
 overclaimed today; what is left is an operator's rule set covering less
