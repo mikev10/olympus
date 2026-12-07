@@ -687,6 +687,10 @@ order between them is settled before any of them is picked up.
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else ([#355](https://github.com/mikev10/olympus/issues/355)) | M2 | R84 | — |
 | R88 | Hosts a build or a generation step may reach, granted by policy ([#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R43, R34 | — |
 | R89 | The install refuses a file where a dependency tree belongs ([#365](https://github.com/mikev10/olympus/issues/365)) | M2 | R43 | — |
+| R93 | Static analysis reads each source file under a name its language rule parses ([#374](https://github.com/mikev10/olympus/issues/374)) | M2 | R85 | — |
+| R94 | The secret scan reads the bytes of every path it proved ([#375](https://github.com/mikev10/olympus/issues/375)) | M2 | R85 | — |
+| R95 | A scan refuses with a reason where its copy cannot be changed ([#376](https://github.com/mikev10/olympus/issues/376)) | M2 | R85 | — |
+| R96 | A delivery refused before it is parsed is answered every time ([#366](https://github.com/mikev10/olympus/issues/366)) | M2 | — | — |
 
 ### R1 — Readiness
 
@@ -4747,7 +4751,8 @@ each. A later group does not wait for an earlier one unless the dependency
 table says so.
 
 1. **The tests and CI every later unit pays for:** R77, then R78. R60, which
-   was already open, runs beside them.
+   was already open, runs beside them. R96 (an assertion that fails now and
+   then on a closed connection; added on 2026-12-07, D-A-BL-18).
 2. **What the line may be judged by, and what it may leave behind:** R44a (a
    drafted check may name a path the builder can write, I3), R63 (drafted
    files left in the person's checkout, approved tests missing from the
@@ -4792,7 +4797,11 @@ run: this repository's own CI, started only by the maintainer's label; added
 on 2026-12-06, D-A-BL-11), R88 (hosts a build may reach: the scan names the
 refused host today, and the grant is new; added on 2026-12-07, D-A-BL-16),
 R89 (a file where a dependency tree belongs: it fails closed today; added
-on 2026-12-07, D-A-BL-16). The M3 units follow as
+on 2026-12-07, D-A-BL-16), R93 (source no language rule parses under its
+own name: a stated limit that fails closed with no text rule), R94 (bytes
+the secret scan does not read: secrets hidden on purpose), R95 (a scan
+that throws where it should refuse: it fails closed; all three added on
+2026-12-07, D-A-BL-18). The M3 units follow as
 the dependency table orders them.
 
 A unit found necessary for daily use that is not in the seventeen is added
@@ -5158,6 +5167,139 @@ What the unit delivers:
 **Why M2, and after the publish:** it fails closed today. Nothing passes
 that should not; a run ends on an error where a refusal with a reason is
 owed.
+
+### The backlog after R85: what its review and its acceptance run left open
+
+Placed on 2026-12-07, at R85's triage, before its merge (#367). R85's
+external review named three things past what the unit was confirmed to
+build ([#374](https://github.com/mikev10/olympus/issues/374), [#375](https://github.com/mikev10/olympus/issues/375), [#376](https://github.com/mikev10/olympus/issues/376)), and its first acceptance run failed once on an
+assertion the unit does not touch ([#366](https://github.com/mikev10/olympus/issues/366)). Each is placed here (D-A-BL-18).
+The specs are written when the units start and verified against the code
+then.
+
+### R93 — Static analysis reads each source file under a name its language rule parses
+
+Issue [#374](https://github.com/mikev10/olympus/issues/374). Since R85 a source file must be read by a rule of its own
+language, unless no language rule can read it under its own name: `.mts`
+and `.cts`, an extension in upper case such as `UP.TS`, and a script named
+by its `#!` line that is not executable. Such a file is held to any rule
+that read it, so a `regex` rule that lists it is enough (D-R85-02). The
+change under review chooses a file's name and mode, so it chooses whether a
+language rule ever parses the file.
+
+What the unit delivers:
+
+- In the copy a static-analysis scan reads, a source file the pinned
+  Semgrep does not parse under its own name is given one it does (`mod.mts`
+  as `mod.ts`, `UP.TS` as `up.ts`, a script with its executable bit set),
+  and a finding is reported at the file's own path. Which names and modes
+  need it is measured against the pinned image at start, not kept as a
+  table from memory.
+- A source file that still is in no language rule's account of what it
+  scanned is refused, naming the file. The text-rule exception of D-R85-02
+  ends, and `init` stops writing the `regex` rule for `.mts` and `.cts` if
+  nothing needs it.
+- A name the copy would give a file that another file already holds is
+  refused, as a set-aside name is.
+- Assertions against the pinned image: `eval` in a `.mts` file, in `UP.TS`
+  and in a script that is not executable is found by the language rule and
+  reported at the file's own path; each fails when the renaming is deleted.
+
+**Out of scope:** languages no adapter supports; a file run by naming it to
+an interpreter that has neither a source extension nor a `#!` line; judging
+whether a rule is any good.
+
+**Depends on:** R85.
+
+**Why M2, and after the publish:** it fails closed where no text rule is
+pinned, and the limit is stated in the README. Closing it changes what the
+scanned copy holds, which deserves a start of its own.
+
+### R94 — The secret scan reads the bytes of every path it proved
+
+Issue [#375](https://github.com/mikev10/olympus/issues/375). R85 proves a secret scanner at the path of every regular
+file. That shows the path is read, not the file's bytes. Run against the
+pinned gitleaks 8.21.2 at R85's triage: a file whose first bytes are an
+archive's or a PDF's is skipped whatever its name; a link's own target
+text, which git stores as its content, is never scanned; and a
+`regexTarget = "line"` allowlist that spares the seeded line hides other
+lines.
+
+What the unit delivers:
+
+- A link's target text is scanned as a file of the runtime's own naming,
+  and a finding is reported at the link's path.
+- A file the scanner skips by its content is either scanned in a form the
+  scanner reads or named in the result as not scanned. Which, and whether
+  a tree holding one is refused, is decided at start against what real
+  repositories hold: every image and archive is such a file.
+- Whether a line-target allowlist is refused where rules are admitted is
+  decided at start. A value allowlist stays out of scope, as R85 left it.
+- Assertions against the pinned image for each, failing when its check is
+  deleted.
+
+**Out of scope:** secrets encoded so that no rule matches them; the
+contents of archives; judging whether a rule is any good.
+
+**Depends on:** R85.
+
+**Why M2, and after the publish:** each case is a secret placed where a
+scanner does not look on purpose, which no secret scanner here is claimed
+to hold against. The limit is stated in the README.
+
+### R95 — A scan refuses with a reason where its copy cannot be changed
+
+Issue [#376](https://github.com/mikev10/olympus/issues/376). A scan copies the workspace, renames files inside the copy,
+and removes it at the end. None of those calls is wrapped. Read from the
+code at R85's triage and not reproduced, since directory modes differ on
+the maintainer's Windows host: a directory the workspace holds with mode
+`0555` may make a rename fail with `EACCES`, and the removal after it, so
+the scan ends on a raw error and leaves its scratch directory behind.
+
+What the unit delivers:
+
+- The fault reproduced on Linux first. If it does not reproduce, the issue
+  is closed with what was run, and the unit ends there.
+- If it does: the copy's directories are made writable by the runtime
+  before anything in the copy is moved, the scratch directory is removed
+  whatever the modes inside it, and a copy that still cannot be changed is
+  a refusal with a reason that names the path.
+- An assertion that runs on Linux in CI and fails when the fix is deleted.
+
+**Out of scope:** modes of the person's own workspace, which the scan does
+not change; any other change to what a scan copies.
+
+**Depends on:** R85.
+
+**Why M2, and after the publish:** it fails closed today. No scan is read
+as clean; a run ends on an error where a refusal with a reason is owed, as
+R89's case does.
+
+### R96 — A delivery refused before it is parsed is answered every time
+
+Issue [#366](https://github.com/mikev10/olympus/issues/366). `I4.delivery-refused-before-it-is-parsed` failed once in R85's
+first full local run with a failed fetch, the other side having closed the
+connection, then passed three times of three alone and in the second full
+run. The cause is not known.
+
+What the unit delivers:
+
+- The cause, found first: whether the receiver closes the connection
+  before its refusal is written, or the assertion's own client gives up.
+- If the receiver: a refused delivery is answered with its status before
+  the connection closes, and an assertion that fails when that order is
+  undone. If the assertion: it is made to wait for what it asserts,
+  checking no less than it checks today.
+- The assertion run enough times in a row, on Windows and in CI, to show
+  the failure is gone, with the count recorded.
+
+**Out of scope:** any change to what a delivery is refused for.
+
+**Depends on:** nothing open.
+
+**Why M2, and before the publish:** it is a failure every later unit's
+acceptance run and CI can meet, and the publish asks for no open bug. If
+the receiver is at fault, a sender is also not told why it was refused.
 
 ## Working Rules
 

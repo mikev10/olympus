@@ -129,3 +129,7 @@ node scripts/unit-status.ts
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else | M2 | R84 | **open** |
 | R88 | Hosts a build or a generation step may reach, granted by policy | M2 | R43, R34 | **open** |
 | R89 | The install refuses a file where a dependency tree belongs | M2 | R43 | **open** |
+| R93 | Static analysis reads each source file under a name its language rule parses | M2 | R85 | **open** |
+| R94 | The secret scan reads the bytes of every path it proved | M2 | R85 | **open** |
+| R95 | A scan refuses with a reason where its copy cannot be changed | M2 | R85 | **open** |
+| R96 | A delivery refused before it is parsed is answered every time | M2 | — | **open** |
