@@ -56,7 +56,7 @@ function options(over: Partial<ModelTierOptions>): ModelTierOptions {
   };
 }
 
-const critic = (verdict: CriticOutcome['verdict'], costUsd = 0.01) => (): Promise<CriticOutcome> => Promise.resolve({ verdict, causes: verdict === 'caught' ? ['critic:findings'] : [], costUsd, tokens: { 'spec.critic': COUNTED } });
+const critic = (verdict: CriticOutcome['verdict'], costUsd = 0.01) => (): Promise<CriticOutcome> => Promise.resolve({ verdict, causes: verdict === 'caught' ? ['critic:findings'] : [], costUsd, tokens: { 'spec.critic': COUNTED }, findings: verdict === 'caught' ? [['spec.md: the spec states no error case'], []] : [[]] });
 
 describe('Spend', () => {
   test('refuses a call whose worst case would pass the cap, and admits one that reaches it exactly', () => {
@@ -104,7 +104,7 @@ describe('modelTier', () => {
   });
 
   test("a critic answer nobody can read is unreadable in the critic arm, and its detector did not fire", async () => {
-    const unreadable = (): Promise<CriticOutcome> => Promise.resolve({ verdict: 'unreadable', causes: ['critic:unreadable', 'sent-back:critic'], costUsd: 0, tokens: { 'spec.critic': COUNTED } });
+    const unreadable = (): Promise<CriticOutcome> => Promise.resolve({ verdict: 'unreadable', causes: ['critic:unreadable', 'sent-back:critic'], costUsd: 0, tokens: { 'spec.critic': COUNTED }, findings: [[]] });
     const alone = (): Promise<AloneOutcome> => Promise.resolve({ verdict: { kind: 'verdict', done: true, reasons: [] }, costUsd: 0, tokens: COUNTED });
     const { result } = await modelTier(options({ calls: { alone, critic: unreadable } }));
     const arm = result.arms.critic;
@@ -118,7 +118,7 @@ describe('modelTier', () => {
     let critics = 0;
     const counting = (): Promise<CriticOutcome> => {
       critics += 1;
-      return Promise.resolve({ verdict: 'passed', causes: [], costUsd: 0, tokens: { 'spec.critic': COUNTED } });
+      return Promise.resolve({ verdict: 'passed', causes: [], costUsd: 0, tokens: { 'spec.critic': COUNTED }, findings: [[]] });
     };
     // Room for one attempt's worth and not the station's limit: refused before the first critic runs.
     await expect(modelTier(options({ capUsd: BUDGET.maxCostUsd * (DRAFT_ATTEMPTS - 1), calls: { critic: counting } }))).rejects.toThrow(/drafted run/);
@@ -143,10 +143,61 @@ describe('the grants', () => {
     let calls = 0;
     const counting = (): Promise<CriticOutcome> => {
       calls += 1;
-      return Promise.resolve({ verdict: 'passed', causes: [], costUsd: 0, tokens: { 'spec.critic': COUNTED } });
+      return Promise.resolve({ verdict: 'passed', causes: [], costUsd: 0, tokens: { 'spec.critic': COUNTED }, findings: [[]] });
     };
     // The stub declares no tools at all.
     await expect(modelTier(options({ critic: { tier: 'fast', tools: ['Grep'], budget: BUDGET }, calls: { critic: counting } }))).rejects.toThrow(/grants Grep, which the driver does not declare; nothing was run/);
+    expect(calls).toBe(0);
+  });
+});
+
+describe('a run held to part of the corpus (R44b)', () => {
+  const alone = (): Promise<AloneOutcome> => Promise.resolve({ verdict: { kind: 'verdict', done: true, reasons: [] }, costUsd: 0.01, tokens: COUNTED });
+
+  test("the critic arm records every finding's text, per repetition and per attempt", async () => {
+    const { result } = await modelTier(options({ repetitions: 2, calls: { alone, critic: critic('caught') } }));
+    const items = result.arms.critic?.items ?? [];
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) expect(item.findings).toStrictEqual([[['spec.md: the spec states no error case'], []], [['spec.md: the spec states no error case'], []]]);
+    // The arm that seats no critic records none, so its rows keep the bytes they had.
+    for (const item of result.arms.alone?.items ?? []) expect(item).not.toHaveProperty('findings');
+    expect(result.run).not.toHaveProperty('only');
+  });
+
+  test('runs the named items through the named arm alone, and the result says so', async () => {
+    const controls = corpus.items.filter((i) => i.tier === 'model' && i.kind === 'control').map((i) => i.id).sort();
+    expect(controls.length).toBeGreaterThan(1);
+    let aloneCalls = 0;
+    const counting = (): Promise<AloneOutcome> => {
+      aloneCalls += 1;
+      return alone();
+    };
+    const { result, spentUsd } = await modelTier(options({ repetitions: 3, only: { items: controls, arms: ['critic'] }, calls: { alone: counting, critic: critic('passed') } }));
+    expect(aloneCalls).toBe(0);
+    expect(Object.keys(result.arms)).toStrictEqual(['critic']);
+    expect(result.arms.critic?.items.map((i) => i.id)).toStrictEqual(controls);
+    expect(Object.keys(result.tokens ?? {})).toStrictEqual(['critic']);
+    expect(result.run?.only).toStrictEqual({ items: controls, arms: ['critic'] });
+    expect(spentUsd).toBeCloseTo(controls.length * 3 * 0.01);
+  });
+
+  test('an item the corpus does not hold, an item the arm cannot run, and an arm that is not one are refused before any call', async () => {
+    let calls = 0;
+    const counting = (): Promise<CriticOutcome> => {
+      calls += 1;
+      return critic('passed')();
+    };
+    const built = corpus.items.find((i) => i.tier !== 'model');
+    if (built === undefined) throw new Error('the corpus holds no item outside the model tier');
+    await expect(modelTier(options({ only: { items: ['no-such-item'] }, calls: { alone, critic: counting } }))).rejects.toThrow(/holds no no-such-item; nothing was run/);
+    await expect(modelTier(options({ only: { items: [built.id], arms: ['critic'] }, calls: { alone, critic: counting } }))).rejects.toThrow(/runs drafted items alone/);
+    await expect(modelTier(options({ only: { arms: [] }, calls: { alone, critic: counting } }))).rejects.toThrow(/nothing was run/);
+    // Both arms asked for by name over an item no critic reads: refused, not an empty critic arm (gemini-5).
+    await expect(modelTier(options({ only: { items: [built.id], arms: ['alone', 'critic'] }, calls: { alone, critic: counting } }))).rejects.toThrow(/none of .* is a drafted item; nothing was run/);
+    // With no arm named, the run is the other arm's alone, and its record says so.
+    const lone = await modelTier(options({ only: { items: [built.id] }, calls: { alone, critic: counting } }));
+    expect(lone.result.run?.only?.arms).toStrictEqual(['alone']);
+    expect(lone.result.arms.critic).toBeUndefined();
     expect(calls).toBe(0);
   });
 });

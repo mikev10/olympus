@@ -98,7 +98,10 @@ async function start(): Promise<void> {
 
   let server;
   try {
+    // One reader for the line and the nightly walk: the base commit's checks at `test-design`, a merged change's at window close.
+    const checks = config.checksToken === null ? null : new GitHubCheckReader({ repository: config.git.repository, token: config.checksToken });
     const components = await composeHost({
+      checks,
       ...(config.containerUser === undefined ? {} : { containerUser: config.containerUser }),
       endpoint,
       codex: config.codex,
@@ -118,7 +121,7 @@ async function start(): Promise<void> {
       // The nightly sweep scans the branch runs merge into, as the working copy holds it (D-R13a-04).
       nightlyTarget: {
         checkout: config.repository, branch: config.git.baseBranch,
-        checks: config.checksToken === null ? null : new GitHubCheckReader({ repository: config.git.repository, token: config.checksToken }),
+        checks,
       },
       rubricsDirectory: config.rubricsDirectory,
       // The service hands over one flattened line per failed attempt; the host prints it (A-HS-03, D-R36a-13).

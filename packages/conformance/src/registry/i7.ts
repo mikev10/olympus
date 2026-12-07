@@ -9,7 +9,7 @@ import { R8A_I7 } from './observe.js';
 import { R8A_REVIEW_I7 } from './observe-review.js';
 import { R13B_I7 } from './nightly-review.js';
 import { R22_I7 } from './triggers.js';
-import { R19_ASSERTIONS } from './drafting.js';
+import { R19_ASSERTIONS, R44B_DRAFTING } from './drafting.js';
 import { R5A_ASSERTIONS } from './planning.js';
 import { R16_ASSERTIONS } from './bug-fix.js';
 import { TELEMETRY_EXPORTS_NO_TEXT } from './telemetry.js';
@@ -58,6 +58,7 @@ export const I7: InvariantEntry = {
     // R20: the role compiler.
     // R19: drafting at spec and test-design.
     ...R19_ASSERTIONS.I7,
+    ...R44B_DRAFTING.I7,
     // R5a: drafting at plan.
     ...R5A_ASSERTIONS.I7,
     ...R16_ASSERTIONS.I7,

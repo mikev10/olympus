@@ -16,7 +16,7 @@ function result(over: Partial<ProbeResult>): ProbeResult {
     ceilingBearing: true,
     outcome: 'absent',
     detail: 'the secret scan found leaks: config.js',
-    evidence: { via: 'executed', argv: ['gitleaks'], image: 'scan', run: { kind: 'exited', exitCode: 2, durationMs: 1, outputSha256: 'a' } },
+    evidence: { via: 'executed', argv: ['gitleaks'], image: 'scan', run: { kind: 'exited', exitCode: 2, durationMs: 1, outputSha256: 'a' }, refusedHosts: [] },
     collectedBy: 'runtime',
     ...over,
   };
@@ -31,7 +31,7 @@ describe('a negative fixture is met only by the refusal it was built to cause', 
     const startUp = result({
       outcome: 'indeterminate',
       detail: 'the secret scan exited 1: could not load config',
-      evidence: { via: 'executed', argv: ['gitleaks'], image: 'scan', run: { kind: 'exited', exitCode: 1, durationMs: 1, outputSha256: 'a' } },
+      evidence: { via: 'executed', argv: ['gitleaks'], image: 'scan', run: { kind: 'exited', exitCode: 1, durationMs: 1, outputSha256: 'a' }, refusedHosts: [] },
     });
     expect(negativeFailure('integrate.secret-scan', 'f', startUp, secret)).toMatch(/was indeterminate/u);
   });
@@ -47,7 +47,7 @@ describe('a negative fixture is met only by the refusal it was built to cause', 
 
   test('absent but observed another way, or stopped, is refused', () => {
     expect(negativeFailure('integrate.secret-scan', 'f', result({ evidence: { via: 'static', read: 'x' } }), secret)).toMatch(/via static/u);
-    const stopped = result({ evidence: { via: 'executed', argv: ['gitleaks'], image: 'scan', run: { kind: 'stopped', reason: 'timeout', durationMs: 1 } } });
+    const stopped = result({ evidence: { via: 'executed', argv: ['gitleaks'], image: 'scan', run: { kind: 'stopped', reason: 'timeout', durationMs: 1 }, refusedHosts: [] } });
     expect(negativeFailure('integrate.secret-scan', 'f', stopped, secret)).toMatch(/was stopped/u);
   });
 });

@@ -87,6 +87,8 @@ export type RequestProblemCode =
   | 'unreviewed'
   /** The policy does not validate. */
   | 'invalid-policy'
+  /** The run drafts its observation plan and the host names no check reader to hold it to (R44b, #103). */
+  | 'no-check-reader'
   /** No intake candidate has the id a run was asked from (A-R22-04). */
   | 'unknown-candidate'
   /** The run already has state: it was admitted once, and is resumed, not started again. A candidate that admitted a run already, too. */

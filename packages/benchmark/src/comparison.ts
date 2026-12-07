@@ -14,12 +14,14 @@
 import type { ModelTier } from '@olympus-ai/core';
 import type { Proportion } from '@olympus-ai/api';
 import type { Corpus, Item } from './corpus.js';
-import { armResult, type ArmResult, type BenchmarkResult, type ItemOutcome, type ModelRun, type Verdict } from './result.js';
+import { MODEL_ARMS, armResult, type ModelArm, type ArmResult, type BenchmarkResult, type ItemOutcome, type ModelRun, type Verdict } from './result.js';
 
 const TIERS: readonly ModelTier[] = ['fast', 'standard', 'deep'];
 /** A model id, as it appears in a file name: nothing that could leave the results directory. */
 const MODEL_ID = /^[a-z0-9][a-z0-9.-]*$/;
 const CORPUS_VERSION = /^v[0-9]+$/;
+/** An item's id, as it appears in a file name. */
+const ITEM_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 export interface ModelRunPlan {
   readonly corpus: string;
@@ -31,6 +33,8 @@ export interface ModelRunPlan {
   readonly capUsd: number;
   /** The most one call may spend. */
   readonly callUsd: number;
+  /** The items and arms the run is held to, or null for the whole corpus through both (`BENCHMARK_ITEMS`, `BENCHMARK_ARMS`; R44b). */
+  readonly only: { readonly items?: readonly string[]; readonly arms?: readonly ModelArm[] } | null;
   /** The file under `docs/benchmark/` the run writes, given the model the tier resolved to. */
   resultName(resolved: string): string;
 }
@@ -52,6 +56,9 @@ function positive(env: Environment, name: string, fallback: string | null): numb
  * the result's name carries the tier and the model, so two models' runs
  * never share a file.
  */
+/** The most bytes of a part result's name its arms and items may take: with a corpus, a tier and a model id before them, the name stays under the 255 a file system allows. */
+export const MAX_PART_NAME = 150;
+
 export function modelRunPlan(env: Environment): ModelRunPlan {
   const corpus = env.BENCHMARK_CORPUS ?? 'v1';
   if (!CORPUS_VERSION.test(corpus)) throw new Error(`the model tier needs BENCHMARK_CORPUS to be a corpus version such as v2, not '${corpus}'`);
@@ -62,7 +69,21 @@ export function modelRunPlan(env: Environment): ModelRunPlan {
   const repetitions = positive(env, 'BENCHMARK_REPETITIONS', '3');
   if (!Number.isSafeInteger(repetitions)) throw new Error(`the model tier needs BENCHMARK_REPETITIONS to be a positive integer, not '${String(env.BENCHMARK_REPETITIONS)}'`);
   const named = env.BENCHMARK_TIER !== undefined || env.BENCHMARK_MODEL !== undefined;
+  const list = (name: string, each: (value: string) => boolean, what: string): string[] | undefined => {
+    const raw = env[name];
+    if (raw === undefined) return undefined;
+    const values = raw.split(',');
+    if (values.some((v) => !each(v)) || new Set(values).size !== values.length) throw new Error(`the model tier needs ${name} to be ${what}, separated by commas and each once, not '${raw}'`);
+    return values;
+  };
+  const items = list('BENCHMARK_ITEMS', (v) => ITEM_ID.test(v), 'item ids');
+  const arms = list('BENCHMARK_ARMS', (v) => MODEL_ARMS.includes(v as ModelArm), `some of ${MODEL_ARMS.join(', ')}`) as ModelArm[] | undefined;
+  // A result is written after every call is paid for, so a name no file system takes is refused now (gemini-2).
+  const part = [...MODEL_ARMS.filter((a) => (arms ?? MODEL_ARMS).includes(a)), ...[...(items ?? [])].sort()].join('-');
+  if ((items !== undefined || arms !== undefined) && Buffer.byteLength(part) > MAX_PART_NAME) throw new Error(`the model tier names a part's result for its arms and items, and '${part}' is over ${String(MAX_PART_NAME)} bytes; run fewer items at once`);
+  const only = items === undefined && arms === undefined ? null : { ...(items === undefined ? {} : { items }), ...(arms === undefined ? {} : { arms }) };
   return {
+    only,
     corpus,
     tier,
     model,
@@ -71,6 +92,8 @@ export function modelRunPlan(env: Environment): ModelRunPlan {
     callUsd: positive(env, 'BENCHMARK_CALL_USD', '0.15'),
     resultName: (resolved) => {
       if (!MODEL_ID.test(resolved)) throw new Error(`the tier resolved to '${resolved}', which is not a model id a result can be named for`);
+      // A run held to part of the corpus never writes the file a whole run does: its name says what it ran.
+      if (only !== null) return `${corpus}-part-${tier}-${resolved}-${part}.json`;
       return named ? `${corpus}-model-${tier}-${resolved}.json` : `${corpus}-model.json`;
     },
   };

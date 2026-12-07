@@ -1,13 +1,14 @@
 /**
  * Readiness reachable from the host (R35, #125): R1's scan over the host's
  * working copy at one revision, with the host's own sandbox provider, check
- * image, limits, and sandbox user, the policy's protected paths, and a GitHub
- * branch-protection checker. It writes nothing. Admission reads its ceiling
+ * image, limits, sandbox user, and installers, the policy's protected paths
+ * and the hosts it grants an install (R43), and a GitHub branch-protection
+ * checker. It writes nothing. Admission reads its ceiling
  * through `ceilingAt` (R40), which keeps each report in memory so a run sent
  * again after its cost was approved is not scanned twice (D-R40-04).
  */
 import { createHash } from 'node:crypto';
-import { NPM_REGISTRY, PYPI_REGISTRIES, resolveCommit, scan, SECRET_SCAN_IMAGE, type BranchProtectionChecker, type ReadinessReport } from '@olympus-ai/readiness';
+import { resolveCommit, scan, SECRET_SCAN_IMAGE, type BranchProtectionChecker, type ReadinessReport } from '@olympus-ai/readiness';
 import type { BuiltGraph } from './graph.js';
 import type { AdmissionReadiness } from './run.js';
 import { loadPolicyFile } from './policy-file.js';
@@ -28,7 +29,7 @@ export interface ReadinessScannerOptions {
   readonly components: BuiltGraph;
   /** The working copy runs are admitted from: `FACTORY_REPOSITORY`. Read, never written. */
   readonly repository: string;
-  /** Read at each scan, as each run's admission reads it, for its protected paths. */
+  /** Read at each scan, as each run's admission reads it, for its protected paths and the hosts it grants an install. */
   readonly policyFile: string;
   readonly branchProtection: BranchProtectionChecker | null;
 }
@@ -39,7 +40,7 @@ const TIMEOUTS = { installMs: 300_000, probeMs: 180_000, coldProvisionMs: 60_000
 export function readinessScanner(options: ReadinessScannerOptions): ReadinessScanner {
   const { profile } = options.components;
   if (profile === null) throw new Error('readiness: the host has no sandbox profile, so a scan has no image to run in');
-  const scanAt = (checkout: string, commit: string, protectedPaths: readonly string[]): Promise<ReadinessReport> =>
+  const scanAt = (checkout: string, commit: string, { protectedPaths, installRegistries }: PolicyInputs): Promise<ReadinessReport> =>
     scan({
       checkout,
       revision: commit,
@@ -50,25 +51,26 @@ export function readinessScanner(options: ReadinessScannerOptions): ReadinessSca
       limits: profile.limits,
       user: options.components.workspaces.user,
       timeouts: TIMEOUTS,
-      registries: NPM_REGISTRY,
-      pythonRegistries: PYPI_REGISTRIES,
+      // The hosts policy grants the line's install, and the installers the line runs: a scan installs as a run would (R43, I4).
+      registries: installRegistries,
+      installers: options.components.installers,
       protectedPaths,
       branchProtection: options.branchProtection,
       });
-  // Each report by checkout, commit, and protected paths: the three inputs a scan reads that a commit does not fix.
+  // Each report by checkout, commit, protected paths, and granted hosts: the inputs a scan reads that a commit does not fix.
   const reports = new Map<string, ReadinessReport>();
   return {
     resolve: (revision) => resolveCommit(options.repository, revision),
-    scan: async (commit) => scanAt(options.repository, commit, await protectedPathsOf(options.policyFile)),
+    scan: async (commit) => scanAt(options.repository, commit, await policyInputs(options.policyFile)),
     securityChecks: (commit, manifest) => securityPrecheck({ components: options.components, checkout: options.repository, commit, manifest }),
     ceilingAt: async (checkout, commit) => {
-      const protectedPaths = await protectedPathsOf(options.policyFile);
-      const key = createHash('sha256').update(JSON.stringify([checkout, commit, protectedPaths])).digest('hex');
+      const inputs = await policyInputs(options.policyFile);
+      const key = createHash('sha256').update(JSON.stringify([checkout, commit, inputs.protectedPaths, inputs.installRegistries])).digest('hex');
       const cached = reports.get(key);
       // Branch protection is the one input that changes under a fixed key: a hit stands only while it reads as recorded.
       if (cached !== undefined && (await protectionStands(cached, options.branchProtection))) return cached.ceiling;
       reports.delete(key);
-      const report = await scanAt(checkout, commit, protectedPaths);
+      const report = await scanAt(checkout, commit, inputs);
       remember(reports, key, report, MAX_REPORTS);
       return report.ceiling;
     },
@@ -88,11 +90,17 @@ export function remember<K, V>(map: Map<K, V>, key: K, value: V, max: number): v
   }
 }
 
-async function protectedPathsOf(policyFile: string): Promise<readonly string[]> {
+/** What a scan reads of the policy: the paths it protects, and the hosts it grants an install. */
+interface PolicyInputs {
+  readonly protectedPaths: readonly string[];
+  readonly installRegistries: readonly string[];
+}
+
+async function policyInputs(policyFile: string): Promise<PolicyInputs> {
   const loaded = await loadPolicyFile(policyFile);
-  // No policy, no protected paths to probe against: refused rather than scanned against none (I5).
+  // No policy, no protected paths to probe against and no host granted: refused rather than scanned against none (I5).
   if (!loaded.ok) throw new Error(`readiness: the policy file is refused (${loaded.code}): ${loaded.message}`);
-  return loaded.policy.protectedPaths;
+  return { protectedPaths: loaded.policy.protectedPaths, installRegistries: loaded.policy.installRegistries };
 }
 
 /**

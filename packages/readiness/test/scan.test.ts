@@ -4,7 +4,7 @@
  */
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { renderReport, scan, type ProbeId, type ProbeResult, type ReadinessReport } from '../src/index.js';
+import { PYPI_REGISTRIES, renderReport, scan, type ProbeId, type ProbeResult, type ReadinessReport } from '../src/index.js';
 import { EMPTY_LOCK, PROTECTED, gitRepository, lockfileFor, manifest, options, treeSnapshot, withWorkbench, writeFiles, type Workbench } from './repo.js';
 
 const probe = (report: ReadinessReport, id: ProbeId): ProbeResult => {
@@ -200,7 +200,7 @@ describe('a Python repository (R29)', () => {
     await withWorkbench(async (bench) => {
       const dir = join(bench.base, 'python');
       await pythonRepository(dir);
-      const report = await scan(options(bench, dir, { branchProtection: PROTECTED, protectedPaths: ['pyproject.toml', 'uv.lock'] }));
+      const report = await scan(options(bench, dir, { branchProtection: PROTECTED, protectedPaths: ['pyproject.toml', 'uv.lock'], registries: PYPI_REGISTRIES }));
       for (const id of ['build.pinned-manifest', 'build.install', 'build.clean', 'testing.adapter', 'testing.enumerate', 'testing.green-at-base', 'testing.coverage', 'testing.tamper-analysis'] as const) {
         expect(probe(report, id).outcome, `${id}: ${probe(report, id).detail}`).toBe('supported');
       }
@@ -215,7 +215,7 @@ describe('a Python repository (R29)', () => {
     await withWorkbench(async (bench) => {
       const failing = join(bench.base, 'failing');
       await pythonRepository(failing, { 'tests/test_hello.py': 'def test_fails():\n    assert 1 == 2\n' });
-      const red = await scan(options(bench, failing, { branchProtection: PROTECTED }));
+      const red = await scan(options(bench, failing, { branchProtection: PROTECTED, registries: PYPI_REGISTRIES }));
       expect(red.ceiling).toMatchObject({ level: 0, heldBy: { kind: 'probe', probe: 'testing.green-at-base' } });
       const unpinned = join(bench.base, 'unpinned');
       await gitRepository(unpinned, { 'pyproject.toml': '[project]\nname = "x"\nversion = "0"\n[dependency-groups]\ndev = ["pytest"]\n' });
