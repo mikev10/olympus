@@ -4,7 +4,7 @@
  * including anything it cannot read, stays a failure.
  */
 import { describe, expect, test } from 'vitest';
-import { changedPackages, classify, idPattern, isPaid, isRegistryId, outcomesOf, problemLines, RECONCILIATION_ID, runnerProblems, unexecuted, unproven, type TestOutcome } from '../local-check.ts';
+import { affectedIds, changedPackages, classify, listedIds, idPattern, isPaid, isRegistryId, outcomesOf, problemLines, RECONCILIATION_ID, runnerProblems, unexecuted, unproven, type TestOutcome } from '../local-check.ts';
 
 const REGISTRY = 'test/registry.test.ts';
 const AGGREGATE = 'no entry is missing, no record is malformed, and no pending count exceeds its baseline';
@@ -222,5 +222,55 @@ describe('a whole-suite run that did not run (#249)', () => {
 
   test('a skipped test beside passed ones is named', () => {
     expect(unexecuted([local('I9.x', 'passed'), local('I9.y', 'skipped')])).toEqual([`not executed (skipped): ${REGISTRY}: [I9.y] a title`]);
+  });
+});
+
+describe('the entries a changed package can affect (#289)', () => {
+  const VAULT = '@olympus-ai/vault';
+  const SOURCES: Record<string, string> = {
+    'nightly.ts': "import type { Vault } from '@olympus-ai/vault';\nconst A = runtime({ id: 'I5.nightly-rate-drift-is-found' });",
+    'decisions.ts': "const { LocalVault } = await import('@olympus-ai/vault');\nconst B = runtime({ id: 'I2.decision-order' });",
+    'compose.ts': "import { x } from '@olympus-ai/vault/stub';\nconst C = runtime({ id: 'I4.compose' });",
+    'other.ts': "import { y } from '@olympus-ai/vaults';\nconst D = runtime({ id: 'I4.other' });",
+    'i8.ts': "import type { Vault } from '@olympus-ai/vault';\nconst E = runtime({ id: 'I8.registry-complete' });",
+  };
+  const IDS = ['I5.nightly-rate-drift-is-found', 'I2.decision-order', 'I4.compose', 'I4.other', 'I8.registry-complete'];
+
+  test('every id held by a file that names the package, by import line, dynamic import, or subpath', () => {
+    expect(affectedIds(IDS, SOURCES, [VAULT])).toEqual(['I5.nightly-rate-drift-is-found', 'I2.decision-order', 'I4.compose']);
+  });
+
+  test('a package no registry file names chooses nothing', () => {
+    expect(affectedIds(IDS, SOURCES, ['@olympus-ai/learning'])).toEqual([]);
+  });
+
+  test('an id no file holds cannot be placed, so it is chosen rather than left out', () => {
+    expect(affectedIds([...IDS, 'I3.computed'], SOURCES, [VAULT])).toContain('I3.computed');
+  });
+
+  test('the registry-complete entry, which judges the whole registry, is never chosen', () => {
+    expect(affectedIds(IDS, SOURCES, [VAULT])).not.toContain('I8.registry-complete');
+  });
+
+  test('an id is matched whole, not as the prefix of a longer one', () => {
+    const sources = { 'a.ts': "'@olympus-ai/vault'; id: 'I5.drift-long'", 'b.ts': "id: 'I5.drift'" };
+    expect(affectedIds(['I5.drift', 'I5.drift-long'], sources, [VAULT])).toEqual(['I5.drift-long']);
+  });
+
+  test('the ids come from the registry list, and a list that cannot be read throws', () => {
+    const list = [
+      { name: 'I5 heading > [I5.nightly-rate-drift-is-found] a title', file: 'I5.test.ts' },
+      { name: 'sandbox.os > [sandbox.os] a title', file: 'claims.test.ts' },
+      { name: 'I6: no local entry; its external entries run in their own packages', file: 'I6.test.ts' },
+    ];
+    expect(listedIds(list)).toEqual(['I5.nightly-rate-drift-is-found', 'sandbox.os']);
+    expect(() => listedIds({})).toThrow();
+    expect(() => listedIds([{ file: 'x' }])).toThrow();
+    expect(() => listedIds([list[2]])).toThrow();
+  });
+
+  test('a chosen entry that did not pass is unproven: a skip is never a pass', () => {
+    const outcomes: TestOutcome[] = [local('I5.nightly-rate-drift-is-found', 'skipped'), local('I2.decision-order', 'passed')];
+    expect(unproven(['I5.nightly-rate-drift-is-found', 'I2.decision-order'], outcomes)).toEqual(['I5.nightly-rate-drift-is-found']);
   });
 });

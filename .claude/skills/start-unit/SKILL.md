@@ -71,7 +71,10 @@ proposal as the recommended answer.
 
 - Conformance suite first. It is the acceptance criteria in executable form.
 - After every change, run `node scripts/local-check.ts preflight <registry id>...`
-  naming the entries the change touches. It takes minutes. The full run takes
+  naming the entries the change touches. It also runs, unnamed, every entry
+  whose registry file names a package the branch changed (D-TOOLING-32), so
+  name the entries a change to `packages/conformance` touches and any it
+  reaches only through another package. It takes minutes. The full run takes
   about half an hour, so it runs once, on code the preflight passed
   (D-TOOLING-13).
 - Stay inside scope. Adjacent work becomes a note in the PR body, not a commit.
