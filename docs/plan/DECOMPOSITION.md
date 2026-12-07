@@ -4012,6 +4012,22 @@ scratch, minutes per run on a real repository.
   and the install steps, and reused read-only when all three match.
 - It stays the runtime's: no task can write it, and a key that does not
   match exactly installs afresh rather than reusing a near match.
+- A run's install record names the run whose sandbox made the install, so
+  a run that reused one says where that install's egress was recorded.
+
+**Out of scope:** evicting or capping the store; sharing it with the
+readiness scan's or the nightly audit's installs; removing the copy an
+install makes into each tree its checks run over; changing what any
+installer runs.
+
+**Done when:** `pnpm typecheck`, `pnpm lint`, `pnpm test`, and
+`pnpm conformance` pass, with an assertion for each bullet above that fails
+when its behaviour is deleted (I8).
+
+**Gate paths:** `packages/conformance/`, for those assertions, and
+`packages/vault/src/types.ts`, for the record's one new field
+(`docs/decisions/R62.md`, D-R62-05). The pull request carries `gate-change`,
+and the squash body carries `Gate-Change: acknowledged`.
 
 ### R63 — Drafted files stay out of the person's tree, and approved tests ship with the change
 
