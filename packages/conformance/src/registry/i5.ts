@@ -38,6 +38,7 @@ import { INDETERMINATE_PROBE_LOWERS, UNSUPPORTED_STACK_REFUSES, REFUSAL_NAMES_TH
 import { R20_I5 } from './roles.js';
 import { R13A_I5, R84_NIGHTLY_I5 } from './nightly.js';
 import { R34_I5 } from './install.js';
+import { R62_I5 } from './install-reuse.js';
 import { R43_I5 } from './readiness-install.js';
 import { R84_I5 } from './pnpm-install.js';
 import { R36A_I5 } from './first-run.js';
@@ -130,6 +131,8 @@ export const I5: InvariantEntry = {
     ...R28_ASSERTIONS.I5,
     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
     ...R34_I5,
+    // R62: a stored install that is not exactly the one asked for is made again, never used.
+    ...R62_I5,
     // R43: a host a readiness install was refused is named from the proxy's log.
     ...R43_I5,
     // R84: pnpm 12's install is frozen and asks a failing registry once; its audit's failed request is read from standard error.

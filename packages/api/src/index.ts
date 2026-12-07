@@ -29,9 +29,11 @@ export {
   basePath,
   draftPaths,
   inDependencyTree,
+  installStorePath,
   localWorkspaceStore,
   ownDiff,
   treeDigest,
+  within,
   type ContainerUser,
   type WorkspaceStore,
 } from './workspace.js';

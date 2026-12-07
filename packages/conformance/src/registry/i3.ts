@@ -20,6 +20,7 @@ import { LOCKED_PATH_IN_DIFF_IS_TAMPER } from './verification.js';
 import { COMPOSED_HOST_LOCKED_TEST_CHANGE_FAILS } from './composition.js';
 import { DEPENDENCY_TREES_ARE_THE_BASES, PASSING_ON_THE_BASE_REFUSES } from './base-run.js';
 import { R34_I3 } from './install.js';
+import { R62_I3 } from './install-reuse.js';
 import { R45_I3 } from './workspace-install.js';
 import { R43_I3 } from './readiness-install.js';
 import { R57_I3 } from './builder-run.js';
@@ -268,6 +269,8 @@ export const I3: InvariantEntry = {
     ...R29_I3,
     // R34: every check runs over the runtime's install of the verified tree's lockfile.
     ...R34_I3,
+    // R62: a later run reuses an install by copy, and no sandbox mounts the store.
+    ...R62_I3,
     // R45: a workspace installs from its root lockfile, and no link hands hashed code the tree.
     ...R45_I3,
     // R43: a readiness scan installs as the line does, over no tree the commit holds.

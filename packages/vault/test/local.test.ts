@@ -563,10 +563,13 @@ describe('the base record (D-A-BF-01)', () => {
     const install = {
       stack: 'npm', lockfile: 'package-lock.json', image: `node@sha256:${'d'.repeat(64)}`, steps: [['npm', 'ci', '--ignore-scripts']], env: { HOME: '/tmp' },
       lockfileSha256: 'e'.repeat(64), baseLockfileSha256: null, lockfileDiff: { added: ['node_modules/a'], removed: [], changed: [] },
-      installedTreeSha256: 'f'.repeat(64), links: [{ path: 'node_modules/@w/a', target: 'packages/a' }], collectedBy: 'runtime' as const,
+      installedTreeSha256: 'f'.repeat(64), links: [{ path: 'node_modules/@w/a', target: 'packages/a' }], madeInRun: runId, collectedBy: 'runtime' as const,
     };
     await expect(vault.recordBaseRun({ ...record, install: { ...install, collectedBy: 'agent' } } as never)).rejects.toThrow(/install/);
     await expect(vault.recordBaseRun({ ...record, install: { ...install, installedTreeSha256: 'x' } })).rejects.toThrow(/install/);
+    // R62: an install names the run that made it.
+    await expect(vault.recordBaseRun({ ...record, install: { ...install, madeInRun: undefined } } as never)).rejects.toThrow(/install/);
+    await expect(vault.recordBaseRun({ ...record, install: { ...install, madeInRun: '../other' } } as never)).rejects.toThrow(/install/);
     await expect(vault.recordBaseRun({ ...record, install: undefined } as never)).rejects.toThrow(/install/);
     // A-R29-02: the steps it ran, at least one and none empty.
     await expect(vault.recordBaseRun({ ...record, install: { ...install, steps: [] } })).rejects.toThrow(/install/);

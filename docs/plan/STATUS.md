@@ -101,7 +101,7 @@ node scripts/unit-status.ts
 | R59 | Token efficiency is reported, and a regression fails the benchmark | M2 | P13, R2, R7 | done |
 | R60 | What code can derive from a draft, code writes and checks | M2 | R15, R19, R36b, R37 | done |
 | R61 | One repository map per base commit | M2 | R19, R59, R60 | **open** |
-| R62 | The base install is reused while the lockfile is unchanged | M2 | R29, R34, R57 | **open** |
+| R62 | The base install is reused while the lockfile is unchanged | M2 | R29, R34, R57 | done |
 | R63 | Drafted files stay out of the person's tree, and approved tests ship with the change | M2 | R15, R19, R36b, R55 | done |
 | R64 | `init` prepares the first run | M2 | R17, R26, R35, R36b | done |
 | R65 | Start-up checks every key the host holds | M2 | R6, R26, R55 | done |
