@@ -4426,6 +4426,13 @@ the sweep takes thirty minutes of being dead as proof the owner is gone.
   that only `destroy` removes passes all of them; and the test that waits
   to see a running container gives up after 100 looks 100 ms apart, which a
   slow start on a loaded host fails with nothing wrong.
+- The probe tests count only their own containers (D-A-BL-13).
+  `probeContainers` in `packages/sandbox/test/probe.test.ts` lists every
+  container on the daemon named `probe-`, whichever run made it, as the
+  browser tests did before #326. Should the unit find the provider itself
+  leaves a probe container behind after `destroy`, that is a defect in
+  what shipped, and the unit stops and says so instead of narrowing the
+  listing over it.
 
 **Out of scope:** removing a running container; anything unlabelled;
 images and build cache; a removal conditional on a finish time, which
