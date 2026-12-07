@@ -115,3 +115,78 @@ maintainer took the recommendation.
   maintainer's token can run.
 - **Reverse:** remove the bullet and the two #331 links from R42's section
   and row.
+
+### D-A-BL-08: the browser tests' uncounted error paths join R79 (#338)
+
+Confirmed by the maintainer on 2026-12-06: asked to triage the two issues
+that named no unit, #337 and #338. This places #338. #337 is not placed
+here, for the reason under "Not placed".
+
+- **Problem:** #338, found by R45's external reviews (codex-6, gemini-7) in
+  a change that rode in R45's review range from pull request #326. The
+  browser tests of a failed call never count containers, so a browser
+  container left behind on an error path and removed only by `destroy`
+  passes every test. The test of a call still running when the sandbox ends
+  waits for its container with a fixed number of looks, and a slow start on
+  a loaded host fails it with nothing wrong.
+- **Verified before deciding:** in `packages/sandbox/test/browse.test.ts` on
+  `v2`, `browseContainers` (line 98) filters by `name=browse-` and by the
+  suite's label, and is called by three tests only (lines 261, 340 and 347,
+  and 354). The wait is a loop of 100 looks with a 100 ms pause (lines 339
+  to 341). No test of a failed call calls it.
+- **Not verified:** that any error path leaves a container behind. Nothing
+  was run; the finding is that the tests could not tell.
+- **Chosen:** one bullet in R79's section and #338 in its row. R79 already
+  owns what these tests count (D-A-BL-05) and changes the label they count
+  by, so the same unit decides how an error path is counted. No new unit,
+  and no status changes, so `docs/plan/STATUS.md` is as it was.
+- **Rejected:** (a) a pull request of its own, as #326 was: #326 unblocked
+  local runs that were failing, and nothing fails here, so nothing
+  justifies work outside a unit (D-A-ZI-01, rule 4). (b) R76, which uses
+  the browser in the line and has no part in what a test counts. (c) R45,
+  whose review found it: the file is not in R45's scope, and the unit is at
+  its merge gate.
+- **Not placed:** #337 (`pnpm-workspace.yaml` reaches the install as
+  written). Its own text gives it to the unit that moves the pinned pnpm,
+  which R45's decision record says is added by the backlog amendment that
+  follows R45's merge. R45 has not merged (pull request #336), so that unit
+  does not exist yet and no file on `v2` can name it. That amendment
+  places #337; until then it is open with no unit, and the issue says why.
+- **Reverse:** remove the bullet and the #338 link from R79's section and
+  row.
+
+### D-A-BL-10: R42 and R79 drop what pull requests delivered before they started
+
+Confirmed by the maintainer on 2026-12-06, after pull requests #322, #326,
+#329, and #330 merged. D-A-BL-08 and 09 were taken by amendments that
+merged while this one was open (pull requests #340 and #342), so this is 10.
+
+- **Problem:** four pull requests outside any unit delivered work two open
+  units still listed. R42's section claimed #122, #140, and #135, all
+  closed, and all of #144, part of which is done. R79's section carried the
+  browser-test bullet D-A-BL-05 gave it, which #326 delivered as a fix of
+  its own.
+- **Verified before deciding:** #122 closed with #330 (`d0590b2`), #140
+  with #143 (`44725bf`), #135 with #329 (`2fcc4a0`). #322 (`ac6b537`)
+  prints the per-task breakdown before approval and nothing else #144 asks
+  for: `packages/cli/src/cli.ts` prints no model, the no-history line is
+  unchanged, and the README has no tier-to-model table. #322's description
+  closed #144 on merge; it was reopened the next day with what remains.
+  #326 (`48d1f19`) holds `browseContainers` in
+  `packages/sandbox/test/browse.test.ts` to a label its own provider sets.
+- **Chosen:** R42's row and section list the issues still open (#147,
+  #144, #142, #133, #331), name the three delivered ones and the pull
+  request for each, and narrow #144's bullet to what is left. R79's
+  browser-test bullet is removed. No unit's status changes.
+- **Not the same fix as D-A-BL-05 described:** #326 filters by a label
+  unique to the test file's run, not by the owner R79 will put on the
+  ownership label. The effect D-A-BL-05 wanted, a test that counts only
+  its own containers, is delivered. D-A-BL-05's other clause stands: should
+  R79 find the provider itself leaves a browser container behind, that is a
+  defect in what R3 shipped.
+- **Rejected:** leaving the sections as they were for R42's and R79's
+  start records to correct. A plan that claims delivered work reads as work
+  still owed, and the next session to open either unit would verify it
+  again.
+- **Reverse:** restore the three issue links and the two bullets from this
+  commit's parent.

@@ -73,3 +73,15 @@ is the amendment WORKFLOW.md expects between a unit and the next one.
 - **Chosen:** the check also exempts `docs/reviews/*-review-bundle.txt`.
 - **Why the gate is not weakened:** a bundle holds only the contents of tracked files at a recorded commit, and each of those files is checked in its own right where it lives, so a reference anywhere but `CLAUDE.md` still fails at its source. The exemption covers a copy of what the check already allows, and nothing else.
 - **Reverse:** drop the second pathspec, and have `review-request` leave `CLAUDE.md` out of bundles.
+
+### D-A-CI-09: a second label runs part of the model tier, under a small cap
+
+- **Problem:** R44b opens with a diagnostic: the critic arm alone, on two sound controls, at the `fast` tier, for about $3. The only paid benchmark workflow runs the whole corpus at `deep` on two models, up to $60 a labelling, and passes no selector. The one credential lives in Actions (D-A-CI-01, D-A-CI-07), so a small run had nowhere to happen but a key on the maintainer's machine, which D-A-CI-07 removed on purpose.
+- **Chosen:** `benchmark-model.yml` gains a job, `model-part`, that runs only when the label `run-benchmark-part` is added. It runs the `fast` tier on corpus v2, three repetitions, held to the items and arms the pull request names in `docs/benchmark/part-run.json`, under a cap of $3 the workflow states. The result is kept as an artifact, as the whole run's is.
+- **Why the request is a committed file:** it is reviewed with the pull request, and the result's name already says what ran. A labelling cannot carry arguments, and `workflow_dispatch` runs only a workflow on the default branch, which is frozen `main`.
+- **Why the cap is the workflow's and not the request's:** the pull request chooses what is run; only the gate-path file chooses how much may be spent. Raising it is a change to this file, which is reviewed as one.
+- **It refuses before it spends.** No request file, a request holding anything but lists of names, or a tree whose tier does not read the selectors: the job fails before the install. Without the selectors the same command would run the whole corpus.
+- **What it does not change:** `run-benchmark` and its two caps; a push starts nothing; a fork's pull request is not run; adding either label is the authorization for that label's run alone, and a session asks the maintainer before adding one.
+- **Rejected:** a key on the maintainer's machine (reverses D-A-CI-07, and that key leaked spend before); parameters read from the pull request's body (unreviewed text steering a paid run); widening `run-benchmark` with an optional request file (one label would then mean $60 or $3 depending on a file's presence).
+- **Not verified here:** the job has not run. Its first run is R44b's diagnostic. The script that reads the request was run by hand on a valid request and on three malformed ones, and refused the three.
+- **Reverse:** delete the job and the header's paragraph, and delete the label.
