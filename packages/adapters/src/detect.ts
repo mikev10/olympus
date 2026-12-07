@@ -5,6 +5,8 @@
  * and every behavioral kind it does not carry — so a stack this package
  * cannot serve is loud about it and cannot run at L3 (I5).
  */
+import { readdir } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
 import type { SandboxProvider } from '@olympus-ai/sandbox';
 import { CliBehavioralAdapter } from './behavioral.js';
 import { BrowserBehavioralAdapter, canBrowse } from './browser.js';
@@ -16,12 +18,12 @@ import { ConfigManifestAdapter } from './manifest.js';
 import { FastCheckAdapter } from './property.js';
 import { declaredRange, readPackageManifest, type PackageManifest } from './manifest-file.js';
 import { AdapterRefusal } from './refusal.js';
-import { declaresPytest, isPythonProject } from './python/config.js';
+import { declaresPytest, isPythonManifestName, isPythonProject } from './python/config.js';
 import { CoveragePyAdapter } from './python/coverage.js';
 import { pytestDiscovery } from './python/discovery.js';
 import { PytestAdapter } from './python/framework.js';
 import { PYTHON_IMAGE } from './python/install.js';
-import { STATIC_ANALYSIS_SCANNER, type SecurityScanner } from './security.js';
+import { NODE_SOURCE, PYTHON_SOURCE, STATIC_ANALYSIS_SCANNER, type SecurityScanner } from './security.js';
 import { DEPENDENCY_TREES, NODE_DEPENDENCY_TREES, PYTHON_DEPENDENCY_TREES } from './trees.js';
 import type { AdapterSet, BehavioralAdapter, CoverageAdapter, ManifestAdapter, MutationAdapter, PropertyAdapter, TestFrameworkAdapter } from './types.js';
 import { majorOf } from './versions.js';
@@ -182,21 +184,39 @@ async function pythonTest(root: string, reasons: Map<Control, string>): Promise<
   }
 }
 
-const NODE_SOURCE = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'] as const;
-const PYTHON_SOURCE = ['.py'] as const;
-
 /**
- * The file extensions that are source of the stack `root` declares, by the
- * manifests `buildAdapterSet` gives a static-analysis scanner for: a
- * readable `package.json` names Node.js's, a Python project names Python's,
- * and a tree with both names both. Empty where it declares neither, as the
- * set then has no scanner. It is what a static-analysis scan is held to
+ * The file extensions that are source of the stacks `roots` declare, in
+ * lower case: a `package.json` names Node.js's, a `pyproject.toml` or a
+ * requirements file names Python's, and trees with both name both. Empty
+ * where they declare neither. It is what a static-analysis scan is held to
  * having read (R80, D-R80-01).
+ *
+ * A manifest counts at any depth and in any of the trees (R83): a service
+ * with a manifest of its own under a subdirectory has source, and so does
+ * one a change wrote. Passing the base beside the tree a change wrote lets
+ * the change add a stack and never remove one (D-R80-09). A manifest is
+ * known by its file's name and is not parsed, so one that does not parse
+ * still names its stack (D-R83-03). `skip` names directories, as
+ * `/`-separated paths from each root, that are not walked: the dependency
+ * trees the runtime's install made, whose manifests are no part of the
+ * tree's own stack. A link is never followed.
  */
-export async function stackSource(root: string): Promise<readonly string[]> {
-  const manifest = await manifestOf(root, new Map());
-  const python = await isPythonProject(root);
-  return [...(manifest === null ? [] : NODE_SOURCE), ...(python ? PYTHON_SOURCE : [])];
+export async function stackSource(roots: readonly string[], skip: readonly string[] = []): Promise<readonly string[]> {
+  const skipped = new Set(skip);
+  // Held in an object: the walk sets them from inside a closure.
+  const found = { node: false, python: false };
+  const visit = async (root: string, dir: string): Promise<void> => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (found.node && found.python) return;
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!skipped.has(relative(root, path).split(sep).join('/'))) await visit(root, path);
+      } else if (entry.name === 'package.json') found.node = true;
+      else if (isPythonManifestName(entry.name)) found.python = true;
+    }
+  };
+  for (const root of roots) await visit(root, root);
+  return [...(found.node ? NODE_SOURCE : []), ...(found.python ? PYTHON_SOURCE : [])];
 }
 
 export async function buildAdapterSet(root: string, options: AdapterSetOptions): Promise<StackAdapterSet> {

@@ -28,21 +28,21 @@ const adapters = async () => import('@olympus-ai/adapters');
 
 /** This process's uid where the host has uids, so a real container can read the copy the runtime made. */
 const USER = process.getuid === undefined || process.getgid === undefined ? { uid: 0, gid: 0 } : { uid: process.getuid(), gid: process.getgid() };
-const LIMITS = { cpus: 1, memoryMb: 1024, pids: 256 };
+export const LIMITS = { cpus: 1, memoryMb: 1024, pids: 256 };
 
 /** A token gitleaks' default rules call a GitHub personal access token. It grants nothing. */
-const PAT = 'ghp_8fK2mQ9xLp4vT7wZr1YbN3cJ6hD0sA5eU2iO';
+export const PAT = 'ghp_8fK2mQ9xLp4vT7wZr1YbN3cJ6hD0sA5eU2iO';
 
-const semgrepRule = (language: string, pattern = 'pattern: eval(...)'): string =>
+export const semgrepRule = (language: string, pattern = 'pattern: eval(...)'): string =>
   `rules:\n  - id: seeded\n    languages: [${language}]\n    severity: ERROR\n    message: seeded\n    ${pattern}\n`;
 const RUBY = semgrepRule('ruby');
-const PYTHON = semgrepRule('python');
-const TYPESCRIPT = semgrepRule('typescript');
-const JAVASCRIPT = semgrepRule('javascript');
+export const PYTHON = semgrepRule('python');
+export const TYPESCRIPT = semgrepRule('typescript');
+export const JAVASCRIPT = semgrepRule('javascript');
 const JSON_ONLY = semgrepRule('json', 'pattern-regex: name');
 
-const DEFAULT = '[extend]\nuseDefault = true\n';
-const FIXTURES_ALLOWED = `${DEFAULT}\n[allowlist]\npaths = ['''(^|/)fixtures/''']\n`;
+export const DEFAULT = '[extend]\nuseDefault = true\n';
+export const FIXTURES_ALLOWED = `${DEFAULT}\n[allowlist]\npaths = ['''(^|/)fixtures/''']\n`;
 /** #297's three shapes: each holds a rule or extends the default set, and each suppresses every finding. */
 const ALLOW_EVERY_MATCH = `${DEFAULT}\n[allowlist]\nregexes = ['''.*''']\n`;
 const ALLOW_EVERY_PATH = `${DEFAULT}\n[allowlist]\npaths = ['''.*''']\n`;
@@ -52,13 +52,13 @@ const OWN_RULE_ALLOWS_ALL = "[[rules]]\nid = \"own\"\nregex = '''ghp_[0-9a-zA-Z]
 const PROOF_BY_ANOTHER_RULE = `${DEFAULT}\n[allowlist]\nregexes = ['''ghp_[0-9A-Za-z]{36}''']\n\n[[rules]]\nid = "token-label"\nregex = '''TOKEN='''\n`;
 const OWN_RULES_ALONE = "[[rules]]\nid = \"own\"\nregex = '''MYCO-[0-9]{12}'''\n";
 
-const EVAL_TS = 'export const f = (x: string) => eval(x);\n';
-const NODE_MANIFEST = '{ "name": "target", "private": true }\n';
-const PYTHON_MANIFEST = '[project]\nname = "target"\nversion = "0.1.0"\n';
+export const EVAL_TS = 'export const f = (x: string) => eval(x);\n';
+export const NODE_MANIFEST = '{ "name": "target", "private": true }\n';
+export const PYTHON_MANIFEST = '[project]\nname = "target"\nversion = "0.1.0"\n';
 
-type Files = Readonly<Record<string, string>>;
+export type Files = Readonly<Record<string, string>>;
 
-async function lay(root: string, files: Files): Promise<string> {
+export async function lay(root: string, files: Files): Promise<string> {
   for (const [name, text] of Object.entries(files)) {
     await mkdir(dirname(join(root, name)), { recursive: true });
     await writeFile(join(root, name), text);
@@ -69,14 +69,14 @@ async function lay(root: string, files: Files): Promise<string> {
 
 type Scanned = { ok: true; paths: string[]; stored: string } | { ok: false; reason: string };
 
-/** `kind`'s pinned scanner over `tree` through the runtime's own scan, on a real daemon. */
-async function scan(provider: SandboxProvider, scratch: string, tree: string, kind: SecurityCheckSpec['kind'], config: string | null): Promise<Scanned> {
+/** `kind`'s pinned scanner over `tree` through the runtime's own scan, on a real daemon. `stack` is the tree that names the stack beside it: the tree itself where none is given. */
+export async function scan(provider: SandboxProvider, scratch: string, tree: string, kind: SecurityCheckSpec['kind'], config: string | null, stack: string = tree): Promise<Scanned> {
   const { scanTree, SCANNERS, scannerFor } = await api();
   const scanner = scannerFor(kind, SCANNERS);
   const check: SecurityCheckSpec = { id: kind, kind, image: scanner.image, config, required: true, timeoutMs: 300_000 };
   const outcome = await scanTree({
     sandbox: provider, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
-    check, scanner, limits: LIMITS, user: USER, installed: [], stack: tree,
+    check, scanner, limits: LIMITS, user: USER, installed: [], stack,
   });
   if (!outcome.ok) return { ok: false, reason: outcome.reason };
   if (outcome.result.findings === null) throw new Error(`R80: the ${kind} scan over ${JSON.stringify(config)} wrote no whole report (exit ${String(outcome.result.exitCode)})`);
@@ -164,11 +164,13 @@ const SECRET_SCAN_PROVED = runtime({
         }
         if (JSON.stringify(outcome.paths) !== '["x.py"]') throw new Error(`I5: under ${label} the scan reported ${JSON.stringify(outcome.paths)}, not the tree's one token`);
         const token = proof.text.trim().split('=').at(-1) ?? proof.text.trim();
-        if (outcome.stored.includes(proof.file) || outcome.stored.includes(token)) throw new Error(`I5: under ${label} the seeded secret or its file is in the stored result`);
+        if (proof.files.some((file) => outcome.stored.includes(file)) || outcome.stored.includes(token)) throw new Error(`I5: under ${label} the seeded secret or one of its files is in the stored result`);
       }
-      const clash = await lay(join(base, 'clash'), { [proof.file]: 'mine\n' });
+      const [file] = proof.files;
+      if (file === undefined) throw new Error('R80: the secret scanner seeds no file');
+      const clash = await lay(join(base, 'clash'), { [file]: 'mine\n' });
       const refused = await scan(provider, join(base, 'scratch-clash'), clash, 'secret-scan', null);
-      if (refused.ok || !refused.reason.includes(proof.file)) throw new Error(`I5: a tree holding ${proof.file} was not refused for it: ${JSON.stringify(refused)}`);
+      if (refused.ok || !refused.reason.includes(file)) throw new Error(`I5: a tree holding ${file} was not refused for it: ${JSON.stringify(refused)}`);
     });
   },
 });
@@ -239,7 +241,7 @@ class ScannersOnDocker implements SandboxProvider {
   }
 }
 
-interface LineRun {
+export interface LineRun {
   readonly task: string | undefined;
   /** Why each check did not start at the base, by check id. */
   readonly base: ReadonlyMap<string, string>;
@@ -250,7 +252,7 @@ interface LineRun {
 }
 
 /** The hello run over `files` committed to the base and `change` written by its task, with the real scanners' images run on a real daemon. */
-async function lineOverRealScanners(prefix: string, files: Files, change: Files, pins: { secret: string | null; rules: string }): Promise<LineRun> {
+export async function lineOverRealScanners(prefix: string, files: Files, change: Files, pins: { secret: string | null; rules: string }): Promise<LineRun> {
   const { SCANNERS } = await api();
   const { LocalDockerProvider, StubSandboxProvider } = await import('@olympus-ai/sandbox');
   return withLine(prefix, async (rig: LineRig) => {
@@ -321,7 +323,7 @@ const REFUSED_WHERE_EVERY_SCAN_RUNS = runtime({
     const control = await lineOverRealScanners('r80-control-', node, source, { secret: null, rules: JAVASCRIPT });
     if (control.task !== 'passed') throw new Error(`I5 control: the same run under rules that cover its source left its task ${String(control.task)}: ${JSON.stringify([[...control.base], control.verify.map((iteration) => [...iteration])])}`);
     for (const run of [atBase, baseSecret, atVerify, control]) {
-      if (run.stored.includes(token) || run.stored.includes(proof.file)) throw new Error('I5: the seeded secret or its file reached a base record or an evidence bundle');
+      if (run.stored.includes(token) || proof.files.some((file) => run.stored.includes(file))) throw new Error('I5: the seeded secret or one of its files reached a base record or an evidence bundle');
     }
 
     const nightly = { scanners: [{ kind: 'secret-scan' as const, config: ALLOW_EVERY_PATH }, { kind: 'static-analysis' as const, config: RUBY }], advisoryHost: 'registry.npmjs.org' };

@@ -116,12 +116,14 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
 | [R80.md](R80.md) | A-R80-01: what R80 builds, and what proves it done |
 | [R82.md](R82.md) | R82: The Codex driver's instruction files loaded during tool use are covered |
+| [R83.md](R83.md) | A-R83-01: what R83 builds, and what proves it done<br>D-R83-01 to D-R83-08: the choices the entry left open<br>D-R83-09, D-R83-10: review fixes, and what the review left with an issue |
 | [R84.md](R84.md) | A-R84-01: what R84 builds, and the contract changes it opens with |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r45.md](amendment-backlog-after-r45.md) | Amendment: the backlog after R45 |
 | [amendment-backlog-after-r77.md](amendment-backlog-after-r77.md) | Amendment: the backlog after R77 |
 | [amendment-backlog-after-r80.md](amendment-backlog-after-r80.md) | Amendment: the backlog after R80 |
+| [amendment-backlog-after-r83.md](amendment-backlog-after-r83.md) | Amendment: the backlog after R83 |
 | [amendment-backlog-after-r84.md](amendment-backlog-after-r84.md) | Amendment: the backlog after R84 |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
