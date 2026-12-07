@@ -42,11 +42,25 @@ describe('a critic\'s result (D-A-DS-07)', () => {
       `Fine.${fence}json {"findings": []}${fence}`,
       `${fence}json\n{"findings": []}`,
       `Clean.\n${block('json', 'none')}`,
+      // A block quoted from the draft, then the answer in no block: the block is not the answer (gemini-1).
+      `The spec holds an example block:\n\n${block('json', '{"findings": []}')}\n\n{"findings": [{"path": "spec.md", "note": "statement 2 is not testable"}]}`,
+      `I cannot return 'findings' as empty:\n${block('json', '{"findings": []}')}`,
+      // A fence that is not a line of its own is not a fence, so this is text around an object in no block.
+      `See ${fence}json\n{"findings": []}\n${fence} for the format.`,
+      `Fine.\n  ${fence}json\n{"findings": []}\n${fence}`,
+      // A key written twice: the reader would keep the last and lose a finding (codex-3).
+      '{"findings":[{"path":"spec.md","note":"The requirement cannot be tested"}],"findings":[]}',
+      '{"findings":[{"path":"spec.md","note":"The requirement cannot be tested"}],"'+'\\u0066indings":[]}',
+      block('json', '{"findings":[{"path":"spec.md","note":"x"}],"findings":[]}'),
     ]) {
       const read = readCriticResult(narrative, paths);
       expect(read.readable, narrative).toBe(false);
       expect(read.findings, narrative).toEqual([{ kind: 'refused', cause: 'unreadable' }]);
     }
+    // A key written twice inside a finding is the same fault: the whole answer is unreadable.
+    expect(readCriticResult('{"findings":[{"path":"other.md","path":"spec.md","note":"x"}]}', paths)).toEqual({ readable: false, findings: [{ kind: 'refused', cause: 'unreadable' }] });
+    // A key's text inside a note, or the same key in two findings, is not a key written twice.
+    expect(readCriticResult('{"findings":[{"path":"spec.md","note":"says "findings": [] twice, {\\"a\\":1,\\"a\\":2}"},{"path":"spec.md","note":"y"}]}'.replace('says "findings"', 'says \\"findings\\"'), paths).findings).toHaveLength(2);
     for (const narrative of ['Looks good!', '{"findings": [], "severity": "low"}', '{"findings": "none"}', '[]', '']) {
       const read = readCriticResult(narrative, paths);
       expect(read.readable).toBe(false);

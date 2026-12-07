@@ -941,14 +941,67 @@ export function criticNote(f: CriticFinding): string {
   }
 }
 
-/** The text a critic's answer is read from: the message with no fence in it, or what its one fenced block holds; undefined where there is more than one. */
+/**
+ * The text a critic's answer is read from: the message with no fence in it,
+ * or what its one fenced block holds; undefined where the message names no
+ * one answer. A fence is a line of its own, three backticks with `json` or
+ * nothing after them, and the message holds exactly two. Text outside the
+ * block that itself writes the `findings` key is a second answer, or a
+ * quotation of one, and is refused: a block quoted from the draft, with the
+ * findings after it in no block, would otherwise be read as clean (gemini-1).
+ */
 function answerOf(narrative: string): string | undefined {
-  const parts = narrative.split('```');
-  if (parts.length === 1) return narrative.trim();
-  if (parts.length !== 3) return undefined;
-  // The block's first line is its tag, `json` or none.
-  const block = /^(?:json)?[ \t]*\r?\n([\s\S]*)$/u.exec(parts[1] ?? '');
-  return block?.[1]?.trim();
+  if (!narrative.includes('```')) return narrative.trim();
+  const lines = narrative.split(/\r?\n/u);
+  const fences = lines.flatMap((line, index) => (line.startsWith('```') ? [index] : []));
+  const [open, close] = fences;
+  if (fences.length !== 2 || open === undefined || close === undefined || narrative.split('```').length !== 3) return undefined;
+  if (!/^```(?:json)?[ \t]*$/u.test(lines[open] ?? '') || !/^```[ \t]*$/u.test(lines[close] ?? '')) return undefined;
+  const outside = [...lines.slice(0, open), ...lines.slice(close + 1)].join('\n');
+  if (/["'`]findings["'`]/u.test(outside)) return undefined;
+  return lines.slice(open + 1, close).join('\n').trim();
+}
+
+/**
+ * Whether any object in JSON text that parses writes a key twice. `JSON.parse`
+ * keeps the last and says nothing, so `{"findings": [a finding], "findings": []}`
+ * would read as clean (codex-3).
+ */
+function repeatsAKey(text: string): boolean {
+  // One entry per open object or array: an object's keys so far, null for an array.
+  const open: Array<Set<string> | null> = [];
+  let key = false;
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"') {
+      let end = i + 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      const keys = open[open.length - 1];
+      if (key && keys != null) {
+        const name = JSON.parse(text.slice(i, end + 1)) as string;
+        if (keys.has(name)) return true;
+        keys.add(name);
+        key = false;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (c === '{') {
+      open.push(new Set());
+      key = true;
+    } else if (c === '[') {
+      open.push(null);
+      key = false;
+    } else if (c === '}' || c === ']') {
+      open.pop();
+      key = false;
+    } else if (c === ',') {
+      key = open[open.length - 1] != null;
+    }
+    i += 1;
+  }
+  return false;
 }
 
 /**
@@ -961,8 +1014,14 @@ function answerOf(narrative: string): string | undefined {
  * The object is the whole message, or the message's one fenced block: a
  * model that explains itself first and answers in a block is read by the
  * block, and the text around it is read by nobody (R44b, #73). A message
- * with two blocks, or with text around an object in no block, names no one
- * answer and is unreadable.
+ * with two blocks, with text around an object in no block, or with the
+ * `findings` key written outside its block names no one answer and is
+ * unreadable, as is an object that writes a key twice.
+ *
+ * Clean means the answer holds no finding. It does not mean the text around
+ * the answer raised none: a critic that objects in prose and answers with an
+ * empty list is read as clean (codex-2), as one that answered with the empty
+ * list alone always was.
  */
 export function readCriticResult(narrative: string, paths: ReadonlySet<string>): { readable: boolean; findings: CriticFinding[] } {
   const unreadable = { readable: false, findings: [{ kind: 'refused', cause: 'unreadable' } as const] };
@@ -974,7 +1033,7 @@ export function readCriticResult(narrative: string, paths: ReadonlySet<string>):
   } catch {
     return unreadable;
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return unreadable;
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed) || repeatsAKey(text)) return unreadable;
   const keys = Object.keys(parsed);
   const { findings } = parsed as { findings?: unknown };
   if (keys.length !== 1 || !Array.isArray(findings)) return unreadable;

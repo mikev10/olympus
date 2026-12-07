@@ -1359,7 +1359,7 @@ export const TEST_RUBRIC_HOLDS_A_COMMANDED_TEST_TO_ITS_BEHAVIOR: LocalAssertion 
 export const CRITIC_ANSWER_IS_ITS_ONE_FENCED_BLOCK: LocalAssertion = runtime({
   id: 'I5.critic-answer-is-its-one-fenced-block',
   title:
-    "a critic that explains itself and then answers in one fenced block is read by that block: a clean block passes the draft, and a finding in one sends it back as that finding; a message holding two fenced blocks names no one answer, is recorded unreadable, and sends the draft back, never read as clean",
+    "a critic that explains itself and then answers in one fenced block is read by that block: a clean block passes the draft, and a finding in one sends it back as that finding; a message that quotes a clean block and then writes its finding outside any block names no one answer, is recorded unreadable, and sends the draft back, never read as clean",
   run: async () => {
     await withLine('r44b-fenced-', async (rig) => {
       const fence = '`'.repeat(3);
@@ -1367,7 +1367,8 @@ export const CRITIC_ANSWER_IS_ITS_ONE_FENCED_BLOCK: LocalAssertion = runtime({
       const finding = JSON.stringify({ findings: [{ path: `.drafts/${rig.runId}/spec.md`, note: 'statement 2 cannot be tested' }] });
       const r = await drafting(rig, {
         critic: (_, attempt) => (
-          attempt === 1 ? `Checking the draft.\n\n${block(CLEAN)}\n${block(CLEAN)}`
+          // A clean block quoted from the draft, then the finding in no block: the block is not the answer.
+          attempt === 1 ? `The spec holds an example block:\n\n${block(CLEAN)}\n\n${finding}`
             : attempt === 2 ? `Point 1 fails.\n\n${block(finding)}\n\nThat is all.`
               : `Checking the draft against the rubric:\n\n1. Testable.\n\n${block(CLEAN)}\n\nNo issues found.`
         ),
@@ -1382,7 +1383,7 @@ export const CRITIC_ANSWER_IS_ITS_ONE_FENCED_BLOCK: LocalAssertion = runtime({
       }
       const [two, found, clean] = records;
       if (attempts.length !== 3 || two === undefined || found === undefined || clean === undefined) throw new Error(`R44b: the spec was not drafted three times: ${String(attempts.length)}`);
-      if (two.readable || attempts[0]?.sentBack?.by !== 'critic') throw new Error(`R44b: an answer holding two fenced blocks was read: ${JSON.stringify(two.findings)}`);
+      if (two.readable || attempts[0]?.sentBack?.by !== 'critic') throw new Error(`R44b: a quoted clean block was read as the answer, and the finding after it lost: ${JSON.stringify(two.findings)}`);
       const located = found.findings[0];
       if (!found.readable || found.findings.length !== 1 || located?.kind !== 'located' || located.note !== 'statement 2 cannot be tested' || attempts[1]?.sentBack?.by !== 'critic') {
         throw new Error(`R44b: a finding in the answer's one fenced block did not send the draft back as that finding: ${JSON.stringify(found.findings)}`);
