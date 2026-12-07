@@ -117,6 +117,29 @@ interface Context {
   readonly scanDir: string;
   readonly tree: string;
   readonly files: readonly string[];
+  /** What the copy's dependency trees must hold when a probe starts. Set as the scan goes: it is the one thing here that changes. */
+  readonly trees: Trees;
+}
+
+/**
+ * The dependency trees a probe runs over. Until the commit's own are removed
+ * the copy is the commit's, and is left alone. After that every probe starts
+ * over what the install wrote and nothing else: a probe runs the repository's
+ * code in a copy it can write, so what one left under a dependency tree's
+ * name is removed before the next (external review of R43, codex-1, gemini-1).
+ */
+interface Trees {
+  state: 'the-commits' | 'none' | 'installed';
+  /** Where the install wrote, outside everything a probe mounts. */
+  work: string;
+  paths: readonly string[];
+}
+
+/** Puts the copy's dependency trees back to what `ctx.trees` says they hold. */
+async function restoreTrees(ctx: Context): Promise<void> {
+  if (ctx.trees.state === 'the-commits') return;
+  await removeDependencyTrees(ctx.tree, ctx.options.installers);
+  if (ctx.trees.state === 'installed') await placeDependencyTrees(ctx.trees.work, ctx.trees.paths, ctx.tree);
 }
 
 interface Observation {
@@ -134,7 +157,7 @@ export async function scan(options: ScanOptions): Promise<ReadinessReport> {
     const { files, skipped } = await materialize(options.checkout, commit, tree);
     await mkdir(join(scanDir, 'home'), { recursive: true });
     await mkdir(join(scanDir, 'out'), { recursive: true });
-    const ctx: Context = { options, base, scanDir, tree, files };
+    const ctx: Context = { options, base, scanDir, tree, files, trees: { state: 'the-commits', work: join(base, 'install'), paths: [] } };
     const seen = new Map<ProbeId, Observation>();
     const record = (id: ProbeId, o: Observation) => { seen.set(id, o); return o; };
 
@@ -154,7 +177,8 @@ export async function scan(options: ScanOptions): Promise<ReadinessReport> {
 
     // Then the executed probes over an installed tree, each in its own fresh container. Whatever the commit holds under
     // a dependency tree's name goes first, lockfile or none: only the install's own trees are what a probe loads (D-R34-04).
-    await removeDependencyTrees(tree, options.installers);
+    ctx.trees.state = 'none';
+    await restoreTrees(ctx);
     record('dev.cold-provision', await coldProvision(ctx));
     const framework = adapters.set?.test ?? null;
     const installed = record('build.install', await install(ctx, pinned, python));
@@ -380,6 +404,11 @@ async function execute(
   };
   const evidence = (run: Ran['evidence']['run'], refused: readonly string[]): Ran['evidence'] => ({ via: 'executed', argv: [...argv], image, run, refusedHosts: refused });
   const started = performance.now();
+  try {
+    await restoreTrees(ctx);
+  } catch (error) {
+    return { evidence: evidence({ kind: 'stopped', reason: `the copy's dependency trees could not be put back to what the install wrote: ${message(error)}`, durationMs: elapsed(started) }, []), output: '' };
+  }
   let handle: SandboxHandle;
   try {
     handle = await options.provider.provision(sandbox);
@@ -395,14 +424,14 @@ async function execute(
   } catch (error) {
     run = { kind: 'stopped', reason: message(error), durationMs: elapsed(started) };
   }
-  let refused: string[] = [];
   try {
     // What the sandbox's proxy refused is the proxy's own log, read once it has stopped: never the command's account of it (I2).
-    refused = refusedHosts((await options.provider.destroy(handle)).egress);
-  } catch {
-    // A sandbox its wall clock ended is already gone; the observation above stands either way.
+    return { evidence: evidence(run, refusedHosts((await options.provider.destroy(handle)).egress)), output };
+  } catch (error) {
+    // A teardown that failed read no log, so what the command reached is not known, and its exit does not stand without it (I5; codex-6).
+    const reason = `the sandbox's teardown failed, so what it reached was never read: ${message(error)}`;
+    return { evidence: evidence({ kind: 'stopped', reason: run.kind === 'stopped' ? `${run.reason}; ${reason}` : reason, durationMs: elapsed(started) }, []), output: '' };
   }
-  return { evidence: evidence(run, refused), output };
 }
 
 function outputSha256(stdout: string, stderr: string): string {
@@ -467,15 +496,22 @@ async function install(ctx: Context, pinned: boolean, python: boolean): Promise<
   if (plan.kind === 'none') return { outcome: 'absent', detail: 'the root holds no lockfile and no manifest an installer reads, so nothing was installed', evidence: read };
   if (plan.kind === 'refused') return { outcome: 'absent', detail: `nothing was installed: ${plan.reason}`, evidence: read };
   const { installer } = plan;
-  const work = join(ctx.base, 'install');
+  const { work } = ctx.trees;
   const inputs = await inputFiles(ctx.tree, installer, treeNamer(options.installers));
   const started = performance.now();
-  const ran = await runInstall({
-    plan, tree: ctx.tree, inputs, work, sandbox: options.provider,
-    registries: options.registries,
-    limits: { ...options.limits, wallClockMs: options.timeouts.installMs },
-    user: options.user,
-  });
+  const what = `${installer.stack} install from ${installer.lockfile}, over a copy of the ${String(inputs.length)} file(s) it declares`;
+  let ran: Awaited<ReturnType<typeof runInstall>>;
+  try {
+    ran = await runInstall({
+      plan, tree: ctx.tree, inputs, work, sandbox: options.provider,
+      registries: options.registries,
+      limits: { ...options.limits, wallClockMs: options.timeouts.installMs },
+      user: options.user,
+    });
+  } catch (error) {
+    // The install's sandbox could not be torn down, or its files could not be copied: nothing is known of what it wrote (I5; gemini-6).
+    return { outcome: 'indeterminate', detail: `${what} did not finish: ${message(error)}`, evidence: read };
+  }
   const refused = refusedHosts(ran.egress);
   const argv = [...(ran.step?.argv ?? installer.steps.at(0) ?? [])];
   const run: Ran['evidence']['run'] = ran.step?.run.kind === 'exited'
@@ -483,10 +519,16 @@ async function install(ctx: Context, pinned: boolean, python: boolean): Promise<
     : { kind: 'stopped', reason: ran.step?.run.reason ?? (ran.ok ? 'the installer declares no step' : ran.reason), durationMs: elapsed(started) };
   // A copy that was refused before any sandbox was asked for ran nothing, and its evidence says what was read.
   const evidence: ProbeEvidence = !ran.ok && ran.at === 'install' && ran.step === null ? read : { via: 'executed', argv, image: installer.image, run, refusedHosts: refused };
-  const what = `${installer.stack} install from ${installer.lockfile}, over a copy of the ${String(inputs.length)} file(s) it declares`;
   if (ran.ok) {
     if (ran.step === null) return { outcome: 'absent', detail: `${what}: the installer declares no step`, evidence: read };
-    await placeDependencyTrees(work, ran.trees, ctx.tree);
+    try {
+      await placeDependencyTrees(work, ran.trees, ctx.tree);
+    } catch (error) {
+      // What the commit holds under a tree's name and is not one, a regular file, is not removed, and is not installed over (gemini-5).
+      return { outcome: 'absent', detail: `${what}, exited 0, and what it wrote could not be placed in the copy: ${message(error)}`, evidence };
+    }
+    ctx.trees.paths = ran.trees;
+    ctx.trees.state = 'installed';
     return { outcome: 'supported', detail: `${what}, exited 0`, evidence };
   }
   const stopped = ran.at === 'provision' || ran.step?.run.kind === 'stopped';
