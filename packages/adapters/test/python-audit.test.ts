@@ -44,7 +44,7 @@ const REQUESTS: Listed = {
 
 describe('the uv audit', () => {
   test('a whole report is one finding per advisory group, named by its GHSA id and located on the package\'s name line', () => {
-    const parsed = UV_AUDITOR.parse(report([IDNA, REQUESTS]), 1, UV_LOCK);
+    const parsed = UV_AUDITOR.parse(report([IDNA, REQUESTS]), 1, UV_LOCK, '');
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.findings.map((f) => [f.rule, f.packageName, f.line]).sort()).toEqual([['GHSA-x84v-xcm2-53pg', 'requests', 10], ['PYSEC-2023-74', 'requests', 10]]);
@@ -52,44 +52,44 @@ describe('the uv audit', () => {
   });
 
   test('a report with every package listed and nothing found is an empty list from exit 0', () => {
-    expect(UV_AUDITOR.parse(report([IDNA, { name: 'requests', version: '2.19.0' }]), 0, UV_LOCK)).toEqual({ ok: true, findings: [] });
+    expect(UV_AUDITOR.parse(report([IDNA, { name: 'requests', version: '2.19.0' }]), 0, UV_LOCK, '')).toEqual({ ok: true, findings: [] });
   });
 
   test('a report that omits a package the lockfile pins is not whole, and one at another version does not cover it', () => {
-    expect(UV_AUDITOR.parse(report([IDNA]), 0, UV_LOCK)).toEqual({ ok: false, unreachable: false });
-    expect(UV_AUDITOR.parse(report([IDNA, { name: 'requests', version: '2.32.0' }]), 0, UV_LOCK)).toEqual({ ok: false, unreachable: false });
-    expect(UV_AUDITOR.parse(JSON.stringify({ results: [] }), 0, UV_LOCK)).toEqual({ ok: false, unreachable: false });
+    expect(UV_AUDITOR.parse(report([IDNA]), 0, UV_LOCK, '')).toEqual({ ok: false, unreachable: false });
+    expect(UV_AUDITOR.parse(report([IDNA, { name: 'requests', version: '2.32.0' }]), 0, UV_LOCK, '')).toEqual({ ok: false, unreachable: false });
+    expect(UV_AUDITOR.parse(JSON.stringify({ results: [] }), 0, UV_LOCK, '')).toEqual({ ok: false, unreachable: false });
   });
 
   test('an exit that disagrees with the report, or any other exit, is not a whole report', () => {
-    expect(UV_AUDITOR.parse(report([IDNA, REQUESTS]), 0, UV_LOCK).ok).toBe(false);
-    expect(UV_AUDITOR.parse(report([IDNA, { name: 'requests', version: '2.19.0' }]), 1, UV_LOCK).ok).toBe(false);
-    expect(UV_AUDITOR.parse(report([IDNA, REQUESTS]), 137, UV_LOCK)).toEqual({ ok: false, unreachable: false });
-    expect(UV_AUDITOR.parse('', 128, UV_LOCK)).toEqual({ ok: false, unreachable: false });
+    expect(UV_AUDITOR.parse(report([IDNA, REQUESTS]), 0, UV_LOCK, '').ok).toBe(false);
+    expect(UV_AUDITOR.parse(report([IDNA, { name: 'requests', version: '2.19.0' }]), 1, UV_LOCK, '').ok).toBe(false);
+    expect(UV_AUDITOR.parse(report([IDNA, REQUESTS]), 137, UV_LOCK, '')).toEqual({ ok: false, unreachable: false });
+    expect(UV_AUDITOR.parse('', 128, UV_LOCK, '')).toEqual({ ok: false, unreachable: false });
   });
 
   test('a failed request is unreachable, never zero findings', () => {
     const out = 'max retries exceeded: attempt 4: request failed: Post "https://api.osv.dev/v1/querybatch": dial tcp: lookup api.osv.dev: no such host\n';
-    expect(UV_AUDITOR.parse(out, 127, UV_LOCK)).toEqual({ ok: false, unreachable: true });
+    expect(UV_AUDITOR.parse(out, 127, UV_LOCK, '')).toEqual({ ok: false, unreachable: true });
   });
 
   test('advisories listed and not grouped, a package of another ecosystem, and a lockfile that does not read are not whole reports', () => {
-    expect(UV_AUDITOR.parse(report([IDNA, { name: 'requests', version: '2.19.0', vulnerabilities: [{ id: 'GHSA-x84v-xcm2-53pg' }] }]), 1, UV_LOCK).ok).toBe(false);
-    expect(UV_AUDITOR.parse(report([IDNA, REQUESTS]).replace('"PyPI"', '"npm"'), 1, UV_LOCK).ok).toBe(false);
-    expect(UV_AUDITOR.parse(report([IDNA, REQUESTS]), 1, 'version = 2\n').ok).toBe(false);
-    expect(UV_AUDITOR.parse(report([IDNA, { ...REQUESTS, groups: [{ ids: ['<script>'] }] }]), 1, UV_LOCK).ok).toBe(false);
+    expect(UV_AUDITOR.parse(report([IDNA, { name: 'requests', version: '2.19.0', vulnerabilities: [{ id: 'GHSA-x84v-xcm2-53pg' }] }]), 1, UV_LOCK, '').ok).toBe(false);
+    expect(UV_AUDITOR.parse(report([IDNA, REQUESTS]).replace('"PyPI"', '"npm"'), 1, UV_LOCK, '').ok).toBe(false);
+    expect(UV_AUDITOR.parse(report([IDNA, REQUESTS]), 1, 'version = 2\n', '').ok).toBe(false);
+    expect(UV_AUDITOR.parse(report([IDNA, { ...REQUESTS, groups: [{ ids: ['<script>'] }] }]), 1, UV_LOCK, '').ok).toBe(false);
   });
 });
 
 describe('the pip audit', () => {
   test('a finding is located on the requirement line, by the normalised name, across a continuation', () => {
-    const parsed = PIP_AUDITOR.parse(report([IDNA, REQUESTS]), 1, REQUIREMENTS);
+    const parsed = PIP_AUDITOR.parse(report([IDNA, REQUESTS]), 1, REQUIREMENTS, '');
     expect(parsed.ok && parsed.findings.map((f) => [f.rule, f.line])).toEqual(expect.arrayContaining([['GHSA-x84v-xcm2-53pg', 3]]));
   });
 
   test('the same advisory on the same package is a different finding under each stack', () => {
-    const uv = UV_AUDITOR.parse(report([IDNA, REQUESTS]), 1, UV_LOCK);
-    const pip = PIP_AUDITOR.parse(report([IDNA, REQUESTS]), 1, REQUIREMENTS);
+    const uv = UV_AUDITOR.parse(report([IDNA, REQUESTS]), 1, UV_LOCK, '');
+    const pip = PIP_AUDITOR.parse(report([IDNA, REQUESTS]), 1, REQUIREMENTS, '');
     expect(uv.ok && pip.ok && uv.findings[0]?.fingerprint !== pip.findings[0]?.fingerprint).toBe(true);
   });
 });
