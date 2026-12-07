@@ -85,3 +85,10 @@ is the amendment WORKFLOW.md expects between a unit and the next one.
 - **Rejected:** a key on the maintainer's machine (reverses D-A-CI-07, and that key leaked spend before); parameters read from the pull request's body (unreviewed text steering a paid run); widening `run-benchmark` with an optional request file (one label would then mean $60 or $3 depending on a file's presence).
 - **Not verified here:** the job has not run. Its first run is R44b's diagnostic. The script that reads the request was run by hand on a valid request and on three malformed ones, and refused the three.
 - **Reverse:** delete the job and the header's paragraph, and delete the label.
+
+### D-A-CI-10: the small run's request names its corpus
+
+- **Problem:** `model-part` fixed the corpus at v2. Its first run (47721245339) showed v2's test-drafting items cannot reach a critic (A-R44-03), and the corpus that can is v3.
+- **Chosen:** `docs/benchmark/part-run.json` may hold `corpus`, a version such as `v3`; without it the run is v2's, as before. It is held to that shape before anything is installed. The cap is unchanged and still the workflow's.
+- **Also:** the first run failed in its model step and kept nothing. The job now runs the critic arm's check that calls no model first, on the same corpus, so a bench or corpus that cannot reach a critic fails before any call is paid for.
+- **Reverse:** restore the fixed `BENCHMARK_CORPUS: v2` and delete the step.

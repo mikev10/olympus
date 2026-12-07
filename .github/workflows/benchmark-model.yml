@@ -8,7 +8,8 @@
 #
 # A second label, `run-benchmark-part`, starts a small run instead (D-A-CI-09):
 # the `fast` tier, held to the items and arms the pull request names in
-# `docs/benchmark/part-run.json`, under the one cap its job states. Adding that
+# `docs/benchmark/part-run.json`, on the corpus it names there, under the one
+# cap its job states. Adding that
 # label is the authorization for that cap and no more. Neither label starts the
 # other's run.
 #
@@ -122,9 +123,14 @@ jobs:
             const asked = JSON.parse(require("node:fs").readFileSync("docs/benchmark/part-run.json", "utf8"));
             const names = (list) => Array.isArray(list) && list.length > 0 && list.every((v) => typeof v === "string" && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v));
             const keys = Object.keys(asked);
-            if (keys.length === 0 || keys.some((k) => k !== "items" && k !== "arms") || keys.some((k) => !names(asked[k]))) {
+            const lists = keys.filter((k) => k !== "corpus");
+            if (lists.length === 0 || lists.some((k) => k !== "items" && k !== "arms") || lists.some((k) => !names(asked[k]))) {
               throw new Error("docs/benchmark/part-run.json must hold items, arms or both, each a list of names");
             }
+            if (asked.corpus !== undefined && !(typeof asked.corpus === "string" && /^v[1-9][0-9]*$/.test(asked.corpus))) {
+              throw new Error("docs/benchmark/part-run.json may hold corpus, a version such as v3");
+            }
+            console.log("BENCHMARK_CORPUS=" + (asked.corpus ?? "v2"));
             if (asked.items !== undefined) console.log("BENCHMARK_ITEMS=" + asked.items.join(","));
             if (asked.arms !== undefined) console.log("BENCHMARK_ARMS=" + asked.arms.join(","));
           ' | tee -a "$GITHUB_ENV"
@@ -139,12 +145,18 @@ jobs:
           docker pull --quiet zricethezav/gitleaks@sha256:0e99e8821643ea5b235718642b93bb32486af9c8162c8b8731f7cbdc951a7f46
           docker pull --quiet semgrep/semgrep@sha256:30e6afa99ebd8e7b4115d4904898108eb4bf77025819e9263f09cf14e6f6e549
 
+      # Before a call is paid for: the same path with a scripted critic. A bench or a corpus that cannot reach a
+      # critic fails here (D-A-CI-10).
+      - name: The critic arm reaches every drafted item, with no model
+        env:
+          TIER: critic-plumbing
+        run: pnpm --filter @olympus-ai/benchmark run deterministic
+
       # The most this run may spend, in US dollars, whatever the pull request asks for. The tier refuses a call
       # whose worst case would pass it. The tier and the price of a call are the tier's own defaults.
-      - name: Model tier of corpus v2 at fast, the part asked for, under the cap
+      - name: Model tier at fast, the part of the corpus asked for, under the cap
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          BENCHMARK_CORPUS: v2
           BENCHMARK_REPETITIONS: '3'
           BENCHMARK_CAP_USD: '3'
         run: pnpm --filter @olympus-ai/benchmark exec vitest run --config vitest.config.model.ts
@@ -153,6 +165,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: benchmark-model-part
-          path: docs/benchmark/v2-part-*.json
+          path: docs/benchmark/v*-part-*.json
           if-no-files-found: error
           retention-days: 30
