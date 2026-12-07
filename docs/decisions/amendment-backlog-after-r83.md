@@ -62,14 +62,14 @@ Confirmed by the maintainer on 2026-12-06, in R83's session: the merge
 report recommended R79 for it, and the maintainer answered "do what you
 recommend".
 
-- **Problem:** on 2026-12-06,  on R83's
-  branch at  failed in , a package R83 does
+- **Problem:** on 2026-12-06, `node scripts/local-check.ts full` on R83's
+  branch at `5dff3a8` failed in `@olympus-ai/sandbox`, a package R83 does
   not change: "a probe still running when the sandbox is destroyed goes
-  with it" expected no probe container after  and found one,
-  . Run again alone, the file passed, 13 of 13. CI's
+  with it" expected no probe container after `destroy` and found one,
+  `probe-9be039cd-…`. Run again alone, the file passed, 13 of 13. CI's
   sandbox job passed on the same commit.
-- **Verified:**  (,
-  line 85) runs CONTAINER ID   IMAGE     COMMAND   CREATED   STATUS    PORTS     NAMES, which lists every
+- **Verified:** `probeContainers` (`packages/sandbox/test/probe.test.ts`,
+  line 85) runs `docker ps --all --filter name=probe-`, which lists every
   such container on the daemon. Other sessions had units in flight on the
   same machine and daemon; 27 containers were running a minute later. A CI
   runner has a daemon to itself.
