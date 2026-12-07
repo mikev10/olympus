@@ -256,7 +256,8 @@ type, so omitting one is a compile error.
   four runners), and the tooling's own `pnpm typecheck:tooling` and
   `pnpm test:tooling`. All of them must pass. Run them locally first; they need Node 22, pnpm 12, and
   a Docker daemon. `node scripts/local-check.ts preflight` runs typecheck,
-  lint, and the tests of the packages your branch changed, in minutes;
+  lint, the tests of the packages your branch changed, and the registry entries
+  those packages can affect, in minutes for most packages (D-TOOLING-32);
   `node scripts/local-check.ts full` runs every package's tests and the
   registry last, as CI orders them. It names the entries only CI's paid
   suites can prove as `NOT RUN HERE`, never as passed.
