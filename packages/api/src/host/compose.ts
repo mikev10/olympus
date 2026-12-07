@@ -11,10 +11,13 @@ import { checkConfig, ENDPOINT_CREDENTIAL, OpenAICompatibleDriver, type Endpoint
 import { LocalDockerProvider } from '@olympus-ai/sandbox';
 import { LocalVault } from '@olympus-ai/vault';
 import { buildGraph, type BuiltGraph, type SandboxProfile } from '../graph.js';
+import type { CheckReader } from '../observation-plan.js';
 import { GitHubIntegrator, type GitHubIntegratorOptions } from '../integrate.js';
 import { artifactRoots, localWorkspaceStore, type ContainerUser } from '../workspace.js';
 
 export interface HostConfig {
+  /** What lists a commit's check runs, or null where the host names no checks token (R8b, R44b). */
+  readonly checks?: CheckReader | null;
   /** What the Vault owns. Mounted into no sandbox (I1). */
   readonly store: string;
   /** The working copy runs are admitted from. Read at admission and never written; mounted into no sandbox either. */
@@ -263,6 +266,7 @@ export async function composeHost(config: HostConfig): Promise<BuiltGraph> {
     drafting: { specDrafter: seat('specDrafter'), specCritic: seat('specCritic'), testDrafter: seat('testDrafter'), testCritic: seat('testCritic'), planner: seat('planner'), planCritic: seat('planCritic') },
     workspaces,
     integrator: config.git === null ? null : new GitHubIntegrator(config.git),
+    checks: config.checks ?? null,
     profile: { buildImage, driverImages, checkImage: config.checkImage ?? BASE_IMAGE, limits: config.limits ?? DEFAULT_LIMITS },
   });
 }

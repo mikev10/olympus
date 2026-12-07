@@ -22,3 +22,8 @@ finding.
    follows its steps as written and fails because of what the defect part
    says happens; a check that fails on the base for any other reason does not
    reproduce the defect.
+8. A test given a `command` exits with its check's failure code (`failsWith`)
+   only for the behavior it checks: it has loaded what it tests, run it, and
+   seen the behavior absent. A test that exits with that code because a file
+   failed to load, or because a step of setting up failed, fails whatever is
+   built and judges nothing.

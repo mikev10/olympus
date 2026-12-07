@@ -24,6 +24,43 @@ describe('a critic\'s result (D-A-DS-07)', () => {
     expect(readCriticResult('{"findings": []}', paths)).toEqual({ readable: true, findings: [] });
     expect(readCriticResult('```json\n{"findings": [{"path": "spec.md", "note": "statement 2 is not testable"}]}\n```', paths))
       .toEqual({ readable: true, findings: [{ kind: 'located', path: 'spec.md', note: 'statement 2 is not testable' }] });
+    // The object in the message's one fenced block is the answer, whatever is written around it (R44b, #73).
+    const fence = '`'.repeat(3);
+    const block = (tag: string, body: string): string => `${fence}${tag}\n${body}\n${fence}`;
+    for (const narrative of [
+      `Checking the draft against the rubric:\n\n1. Testable.\n\n${block('json', '{"findings": []}')}`,
+      `I read it.\n\n${block('', '{"findings": []}')}\n\nNo issues found.`,
+    ]) expect(readCriticResult(narrative, paths), narrative).toEqual({ readable: true, findings: [] });
+    expect(readCriticResult(`Point 2 fails.\n${block('json', '{"findings": [{"path": "spec.md", "note": "statement 2 is not testable"}]}')}`, paths))
+      .toEqual({ readable: true, findings: [{ kind: 'located', path: 'spec.md', note: 'statement 2 is not testable' }] });
+    for (const narrative of [
+      // Two blocks name no one answer; an object in no block, with text around it, is not the message; another tag is not the answer's.
+      `${block('json', '{"findings": []}')}\n${block('json', '{"findings": []}')}`,
+      `${block('ts', 'const x = 1;')}\n${block('json', '{"findings": []}')}`,
+      'No issues. {"findings": []}',
+      block('yaml', '{"findings": []}'),
+      `Fine.${fence}json {"findings": []}${fence}`,
+      `${fence}json\n{"findings": []}`,
+      `Clean.\n${block('json', 'none')}`,
+      // A block quoted from the draft, then the answer in no block: the block is not the answer (gemini-1).
+      `The spec holds an example block:\n\n${block('json', '{"findings": []}')}\n\n{"findings": [{"path": "spec.md", "note": "statement 2 is not testable"}]}`,
+      `I cannot return 'findings' as empty:\n${block('json', '{"findings": []}')}`,
+      // A fence that is not a line of its own is not a fence, so this is text around an object in no block.
+      `See ${fence}json\n{"findings": []}\n${fence} for the format.`,
+      `Fine.\n  ${fence}json\n{"findings": []}\n${fence}`,
+      // A key written twice: the reader would keep the last and lose a finding (codex-3).
+      '{"findings":[{"path":"spec.md","note":"The requirement cannot be tested"}],"findings":[]}',
+      '{"findings":[{"path":"spec.md","note":"The requirement cannot be tested"}],"'+'\\u0066indings":[]}',
+      block('json', '{"findings":[{"path":"spec.md","note":"x"}],"findings":[]}'),
+    ]) {
+      const read = readCriticResult(narrative, paths);
+      expect(read.readable, narrative).toBe(false);
+      expect(read.findings, narrative).toEqual([{ kind: 'refused', cause: 'unreadable' }]);
+    }
+    // A key written twice inside a finding is the same fault: the whole answer is unreadable.
+    expect(readCriticResult('{"findings":[{"path":"other.md","path":"spec.md","note":"x"}]}', paths)).toEqual({ readable: false, findings: [{ kind: 'refused', cause: 'unreadable' }] });
+    // A key's text inside a note, or the same key in two findings, is not a key written twice.
+    expect(readCriticResult('{"findings":[{"path":"spec.md","note":"says "findings": [] twice, {\\"a\\":1,\\"a\\":2}"},{"path":"spec.md","note":"y"}]}'.replace('says "findings"', 'says \\"findings\\"'), paths).findings).toHaveLength(2);
     for (const narrative of ['Looks good!', '{"findings": [], "severity": "low"}', '{"findings": "none"}', '[]', '']) {
       const read = readCriticResult(narrative, paths);
       expect(read.readable).toBe(false);

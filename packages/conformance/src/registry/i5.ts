@@ -57,7 +57,7 @@ import { R22_I5 } from './triggers.js';
 import { R10_I5 } from './ratchet.js';
 import { R60_ASSERTIONS } from './derived-drafts.js';
 import { R44A_ASSERTIONS } from './judged-checks.js';
-import { R19_ASSERTIONS } from './drafting.js';
+import { R19_ASSERTIONS, R44B_DRAFTING } from './drafting.js';
 import { R5A_ASSERTIONS } from './planning.js';
 import { R16_ASSERTIONS } from './bug-fix.js';
 import { R24_I5 } from './repo-instructions.js';
@@ -93,6 +93,7 @@ export const I5: InvariantEntry = {
       file: 'test/invariants.test.ts',
     }),
     ...R19_ASSERTIONS.I5,
+    ...R44B_DRAFTING.I5,
     ...R60_ASSERTIONS.I5,
     // R44a: what a drafted check may be judged by.
     ...R44A_ASSERTIONS.I5,

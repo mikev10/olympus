@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 export const CORPUS_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'corpus');
 
 /** The corpus a result is measured against unless a caller names another. */
-export const CURRENT_CORPUS = 'v2';
+export const CURRENT_CORPUS = 'v3';
 
 export type ItemKind = 'seeded' | 'control';
 export type Tier = 'deterministic' | 'model';
@@ -147,6 +147,7 @@ export async function loadCorpus(version: string = CURRENT_CORPUS, root: string 
 const RELEASED: Readonly<Record<string, string>> = {
   v1: '7ffb35d1884826309c0332cadefa81608eaa57ab6bb072978dab3ae2cba9fc58',
   v2: 'd145e2f1c36891361f2c9fd7757447cf1e5a5f3ac3c0fe237dc2bd11a7041064',
+  v3: '4377b32b1d5fa4a12e543cd171091971677b96de6a064feba5934c45ec511782',
 };
 
 /** The directory a repository's files are read from. */
