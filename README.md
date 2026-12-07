@@ -254,7 +254,7 @@ every problem in one list.
 | `FACTORY_ENDPOINT_KEY` | no | yes | That endpoint's credential. Not set for an endpoint declaring scheme `none`. |
 | `FACTORY_CODEX_SEATS` | no | no | The seats the Codex driver fills, comma-separated. Both or neither with its key. |
 | `FACTORY_CODEX_KEY` | no | yes | The OpenAI key the Codex relay is given. It needs permission to write responses and no other. |
-| `FACTORY_CHECKS_TOKEN` | no | yes | Reads check runs, for runs with an observation window. Unset, such a run is refused when its window closes. |
+| `FACTORY_CHECKS_TOKEN` | no | yes | Reads check runs, for runs with an observation window. Unset, such a run is refused when its window closes, and a run that drafts its observation plan is refused at admission: a drafted plan may name only checks reported on the run's base commit. |
 | `FACTORY_WEBHOOK_*` | no | yes | Each webhook subscription's secret, by the full name the policy gives it. Unset, that subscription verifies no delivery. |
 
 For GitHub, use a fine-grained token restricted to `FACTORY_GIT_REPOSITORY` with
@@ -569,10 +569,31 @@ autonomy level the repository can support, with every probe's outcome and
 the probe that holds the ceiling. The scan installs and runs the repository's
 checks in sandboxes and takes minutes. A scan calls no model and spends no
 API credit: every probe's outcome is computed from what the runtime observes.
-The sandboxes have no network access except during the install step, which
-can only reach the package registries for the repo's stack (the public npm
-registry or PyPI for Python lockfiles, by default) and no other hosts. It
-writes nothing.
+It writes nothing.
+
+The install is the one a run performs. Every dependency tree the commit holds
+(`node_modules`, `.venv`) is removed first. The installer then runs in a
+sandbox of its own over a copy of the manifests and the lockfile, with no
+lifecycle script, and can reach only the hosts the policy's
+`installRegistries` names. With none named, nothing is installed and
+`build.install` says so. When the install asks for a host that is not
+named, the probe lists that host, read from the sandbox's own proxy log, so
+you can tell a missing grant from a broken repository.
+
+Every other step has no network at all: the build, the suite, the linter,
+the type checker. The checks of a run have none either. So a repository
+that generates code in `postinstall` (Prisma's client), or fetches
+while it builds (`next/font` from Google Fonts), scans `L0` today, and
+would fail the same way at `verify`. Granting a host does not change
+that. [#141](https://github.com/mikev10/olympus/issues/141) tracks it.
+
+One limit applies on every stack. Whether the suite ran, and what it
+measured, is read from the report the test runner writes, and the runner's
+process also loads the repository's code. Code in the commit being scanned
+can therefore write that report itself. The author of that commit can raise
+their own ceiling this way, to `L2` at most. The `verify` gate reads the
+same kind of report and has the same limit
+([#42](https://github.com/mikev10/olympus/issues/42)).
 
 Admission runs the same scan on a run's base commit. A run that asks for a
 level above that commit's ceiling is refused, never lowered, and the refusal

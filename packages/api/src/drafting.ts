@@ -78,9 +78,11 @@ import {
   readText,
   repoInstructionsFor,
   withInstructions,
+  narrowRun,
   recordTamper,
   runOnBase,
   runTask,
+  type WithheldInput,
   roleScope,
   scopeFor,
   spendRetry,
@@ -91,7 +93,7 @@ import {
   type LineContext,
 } from './line.js';
 import { denialRefusal, parseSecurityPart, type SecurityPart } from './security.js';
-import { parsePlan, planDraftPath } from './observation-plan.js';
+import { parsePlan, planDraftPath, renderReportedChecks, reportedChecks, unreportedChecks, type CheckRun } from './observation-plan.js';
 import { worstCaseCost } from './cost.js';
 import { boundGraph, graphDraftPath, parseDraftedGraph, type GraphBound } from './planning.js';
 import { DRAFT_DIR, defectBytes, parseQuestions, parseReproduction, parseRunRequirements, type DefectPart, type RunRequirements } from './spec-parts.js';
@@ -429,6 +431,24 @@ async function retryParts(ctx: LineContext, station: DraftStation, previous: Dra
 }
 
 /**
+ * The check runs reported on the base commit, where the run drafts an
+ * observation plan; null where it drafts none. The provider's answer is read
+ * whole or the run stops: an unreadable provider is never an empty list,
+ * which would send back every plan as though no check existed (I5,
+ * D-A-OB-14). The names are compared and never prompted (I7, D-A-OB-10).
+ */
+async function reportedOnBase(ctx: LineContext): Promise<readonly CheckRun[] | null> {
+  if (ctx.policy.triggers.observe === undefined) return null;
+  const { checks } = ctx.components;
+  if (checks === null) throw new Error('line: the run drafts its observation plan and no check reader is seated; admission refuses that');
+  try {
+    return await checks.checkRuns(ctx.run.baseCommit);
+  } catch (error) {
+    throw new Error(`line: the check runs on the base commit ${ctx.run.baseCommit} could not be read whole, so a drafted plan cannot be held to them and the test drafter is not run (I5): ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
+}
+
+/**
  * Runs the drafter for the station's current attempt and records what it
  * drafted. The spec drafter works over a fresh copy of the base; the test
  * drafter over a tree holding the locked spec and nothing else, so it is
@@ -469,7 +489,16 @@ async function draft(ctx: LineContext, station: DraftStation, current: DraftAtte
   // Where the draft is written, named by the runtime: a drafter granted no listing tool cannot find it otherwise (#151).
   // The stack facts the runtime derives from the base, so a spec drafter is told which fields of the part it owes (R60).
   const facts = station === 'spec' ? await stackFacts(basePath(ctx.components.workspaces, ctx.run.id)) : null;
-  const suffix = [draftDestination(ctx, station, facts), retrySuffix(station, current.attempt, await retryParts(ctx, station, previous))].join('\n');
+  // Read before the drafter is paid: a provider that cannot be read stops the run here, never after the call (R44b, I5).
+  const reported = station === 'test-design' ? await reportedOnBase(ctx) : null;
+  // The names a plan may use, placed as the target's instructions are: in the suffix, and above L2 only as input a
+  // narrowing released. By the admitted level, so where they are placed never moves mid-run (A-R44-02, D-A-RI-04, I7).
+  const names = reported === null ? null : renderReportedChecks(reportedChecks(reported));
+  const released = names === null || ctx.run.requestedLevel <= 2 ? undefined : await narrowRun(ctx, 'reported-checks', names, seat.id);
+  const suffix = [
+    draftDestination(ctx, station, facts), retrySuffix(station, current.attempt, await retryParts(ctx, station, previous)),
+    ...(names === null || released !== undefined ? [] : [names]),
+  ].join('\n');
 
   const started = await startAttempt(ctx, seat);
   if (started !== undefined) return started;
@@ -490,7 +519,7 @@ async function draft(ctx: LineContext, station: DraftStation, current: DraftAtte
   await mkdir(join(work, DRAFT_DIR, ctx.run.id), { recursive: true });
 
   const role = pinnedRole(ctx, DRAFT_ROLES[station].drafter);
-  const ran = await runTask(ctx, seat, driver, role, context, work, { suffix, inputs: instructions.input === undefined ? [] : [instructions.input] });
+  const ran = await runTask(ctx, seat, driver, role, context, work, { suffix, inputs: [instructions.input, released].filter((i): i is WithheldInput => i !== undefined) });
   if (!ran.ok) return spendRetry(ctx, seat, ran.error, ran.budgetSpent);
   const problems = taskResultProblems(ran.result);
   if (problems.length > 0) {
@@ -499,7 +528,7 @@ async function draft(ctx: LineContext, station: DraftStation, current: DraftAtte
   const result = await ctx.components.vault.recordTaskResult(ctx.run.id, ran.result);
   await commit(ctx, { tasks: { [seat.id]: 'verifying' }, results: { [seat.id]: result } });
 
-  const read = station === 'spec' ? await readSpecDraft(ctx, start, work) : station === 'plan' ? await readGraphDraft(ctx, start, work) : await readTestDraft(ctx, start, work);
+  const read = station === 'spec' ? await readSpecDraft(ctx, start, work) : station === 'plan' ? await readGraphDraft(ctx, start, work) : await readTestDraft(ctx, start, work, reported);
   // A drafted path the drafter's policy grant does not cover is a problem, as a build's write outside it is an escape (I4, A-R19-11).
   const entries = read.files.map((f) => ({ path: f.path, change: 'added' as const, sha256: f.sha256 }));
   for (const path of writesOutsideGrant(entries, scopeFor(ctx, seat).writableGlobs, STATION_CONTRACTS[station].writeBoundary.workspaceGlobs)) {
@@ -676,7 +705,7 @@ function under(dir: string, path: string): boolean {
  * the base with the draft in it. Problems are paths and codes, never base
  * output, which carries the repository.
  */
-async function readTestDraft(ctx: LineContext, start: string, work: string): Promise<ReadDraft> {
+async function readTestDraft(ctx: LineContext, start: string, work: string, reported: readonly CheckRun[] | null): Promise<ReadDraft> {
   const requirements = ctx.requirements;
   if (requirements === null) throw new Error('line: drafted tests reached test-design with no run-requirements part locked; admission refuses that');
   const grant = ctx.policy.draftedChecks;
@@ -705,6 +734,12 @@ async function readTestDraft(ctx: LineContext, start: string, work: string): Pro
     else {
       const parsed = parsePlan(json, 'plan');
       if (!parsed.ok) for (const p of parsed.problems) problems.push({ path: `${planPath}#${p.path}`, code: p.code, message: p.message });
+      else {
+        // A check no run reported on the base commit would read `missing` only after the merge, so the plan goes back now (#103).
+        // The drafter was handed every name it may use, so being told which of its own is not among them tells it nothing new.
+        if (reported === null) throw new Error('line: a drafted plan was read with no check runs of the base commit to hold it to; the drafter is never run without them');
+        for (const u of unreportedChecks(parsed.plan, reported)) problems.push({ path: `${planPath}#plan.${u.role}[${String(u.index)}]`, code: 'unreported' });
+      }
     }
   }
   if (tests.length === 0) problems.push({ path: testDir, code: 'missing' });
@@ -907,23 +942,98 @@ export function criticNote(f: CriticFinding): string {
 }
 
 /**
+ * The text a critic's answer is read from: the message with no fence in it,
+ * or what its one fenced block holds; undefined where the message names no
+ * one answer. A fence is a line of its own, three backticks with `json` or
+ * nothing after them, and the message holds exactly two. Text outside the
+ * block that itself writes the `findings` key is a second answer, or a
+ * quotation of one, and is refused: a block quoted from the draft, with the
+ * findings after it in no block, would otherwise be read as clean (gemini-1).
+ */
+function answerOf(narrative: string): string | undefined {
+  if (!narrative.includes('```')) return narrative.trim();
+  const lines = narrative.split(/\r?\n/u);
+  const fences = lines.flatMap((line, index) => (line.startsWith('```') ? [index] : []));
+  const [open, close] = fences;
+  if (fences.length !== 2 || open === undefined || close === undefined || narrative.split('```').length !== 3) return undefined;
+  if (!/^```(?:json)?[ \t]*$/u.test(lines[open] ?? '') || !/^```[ \t]*$/u.test(lines[close] ?? '')) return undefined;
+  const outside = [...lines.slice(0, open), ...lines.slice(close + 1)].join('\n');
+  if (/["'`]findings["'`]/u.test(outside)) return undefined;
+  return lines.slice(open + 1, close).join('\n').trim();
+}
+
+/**
+ * Whether any object in JSON text that parses writes a key twice. `JSON.parse`
+ * keeps the last and says nothing, so `{"findings": [a finding], "findings": []}`
+ * would read as clean (codex-3).
+ */
+function repeatsAKey(text: string): boolean {
+  // One entry per open object or array: an object's keys so far, null for an array.
+  const open: Array<Set<string> | null> = [];
+  let key = false;
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"') {
+      let end = i + 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      const keys = open[open.length - 1];
+      if (key && keys != null) {
+        const name = JSON.parse(text.slice(i, end + 1)) as string;
+        if (keys.has(name)) return true;
+        keys.add(name);
+        key = false;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (c === '{') {
+      open.push(new Set());
+      key = true;
+    } else if (c === '[') {
+      open.push(null);
+      key = false;
+    } else if (c === '}' || c === ']') {
+      open.pop();
+      key = false;
+    } else if (c === ',') {
+      key = open[open.length - 1] != null;
+    }
+    i += 1;
+  }
+  return false;
+}
+
+/**
  * A critic's result is its final message, `{"findings": [{"path", "note"}, …]}`,
  * with no severity, each `path` one of the draft's files (R28). Anything else
  * is one refused finding: a result the runtime cannot read is never a clean
  * one (I5, D-A-DS-07). A finding naming another path is refused `unlocated`,
- * kept, never measured, and still not clean. A single fenced block is
- * unwrapped.
+ * kept, never measured, and still not clean.
+ *
+ * The object is the whole message, or the message's one fenced block: a
+ * model that explains itself first and answers in a block is read by the
+ * block, and the text around it is read by nobody (R44b, #73). A message
+ * with two blocks, with text around an object in no block, or with the
+ * `findings` key written outside its block names no one answer and is
+ * unreadable, as is an object that writes a key twice.
+ *
+ * Clean means the answer holds no finding. It does not mean the text around
+ * the answer raised none: a critic that objects in prose and answers with an
+ * empty list is read as clean (codex-2), as one that answered with the empty
+ * list alone always was.
  */
 export function readCriticResult(narrative: string, paths: ReadonlySet<string>): { readable: boolean; findings: CriticFinding[] } {
   const unreadable = { readable: false, findings: [{ kind: 'refused', cause: 'unreadable' } as const] };
-  const text = narrative.trim().replace(/^```(?:json)?\s*\n([\s\S]*)\n```$/, '$1').trim();
+  const text = answerOf(narrative);
+  if (text === undefined) return unreadable;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
     return unreadable;
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return unreadable;
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed) || repeatsAKey(text)) return unreadable;
   const keys = Object.keys(parsed);
   const { findings } = parsed as { findings?: unknown };
   if (keys.length !== 1 || !Array.isArray(findings)) return unreadable;

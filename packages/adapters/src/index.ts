@@ -95,3 +95,7 @@ export { PYTEST_BOOTSTRAP, PytestAdapter } from './python/framework.js';
 export { CoveragePyAdapter, type CoveragePyOptions } from './python/coverage.js';
 export { PYTEST_DEFAULTS, pytestMajor, type PytestMajor, type PytestRules } from './python/config.js';
 export { SECRET_SCAN_DEFAULT_RULES } from './secret-rules.js';
+export {
+  dependencyTrees, inputFiles, installInput, linksOf, lockedPackages, placeDependencyTrees, planInstall, refusedHosts, removeDependencyTrees, runInstall, treeNamer,
+  type InstallPlan, type InstallRun, type InstallRunOutcome, type InstallStep,
+} from './dependency-install.js';

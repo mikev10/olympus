@@ -3310,6 +3310,42 @@ hosts scores `L0` with no way to grant them (#141).
 - A host the install needs is granted in policy, default deny (I4), and the
   scan names the host it was refused.
 
+The four points below were added on 2026-12-06 (A-R43-01), when the unit
+started and its entry had no done-when and declared no gate path.
+
+- The grant is the policy's `installRegistries`, which the line's own
+  install has read since R34 (A-R34-01). The scan read no policy for it and
+  reached `registry.npmjs.org` and PyPI whatever policy said. No policy
+  field is added.
+- The refused host is typed data on the probe's evidence, read from the
+  log of the sandbox's own proxy, and not only a sentence in its detail.
+- A suite's report is written by the suite's own process, at the `verify`
+  gate as in the scan, so code the suite loads can forge it (#160's third
+  point). That is not closed here. It is recorded as a limit of readiness
+  on every stack, owned with the gate's by the pending
+  `I3.runner-process-loads-only-base-code` (#42).
+- The runtime's install runs no lifecycle script, and every step of a scan
+  but the install runs with no network, as every check of the line does. So
+  a repository that generates code in `postinstall`, or fetches at build,
+  still scans `L0`, and that is true of what the line can verify. The scan
+  says which it was, and the README says what network each step gets. #141
+  stays open for hosts at build and for generation steps, which are a
+  change to the line's checks and not to the scan.
+
+**Done when:** through the real scan, a base that commits a dependency tree
+holding a stand-in runner is scanned with that tree removed, so the stand-in
+never runs; a base whose `postinstall` writes a marker is installed from a
+copy of its manifests and lockfile alone, and no marker is written; under a
+policy whose `installRegistries` is empty, `build.install` is absent naming
+`installRegistries` and no install sandbox is provisioned; a lockfile that
+needs a host policy does not grant leaves `build.install` absent with that
+host named from the proxy's log, and granting it installs; a Python
+repository is held to the same four. Each assertion fails when its check is
+deleted.
+
+**Gate paths:** `packages/conformance/` and
+`packages/readiness/src/types.ts`.
+
 **Out of scope:** workspace repositories (R45).
 
 **Why M2:** a ceiling derived from an install the line would not perform is

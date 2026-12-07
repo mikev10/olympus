@@ -1,0 +1,169 @@
+The code under review is in the file
+`2026-12-07-R43-readiness-install-review-bundle.txt` (SHA-256 b0ba96eca29dba8843c5a577274193660fea91bf0331a3dcd5402a3e1158297a) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the dependency install of a repository readiness scan, and
+the shared install it now calls, in a TypeScript project. You have the source
+and nothing else — no design documents, no author reasoning, no prior version,
+no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a code change through a fixed line of
+stations, running every check in a sandbox. Before it admits a run it scans
+the repository at the run's base commit (`packages/readiness/src/scan.ts`):
+a set of probes, each `supported`, `absent`, or `indeterminate`, from which it
+derives a ceiling on how much autonomy a run on that repository may ask for.
+A higher ceiling means less human approval. The scan copies the commit's tree
+to a directory of its own and runs each executed probe in a fresh sandbox over
+that copy.
+
+This change makes the scan's install the one the runtime performs before its
+own checks. Before it, the scan ran `npm ci` or `pnpm install` over the whole
+copied tree, lifecycle scripts included, left any committed `node_modules` or
+`.venv` in place, and reached two package registries whatever the policy file
+said. Now it removes every dependency tree the commit holds, runs the
+installer in a sandbox that mounts a copy of the files the installer declares
+and nothing else, with no lifecycle script, places what the installer wrote
+back into the copy, and allows the install only the hosts the policy's
+`installRegistries` lists. The part of the install that needs no run was moved
+from `packages/api/src/install.ts` into a new file,
+`packages/adapters/src/dependency-install.ts`, which the bundle carries in
+full; the api keeps what binds an install to a run. An executed probe's
+evidence gains `refusedHosts`, read from the egress log the sandbox provider
+returns when a sandbox is destroyed.
+
+The range also carries one change that is not part of this unit:
+`scripts/local-check.ts`, its test, a skill file, and a paragraph of
+`CONTRIBUTING.md`. It makes the local `preflight` command also run the
+conformance registry entries that a changed package can affect.
+
+It must hold against a capable, motivated party trying to obtain a higher
+ceiling for a repository than the repository supports, or to have the scan
+reach a host that policy did not grant. Assume no deceptive intent — only
+that the easiest path gets taken.
+
+That party controls every file in the commit being scanned: its manifests,
+its lockfile, any dependency tree it commits, its scripts, its source, its
+tests, and its configuration files. It does not control the policy file, the
+installers the runtime declares, or the container images they are pinned to.
+It does not control the components the runtime is wired with — the Vault, the
+sandbox provider, and the drivers are runtime-selected and trusted, even where
+a function takes one as an argument — and it does not control code running
+inside the runtime's own process.
+
+The invariants at stake:
+
+- An agent may not be judged by an artifact it can write. Here: the author of
+  a commit must not be able to decide a probe's outcome through a file the
+  probe trusts as the runtime's own, such as an installed dependency.
+- Default deny. A capability not granted in policy is not available. Here: an
+  install reaches a host only where the policy lists it, and a list that is
+  empty installs nothing.
+- Fail closed. A missing check, an unsupported case, or a step that could not
+  run is a refusal, never a silent pass and never a warning that lets the
+  result stand. A probe that could not be executed is `indeterminate`, which
+  derives exactly as `absent` does.
+- The runtime derives status; nothing under judgment reports it. Here: which
+  host was refused comes from the proxy's log, not from the installer's
+  output.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- `removeDependencyTrees`, and where `scan` calls it relative to the static
+  probes, the secret scan, and the executed probes.
+- `runInstall`: the copy of the declared files, the sandbox it provisions, the
+  checks on what the installer wrote, and `placeDependencyTrees`.
+- The scan's `install` and `execute` functions: how an install's outcome and a
+  sandbox's egress log become a probe's outcome, detail, and evidence.
+- `packages/api/src/readiness-scan.ts`: what the host reads from the policy,
+  and the key its report cache uses.
+- The three assertions in
+  `packages/conformance/src/registry/readiness-install.ts`.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Workspace repositories (R45).
+
+Two further things are out of scope by a recorded decision. First, a test
+runner's report is written by the runner's own process, which also loads the
+repository's code, so that code can write the report; this is a known limit of
+the scan and of the runtime's own checks alike, and it is not addressed here.
+Second, a repository that generates code in a `postinstall` script, or fetches
+from the network while it builds, is not helped by this change: no step of a
+scan but the install has a network, and granting such a host is not offered.
+Identifiers such as R45 name other units of the project's plan and mean
+nothing beyond that. Absent work listed here is not a defect.
+
+THE QUESTION
+
+Given control of every file in a commit, how would you get this scan to report
+`build.install`, `build.clean`, or a later executed probe as `supported` when
+the runtime's own install of that commit would not support it, or get the
+install to reach a host the policy did not list, or get a refused host left
+out of, or a false one put into, what the probe records?
+
+For the moved install: the moved functions are meant to be unchanged, with
+only the run-specific parts left behind in the api. Is anything the api's
+install did before no longer done, done in a different order, or done on a
+different failure path?
+
+For the three assertions: which realistic change to the scan leaves each one
+passing while the property it names is broken, and which harmless change makes
+one fail or hang, so that weakening it becomes the easy path?
+
+For the `preflight` change that rides in the range: how could it report that
+nothing failed while a registry entry a changed package affects did not run or
+did not pass?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

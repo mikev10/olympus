@@ -26,6 +26,7 @@ import { IMAGE_CONTENT_ID, LocalVault } from '@olympus-ai/vault';
 import type { ComponentGraph } from './run.js';
 
 import { GitHubIntegrator, type Integrator } from './integrate.js';
+import type { CheckReader } from './observation-plan.js';
 import { declarationOf, type UnsafeDeclaration } from './safety.js';
 import { SCANNERS, type SecurityScanners } from './security.js';
 
@@ -62,6 +63,14 @@ export interface GraphParts extends ComponentGraph {
   readonly installers?: readonly DependencyInstaller[];
   /** The scanners security checks run; `SCANNERS` when omitted. Any other is a stand-in, and no run on it goes above L1. */
   readonly scanners?: SecurityScanners;
+  /**
+   * What lists the check runs on a commit, host-side with a read-only token
+   * of its own (R8b). The line asks it for the base commit's at
+   * `test-design`, to hold a drafted observation plan to the checks reported
+   * there (R44b, #103). Null where the host names none: a run that drafts its
+   * plan is then refused at admission (I5).
+   */
+  readonly checks?: CheckReader | null;
 }
 
 declare const BUILT: unique symbol;
@@ -70,6 +79,7 @@ declare const BUILT: unique symbol;
 export type BuiltGraph = ComponentGraph & {
   readonly profile: SandboxProfile | null;
   readonly integrator: Integrator | null;
+  readonly checks: CheckReader | null;
   readonly scanners: SecurityScanners;
   readonly installers: readonly DependencyInstaller[];
   readonly [BUILT]: true;
@@ -232,7 +242,7 @@ export function buildGraph(parts: GraphParts): BuiltGraph {
   if (scanning !== undefined) declarations.push(scanning);
   const installing = unattestedInstallers(installers ?? INSTALLERS);
   if (installing !== undefined) declarations.push(installing);
-  const graph = Object.freeze({ ...components, drafting: drafting === null ? null : Object.freeze({ ...drafting }), integrator: components.integrator ?? null, profile: profile ?? null, scanners: scanners ?? SCANNERS, installers: Object.freeze([...(installers ?? INSTALLERS)]) }) as BuiltGraph;
+  const graph = Object.freeze({ ...components, drafting: drafting === null ? null : Object.freeze({ ...drafting }), integrator: components.integrator ?? null, checks: components.checks ?? null, profile: profile ?? null, scanners: scanners ?? SCANNERS, installers: Object.freeze([...(installers ?? INSTALLERS)]) }) as BuiltGraph;
   provenance.set(graph, Object.freeze(declarations));
   return graph;
 }

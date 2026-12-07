@@ -1242,6 +1242,10 @@ function planProblems(req: RunRequest, policy: Policy): RequestProblem[] {
   if (window === undefined && plan !== undefined) {
     return [{ path: 'artifacts.observationPlan', code: 'not-applicable', message: 'the policy names no observation window, so nothing would ever read this plan' }];
   }
+  // A drafted plan is held to the checks reported on the base commit; with nothing to read them, it is refused before any drafter is paid (R44b, I5).
+  if (plan === 'draft' && req.components.checks === null) {
+    return [{ path: 'artifacts.observationPlan', code: 'no-check-reader', message: "the plan is drafted and this host names no check reader, so the checks it names could not be held to the ones the base commit reports: set the host's checks token, or supply the plan as a file" }];
+  }
   return [];
 }
 

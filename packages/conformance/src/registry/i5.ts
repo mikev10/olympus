@@ -38,6 +38,7 @@ import { INDETERMINATE_PROBE_LOWERS, UNSUPPORTED_STACK_REFUSES, REFUSAL_NAMES_TH
 import { R20_I5 } from './roles.js';
 import { R13A_I5, R84_NIGHTLY_I5 } from './nightly.js';
 import { R34_I5 } from './install.js';
+import { R43_I5 } from './readiness-install.js';
 import { R84_I5 } from './pnpm-install.js';
 import { R36A_I5 } from './first-run.js';
 import { R40_I5 } from './admission-readiness.js';
@@ -57,7 +58,7 @@ import { R22_I5 } from './triggers.js';
 import { R10_I5 } from './ratchet.js';
 import { R60_ASSERTIONS } from './derived-drafts.js';
 import { R44A_ASSERTIONS } from './judged-checks.js';
-import { R19_ASSERTIONS } from './drafting.js';
+import { R19_ASSERTIONS, R44B_DRAFTING } from './drafting.js';
 import { R5A_ASSERTIONS } from './planning.js';
 import { R16_ASSERTIONS } from './bug-fix.js';
 import { R24_I5 } from './repo-instructions.js';
@@ -94,6 +95,7 @@ export const I5: InvariantEntry = {
       file: 'test/invariants.test.ts',
     }),
     ...R19_ASSERTIONS.I5,
+    ...R44B_DRAFTING.I5,
     ...R60_ASSERTIONS.I5,
     // R44a: what a drafted check may be judged by.
     ...R44A_ASSERTIONS.I5,
@@ -126,6 +128,8 @@ export const I5: InvariantEntry = {
     ...R28_ASSERTIONS.I5,
     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
     ...R34_I5,
+    // R43: a host a readiness install was refused is named from the proxy's log.
+    ...R43_I5,
     // R84: pnpm 12's install is frozen and asks a failing registry once; its audit's failed request is read from standard error.
     ...R84_I5,
     ...R84_NIGHTLY_I5,

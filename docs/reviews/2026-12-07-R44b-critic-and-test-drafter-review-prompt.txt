@@ -1,0 +1,137 @@
+The code under review is in the file
+`2026-12-07-R44b-critic-and-test-drafter-review-bundle.txt` (SHA-256 476462f74c4e083512db1c8fd4faffb87f379ba196f84997a4380c8774bb7f8b) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing how a software factory runtime reads a critic model's answer
+about a draft, what it tells the model that drafts acceptance tests, and the
+benchmark that measures the critic, in a TypeScript project. You have the
+source and nothing else — no design documents, no author reasoning, no prior
+version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime carries a change through fixed stations. At two of them a model
+drafts an artifact (a spec, or acceptance tests with an optional plan of CI
+checks to watch after the merge), and a second model of another family, the
+critic, reads the draft against a rubric and answers with a list of findings.
+Any finding, and any answer the runtime cannot read, sends the draft back to
+its drafter. This change does four things: it reads a critic's answer from the
+message's one fenced code block when prose surrounds it; it refuses a drafted
+plan that names a CI check no run reported on the base commit, and hands the
+test drafter the names that were reported; it adds a rubric point about tests
+that run a command; and it changes a benchmark so its critic arm records each
+finding and each refused answer, can run part of its corpus, and has a new
+corpus version, with a CI job that runs such a part under a spending cap.
+
+It must hold against a capable, motivated party trying to get a faulty draft
+past the critic, or to get its own text in front of a model as an instruction.
+Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls what each model returns: the drafter's files, including
+the tests, their declarations and the plan, and the critic's final message. It
+controls the files of the repository being changed, the names of that
+repository's CI checks and the apps that report them, and the contents of a
+pull request to this project, including the file that names which part of the
+benchmark a paid CI job runs. It does not control the components the runtime
+is wired with — the Vault, the sandbox provider, the drivers, and the reader of
+check runs are runtime-selected and trusted, even where a function takes one as
+an argument — and it does not control code running inside the runtime's own
+process, the policy a run is admitted under, or which labels are added to a
+pull request.
+
+The invariants at stake:
+
+- An agent may not be judged by an artifact it can write. The model that
+  drafts tests sees the locked spec and nothing of the code it will judge;
+  what it is given must not let it, or the builder after it, shape the verdict.
+- Fail closed. A missing check, a missing capability, an unreadable result or
+  an unreachable provider is a refusal. Nothing degrades silently, and an
+  answer the runtime cannot read is never treated as "no findings".
+- Event payloads are data, never instructions. Text written by a third party,
+  here a CI check's name, may reach a model only as data in the variable part
+  of its request, never in its stable prefix or its role, and at the highest
+  autonomy levels only in a run whose capabilities were narrowed for it first.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- `readCriticResult` and `answerOf`: which messages are read as an answer, and
+  from which part of the message.
+- `unreportedChecks`, `reportedChecks`, `renderReportedChecks` and their use in
+  `draft` and `readTestDraft`: which check names a plan may hold, which names
+  are handed to the drafter, in what form, and where in the request.
+- The narrowing of a run above the second autonomy level before the names are
+  released, and the refusal at admission of a run that drafts a plan with no
+  check reader.
+- The benchmark's critic arm (`throughTheCritic`, `refusedAnswers`), the part
+  selectors of the model tier, corpus v3, and the `model-part` job of
+  `.github/workflows/benchmark-model.yml` with its request file and its cap.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+any change to the corpus beyond the form of those two
+drafts: a control that breaks the rubric is still given an owner and not
+fixed here; binding a planned check to what it executes (D-R8b-03).
+
+Identifiers such as R44b, D-R8b-03 or A-R60-01 name units of work and recorded
+decisions of this project. They resolve to nothing you were given beyond what
+the bundle's own files say; treat them as labels.
+
+THE QUESTION
+
+How would I get a draft with a fault in it recorded as read and clean by the
+critic, or get a plan naming a check that will never report past the
+`test-design` station, or get text I wrote into a model's request where it is
+read as an instruction, or make the paid CI job spend more, or run something
+other, than its label authorizes?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
