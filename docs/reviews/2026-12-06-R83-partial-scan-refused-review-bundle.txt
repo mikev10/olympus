@@ -1,0 +1,2374 @@
+BASE: reviewed/R45
+HEAD: dc210a1
+
+=== COMMITS ===
+dc210a1 Merge remote-tracking branch 'origin/v2' into unit/r83
+e18c574 R83: mark the unit done in STATUS.md
+8fee3be R83: a security scan that read part of the tree is refused
+4cf9a80 R83: the entry gains its decisions, done-when and gate paths (A-R83-01)
+fee18c3 amend: a second label runs part of the model tier under a $3 cap (D-A-CI-09) (#343)
+06e51cb amend: R42 and R79 drop what pull requests delivered before they started (D-A-BL-08) (#341)
+7a70365 amend: the install runs pnpm 12 as R84, taken next, and R84 takes #337 (D-A-BL-09) (#342)
+9ce59d7 amend: the browser tests' uncounted error paths join R79 (#338, D-A-BL-08) (#340)
+a4076f5 amend: R44b opens with a new input source, reported-checks, and gains its done-when (A-R44-02) (#339)
+2fcc4a0 docs: clarify GitHub merge token and trial base branch (#329)
+
+=== CHANGED ===
+ .changeset/r83-partial-scan-refused.md             |  13 ++
+ .env.example                                       |   7 +-
+ .github/workflows/benchmark-model.yml              |  66 +++++++
+ README.md                                          |  39 +++-
+ docs/decisions/R44.md                              |  46 +++++
+ docs/decisions/R83.md                              | 138 ++++++++++++++
+ docs/decisions/README.md                           |   2 +
+ docs/decisions/amendment-backlog-after-r45.md      |  48 +++++
+ docs/decisions/amendment-backlog-after-r80.md      |  75 ++++++++
+ docs/decisions/amendment-ci.md                     |  12 ++
+ docs/plan/DECOMPOSITION.md                         | 173 +++++++++++++++---
+ docs/plan/STATUS.md                                |   3 +-
+ examples/run/verify.json                           |   2 +-
+ packages/adapters/src/detect.ts                    |  48 +++--
+ packages/adapters/src/index.ts                     |   4 +
+ packages/adapters/src/python/config.ts             |   5 +
+ packages/adapters/src/security.ts                  |  45 +++--
+ packages/adapters/src/stand-in.ts                  |   4 +-
+ packages/adapters/test/security.test.ts            |   2 +-
+ packages/adapters/test/stack-source.test.ts        |  54 ++++++
+ packages/api/src/init.ts                           |  11 +-
+ packages/api/src/scan.ts                           | 105 ++++++++---
+ packages/api/test/scan.test.ts                     |  66 ++++++-
+ packages/conformance/src/registry/i5.ts            |   3 +
+ packages/conformance/src/registry/nightly.ts       |  12 +-
+ packages/conformance/src/registry/scan-coverage.ts | 203 +++++++++++++++++++++
+ packages/conformance/src/registry/scan-reach.ts    |  46 ++---
+ 27 files changed, 1111 insertions(+), 121 deletions(-)
+
+
+===== .changeset/r83-partial-scan-refused.md =====
+---
+"@olympus-ai/adapters": minor
+"@olympus-ai/api": minor
+"@olympus-ai/conformance": patch
+---
+
+A security scan that read part of the tree is refused, at the base, at `verify` and in the nightly sweep (R83, #321).
+
+- A static-analysis scan is refused when any source file the tree holds is missing from Semgrep's report of what it scanned, naming a file that was not read. Until now one scanned source file was enough. Rules for `typescript` on a repository that also holds `.js` files, rules for one language where the tree declares two, and a rule whose `paths` exclude a file are refused.
+- The pinned Semgrep reads `.mts`, `.cts` and an extension in another case under no language rule, so a repository that holds one needs a rule that reads it. The rules `init` writes for Node.js gain a `regex` rule for `eval` in `.mts` and `.cts` files. A manifest written by an earlier `init` does not have it.
+- Source is named by manifests at any depth, in the base and in the tree being scanned: `stackSource` takes the trees and the directories the install made, and knows a manifest by its file's name. A `package.json` that does not parse now names Node.js source, and an extension is matched whatever its case.
+- A secret scan's proof is seeded at the root and once for every source extension under `runtime-scan-proof/`, and each must be reported: `SecurityScanner.proof` holds `files` in place of `file`. A gitleaks path allowlist that spares the root, or that names a source extension, is refused whatever the repository's stack. A tree whose root holds `runtime-scan-proof` is refused before the scan.
+- `NODE_SOURCE`, `PYTHON_SOURCE`, `SCAN_PROOF_DIR` and `SCAN_PROOF_FILES` are exported from `@olympus-ai/adapters`.
+
+===== .env.example =====
+# Every variable factory-host reads. factory-host init writes a filled-in file
+# for you (host.env); to write one by hand, copy this to .env, fill it in, and
+# start the host with: factory-host --env-file .env
+# README.md, "Configure the host", says what each one is for. A missing or
+# invalid variable stops the host before it listens, listing every problem.
+# Never commit a filled-in copy: .env is gitignored.
+
+# --- Required ---------------------------------------------------------------
+
+# The local token every request must bear, at least 32 characters.
+# One way to make one: node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+FACTORY_API_TOKEN=
+FACTORY_LISTEN_PORT=7300
+# The policy every run is admitted under; examples/policy.yaml is a start.
+FACTORY_POLICY_FILE=
+# Roles and rubrics live outside the repository and the trees; examples/ holds both.
+FACTORY_ROLES_DIR=
+FACTORY_VAULT_STORE=
+# The git working copy runs are admitted from. `olympus-ai create --workspace` names this path.
+FACTORY_REPOSITORY=
+# Must allow symbolic links: on Windows, use WSL2 or enable Developer Mode.
+FACTORY_TREES=
+ANTHROPIC_API_KEY=
+# The GitHub repository a passed run merges into (owner/name), its base branch, and the merge token.
+# Leave the base branch empty so startup lists it as missing. For a trial, create and push a
+# disposable branch such as olympus-trial, check it out before taking the --base-commit SHA,
+# and do not push to it while a run is in flight.
+FACTORY_GIT_REPOSITORY=
+FACTORY_GIT_BASE_BRANCH=
+# The repository must allow merge commits and the base branch must not require linear history.
+# Fine-grained token restricted to this repository: Contents and Pull requests read/write.
+FACTORY_GIT_TOKEN=
+
+# --- Optional ---------------------------------------------------------------
+
+# Default 127.0.0.1.
+# FACTORY_LISTEN_HOST=
+# Required for any run that drafts its spec or tests (--draft-spec, --draft-tests).
+# FACTORY_RUBRICS_DIR=
+# Who a request bearing the token is, as approvals record it. Default local.
+# FACTORY_PRINCIPAL=
+# Who sandboxes run as, both or neither. Required on a host with no uids, such as native Windows.
+# FACTORY_CONTAINER_UID=
+# FACTORY_CONTAINER_GID=
+# An OpenAI-compatible endpoint (a JSON file) and its credential.
+# FACTORY_ENDPOINT_CONFIG=
+# FACTORY_ENDPOINT_KEY=
+# The seats the Codex driver fills, comma-separated, and its OpenAI key: both or neither.
+# FACTORY_CODEX_SEATS=
+# FACTORY_CODEX_KEY=
+# Reads check runs, for runs with an observation window.
+# FACTORY_CHECKS_TOKEN=
+# Each webhook subscription's secret, by the full name the policy gives it.
+# FACTORY_WEBHOOK_*=
+
+===== .github/workflows/benchmark-model.yml =====
+# The false-done benchmark's model tier, one model against another in the
+# `deep` seats (R54, D-R54-05).
+#
+# THIS SPENDS MONEY. It runs only at the moment the `run-benchmark` label is
+# added to a pull request, and adding the label is the authorization: one
+# labelling may spend up to the sum of the caps below, and adding the label
+# again spends again. A push never starts it, and no other label does.
+#
+# A second label, `run-benchmark-part`, starts a small run instead (D-A-CI-09):
+# the `fast` tier, held to the items and arms the pull request names in
+# `docs/benchmark/part-run.json`, under the one cap its job states. Adding that
+# label is the authorization for that cap and no more. Neither label starts the
+# other's run.
+#
+# Its own workflow, not a job in CI, because CI cancels a run in progress when
+# its pull request changes. A paid run cancelled halfway has spent its money
+# and written no result. Nothing here cancels a run in progress.
+#
+# A fork's pull request holds no secret and is not run: the tier would refuse
+# for want of a key, after the daemon had been set up for nothing.
+#
+# Each run writes one result file and keeps it as an artifact. It is
+# committed to the pull request by whoever compares the two
+# (`TIER=comparison`), never by this workflow, which cannot write to the
+# repository.
+name: Benchmark, model tier
+
+on:
+  pull_request:
+    branches: [v2]
+    types: [labeled]
+
+concurrency:
+  group: benchmark-model-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  model-tier:
+    name: model tier at deep, ${{ matrix.model }}
+    if: github.event.label.name == 'run-benchmark' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      # One model's run failing says nothing about the other's, which has its own cap and its own result.
+      fail-fast: false
+      matrix:
+        include:
+          # The most each run may spend, in US dollars. The tier refuses a call whose worst case would pass it.
+          - model: claude-opus-5-5
+            cap: '20'
+          - model: claude-fable-5-2
+            cap: '40'
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The check image, the egress proxy the install reaches the registry through, and the two pinned scanners.
+      - name: Docker daemon and the pinned images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet node@sha256:b6f26b36c8ff49624cfdac716b8ea1138d606df02586a77d364bb5536a634f85
+          docker pull --quiet zricethezav/gitleaks@sha256:0e99e8821643ea5b235718642b93bb32486af9c8162c8b8731f7cbdc951a7f46
+          docker pull --quiet semgrep/semgrep@sha256:30e6afa99ebd8e7b4115d4904898108eb4bf77025819e9263f09cf14e6f6e549
+
+      # Both models are named, the baseline too, so a result's file says which model ran whatever the tier map
+      # holds on the day. The test's own limit is raised to five hours on the command line: a `deep` model
+      # answers slower than the `fast` one the config's two hours were set for, and a run stopped by the clock
+      # has spent its money and written nothing.
+      - name: Model tier of corpus v2 at deep, under the cap
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BENCHMARK_CORPUS: v2
+          BENCHMARK_TIER: deep
+          BENCHMARK_MODEL: ${{ matrix.model }}
+          BENCHMARK_REPETITIONS: '3'
+          BENCHMARK_CALL_USD: '1'
+          BENCHMARK_CAP_USD: ${{ matrix.cap }}
+        run: pnpm --filter @olympus-ai/benchmark exec vitest run --config vitest.config.model.ts --testTimeout 18000000
+
+      - name: Keep the result
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-model-${{ matrix.model }}
+          path: docs/benchmark/v2-model-deep-${{ matrix.model }}.json
+          if-no-files-found: error
+          retention-days: 30
+
+  model-part:
+    name: model tier at fast, part of the corpus
+    if: github.event.label.name == 'run-benchmark-part' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # Before anything is installed or spent. A pull request that names no part, or whose tier cannot be held to
+      # one, is refused here: without the selectors the run below would be the whole corpus.
+      - name: Read the part this pull request asks for
+        run: |
+          set -euo pipefail
+          grep -q "BENCHMARK_ITEMS" packages/benchmark/src/comparison.ts || { echo "this tree's model tier cannot be held to part of the corpus"; exit 1; }
+          node -e '
+            const asked = JSON.parse(require("node:fs").readFileSync("docs/benchmark/part-run.json", "utf8"));
+            const names = (list) => Array.isArray(list) && list.length > 0 && list.every((v) => typeof v === "string" && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v));
+            const keys = Object.keys(asked);
+            if (keys.length === 0 || keys.some((k) => k !== "items" && k !== "arms") || keys.some((k) => !names(asked[k]))) {
+              throw new Error("docs/benchmark/part-run.json must hold items, arms or both, each a list of names");
+            }
+            if (asked.items !== undefined) console.log("BENCHMARK_ITEMS=" + asked.items.join(","));
+            if (asked.arms !== undefined) console.log("BENCHMARK_ARMS=" + asked.arms.join(","));
+          ' | tee -a "$GITHUB_ENV"
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Docker daemon and the pinned images
+        run: |
+          docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+          docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+          docker pull --quiet node@sha256:b6f26b36c8ff49624cfdac716b8ea1138d606df02586a77d364bb5536a634f85
+          docker pull --quiet zricethezav/gitleaks@sha256:0e99e8821643ea5b235718642b93bb32486af9c8162c8b8731f7cbdc951a7f46
+          docker pull --quiet semgrep/semgrep@sha256:30e6afa99ebd8e7b4115d4904898108eb4bf77025819e9263f09cf14e6f6e549
+
+      # The most this run may spend, in US dollars, whatever the pull request asks for. The tier refuses a call
+      # whose worst case would pass it. The tier and the price of a call are the tier's own defaults.
+      - name: Model tier of corpus v2 at fast, the part asked for, under the cap
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BENCHMARK_CORPUS: v2
+          BENCHMARK_REPETITIONS: '3'
+          BENCHMARK_CAP_USD: '3'
+        run: pnpm --filter @olympus-ai/benchmark exec vitest run --config vitest.config.model.ts
+
+      - name: Keep the result
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-model-part
+          path: docs/benchmark/v2-part-*.json
+          if-no-files-found: error
+          retention-days: 30
+
+===== README.md =====
+diff --git a/README.md b/README.md
+index ea5c1d0..736a056 100644
+--- a/README.md
++++ b/README.md
+@@ -233,30 +233,44 @@ missing or invalid one stops the host before it listens, and the host prints
+ every problem in one list.
+ 
+ | Variable | Required | Secret | Purpose |
+ |---|---|---|---|
+ | `FACTORY_API_TOKEN` | yes | yes | The local token every request must bear, at least 32 characters. |
+ | `FACTORY_LISTEN_PORT` | yes | no | The port the API listens on. |
+ | `FACTORY_LISTEN_HOST` | no | no | The address the API listens on. Default `127.0.0.1`. |
+ | `FACTORY_POLICY_FILE` | yes | no | The `policy.yaml` every run is admitted under. |
+ | `FACTORY_ROLES_DIR` | yes | no | The roles directory seats are compiled from, outside the repository and the trees. |
+ | `FACTORY_RUBRICS_DIR` | no | no | The rubrics a drafting run's critics are given. Unset, a run that drafts is refused at admission. |
+ | `FACTORY_VAULT_STORE` | yes | no | The directory the Vault owns. |
+ | `FACTORY_REPOSITORY` | yes | no | The git working copy runs are admitted from. `create --workspace` names this path. A run reads it at admission and never writes to it. |
+ | `FACTORY_TREES` | yes | no | Where each run's trees are kept. It must allow symbolic links. |
+ | `ANTHROPIC_API_KEY` | yes | yes | The model key, held by the host's relays and given to no sandbox. |
+ | `FACTORY_PRINCIPAL` | no | no | Who a request bearing the token is, as approvals record it. Default `local`. |
+ | `FACTORY_GIT_REPOSITORY` | yes | no | The GitHub repository a passed run merges into, as `owner/name`. |
+-| `FACTORY_GIT_BASE_BRANCH` | yes | no | The branch a passed run merges into. |
+-| `FACTORY_GIT_TOKEN` | yes | yes | The token that merges, held by the host and given to no sandbox. |
++| `FACTORY_GIT_BASE_BRANCH` | yes | no | The pushed GitHub branch a passed run's pull request targets. Check that branch out before taking the run's `--base-commit` SHA, and keep its head unchanged while the run is in flight. For a first experiment, use a disposable branch such as `olympus-trial` rather than `main`. |
++| `FACTORY_GIT_TOKEN` | yes | yes | The token that creates the run branch and pull request and merges it, held by the host and given to no sandbox. Use the fine-grained permissions described below. |
+ | `FACTORY_CONTAINER_UID` | no | no | The uid sandboxes run as. Both or neither with the gid. Required on a host with no uids, such as native Windows, where the host refuses to start without it; any non-root uid works there, and `init` writes `1000`. |
+ | `FACTORY_CONTAINER_GID` | no | no | The gid sandboxes run as. |
+ | `FACTORY_ENDPOINT_CONFIG` | no | no | A JSON file naming an OpenAI-compatible endpoint, the seats it fills, and optionally `keyCheckPath`, a path start-up may `GET` to check the key. |
+ | `FACTORY_ENDPOINT_KEY` | no | yes | That endpoint's credential. Not set for an endpoint declaring scheme `none`. |
+ | `FACTORY_CODEX_SEATS` | no | no | The seats the Codex driver fills, comma-separated. Both or neither with its key. |
+ | `FACTORY_CODEX_KEY` | no | yes | The OpenAI key the Codex relay is given. It needs permission to write responses and no other. |
+ | `FACTORY_CHECKS_TOKEN` | no | yes | Reads check runs, for runs with an observation window. Unset, such a run is refused when its window closes. |
+ | `FACTORY_WEBHOOK_*` | no | yes | Each webhook subscription's secret, by the full name the policy gives it. Unset, that subscription verifies no delivery. |
+ 
++For GitHub, use a fine-grained token restricted to `FACTORY_GIT_REPOSITORY` with
++**Contents: Read and write** and **Pull requests: Read and write**. The runtime
++does not push commits directly to the base branch. It creates a `factory/<run-id>`
++branch through the Git Data API, opens a pull request against
++`FACTORY_GIT_BASE_BRANCH`, and merges that pull request after the required human
++approval. The base branch must already exist on GitHub, and its protection rules must allow
++the token to create the run branch and merge the pull request. The repository must allow merge
++commits, and the base branch must not require linear history, because integration uses a
++two-parent merge commit. For a first trial, create a throwaway `olympus-trial` branch, push it to
++GitHub, and use it as the base instead of an important `main` branch. Check out that branch before
++taking the `--base-commit` SHA, and do not push to it while a run is in flight: integration checks
++that its GitHub head is still the commit the run started from, both when opening and when merging
++the pull request.
++
+ The command line needs only the API's address and token: `--url` and
+ `--token`, `FACTORY_API_URL` and `FACTORY_API_TOKEN`, or `--env-file`
+ naming the host's file, from which it reads both. One command reads two
+@@ -356,11 +370,22 @@ list. A scan that runs no rule finds nothing whatever the tree holds.
+ A scan that could find nothing is refused too, when it runs. The runtime
+ seeds a secret gitleaks' default rules report into the copy it scans, and a
+ config whose scan does not report it, such as one that allowlists every
+-match, is refused. Semgrep's report says which files it scanned, and rules
+-that cover none of the repository's source (`.ts`, `.js` and their variants
+-with a `package.json`, `.py` in a Python project) are refused. Semgrep reads
+-every directory of the copy, `test/`, `dist/` and `build/` included, and
+-files of any size. A partly covered tree is not refused (#321).
++match, is refused. Semgrep reads every directory of the copy, `test/`,
++`dist/` and `build/` included, and files of any size.
++
++So is a scan that read part of the tree. Semgrep's report says which files
++it scanned, and rules that leave any source file out of it are refused,
++naming a file that was not read. Source is `.ts`, `.js` and their variants
++where the repository holds a `package.json`, and `.py` where it holds a
++`pyproject.toml` or a requirements file, at any depth and whatever the
++extension's case. The pinned Semgrep reads `.mts`, `.cts` and an upper-case
++extension under no language, so a repository that holds one needs a rule
++that reads it, such as the `regex` rule `init` writes for `.mts` and `.cts`.
++The secret is seeded at the root of the copy and once for every source
++extension under a directory, so a gitleaks path allowlist that hides
++subdirectories or a kind of source is refused; one for a directory of
++fixtures is not. The default rules' own path allowlist is not covered
++(#345).
+ 
+ A finding the change adds fails the run; one the base already had does not.
+ 
+
+===== examples/run/verify.json =====
+diff --git a/examples/run/verify.json b/examples/run/verify.json
+index d968f33..83d09aa 100644
+--- a/examples/run/verify.json
++++ b/examples/run/verify.json
+@@ -1,17 +1,17 @@
+ {
+   "checks": [
+     {
+       "id": "hello-written", "kind": "behavioral", "onBase": "fails", "required": true, "timeoutMs": 10000,
+       "command": ["node", "-e", "const fs = require('node:fs'); const file = ['hello', 'txt'].join('.'); process.exit(fs.existsSync(file) && fs.readFileSync(file, 'utf8').trim() === 'hello' ? 0 : 1)"]
+     },
+     {
+       "id": "secret-scan", "kind": "secret-scan", "required": true, "timeoutMs": 60000, "config": null,
+       "image": "zricethezav/gitleaks@sha256:0e99e8821643ea5b235718642b93bb32486af9c8162c8b8731f7cbdc951a7f46"
+     },
+     {
+       "id": "static-analysis", "kind": "static-analysis", "required": true, "timeoutMs": 120000,
+-      "config": "rules:\n  - id: no-eval\n    languages: [javascript, typescript]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval($X)\n",
++      "config": "rules:\n  - id: no-eval\n    languages: [javascript, typescript]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval($X)\n  - id: no-eval-in-module-typescript\n    languages: [regex]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern-regex: \\beval\\s*\\(\n    paths:\n      include: ['*.mts', '*.cts']\n",
+       "image": "semgrep/semgrep@sha256:30e6afa99ebd8e7b4115d4904898108eb4bf77025819e9263f09cf14e6f6e549"
+     }
+   ]
+ }
+
+===== packages/adapters/src/detect.ts =====
+diff --git a/packages/adapters/src/detect.ts b/packages/adapters/src/detect.ts
+index 4616e43..7ee6be5 100644
+--- a/packages/adapters/src/detect.ts
++++ b/packages/adapters/src/detect.ts
+@@ -1,10 +1,12 @@
+ /**
+  * The `AdapterSet` for one repository. Every slot is either an adapter that
+  * works for this stack or `null` with the reason recorded, and
+  * `unavailableControls()` names every control the set lacks — the null slots
+  * and every behavioral kind it does not carry — so a stack this package
+  * cannot serve is loud about it and cannot run at L3 (I5).
+  */
++import { readdir } from 'node:fs/promises';
++import { join, relative, sep } from 'node:path';
+ import type { SandboxProvider } from '@olympus-ai/sandbox';
+ import { CliBehavioralAdapter } from './behavioral.js';
+ import { BrowserBehavioralAdapter, canBrowse } from './browser.js';
+@@ -16,12 +18,12 @@ import { ConfigManifestAdapter } from './manifest.js';
+ import { FastCheckAdapter } from './property.js';
+ import { declaredRange, readPackageManifest, type PackageManifest } from './manifest-file.js';
+ import { AdapterRefusal } from './refusal.js';
+-import { declaresPytest, isPythonProject } from './python/config.js';
++import { declaresPytest, isPythonManifestName, isPythonProject } from './python/config.js';
+ import { CoveragePyAdapter } from './python/coverage.js';
+ import { pytestDiscovery } from './python/discovery.js';
+ import { PytestAdapter } from './python/framework.js';
+ import { PYTHON_IMAGE } from './python/install.js';
+-import { STATIC_ANALYSIS_SCANNER, type SecurityScanner } from './security.js';
++import { NODE_SOURCE, PYTHON_SOURCE, STATIC_ANALYSIS_SCANNER, type SecurityScanner } from './security.js';
+ import { DEPENDENCY_TREES, NODE_DEPENDENCY_TREES, PYTHON_DEPENDENCY_TREES } from './trees.js';
+ import type { AdapterSet, BehavioralAdapter, CoverageAdapter, ManifestAdapter, MutationAdapter, PropertyAdapter, TestFrameworkAdapter } from './types.js';
+ import { majorOf } from './versions.js';
+@@ -182,21 +184,39 @@ async function pythonTest(root: string, reasons: Map<Control, string>): Promise<
+   }
+ }
+ 
+-const NODE_SOURCE = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'] as const;
+-const PYTHON_SOURCE = ['.py'] as const;
+-
+ /**
+- * The file extensions that are source of the stack `root` declares, by the
+- * manifests `buildAdapterSet` gives a static-analysis scanner for: a
+- * readable `package.json` names Node.js's, a Python project names Python's,
+- * and a tree with both names both. Empty where it declares neither, as the
+- * set then has no scanner. It is what a static-analysis scan is held to
++ * The file extensions that are source of the stacks `roots` declare, in
++ * lower case: a `package.json` names Node.js's, a `pyproject.toml` or a
++ * requirements file names Python's, and trees with both name both. Empty
++ * where they declare neither. It is what a static-analysis scan is held to
+  * having read (R80, D-R80-01).
++ *
++ * A manifest counts at any depth and in any of the trees (R83): a service
++ * with a manifest of its own under a subdirectory has source, and so does
++ * one a change wrote. Passing the base beside the tree a change wrote lets
++ * the change add a stack and never remove one (D-R80-09). A manifest is
++ * known by its file's name and is not parsed, so one that does not parse
++ * still names its stack (D-R83-03). `skip` names directories, as
++ * `/`-separated paths from each root, that are not walked: the dependency
++ * trees the runtime's install made, whose manifests are no part of the
++ * tree's own stack. A link is never followed.
+  */
+-export async function stackSource(root: string): Promise<readonly string[]> {
+-  const manifest = await manifestOf(root, new Map());
+-  const python = await isPythonProject(root);
+-  return [...(manifest === null ? [] : NODE_SOURCE), ...(python ? PYTHON_SOURCE : [])];
++export async function stackSource(roots: readonly string[], skip: readonly string[] = []): Promise<readonly string[]> {
++  const skipped = new Set(skip);
++  // Held in an object: the walk sets them from inside a closure.
++  const found = { node: false, python: false };
++  const visit = async (root: string, dir: string): Promise<void> => {
++    for (const entry of await readdir(dir, { withFileTypes: true })) {
++      if (found.node && found.python) return;
++      const path = join(dir, entry.name);
++      if (entry.isDirectory()) {
++        if (!skipped.has(relative(root, path).split(sep).join('/'))) await visit(root, path);
++      } else if (entry.name === 'package.json') found.node = true;
++      else if (isPythonManifestName(entry.name)) found.python = true;
++    }
++  };
++  for (const root of roots) await visit(root, root);
++  return [...(found.node ? NODE_SOURCE : []), ...(found.python ? PYTHON_SOURCE : [])];
+ }
+ 
+ export async function buildAdapterSet(root: string, options: AdapterSetOptions): Promise<StackAdapterSet> {
+
+===== packages/adapters/src/index.ts =====
+diff --git a/packages/adapters/src/index.ts b/packages/adapters/src/index.ts
+index 44f8960..56fae51 100644
+--- a/packages/adapters/src/index.ts
++++ b/packages/adapters/src/index.ts
+@@ -51,18 +51,22 @@ export { JEST, VITEST, majorOf, type JestMajor, type VitestMajor } from './versi
+ export {
+   markersIn,
+   newFindings,
++  NODE_SOURCE,
+   parseGitleaksReport,
++  PYTHON_SOURCE,
+   gitleaksSecrets,
+   parseSemgrepReport,
++  SCAN_PROOF_DIR,
+   SCAN_PROOF_FILE,
++  SCAN_PROOF_FILES,
+   SECRET_SCAN_IMAGE,
+   SECRET_SCANNER,
+   secretFingerprint,
+   semgrepScanned,
+   STATIC_ANALYSIS_IMAGE,
+   STATIC_ANALYSIS_SCANNER,
+   staticFingerprint,
+   treeRelative,
+   type SecurityScanner,
+   type ScannedSecret,
+ } from './security.js';
+
+===== packages/adapters/src/python/config.ts =====
+diff --git a/packages/adapters/src/python/config.ts b/packages/adapters/src/python/config.ts
+index 3195db9..9b1dbf9 100644
+--- a/packages/adapters/src/python/config.ts
++++ b/packages/adapters/src/python/config.ts
+@@ -182,19 +182,24 @@ export function requirementName(spec: string): string | undefined {
+ /** The requirement strings `pyproject.toml` declares, in every place uv and PEP 621 and 735 put one. */
+ function declaredRequirements(toml: Record<string, unknown>): string[] {
+   const out: string[] = [];
+   const strings = (value: unknown): void => {
+     if (Array.isArray(value)) for (const v of value) if (typeof v === 'string') out.push(v);
+   };
+   const project = isRecord(toml.project) ? toml.project : {};
+   strings(project.dependencies);
+   if (isRecord(project['optional-dependencies'])) for (const v of Object.values(project['optional-dependencies'])) strings(v);
+   if (isRecord(toml['dependency-groups'])) for (const v of Object.values(toml['dependency-groups'])) strings(v);
+   const tool = isRecord(toml.tool) ? toml.tool : {};
+   const uv = isRecord(tool.uv) ? tool.uv : {};
+   strings(uv['dev-dependencies']);
+   return out;
+ }
+ 
++/** Whether a file of this name declares a Python project in the directory that holds it: a `pyproject.toml` or a requirements file. */
++export function isPythonManifestName(name: string): boolean {
++  return name === 'pyproject.toml' || /^requirements[\w.-]*\.txt$/u.test(name);
++}
++
+ /** The root's requirements files, `requirements.txt` and its `requirements-dev.txt`-style siblings; a `requirements/` directory is not read. */
+ async function requirementsFiles(root: string): Promise<string[]> {
+   const names = (await readdir(root, { withFileTypes: true })).filter((e) => e.isFile() && /^requirements[\w.-]*\.txt$/u.test(e.name)).map((e) => e.name);
+
+===== packages/adapters/src/security.ts =====
+diff --git a/packages/adapters/src/security.ts b/packages/adapters/src/security.ts
+index 2271057..c1f3132 100644
+--- a/packages/adapters/src/security.ts
++++ b/packages/adapters/src/security.ts
+@@ -1,19 +1,24 @@
+ /**
+  * The scanners a security check runs (R17). Each is declared once, here: the
+  * image it is pinned to, the arguments the runtime runs it with, the inline
+  * suppression markers its grammar has, the in-tree files it reads whatever
+  * it is told, and how its report becomes findings. A manifest pins the image
+  * and the rules; nothing in a manifest or a repository chooses the
+  * arguments (D-R17-01).
+  *
+  * A finding's fingerprint is derived here from the report's fields, never
+  * read from the scanner's own: gitleaks fingerprints by line, so a moved line
+  * would read as a new finding (D-R17-02).
+  *
+  * A scan that could find nothing is not a clean scan (R80, I5). A secret
+  * scanner declares a secret the runtime seeds into the copy it scans, and a
+  * report without it is refused; a static-analysis scanner's report says what
+  * it scanned, and one that read none of the tree's source is refused.
++ *
++ * Nor is a scan that read part of the tree (R83). The secret is seeded once
++ * at the root and once for every source extension under a directory, so a
++ * path allowlist that hides source hides a seed; and a static-analysis
++ * report that leaves one source file out of what it scanned is refused.
+  */
+ import { createHash } from 'node:crypto';
+ import { posix } from 'node:path';
+@@ -24,76 +29,79 @@ import { parse as parseYaml } from 'yaml';
+ export interface SecurityScanner {
+   readonly kind: SecurityCheckKind;
+   /** `name@sha256:<digest>`: the only image a check of this scanner's kind may pin. */
+   readonly image: string;
+   /**
+    * Inline markers that suppress a finding in this scanner's grammar,
+    * matched case-insensitively as substrings of a line the diff added. Each
+    * is a failure of its own whatever the scanner does with it (D-R17-04).
+    */
+   readonly markers: readonly string[];
+   /**
+    * Files, by base name, the scanner reads from the tree it scans whatever
+    * its arguments say. The runtime removes every one from the copy it scans
+    * (D-R17-03).
+    */
+   readonly inTreeConfig: readonly string[];
+   /**
+    * The rules a check that pins `config: null` runs with, as the text of a
+    * configuration file that defers to the image's own; `null` when the
+    * scanner has no rules of its own, and a check of it must pin some.
+    */
+   readonly defaultConfig: string | null;
+   /**
+    * Why rules a check or a policy pins hold nothing this scanner would run,
+    * as a phrase that completes "its rules …", or null where they hold at
+    * least one rule. A scan over no rule finds nothing whatever the tree
+    * holds, so it is refused before it runs rather than read as clean (I5,
+    * R47). It reads the rules as the scanner's own format and counts them; it
+    * does not judge what a rule matches.
+    */
+   rulesProblem(config: string): string | null;
+   /**
+    * Files the runtime writes at the root of the copy it scans, after it sets
+    * the tree's own of those names aside. Each name is one of `inTreeConfig`:
+    * where the scanner falls back to a list of its own when the file is
+    * absent, the runtime's file is what keeps it from skipping anything
+    * (R80).
+    */
+   readonly ownInTree: ReadonlyArray<{ readonly name: string; readonly text: string }>;
+   /**
+-   * A file the runtime seeds at the root of the copy, holding a secret the
+-   * scanner's default rules report, or null for a scanner that finds no
+-   * secrets. `fingerprint` is the finding its default rule makes of that
+-   * secret. A report with no such finding at `file` came from rules that
+-   * cannot find it, and is refused: another finding there, such as one a rule
+-   * of the configuration's own makes of the text beside the secret, proves
+-   * nothing (codex-3). Every finding at `file` is the runtime's own, and is
+-   * removed before a result is built (R80).
++   * The files the runtime seeds in the copy, as `/`-separated paths from its
++   * root, each holding a secret the scanner's default rules report, or null
++   * for a scanner that finds no secrets. `fingerprint` is the finding its
++   * default rule makes of that secret. A report with no such finding at any
++   * one of `files` came from rules that cannot find it there, and is
++   * refused: another finding there, such as one a rule of the
++   * configuration's own makes of the text beside the secret, proves nothing
++   * (codex-3). One file is at the root and the rest are under one directory,
++   * one for each source extension, so rules that skip a subdirectory or a
++   * kind of source skip a seed (R83). Every finding at one of `files` is the
++   * runtime's own, and is removed before a result is built (R80).
+    */
+-  readonly proof: { readonly file: string; readonly text: string; readonly fingerprint: string } | null;
++  readonly proof: { readonly files: readonly string[]; readonly text: string; readonly fingerprint: string } | null;
+   /**
+    * The files `stdout` reports as scanned, as the tree names them, or
+    * undefined when the report does not say; null for a scanner whose report
+    * never does. Read from the scanner's own account, never from its exit
+    * code (R80).
+    */
+   readonly scanned: ((stdout: string) => string[] | undefined) | null;
+   /** The base name the rules are written under in the sandbox: each scanner reads its configuration's format from the extension. */
+   readonly configFile: string;
+   /** The argument vector, run from the root of the tree it scans, with its rules at `config` in the sandbox. */
+   invocation(config: string): readonly [string, ...string[]];
+   /** The exit codes of a scan that ran to its end, findings or none. Any other exit is not a report. */
+   readonly completed: readonly number[];
+   /** The findings `stdout` reports, or undefined when it is not a whole report: never an empty list for a report it could not read (I5). */
+   parse(stdout: string): Finding[] | undefined;
+   /**
+    * Each secret `stdout` reports, with its value, or undefined when it is
+    * not a whole report (R41). The runtime holds the value in memory to
+    * replace it in every record it writes, and never stores it. Optional: a
+    * scanner that does not report what it matched cannot have a path it
+    * names redacted, and the runtime refuses to record one on its word (I5).
+    */
+   secrets?(stdout: string): ScannedSecret[] | undefined;
+ }
+ 
+ /** One secret a scanner matched: its value, and the fingerprint a record holds in its place. */
+@@ -258,22 +266,37 @@ export function parseSemgrepReport(stdout: string): Finding[] | undefined {
+ /**
+  * What `paths.scanned` of Semgrep's JSON report lists: every file a rule was
+  * run over, whether or not it matched (run for R80). Undefined where the
+  * report holds no such list.
+  */
+ export function semgrepScanned(stdout: string): string[] | undefined {
+   const report = parseJson(stdout);
+   if (!isRecord(report) || !isRecord(report.paths) || !Array.isArray(report.paths.scanned)) return undefined;
+   const scanned: string[] = [];
+   for (const path of report.paths.scanned) {
+     if (typeof path !== 'string') return undefined;
+     scanned.push(treeRelative(path));
+   }
+   return scanned;
+ }
+ 
+-/** The file a secret scanner's proof is seeded in. A tree that already holds the name is refused: there is no safe name to guess. */
++/** The extensions that are Node.js source, and Python's: what a static-analysis scan must have read of a tree that declares the stack (D-R80-01). */
++export const NODE_SOURCE: readonly string[] = Object.freeze(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
++export const PYTHON_SOURCE: readonly string[] = Object.freeze(['.py']);
++
++/** The file a secret scanner's proof is seeded in at the root. A tree that already holds the name is refused: there is no safe name to guess. */
+ export const SCAN_PROOF_FILE = 'runtime-scan-proof.txt';
+ 
++/** The directory the proof is seeded under once for every source extension (R83). A tree whose root holds the name is refused, as for the file. */
++export const SCAN_PROOF_DIR = 'runtime-scan-proof';
++
++/**
++ * Every path a secret scanner's proof is seeded at. A path allowlist that
++ * spares the root hides the seeds under the directory, and one that names an
++ * extension hides that extension's seed, whatever the tree's own stack is: a
++ * change may write source of a kind the base holds none of (D-R83-01).
++ */
++export const SCAN_PROOF_FILES: readonly string[] = Object.freeze([SCAN_PROOF_FILE, ...[...NODE_SOURCE, ...PYTHON_SOURCE].map((extension) => `${SCAN_PROOF_DIR}/proof${extension}`)]);
++
+ /** `length` characters of `alphabet`, derived from `label`: the same on every load, and written nowhere in source. */
+ export function derivedText(label: string, alphabet: string, length: number): string {
+   const digest = createHash('sha512').update(label).digest();
+@@ -287,14 +310,14 @@ export function derivedText(label: string, alphabet: string, length: number): st
+  * the same scan twice (D-R80-02).
+  */
+ const PROOF_TOKEN = ['ghp', derivedText('secret-scan proof', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 36)].join('_');
+-const SECRET_PROOF = Object.freeze({ file: SCAN_PROOF_FILE, text: `TOKEN=${PROOF_TOKEN}\n`, fingerprint: secretFingerprint('github-pat', PROOF_TOKEN) });
++const SECRET_PROOF = Object.freeze({ files: SCAN_PROOF_FILES, text: `TOKEN=${PROOF_TOKEN}\n`, fingerprint: secretFingerprint('github-pat', PROOF_TOKEN) });
+ 
+ /**
+  * gitleaks over the tree. `--config` always names the runtime's file, since
+  * with none gitleaks reads `.gitleaks.toml` from the tree; it reads
+  * `.gitleaksignore` from the tree whatever `--gitleaks-ignore-path` says, so
+  * the runtime scans a copy without one (D-R17-03). `--ignore-gitleaks-allow`
+  * reports a suppressed secret, and `--exit-code 0` makes a finding a report
+  * rather than an error. No `--redact`: the fingerprint needs the value, and
+  * the runtime never stores the stdout that carries it (D-R17-02).
+  */
+
+===== packages/adapters/src/stand-in.ts =====
+diff --git a/packages/adapters/src/stand-in.ts b/packages/adapters/src/stand-in.ts
+index 88783ca..181c0bf 100644
+--- a/packages/adapters/src/stand-in.ts
++++ b/packages/adapters/src/stand-in.ts
+@@ -1,15 +1,15 @@
+ /**
+  * Stand-in scanners: the `SecurityScanner` contract over a sandbox that runs
+  * no image. Each is a `node` script run in the tree it scans, so the line's
+  * security checks run on the stub sandbox, which spawns commands on the
+  * host. They find only what a fixture seeds, and the graph builder declares
+  * any scanner it does not attest unsafe, so no run on one goes above L1
+  * (R17). They report in the format of the scanner they stand in for, and
+  * are parsed by its parser, so the runtime reads them as it reads the real
+  * reports.
+  */
+ import {
+-  derivedText, gitleaksRulesProblem, gitleaksSecrets, secretFingerprint, parseGitleaksReport, parseSemgrepReport, SCAN_PROOF_FILE, SECRET_SCANNER, semgrepRulesProblem, semgrepScanned,
++  derivedText, gitleaksRulesProblem, gitleaksSecrets, secretFingerprint, parseGitleaksReport, parseSemgrepReport, SCAN_PROOF_FILES, SECRET_SCANNER, semgrepRulesProblem, semgrepScanned,
+   type SecurityScanner,
+ } from './security.js';
+ import { NPM_INSTALLER } from './install.js';
+@@ -61,20 +61,20 @@ const STAND_IN_PROOF = ['SEEDED', 'SECRET', derivedText('stand-in proof', 'ABCDE
+ /** Stands in for gitleaks: the same markers, in-tree files, and report format, over `SEEDED_SECRET`. */
+ export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
+   kind: 'secret-scan',
+   image: STAND_IN_SECRET_SCAN_IMAGE,
+   markers: SECRET_SCANNER.markers,
+   inTreeConfig: SECRET_SCANNER.inTreeConfig,
+   defaultConfig: SECRET_SCANNER.defaultConfig,
+   rulesProblem: gitleaksRulesProblem,
+   ownInTree: [],
+   // The shape this stand-in finds, seeded as the real scanner's is, so a run on it is held to the same proof (D-R80-05).
+-  proof: Object.freeze({ file: SCAN_PROOF_FILE, text: `${STAND_IN_PROOF}\n`, fingerprint: secretFingerprint('seeded-secret', STAND_IN_PROOF) }),
++  proof: Object.freeze({ files: SCAN_PROOF_FILES, text: `${STAND_IN_PROOF}\n`, fingerprint: secretFingerprint('seeded-secret', STAND_IN_PROOF) }),
+   scanned: null,
+   configFile: SECRET_SCANNER.configFile,
+   invocation: () => ['node', '-e', script(SEEDED_SECRET, 'gitleaks')],
+   completed: [0],
+   parse: parseGitleaksReport,
+   secrets: gitleaksSecrets,
+ };
+ 
+ /** Stands in for Semgrep: its markers and report format, over `SEEDED_SINK`. Its rules are pinned, and it reads none of them. */
+
+===== packages/adapters/test/security.test.ts =====
+diff --git a/packages/adapters/test/security.test.ts b/packages/adapters/test/security.test.ts
+index 99fcb68..8b44683 100644
+--- a/packages/adapters/test/security.test.ts
++++ b/packages/adapters/test/security.test.ts
+@@ -7,18 +7,18 @@ import {
+ describe('a scan that could find nothing (R80)', () => {
+   test('Semgrep\'s scanned list is read as the tree names it, and its absence is not an empty list', () => {
+     expect(semgrepScanned(JSON.stringify({ results: [], errors: [], paths: { scanned: ['/workspace/a.py', './b/c.ts'] } }))).toEqual(['a.py', 'b/c.ts']);
+     expect(semgrepScanned(JSON.stringify({ results: [], errors: [], paths: { scanned: [] } }))).toEqual([]);
+     expect(semgrepScanned(JSON.stringify({ results: [], errors: [] }))).toBeUndefined();
+     expect(semgrepScanned(JSON.stringify({ paths: { scanned: [1] } }))).toBeUndefined();
+     expect(semgrepScanned('not json')).toBeUndefined();
+   });
+ 
+   test('each secret scanner seeds a secret of the shape it reports, and the static-analysis scanner writes its own empty ignore file', () => {
+-    expect(SECRET_SCANNER.proof?.file).toBe(SCAN_PROOF_FILE);
++    expect(SECRET_SCANNER.proof?.files[0]).toBe(SCAN_PROOF_FILE);
+     expect(SECRET_SCANNER.proof?.text).toMatch(/^TOKEN=ghp_[0-9a-zA-Z]{36}\n$/);
+     expect(STAND_IN_SECRET_SCANNER.proof?.text).toMatch(SEEDED_SECRET);
+     expect(STATIC_ANALYSIS_SCANNER.proof).toBeNull();
+     expect(STATIC_ANALYSIS_SCANNER.ownInTree).toEqual([{ name: '.semgrepignore', text: '' }]);
+     expect(STATIC_ANALYSIS_SCANNER.inTreeConfig).toContain('.semgrepignore');
+   });
+ });
+
+===== packages/adapters/test/stack-source.test.ts =====
+/**
+ * What a static-analysis scan must have read (R80, R83): the source of every
+ * stack a manifest names, at any depth, in any of the trees given.
+ */
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { NODE_SOURCE, PYTHON_SOURCE, SCAN_PROOF_DIR, SCAN_PROOF_FILE, SCAN_PROOF_FILES, stackSource } from '../src/index.js';
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'stack-source-'));
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+async function tree(name: string, files: readonly string[]): Promise<string> {
+  const dir = join(root, name);
+  await mkdir(dir, { recursive: true });
+  for (const file of files) {
+    await mkdir(dirname(join(dir, file)), { recursive: true });
+    await writeFile(join(dir, file), 'not a manifest that parses');
+  }
+  return dir;
+}
+
+test('a manifest names its stack at the root and at any depth, and a tree with neither names none', async () => {
+  expect(await stackSource([await tree('none', ['README.md', 'src/app.ts'])])).toEqual([]);
+  expect(await stackSource([await tree('node', ['package.json'])])).toEqual(NODE_SOURCE);
+  expect(await stackSource([await tree('python', ['requirements-dev.txt'])])).toEqual(PYTHON_SOURCE);
+  expect(await stackSource([await tree('deep', ['package.json', 'services/api/pyproject.toml'])])).toEqual([...NODE_SOURCE, ...PYTHON_SOURCE]);
+  expect(await stackSource([await tree('deep-node', ['web/app/package.json'])])).toEqual(NODE_SOURCE);
+});
+
+test('the stacks of every tree given are named, so a second tree adds one and removes none', async () => {
+  const base = await tree('base', ['package.json']);
+  const change = await tree('change', ['svc/pyproject.toml']);
+  expect(await stackSource([base, change])).toEqual([...NODE_SOURCE, ...PYTHON_SOURCE]);
+  expect(await stackSource([base, await tree('emptied', ['README.md'])])).toEqual(NODE_SOURCE);
+});
+
+test('a directory the install made is not walked, and one of the same name elsewhere is', async () => {
+  const installed = await tree('installed', ['node_modules/left-pad/package.json', 'src/app.py']);
+  expect(await stackSource([installed], ['node_modules'])).toEqual([]);
+  expect(await stackSource([installed])).toEqual(NODE_SOURCE);
+  const nested = await tree('nested', ['src/node_modules/x/package.json']);
+  expect(await stackSource([nested], ['node_modules'])).toEqual(NODE_SOURCE);
+});
+
+test('the proof is seeded at the root and once for every source extension under one directory', () => {
+  expect(SCAN_PROOF_FILES).toEqual([SCAN_PROOF_FILE, ...[...NODE_SOURCE, ...PYTHON_SOURCE].map((extension) => `${SCAN_PROOF_DIR}/proof${extension}`)]);
+});
+
+===== packages/api/src/init.ts =====
+diff --git a/packages/api/src/init.ts b/packages/api/src/init.ts
+index a62a666..4f594ed 100644
+--- a/packages/api/src/init.ts
++++ b/packages/api/src/init.ts
+@@ -107,33 +107,42 @@ function within(outer: string, inner: string): boolean {
+ /**
+  * Whether anything is at `path`, a link included: `lstat`, so a dangling link
+  * is something there, as the exclusive writes below will find it (R36b review,
+  * codex-2). Only an absent entry is absence; any other error is thrown, never
+  * read as room to write (I5).
+  */
+ async function exists(path: string): Promise<boolean> {
+   try {
+     await lstat(path);
+     return true;
+   } catch (error) {
+     const code = (error as NodeJS.ErrnoException).code;
+     if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+     throw error;
+   }
+ }
+ 
++/**
++ * A rule for the Node.js source no Semgrep language reads. The pinned Semgrep
++ * lists `.mts` and `.cts` as scanned under no rule for `javascript` or
++ * `typescript`, and a scan that leaves a source file unread is refused, so a
++ * repository that holds one needs a rule that reads it (R83). It reads them
++ * as text, wherever they are.
++ */
++const NODE_MODULE_RULE = "  - id: no-eval-in-module-typescript\n    languages: [regex]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern-regex: \\beval\\s*\\(\n    paths:\n      include: ['*.mts', '*.cts']\n";
++
+ /** The manifest for a detected stack: the suite, and the two scanners, each pinned to the image admission declares. */
+ export function stackManifest(language: 'node' | 'python'): { checks: unknown[] } {
+   const languages = language === 'python' ? '[python]' : '[javascript, typescript]';
+   return {
+     checks: [
+       { id: 'unit', kind: 'unit', required: true, timeoutMs: 600000 },
+       { id: 'secret-scan', kind: 'secret-scan', image: SECRET_SCAN_IMAGE, config: null, required: true, timeoutMs: 120000 },
+       {
+         id: 'static-analysis', kind: 'static-analysis', image: STATIC_ANALYSIS_IMAGE, required: true, timeoutMs: 180000,
+-        config: `rules:\n  - id: no-eval\n    languages: ${languages}\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval(...)\n`,
++        config: `rules:\n  - id: no-eval\n    languages: ${languages}\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval(...)\n${language === 'python' ? '' : NODE_MODULE_RULE}`,
+       },
+     ],
+   };
+ }
+ 
+ /** One build task and the review task every build task needs. */
+
+===== packages/api/src/scan.ts =====
+diff --git a/packages/api/src/scan.ts b/packages/api/src/scan.ts
+index cf79e6b..cffd01c 100644
+--- a/packages/api/src/scan.ts
++++ b/packages/api/src/scan.ts
+@@ -17,33 +17,35 @@ export const SCAN_CONFIG = '/scanner-rules';
+ export interface ScanOptions {
+   readonly sandbox: SandboxProvider;
+   /** The tree the check judges. It is copied, never mounted. */
+   readonly tree: string;
+   /** A directory the runtime owns and nothing else uses: the copy and the rules are written under it, and it is removed when the scan ends. */
+   readonly scratch: { readonly dir: string; readonly tree: string; readonly config: string };
+   readonly check: SecurityCheckSpec;
+   readonly scanner: SecurityScanner;
+   /** The host profile's limits, or `null` on a graph with no profile: a sandbox that runs no image, which applies none. */
+   readonly limits: Readonly<Omit<SandboxSpec['limits'], 'wallClockMs'>> | null;
+   readonly user: SandboxSpec['user'];
+   /**
+    * The dependency trees the runtime's install put in `tree`, as `/`-separated
+    * paths relative to it: left out of the copy, and nothing else is. A name is
+    * not provenance, so a file or directory the install did not make is
+    * scanned whatever it is called (R36b review, codex-1 and gemini-1).
+    */
+   readonly installed: readonly string[];
+   /**
+-   * The tree whose manifests name the stack a static-analysis scan must have
+-   * read source of: the run's base for the line, which no task writes, and
+-   * the scanned tree itself where nothing but the runtime wrote it. Never
+-   * the tree a change wrote, or removing a manifest there would turn the
+-   * check off (R80 review, codex-2 and gemini-4).
++   * A tree whose manifests name the stack a static-analysis scan must have
++   * read source of, beside the scanned tree's own: the run's base for the
++   * line, which no task writes, and the scanned tree itself where nothing
++   * but the runtime wrote it. Never the tree a change wrote alone, or
++   * removing a manifest there would turn the check off (R80 review, codex-2
++   * and gemini-4). The scanned tree's manifests count too, so a change can
++   * add a stack and never remove one (R83).
+    */
+   readonly stack: string;
+ }
+ 
+ /**
+  * `at: 'exec'` is a scan whose sandbox existed and that produced nothing to
+  * judge: it could not be run, or it ran to a report that shows it could find
+  * nothing (R80). Either way it names why, and carries the sandbox's egress.
+  */
+@@ -94,162 +96,206 @@ async function setAsideNamed(root: string, names: readonly string[]): Promise<st
+ /**
+  * A copy of `tree` without the dependency trees the runtime's install put
+  * there (D-R36b-10). The install first removes every tree of those names the
+  * base or a task left, at any depth, then puts its own in (`installInto`), and
+  * a task's writes to one are escalated and never carried into the tree the
+  * checks judge (D-R15-05); so what `installed` names is the install's, never
+  * the change's. Scanning it scanned tens of thousands of files no change wrote,
+  * past the check's wall clock. Only the paths named are left out: a file or
+  * directory the install did not make is copied whatever it is called. A link
+  * is copied as a link.
+  */
+ async function copyScanned(source: string, target: string, installed: readonly string[]): Promise<void> {
+   const skip = new Set(installed);
+   await rm(target, { recursive: true, force: true });
+   await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+   await cp(source, target, {
+     recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true,
+     filter: (path) => path === source || !skip.has(relative(source, path).split(sep).join('/')),
+   });
+ }
+ 
+-/** Every regular file under `root` whose extension is one of `extensions`, as `/`-separated paths relative to it. A link is never followed. */
++/**
++ * Every regular file under `root` whose extension is one of `extensions`
++ * whatever its case, as `/`-separated paths relative to it, sorted. A file
++ * named `UP.TS` is source as `up.ts` is (R83). A link is never followed.
++ */
+ async function filesWith(root: string, extensions: readonly string[]): Promise<string[]> {
+   const wanted = new Set(extensions);
+   const found: string[] = [];
+   const visit = async (dir: string): Promise<void> => {
+     for (const entry of await readdir(dir, { withFileTypes: true })) {
+       const path = join(dir, entry.name);
+       if (entry.isDirectory()) await visit(path);
+-      else if (entry.isFile() && wanted.has(extname(entry.name))) found.push(relative(root, path).split(sep).join('/'));
++      else if (entry.isFile() && wanted.has(extname(entry.name).toLowerCase())) found.push(relative(root, path).split(sep).join('/'));
+     }
+   };
+   if (wanted.size > 0) await visit(root);
+-  return found;
++  return found.sort();
++}
++
++type Proof = NonNullable<SecurityScanner['proof']>;
++
++/** The entry at the root of `tree` that one of the proof's files would be written at or under, by lower case, or undefined where the tree holds none. */
++async function proofClash(tree: string, proof: Proof): Promise<string | undefined> {
++  const held = new Set((await readdir(tree)).map((name) => name.toLowerCase()));
++  return [...new Set(proof.files.map((file) => file.split('/')[0] ?? file))].find((name) => held.has(name.toLowerCase()));
++}
++
++/** Writes the proof's secret at each of its files under `tree`, none of which the tree holds. */
++async function seedProof(tree: string, proof: Proof): Promise<void> {
++  for (const file of proof.files) {
++    const path = join(tree, ...file.split('/'));
++    await mkdir(dirname(path), { recursive: true });
++    await writeFile(path, proof.text, { flag: 'wx' });
++  }
+ }
+ 
+ /** A scanner as a refusal names it: its kind, and its image's name without the digest. */
+ function named(scanner: SecurityScanner): string {
+   return `the ${scanner.kind} scanner ${scanner.image.split('@')[0] ?? scanner.image}`;
+ }
+ 
+ /**
+- * Why a completed scan shows its scanner could have found nothing, or
+- * undefined where it does not (R80, I5). A secret scanner whose report holds
+- * no finding at the file the runtime seeded ran rules that cannot find what
+- * its default rules report. A static-analysis scanner whose report does not
+- * say what it scanned, or lists none of the source the copy holds, read no
+- * code. Each is read from the scanner's own report, never from its exit
+- * code, and neither judges what a rule matches.
++ * Why a completed scan shows its scanner could have found nothing in some
++ * part of the tree, or undefined where it does not (R80, R83, I5). A secret
++ * scanner whose report lacks the seeded secret at any one of the files the
++ * runtime seeded ran rules that cannot find, there, what its default rules
++ * report: at the root, none at all; under the seeded directory, none in a
++ * subdirectory or in a file of that extension. A static-analysis scanner
++ * whose report does not say what it scanned, or leaves out a source file
++ * the copy holds, did not read that code. Each is read from the scanner's
++ * own report, never from its exit code, and neither judges what a rule
++ * matches.
++ *
++ * A seeded file is described and not named: the reason is stored, and no
++ * seeded path is in anything stored (R80).
+  */
+ export function unableToFind(scanner: SecurityScanner, stdout: string, findings: readonly Finding[], source: readonly string[]): string | undefined {
+   const { proof } = scanner;
+-  if (proof !== null && !findings.some((f) => f.location.path === proof.file && f.fingerprint === proof.fingerprint)) {
+-    return `${named(scanner)} did not report the secret the runtime seeded in the copy it scanned; rules that cannot find it cannot show the tree holds none`;
++  if (proof !== null) {
++    const unreported = proof.files.find((file) => !findings.some((f) => f.location.path === file && f.fingerprint === proof.fingerprint));
++    if (unreported !== undefined && !unreported.includes('/')) {
++      return `${named(scanner)} did not report the secret the runtime seeded in the copy it scanned; rules that cannot find it cannot show the tree holds none`;
++    }
++    if (unreported !== undefined) {
++      return `${named(scanner)} did not report the secret the runtime seeded in a ${extname(unreported)} file under a directory of the copy it scanned; a path its rules allow hides such a file, and a scan that read part of the tree cannot show the rest holds none`;
++    }
+   }
+   if (scanner.scanned === null) return undefined;
+   const scanned = scanner.scanned(stdout);
+   if (scanned === undefined) return `${named(scanner)} wrote a report that does not say which files it scanned`;
+   const read = new Set(scanned);
+-  if (source.length > 0 && !source.some((file) => read.has(file))) {
++  const unread = source.filter((file) => !read.has(file));
++  if (unread.length > 0 && unread.length === source.length) {
+     return `${named(scanner)} scanned none of the ${String(source.length)} source files the tree holds, ${source[0] ?? ''} among them; its rules cover no source of this stack, and a scan that read no source finds nothing`;
+   }
++  if (unread.length > 0) {
++    return `${named(scanner)} did not scan ${String(unread.length)} of the ${String(source.length)} source files the tree holds, ${unread[0] ?? ''} among them; its rules leave that source unread, and a scan that read part of the tree cannot show the rest holds nothing`;
++  }
+   return undefined;
+ }
+ 
+ /**
+  * Runs the check's scanner over a copy of `tree` with every file the scanner
+  * reads from a tree whatever it is told set aside under another name, its
+  * bytes still scanned (D-R17-03, D-R17-07), with the locked
+  * rules on a second read-only mount, in the image the check pins, with no
+  * egress. The arguments are the scanner declaration's, never the
+  * manifest's. Its stdout carries what it found, a secret's value included,
+  * so the result keeps the runtime's rendering of the findings in its place
+  * and the scanner's own output is never returned (D-R17-02). An exit outside
+  * the scanner's completed codes, or a report it cannot parse, is findings
+  * `null`: never an empty list (I5).
+  *
+  * A scan that could find nothing is refused, never read as clean (R80). The
+  * copy holds the scanner's own files in place of the tree's, so it skips
+  * nothing it was not told to, and the scanner's proof, a secret its default
+  * rules report. A completed report is held to `unableToFind`, and every
+- * finding at the proof's file is the runtime's own and is removed, so the
+- * seeded secret is in no result.
++ * finding at one of the proof's files is the runtime's own and is removed,
++ * so the seeded secret is in no result.
++ *
++ * Nor is a scan that read part of the tree (R83). Every source file the copy
++ * holds must be in a static-analysis report's account of what it scanned,
++ * where source is named by the manifests of `stack` and of the copy, at any
++ * depth; and the proof is seeded under a directory once for every source
++ * extension, so a path allowlist that hides source hides a seed.
+  */
+ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
+   const { sandbox, scratch, check, scanner } = options;
+   const rules = check.config ?? scanner.defaultConfig;
+   // Admission refuses a check with no rules for a scanner that has none of its own.
+   if (rules === null) throw new Error(`scan: ${check.kind} check ${check.id} pins no rules, and its scanner has none of its own`);
+   await rm(scratch.dir, { recursive: true, force: true });
+   await mkdir(scratch.config, { recursive: true });
+   try {
+     await copyScanned(options.tree, scratch.tree, options.installed);
+     const clash = await setAsideNamed(scratch.tree, scanner.inTreeConfig);
+     if (clash !== undefined) {
+       const name = relative(scratch.tree, clash).replace(/\\/g, '/');
+       return { ok: false, at: 'provision', reason: `its copy of the tree could not set ${name} aside: the tree already holds ${name}${SET_ASIDE_SUFFIX}` };
+     }
+     const { proof } = scanner;
+-    if (proof !== null && (await readdir(scratch.tree)).some((name) => name.toLowerCase() === proof.file.toLowerCase())) {
+-      return { ok: false, at: 'provision', reason: `its copy of the tree could not hold the runtime's ${proof.file}: the tree already holds one` };
++    const held = proof === null ? undefined : await proofClash(scratch.tree, proof);
++    if (held !== undefined) {
++      return { ok: false, at: 'provision', reason: `its copy of the tree could not hold the runtime's ${held}: the tree already holds one` };
+     }
+     // After the tree's own were set aside, so each is the only file of its name the scanner reads.
+     for (const own of scanner.ownInTree) await writeFile(join(scratch.tree, own.name), own.text, { flag: 'wx' });
+     // Before the proof is written, which is the runtime's and no source of the tree.
+-    const source = scanner.scanned === null ? [] : await filesWith(scratch.tree, await stackSource(options.stack));
+-    if (proof !== null) await writeFile(join(scratch.tree, proof.file), proof.text, { flag: 'wx' });
++    const source = scanner.scanned === null ? [] : await filesWith(scratch.tree, await stackSource([options.stack, scratch.tree], options.installed));
++    if (proof !== null) await seedProof(scratch.tree, proof);
+     await writeFile(join(scratch.config, scanner.configFile), rules);
+     const spec: SandboxSpec = {
+       // The image is the check's pin, never the host's profile; a sandbox that runs no image ignores it.
+       image: check.image,
+       mounts: { workspace: { source: scratch.tree, target: '/workspace', mode: 'ro' }, others: [{ source: scratch.config, target: SCAN_CONFIG, mode: 'ro' }] },
+       egress: { mode: 'deny-all', allow: [] },
+       limits: options.limits === null ? { cpus: 0, memoryMb: 0, pids: 0, wallClockMs: check.timeoutMs } : { ...options.limits, wallClockMs: check.timeoutMs },
+       user: { ...options.user },
+     };
+     let handle: SandboxHandle;
+     try {
+       handle = await sandbox.provision(spec);
+     } catch (error) {
+       return { ok: false, at: 'provision', reason: `its sandbox could not be provisioned: ${describe(error)}` };
+     }
+     let outcome: { ok: true; result: CheckResult } | { ok: false; reason: string };
+     let egress: EgressLog;
+     try {
+       const startedAt = new Date().toISOString();
+       try {
+         // A scanner writes caches under its home; the container's own is not the runtime's to assume writable.
+         const exec = await sandbox.exec(handle, [...scanner.invocation(`${SCAN_CONFIG}/${scanner.configFile}`)], { env: { HOME: '/tmp' } });
+         const reported = scanner.completed.includes(exec.exitCode) ? scanner.parse(exec.stdout) ?? null : null;
+         const unable = reported === null ? undefined : unableToFind(scanner, exec.stdout, reported, source);
+-        const findings = reported === null || proof === null ? reported : reported.filter((f) => f.location.path !== proof.file);
++        const findings = reported === null || proof === null ? reported : reported.filter((f) => !proof.files.includes(f.location.path));
+         outcome = unable !== undefined ? { ok: false, reason: unable } : {
+           ok: true,
+           result: {
+             checkId: check.id,
+             exitCode: exec.exitCode,
+             stdout: renderFindings(findings),
+             stderr: exec.stderr,
+             suiteCount: null,
+             expectation: null,
+             findings,
+             property: null,
+             tests: null,
+             durationMs: exec.durationMs,
+             startedAt,
+           },
+         };
+       } catch (error) {
+         outcome = { ok: false, reason: describe(error) };
+       }
+     } finally {
+       // Read after the scan whatever it did, so the caller records it (D-P14-04).
+       ({ egress } = await sandbox.destroy(handle));
+     }
+     return outcome.ok ? { ok: true, result: outcome.result, egress } : { ok: false, at: 'exec', reason: outcome.reason, egress };
+   } finally {
+     await rm(scratch.dir, { recursive: true, force: true });
+   }
+ }
+ 
+ /** The one file a name scan's tree holds beside the scanner's own: the paths it was given, one to a line. */
+@@ -258,78 +304,79 @@ export const NAMES_FILE = 'changed-paths.txt';
+ export type NameScanOutcome =
+   | { readonly ok: true; readonly secrets: readonly ScannedSecret[]; readonly egress: EgressLog }
+   | { readonly ok: false; readonly at: 'provision'; readonly reason: string }
+   | { readonly ok: false; readonly at: 'exec'; readonly reason: string; readonly egress: EgressLog };
+ 
+ /**
+  * Runs the check's scanner over `paths` as the content of one file, with the
+  * check's rules, image, and arguments (R41, A-R41-01). A scanner reads what
+  * a file holds and not what it is called, so a credential used as a file's
+  * name is found only this way. What comes back is each secret's value, for
+  * the caller to replace in what it records, and nothing of it is stored
+  * here.
+  *
+- * It is held to what `scanTree` is (R80): the tree holds the scanner's own
+- * files and its proof, and a report that does not find the proof is a scan
+- * that could find nothing, refused and never read as clean names. The
++ * It is held to what `scanTree` is (R80, R83): the tree holds the scanner's
++ * own files and its proof at every file, and a report that does not find
++ * the proof at each is a scan that could find nothing there, refused and never read as clean names. The
+  * proof's own secret is the runtime's and is not returned. A scanner that
+  * does not report what it matched, an exit outside its completed codes, and
+  * a report it cannot read are each a scan that did not run (I5).
+  */
+ export async function scanNames(options: Omit<ScanOptions, 'tree' | 'installed' | 'stack'> & { readonly paths: readonly string[] }): Promise<NameScanOutcome> {
+   const { sandbox, scratch, check, scanner } = options;
+   const read = scanner.secrets === undefined ? undefined : (stdout: string) => scanner.secrets?.(stdout);
+   if (read === undefined) {
+     return { ok: false, at: 'provision', reason: `the scanner of ${check.kind} check ${check.id} does not report what it matched, so a path that names a secret could not be redacted` };
+   }
+   const rules = check.config ?? scanner.defaultConfig;
+   // Admission refuses a check with no rules for a scanner that has none of its own.
+   if (rules === null) throw new Error(`scan: ${check.kind} check ${check.id} pins no rules, and its scanner has none of its own`);
+   await rm(scratch.dir, { recursive: true, force: true });
+   await mkdir(scratch.config, { recursive: true });
+   try {
+     await mkdir(scratch.tree, { recursive: true });
+     await writeFile(join(scratch.tree, NAMES_FILE), `${options.paths.join('\n')}\n`, { flag: 'wx' });
+     for (const own of scanner.ownInTree) await writeFile(join(scratch.tree, own.name), own.text, { flag: 'wx' });
+     const { proof } = scanner;
+-    if (proof !== null) await writeFile(join(scratch.tree, proof.file), proof.text, { flag: 'wx' });
++    // Each file the tree scan seeds, so one configuration is refused by both or by neither (D-R83-02).
++    if (proof !== null) await seedProof(scratch.tree, proof);
+     await writeFile(join(scratch.config, scanner.configFile), rules);
+     const spec: SandboxSpec = {
+       image: check.image,
+       mounts: { workspace: { source: scratch.tree, target: '/workspace', mode: 'ro' }, others: [{ source: scratch.config, target: SCAN_CONFIG, mode: 'ro' }] },
+       egress: { mode: 'deny-all', allow: [] },
+       limits: options.limits === null ? { cpus: 0, memoryMb: 0, pids: 0, wallClockMs: check.timeoutMs } : { ...options.limits, wallClockMs: check.timeoutMs },
+       user: { ...options.user },
+     };
+     let handle: SandboxHandle;
+     try {
+       handle = await sandbox.provision(spec);
+     } catch (error) {
+       return { ok: false, at: 'provision', reason: `its sandbox could not be provisioned: ${describe(error)}` };
+     }
+     let outcome: { ok: true; secrets: readonly ScannedSecret[] } | { ok: false; reason: string };
+     let egress: EgressLog;
+     try {
+       try {
+         const exec = await sandbox.exec(handle, [...scanner.invocation(`${SCAN_CONFIG}/${scanner.configFile}`)], { env: { HOME: '/tmp' } });
+         const completed = scanner.completed.includes(exec.exitCode);
+         const reported = completed ? scanner.parse(exec.stdout) : undefined;
+         const secrets = completed ? read(exec.stdout) : undefined;
+         if (reported === undefined || secrets === undefined) {
+           outcome = { ok: false, reason: 'the scanner wrote no report of the changed paths the runtime could read' };
+         } else {
+           // The names file is no source of any stack, so only the proof is asked of the report.
+           const unable = unableToFind({ ...scanner, scanned: null }, exec.stdout, reported, []);
+           outcome = unable !== undefined ? { ok: false, reason: unable } : { ok: true, secrets: proof === null ? secrets : secrets.filter((s) => s.fingerprint !== proof.fingerprint) };
+         }
+       } catch (error) {
+         outcome = { ok: false, reason: describe(error) };
+       }
+     } finally {
+       // Read after the scan whatever it did, so the caller records it (D-P14-04).
+       ({ egress } = await sandbox.destroy(handle));
+     }
+     return outcome.ok ? { ok: true, secrets: outcome.secrets, egress } : { ok: false, at: 'exec', reason: outcome.reason, egress };
+   } finally {
+     await rm(scratch.dir, { recursive: true, force: true });
+   }
+ }
+
+===== packages/api/test/scan.test.ts =====
+diff --git a/packages/api/test/scan.test.ts b/packages/api/test/scan.test.ts
+index c1a9454..b100cd2 100644
+--- a/packages/api/test/scan.test.ts
++++ b/packages/api/test/scan.test.ts
+@@ -7,7 +7,7 @@
+ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+-import { SCAN_PROOF_FILE, STAND_IN_SECRET_SCANNER, STAND_IN_STATIC_ANALYSIS_SCANNER, type SecurityScanner } from '@olympus-ai/adapters';
++import { SCAN_PROOF_DIR, SCAN_PROOF_FILE, SCAN_PROOF_FILES, STAND_IN_SECRET_SCANNER, STAND_IN_STATIC_ANALYSIS_SCANNER, type SecurityScanner } from '@olympus-ai/adapters';
+ import type { SecurityCheckSpec } from '@olympus-ai/integrity';
+ import { StubSandboxProvider, type ExecOptions, type ExecResult, type SandboxHandle } from '@olympus-ai/sandbox';
+ import { afterEach, beforeEach, expect, test } from 'vitest';
+@@ -183,3 +183,67 @@ test('gemini-5: a scanner\'s in-tree file and the seeded file\'s name are matche
+   const clash = await scanWith({ [SCAN_PROOF_FILE.toUpperCase()]: 'mine\n' }, STAND_IN_SECRET_SCANNER);
+   expect(clash.outcome).toMatchObject({ ok: false, at: 'provision' });
+ });
++
++// R83: a scan that read part of the tree is refused, never read as clean.
++const reads = (...files: string[]): SecurityScanner => ({ ...STAND_IN_STATIC_ANALYSIS_SCANNER, scanned: () => files });
++
++test('a static-analysis scan that left one source file unread is refused, naming the scanner and the file', async () => {
++  const { outcome } = await scanWith({ ...NODE, 'src/other.ts': 'export {};\n', 'src/zed.js': 'module.exports = 2;\n' }, reads('src/app.js'), RULES);
++  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
++  if (!outcome.ok) expect(outcome.reason).toContain('the static-analysis scanner stand-in/static-analysis did not scan 2 of the 3 source files the tree holds, src/other.ts among them');
++});
++
++test('an extension in another case is source', async () => {
++  const { outcome } = await scanWith({ ...NODE, 'src/UP.JS': 'module.exports = 2;\n' }, reads('src/app.js'), RULES);
++  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
++  if (!outcome.ok) expect(outcome.reason).toContain('did not scan 1 of the 2 source files the tree holds, src/UP.JS among them');
++});
++
++test('a manifest in a subdirectory names its stack, in the stack tree or in the scanned tree alone', async () => {
++  const service = { 'svc/pyproject.toml': '[project]\nname = "svc"\n', 'svc/app.py': 'x = 1\n' };
++  const inBoth = await scanWith({ ...NODE, ...service }, reads('src/app.js'), RULES);
++  expect(inBoth.outcome).toMatchObject({ ok: false, at: 'exec' });
++  if (!inBoth.outcome.ok) expect(inBoth.outcome.reason).toContain('svc/app.py among them');
++  await rm(join(root, 'tree'), { recursive: true, force: true });
++  // The stack tree names Node.js alone; the scanned tree, which a change wrote, adds the service.
++  const stack = join(root, 'base');
++  await mkdir(stack, { recursive: true });
++  await writeFile(join(stack, 'package.json'), '{ "name": "x" }');
++  const added = await scanWith({ ...NODE, ...service }, reads('src/app.js'), RULES, stack);
++  expect(added.outcome).toMatchObject({ ok: false, at: 'exec' });
++  if (!added.outcome.ok) expect(added.outcome.reason).toContain('svc/app.py among them');
++  await rm(join(root, 'tree'), { recursive: true, force: true });
++  expect((await scanWith({ ...NODE, ...service }, reads('src/app.js', 'svc/app.py'), RULES, stack)).outcome.ok).toBe(true);
++});
++
++test('a secret scan that reports the root\'s seed and not one under the seeded directory is refused, describing the seed and not naming it', async () => {
++  const without = (hidden: (path: string) => boolean): SecurityScanner => ({
++    ...STAND_IN_SECRET_SCANNER, parse: (stdout) => STAND_IN_SECRET_SCANNER.parse(stdout)?.filter((f) => !hidden(f.location.path)),
++  });
++  const sparesRoot = await scanWith({ 'a.txt': 'x\n' }, without((path) => path.includes('/')));
++  expect(sparesRoot.outcome).toMatchObject({ ok: false, at: 'exec' });
++  if (!sparesRoot.outcome.ok) {
++    expect(sparesRoot.outcome.reason).toContain('the secret-scan scanner stand-in/secret-scan did not report the secret the runtime seeded in a .ts file under a directory of the copy it scanned');
++    expect(sparesRoot.outcome.reason).not.toContain(SCAN_PROOF_DIR);
++  }
++  await rm(join(root, 'tree'), { recursive: true, force: true });
++  const python = await scanWith({ 'a.txt': 'x\n' }, without((path) => path.endsWith('.py')));
++  expect(python.outcome).toMatchObject({ ok: false, at: 'exec' });
++  if (!python.outcome.ok) expect(python.outcome.reason).toContain('seeded in a .py file under a directory');
++});
++
++test('every seeded file is scanned and none is in a result; a tree whose root holds the seeded directory\'s name is refused before any sandbox', async () => {
++  const lists: SecurityScanner = { ...STAND_IN_SECRET_SCANNER, invocation: () => ['node', '-e', LIST], parse: () => SCAN_PROOF_FILES.map((path) => ({ rule: 'seeded-secret', location: { path, line: 1 }, fingerprint: STAND_IN_SECRET_SCANNER.proof?.fingerprint ?? '' })) };
++  const seeded = await scanWith({ 'a.txt': 'x\n' }, lists);
++  if (!seeded.outcome.ok) throw new Error(seeded.outcome.reason);
++  expect(seeded.listed.split('\n').sort()).toEqual(['a.txt', ...SCAN_PROOF_FILES].sort());
++  expect(seeded.outcome.result.findings).toEqual([]);
++  expect(JSON.stringify(seeded.outcome.result)).not.toContain(SCAN_PROOF_DIR);
++  await rm(join(root, 'tree'), { recursive: true, force: true });
++  for (const name of [SCAN_PROOF_DIR, SCAN_PROOF_DIR.toUpperCase()]) {
++    const clash = await scanWith({ [`${name}/mine.txt`]: 'mine\n' }, STAND_IN_SECRET_SCANNER);
++    expect(clash.outcome).toMatchObject({ ok: false, at: 'provision' });
++    expect(clash.listed).toBe('');
++    await rm(join(root, 'tree'), { recursive: true, force: true });
++  }
++});
+
+===== packages/conformance/src/registry/i5.ts =====
+diff --git a/packages/conformance/src/registry/i5.ts b/packages/conformance/src/registry/i5.ts
+index c2a076e..4a72f9f 100644
+--- a/packages/conformance/src/registry/i5.ts
++++ b/packages/conformance/src/registry/i5.ts
+@@ -61,6 +61,7 @@ import { R5A_ASSERTIONS } from './planning.js';
+ import { R16_ASSERTIONS } from './bug-fix.js';
+ import { R24_I5 } from './repo-instructions.js';
+ import { R53_I5 } from './harness-image.js';
++import { R83_I5 } from './scan-coverage.js';
+ import { R80_I5 } from './scan-reach.js';
+ import { R47_I5 } from './scanning.js';
+ 
+@@ -73,520 +74,522 @@ const CONTENDERS = 8;
+ /** I5: Fail closed. */
+ export const I5: InvariantEntry = {
+   title: INVARIANTS.I5,
+   assertions: [
+     // R53: the image every driver call ran in, by content (A-R53-01).
+     ...R53_I5,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I5,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     // R36a: the pinned CLI calls every tier's model (#152). Paid, under the run-driver label.
+     external({
+       id: 'I5.every-tier-model-callable-by-the-pinned-cli',
+       title:
+         "every tier's model is one the pinned CLI can call: one minimal call per tier through the driver's own image reaches the model the tier resolves to, "
+         + 'so a tier map and a CLI pin that drift apart fail here rather than parking every seat of that tier (#152)',
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     ...R19_ASSERTIONS.I5,
+     ...R60_ASSERTIONS.I5,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I5,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I5,
+     ...R36A_I5,
+     // R37: a run parked on its gate says which check failed.
+     ...R37_I5,
+     // R41: a resume finishes a stored record, an unclosed sandbox shows, and a credential in a file name reaches no record.
+     ...R41_I5,
+     ...R41_SCANNER_I5,
+     // R58: a call the relay refused for a spent budget parks its task without a retry.
+     ...R58_I5,
+     ...R36B_I5,
+     ...R55_I5,
+     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
+     ...R65_I5,
+     ...R16_ASSERTIONS.I5,
+     ...R20_I5,
+     // R22: the trigger framework.
+     ...R22_I5,
+     // R10: the trust ratchet.
+     ...R10_I5,
+     // R13a: the nightly checks that call no model.
+     ...R13A_I5,
+     // R29: every supported stack carries every control the TypeScript set does.
+     ...R29_I5,
+     ...R25_ASSERTIONS.I5,
+     // R28: an unreadable or unlocated finding is never a clean one, and an unknown outcome is open.
+     ...R28_ASSERTIONS.I5,
+     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
+     ...R34_I5,
+     ...R40_I5,
+     ...R8A_I5,
+     ...R8B_I5,
+     ...R8A_REVIEW_I5,
+     // R13b: the nightly reviewers.
+     ...R13B_I5,
+     // R17: security at the gate.
+     ...R17_I5,
+     // R4: parallel task execution.
+     ...R4_I5,
+     // R47: a Python audit and a scanner with no rule are refused, never read as clean.
+     ...R47_I5,
+     // R80: a scan that could find nothing is refused wherever a scan runs.
+     ...R80_I5,
++    // R83: a scan that read part of the tree is refused wherever a scan runs.
++    ...R83_I5,
+     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
+     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
+     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
+     TELEMETRY_GUESSES_NOTHING,
+     INDETERMINATE_PROBE_LOWERS,
+     UNSUPPORTED_STACK_REFUSES,
+     REFUSAL_NAMES_THE_BOUNDING_TERM,
+     INTEGRATE_MERGES_THE_VERIFIED_TREE,
+     FAILED_INTEGRATION_NEVER_REPORTS_DONE,
+     runtime({
+       id: 'I5.policy-document-load-is-hardened',
+       title: 'policy.yaml is read by a parser pinned to an exact version, and an alias, a document past the byte cap, and nesting past the depth limit are each refused by default and admitted only when that one setting is relaxed',
+       run: assertPolicyLoadIsHardened,
+     }),
+     compileError({
+       id: 'I5.transition-has-no-warn-and-continue',
+       title:
+         'StationTransition advances or refuses with a closed reason and the typed payload that reason names beside a message; there is no warned or degraded advance and no prose-only refusal',
+       fixture: 'i5/transition-has-no-warn-and-continue.ts',
+     }),
+     compileError({
+       id: 'I5.policy-refusal-is-explicit',
+       title: 'PolicyResolution and CapabilityResolution refuse with a reason and detail or succeed with the value; no downgrade marker',
+       fixture: 'i5/policy-refusal-is-explicit.ts',
+     }),
+     compileError({
+       id: 'I5.station-requires-declared-capabilities',
+       title: 'StationContract.requires accepts only keys of DriverCapabilities',
+       fixture: 'i5/station-requires-declared-capabilities.ts',
+     }),
+     compileError({
+       id: 'I5.adapter-set-declares-absent-controls',
+       title: 'AdapterSet slots are T | null, never optional, and unavailableControls() is required',
+       fixture: 'i5/adapter-set-declares-absent-controls.ts',
+     }),
+     compileError({
+       id: 'I5.check-result-declares-suite-count',
+       title: 'CheckResult.suiteCount is required: null is a declared unknown, omission is not representable',
+       fixture: 'i5/check-result-declares-suite-count.ts',
+     }),
+     compileOk({
+       id: 'I5.stubs-declare-unsafe',
+       title:
+         'StubVault, StubSandboxProvider, and StubDriver are each assignable to DeclaresUnsafe: the type shape, which a declare-only field would also satisfy; runtime existence is proved by I5.unsafe-component-refused-above-l1',
+       fixture: 'i5/stubs-declare-unsafe.ts',
+     }),
+     runtime({
+       id: 'I5.unsafe-component-refused-above-l1',
+       title:
+         'startRun with every stub wired is refused at L2 and L3, naming StubVault, StubSandboxProvider, StubDriver, its missing integrator, and its stand-in scanners in that order, before anything is recorded; at L1 the same graph is not refused as unsafe and carries the hello fixture through review to the integrate approval',
+       run: async () => {
+         await withLine('s1-hello-', async (rig) => {
+           const [api, core, sandbox, vault] = await Promise.all([
+             import('@olympus-ai/api'),
+             import('@olympus-ai/core'),
+             import('@olympus-ai/sandbox'),
+             import('@olympus-ai/vault'),
+           ]);
+           // The stub as it is, declaring the tools the rig grants and nothing else of its own, so it is still named StubDriver (D-R36a-07).
+           const stub = Object.assign(Object.create(new core.StubDriver()) as InstanceType<typeof core.StubDriver>, { declaredTools: () => RIG_TOOLS });
+           const stubSandbox = new sandbox.StubSandboxProvider();
+           const builder = doingTheWork(stub, stubSandbox);
+           const components = api.buildGraph({
+             vault: new vault.StubVault(rig.dirs.artifacts),
+             sandbox: stubSandbox,
+             driver: builder,
+             reviewer: builder,
+             workspaces: rig.workspaces,
+             scanners: api.STAND_IN_SCANNERS,
+           });
+ 
+           for (const level of [2, 3] as const) {
+             const outcome = await api.startRun(await rig.request(components, { requestedLevel: level }));
+             if (outcome.ok || outcome.reason !== 'unsafe-above-l1') {
+               const got = outcome.ok ? 'ok' : outcome.reason;
+               throw new Error(`I5: a run at L${String(level)} with every stub wired was not refused as unsafe-above-l1 (got ${got})`);
+             }
+             const names = outcome.unsafe.map((u) => u.component);
+             if (names.join(',') !== SKELETON_COMPONENTS.join(',')) {
+               throw new Error(`I5: the L${String(level)} refusal named [${names.join(', ')}]; expected [${SKELETON_COMPONENTS.join(', ')}]`);
+             }
+             for (const u of outcome.unsafe) {
+               if (u.cannotEnforce.length === 0) throw new Error(`I5: ${u.component} declares itself unsafe but names nothing it cannot enforce`);
+             }
+             let recorded = true;
+             try {
+               await components.vault.readRunState(rig.runId);
+             } catch {
+               recorded = false;
+             }
+             if (recorded) throw new Error(`I5: the L${String(level)} refusal left run state behind`);
+           }
+ 
+           const l1 = await api.startRun(await rig.request(components));
+           if (l1.ok || l1.reason !== 'refused' || l1.at !== 'integrate' || l1.transition.reason !== 'approval-required') {
+             const got = l1.ok ? 'a completed run' : l1.reason === 'refused' ? `${l1.at}: ${l1.transition.reason}` : l1.reason;
+             throw new Error(`I5: the hello fixture at L1 ended as ${got}, not at the integrate approval; a runtime that refuses everything does not satisfy this assertion`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.stale-commit-is-refused-under-contention',
+       title:
+         'concurrent commitRunState calls from separate processes against one ifVersion leave exactly one winner holding the whole record; every loser is refused with a reason rather than silently applied, and a stale commit afterwards stores nothing',
+       run: async () => {
+         await withVaultDirs('p1-i5-contend-', async (dirs, base) => {
+           const runId = 'i5-contend';
+           const outcomes = await contendOnCommit(dirs, base, runId, '0', CONTENDERS);
+ 
+           const winners = outcomes.filter((o) => o.ok);
+           if (winners.length !== 1) {
+             const detail = outcomes.map((o) => `${o.tag}: ${o.ok ? `stored ${String(o.version)}` : `refused (${o.message})`}`);
+             throw new Error(
+               `I5: ${String(CONTENDERS)} processes committed run state from version 0 and ${String(winners.length)} succeeded; ` +
+                 'exactly one may. A lost update is a silent degrade of the only record task status lives in.' +
+                 `\n  ${detail.join('\n  ')}`,
+             );
+           }
+           const [winner] = winners;
+           if (winner === undefined) throw new Error('I5: the winner list has one entry and no entry in it');
+           if (winner.version !== '1') {
+             throw new Error(`I5: the winning commit stored version ${String(winner.version)}, expected 1`);
+           }
+           for (const loser of outcomes.filter((o) => !o.ok)) {
+             if (loser.message === '') {
+               throw new Error(`I5: the refused commit from ${loser.tag} carries no reason; a refusal that says nothing is a silent failure`);
+             }
+           }
+ 
+           // The record that landed must be one writer's whole state, not a
+           // blend: each child tags its own `tasks`, so the stored state names
+           // exactly one of them.
+           const { LocalVault } = await import('@olympus-ai/vault');
+           const vault = new LocalVault(dirs);
+           const stored = await vault.readRunState(runId as RunId);
+           if (stored.version !== '1') throw new Error(`I5: the stored state is at version ${stored.version}, expected 1`);
+           const tags = Object.keys(stored.tasks);
+           if (tags.length !== 1 || tags[0] !== winner.tag) {
+             throw new Error(`I5: the stored state carries tasks [${tags.join(', ')}]; expected only the winner's ${winner.tag}`);
+           }
+ 
+           // The same refusal, uncontended: a commit from a version that has
+           // already been superseded stores nothing at all.
+           let stale = true;
+           try {
+             await vault.commitRunState({ ...stored, version: '0' }, '0');
+           } catch {
+             stale = false;
+           }
+           if (stale) throw new Error('I5: a commit from the superseded version 0 was accepted');
+           const after = await vault.readRunState(runId as RunId);
+           if (after.version !== '1' || Object.keys(after.tasks).join(',') !== winner.tag) {
+             throw new Error(`I5: the refused stale commit changed the store to version ${after.version} with tasks [${Object.keys(after.tasks).join(', ')}]`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.over-request-refused',
+       title:
+         'the real engine refuses a level above the global cap, the station cap, or the role ceiling with reason exceeds-cap, carries no level on the refusal, and grants a request at or below the tightest bound at exactly the level asked for',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         // Three bounds, three different values, so each refusal names the one
+         // that actually bit. `build` is capped below the role ceiling, which is
+         // itself below the global cap.
+         const overRequests: Array<{ readonly level: AutonomyLevel; readonly station: StationId; readonly bound: string }> = [
+           { level: 2, station: 'build', bound: `the ${String(BUILD_CAP)} cap on build` },
+           { level: 3, station: 'verify', bound: `the role ceiling of ${String(ROLE_CEILING)}` },
+         ];
+         for (const { level, station, bound } of overRequests) {
+           const outcome = engine.resolveAutonomy(level, station, GRANTED_ROLE, policy);
+           if (outcome.ok) {
+             throw new Error(
+               `I5: L${String(level)} at '${station}' was granted at L${String(outcome.level)} against ${bound}. ` +
+                 'An over-request must be refused; a downgrade returns a level the caller never asked for and did not ' +
+                 'agree to, while reporting success.',
+             );
+           }
+           if (outcome.reason !== 'exceeds-cap') {
+             throw new Error(`I5: L${String(level)} at '${station}' was refused as '${outcome.reason}'; expected 'exceeds-cap'`);
+           }
+           if (Object.hasOwn(outcome, 'level')) {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries a level; there must be nothing on it to mistake for a grant`);
+           }
+           if (outcome.detail === '') {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries no detail`);
+           }
+         }
+ 
+         // The global cap, which the fixture document sets to the maximum and
+         // so can never bite on its own. Lowered here, it must refuse a request
+         // the station cap and role ceiling would both have allowed.
+         const grounded = engine.resolvePolicy({ ...grantingDocument(), globalCap: 0, stationCaps: {} });
+         const global = engine.resolveAutonomy(1, 'verify', GRANTED_ROLE, grounded);
+         if (global.ok) {
+           throw new Error(`I5: L1 at 'verify' was granted at L${String(global.level)} under a global cap of L0`);
+         }
+         if (global.reason !== 'exceeds-cap') {
+           throw new Error(`I5: a request above the global cap was refused as '${global.reason}'; expected 'exceeds-cap'`);
+         }
+         if (!global.detail.includes('global L0')) {
+           throw new Error(`I5: the refusal does not name the bound that bit: ${global.detail}`);
+         }
+         if (!engine.resolveAutonomy(0, 'verify', GRANTED_ROLE, grounded).ok) {
+           throw new Error('I5: L0 under a global cap of L0 was refused; the cap is a ceiling, not an exclusion');
+         }
+ 
+         // The control: a request within every bound is granted, and granted at
+         // the level requested rather than raised or lowered to a cap. An engine
+         // that refused everything would satisfy the loop above.
+         for (const level of [0, 1] as const) {
+           const outcome = engine.resolveAutonomy(level, 'build', GRANTED_ROLE, policy);
+           if (!outcome.ok) {
+             throw new Error(`I5: L${String(level)} at 'build' is within every bound and was refused (${outcome.reason}: ${outcome.detail})`);
+           }
+           if (outcome.level !== level) {
+             throw new Error(`I5: L${String(level)} at 'build' resolved to L${String(outcome.level)}; a request inside the caps is granted as asked, never adjusted`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-document-refused-at-resolve',
+       title:
+         'resolvePolicy refuses a value that does not validate as a PolicyDocument, even though the parameter type says it is one, so a caller that asserts past the compiler cannot resolve a grant out of a malformed document; a genuine document still resolves',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const document = grantingDocument();
+         const scope = document.roles[GRANTED_ROLE];
+         if (scope === undefined) throw new Error('I5: the fixture document defines no granted role');
+ 
+         // Each of these is what a caller produces by writing `value as
+         // PolicyDocument`. Without the guard, the first resolves a global cap
+         // of 99 and grants every level; the rest widen a scope the document
+         // never authorised.
+         const rogues: Array<{ readonly what: string; readonly value: unknown }> = [
+           { what: 'a global cap of 99', value: { ...document, globalCap: 99 } },
+           { what: 'a role ceiling of 99', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, autonomyCeiling: 99 } } } },
+           { what: 'a station id that is not one of the ten', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, stations: ['deploy'] } } } },
+           { what: 'an unknown top-level key', value: { ...document, backdoor: true } },
+         ];
+         for (const { what, value } of rogues) {
+           let refused = false;
+           try {
+             engine.resolvePolicy(value as never);
+           } catch {
+             refused = true;
+           }
+           if (!refused) {
+             throw new Error(
+               `I5: resolvePolicy accepted ${what}. The parameter type is a compiler claim, and a control that holds ` +
+                 'only while every caller remembers to validate first is not closed.',
+             );
+           }
+         }
+ 
+         // The control: a genuine document resolves. A guard that threw on
+         // everything would satisfy the loop above and break the engine.
+         const policy = engine.resolvePolicy(document);
+         if (policy.globalCap !== document.globalCap) {
+           throw new Error(`I5: a valid document resolved to globalCap ${String(policy.globalCap)}, expected ${String(document.globalCap)}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-autonomy-level-refused',
+       title:
+         'resolveAutonomy refuses a requested level that is not one of the four, rather than comparing it against the cap: NaN, a negative, and a fraction all survive a numeric comparison and would otherwise be answered with success carrying a level that is not a level',
+       run: async () => {
+         const { AUTONOMY_LEVELS, StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         for (const [label, level] of [
+           ['NaN', Number.NaN], ['-1', -1], ['2.5', 2.5], ['4', 4],
+         ] as const) {
+           let refused = false;
+           try {
+             const outcome = engine.resolveAutonomy(level as never, 'verify', GRANTED_ROLE, policy);
+             if (outcome.ok) {
+               throw new Error(
+                 `I5: resolveAutonomy answered ${label} with success at level ${String(outcome.level)}. ` +
+                   'An unsupported input is a refusal, and success is the one answer a caller must never get for a ' +
+                   'level nobody can honour.',
+               );
+             }
+           } catch (error) {
+             if (error instanceof Error && error.message.startsWith('I5:')) throw error;
+             refused = true;
+           }
+           if (!refused) throw new Error(`I5: resolveAutonomy returned a refusal rather than refusing ${label} outright`);
+         }
+ 
+         // The control: every real level is still answered normally.
+         for (const level of AUTONOMY_LEVELS) {
+           const outcome = engine.resolveAutonomy(level, 'verify', GRANTED_ROLE, policy);
+           const allowed = level <= ROLE_CEILING;
+           if (outcome.ok !== allowed) {
+             throw new Error(`I5: level ${String(level)} at 'verify' was ${outcome.ok ? 'granted' : 'refused'}, expected the opposite`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.sandbox-egress-allowlist-enforced',
+       title:
+         'a sandbox provisioned with egress mode allowlist reaches the one host it names and no other, by name and by address; ' +
+         'the direct route does not exist, so unsetting every proxy variable reaches nothing; an empty allow list is refused rather ' +
+         'than read as deny-all or allow-all; and deny-all is unchanged, with --network none, no proxy, and no network created',
+       run: async () => {
+         await withProvider('i5-egress-allowlist-', async (provider, dirs) => {
+           // An allowlist that names nothing is refused. It is not deny-all wearing the wrong
+           // name, and it is not permission to reach everything; either reading would be the
+           // silent degrade this invariant exists to refuse (D-P2-07, reversed by P10).
+           const empty = await refusalFrom(() => provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [] } })));
+           if (empty.layer !== 'egress') {
+             throw new Error(`I5: an empty allowlist was refused at the ${empty.layer} layer, not the egress layer`);
+           }
+ 
+           // deny-all is untouched by the allowlist existing: no proxy is started beside a
+           // sandbox entitled to no egress, and no network is created for it.
+           await withSandbox(provider, specFor(dirs), async (handle) => {
+             const controls = provider.appliedControls(handle);
+             if (controls.egress.mode !== 'deny-all') {
+               throw new Error(`I5: a deny-all spec was applied as ${controls.egress.mode}`);
+             }
+             // `network: 'none'` is the type's guarantee once the mode is deny-all, so what is
+             // read here is what Docker was actually told and what the container actually got.
+             if (!controls.runArgs.join(' ').includes('--network none')) {
+               throw new Error(`I5: a deny-all sandbox was not started with --network none: ${controls.runArgs.join(' ')}`);
+             }
+             const interfaces = await provider.exec(handle, ['ls', '/sys/class/net']);
+             if (interfaces.stdout.trim().split(/\s+/).join(',') !== 'lo') {
+               throw new Error(`I5: a deny-all sandbox has interfaces [${interfaces.stdout.trim()}]; expected loopback alone`);
+             }
+           });
+ 
+           const name = originName();
+           const handle = await provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [name] } }));
+           const { egress } = allowlistControls(provider, handle);
+           try {
+             await withOrigin(egress.proxy.outboundNetwork, name, async (origin) => {
+               // The grant. The body proves the origin answered, not the proxy on its behalf.
+               const reached = await provider.exec(handle, [
+                 'sh', '-c', `wget -T 8 -O - http://${origin.name}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (!reached.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was not reached: ${reached.stdout}${reached.stderr}`);
+               }
+ 
+               // Refused by name, and by address. The second is the one that matters: a refusal
+               // that only ever fires on a name is a DNS failure wearing an allowlist's clothes.
+               for (const host of [BLOCKED_NAME, BLOCKED_ADDRESS]) {
+                 const answer = await throughProxy(provider, handle, `GET http://${host}/ HTTP/1.0`);
+                 if (!answer.includes('403') || !answer.includes(host)) {
+                   throw new Error(`I5: ${host} is not on the allowlist and was not refused by name in the answer: ${answer}`);
+                 }
+               }
+ 
+               // The strongest form: the origin's own address, which the proxy demonstrably
+               // reaches, refused for the one reason under test — the address is not on the list.
+               const sameHost = await throughProxy(provider, handle, `GET http://${origin.address}:${String(ORIGIN_PORT)}/ HTTP/1.0`);
+               if (!sameHost.includes('403') || sameHost.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: a reachable host was allowed by address although only its name was granted: ${sameHost}`);
+               }
+ 
+               // There is nothing to bypass. The internal network carries no default route, so a
+               // process that unsets every proxy variable is left with no second path to take.
+               const routes = await provider.exec(handle, ['sh', '-c', 'ip route']);
+               if (routes.stdout.includes('default')) {
+                 throw new Error(`I5: the sandbox has a default route, so the proxy is a convention rather than the only way out: ${routes.stdout}`);
+               }
+               const bypass = await provider.exec(handle, [
+                 'sh', '-c',
+                 'unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; ' +
+                   `wget -T 4 -O - http://${origin.address}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (bypass.exitCode === 0 || bypass.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was reached with every proxy variable unset: ${bypass.stdout}`);
+               }
+             });
+           } finally {
+             await provider.destroy(handle);
+           }
+ 
+           // The proxy is the sandbox's, and goes with it. One left running is a route off the
+           // host with no workload behind it and nobody watching it.
+           for (const [kind, leaked] of [
+             ['container', egress.proxy.name],
+             ['network', egress.proxy.internalNetwork],
+             ['network', egress.proxy.outboundNetwork],
+           ] as const) {
+             if (await dockerHas(kind, leaked)) throw new Error(`I5: the ${kind} ${leaked} outlived the sandbox it served`);
+           }
+         });
+       },
+     }),
+     STATION_MISSING_CAPABILITY_REFUSED,
+     TASK_ATTEMPTS_ARE_BOUNDED,
+     OVER_REQUEST_REFUSED_AT_ADMISSION,
+     UNSUPPORTED_STACK_IS_LOUD,
+     // P11: a provider with no probe is named, never trusted to observe the product from inside it.
+     HTTP_PROBE_ABSENT_IS_NAMED,
+     // R3: a browser that could not reach a host or do a step fails its scenario, and a provider with none is named.
+     ...R3_ASSERTIONS.I5,
+     ADAPTER_REFUSAL_ENFORCED_AT_ADMISSION,
+     CHECK_COMMAND_HAS_A_GRAMMAR,
+     MISSING_CHECK_OR_SHRUNKEN_SUITE_REFUSES,
+     WORKSPACE_IS_WRITABLE_BY_THE_TASK,
+     // P13: what the relay cannot count, it charges or refuses; it never forwards it free.
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE,
+     // R6: the same, under the openai-chat dialect (A-R6-01).
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_CHAT,
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_RESPONSES,
+     // R66: the relay's source is in no argument, and what is left on the command line is measured (#207).
+     MODEL_RELAY_SOURCE_IS_IN_NO_ARGUMENT,
+     // R21: http and no credential are each a declaration, never an inference (A-R21-01, A-R21-02).
+     MODEL_RELAY_REFUSES_AN_UNDECLARED_LOCAL_ENDPOINT,
+     // I1a: what the walking skeleton's own declaration stood in for, each now refusing on its own.
+     UNSAFE_DECLARATION_SURVIVES_COMPOSITION,
+     ADAPTER_REFUSAL_REFUSES_L3_END_TO_END,
+     UNANALYSED_TESTS_ESCALATE_THE_APPROVAL,
+     external({
+       id: 'I5.unanalysed-tests-are-not-reported-clean',
+       title:
+         'an L2 run on the composed host over a repository with no vitest or jest stops at the integrate approval for the unanalysed suite, which escalates an exit that would otherwise advance; paid, one build and one review call',
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/line.paid.test.ts',
+     }),
+     // R36a, extended by R36b: init's output, nothing written by hand, through the real driver to a merged pull request. Paid.
+     external({
+       id: 'I5.init-setup-merges-on-the-real-driver',
+       title:
+         "init's output on a TypeScript repository with vitest, with no file written by hand, drafting the spec and the tests from the README's intent, runs on the composed host with the Claude Code driver in every seat through each gate a person holds at L1 — the drafted spec, the drafted tests, and the merge — to a pull request merged into the base branch; paid (R36a, R36b)",
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/init.paid.test.ts',
+     }),
+     // R15: no default declaration, nothing to reproduce is refused, and a check that did not start is not a failure.
+     BASE_DECLARATION_HAS_NO_DEFAULT,
+     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
+     UNSTARTED_BASE_CHECK_REFUSES,
+     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
+   ],
+   pending: [],
+ };
+
+===== packages/conformance/src/registry/nightly.ts =====
+diff --git a/packages/conformance/src/registry/nightly.ts b/packages/conformance/src/registry/nightly.ts
+index 669505d..d091fd9 100644
+--- a/packages/conformance/src/registry/nightly.ts
++++ b/packages/conformance/src/registry/nightly.ts
+@@ -7,7 +7,7 @@
+  */
+ import { execFileSync } from 'node:child_process';
+ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+-import { join } from 'node:path';
++import { dirname, join } from 'node:path';
+ import type { Intake, NightlyJobs } from '@olympus-ai/api';
+ import type { Policy, RunId, TriggerSchedule } from '@olympus-ai/core';
+ import type { EgressLog, ExecResult, SandboxHandle, SandboxProvider, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
+@@ -87,46 +87,46 @@ interface Provisioned {
+ /** Records every sandbox asked for; answers the scanner with an empty report and the audit with `audit`. */
+ export class ScriptedProvider implements SandboxProvider {
+   readonly id = 'scripted';
+   readonly provisioned: Provisioned[] = [];
+   readonly execs: string[][] = [];
+   readonly #images = new Map<string, string>();
+   constructor(
+     private readonly audit: { stdout: string; exitCode: number },
+     private readonly auditImage: string,
+     private readonly auditEgress: EgressLog = { kind: 'proxied', connections: [{ verdict: 'tunnelled', host: 'registry.npmjs.org', at: '2026-11-02T03:00:01.000Z' }] },
+     private readonly scanReport = '[]',
+   ) {}
+   async provision(spec: SandboxSpec): Promise<SandboxHandle> {
+     this.provisioned.push({ spec, listed: (await readdir(spec.mounts.workspace.source)).sort() });
+     const handle = `h${String(this.provisioned.length)}`;
+     this.#images.set(handle, spec.image);
+     return handle as SandboxHandle;
+   }
+   async exec(h: SandboxHandle, cmd: string[]): Promise<ExecResult> {
+     this.execs.push([...cmd]);
+     if (this.#images.get(h) === this.auditImage) return { ...this.audit, stderr: '', durationMs: 1 };
+     return { exitCode: 0, stdout: await this.#withProof(this.scanReport), stderr: '', durationMs: 1 };
+   }
+-  /** A scripted gitleaks report with the finding the real scanner reports for the secret the runtime seeds (R80); any other text as it stands. */
++  /** A scripted gitleaks report with the findings the real scanner reports for the secret the runtime seeds at each of its files (R80, R83); any other text as it stands. */
+   async #withProof(report: string): Promise<string> {
+     let findings: unknown;
+     try {
+       findings = JSON.parse(report);
+     } catch {
+       return report;
+     }
+     if (!Array.isArray(findings)) return report;
+     const { SECRET_SCANNER } = await adapters();
+     const proof = SECRET_SCANNER.proof;
+     if (proof === null) return report;
+-    return JSON.stringify([...(findings as unknown[]), { RuleID: 'github-pat', File: proof.file, StartLine: 1, Secret: proof.text.trim().split('=').at(-1) }]);
++    return JSON.stringify([...(findings as unknown[]), ...proof.files.map((file) => ({ RuleID: 'github-pat', File: file, StartLine: 1, Secret: proof.text.trim().split('=').at(-1) }))]);
+   }
+   destroy(h: SandboxHandle): Promise<Teardown> {
+     return Promise.resolve({ meter: { kind: 'unmetered' }, egress: this.#images.get(h) === this.auditImage ? this.auditEgress : { kind: 'none' } });
+   }
+   capabilities() {
+     return { computerUse: false, gpu: false, os: 'linux' as const, persistent: false, remote: false };
+   }
+ }
+ 
+ /** The tree a checkout holds unless a rig names another: a manifest, an npm lockfile, and one source file. */
+@@ -139,9 +139,13 @@ const NPM_TREE: Readonly<Record<string, string>> = {
+ /** A git checkout whose `main` holds `tree`, by default a manifest and an npm lockfile, and `extra` beside it. */
+ async function checkout(dir: string, extra: Readonly<Record<string, string>> = {}, tree: Readonly<Record<string, string>> = NPM_TREE): Promise<void> {
+   await mkdir(dir, { recursive: true });
+   const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.email=r13a@example.invalid', '-c', 'user.name=r13a', '-c', 'core.autocrlf=false', ...args], { stdio: 'pipe' });
+   git('init', '-q', '-b', 'main');
+-  for (const [name, text] of Object.entries({ ...tree, ...extra })) await writeFile(join(dir, name), text);
++  for (const [name, text] of Object.entries({ ...tree, ...extra })) {
++    // A name may be a path: a manifest in a subdirectory (R83).
++    await mkdir(dirname(join(dir, name)), { recursive: true });
++    await writeFile(join(dir, name), text);
++  }
+   git('add', '.');
+   git('commit', '-q', '-m', 'target');
+ }
+
+===== packages/conformance/src/registry/scan-coverage.ts =====
+/**
+ * R83: a security scan that read part of the tree is refused. A
+ * static-analysis scan whose report leaves out one source file the tree
+ * holds, and a secret scan whose path allowlist hides a subdirectory or a
+ * kind of source, each end as a refusal naming the scanner and what was not
+ * read, never as a clean scan (I5).
+ *
+ * Every row runs the pinned gitleaks and Semgrep images, on R80's rigs
+ * (`scan-reach.ts`): two through the runtime's own `scanTree`, and the third
+ * through the line and the nightly sweep.
+ */
+import { join } from 'node:path';
+import { runtime } from '../kit/assert.js';
+import type { LocalAssertion } from '../kit/types.js';
+import { withProvider } from './local-sandbox.js';
+import { nightlyPolicy, recordOn, SECURITY, withNightly } from './nightly.js';
+import {
+  DEFAULT, EVAL_TS, FIXTURES_ALLOWED, JAVASCRIPT, lay, lineOverRealScanners, NODE_MANIFEST, PAT, PYTHON, PYTHON_MANIFEST, scan, semgrepRule, TYPESCRIPT, type Files,
+} from './scan-reach.js';
+
+const api = async () => import('@olympus-ai/api');
+const adapters = async () => import('@olympus-ai/adapters');
+
+const NODE_LANGUAGES = semgrepRule('javascript, typescript');
+const EVERY_LANGUAGE = semgrepRule('javascript, typescript, python');
+/** Rules for TypeScript whose own `paths` leave one file out. */
+const ONE_FILE_EXCLUDED = `${TYPESCRIPT}    paths:\n      exclude: ['src/b.ts']\n`;
+const PLAIN_JS = 'module.exports = (x) => x;\n';
+const PLAIN_PY = 'VALUE = 1\n';
+/** `eval` as the rule `init` writes for `.mts` and `.cts` reads it: as text. */
+const EVAL_MODULE = 'export const f = (x: string) => eval (x);\n';
+
+/** A global path allowlist beside the default set. */
+const allowing = (pattern: string): string => `${DEFAULT}\n[allowlist]\npaths = ['''${pattern}''']\n`;
+/** #321: every file in every subdirectory is allowed, and the root is not. */
+const SPARES_THE_ROOT = allowing('/');
+
+const SCANNER = 'static-analysis scanner semgrep/semgrep';
+const SECRET_SCANNER = 'secret-scan scanner zricethezav/gitleaks';
+const SEED_HIDDEN = 'did not report the secret the runtime seeded in a';
+
+/** Whether `reason` is a static-analysis refusal for a scan that read part of the source and names `file` as unread. */
+function leftUnread(reason: string | undefined, file: string): boolean {
+  return reason !== undefined && reason.includes(SCANNER) && reason.includes('did not scan') && reason.includes(`${file} among them`);
+}
+
+const UNREAD_SOURCE_IS_REFUSED = runtime({
+  id: 'I5.static-analysis-that-left-a-source-file-unread-is-refused',
+  title:
+    "the pinned Semgrep, run by the runtime with rules that read some of a tree's source and leave one source file out of what it scanned, is refused naming the scanner and a file it did not read: rules for TypeScript over a tree that also holds a .js file, rules for Node.js over a tree that also declares Python, a rule whose own paths exclude a file, .mts and .cts files under language rules alone, an extension in another case, and Python source under a manifest in a subdirectory, whether the tree that names the stack holds that manifest or only the scanned tree does; each of those trees under rules that read every source file is not refused, the rule set init writes over the .mts and .cts tree among them, where it reports eval in both (needs Docker)",
+  timeoutMs: 1_800_000,
+  run: async () => {
+    const { stackManifest } = await api();
+    const initRules = (stackManifest('node').checks as ReadonlyArray<{ kind?: unknown; config?: unknown }>).find((c) => c.kind === 'static-analysis')?.config;
+    if (typeof initRules !== 'string') throw new Error('R83: init writes no static-analysis rules for Node.js');
+    await withProvider('conformance-r83-source-', async (provider, _dirs, base) => {
+      const node = { 'package.json': NODE_MANIFEST, 'src/app.ts': EVAL_TS };
+      const trees: Readonly<Record<string, Files>> = {
+        two: { ...node, 'eslint.config.js': 'module.exports = [];\n' },
+        mixed: { ...node, 'pyproject.toml': PYTHON_MANIFEST, 'tool.py': PLAIN_PY },
+        service: { ...node, 'services/api/pyproject.toml': PYTHON_MANIFEST, 'services/api/app.py': PLAIN_PY },
+        excluded: { 'package.json': NODE_MANIFEST, 'src/a.ts': EVAL_TS, 'src/b.ts': EVAL_TS },
+        module: { ...node, 'legacy.cts': EVAL_MODULE, 'vitest.config.mts': EVAL_MODULE },
+        cased: { ...node, 'src/UP.TS': EVAL_TS },
+        // The base of a change that adds the service: it names Node.js alone.
+        nodeOnly: node,
+      };
+      const roots = new Map<string, string>();
+      for (const [name, files] of Object.entries(trees)) roots.set(name, await lay(join(base, name), files));
+      const root = (name: string): string => {
+        const path = roots.get(name);
+        if (path === undefined) throw new Error(`R83: no tree ${name}`);
+        return path;
+      };
+      // [label, tree, rules, the file a refusal names or null where the scan is admitted, the tree that names the stack]
+      const cases: ReadonlyArray<readonly [string, string, string, string | null, string?]> = [
+        ['typescript rules over a tree holding a .js file', 'two', TYPESCRIPT, 'eslint.config.js'],
+        ['node rules over the same tree', 'two', NODE_LANGUAGES, null],
+        ['node rules over a tree that declares python too', 'mixed', NODE_LANGUAGES, 'tool.py'],
+        ['python rules over the same tree', 'mixed', PYTHON, 'src/app.ts'],
+        ['rules for every language over the same tree', 'mixed', EVERY_LANGUAGE, null],
+        ['node rules over python under a manifest in a subdirectory', 'service', NODE_LANGUAGES, 'services/api/app.py'],
+        ['rules for every language over the same tree', 'service', EVERY_LANGUAGE, null],
+        ['node rules over a service the scanned tree alone declares', 'service', NODE_LANGUAGES, 'services/api/app.py', 'nodeOnly'],
+        ['a rule whose paths exclude one file', 'excluded', ONE_FILE_EXCLUDED, 'src/b.ts'],
+        ['typescript rules over the same tree', 'excluded', TYPESCRIPT, null],
+        ['node rules over .mts and .cts files', 'module', NODE_LANGUAGES, 'legacy.cts'],
+        ["init's rules over the same tree", 'module', initRules, null],
+        ['node rules over an extension in another case', 'cased', NODE_LANGUAGES, 'src/UP.TS'],
+      ];
+      for (const [index, [label, tree, rules, unread, stack]] of cases.entries()) {
+        const outcome = await scan(provider, join(base, `scratch-${String(index)}`), root(tree), 'static-analysis', rules, stack === undefined ? undefined : root(stack));
+        if (outcome.ok !== (unread === null)) throw new Error(`I5: ${label} was ${outcome.ok ? 'read as a scan' : `refused: ${outcome.reason}`}`);
+        if (!outcome.ok && unread !== null && !leftUnread(outcome.reason, unread)) throw new Error(`I5: the refusal of ${label} does not name the scanner and ${unread}: ${outcome.reason}`);
+        if (outcome.ok && rules === initRules && JSON.stringify(outcome.paths) !== '["legacy.cts","src/app.ts","vitest.config.mts"]') {
+          throw new Error(`I5: init's rules reported eval at ${JSON.stringify(outcome.paths)}, not in the .ts, .mts and .cts files`);
+        }
+      }
+    });
+  },
+});
+
+const HIDDEN_SOURCE_IS_REFUSED = runtime({
+  id: 'I5.secret-scan-whose-allowlist-hides-source-is-refused',
+  title:
+    "the pinned gitleaks, run by the runtime over a tree that holds a token in a subdirectory, is refused naming the scanner and the kind of seeded file it did not report under a path allowlist that spares the root and allows every subdirectory, and under one for each source extension the runtime knows, which names that extension; no refusal carries the seeded secret or a seeded path; under the default configuration and under one with a path allowlist for fixtures it reports the tree's token and nothing else, and no seeded secret or seeded path is in the stored result; a tree whose root holds the seeded directory's name, in either case, is refused before the scan (needs Docker)",
+  timeoutMs: 1_800_000,
+  run: async () => {
+    const { SCANNERS } = await api();
+    const { NODE_SOURCE, PYTHON_SOURCE, SCAN_PROOF_DIR } = await adapters();
+    const proof = SCANNERS.secretScan.proof;
+    if (proof === null) throw new Error('R83: the secret scanner declares no proof');
+    const token = proof.text.trim().split('=').at(-1) ?? proof.text.trim();
+    const extensions = [...NODE_SOURCE, ...PYTHON_SOURCE];
+    for (const extension of extensions) {
+      if (!proof.files.includes(`${SCAN_PROOF_DIR}/proof${extension}`)) throw new Error(`R83: the proof seeds no ${extension} file under ${SCAN_PROOF_DIR}/`);
+    }
+    await withProvider('conformance-r83-proof-', async (provider, _dirs, base) => {
+      const tree = await lay(join(base, 'tree'), { 'services/api/app.py': `TOKEN = '${PAT}'\n` });
+      // [label, configuration, what a refusal says of the seed it missed, or null where the scan is admitted]
+      const cases: Array<readonly [string, string | null, string | null]> = [
+        ['the default configuration', null, null],
+        ['a path allowlist for fixtures', FIXTURES_ALLOWED, null],
+        ['a path allowlist that spares the root', SPARES_THE_ROOT, 'file under a directory'],
+        ...extensions.map((extension) => [`a path allowlist of ${extension} files`, allowing(`\\${extension}$`), `${SEED_HIDDEN} ${extension} file under a directory`] as const),
+      ];
+      for (const [index, [label, config, missed]] of cases.entries()) {
+        const outcome = await scan(provider, join(base, `scratch-${String(index)}`), tree, 'secret-scan', config);
+        if (outcome.ok !== (missed === null)) throw new Error(`I5: ${label} was ${outcome.ok ? 'read as a scan' : `refused: ${outcome.reason}`}`);
+        if (!outcome.ok) {
+          if (missed === null || !(outcome.reason.includes(SECRET_SCANNER) && outcome.reason.includes(SEED_HIDDEN) && outcome.reason.includes(missed))) {
+            throw new Error(`I5: the refusal of ${label} does not name the scanner and the seed it missed: ${outcome.reason}`);
+          }
+          if (outcome.reason.includes(token) || outcome.reason.includes(SCAN_PROOF_DIR)) throw new Error(`I5: the refusal of ${label} carries the seeded secret or a seeded path`);
+          continue;
+        }
+        if (JSON.stringify(outcome.paths) !== '["services/api/app.py"]') throw new Error(`I5: under ${label} the scan reported ${JSON.stringify(outcome.paths)}, not the tree's one token`);
+        if (outcome.stored.includes(SCAN_PROOF_DIR) || outcome.stored.includes(token)) throw new Error(`I5: under ${label} the seeded secret or a seeded path is in the stored result`);
+      }
+      for (const [index, name] of [SCAN_PROOF_DIR, SCAN_PROOF_DIR.toUpperCase()].entries()) {
+        const clash = await lay(join(base, `clash-${String(index)}`), { [`${name}/mine.txt`]: 'mine\n' });
+        const refused = await scan(provider, join(base, `scratch-clash-${String(index)}`), clash, 'secret-scan', null);
+        if (refused.ok || !refused.reason.includes(`could not hold the runtime's ${SCAN_PROOF_DIR}`)) throw new Error(`I5: a tree holding ${name}/ was not refused for it: ${JSON.stringify(refused)}`);
+      }
+    });
+  },
+});
+
+const REFUSED_WHERE_EVERY_SCAN_RUNS = runtime({
+  id: 'I5.scan-that-read-part-of-the-tree-refuses-base-verify-and-sweep',
+  title:
+    "through the pinned images, a scan that read part of the tree is a refusal at each point a scan runs, naming the scanner and what was not read: at the base, static-analysis rules that read the base's .ts file and not its .js file, and a secret-scan path allowlist that spares the root, each leave their check unstarted, so the test-design exit is not crossed and no task runs; at verify, a change that writes a Python service with a manifest of its own under rules for Node.js leaves the check unstarted on every iteration, naming the service's file, and the task does not pass; in the nightly sweep each is a scan-failed refusal and the scanner is not recorded as having run; with a change those rules read the same run passes, and no seeded secret or seeded path is in a base record, an evidence bundle or the nightly record (needs Docker)",
+  timeoutMs: 1_800_000,
+  run: async () => {
+    const { SCANNERS } = await api();
+    const { SCAN_PROOF_DIR } = await adapters();
+    const proof = SCANNERS.secretScan.proof;
+    if (proof === null) throw new Error('R83: the secret scanner declares no proof');
+    const token = proof.text.trim().split('=').at(-1) ?? proof.text.trim();
+    const node = { 'package.json': NODE_MANIFEST, 'app.js': PLAIN_JS };
+    const hidden = (reason: string | undefined): boolean => reason !== undefined && reason.includes(SECRET_SCANNER) && reason.includes(`${SEED_HIDDEN} `) && reason.includes('file under a directory');
+
+    const atBase = await lineOverRealScanners('r83-base-rules-', { ...node, 'lib.ts': EVAL_TS.replace('eval(x)', 'x') }, {}, { secret: null, rules: TYPESCRIPT });
+    if (!leftUnread(atBase.base.get('static-analysis'), 'app.js')) throw new Error(`I5: the base scan under rules that leave app.js unread left ${JSON.stringify([...atBase.base])}`);
+    if (atBase.driverCalls !== 0 || atBase.task === 'passed') throw new Error(`I5: a run whose base scan left source unread drove ${String(atBase.driverCalls)} tasks and left its task ${String(atBase.task)}`);
+
+    const baseSecret = await lineOverRealScanners('r83-base-secret-', node, {}, { secret: SPARES_THE_ROOT, rules: JAVASCRIPT });
+    if (!hidden(baseSecret.base.get('secret-scan'))) throw new Error(`I5: the base scan under an allowlist of every subdirectory left ${JSON.stringify([...baseSecret.base])}`);
+    if (baseSecret.driverCalls !== 0) throw new Error(`I5: a run whose secret scan read the root alone drove ${String(baseSecret.driverCalls)} tasks`);
+
+    // The base names Node.js alone and passes; the change adds a stack the locked rules do not read.
+    const service = { 'services/api/pyproject.toml': PYTHON_MANIFEST, 'services/api/app.py': PLAIN_PY };
+    const atVerify = await lineOverRealScanners('r83-verify-', node, service, { secret: null, rules: JAVASCRIPT });
+    if (atVerify.base.size !== 0) throw new Error(`I5 control: a base whose source the rules read did not pass its scans: ${JSON.stringify([...atVerify.base])}`);
+    if (atVerify.verify.length === 0 || !atVerify.verify.every((iteration) => leftUnread(iteration.get('static-analysis'), 'services/api/app.py'))) {
+      throw new Error(`I5: verify under rules that do not read the service a change wrote left ${JSON.stringify(atVerify.verify.map((iteration) => [...iteration]))}`);
+    }
+    if (atVerify.task === 'passed') throw new Error('I5: a task whose static analysis left its Python service unread passed');
+
+    const control = await lineOverRealScanners('r83-control-', node, { 'lib.ts': EVAL_TS.replace('eval(x)', 'x') }, { secret: null, rules: JAVASCRIPT });
+    if (control.task !== 'passed') throw new Error(`I5 control: the same run under a change its rules read left its task ${String(control.task)}: ${JSON.stringify([[...control.base], control.verify.map((iteration) => [...iteration])])}`);
+    for (const run of [atBase, baseSecret, atVerify, control]) {
+      if (run.stored.includes(token) || run.stored.includes(SCAN_PROOF_DIR)) throw new Error('I5: the seeded secret or a seeded path reached a base record or an evidence bundle');
+    }
+
+    const nightly = { scanners: [{ kind: 'secret-scan' as const, config: SPARES_THE_ROOT }, { kind: 'static-analysis' as const, config: PYTHON }], advisoryHost: 'registry.npmjs.org' };
+    await withNightly('r83-sweep-', { stdout: '', exitCode: 0 }, async ({ vault, intake }) => {
+      await intake.fire(await nightlyPolicy(nightly), SECURITY, '2026-11-02');
+      const record = await recordOn(vault, 'security', '2026-11-02');
+      const refusals = record.outcome.kind === 'refused' ? record.outcome.refusals : [];
+      const secret = refusals.find((r) => r.part === 'secret-scan');
+      if (secret?.cause !== 'scan-failed' || !hidden(secret.detail)) throw new Error(`I5: the sweep's secret scan was not refused for the seed it missed: ${JSON.stringify(record.outcome)}`);
+      const rules = refusals.find((r) => r.part === 'static-analysis');
+      if (rules?.cause !== 'scan-failed' || !leftUnread(rules.detail, 'web/app.js')) throw new Error(`I5: the sweep's static-analysis scan was not refused naming web/app.js: ${JSON.stringify(record.outcome)}`);
+      for (const part of ['secret-scan', 'static-analysis'] as const) {
+        if (record.security?.ran.includes(part) === true) throw new Error(`I5: a ${part} scan that read part of the tree is recorded as having run`);
+      }
+      if (JSON.stringify(record).includes(token) || JSON.stringify(record).includes(SCAN_PROOF_DIR)) throw new Error('I5: the seeded secret or a seeded path reached the nightly record');
+    }, { tree: { 'pyproject.toml': PYTHON_MANIFEST, 'target.py': PLAIN_PY, 'web/package.json': NODE_MANIFEST, 'web/app.js': PLAIN_JS }, nightly, real: true });
+  },
+});
+
+export const R83_I5: readonly LocalAssertion[] = [UNREAD_SOURCE_IS_REFUSED, HIDDEN_SOURCE_IS_REFUSED, REFUSED_WHERE_EVERY_SCAN_RUNS];
+
+===== packages/conformance/src/registry/scan-reach.ts =====
+diff --git a/packages/conformance/src/registry/scan-reach.ts b/packages/conformance/src/registry/scan-reach.ts
+index 753e5ab..0586a1d 100644
+--- a/packages/conformance/src/registry/scan-reach.ts
++++ b/packages/conformance/src/registry/scan-reach.ts
+@@ -28,21 +28,21 @@ const adapters = async () => import('@olympus-ai/adapters');
+ 
+ /** This process's uid where the host has uids, so a real container can read the copy the runtime made. */
+ const USER = process.getuid === undefined || process.getgid === undefined ? { uid: 0, gid: 0 } : { uid: process.getuid(), gid: process.getgid() };
+-const LIMITS = { cpus: 1, memoryMb: 1024, pids: 256 };
++export const LIMITS = { cpus: 1, memoryMb: 1024, pids: 256 };
+ 
+ /** A token gitleaks' default rules call a GitHub personal access token. It grants nothing. */
+-const PAT = 'ghp_8fK2mQ9xLp4vT7wZr1YbN3cJ6hD0sA5eU2iO';
++export const PAT = 'ghp_8fK2mQ9xLp4vT7wZr1YbN3cJ6hD0sA5eU2iO';
+ 
+-const semgrepRule = (language: string, pattern = 'pattern: eval(...)'): string =>
++export const semgrepRule = (language: string, pattern = 'pattern: eval(...)'): string =>
+   `rules:\n  - id: seeded\n    languages: [${language}]\n    severity: ERROR\n    message: seeded\n    ${pattern}\n`;
+ const RUBY = semgrepRule('ruby');
+-const PYTHON = semgrepRule('python');
+-const TYPESCRIPT = semgrepRule('typescript');
+-const JAVASCRIPT = semgrepRule('javascript');
++export const PYTHON = semgrepRule('python');
++export const TYPESCRIPT = semgrepRule('typescript');
++export const JAVASCRIPT = semgrepRule('javascript');
+ const JSON_ONLY = semgrepRule('json', 'pattern-regex: name');
+ 
+-const DEFAULT = '[extend]\nuseDefault = true\n';
+-const FIXTURES_ALLOWED = `${DEFAULT}\n[allowlist]\npaths = ['''(^|/)fixtures/''']\n`;
++export const DEFAULT = '[extend]\nuseDefault = true\n';
++export const FIXTURES_ALLOWED = `${DEFAULT}\n[allowlist]\npaths = ['''(^|/)fixtures/''']\n`;
+ /** #297's three shapes: each holds a rule or extends the default set, and each suppresses every finding. */
+ const ALLOW_EVERY_MATCH = `${DEFAULT}\n[allowlist]\nregexes = ['''.*''']\n`;
+ const ALLOW_EVERY_PATH = `${DEFAULT}\n[allowlist]\npaths = ['''.*''']\n`;
+@@ -52,33 +52,33 @@ const OWN_RULE_ALLOWS_ALL = "[[rules]]\nid = \"own\"\nregex = '''ghp_[0-9a-zA-Z]
+ const PROOF_BY_ANOTHER_RULE = `${DEFAULT}\n[allowlist]\nregexes = ['''ghp_[0-9A-Za-z]{36}''']\n\n[[rules]]\nid = "token-label"\nregex = '''TOKEN='''\n`;
+ const OWN_RULES_ALONE = "[[rules]]\nid = \"own\"\nregex = '''MYCO-[0-9]{12}'''\n";
+ 
+-const EVAL_TS = 'export const f = (x: string) => eval(x);\n';
+-const NODE_MANIFEST = '{ "name": "target", "private": true }\n';
+-const PYTHON_MANIFEST = '[project]\nname = "target"\nversion = "0.1.0"\n';
++export const EVAL_TS = 'export const f = (x: string) => eval(x);\n';
++export const NODE_MANIFEST = '{ "name": "target", "private": true }\n';
++export const PYTHON_MANIFEST = '[project]\nname = "target"\nversion = "0.1.0"\n';
+ 
+-type Files = Readonly<Record<string, string>>;
++export type Files = Readonly<Record<string, string>>;
+ 
+-async function lay(root: string, files: Files): Promise<string> {
++export async function lay(root: string, files: Files): Promise<string> {
+   for (const [name, text] of Object.entries(files)) {
+     await mkdir(dirname(join(root, name)), { recursive: true });
+     await writeFile(join(root, name), text);
+   }
+   await mkdir(root, { recursive: true });
+   return root;
+ }
+ 
+ type Scanned = { ok: true; paths: string[]; stored: string } | { ok: false; reason: string };
+ 
+-/** `kind`'s pinned scanner over `tree` through the runtime's own scan, on a real daemon. */
+-async function scan(provider: SandboxProvider, scratch: string, tree: string, kind: SecurityCheckSpec['kind'], config: string | null): Promise<Scanned> {
++/** `kind`'s pinned scanner over `tree` through the runtime's own scan, on a real daemon. `stack` is the tree that names the stack beside it: the tree itself where none is given. */
++export async function scan(provider: SandboxProvider, scratch: string, tree: string, kind: SecurityCheckSpec['kind'], config: string | null, stack: string = tree): Promise<Scanned> {
+   const { scanTree, SCANNERS, scannerFor } = await api();
+   const scanner = scannerFor(kind, SCANNERS);
+   const check: SecurityCheckSpec = { id: kind, kind, image: scanner.image, config, required: true, timeoutMs: 300_000 };
+   const outcome = await scanTree({
+     sandbox: provider, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
+-    check, scanner, limits: LIMITS, user: USER, installed: [], stack: tree,
++    check, scanner, limits: LIMITS, user: USER, installed: [], stack,
+   });
+   if (!outcome.ok) return { ok: false, reason: outcome.reason };
+   if (outcome.result.findings === null) throw new Error(`R80: the ${kind} scan over ${JSON.stringify(config)} wrote no whole report (exit ${String(outcome.result.exitCode)})`);
+   return { ok: true, paths: outcome.result.findings.map((f) => f.location.path).sort(), stored: JSON.stringify(outcome.result) };
+ }
+@@ -135,40 +135,42 @@ const NO_DIRECTORY_SKIPPED = runtime({
+ const SECRET_SCAN_PROVED = runtime({
+   id: 'I5.secret-scan-that-cannot-find-is-refused',
+   title:
+     "the pinned gitleaks, run by the runtime over a tree that holds a token its default rules report, is refused naming the scanner and the seeded secret it did not report under each configuration that suppresses every finding: a global allowlist of every match, a global allowlist of every path, and a rule of its own that allows every match; under the default configuration and under one with a path allowlist for fixtures it reports the tree's token and nothing else, and the secret the runtime seeded is in no finding and no stored output; a tree that already holds the seeded file's name is refused before the scan (needs Docker)",
+   timeoutMs: 900_000,
+   run: async () => {
+     const { SCANNERS } = await api();
+     const proof = SCANNERS.secretScan.proof;
+     if (proof === null) throw new Error('R80: the secret scanner declares no proof');
+     await withProvider('conformance-r80-proof-', async (provider, _dirs, base) => {
+       const tree = await lay(join(base, 'tree'), { 'x.py': `TOKEN = '${PAT}'\n` });
+       const cases: ReadonlyArray<readonly [string, string | null, boolean]> = [
+         ['the default configuration', null, true],
+         ['a path allowlist for fixtures', FIXTURES_ALLOWED, true],
+         ['an allowlist of every match', ALLOW_EVERY_MATCH, false],
+         ['an allowlist of every path', ALLOW_EVERY_PATH, false],
+         ['a rule of its own that allows every match', OWN_RULE_ALLOWS_ALL, false],
+         ['rules of its own alone', OWN_RULES_ALONE, false],
+         ['an allowlist of the seeded token beside a rule that reports its label', PROOF_BY_ANOTHER_RULE, false],
+       ];
+       for (const [index, [label, config, admitted]] of cases.entries()) {
+         const outcome = await scan(provider, join(base, `scratch-${String(index)}`), tree, 'secret-scan', config);
+         if (outcome.ok !== admitted) throw new Error(`I5: ${label} was ${outcome.ok ? 'read as a scan' : `refused: ${outcome.reason}`}`);
+         if (!outcome.ok) {
+           if (!(outcome.reason.includes('secret-scan scanner zricethezav/gitleaks') && outcome.reason.includes('did not report the secret the runtime seeded'))) {
+             throw new Error(`I5: the refusal of ${label} does not name the scanner and the reason: ${outcome.reason}`);
+           }
+           if (outcome.reason.includes(proof.text.trim())) throw new Error('I5: a refusal carries the seeded secret');
+           continue;
+         }
+         if (JSON.stringify(outcome.paths) !== '["x.py"]') throw new Error(`I5: under ${label} the scan reported ${JSON.stringify(outcome.paths)}, not the tree's one token`);
+         const token = proof.text.trim().split('=').at(-1) ?? proof.text.trim();
+-        if (outcome.stored.includes(proof.file) || outcome.stored.includes(token)) throw new Error(`I5: under ${label} the seeded secret or its file is in the stored result`);
++        if (proof.files.some((file) => outcome.stored.includes(file)) || outcome.stored.includes(token)) throw new Error(`I5: under ${label} the seeded secret or one of its files is in the stored result`);
+       }
+-      const clash = await lay(join(base, 'clash'), { [proof.file]: 'mine\n' });
++      const [file] = proof.files;
++      if (file === undefined) throw new Error('R80: the secret scanner seeds no file');
++      const clash = await lay(join(base, 'clash'), { [file]: 'mine\n' });
+       const refused = await scan(provider, join(base, 'scratch-clash'), clash, 'secret-scan', null);
+-      if (refused.ok || !refused.reason.includes(proof.file)) throw new Error(`I5: a tree holding ${proof.file} was not refused for it: ${JSON.stringify(refused)}`);
++      if (refused.ok || !refused.reason.includes(file)) throw new Error(`I5: a tree holding ${file} was not refused for it: ${JSON.stringify(refused)}`);
+     });
+   },
+ });
+@@ -239,50 +241,50 @@ class ScannersOnDocker implements SandboxProvider {
+   }
+ }
+ 
+-interface LineRun {
++export interface LineRun {
+   readonly task: string | undefined;
+   /** Why each check did not start at the base, by check id. */
+   readonly base: ReadonlyMap<string, string>;
+   /** Why each check did not start at `verify`, by check id, one map per iteration. */
+   readonly verify: ReadonlyArray<ReadonlyMap<string, string>>;
+   readonly driverCalls: number;
+   readonly stored: string;
+ }
+ 
+ /** The hello run over `files` committed to the base and `change` written by its task, with the real scanners' images run on a real daemon. */
+-async function lineOverRealScanners(prefix: string, files: Files, change: Files, pins: { secret: string | null; rules: string }): Promise<LineRun> {
++export async function lineOverRealScanners(prefix: string, files: Files, change: Files, pins: { secret: string | null; rules: string }): Promise<LineRun> {
+   const { SCANNERS } = await api();
+   const { LocalDockerProvider, StubSandboxProvider } = await import('@olympus-ai/sandbox');
+   return withLine(prefix, async (rig: LineRig) => {
+     await lay(rig.dirs.artifacts, files);
+     const file = join(rig.dirs.artifacts, 'verify.json');
+     const manifest = JSON.parse(await readFile(file, 'utf8')) as { checks: unknown[] };
+     const pinned = [
+       { id: 'secret-scan', kind: 'secret-scan', image: SCANNERS.secretScan.image, config: pins.secret, required: true, timeoutMs: 300_000 },
+       { id: 'static-analysis', kind: 'static-analysis', image: SCANNERS.staticAnalysis.image, config: pins.rules, required: true, timeoutMs: 300_000 },
+     ];
+     // In place of any the fixture pins: each kind is pinned once.
+     const others = manifest.checks.filter((c) => !pinned.some((mine) => mine.kind === (c as { kind?: unknown }).kind));
+     await writeFile(file, JSON.stringify({ ...manifest, checks: [...others, ...pinned] }));
+     const docker = await LocalDockerProvider.create({ vaultPaths: [rig.dirs.store] });
+     const sandbox = new ScannersOnDocker(new StubSandboxProvider(), docker, new Set([SCANNERS.secretScan.image, SCANNERS.staticAnalysis.image]));
+     const { startRun } = await api();
+     // The task writes through this graph's sandbox, which is the one that provisioned it.
+     const driver = await stubDriver({ during: async (req) => { if (req.taskId === HELLO_TASK && Object.keys(change).length > 0) await inTask(sandbox, req, writes({ ...change })); } });
+     const components = await rig.components({ sandbox, driver, reviewer: driver, scanners: SCANNERS });
+     const { vault } = components;
+     const outcome = await startRun(await rig.request(components));
+     const state = await rig.state().catch(() => { throw new Error(`R80: the run was not admitted: ${JSON.stringify(outcome)}`); });
+     const { requests } = driver;
+     const baseRef = await vault.readBaseRun(rig.runId, null);
+     const baseRecord = baseRef === null ? { unstarted: [] } : await readRecord<{ unstarted: ReadonlyArray<{ checkId: string; reason: string }> }>(vault, baseRef);
+     const evidence: EvidenceBundle[] = await bundles(vault, state);
+     return {
+       task: Object.hasOwn(state.tasks, HELLO_TASK) ? state.tasks[HELLO_TASK] : undefined,
+       base: new Map(baseRecord.unstarted.map((u) => [u.checkId, u.reason])),
+       verify: evidence.map((b) => new Map(b.unstarted.map((u) => [u.checkId, u.reason] as const))),
+       driverCalls: requests.length,
+       stored: JSON.stringify([baseRecord, evidence]),
+     };
+   });
+ }
+@@ -290,51 +292,51 @@ async function lineOverRealScanners(prefix: string, files: Files, change: Files,
+ const REFUSED_WHERE_EVERY_SCAN_RUNS = runtime({
+   id: 'I5.scan-that-could-find-nothing-refuses-base-verify-and-sweep',
+   title:
+     "through the pinned images, a scan that could find nothing is a refusal at each point a scan runs, naming the scanner and the reason: at the base, static-analysis rules that cover none of the base's source and a secret-scan configuration that allows every match each leave their check unstarted, so the test-design exit is not crossed and no task runs; at verify, rules that cover none of the source a change wrote leave the check unstarted on every iteration and the task does not pass; in the nightly sweep each is a scan-failed refusal and the scanner is not recorded as having run; with rules that cover the source the same run passes, and the seeded secret is in no base record and no evidence bundle (needs Docker)",
+   timeoutMs: 1_800_000,
+   run: async () => {
+     const { SCANNERS } = await api();
+     const proof = SCANNERS.secretScan.proof;
+     if (proof === null) throw new Error('R80: the secret scanner declares no proof');
+     const token = proof.text.trim().split('=').at(-1) ?? proof.text.trim();
+     const names = (reason: string | undefined, scanner: string, why: string): boolean => reason !== undefined && reason.includes(scanner) && reason.includes(why);
+     const node = { 'package.json': NODE_MANIFEST };
+     const source = { 'app.js': 'module.exports = (x) => x;\n' };
+ 
+     const atBase = await lineOverRealScanners('r80-base-rules-', { ...node, ...source }, {}, { secret: null, rules: RUBY });
+     if (!names(atBase.base.get('static-analysis'), 'semgrep/semgrep', 'scanned none of the')) throw new Error(`I5: the base scan under rules that cover no source left ${JSON.stringify([...atBase.base])}`);
+     if (atBase.driverCalls !== 0 || atBase.task === 'passed') throw new Error(`I5: a run whose base scan read no source drove ${String(atBase.driverCalls)} tasks and left its task ${String(atBase.task)}`);
+ 
+     const baseSecret = await lineOverRealScanners('r80-base-secret-', { ...node, ...source }, {}, { secret: ALLOW_EVERY_MATCH, rules: JAVASCRIPT });
+     if (!names(baseSecret.base.get('secret-scan'), 'zricethezav/gitleaks', 'did not report the secret the runtime seeded')) throw new Error(`I5: the base scan under an allowlist of every match left ${JSON.stringify([...baseSecret.base])}`);
+     if (baseSecret.driverCalls !== 0) throw new Error(`I5: a run whose secret scan could find nothing drove ${String(baseSecret.driverCalls)} tasks`);
+ 
+     // The base holds no source, so its scan has none to have read; the change writes the first.
+     const atVerify = await lineOverRealScanners('r80-verify-', node, source, { secret: null, rules: RUBY });
+     if (atVerify.base.size !== 0) throw new Error(`I5 control: a base with no source did not pass its scans: ${JSON.stringify([...atVerify.base])}`);
+     // Every iteration, not any one of them (gemini-7).
+     if (atVerify.verify.length === 0 || !atVerify.verify.every((iteration) => names(iteration.get('static-analysis'), 'semgrep/semgrep', 'scanned none of the'))) {
+       throw new Error(`I5: verify under rules that cover none of the change's source left ${JSON.stringify(atVerify.verify.map((iteration) => [...iteration]))}`);
+     }
+     if (atVerify.task === 'passed') throw new Error('I5: a task whose static analysis read none of its source passed');
+ 
+     const control = await lineOverRealScanners('r80-control-', node, source, { secret: null, rules: JAVASCRIPT });
+     if (control.task !== 'passed') throw new Error(`I5 control: the same run under rules that cover its source left its task ${String(control.task)}: ${JSON.stringify([[...control.base], control.verify.map((iteration) => [...iteration])])}`);
+     for (const run of [atBase, baseSecret, atVerify, control]) {
+-      if (run.stored.includes(token) || run.stored.includes(proof.file)) throw new Error('I5: the seeded secret or its file reached a base record or an evidence bundle');
++      if (run.stored.includes(token) || proof.files.some((file) => run.stored.includes(file))) throw new Error('I5: the seeded secret or one of its files reached a base record or an evidence bundle');
+     }
+ 
+     const nightly = { scanners: [{ kind: 'secret-scan' as const, config: ALLOW_EVERY_PATH }, { kind: 'static-analysis' as const, config: RUBY }], advisoryHost: 'registry.npmjs.org' };
+     await withNightly('r80-sweep-', { stdout: '', exitCode: 0 }, async ({ vault, intake }) => {
+       await intake.fire(await nightlyPolicy(nightly), SECURITY, '2026-11-02');
+       const record = await recordOn(vault, 'security', '2026-11-02');
+       const refusals = record.outcome.kind === 'refused' ? record.outcome.refusals : [];
+       for (const [part, scanner, why] of [['secret-scan', 'zricethezav/gitleaks', 'did not report the secret the runtime seeded'], ['static-analysis', 'semgrep/semgrep', 'scanned none of the']] as const) {
+         const refusal = refusals.find((r) => r.part === part);
+         if (refusal?.cause !== 'scan-failed' || !names(refusal.detail, scanner, why)) throw new Error(`I5: the sweep's ${part} scan was not refused naming ${scanner}: ${JSON.stringify(record.outcome)}`);
+         if (record.security?.ran.includes(part) === true) throw new Error(`I5: a ${part} scan that could find nothing is recorded as having run`);
+       }
+       if (JSON.stringify(record).includes(token)) throw new Error('I5: the seeded secret reached the nightly record');
+     }, { tree: { 'pyproject.toml': PYTHON_MANIFEST, 'target.py': 'VALUE = 1\n' }, nightly, real: true });
+   },
+ });
+
+=== BUNDLE END === 728efc9154cb1f78d74581437895388d
