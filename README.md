@@ -291,7 +291,13 @@ so it stays current:
   lets the runtime install a repository's dependencies: before any check
   runs, it installs the lockfile (`package-lock.json` or `pnpm-lock.yaml`,
   every package pinned by hash) in a sandbox of its own with no lifecycle
-  scripts, and the checks run over that install with no network. A
+  scripts, and the checks run over that install with no network. An install
+  is made once: a later run whose lockfile, manifests, installer image and
+  install steps are all the same takes a copy of it, checked against the
+  hash it was recorded with, and its evidence names the run that made it.
+  The installs are kept in `.installs` under `FACTORY_TREES`
+  and are not pruned; deleting that directory is safe, and the next run
+  installs again. A
   repository that declares dependencies under a policy granting no registry,
   or with a lockfile that is missing or unhashed, is refused. An npm or pnpm
   workspace installs from its root lockfile, each member linked where the

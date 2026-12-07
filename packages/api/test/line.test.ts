@@ -14,7 +14,7 @@ import type { BaseRunRecord, EnforcementDecision, EvidenceBundle, LockVerdict, U
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { approveStation, costTotals, readUsage, resumeRun, runStanding, startRun, type ComponentGraph, type RunOutcome } from '../src/index.js';
 import { integrateEscalations, UNANALYSED_TESTS } from '../src/line.js';
-import { basePath, installPath } from '../src/workspace.js';
+import { basePath, installPath, installStorePath } from '../src/workspace.js';
 import {
   approvals,
   built,
@@ -1043,14 +1043,14 @@ describe('the change cannot replace its judge (D-R15-05)', () => {
 });
 
 /**
- * Removes the run's install cache after every read-only sandbox, so the build reinstalls instead of reusing the
+ * Removes the run's installs and the store's after every read-only sandbox, so the build reinstalls instead of reusing the
  * base run's install, and fails every install after the first: the one way a build's install can fail (R57 review).
  */
 class FailingReinstall extends DelegatingSandbox {
   installs = 0;
   readonly #failing = new Set<SandboxHandle>();
   readonly #readOnly = new Set<SandboxHandle>();
-  constructor(inner: StubSandboxProvider, private readonly installs_: string) {
+  constructor(inner: StubSandboxProvider, private readonly installs_: readonly string[]) {
     super(inner);
   }
   override async provision(spec: SandboxSpec): Promise<SandboxHandle> {
@@ -1067,7 +1067,7 @@ class FailingReinstall extends DelegatingSandbox {
   }
   override async destroy(h: SandboxHandle): Promise<Teardown> {
     const teardown = await this.inner.destroy(h);
-    if (this.#readOnly.has(h)) await rm(this.installs_, { recursive: true, force: true });
+    if (this.#readOnly.has(h)) for (const path of this.installs_) await rm(path, { recursive: true, force: true });
     return teardown;
   }
 }
@@ -1089,7 +1089,7 @@ describe("a build whose install fails is not handed to the builder (R57 review, 
     await writeFile(join(workspace, 'node_modules', 'extra', 'index.js'), "module.exports = 'extra';\n");
     await writeChecks(workspace, [HELLO_CHECK, STATIC_ANALYSIS_CHECK]);
     const inner = new StubSandboxProvider();
-    const sandbox = new FailingReinstall(inner, dirname(installPath(storeFor(workspace), runId, 'key')));
+    const sandbox = new FailingReinstall(inner, [dirname(installPath(storeFor(workspace), runId, 'key')), installStorePath(storeFor(workspace))]);
     const driver = new CountingWriter(inner, 'hello.txt', 'hello');
     const parts = stubComponents(workspace, { sandbox, driver, installers: [standInNpmInstaller(workspace)] });
     const state = refusedState(await startRun(runRequest(runId, workspace, parts, { policy: policy({ installRegistries: ['registry.npmjs.org'] }) })));

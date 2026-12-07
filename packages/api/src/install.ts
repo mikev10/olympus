@@ -23,7 +23,7 @@
  * them, so no member's script runs whatever the package manager does.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   dependencyTrees, inputFiles, linksOf, lockedPackages, placeDependencyTrees, planInstall, removeDependencyTrees, runInstall, treeNamer,
@@ -33,7 +33,7 @@ import type { Policy, Run, StationId, TaskId } from '@olympus-ai/core';
 import type { InstallRecord } from '@olympus-ai/vault';
 import { openEgress, recordEgress } from './decisions.js';
 import type { BuiltGraph, SandboxProfile } from './graph.js';
-import { installPath, treeDigest } from './workspace.js';
+import { installPath, storedInstallPath, treeDigest } from './workspace.js';
 
 // The part of an install that needs no run is the adapters' (R43, D-R43-02): a readiness scan runs the same one.
 export { installInput, lockedPackages, planInstall, type InstallPlan } from '@olympus-ai/adapters';
@@ -129,22 +129,175 @@ export async function installInto(ctx: InstallContext, tree: string, base: strin
   }
 
   const inputs = await inputFiles(tree, installer, isTree);
-  const key = createHash('sha256');
-  key.update(`${installer.stack}\0${installer.image}\0${JSON.stringify(installer.steps)}\0${JSON.stringify(installer.env)}\0${JSON.stringify(installer.stripped)}\0${JSON.stringify(installer.kept)}\n`);
-  for (const path of inputs) key.update(`${path}\0${sha256(await readFile(join(tree, ...path.split('/'))))}\n`);
-  const dir = installPath(ctx.components.workspaces, ctx.run.id, key.digest('hex'));
+  const hash = createHash('sha256');
+  hash.update(`${STORE_FORMAT}\0${installer.stack}\0${installer.image}\0${JSON.stringify(installer.steps)}\0${JSON.stringify(installer.env)}\0${JSON.stringify(installer.stripped)}\0${JSON.stringify(installer.kept)}\n`);
+  for (const path of inputs) hash.update(`${path}\0${sha256(await readFile(join(tree, ...path.split('/'))))}\n`);
+  const key = hash.digest('hex');
+  const dir = installPath(ctx.components.workspaces, ctx.run.id, key);
 
   let record: InstallRecord;
   if (await isFile(join(dir, RECORD))) {
-    record = JSON.parse(await readFile(join(dir, RECORD), 'utf8')) as InstallRecord;
+    record = await ownRecord(ctx, dir);
   } else {
-    const made = await install(ctx, plan, inputs, tree, base, dir, taskId, station);
-    if (!made.ok) return made;
-    record = made.install;
+    // An install an earlier run published under this key is copied in and checked; anything short of that installs afresh (R62).
+    const adopted = await adopt(ctx, plan, key, dir, base, isTree);
+    if (adopted !== null) {
+      record = adopted;
+    } else {
+      const made = await install(ctx, plan, inputs, tree, base, dir, taskId, station);
+      if (!made.ok) return made;
+      record = made.install;
+      await publish(ctx, key, dir, record);
+    }
   }
   const trees = await dependencyTrees(join(dir, ROOT), isTree);
   await placeDependencyTrees(join(dir, ROOT), trees, tree);
   return { ok: true, install: record, trees };
+}
+
+/**
+ * Part of every key. An install is reused only under the key it was made
+ * under, so a change to what the store holds changes this, and every
+ * install published before it stops matching (R62).
+ */
+const STORE_FORMAT = 'install-store:1';
+
+/** A run id, as the Vault reads one: what a published install must name as its maker to be recorded. */
+const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * What the store keeps beside an install's trees: the install's own facts,
+ * and nothing of the base of the run that made it. A run that takes the
+ * install diffs the lockfile against its own base.
+ */
+type StoredInstall = Pick<InstallRecord, 'stack' | 'lockfile' | 'image' | 'steps' | 'env' | 'lockfileSha256' | 'installedTreeSha256' | 'madeInRun'>;
+
+/** The record of an install this run already holds. One written before installs named their maker was made by this run: nothing was shared then. */
+async function ownRecord(ctx: InstallContext, dir: string): Promise<InstallRecord> {
+  const read = JSON.parse(await readFile(join(dir, RECORD), 'utf8')) as Omit<InstallRecord, 'madeInRun'> & { readonly madeInRun?: InstallRecord['madeInRun'] };
+  return { ...read, madeInRun: read.madeInRun ?? ctx.run.id };
+}
+
+/** The lockfile's hash and diff against this run's base, which are the run's and never the store's. */
+async function againstBase(plan: Extract<InstallPlan, { kind: 'install' }>, base: string): Promise<Pick<InstallRecord, 'lockfileSha256' | 'baseLockfileSha256' | 'lockfileDiff'>> {
+  const { installer } = plan;
+  const baseText = (await isFile(join(base, installer.lockfile))) ? await readFile(join(base, installer.lockfile), 'utf8') : null;
+  const baseRead = baseText === null ? null : lockedPackages(installer, baseText);
+  return {
+    lockfileSha256: sha256(plan.lockfileText),
+    baseLockfileSha256: baseText === null ? null : sha256(baseText),
+    lockfileDiff: lockfileDiff(plan.packages, baseRead?.ok === true ? baseRead.packages : []),
+  };
+}
+
+/** What a published install recorded, or null when it is not a record of exactly this plan's install. */
+function storedFor(text: string, plan: Extract<InstallPlan, { kind: 'install' }>): StoredInstall | null {
+  const { installer } = plan;
+  let read: Partial<StoredInstall>;
+  try {
+    read = JSON.parse(text) as Partial<StoredInstall>;
+  } catch {
+    return null;
+  }
+  const { stack, lockfile, image, steps, env, lockfileSha256, installedTreeSha256, madeInRun } = read;
+  if (stack !== installer.stack || lockfile !== installer.lockfile || image !== installer.image) return null;
+  if (JSON.stringify(steps) !== JSON.stringify(installer.steps) || JSON.stringify(env) !== JSON.stringify(installer.env)) return null;
+  if (steps === undefined || env === undefined || lockfileSha256 !== sha256(plan.lockfileText)) return null;
+  if (typeof installedTreeSha256 !== 'string' || typeof madeInRun !== 'string' || !RUN_ID.test(madeInRun)) return null;
+  return { stack, lockfile, image, steps, env, lockfileSha256, installedTreeSha256, madeInRun };
+}
+
+/**
+ * Takes the install the store holds under `key` as this run's own: copied
+ * into the run's directory, and kept only when the copy's trees hash to the
+ * digest the install was published with. The copy is what is checked, so
+ * what a check later loads is what was verified, whatever becomes of the
+ * store. Null when the store holds none, or holds one that is not exactly
+ * this install; that one is removed, since it would fail every later run
+ * the same way, and the caller installs afresh (I5).
+ */
+async function adopt(
+  ctx: InstallContext, plan: Extract<InstallPlan, { kind: 'install' }>, key: string, dir: string, base: string, isTree: (name: string) => boolean,
+): Promise<InstallRecord | null> {
+  const stored = storedInstallPath(ctx.components.workspaces, key);
+  if (!(await isFile(join(stored, RECORD)))) return null;
+  const building = `${dir}.${randomUUID()}`;
+  let record: InstallRecord | null = null;
+  try {
+    const facts = storedFor(await readFile(join(stored, RECORD), 'utf8'), plan);
+    if (facts !== null) {
+      await mkdir(building, { recursive: true, mode: 0o700 });
+      await cp(join(stored, ROOT), join(building, ROOT), { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
+      const trees = await dependencyTrees(join(building, ROOT), isTree);
+      if ((await installedDigest(join(building, ROOT), trees)) === facts.installedTreeSha256) {
+        record = {
+          stack: facts.stack, lockfile: facts.lockfile, image: facts.image, steps: facts.steps, env: facts.env,
+          ...(await againstBase(plan, base)),
+          installedTreeSha256: facts.installedTreeSha256,
+          links: linksOf(plan.packages),
+          madeInRun: facts.madeInRun,
+          collectedBy: 'runtime',
+        };
+        await writeFile(join(building, RECORD), JSON.stringify(record));
+      }
+    }
+  } catch {
+    // A store that cannot be read or copied whole is one that did not verify.
+    record = null;
+  }
+  if (record === null) {
+    await rm(building, { recursive: true, force: true });
+    await discard(stored);
+    return null;
+  }
+  try {
+    await rename(building, dir);
+  } catch {
+    // Another task of this run took or made the same install first, and the run uses one.
+    await rm(building, { recursive: true, force: true });
+    if (!(await isFile(join(dir, RECORD)))) throw new Error(`install: ${dir} was neither taken from the store by this task nor made by another`);
+    return ownRecord(ctx, dir);
+  }
+  return record;
+}
+
+/** Removes a published install: moved aside first, so no run finds it half removed. */
+async function discard(stored: string): Promise<void> {
+  const aside = `${stored}.${randomUUID()}`;
+  try {
+    await rename(stored, aside);
+  } catch {
+    // Already gone, or another run is removing it.
+    return;
+  }
+  await rm(aside, { recursive: true, force: true });
+}
+
+/**
+ * Publishes the install this run made for later runs to take: a copy of its
+ * trees and what it recorded of them, built beside its place and renamed in.
+ * A store that cannot be written leaves the run with its own install, which
+ * is all it had before there was a store; every record still names the run
+ * that made its install, so a store nothing is ever taken from is visible.
+ */
+async function publish(ctx: InstallContext, key: string, dir: string, record: InstallRecord): Promise<void> {
+  // An install taken from the store is already there.
+  if (record.madeInRun !== ctx.run.id) return;
+  const stored = storedInstallPath(ctx.components.workspaces, key);
+  if (await isFile(join(stored, RECORD))) return;
+  const building = `${stored}.${randomUUID()}`;
+  const facts: StoredInstall = {
+    stack: record.stack, lockfile: record.lockfile, image: record.image, steps: record.steps, env: record.env,
+    lockfileSha256: record.lockfileSha256, installedTreeSha256: record.installedTreeSha256, madeInRun: record.madeInRun,
+  };
+  try {
+    await mkdir(building, { recursive: true, mode: 0o700 });
+    await cp(join(dir, ROOT), join(building, ROOT), { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
+    await writeFile(join(building, RECORD), JSON.stringify(facts));
+    await rename(building, stored);
+  } catch {
+    await rm(building, { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
 async function install(
@@ -180,19 +333,16 @@ async function install(
     return { ok: false, at: ran.at, reason: ran.reason };
   }
   const { trees, links } = ran;
-  const baseText = (await isFile(join(base, installer.lockfile))) ? await readFile(join(base, installer.lockfile), 'utf8') : null;
-  const baseRead = baseText === null ? null : lockedPackages(installer, baseText);
   const record: InstallRecord = {
     stack: installer.stack,
     lockfile: installer.lockfile,
     image: installer.image,
     steps: installer.steps.map((step) => [...step]),
     env: { ...installer.env },
-    lockfileSha256: sha256(plan.lockfileText),
-    baseLockfileSha256: baseText === null ? null : sha256(baseText),
-    lockfileDiff: lockfileDiff(plan.packages, baseRead?.ok === true ? baseRead.packages : []),
+    ...(await againstBase(plan, base)),
     installedTreeSha256: await installedDigest(work, trees),
     links: [...links],
+    madeInRun: ctx.run.id,
     collectedBy: 'runtime',
   };
   await writeFile(join(building, RECORD), JSON.stringify(record));
@@ -202,7 +352,7 @@ async function install(
     // Another task installed the same inputs first; its install is the same lockfile's, so it is used.
     await rm(building, { recursive: true, force: true });
     if (!(await isFile(join(dir, RECORD)))) throw new Error(`install: ${dir} was neither made by this install nor by another`);
-    return { ok: true, install: JSON.parse(await readFile(join(dir, RECORD), 'utf8')) as InstallRecord };
+    return { ok: true, install: await ownRecord(ctx, dir) };
   }
   return { ok: true, install: record };
 }

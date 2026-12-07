@@ -80,6 +80,13 @@ export interface InstallRecord {
    * Empty for a tree that is one package.
    */
   readonly links: ReadonlyArray<{ readonly path: string; readonly target: string }>;
+  /**
+   * The run whose sandbox made this install (R62, D-R62-05). A run that
+   * installed for itself names itself; one that took a copy of an install an
+   * earlier run published names that run, whose record holds the install's
+   * sandbox and every host it asked for.
+   */
+  readonly madeInRun: RunId;
   readonly collectedBy: 'runtime';
 }
 

@@ -597,7 +597,9 @@ function isInstallRecord(i: unknown): boolean {
     isRecord(i.lockfileDiff) && isStrings(i.lockfileDiff.added) && isStrings(i.lockfileDiff.removed) && isStrings(i.lockfileDiff.changed) &&
     typeof i.installedTreeSha256 === 'string' && SHA256_HEX.test(i.installedTreeSha256) &&
     // A-R45-01: every link to a workspace member, each by its path and its target.
-    Array.isArray(i.links) && i.links.every((l) => isRecord(l) && hasString(l, 'path') && l.path !== '' && hasString(l, 'target') && l.target !== '');
+    Array.isArray(i.links) && i.links.every((l) => isRecord(l) && hasString(l, 'path') && l.path !== '' && hasString(l, 'target') && l.target !== '') &&
+    // R62: the run whose sandbox made it, which is a run id and never absent.
+    typeof i.madeInRun === 'string' && RUN_ID.test(i.madeInRun);
 }
 
 function isModel(m: unknown): boolean {
