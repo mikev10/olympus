@@ -50,7 +50,7 @@ export { CODEX_KEY_ACCEPTED_STATUS, CODEX_KEY_PROBE_BODY, CODEX_KEY_PROBE_URL, M
 export { awaitingKey, readDraft, type DraftRead } from './draft-view.js';
 export { CONFIG_DIRECTORY_NAME, DEFAULT_PORT, githubRepository, HOST_ENV_FILE, INIT_GRAPH, initReport, initSetup, NO_UID_CONTAINER_USER, RUN_FILES_DIRECTORY, SETUP_DIRECTORY, stackManifest, stackPolicy, type InitOutcome, type InitRefusal, type InitRequest } from './init.js';
 export type * from './http/wire.js';
-export { NAMES_FILE, SCAN_CONFIG, scanNames, scanTree, unableToFind, type NameScanOutcome, type ScanOptions, type ScanOutcome } from './scan.js';
+export { NAMES_FILE, SCAN_CONFIG, scanNames, scanTree, SET_ASIDE_SUFFIX, unableToFind, type NameScanOutcome, type ScanOptions, type ScanOutcome } from './scan.js';
 export {
   denialRefusal,
   isSecurityCheck,

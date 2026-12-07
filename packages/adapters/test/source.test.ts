@@ -1,0 +1,100 @@
+/**
+ * What a scan is held to (R80, R83, R85): which files are source, how a
+ * static-analysis scanner's rules are split by what they read, and which
+ * secret-scan rules leave the default set whole.
+ */
+import { expect, test } from 'vitest';
+import { parse as parseYaml } from 'yaml';
+import {
+  namesSourceInterpreter, NODE_SOURCE, PYTHON_SOURCE, SCAN_PROOF_DIR, SCAN_PROOF_FILE, SCAN_PROOF_FILES, SCAN_SET_ASIDE_DIR,
+  SECRET_SCAN_DEFAULT_RULES, semgrepParts, SOURCE_EXTENSIONS, STATIC_ANALYSIS_SCANNER,
+} from '../src/index.js';
+import { gitleaksRulesProblem } from '../src/security.js';
+
+// Written out, never built from the constants under test: an extension deleted from one fails here (R83 review, codex-3).
+test('the source extensions of each stack are the ones written here, and a file of any of them is source', () => {
+  expect(NODE_SOURCE).toEqual(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
+  expect(PYTHON_SOURCE).toEqual(['.py']);
+  expect(SOURCE_EXTENSIONS).toEqual(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.py']);
+});
+
+test('the proof is seeded at the root and once for every source extension under one directory', () => {
+  expect(SCAN_PROOF_FILE).toBe('runtime-scan-proof.txt');
+  expect(SCAN_PROOF_DIR).toBe('runtime-scan-proof');
+  expect(SCAN_SET_ASIDE_DIR).toBe('runtime-scan-set-aside');
+  expect(SCAN_PROOF_FILES).toEqual([
+    'runtime-scan-proof.txt',
+    ...['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.py'].map((extension) => `runtime-scan-proof/proof${extension}`),
+  ]);
+});
+
+test('a first line names source when it is #! and an interpreter of a stack the runtime knows, directly or through env', () => {
+  for (const line of [
+    '#!/usr/bin/env node', '#!/usr/bin/node', '#!/usr/bin/env nodejs', '#! /usr/bin/env python3', '#!/usr/bin/python', '#!/usr/local/bin/python3.12',
+    '#!/usr/bin/env -S node --experimental-vm-modules', '#!/usr/bin/env NODE_ENV=production node', '#!/usr/bin/env -S deno run', '#!/usr/bin/env bun',
+    '#!/usr/bin/env ts-node', '#!/usr/bin/env tsx', '#!/usr/bin/env pypy3', '#!/usr/bin/env python2.7',
+  ]) expect(namesSourceInterpreter(line), line).toBe(true);
+  for (const line of [
+    '', 'const x = 1;', '#!/bin/sh', '#!/usr/bin/env bash', '# !/usr/bin/env node', '#!/usr/bin/env', '#!/usr/bin/env ruby', '#!/usr/bin/nodeish', '#!/usr/bin/env pythonista',
+    'node', '#!/usr/bin/env -S', '#!',
+  ]) expect(namesSourceInterpreter(line), line).toBe(false);
+});
+
+const rule = (id: string, languages: string, extra = ''): string => `  - id: ${id}\n    languages: ${languages}\n    severity: ERROR\n    message: m\n    pattern-regex: x\n${extra}`;
+const ids = (text: string | null | undefined): string[] | null => (text === null || text === undefined ? null : (parseYaml(text) as { rules: Array<{ id: string }> }).rules.map((r) => r.id));
+
+test("Semgrep's rules are split into the rules that parse a language and the rules that read any file as text", () => {
+  const split = semgrepParts(`rules:\n${rule('ts', '[typescript]')}${rule('rx', '[regex]', "    paths:\n      include: ['*.mts']\n")}${rule('gen', '[generic]')}${rule('none', '[none]')}${rule('py', '[python, javascript]')}`);
+  expect(ids(split?.language)).toEqual(['ts', 'py']);
+  expect(ids(split?.text)).toEqual(['rx', 'gen', 'none']);
+  // A rule keeps every field it had: the scoped text rule still names its paths.
+  expect((parseYaml(split?.text ?? '') as { rules: Array<{ paths?: unknown }> }).rules[0]?.paths).toEqual({ include: ['*.mts'] });
+});
+
+test('a rule set of one kind has no part of the other, and a rule that is not plainly a text rule stays with the language rules', () => {
+  expect(semgrepParts(`rules:\n${rule('ts', '[typescript]')}`)).toMatchObject({ text: null });
+  expect(semgrepParts(`rules:\n${rule('rx', '[regex]')}`)).toMatchObject({ language: null });
+  // A text language in another case is still a text rule, and a mix is Semgrep's to refuse.
+  expect(ids(semgrepParts(`rules:\n${rule('upper', '[REGEX]')}`)?.text)).toEqual(['upper']);
+  expect(ids(semgrepParts(`rules:\n${rule('mix', '[regex, typescript]')}`)?.language)).toEqual(['mix']);
+  expect(ids(semgrepParts(`rules:\n${rule('bare', '[]')}`)?.language)).toEqual(['bare']);
+  expect(ids(semgrepParts('rules:\n  - id: no-languages\n    message: m\n')?.language)).toEqual(['no-languages']);
+});
+
+test('rules that are not a mapping with a rules list cannot be split', () => {
+  expect(semgrepParts('- a\n- b\n')).toBeUndefined();
+  expect(semgrepParts('rules: 3\n')).toBeUndefined();
+  expect(semgrepParts('rules: [\n')).toBeUndefined();
+  expect(semgrepParts('a: &x 1\nrules: [*x]\n')).toBeUndefined();
+});
+
+test("the static-analysis scanner declares the split, and a rule of its own for every language the runtime's source is in", () => {
+  expect(STATIC_ANALYSIS_SCANNER.coverage?.split).toBe(semgrepParts);
+  const every = parseYaml(STATIC_ANALYSIS_SCANNER.coverage?.every ?? '') as { rules: Array<{ languages: string[] }> };
+  expect(every.rules.map((r) => r.languages)).toEqual([['javascript', 'typescript', 'python']]);
+  // Its own rule set is all language rules: asked what a language rule reads, it must not answer with every file.
+  expect(semgrepParts(STATIC_ANALYSIS_SCANNER.coverage?.every ?? '')).toMatchObject({ text: null });
+});
+
+const DEFAULT = '[extend]\nuseDefault = true\n';
+
+test('a secret-scan rule under the id of a default rule is refused, since it replaces that rule', () => {
+  expect(SECRET_SCAN_DEFAULT_RULES).toHaveLength(195);
+  expect(new Set(SECRET_SCAN_DEFAULT_RULES).size).toBe(195);
+  for (const id of ['github-pat', 'aws-access-token', 'generic-api-key', 'private-key']) {
+    expect(SECRET_SCAN_DEFAULT_RULES).toContain(id);
+    const problem = gitleaksRulesProblem(`${DEFAULT}\n[[rules]]\nid = "${id}"\nregex = '''never'''\n`);
+    expect(problem).toContain(`the default rule ${id}`);
+    expect(problem).toContain('replaces it');
+  }
+  expect(gitleaksRulesProblem(`${DEFAULT}\n[[rules]]\nid = "my-own-token"\nregex = '''MYCO-[0-9]{12}'''\n`)).toBeNull();
+  // One of its own beside one that replaces a default rule is still refused.
+  expect(gitleaksRulesProblem(`${DEFAULT}\n[[rules]]\nid = "mine"\nregex = '''a'''\n\n[[rules]]\nid = "slack-bot-token"\nregex = '''b'''\n`)).toContain('slack-bot-token');
+});
+
+test('a secret-scan configuration that turns default rules off is refused, and an empty list of them is not', () => {
+  expect(gitleaksRulesProblem('[extend]\nuseDefault = true\ndisabledRules = ["github-pat"]\n')).toContain('extend.disabledRules');
+  expect(gitleaksRulesProblem('[extend]\nuseDefault = true\ndisabledRules = "github-pat"\n')).toContain('extend.disabledRules');
+  expect(gitleaksRulesProblem('[extend]\nuseDefault = true\ndisabledRules = []\n')).toBeNull();
+  expect(gitleaksRulesProblem(DEFAULT)).toBeNull();
+});

@@ -27,7 +27,6 @@ export {
   buildAdapterSet,
   missingControls,
   StackAdapterSet,
-  stackSource,
   type AdapterSetOptions,
   type Control,
 } from './detect.js';
@@ -52,6 +51,7 @@ export {
   markersIn,
   newFindings,
   NODE_SOURCE,
+  namesSourceInterpreter,
   parseGitleaksReport,
   PYTHON_SOURCE,
   gitleaksSecrets,
@@ -59,6 +59,9 @@ export {
   SCAN_PROOF_DIR,
   SCAN_PROOF_FILE,
   SCAN_PROOF_FILES,
+  SCAN_SET_ASIDE_DIR,
+  semgrepParts,
+  SOURCE_EXTENSIONS,
   SECRET_SCAN_IMAGE,
   SECRET_SCANNER,
   secretFingerprint,
@@ -91,3 +94,4 @@ export { PIP_INSTALLER, PYPI_REGISTRIES, PYTHON_IMAGE, UV_INSTALLER } from './py
 export { PYTEST_BOOTSTRAP, PytestAdapter } from './python/framework.js';
 export { CoveragePyAdapter, type CoveragePyOptions } from './python/coverage.js';
 export { PYTEST_DEFAULTS, pytestMajor, type PytestMajor, type PytestRules } from './python/config.js';
+export { SECRET_SCAN_DEFAULT_RULES } from './secret-rules.js';
