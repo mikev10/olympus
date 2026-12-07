@@ -4027,6 +4027,30 @@ judging its own family shares its blind spots. This unit makes that easy to
 satisfy on a first run; it does not change the rule or what is recorded
 when one family fills every seat.
 
+The first bullet is delivered by the readiness scan: `readiness --manifest`
+runs the manifest's security checks in the host, with the sandbox, image,
+and limits a run's base scan uses, which `init` does not have (D-R64-04).
+The hosted-previews section is in the README, which is the getting-started
+guide until R42 changes that.
+
+**Out of scope:** a refusal at admission, or a lower readiness ceiling, for
+a security check that does not finish: this unit reports and changes no
+gate; running the repository's install for the pre-check; any check that is
+not a security check; changing which seats a second family may fill, what is
+recorded when one family fills every seat, or the rule itself; writing any
+secret; the identity the runtime's commits carry, and any setting on a
+preview host; detecting a preview host from the repository; whether the
+example policy grants planning (#256), which waits on the maintainer.
+
+**Done when:** `pnpm typecheck`, `pnpm lint`, `pnpm test`, and
+`pnpm conformance` pass, with an assertion for each of the first two bullets
+that fails when its behaviour is deleted (I8), and the README holds the
+third.
+
+**Gate paths:** `packages/conformance/`, for those assertions. The pull
+request carries `gate-change`, and the squash body carries
+`Gate-Change: acknowledged`.
+
 ### R65 — Start-up checks every key the host holds
 
 Issue [#239](https://github.com/mikev10/olympus/issues/239). R55 made the host refuse a model key its provider rejects.
