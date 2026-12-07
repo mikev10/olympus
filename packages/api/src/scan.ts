@@ -139,8 +139,8 @@ async function firstLine(path: string): Promise<string> {
 /**
  * The source under `root`, as sorted `/`-separated paths: every file and
  * link whose extension is one the runtime knows, whatever its case, and
- * every file with no extension whose first line names an interpreter of one
- * (R85, D-R85-05). No manifest is read: a `.py` script in a repository with
+ * every other file whose first line names an interpreter of one, with no
+ * extension or with one the runtime does not know (R85, D-R85-05, D-R85-17). No manifest is read: a `.py` script in a repository with
  * only a `package.json` is source, and so is `bin/cli` with `#!/usr/bin/env
  * node`. A file named `UP.TS` is source as `up.ts` is (R83). A link named as
  * source is source: the copy holds it as a link, a runtime can load it by
@@ -153,7 +153,7 @@ async function sourceIn(root: string): Promise<string[]> {
   for (const entry of await entriesOf(root)) {
     const extension = extname(entry.path).toLowerCase();
     if (known.has(extension)) source.push(entry.path);
-    else if (extension === '' && !entry.link && namesSourceInterpreter(await firstLine(join(root, ...entry.path.split('/'))))) source.push(entry.path);
+    else if (!entry.link && namesSourceInterpreter(await firstLine(join(root, ...entry.path.split('/'))))) source.push(entry.path);
   }
   return source;
 }

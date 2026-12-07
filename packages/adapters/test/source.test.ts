@@ -33,6 +33,8 @@ test('a first line names source when it is #! and an interpreter of a stack the 
     '#!/usr/bin/env node', '#!/usr/bin/node', '#!/usr/bin/env nodejs', '#! /usr/bin/env python3', '#!/usr/bin/python', '#!/usr/local/bin/python3.12',
     '#!/usr/bin/env -S node --experimental-vm-modules', '#!/usr/bin/env NODE_ENV=production node', '#!/usr/bin/env -S deno run', '#!/usr/bin/env bun',
     '#!/usr/bin/env ts-node', '#!/usr/bin/env tsx', '#!/usr/bin/env pypy3', '#!/usr/bin/env python2.7',
+    // An option of env that takes a word of its own, and a quoted -S string (R85 review, codex-2, gemini-4).
+    '#!/usr/bin/env -S -u FOO node', '#!/usr/bin/env -u FOO python3', '#!/usr/bin/env -C /srv node', '#!/usr/bin/env --chdir /srv -S node', '#!/usr/bin/env -S "node" --no-warnings', '#!/usr/bin/env -Snode',
   ]) expect(namesSourceInterpreter(line), line).toBe(true);
   for (const line of [
     '', 'const x = 1;', '#!/bin/sh', '#!/usr/bin/env bash', '# !/usr/bin/env node', '#!/usr/bin/env', '#!/usr/bin/env ruby', '#!/usr/bin/nodeish', '#!/usr/bin/env pythonista',
@@ -97,4 +99,14 @@ test('a secret-scan configuration that turns default rules off is refused, and a
   expect(gitleaksRulesProblem('[extend]\nuseDefault = true\ndisabledRules = "github-pat"\n')).toContain('extend.disabledRules');
   expect(gitleaksRulesProblem('[extend]\nuseDefault = true\ndisabledRules = []\n')).toBeNull();
   expect(gitleaksRulesProblem(DEFAULT)).toBeNull();
+});
+
+// gitleaks reads a key in any case: `[[RULES]]` replaced github-pat in the pinned image (R85 review, gemini-1).
+test('a secret-scan configuration is read as gitleaks reads it, a key in any case', () => {
+  expect(gitleaksRulesProblem(`${DEFAULT}\n[[RULES]]\nid = "github-pat"\nregex = '''never'''\n`)).toContain('the default rule github-pat');
+  expect(gitleaksRulesProblem(`${DEFAULT}\n[[rules]]\nID = "github-pat"\nregex = '''never'''\n`)).toContain('the default rule github-pat');
+  expect(gitleaksRulesProblem('[extend]\nuseDefault = true\ndisabledrules = ["github-pat"]\n')).toContain('extend.disabledRules');
+  expect(gitleaksRulesProblem('[EXTEND]\nuseDefault = true\nDISABLEDRULES = ["github-pat"]\n')).toContain('extend.disabledRules');
+  expect(gitleaksRulesProblem(`${DEFAULT}\n[[rules]]\nid = "mine"\nregex = '''a'''\n\n[[Rules]]\nid = "github-pat"\nregex = '''b'''\n`)).toContain('differ only in case');
+  expect(gitleaksRulesProblem(`${DEFAULT}\n[[RULES]]\nid = "my-own-token"\nregex = '''MYCO-[0-9]{12}'''\n`)).toBeNull();
 });

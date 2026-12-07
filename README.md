@@ -410,8 +410,9 @@ and `.cts`. A refusal names a file that was not read.
 
 Source is every `.ts`, `.js` and `.py` file and their variants, wherever it
 is, whatever the extension's case, and whatever manifest the repository
-has. A script with no extension is source when its first line is `#!`
-naming `node`, `python`, `deno`, `bun`, `ts-node`, `tsx` or `pypy`. So a
+has. Any other file is source when its first line is `#!` naming `node`,
+`python`, `deno`, `bun`, `ts-node`, `tsx` or `pypy`, directly or through
+`env`, whether it has no extension or one such as `.dat`. So a
 Node.js repository with a helper `.py` script needs rules that read Python,
 and the rules `init` writes read all three languages. A link named as
 source counts as source, and Semgrep follows no link, so a tree that holds
@@ -420,11 +421,18 @@ one is refused.
 What these checks do not show:
 
 - Whether a rule is any good. A rule that reads a file and matches nothing
-  passes, and so does an allowlist of a value that is a real secret.
+  passes, and so does an allowlist of a value that is a real secret, or
+  of every line but the one the runtime seeds.
 - A file in a language the runtime does not know, such as `.rb` or `.sh`,
-  and a script whose extension is not one of the above, are not source.
-- Semgrep parses a script with no extension only when it is executable.
-  One that is not is held to any rule that read it, as `.mts` is.
+  is not source, and neither is a file run by naming it to an interpreter
+  that has neither a source extension nor a `#!` line.
+- Semgrep parses a script named by its first line only when it is
+  executable. One that is not is held to any rule that read it, as `.mts`
+  is, so a text rule can be all that read it.
+- The secret scan is proved by path, not by content. gitleaks skips a file
+  whose first bytes are an archive's or a PDF's, whatever its name, and
+  reads no link, so neither those bytes nor a link's own target text is
+  scanned.
 
 A finding the change adds fails the run; one the base already had does not.
 

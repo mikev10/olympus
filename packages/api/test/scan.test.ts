@@ -230,13 +230,18 @@ test('a file in a language no manifest names is source, wherever it is', async (
   expect((await scanWith({ ...NODE, 'docs/requirements.txt': 'sphinx\n' }, reads('src/app.js'), RULES)).outcome.ok).toBe(true);
 });
 
-test('a script with no extension is source when its first line names an interpreter the runtime knows', async () => {
-  const files = { ...NODE, 'bin/cli': '#!/usr/bin/env node\nmodule.exports = 1;\n', 'bin/task': '#!/usr/bin/env python3\nx = 1\n', 'bin/build': '#!/bin/sh\necho x\n', LICENSE: 'MIT\n', 'notes.txt': '#!/usr/bin/env node\n' };
+// Whatever its extension: the pinned Semgrep reads an executable data/payload.dat that names node (R85 review, gemini-5).
+test('a file is source when its first line names an interpreter the runtime knows, with no extension or one the runtime does not know', async () => {
+  const files = { ...NODE, 'bin/cli': '#!/usr/bin/env node\nmodule.exports = 1;\n', 'bin/task': '#!/usr/bin/env python3\nx = 1\n', 'bin/build': '#!/bin/sh\necho x\n', LICENSE: 'MIT\n', 'data/payload.dat': '#!/usr/bin/env node\n', 'notes.txt': 'node\n' };
   const refused = await scanWith(files, reads('src/app.js'), RULES);
   expect(refused.outcome).toMatchObject({ ok: false, at: 'exec' });
-  if (!refused.outcome.ok) expect(refused.outcome.reason).toContain('did not scan 2 of the 3 source files the tree holds, bin/cli among them');
+  if (!refused.outcome.ok) expect(refused.outcome.reason).toContain('did not scan 3 of the 4 source files the tree holds, bin/cli among them');
   await fresh();
-  expect((await scanWith(files, reads('src/app.js', 'bin/cli', 'bin/task'), RULES)).outcome.ok).toBe(true);
+  const partly = await scanWith(files, reads('src/app.js', 'bin/cli', 'bin/task'), RULES);
+  expect(partly.outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!partly.outcome.ok) expect(partly.outcome.reason).toContain('did not scan 1 of the 4 source files the tree holds, data/payload.dat among them');
+  await fresh();
+  expect((await scanWith(files, reads('src/app.js', 'bin/cli', 'bin/task', 'data/payload.dat'), RULES)).outcome.ok).toBe(true);
 });
 
 test('a secret scan that reports the root\'s seed and not one under the seeded directory is refused, describing the seed and not naming it', async () => {

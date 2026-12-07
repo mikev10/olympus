@@ -145,6 +145,17 @@ function isTable(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** `table` with every key in lower case, or undefined where two of its keys differ only in case. */
+function folded(table: Record<string, unknown>): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(table)) {
+    const lower = key.toLowerCase();
+    if (Object.hasOwn(out, lower)) return undefined;
+    out[lower] = value;
+  }
+  return out;
+}
+
 /** Whether `value` is a non-empty list whose every entry is a table with an `id`: what both scanners call their rules. */
 function ruleList(value: unknown): 'none' | 'malformed' | 'some' {
   if (value === undefined || value === null) return 'none';
@@ -168,13 +179,18 @@ export function gitleaksRulesProblem(config: string): string | null {
   } catch {
     return 'are not TOML';
   }
-  const rules = ruleList(document.rules);
+  // gitleaks reads a key in any case, so what is refused is read that way too: `[[RULES]]` replaces a default rule as `[[rules]]` does (R85 review, gemini-1).
+  const top = folded(document);
+  const extend = top !== undefined && isTable(top.extend) ? folded(top.extend) : {};
+  const own = top !== undefined && Array.isArray(top.rules) ? top.rules.map((rule: unknown) => (isTable(rule) ? folded(rule) : rule)) : top?.rules;
+  if (top === undefined || extend === undefined || (Array.isArray(own) && own.includes(undefined))) return 'hold two keys that differ only in case, which gitleaks reads as one';
+  const rules = ruleList(own);
   if (rules === 'malformed') return 'hold an entry under `rules` that is not a rule with an id';
   // The seeded secret is one default rule's, so it shows nothing of a default rule that is gone (R85, D-R85-06).
-  const off = isTable(document.extend) ? document.extend.disabledRules : undefined;
+  const off = extend.disabledrules;
   if (off !== undefined && !(Array.isArray(off) && off.length === 0)) return 'turn rules of the default set off with `extend.disabledRules`, so nothing shows the default set finds what they report';
   const defaults = new Set(SECRET_SCAN_DEFAULT_RULES);
-  const replaced = (Array.isArray(document.rules) ? document.rules : []).map((rule: unknown) => (isTable(rule) ? rule.id : undefined)).find((id) => typeof id === 'string' && defaults.has(id));
+  const replaced = (Array.isArray(own) ? own : []).map((rule: unknown) => (isTable(rule) ? rule.id : undefined)).find((id) => typeof id === 'string' && defaults.has(id));
   if (typeof replaced === 'string') return `hold a rule under the id of the default rule ${replaced}, which replaces it, so nothing shows the default set finds what that rule reports`;
   if (isTable(document.extend) && document.extend.useDefault === true) return null;
   return rules === 'some' ? 'do not extend the default set, so nothing shows they can find a secret' : 'hold no rule and do not extend the default set';
@@ -365,9 +381,14 @@ export function namesSourceInterpreter(firstLine: string): boolean {
   if (!firstLine.startsWith('#!')) return false;
   const words = firstLine.slice(2).trim().split(/\s+/);
   const [first = ''] = words;
-  // `env` takes options and assignments before the command it runs.
-  const command = posix.basename(first) === 'env' ? words.slice(1).find((word) => !word.startsWith('-') && !word.includes('=')) ?? '' : first;
-  return SOURCE_INTERPRETER.test(posix.basename(command));
+  if (posix.basename(first) !== 'env') return SOURCE_INTERPRETER.test(posix.basename(first));
+  // `env` takes options, some with a word of their own (`-u NAME`, `-C DIR`), assignments, and a `-S` string, quoted or
+  // joined to it, before the command it runs. Which word is the command is not worked out: the line is source where any
+  // word but an assignment names an interpreter, so `env -u node sh` is read as source too (R85 review, codex-2, gemini-4).
+  return words.slice(1).some((word) => {
+    const bare = word.replace(/^-S/, '').replace(/["']/g, '');
+    return !bare.includes('=') && SOURCE_INTERPRETER.test(posix.basename(bare));
+  });
 }
 
 /** The directory a file the default rules' own path allowlist hides is moved under in the copy, by number, so its bytes are scanned (R85, D-R85-04). A tree whose root holds the name is refused. */

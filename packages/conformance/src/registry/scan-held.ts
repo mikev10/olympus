@@ -64,7 +64,7 @@ function hidden(reason: string | undefined, count: number | null, file: string):
 const HELD_TO_ITS_LANGUAGE = runtime({
   id: 'I5.static-analysis-holds-each-source-file-to-a-rule-of-its-language',
   title:
-    "the pinned Semgrep, run by the runtime, is refused naming the scanner and the file where a source file was read by no rule of its own language: a TypeScript rule that excludes a file beside a regex rule, a generic rule, or a regex rule scoped to .ts files, each of which lists that file as scanned; a regex rule alone over TypeScript; and a script with no extension, read as text beside rules for another language; and where a file is source by what it is and no rule read it: a .py script in a tree whose only manifest is a package.json, and a script with no extension whose first line names node. A language rule that reads every file beside the regex rule is not refused, nor are init's rules over .mts and .cts files, which no language rule can read, nor over the stray .py script, and each reports eval where it is (needs Docker)",
+    "the pinned Semgrep, run by the runtime, is refused naming the scanner and the file where a source file was read by no rule of its own language: a TypeScript rule that excludes a file beside a regex rule, a generic rule, or a regex rule scoped to .ts files, each of which lists that file as scanned; a regex rule alone over TypeScript; and a script with no extension, read as text beside rules for another language; and where a file is source by what it is and no rule read it: a .py script in a tree whose only manifest is a package.json, a script with no extension whose first line names node, and a tree holding a script whose first line names node after an option of env that takes a word, beside a script with an extension the runtime does not know. A .py script read by a regex rule beside rules for Node.js is refused as read by no rule of its language. A language rule that reads every file beside the regex rule is not refused, nor are init's rules over .mts and .cts files, which no language rule can read, nor over the stray .py script, nor are rules for Node.js over those two scripts, and each reports eval where it is (needs Docker)",
   timeoutMs: 1_800_000,
   run: async () => {
     const { stackManifest } = await api();
@@ -77,6 +77,8 @@ const HELD_TO_ITS_LANGUAGE = runtime({
         module: { ...node, 'legacy.cts': EVAL_MODULE, 'src/mod.mts': EVAL_MODULE },
         stray: { ...node, 'scripts/task.py': 'eval(input())\n' },
         script: { ...node, 'bin/cli': NODE_SCRIPT },
+        // R85 review, codex-2, gemini-4 and gemini-5: each is run by its first line, and the pinned Semgrep reads each under a JavaScript rule.
+        named: { ...node, 'bin/task': NODE_SCRIPT.replace('env node', 'env -S -u FOO node'), 'data/payload.dat': NODE_SCRIPT },
       };
       const roots = new Map<string, string>();
       for (const [name, files] of Object.entries(trees)) roots.set(name, await lay(join(base, name), files));
@@ -87,6 +89,8 @@ const HELD_TO_ITS_LANGUAGE = runtime({
       };
       // A language rule reads a script with no extension only where it is executable (run for R85).
       await chmod(join(root('script'), 'bin', 'cli'), 0o755);
+      await chmod(join(root('named'), 'bin', 'task'), 0o755);
+      await chmod(join(root('named'), 'data', 'payload.dat'), 0o755);
       type Expected = { readonly text: string } | { readonly unread: string } | { readonly found: readonly string[] };
       const cases: ReadonlyArray<readonly [string, string, string, Expected]> = [
         ['a TypeScript rule that excludes a file beside a regex rule', 'two', rules(EXCLUDES_B, TEXT_ALL), { text: 'src/b.ts' }],
@@ -96,10 +100,14 @@ const HELD_TO_ITS_LANGUAGE = runtime({
         ['a TypeScript rule that reads both files beside the regex rule', 'two', rules(READS_TYPESCRIPT, TEXT_ALL), { found: ['src/a.ts', 'src/b.ts'] }],
         ["init's rules over .mts and .cts files", 'module', initRules, { found: ['legacy.cts', 'src/app.ts', 'src/mod.mts'] }],
         ['rules for Node.js over a tree holding a .py script and no Python manifest', 'stray', NODE_LANGUAGES, { unread: 'scripts/task.py' }],
+        // R85 review, gemini-6: the probe lists a .py file, so a text rule does not stand in for a Python rule.
+        ['rules for Node.js beside a regex rule over the same tree', 'stray', `${NODE_LANGUAGES}${TEXT_ALL}`, { text: 'scripts/task.py' }],
         ["init's rules over the same tree", 'stray', initRules, { found: ['scripts/task.py', 'src/app.ts'] }],
         ['rules for TypeScript over a tree holding a node script with no extension', 'script', TYPESCRIPT, { unread: 'bin/cli' }],
         ['the same rules beside a regex rule', 'script', rules(READS_TYPESCRIPT, TEXT_ALL), { text: 'bin/cli' }],
         ['rules for Node.js over the same tree', 'script', NODE_LANGUAGES, { found: ['bin/cli', 'src/app.ts'] }],
+        ['rules for TypeScript over a tree holding a script named through env -u and one with an unknown extension', 'named', TYPESCRIPT, { unread: 'bin/task' }],
+        ['rules for Node.js over the same tree', 'named', NODE_LANGUAGES, { found: ['bin/task', 'data/payload.dat', 'src/app.ts'] }],
       ];
       for (const [index, [label, tree, pinned, expected]] of cases.entries()) {
         const outcome = await scan(provider, join(base, `scratch-${String(index)}`), root(tree), 'static-analysis', pinned);
@@ -173,7 +181,7 @@ const PROVED_AT_EVERY_PATH = runtime({
 const DEFAULT_RULE_REPLACED = runtime({
   id: 'I5.secret-scan-rules-that-replace-a-default-rule-are-refused',
   title:
-    "a secret-scan configuration that extends the default set and holds a rule under a default rule's id, which replaces that rule where the seeded secret of another cannot show it, is refused naming the rule at each point rules are admitted: a manifest's check at admission, a policy file's nightly scanner at load, and a nightly scanner of a policy that came by another way before its sandbox is provisioned; so is one that turns default rules off; the same rule under an id of its own is admitted at each; and the default rule ids the runtime holds are the ones the pinned gitleaks image holds (needs Docker)",
+    "a secret-scan configuration that extends the default set and holds a rule under a default rule's id, which replaces that rule where the seeded secret of another cannot show it, under a key in either case, is refused naming the rule at each point rules are admitted: a manifest's check at admission, a policy file's nightly scanner at load, and a nightly scanner of a policy that came by another way before its sandbox is provisioned; so is one that turns default rules off; the same rule under an id of its own is admitted at each; and the default rule ids the runtime holds are the ones the pinned gitleaks image holds (needs Docker)",
   timeoutMs: 600_000,
   run: async () => {
     const { securityProblems, SCANNERS, parsePolicyYaml } = await api();
@@ -183,7 +191,9 @@ const DEFAULT_RULE_REPLACED = runtime({
     const off = '[extend]\nuseDefault = true\ndisabledRules = ["aws-access-token"]\n';
     const check = (config: string): CheckSpec[] => [{ id: 'secret-scan', kind: 'secret-scan', image: SECRET_SCAN_IMAGE, config, required: true, timeoutMs: 120_000 }];
     const scanners = { secretScan: SCANNERS.secretScan, staticAnalysis: null };
-    for (const [config, why] of [[replaces, 'the default rule aws-access-token'], [off, 'extend.disabledRules']] as const) {
+    // gitleaks reads a key in any case: `[[RULES]]` replaced github-pat in the pinned image (R85 review, gemini-1).
+    const upper = replaces.replace('[[rules]]', '[[RULES]]');
+    for (const [config, why] of [[replaces, 'the default rule aws-access-token'], [upper, 'the default rule aws-access-token'], [off, 'extend.disabledRules'], [off.replace('disabledRules', 'disabledrules'), 'extend.disabledRules']] as const) {
       const refused = securityProblems(check(config), scanners);
       if (refused.length !== 1 || refused[0]?.path !== 'manifest.checks[0].config' || !refused[0].message.includes(why)) {
         throw new Error(`I5: admission said ${JSON.stringify(refused)} of a configuration that takes a default rule away`);
