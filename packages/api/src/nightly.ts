@@ -19,9 +19,9 @@
  * (D-A-SC-03, I2). Every field written is the runtime's.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFile, mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { AUDITORS, UNSUPPORTED_LOCKFILES, type AuditFinding, type DependencyAuditor } from '@olympus-ai/adapters';
+import { AUDITORS, INSTALLERS, UNSUPPORTED_LOCKFILES, type AuditFinding, type DependencyAuditor } from '@olympus-ai/adapters';
 import { checkFields, isReviewJobTemplate, type JobTemplateId, type NightlyScanner, type Policy, type RunId, type RunState, type TriggerSchedule, type VaultRef } from '@olympus-ai/core';
 import type { Finding, SecurityCheckSpec } from '@olympus-ai/integrity';
 import { materialize, resolveCommit } from '@olympus-ai/readiness';
@@ -30,6 +30,7 @@ import {
   isNoRunState, type IntegrityCoverage, type NightlyEntry, type NightlyFinding, type NightlyRecord, type NightlyRefusal,
   type NightlyReview, type ObservationCoverage, type RateSnapshot, type RecordDriftProblem, type SecurityCoverage, type Vault,
 } from '@olympus-ai/vault';
+import { installInput } from './install.js';
 import type { Intake } from './intake.js';
 import type { CheckReader } from './observation-plan.js';
 import { recordSignal, walkHistory } from './observe.js';
@@ -437,7 +438,16 @@ export class NightlyJobs {
       return { ok: false, cause: 'advisory-unreachable', detail: `the policy grants ${advisoryHost}, and the ${auditor.stack} audit reads ${auditor.advisoryHost}; no sandbox was provisioned`, egress: null };
     }
     await mkdir(scratch, { recursive: true });
-    for (const name of auditor.files) if (root.has(name)) await copyFile(join(tree, name), join(scratch, name));
+    // A settings file reaches the audit as it reaches the install of the same lockfile: the keys its installer keeps.
+    // pnpm reads which advisories to leave out of its report from that file (run in the pinned image; external review of R84, gemini-2).
+    const settings = INSTALLERS.find((installer) => installer.lockfile === auditor.lockfile && installer.kept !== null);
+    for (const name of auditor.files) {
+      if (!root.has(name)) continue;
+      const bytes = await readFile(join(tree, name));
+      const copy = settings !== undefined && settings.kept?.file === name ? installInput(settings, name, bytes) : ({ ok: true, bytes } as const);
+      if (!copy.ok) return { ok: false, cause: 'audit-failed', detail: `no sandbox was provisioned: ${copy.reason}`, egress: null };
+      await writeFile(join(scratch, name), copy.bytes);
+    }
     const lockfileText = await readFile(join(scratch, auditor.lockfile), 'utf8');
     const spec: SandboxSpec = {
       image: auditor.image,

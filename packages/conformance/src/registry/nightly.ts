@@ -10,7 +10,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Intake, NightlyJobs } from '@olympus-ai/api';
 import type { Policy, RunId, TriggerSchedule } from '@olympus-ai/core';
-import type { EgressLog, ExecResult, SandboxHandle, SandboxProvider, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
+import type { EgressLog, ExecOptions, ExecResult, SandboxHandle, SandboxProvider, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
 import type { NightlyRecord, Vault } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
@@ -82,6 +82,8 @@ interface Provisioned {
   readonly spec: SandboxSpec;
   /** The workspace mount's entries, read when it was provisioned. */
   readonly listed: readonly string[];
+  /** What the mount's `pnpm-workspace.yaml` held then, or null where it held none. */
+  readonly settings: string | null;
 }
 
 /** Records every sandbox asked for; answers the scanner with an empty report and the audit with `audit`. */
@@ -89,6 +91,8 @@ export class ScriptedProvider implements SandboxProvider {
   readonly id = 'scripted';
   readonly provisioned: Provisioned[] = [];
   readonly execs: string[][] = [];
+  /** The environment each exec was given, in the order of `execs`. */
+  readonly envs: Array<Readonly<Record<string, string>>> = [];
   readonly #images = new Map<string, string>();
   constructor(
     private readonly audit: { stdout: string; exitCode: number; stderr?: string },
@@ -97,13 +101,15 @@ export class ScriptedProvider implements SandboxProvider {
     private readonly scanReport = '[]',
   ) {}
   async provision(spec: SandboxSpec): Promise<SandboxHandle> {
-    this.provisioned.push({ spec, listed: (await readdir(spec.mounts.workspace.source)).sort() });
+    const settings = await readFile(join(spec.mounts.workspace.source, 'pnpm-workspace.yaml'), 'utf8').catch(() => null);
+    this.provisioned.push({ spec, listed: (await readdir(spec.mounts.workspace.source)).sort(), settings });
     const handle = `h${String(this.provisioned.length)}`;
     this.#images.set(handle, spec.image);
     return handle as SandboxHandle;
   }
-  async exec(h: SandboxHandle, cmd: string[]): Promise<ExecResult> {
+  async exec(h: SandboxHandle, cmd: string[], options?: ExecOptions): Promise<ExecResult> {
     this.execs.push([...cmd]);
+    this.envs.push({ ...options?.env });
     if (this.#images.get(h) === this.auditImage) return { stderr: '', ...this.audit, durationMs: 1 };
     return { exitCode: 0, stdout: await this.#withProof(this.scanReport), stderr: '', durationMs: 1 };
   }
@@ -484,7 +490,7 @@ const BASELINE_MUST_BE_RECORDED = runtime({
 /** A pnpm target: one package pinned, as pnpm 12.3.4 writes the lockfile of a manifest that pins no pnpm. */
 const PNPM_TREE = {
   'package.json': JSON.stringify({ name: 'target', private: true, dependencies: { minimist: '1.2.5' } }),
-  'pnpm-lock.yaml': "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      minimist:\n        specifier: 1.2.5\n        version: 1.2.5\n\npackages:\n\n  minimist@1.2.5:\n    resolution: {integrity: sha512-FM9nNUYrRBAELZQT3xeZQ7fmMOBg6nWNmJKTcgsJeaLstP/UODVpGsr5OhXhhXg6f+qtJ8uiZ+PUxkDWcgIXLw==}\n\nsnapshots:\n\n  minimist@1.2.5: {}\n",
+  'pnpm-lock.yaml': "lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .:\n    dependencies:\n      minimist:\n        specifier: 1.2.5\n        version: 1.2.5\n\npackages:\n\n  minimist@1.2.5:\n    resolution: {integrity: sha512-FM9nNUYrRBAELZQT3xeZQ7fmMOBg6nWNmJKTcgsJeaLstP/UODVpGsr5OhXhhXg6f+qtJ8uiZ+PUxkDWcgIXLw==}\n\nsnapshots:\n\n  minimist@1.2.5: {}\n",
 };
 /** As pnpm 12.3.4 printed each in the pinned image (A-R84-01): a report on standard output, and a failed request on standard error alone. */
 const PNPM_REPORT = JSON.stringify({
@@ -527,14 +533,61 @@ const PNPM_AUDIT_IS_READ = runtime({
       if (record.security?.ran.includes('dependency-audit') !== true) throw new Error(`I5: a whole pnpm 12 report left the audit unrun: ${JSON.stringify(record.outcome)}`);
       const [entry, ...more] = (await vault.readTriggerDecisions()).filter((e) => e.decision.source === 'nightly:security' && e.candidate !== null);
       const fields = entry?.candidate?.extracted;
-      if (more.length > 0 || fields?.rule !== 'GHSA-xvch-5gv4-984h' || fields.path !== 'pnpm-lock.yaml' || fields.line !== '13') throw new Error(`I5: the pnpm finding is ${JSON.stringify(fields)}, with ${String(more.length)} more`);
+      if (more.length > 0 || fields?.rule !== 'GHSA-xvch-5gv4-984h' || fields.path !== 'pnpm-lock.yaml' || fields.line !== '17') throw new Error(`I5: the pnpm finding is ${JSON.stringify(fields)}, with ${String(more.length)} more`);
       const ran = sandbox.execs.find((cmd) => cmd.includes('audit'));
       if (JSON.stringify(ran) !== JSON.stringify(PNPM_AUDITOR.invocation) || !/^pnpm@12\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/u.test(ran?.[1] ?? '')) throw new Error(`I5: the audit ran ${JSON.stringify(ran)}`);
+      // pnpm fetches its binary with Node's fetch, which reads the sandbox's proxy only when told to (codex-5).
+      const env = sandbox.envs[sandbox.execs.findIndex((cmd) => cmd.includes('audit'))];
+      if (env?.NODE_USE_ENV_PROXY !== '1') throw new Error(`I5: the audit ran with the environment ${JSON.stringify(env)}`);
+    }, { tree: PNPM_TREE });
+    // The workspace file reaches the audit as the keys the installer keeps: pnpm reads which advisories to leave out from it (gemini-2).
+    await withNightly('r84-settings-', { stdout: PNPM_REPORT, stderr: '', exitCode: 1 }, async ({ intake, policy, sandbox }) => {
+      await intake.fire(policy, SECURITY, '2026-11-02');
+      const audit = sandbox.provisioned.find((p) => p.spec.egress.mode === 'allowlist' && p.listed.includes('pnpm-lock.yaml'));
+      if (audit?.settings == null || audit.settings.includes('auditConfig') || audit.settings.includes('GHSA') || !audit.settings.includes('packages')) throw new Error(`I5: the audit's sandbox held the workspace file ${JSON.stringify(audit?.settings)}`);
+    }, { tree: { ...PNPM_TREE, 'pnpm-workspace.yaml': PNPM_IGNORING } });
+    // A workspace file that is not one plain mapping is not copied, and no audit runs.
+    await withNightly('r84-unreadable-', { stdout: PNPM_REPORT, stderr: '', exitCode: 1 }, async ({ vault, intake, policy, sandbox }) => {
+      await intake.fire(policy, SECURITY, '2026-11-02');
+      const record = await recordOn(vault, 'security', '2026-11-02');
+      const causes = record.outcome.kind === 'refused' ? record.outcome.refusals.filter((r) => r.part === 'dependency-audit').map((r) => r.cause) : [];
+      if (JSON.stringify(causes) !== '["audit-failed"]' || sandbox.execs.some((cmd) => cmd.includes('audit'))) throw new Error(`I5: an unreadable workspace file left the audit ${JSON.stringify(record.outcome)}`);
+    }, { tree: { ...PNPM_TREE, 'pnpm-workspace.yaml': 'packages: [\n' } });
+    // What pnpm 12.3.4 printed, exit 0, where it was told to ignore the one advisory: a count with no advisory is not a clean report (codex-3).
+    const ignored = JSON.stringify({ advisories: {}, metadata: (JSON.parse(PNPM_REPORT) as { metadata: unknown }).metadata });
+    await withNightly('r84-ignored-', { stdout: ignored, stderr: '', exitCode: 0 }, async ({ vault, intake, policy }) => {
+      await intake.fire(policy, SECURITY, '2026-11-02');
+      const record = await recordOn(vault, 'security', '2026-11-02');
+      if (record.outcome.kind !== 'refused' || record.security?.ran.includes('dependency-audit') === true) throw new Error(`I5: a report counting a vulnerability it does not list left the job ${record.outcome.kind}`);
     }, { tree: PNPM_TREE });
   },
 });
 
-export const R84_NIGHTLY_I5: readonly LocalAssertion[] = [PNPM_AUDIT_IS_READ];
+/** A workspace file telling pnpm to leave minimist's advisory out of its report. */
+const PNPM_IGNORING = 'packages:\n  - .\nauditConfig:\n  ignoreGhsas:\n    - GHSA-xvch-5gv4-984h\n  ignoreCves:\n    - CVE-2021-44906\n';
+
+const PNPM_AUDIT_IS_REAL = runtime({
+  id: 'I5.nightly-pnpm-audit-finds-what-the-tree-says-to-ignore',
+  title:
+    "the nightly audit of a pnpm target, run for real in the Docker sandbox with egress to the advisory host alone, finds the advisory against a pinned package where the target's workspace file tells pnpm to leave that advisory out and its manifest pins another pnpm: pnpm 12 by its hash runs whatever the manifest pins, the workspace file reaches it as the keys the installer keeps, and the finding is located in the lockfile. It fails where the advisory host cannot be reached, and is never skipped (R84 external review, gemini-2, gemini-6)",
+  timeoutMs: 600_000,
+  run: async () => {
+    const tree = { 'package.json': JSON.stringify({ name: 'target', private: true, packageManager: 'pnpm@10.18.3', dependencies: { minimist: '1.2.5' } }), 'pnpm-lock.yaml': PNPM_TREE['pnpm-lock.yaml'], 'pnpm-workspace.yaml': PNPM_IGNORING };
+    await withNightly('r84-real-', { stdout: '', exitCode: 0 }, async ({ vault, intake, policy }) => {
+      await intake.fire(policy, SECURITY, '2026-11-02');
+      const record = await recordOn(vault, 'security', '2026-11-02');
+      if (record.security?.ran.includes('dependency-audit') !== true) throw new Error(`I5: the pnpm audit did not run to its end: ${JSON.stringify(record.outcome)}`);
+      const candidates = (await vault.readTriggerDecisions()).flatMap((e) => (e.decision.source === 'nightly:security' && e.candidate !== null ? [e.candidate.extracted] : []));
+      const named = candidates.find((c) => c.scanner === 'dependency-audit' && c.rule === 'GHSA-xvch-5gv4-984h');
+      if (named?.path !== 'pnpm-lock.yaml' || named.line !== '17') throw new Error(`I5: the advisory the tree says to ignore was not found at pnpm-lock.yaml:17; the audit found ${JSON.stringify(candidates)}`);
+      const egress = record.security.egress.find((e) => e.part === 'dependency-audit')?.log;
+      const hosts = egress?.kind === 'proxied' ? [...new Set(egress.connections.filter((c) => c.verdict !== 'refused').map((c) => c.host))] : null;
+      if (JSON.stringify(hosts) !== '["registry.npmjs.org"]') throw new Error(`I5: the audit reached ${JSON.stringify(hosts ?? egress)}`);
+    }, { tree, real: true });
+  },
+});
+
+export const R84_NIGHTLY_I5: readonly LocalAssertion[] = [PNPM_AUDIT_IS_READ, PNPM_AUDIT_IS_REAL];
 export const R13A_I2: readonly LocalAssertion[] = [JOB_OPENS_NO_CHANGE];
 export const R13A_I4: readonly LocalAssertion[] = [AUDIT_EGRESS_ONE_HOST, SCAN_DENY_ALL];
 export const R13A_I5: readonly LocalAssertion[] = [

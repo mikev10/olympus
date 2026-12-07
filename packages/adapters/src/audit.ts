@@ -71,8 +71,32 @@ function ruleOf(url: unknown, ghsa: unknown, id: unknown): string | undefined {
 /** A failed request, as npm and pnpm print one: the request, or a network error code. */
 const REQUEST_FAILED = /request to |ECONNREFUSED|ECONNRESET|EAI_AGAIN|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|getaddrinfo|socket hang up|\b40[37]\b/u;
 
-/** A failed request as pnpm 12 prints one, on standard error, with nothing on standard output (A-R84-01). */
-const PNPM_REQUEST_FAILED = /error sending request|dns error|tcp connect error|tunnel error|Failed to request the audit endpoint/u;
+/**
+ * A failed advisory request as pnpm 12 prints one, on standard error, with
+ * nothing on standard output (A-R84-01): the audit's own error code, and
+ * under it a request that was not sent. Either alone is another failure: the
+ * code also heads a response the host did send, and the words also describe
+ * a request for something else (external review of R84, codex-4, gemini-3).
+ * pnpm wraps the text in a drawn box, so it is read with the box removed.
+ */
+const PNPM_AUDIT_REQUEST = /\bERR_PNPM_AUDIT_BAD_RESPONSE\b/u;
+const PNPM_NOT_SENT = /error sending request|dns error|tcp connect error|tunnel error/u;
+function pnpmRequestFailed(stderr: string): boolean {
+  const flat = stderr.replace(/[\u2500-\u257F\u25B6\u00D7]/gu, ' ').replace(/\s+/gu, ' ');
+  return PNPM_AUDIT_REQUEST.test(flat) && PNPM_NOT_SENT.test(flat);
+}
+
+/**
+ * Whether a report's own count of vulnerabilities agrees with its having no
+ * advisory. pnpm 12 counts every vulnerability it was told of and lists only
+ * those its settings did not tell it to ignore, so a report with a count and
+ * no advisory is one something was left out of, never a clean one (run in
+ * the pinned image; external review of R84, codex-3, gemini-2).
+ */
+function countsNothing(metadata: Record<string, unknown>): boolean {
+  const counts = metadata.vulnerabilities;
+  return isRecord(counts) && Object.values(counts).every((count) => count === 0);
+}
 
 /** Whether an output that is not a whole report says the advisory request failed. */
 function unreachable(stdout: string, parsed: unknown): boolean {
@@ -158,7 +182,7 @@ export const PNPM_AUDITOR: DependencyAuditor = Object.freeze({
   parse(stdout: string, exitCode: number, lockfileText: string, stderr: string) {
     const parsed = parseJson(stdout);
     if (!isRecord(parsed) || Object.hasOwn(parsed, 'error') || !isRecord(parsed.advisories) || !isRecord(parsed.metadata)) {
-      return { ok: false, unreachable: unreachable(stdout, parsed) || PNPM_REQUEST_FAILED.test(stderr) } as const;
+      return { ok: false, unreachable: unreachable(stdout, parsed) || pnpmRequestFailed(stderr) } as const;
     }
     const findings = new Map<string, AuditFinding>();
     for (const advisory of Object.values(parsed.advisories)) {
@@ -173,6 +197,7 @@ export const PNPM_AUDITOR: DependencyAuditor = Object.freeze({
       const line = version === null ? null : lineOf(lockfileText, new RegExp(`^\\s+['"]?/?${escape(name)}@${escape(version)}(?:\\(.*\\))?['"]?:\\s*$`, 'u'));
       findings.set(print, { rule, packageName: name, line, fingerprint: print });
     }
+    if (findings.size === 0 && !countsNothing(parsed.metadata)) return { ok: false, unreachable: false } as const;
     return judged(exitCode, [...findings.values()]);
   },
 });

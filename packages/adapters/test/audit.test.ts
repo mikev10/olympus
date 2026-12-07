@@ -99,6 +99,26 @@ describe('pnpm audit', () => {
     expect(PNPM_AUDITOR.parse('', 1, PNPM_LOCK, 'Error: ERR_PNPM_BAD_PM_VERSION\n')).toEqual({ ok: false, unreachable: false });
   });
 
+  test('codex-4, gemini-3: only the audit\'s own request, not sent, is unreachable', () => {
+    // The words alone: a lockfile pnpm echoes, or a request for something else.
+    expect(PNPM_AUDITOR.parse('', 1, PNPM_LOCK, 'Error: ERR_PNPM_BROKEN_LOCKFILE\n  dns error: [\n')).toEqual({ ok: false, unreachable: false });
+    expect(PNPM_AUDITOR.parse('', 1, PNPM_LOCK, 'error sending request for url (https://example.invalid/pnpm)\n')).toEqual({ ok: false, unreachable: false });
+    // The code alone: the host answered, with something that is not a report.
+    expect(PNPM_AUDITOR.parse('', 1, PNPM_LOCK, 'Error: ERR_PNPM_AUDIT_BAD_RESPONSE\n  × The audit endpoint responded with 500\n')).toEqual({ ok: false, unreachable: false });
+    // pnpm wraps its message to the terminal's width: the words are found across a break in the box.
+    const wrapped = 'Error: ERR_PNPM_AUDIT_BAD_RESPONSE\n  × Failed to request the audit endpoint: error sending\n  │ request for url\n  ╰─▶ tcp connect\n      error\n';
+    expect(PNPM_AUDITOR.parse('', 1, PNPM_LOCK, wrapped)).toEqual({ ok: false, unreachable: true });
+  });
+
+  test('codex-3, gemini-2: a report that counts a vulnerability and lists no advisory is not a whole report', () => {
+    // As pnpm 12.3.4 printed it, exit 0, where the workspace file told it to ignore the one advisory.
+    const ignored = JSON.stringify({ advisories: {}, metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 1 }, dependencies: 1, devDependencies: 0, optionalDependencies: 0, totalDependencies: 1 } });
+    expect(PNPM_AUDITOR.parse(ignored, 0, PNPM_LOCK, '')).toEqual({ ok: false, unreachable: false });
+    expect(PNPM_AUDITOR.parse(JSON.stringify({ advisories: {}, metadata: {} }), 0, PNPM_LOCK, '')).toEqual({ ok: false, unreachable: false });
+    const clean = JSON.stringify({ advisories: {}, metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 }, dependencies: 1, devDependencies: 0, optionalDependencies: 0, totalDependencies: 1 } });
+    expect(PNPM_AUDITOR.parse(clean, 0, PNPM_LOCK, '')).toEqual({ ok: true, findings: [] });
+  });
+
   test('A-R84-01: standard error never yields or hides a finding', () => {
     expect(PNPM_AUDITOR.parse(PNPM_REPORT, 1, PNPM_LOCK, PNPM_UNREACHABLE)).toMatchObject({ ok: true, findings: [{ packageName: 'minimist' }] });
     expect(PNPM_AUDITOR.parse('', 0, PNPM_LOCK, PNPM_REPORT).ok).toBe(false);
