@@ -378,11 +378,35 @@ list. A scan that runs no rule finds nothing whatever the tree holds.
 A scan that could find nothing is refused too, when it runs. The runtime
 seeds a secret gitleaks' default rules report into the copy it scans, and a
 config whose scan does not report it, such as one that allowlists every
-match, is refused. Semgrep's report says which files it scanned, and rules
-that cover none of the repository's source (`.ts`, `.js` and their variants
-with a `package.json`, `.py` in a Python project) are refused. Semgrep reads
-every directory of the copy, `test/`, `dist/` and `build/` included, and
-files of any size. A partly covered tree is not refused (#321).
+match, is refused. Semgrep reads every directory of the copy, `test/`,
+`dist/` and `build/` included, and files of any size.
+
+So is a scan that read part of the tree. Semgrep's report says which files
+it scanned, and rules that leave any source file out of it are refused,
+naming a file that was not read. Source is `.ts`, `.js` and their variants
+where the repository holds a `package.json`, and `.py` where it holds a
+`pyproject.toml` or a requirements file, at any depth and whatever the
+extension's case. The pinned Semgrep reads `.mts`, `.cts` and an upper-case
+extension under no language, so a repository that holds one needs a rule
+that reads it, such as the `regex` rule `init` writes for `.mts` and `.cts`.
+The secret is seeded at the root of the copy and once for every source
+extension under a directory, so a gitleaks path allowlist that hides
+subdirectories or a kind of source is refused; one for a directory of
+fixtures is not. A link named as source counts as source, and Semgrep
+follows no link, so a tree that holds one is refused.
+
+What these checks do not show:
+
+- The list is of files any rule read. One rule that reads every file, such
+  as a `regex` rule with no `paths`, puts on it a file a language rule
+  skips (#350).
+- The seeds sample paths. An allowlist of a path no seed sits at, such as
+  an upper-case extension, a directory two levels down, or `.json` files,
+  is not refused (#351), and neither is the default rules' own path
+  allowlist (#345).
+- A file in a language no manifest names, such as a `.py` script in a
+  repository with only a `package.json`, and a script with no extension,
+  are not source (#352).
 
 A finding the change adds fails the run; one the base already had does not.
 
