@@ -384,8 +384,21 @@ that reads it, such as the `regex` rule `init` writes for `.mts` and `.cts`.
 The secret is seeded at the root of the copy and once for every source
 extension under a directory, so a gitleaks path allowlist that hides
 subdirectories or a kind of source is refused; one for a directory of
-fixtures is not. The default rules' own path allowlist is not covered
-(#345).
+fixtures is not. A link named as source counts as source, and Semgrep
+follows no link, so a tree that holds one is refused.
+
+What these checks do not show:
+
+- The list is of files any rule read. One rule that reads every file, such
+  as a `regex` rule with no `paths`, puts on it a file a language rule
+  skips (#350).
+- The seeds sample paths. An allowlist of a path no seed sits at, such as
+  an upper-case extension, a directory two levels down, or `.json` files,
+  is not refused (#351), and neither is the default rules' own path
+  allowlist (#345).
+- A file in a language no manifest names, such as a `.py` script in a
+  repository with only a `package.json`, and a script with no extension,
+  are not source (#352).
 
 A finding the change adds fails the run; one the base already had does not.
 
