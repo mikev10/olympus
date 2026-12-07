@@ -6,7 +6,7 @@
  * seating it (#209). Each assertion fails when its behaviour is deleted (I8).
  */
 import { execFileSync } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BuiltGraph, SecurityPrecheck } from '@olympus-ai/api';
 import type { SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
@@ -64,7 +64,7 @@ async function recordingSandbox(stopImage: string | null): Promise<{ sandbox: Sa
 }
 
 /** The graph a stub host composes: the stand-in scanners over `sandbox`, every seat one stub-backed driver. */
-async function graphOver(dirs: VaultDirs, base: string, sandbox: SandboxProvider): Promise<BuiltGraph> {
+async function graphOver(dirs: VaultDirs, base: string, sandbox: SandboxProvider, scanners?: BuiltGraph['scanners']): Promise<BuiltGraph> {
   const [{ buildGraph, localWorkspaceStore, STAND_IN_SCANNERS }, { LocalVault }, { ClaudeCodeDriver }] = await Promise.all([
     api(), import('@olympus-ai/vault'), import('@olympus-ai/driver-claude-code'),
   ]);
@@ -75,7 +75,7 @@ async function graphOver(dirs: VaultDirs, base: string, sandbox: SandboxProvider
     vault: new LocalVault(dirs), sandbox, driver, reviewer: driver,
     drafting: { specDrafter: driver, specCritic: driver, testDrafter: driver, testCritic: driver, planner: driver, planCritic: driver },
     workspaces: localWorkspaceStore(user === undefined ? { root } : { root, user }),
-    scanners: STAND_IN_SCANNERS,
+    scanners: scanners ?? STAND_IN_SCANNERS,
   });
 }
 
@@ -87,7 +87,7 @@ function ran(precheck: SecurityPrecheck, what: string): Extract<SecurityPrecheck
 export const SECURITY_CHECKS_RUN_ONCE_BEFORE_ANY_RUN: LocalAssertion = runtime({
   id: 'I5.security-checks-are-run-once-before-any-run',
   title:
-    "the readiness pre-check runs each security check the manifest pins once over the commit's tree, in a read-only sandbox with no egress whose wall clock is the check's own timeout, with a committed dependency tree removed as an install removes it and an uncommitted file never read, and reports each as finished with its duration; a check its sandbox stops at the wall clock is reported as no result with the reason, never as finished or clean; and a manifest pinning an image other than the one declared for the kind is refused before any sandbox is provisioned (R64, #183)",
+    "the readiness pre-check runs each security check the manifest pins once over the commit's tree, in a read-only sandbox with no egress whose wall clock is the check's own timeout, with a committed dependency tree removed as an install removes it and an uncommitted file never read, and reports each as finished with its duration and the findings the commit holds; a check its sandbox stops at the wall clock is reported as no result with the reason, and one whose scanner wrote no report as unreadable, never as finished or clean; and a manifest pinning an image other than the one declared for the kind, or named by a path that leaves the workspace as spelled or through a link, is refused before any sandbox is provisioned (R64, #183)",
   run: async () => {
     const { securityPrecheck, precheckPassed } = await api();
     const { STAND_IN_STATIC_ANALYSIS_IMAGE } = await import('@olympus-ai/adapters');
@@ -97,6 +97,8 @@ export const SECURITY_CHECKS_RUN_ONCE_BEFORE_ANY_RUN: LocalAssertion = runtime({
       // A dependency tree the repository committed: the install removes it before any check, so no base scan reads it.
       await mkdir(join(dirs.artifacts, 'node_modules', 'left'), { recursive: true });
       await writeFile(join(dirs.artifacts, 'node_modules', 'left', 'index.js'), `// ${secret}\n`);
+      // One secret the commit does hold, outside every dependency tree: the scan must read it, so a scan of nothing is not a pass.
+      await writeFile(join(dirs.artifacts, 'committed.txt'), `${secret}\n`);
       const commit = asClone(dirs.artifacts);
       // After the commit, as `init` leaves them: the manifest, and a file no commit holds.
       const manifest = await standInManifest();
@@ -107,15 +109,19 @@ export const SECURITY_CHECKS_RUN_ONCE_BEFORE_ANY_RUN: LocalAssertion = runtime({
 
       const clean = await recordingSandbox(null);
       const first = ran(await securityPrecheck({ components: await graphOver(dirs, base, clean.sandbox), checkout: dirs.artifacts, commit, manifest: MANIFEST }), 'the pre-check');
-      if (first.checks.map((c) => c.checkId).join(',') !== 'secret-scan,static-analysis') throw new Error(`R64: the pre-check ran ${first.checks.map((c) => c.checkId).join(',')}, not the manifest's two security checks and nothing else`);
+      const pinned = Object.keys(manifest.timeouts);
+      if (first.checks.map((c) => c.checkId).join(',') !== pinned.join(',')) throw new Error(`R64: the pre-check ran ${first.checks.map((c) => c.checkId).join(',')}, not the manifest's security checks (${pinned.join(',')}) in its order and nothing else`);
       for (const check of first.checks) {
         if (check.outcome !== 'finished') throw new Error(`R64: ${check.checkId} over a small repository was reported ${JSON.stringify(check)}, not finished`);
-        if (check.findings !== 0) throw new Error(`R64: ${check.checkId} counted ${String(check.findings)} findings: it read a committed dependency tree or the working copy`);
+        // The secret scan counts the one committed secret: none means it read nothing, more that it read a committed dependency tree or the working copy.
+        const held = check.kind === 'secret-scan' ? 1 : 0;
+        if (check.findings !== held) throw new Error(`R64: ${check.checkId} counted ${String(check.findings)} findings where the commit holds ${String(held)}: it read nothing, or a committed dependency tree, or the working copy`);
         if (check.timeoutMs !== manifest.timeouts[check.checkId]) throw new Error(`R64: ${check.checkId} is reported with a timeout of ${String(check.timeoutMs)}ms, not the manifest's`);
+        if ((check.collectedBy as string) !== 'runtime' || !Number.isFinite(check.durationMs) || check.durationMs < 0) throw new Error(`R64: ${check.checkId} is reported ${JSON.stringify(check)}, not as collected by the runtime with the time it took`);
       }
-      if (!precheckPassed(first)) throw new Error('R64: two finished checks did not read as passed');
+      if (!precheckPassed(first)) throw new Error('R64: finished checks did not read as passed');
       if (first.removed.join(',') !== 'node_modules') throw new Error(`R64: the pre-check removed ${JSON.stringify(first.removed)}, not the committed dependency tree`);
-      if (clean.specs.length !== 2) throw new Error(`R64: the pre-check provisioned ${String(clean.specs.length)} sandboxes for two security checks`);
+      if (clean.specs.length !== pinned.length) throw new Error(`R64: the pre-check provisioned ${String(clean.specs.length)} sandboxes for ${String(pinned.length)} security checks`);
       for (const [i, spec] of clean.specs.entries()) {
         const check = first.checks[i];
         if (spec.limits.wallClockMs !== check?.timeoutMs) throw new Error(`R64: sandbox ${String(i)} ran under a wall clock of ${String(spec.limits.wallClockMs)}ms, not its check's timeout`);
@@ -127,7 +133,8 @@ export const SECURITY_CHECKS_RUN_ONCE_BEFORE_ANY_RUN: LocalAssertion = runtime({
       // One scanner's sandbox is stopped as a provider stops one past its wall clock.
       const stopped = await recordingSandbox(STAND_IN_STATIC_ANALYSIS_IMAGE);
       const second = ran(await securityPrecheck({ components: await graphOver(dirs, base, stopped.sandbox), checkout: dirs.artifacts, commit, manifest: MANIFEST }), 'the pre-check over a stopped scanner');
-      const [secretScan, staticAnalysis] = second.checks;
+      const secretScan = second.checks.find((c) => c.kind === 'secret-scan');
+      const staticAnalysis = second.checks.find((c) => c.kind === 'static-analysis');
       if (secretScan?.outcome !== 'finished') throw new Error(`R64: the scan that was not stopped was reported ${JSON.stringify(secretScan)}`);
       if (staticAnalysis?.outcome !== 'no-result' || staticAnalysis.at !== 'exec' || !staticAnalysis.detail.includes('wall-clock limit')) {
         throw new Error(`R64: a scan stopped at its wall clock was reported ${JSON.stringify(staticAnalysis)}, not as no result with the reason`);
@@ -142,6 +149,23 @@ export const SECURITY_CHECKS_RUN_ONCE_BEFORE_ANY_RUN: LocalAssertion = runtime({
       const refused = await securityPrecheck({ components: await graphOver(dirs, base, none.sandbox), checkout: dirs.artifacts, commit, manifest: '.factory/other.json' });
       if (refused.ok || !refused.problems.some((p) => p.code === 'not-pinned')) throw new Error(`R64: a manifest pinning another scanner image was answered ${JSON.stringify(refused)}, not refused`);
       if (none.specs.length !== 0) throw new Error('R64: a refused manifest still had a sandbox provisioned for it');
+
+      // A scanner that ends on an exit it does not end a whole scan with wrote no report: unreadable, never finished or clean.
+      const { STAND_IN_SCANNERS } = await api();
+      const exits = { ...STAND_IN_SCANNERS, secretScan: { ...STAND_IN_SCANNERS.secretScan, invocation: () => ['node', '-e', 'process.exit(3)'] as const } };
+      const third = ran(await securityPrecheck({ components: await graphOver(dirs, base, (await recordingSandbox(null)).sandbox, exits), checkout: dirs.artifacts, commit, manifest: MANIFEST }), 'the pre-check over a scanner that exits 3');
+      const unread = third.checks.find((c) => c.kind === 'secret-scan');
+      if (unread?.outcome !== 'unreadable' || unread.exitCode !== 3 || precheckPassed(third)) throw new Error(`R64: a scanner that exited 3 was reported ${JSON.stringify(unread)}, not as unreadable and not passed`);
+
+      // A manifest path that leaves the workspace, as spelled or through a link, is refused before anything is read or provisioned.
+      const outside = join(base, 'outside.json');
+      await writeFile(outside, manifest.text);
+      await symlink(outside, join(dirs.artifacts, '.factory', 'linked.json'), 'file');
+      for (const path of ['../outside.json', '.factory/linked.json']) {
+        const out = await recordingSandbox(null);
+        const left = await securityPrecheck({ components: await graphOver(dirs, base, out.sandbox), checkout: dirs.artifacts, commit, manifest: path });
+        if (left.ok || !left.problems.some((p) => p.code === 'escapes') || out.specs.length !== 0) throw new Error(`R64: the manifest path ${path}, which leaves the workspace, was answered ${JSON.stringify(left).slice(0, 300)}`);
+      }
     });
   },
 });
@@ -151,7 +175,7 @@ export const INIT_OFFERS_A_SECOND_FAMILY_WITHOUT_SEATING_IT: LocalAssertion = ru
   title:
     "init writes the second model family's two variables into the host's environment file commented out, with what they buy and what they cost and no key; the file as written passes the host's start-up checks and seats no second family; with the two lines uncommented and a key filled in, start-up accepts the pair and seats the critics, the reviewer, and the test drafter on it; and init's printed next steps name the offer and the readiness command that runs the security checks before the first run (R64, #209, #183)",
   run: async () => {
-    const { checkStartup, initReport, initSetup, mergeEnvFile, SECOND_FAMILY_SEATS } = await api();
+    const { checkStartup, initReport, initSetup, mergeEnvFile, seatedDrivers, SECOND_FAMILY_SEATS } = await api();
     await withVaultDirs('r64-init-', async (dirs, base) => {
       await vitestRepository(dirs.artifacts);
       asClone(dirs.artifacts);
@@ -180,6 +204,12 @@ export const INIT_OFFERS_A_SECOND_FAMILY_WITHOUT_SEATING_IT: LocalAssertion = ru
       if (!two.ok) throw new Error(`R64: start-up refuses the second family init offers: ${two.problems.join('; ')}`);
       if (two.settings.codex?.seats.join(',') !== 'specCritic,testCritic,reviewer,testDrafter') {
         throw new Error(`R64: the second family init offers is seated at ${JSON.stringify(two.settings.codex?.seats)}, not the critics, the reviewer, and the test drafter`);
+      }
+      // What the host composes from those settings, by the function it composes with: the second family in those four seats, and not in the builder's or a drafter's.
+      const seated = seatedDrivers('first', null, { driver: 'second', seats: two.settings.codex.seats });
+      const second = Object.entries(seated).filter(([, family]) => family === 'second').map(([seat]) => seat).sort().join(',');
+      if (second !== 'reviewer,specCritic,testCritic,testDrafter' || seated.driver !== 'first' || seated.specDrafter !== 'first') {
+        throw new Error(`R64: from the settings init offers the host seats ${JSON.stringify(seated)}: not the second family as the critics, the reviewer, and the test drafter, with the builder left on the first`);
       }
 
       const report = initReport(outcome);
