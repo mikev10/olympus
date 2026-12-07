@@ -3400,10 +3400,20 @@ placed as repository instructions are (D-A-RI-04): in the suffix of the
 drafter's request, never the prefix or a role, and above L2 only after the
 run is narrowed for them. Each is held to the plan's shape first.
 
+**Corpus v3** (A-R44-03, confirmed 2026-12-07): the two test-drafting
+items of corpus v2 script a drafter that writes a manifest, which the
+runtime has not read since A-R60-01, so it sends both back before a critic
+reads them and #73's test control cannot be measured. The unit adds corpus
+v3: v2 with those two items' drafts in the form a test drafter writes now,
+and nothing else changed. v3 becomes the current corpus, with its
+deterministic result committed. v2 and its results stay as they are.
+
 **Done when:** a critic-arm result holds each finding's text for each
-repetition, and a run named two items runs those alone; the paid run's
-result is committed and the cause its findings show is recorded, with the
-fix that follows or the corpus's owner; a drafted plan naming a check no
+repetition, and a run named two items runs those alone; every
+drafted item of corpus v3 passes the critic arm's check that calls no
+model; the paid run's result, on v3, is committed and the cause its
+findings show is recorded, with the fix that follows or the corpus's
+owner; a drafted plan naming a check no
 run reported on the base commit is sent back at `test-design` through the
 real line, a provider that cannot be read stops the run, and a run that
 drafts its plan with no check reader is refused at admission; the test
@@ -3411,8 +3421,9 @@ drafter's request carries the reported names in its suffix alone, and
 above L2 only in a run narrowed for them; the shipped rubric holds the
 `command` point and the test critic's prompt carries it.
 
-**Out of scope:** the benchmark corpus itself; binding a planned check to
-what it executes (D-R8b-03).
+**Out of scope:** any change to the corpus beyond the form of those two
+drafts: a control that breaks the rubric is still given an owner and not
+fixed here; binding a planned check to what it executes (D-R8b-03).
 
 **Why M2:** a critic that sends back sound work costs a paid iteration on
 every draft, and a plan naming a check nobody reports reads `missing` only
