@@ -55,3 +55,31 @@ R83's merge, on a branch of `v2`; R83 is at its merge gate as pull request
   table rows, the two additions in "The order to daily use", and the
   bullet and the #354 links in R42's section and row, then run
   `node scripts/unit-status.ts write`.
+
+### D-A-BL-13: the probe tests that count another run's containers join R79
+
+Confirmed by the maintainer on 2026-12-06, in R83's session: the merge
+report recommended R79 for it, and the maintainer answered "do what you
+recommend".
+
+- **Problem:** on 2026-12-06,  on R83's
+  branch at  failed in , a package R83 does
+  not change: "a probe still running when the sandbox is destroyed goes
+  with it" expected no probe container after  and found one,
+  . Run again alone, the file passed, 13 of 13. CI's
+  sandbox job passed on the same commit.
+- **Verified:**  (,
+  line 85) runs CONTAINER ID   IMAGE     COMMAND   CREATED   STATUS    PORTS     NAMES, which lists every
+  such container on the daemon. Other sessions had units in flight on the
+  same machine and daemon; 27 containers were running a minute later. A CI
+  runner has a daemon to itself.
+- **Not verified:** that the container found belonged to another run. It
+  was not inspected before it was gone, so it may have been the test's own,
+  not yet removed when the test looked.
+- **Chosen:** one bullet in R79's section. R79 gives the ownership label an
+  owner and already owns what the browser tests count (D-A-BL-08). No issue
+  is opened: a finding joins a unit (D-A-ZI-01, rule 4). No status changes.
+- **Rejected:** a fix of its own as #326 was for the browser tests: #326
+  unblocked runs that failed every time, and this failed once. R83, whose
+  run found it: the file is not in its scope and the unit has merged.
+- **Reverse:** delete the bullet from R79's section.
