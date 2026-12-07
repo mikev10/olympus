@@ -1,3 +1,39 @@
+# External review of R83, codex, 2026-12-06
+
+A review of R83 (a security scan that read part of the tree is refused) and of
+the two changes that rode in its commit range. Each finding is verified and
+answered in `2026-12-06-R83-partial-scan-refused-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex.
+  A headless `codex exec` run under a read-only sandbox, with recorded approval
+  policy `never`, in an empty scratch working directory and a scratch config
+  home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The
+  pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** gemini raised codex-1 (its 1, 2 and 7), codex-2
+  (its 5), codex-3 (its 6) and codex-4 (the first part of its 4). The
+  unnumbered note on the reserved directory name was raised by codex alone.
+- **Date:** 2026-12-06
+- **Bundle:** `2026-12-06-R83-partial-scan-refused-review-bundle.txt`, SHA-256
+  `7b15835eb9ae0ebf081edf75c48306c5e58db8b5c99c2dd11e3ca3531d33702f`, base
+  `82fff79` (`reviewed/R45`), head `dc210a1` (the unit as shipped, with `v2`
+  merged in). It held every new file in full and every modified file as a
+  function-context diff; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and
+  `pnpm-lock.yaml` were excluded. Prompt:
+  `2026-12-06-R83-partial-scan-refused-review-prompt.txt`.
+- **Prior context and lookups:** it reported no prior context and no external
+  lookups, and that a local directory listing was blocked. A self-report, not
+  independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 4, 6 and 7 were answered, and the
+  workflow and documentation questions. Item 3 (fails open) got one remark
+  with no finding, and item 5 (configuration satisfied without effect) is
+  answered only through findings 1 and 2.
+- **Citations:** line numbers are positions in the bundle, treated as hints.
+  Each finding was located by the function or declaration it describes.
+
+---
+
 BASE: reviewed/R45  
 HEAD: dc210a1  
 packages/conformance/src/registry/scan-reach.ts  

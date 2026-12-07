@@ -1,3 +1,36 @@
+# External review of R83, gemini, 2026-12-06
+
+A review of R83 (a security scan that read part of the tree is refused) and of
+the two changes that rode in its commit range. Each finding is verified and
+answered in `2026-12-06-R83-partial-scan-refused-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini.
+  A direct `generateContent` API call to `gemini-4-neon`, offering no tools.
+  `cleanRoom` is `null` because an API call loads no local configuration.
+- **Cross-family agreement:** codex raised gemini-1, 2 and 7 (its 1), gemini-5
+  (its 2), gemini-6 (its 3) and the first part of gemini-4 (its 4). gemini
+  alone raised 3, the rest of 4, 8, 9 and 10.
+- **Date:** 2026-12-06
+- **Bundle:** `2026-12-06-R83-partial-scan-refused-review-bundle.txt`, SHA-256
+  `7b15835eb9ae0ebf081edf75c48306c5e58db8b5c99c2dd11e3ca3531d33702f`, base
+  `82fff79` (`reviewed/R45`), head `dc210a1` (the unit as shipped, with `v2`
+  merged in). It held every new file in full and every modified file as a
+  function-context diff; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and
+  `pnpm-lock.yaml` were excluded. Prompt:
+  `2026-12-06-R83-partial-scan-refused-review-prompt.txt`.
+- **Prior context and lookups:** it reported none of either. A self-report,
+  not independently verifiable.
+- **Coverage, and any gap:** items 1, 4, 5, 6 and 7 were answered, and the
+  workflow and documentation questions. Item 2 (tautological checks) is
+  answered through finding 6. Item 3 (fails open) has no section of its own;
+  the second part of finding 4 is its only claim of that kind.
+- **Citations:** line numbers are positions in the bundle, treated as hints.
+  Each finding was located by the function or declaration it describes.
+
+---
+
 reviewed/R45
 dc210a1
 packages/conformance/src/registry/scan-reach.ts
