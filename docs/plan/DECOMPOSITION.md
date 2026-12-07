@@ -4450,6 +4450,13 @@ the sweep takes thirty minutes of being dead as proof the owner is gone.
   that only `destroy` removes passes all of them; and the test that waits
   to see a running container gives up after 100 looks 100 ms apart, which a
   slow start on a loaded host fails with nothing wrong.
+- The probe tests count only their own containers (D-A-BL-13).
+  `probeContainers` in `packages/sandbox/test/probe.test.ts` lists every
+  container on the daemon named `probe-`, whichever run made it, as the
+  browser tests did before #326. Should the unit find the provider itself
+  leaves a probe container behind after `destroy`, that is a defect in
+  what shipped, and the unit stops and says so instead of narrowing the
+  listing over it.
 
 **Out of scope:** removing a running container; anything unlabelled;
 images and build cache; a removal conditional on a finish time, which
@@ -4475,8 +4482,8 @@ verified against the code then.
 
 **Already placed outside these tables:** [#289](https://github.com/mikev10/olympus/issues/289) (preflight chooses
 the registry entries a changed package can affect) is maintainer tooling in
-`scripts/local-check.ts`, goes through its own pull request, and waits for
-R78 (D-R77-09).
+`scripts/local-check.ts`, went through its own pull request after R78
+(D-R77-09), and is delivered as D-TOOLING-32.
 
 **Re-placed, because the unit that held each merged without closing it:**
 - [#37](https://github.com/mikev10/olympus/issues/37) (rolled yield is build-only until review records attempts)
