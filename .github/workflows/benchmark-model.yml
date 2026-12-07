@@ -3,15 +3,23 @@
 #
 # THIS SPENDS MONEY. It runs only at the moment the `run-benchmark` label is
 # added to a pull request, and adding the label is the authorization: one
-# labelling may spend up to the sum of the caps below, and adding the label
-# again spends again. A push never starts it, and no other label does.
+# labelling is asked to spend no more than the sum of the caps below, and adding
+# the label again spends again. A push never starts it, and no other label does.
 #
 # A second label, `run-benchmark-part`, starts a small run instead (D-A-CI-09):
 # the `fast` tier, held to the items and arms the pull request names in
 # `docs/benchmark/part-run.json`, on the corpus it names there, under the one
-# cap its job states. Adding that
-# label is the authorization for that cap and no more. Neither label starts the
-# other's run.
+# cap its job states. Neither label starts the other's run.
+#
+# WHAT A LABEL AUTHORIZES (D-A-CI-11). Each job checks out the pull request and
+# runs its code with the model credential in the environment. The caps are
+# passed to that code and enforced by it: the tier refuses a call that would
+# pass its cap, and the tier is part of what the pull request can change. So a
+# label authorizes the pull request's code to use the credential, and a cap
+# holds only while that code keeps it. Read the diff under `packages/benchmark/`
+# and the workspace's test configuration before adding either label. The bound
+# no pull request can move is the spend limit set on the credential itself, at
+# the provider; nothing in this repository can state or check it.
 #
 # Its own workflow, not a job in CI, because CI cancels a run in progress when
 # its pull request changes. A paid run cancelled halfway has spent its money
@@ -118,7 +126,6 @@ jobs:
       - name: Read the part this pull request asks for
         run: |
           set -euo pipefail
-          grep -q "BENCHMARK_ITEMS" packages/benchmark/src/comparison.ts || { echo "this tree's model tier cannot be held to part of the corpus"; exit 1; }
           node -e '
             const asked = JSON.parse(require("node:fs").readFileSync("docs/benchmark/part-run.json", "utf8"));
             const names = (list) => Array.isArray(list) && list.length > 0 && list.every((v) => typeof v === "string" && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v));
@@ -129,6 +136,15 @@ jobs:
             }
             if (asked.corpus !== undefined && !(typeof asked.corpus === "string" && /^v[1-9][0-9]*$/.test(asked.corpus))) {
               throw new Error("docs/benchmark/part-run.json may hold corpus, a version such as v3");
+            }
+            // Each selector asked for must be one the tier of this tree names (D-A-CI-11). A tier that ignored
+            // one would run every item, or every arm, under the name of the part. A mention is not proof
+            // the selector is honoured; it refuses the tree that has never heard of it.
+            const tier = require("node:fs").readFileSync("packages/benchmark/src/comparison.ts", "utf8");
+            const selectors = { items: "BENCHMARK_ITEMS", arms: "BENCHMARK_ARMS" };
+            const unread = lists.filter((k) => !tier.includes(selectors[k]));
+            if (unread.length > 0) {
+              throw new Error("the model tier of this tree does not read " + unread.map((k) => selectors[k]).join(" or ") + ", so it cannot be held to the part asked for");
             }
             console.log("BENCHMARK_CORPUS=" + (asked.corpus ?? "v2"));
             if (asked.items !== undefined) console.log("BENCHMARK_ITEMS=" + asked.items.join(","));
@@ -152,8 +168,9 @@ jobs:
           TIER: critic-plumbing
         run: pnpm --filter @olympus-ai/benchmark run deterministic
 
-      # The most this run may spend, in US dollars, whatever the pull request asks for. The tier refuses a call
-      # whose worst case would pass it. The tier and the price of a call are the tier's own defaults.
+      # The most this run is asked to spend, in US dollars, whatever `part-run.json` asks for. The tier refuses a
+      # call whose worst case would pass it, and the tier is the pull request's code (see the header). The tier
+      # and the price of a call are the tier's own defaults.
       - name: Model tier at fast, the part of the corpus asked for, under the cap
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
