@@ -1,3 +1,43 @@
+# External review of R62, codex, 2026-12-07
+
+A review of R62, the store that lets a later run reuse an install an earlier
+run made, and the four registry assertions that claim to prove it. What was
+done with each finding is in `2026-12-07-R62-install-reuse-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex.
+  A headless `codex exec` run under a read-only sandbox, with recorded
+  approval policy `never`, in an empty scratch working directory and a
+  scratch config home holding only `auth.json`, with an environment of
+  `CODEX_HOME` alone. The pre-run listing of both is the manifest's
+  `cleanRoom`.
+- **Cross-family agreement:** codex-2 is a table of four gaps in the
+  assertions. Gemini raised three of them too: the base-relative fields are
+  never checked (gemini-1), a hard link in place of a copy would pass the
+  store assertion (gemini-2), and the key assertion varies only the lockfile
+  (gemini-3). Its fourth row overlaps gemini-5 in part. codex-1, the record
+  and the trees read from one path in two steps, was raised by codex alone.
+- **Date:** 2026-12-07
+- **Bundle:** `2026-12-07-R62-install-reuse-review-bundle.txt`, SHA-256
+  `f8b5eb913925204c712ee5c05cc2881a98644758ab5dc7de1e5b8b55f2c61f9b`, base
+  `reviewed/R43`, head `c12b318` (the unit as shipped, before any review
+  fix). Twelve changed files: new files in full, modified files as diffs
+  showing each changed function whole. `docs/decisions/`, `docs/plan/`,
+  `docs/reviews/` and `pnpm-lock.yaml` were excluded. Prompt:
+  `2026-12-07-R62-install-reuse-review-prompt.txt`.
+- **Prior context and lookups:** it said it had no prior project context and
+  performed no external lookups, and that a local filesystem command it tried
+  was blocked. That is its own report and cannot be checked from here.
+- **Coverage, and any gap:** items 1, 2, 3, 4, 6 and 7 were answered. Item 5,
+  configuration satisfied without doing what it appears to, has no finding
+  and no statement that none was found. It named five functions the bundle
+  did not show and declined to conclude about them.
+- **Citations:** line numbers are positions in the bundle's diffs, not in the
+  repository. Each finding was located by the function it describes.
+
+---
+
 BASE: reviewed/R43  
 HEAD: c12b318  
 packages/vault/test/local.test.ts  

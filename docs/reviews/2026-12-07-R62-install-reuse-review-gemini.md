@@ -1,3 +1,39 @@
+# External review of R62, gemini, 2026-12-07
+
+A review of R62, the store that lets a later run reuse an install an earlier
+run made, and the four registry assertions that claim to prove it. What was
+done with each finding is in `2026-12-07-R62-install-reuse-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini.
+  A direct `generateContent` API call to the requested model, offering no
+  tools. `cleanRoom` is `null` because an API call loads no local
+  configuration.
+- **Cross-family agreement:** gemini-1, gemini-2 and gemini-3 were each
+  raised by codex too, as rows of codex-2. gemini-5 overlaps codex-2's
+  fourth row in part. gemini-4 (an entry with no record is never replaced),
+  gemini-6 (registries are not in the key) and gemini-7 (an unchecked cast)
+  were raised by gemini alone; codex mentioned the cast and did not call it
+  a finding.
+- **Date:** 2026-12-07
+- **Bundle:** `2026-12-07-R62-install-reuse-review-bundle.txt`, SHA-256
+  `f8b5eb913925204c712ee5c05cc2881a98644758ab5dc7de1e5b8b55f2c61f9b`, base
+  `reviewed/R43`, head `c12b318` (the unit as shipped, before any review
+  fix). Twelve changed files: new files in full, modified files as diffs
+  showing each changed function whole. `docs/decisions/`, `docs/plan/`,
+  `docs/reviews/` and `pnpm-lock.yaml` were excluded. Prompt:
+  `2026-12-07-R62-install-reuse-review-prompt.txt`.
+- **Prior context and lookups:** it said none and none. That is its own
+  report and cannot be checked from here.
+- **Coverage, and any gap:** items 1, 2, 3, 4, 6 and 7 were answered. Item 5,
+  configuration satisfied without doing what it appears to, has no finding
+  and no statement that none was found.
+- **Citations:** line numbers are positions in the bundle's diffs, not in the
+  repository. Each finding was located by the function it describes.
+
+---
+
 reviewed/R43
 c12b318
 packages/vault/test/local.test.ts
