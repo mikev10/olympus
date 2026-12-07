@@ -682,6 +682,7 @@ order between them is settled before any of them is picked up.
 | R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | — |
 | R83 | A security scan that read part of the tree is refused ([#321](https://github.com/mikev10/olympus/issues/321)) | M2 | R80 | — |
 | R84 | The install runs pnpm 12, and the line runs on this repository ([#337](https://github.com/mikev10/olympus/issues/337)) | M2 | R45 | — |
+| R87 | The nightly audit's sandbox asks the advisory host and nothing else ([#355](https://github.com/mikev10/olympus/issues/355)) | M2 | R84 | — |
 
 ### R1 — Readiness
 
@@ -4657,7 +4658,8 @@ table says so.
    workspaces), R43 (readiness installs, with granted hosts), R62 (the base
    install reused), R69 (a Python build runs its tests), R84 (the install runs
    pnpm 12, so the line runs on this repository; added on 2026-12-06,
-   D-A-BL-09).
+   D-A-BL-09), R87 (the nightly audit's proof that the advisory host was
+   asked; added on 2026-12-06, D-A-BL-12).
 4. **The first run, then the publish:** R64 (`init`), R42 (getting-started
    documents, written last so they describe what ships), R46 (the publish).
 
@@ -4795,6 +4797,52 @@ owns.
 and the first repository anyone will try it against is this one. It is
 also where the two ignored arguments are found before a person's lockfile
 moves the pin for them.
+
+### The backlog after R84: the audit's proof of contact
+
+Placed on 2026-12-06, at R84's merge gate (#349). R84's external review
+found that the nightly audit's proof that the advisory host was reached is
+also met by downloading pnpm from that host (#355). It is older than R84
+and needs a change R84 did not declare, so it has a unit of its own
+(D-A-BL-12). The spec is written when the unit starts and verified against
+the code then.
+
+### R87 — The nightly audit's sandbox asks the advisory host and nothing else
+
+Issue [#355](https://github.com/mikev10/olympus/issues/355). The nightly dependency audit counts a report only where
+its sandbox's proxy recorded a connection to the advisory host. The pnpm
+audit runs `corepack <pinned pnpm> audit` in a Node image that holds no
+pnpm, and corepack downloads pnpm from `registry.npmjs.org`, which is also
+pnpm's advisory host. The proxy records a host and no path, so the
+connection the check looks for is on record before the audit asks for
+anything.
+
+What the unit delivers:
+
+- The sandbox a pnpm audit runs in makes no connection to the advisory host
+  except the audit's own request. How pnpm comes to be present without a
+  download from inside that sandbox is decided at start, by running each
+  way in the pinned image: at least a pinned image that holds it, and a
+  separate fetch step whose result is mounted read-only.
+- Whatever supplies pnpm is held to the same pin as the install's: the
+  exact version and the hash of its package. One that hashes otherwise is
+  not run.
+- An assertion on the real path: a pnpm audit whose advisory request is
+  refused, with pnpm present, records no connection to the advisory host
+  and is refused as unreachable. It fails when the download returns to the
+  audit's sandbox.
+- Every auditor's declared egress is checked the same way: a request the
+  audit's sandbox makes to its advisory host that is not the advisory
+  request is found by a run, and removed or the stack is refused.
+
+**Out of scope:** the install's own fetch of pnpm, which has no proof of
+contact to meet; recording request paths in the proxy; advisory sources
+other than the ones each auditor declares today.
+
+**Why M2, and before the publish:** the publish says a clean nightly audit
+is evidence that the advisory host was asked and found nothing. For pnpm,
+the stack this repository itself uses, one half of that is met by fetching
+the tool.
 
 ## Working Rules
 
