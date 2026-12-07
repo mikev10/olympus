@@ -4458,8 +4458,8 @@ verified against the code then.
 
 **Already placed outside these tables:** [#289](https://github.com/mikev10/olympus/issues/289) (preflight chooses
 the registry entries a changed package can affect) is maintainer tooling in
-`scripts/local-check.ts`, goes through its own pull request, and waits for
-R78 (D-R77-09).
+`scripts/local-check.ts`, went through its own pull request after R78
+(D-R77-09), and is delivered as D-TOOLING-32.
 
 **Re-placed, because the unit that held each merged without closing it:**
 - [#37](https://github.com/mikev10/olympus/issues/37) (rolled yield is build-only until review records attempts)

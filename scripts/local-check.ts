@@ -5,8 +5,9 @@
  *     node scripts/local-check.ts full
  *
  * `preflight` is minutes: typecheck, lint, the tests of every package the
- * branch changed, and the named registry entries, stopping at the first
- * failure. Run it after every change, and before `full`.
+ * branch changed, the named registry entries, and the entries a changed
+ * package can affect (#289), stopping at the first failure. Run it after
+ * every change, and before `full`.
  *
  * `full` is the acceptance run: every package's tests, each run on its own so
  * one failing package cannot keep another from running, then the conformance
@@ -244,6 +245,52 @@ export function unproven(ids: readonly string[], outcomes: readonly TestOutcome[
   return ids.filter((id) => !outcomes.some((o) => o.status === 'passed' && o.title.startsWith(`[${id}] `)));
 }
 
+/**
+ * The local entry ids a `vitest list --json` of the registry's entry files
+ * printed, from each test's bracketed id. A list not shaped like one, or one
+ * with no id, throws: preflight cannot choose from a list it cannot read.
+ */
+export function listedIds(list: unknown): string[] {
+  if (!Array.isArray(list)) throw new Error('local-check: the registry list is not a list');
+  const ids = new Set<string>();
+  for (const item of list as unknown[]) {
+    const name = (item as { name?: unknown } | null)?.name;
+    if (typeof name !== 'string') throw new Error('local-check: a test in the registry list has no name');
+    const id = /\[([^\]\s]+)\] /u.exec(name)?.[1];
+    if (id !== undefined && isRegistryId(id)) ids.add(id);
+  }
+  if (ids.size === 0) throw new Error('local-check: the registry list names no entry');
+  return [...ids];
+}
+
+const QUOTES = ["'", '"', '`'] as const;
+
+/** Whether a source file names a package in quotes: an import line, a dynamic import, or a subpath of either. */
+function mentions(text: string, pkg: string): boolean {
+  return QUOTES.some((q) => text.includes(`${q}${pkg}${q}`) || text.includes(`${q}${pkg}/`));
+}
+
+/** Whether a source file holds an id as a quoted literal, which is how an entry's id is written. */
+function holds(text: string, id: string): boolean {
+  return QUOTES.some((q) => text.includes(`${q}${id}${q}`));
+}
+
+/**
+ * The local entries a change to these packages can affect (#289): every id
+ * held by a registry source file that names one of the packages. The script
+ * reads file names and quoted strings, never an entry (D-TOOLING-14): which
+ * ids exist comes from the registry's own list, and which file holds each is
+ * a text search. An id no file holds cannot be placed, so it is chosen.
+ * The registry-complete entry judges the whole registry, which a run of some
+ * entries can never satisfy, so it is never chosen here.
+ */
+export function affectedIds(ids: readonly string[], sources: Readonly<Record<string, string>>, packages: readonly string[]): string[] {
+  const texts = Object.values(sources);
+  const naming = texts.filter((text) => packages.some((pkg) => mentions(text, pkg)));
+  if (naming.length === 0) return [];
+  return ids.filter((id) => id !== META_ENTRY && (naming.some((text) => holds(text, id)) || !texts.some((text) => holds(text, id))));
+}
+
 export interface WorkspacePackage {
   readonly name: string;
   /** Relative to the repository root, with forward slashes. */
@@ -362,6 +409,28 @@ async function conformance(args: readonly string[]): Promise<{ outcomes: TestOut
   }
 }
 
+/** Every local entry id, as the registry's entry files list them. */
+async function registryIds(): Promise<string[]> {
+  const cwd = join(ROOT, 'packages', 'conformance');
+  const scratch = mkdtempSync(join(tmpdir(), 'local-check-'));
+  try {
+    const list = join(scratch, 'list.json');
+    const ran = await run('node', [join(cwd, 'node_modules', 'vitest', 'vitest.mjs'), 'list', '--config', ENTRIES_CONFIG, `--json=${list}`], cwd, true);
+    if (ran.status !== 0 || !existsSync(list)) throw new Error(`local-check: listing the registry's entries exited ${String(ran.status)}\n${ran.output}`);
+    return listedIds(JSON.parse(readFileSync(list, 'utf8')));
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/** The registry's source files, by name, as text. */
+function registrySources(): Record<string, string> {
+  const dir = join(ROOT, 'packages', 'conformance', 'src', 'registry');
+  const out: Record<string, string> = {};
+  for (const name of readdirSync(dir)) if (name.endsWith('.ts')) out[name] = readFileSync(join(dir, name), 'utf8');
+  return out;
+}
+
 function describeVerdict(verdict: Verdict): string | undefined {
   if (verdict.failed.length > 0) return `${String(verdict.failed.length)} failure(s):\n${verdict.failed.map((f) => `      ${f}`).join('\n')}`;
   if (verdict.notRunHere.length === 0) return undefined;
@@ -395,8 +464,19 @@ async function preflight(base: string, ids: readonly string[], steps: Step[]): P
     if (pkg.name === CONFORMANCE) continue;
     if (!(await step(steps, `tests: ${pkg.name}`, packageTests(pkg)))) return;
   }
-  const wanted = [...new Set([...ALWAYS_IDS, ...ids])];
-  await step(steps, `registry: ${wanted.join(', ')}`, async () => {
+  // The entries the changed packages can affect, so a change is checked against them without naming them (#289).
+  const affected: string[] = [];
+  const reach = touched.filter((pkg) => pkg.name !== CONFORMANCE).map((pkg) => pkg.name);
+  if (reach.length > 0) {
+    const chosen = await step(steps, `registry entries ${reach.join(', ')} can affect`, async () => {
+      affected.push(...affectedIds(await registryIds(), registrySources(), reach));
+      return { ok: true, note: `${String(affected.length)} chosen` };
+    });
+    if (!chosen) return;
+  }
+  const wanted = [...new Set([...ALWAYS_IDS, ...ids, ...affected])];
+  const label = wanted.length > 6 ? `${wanted.slice(0, 6).join(', ')} and ${String(wanted.length - 6)} more` : wanted.join(', ');
+  await step(steps, `registry: ${label}`, async () => {
     // The named entries run, then the registry reads the report that run wrote: a
     // local entry passes in both, and an external one appears only in the second.
     const entries = await conformance([...ENTRIES_RUN, '-t', idPattern(wanted)]);
