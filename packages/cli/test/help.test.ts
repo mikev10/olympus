@@ -110,7 +110,7 @@ describe('<command> --help', () => {
       const stopped = { checkId: 'static-analysis', kind: 'static-analysis', timeoutMs: 180000, outcome: 'no-result', at: 'exec', detail: 'it exceeded its wall-clock limit of 180000ms' };
       const { io: streaming } = asked(out, events(['started', { commit: 'c' }], ['security', { ok: true, commit: 'c', checks: [finished, stopped] }], ['report', report]));
       expect(await runCli(['readiness', '--manifest', 'verify.json', ...args], streaming)).toBe(1);
-      expect(out.errors).toContain('security check static-analysis produced no result inside its timeout of 180000ms: it exceeded its wall-clock limit of 180000ms');
+      expect(out.errors).toContain('security check static-analysis produced no result (its timeout is 180000ms): it exceeded its wall-clock limit of 180000ms');
       // The report is still printed: the scan ran, and the pre-check gates nothing.
       expect(JSON.parse(out.lines.join('\n'))).toMatchObject(report);
     });
@@ -137,6 +137,31 @@ describe('<command> --help', () => {
       const { io: streaming } = asked(out, events(['started', { commit: 'c' }], ['report', report]));
       expect(await runCli(['readiness', '--manifest', 'verify.json', ...args], streaming)).toBe(1);
       expect(out.errors.join('\n')).toMatch(/without running the security checks/u);
+    });
+
+    // R64 review, codex-3 and gemini-4: a pre-check the CLI cannot read as each check's outcome is not a pass.
+    test.each([
+      ['an empty object', {}],
+      ['no checks', { ok: true, checks: [] }],
+      ['checks that are not a list', { ok: true, checks: 'none' }],
+      ['a pre-check that says it did not run', { ok: false, checks: [finished] }],
+      ['null', null],
+      ['a check that is null', { ok: true, checks: [null] }],
+      ['a check with an outcome that is not one', { ok: true, checks: [{ ...finished, outcome: 'fine' }] }],
+    ])('a security event holding %s exits 1 and says it could not be read', async (_name, security) => {
+      const out = io();
+      const { io: streaming } = asked(out, events(['started', { commit: 'c' }], ['security', security], ['report', report]));
+      expect(await runCli(['readiness', '--manifest', 'verify.json', ...args], streaming)).toBe(1);
+      expect(out.errors.join('\n')).toMatch(/could not be read as each security check's outcome/u);
+    });
+
+    // R64 review, gemini-7: only a scan that ran is said against its timeout.
+    test('a security check whose sandbox was not provisioned is not said to have run out of time', async () => {
+      const out = io();
+      const unprovisioned = { checkId: 'secret-scan', kind: 'secret-scan', timeoutMs: 120000, outcome: 'no-result', at: 'provision', detail: 'its sandbox could not be provisioned: no such image' };
+      const { io: streaming } = asked(out, events(['started', { commit: 'c' }], ['security', { ok: true, commit: 'c', checks: [unprovisioned] }], ['report', report]));
+      expect(await runCli(['readiness', '--manifest', 'verify.json', ...args], streaming)).toBe(1);
+      expect(out.errors).toContain('security check secret-scan could not be run: its sandbox could not be provisioned: no such image');
     });
 
     test('without the flag, stderr says the security checks were not run', async () => {

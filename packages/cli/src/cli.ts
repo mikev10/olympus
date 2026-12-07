@@ -400,6 +400,7 @@ async function events(io: CliIo, t: Target, runId: string): Promise<ExitCode> {
 /** One security check of the pre-check, as the stream carries it: only the fields the CLI words a line from. */
 interface PrecheckLine {
   readonly checkId?: unknown;
+  readonly at?: unknown;
   readonly outcome?: unknown;
   readonly timeoutMs?: unknown;
   readonly durationMs?: unknown;
@@ -412,9 +413,28 @@ function precheckProblem(check: PrecheckLine): string | null {
   const id = typeof check.checkId === 'string' ? check.checkId : 'a security check';
   const budget = typeof check.timeoutMs === 'number' ? `${String(check.timeoutMs)}ms` : 'its timeout';
   const detail = typeof check.detail === 'string' ? check.detail : 'no reason was given';
-  return check.outcome === 'unreadable'
-    ? `security check ${id} wrote no report the runtime could read: ${detail}`
-    : `security check ${id} produced no result inside its timeout of ${budget}: ${detail}`;
+  if (check.outcome === 'unreadable') return `security check ${id} wrote no report the runtime could read: ${detail}`;
+  // Only a scan that ran is said against its timeout, and the timeout is named, not blamed: the reason given is the host's own.
+  return check.at === 'provision'
+    ? `security check ${id} could not be run: ${detail}`
+    : `security check ${id} produced no result (its timeout is ${budget}): ${detail}`;
+}
+
+const PRECHECK_OUTCOMES: readonly unknown[] = ['finished', 'unreadable', 'no-result'];
+
+/**
+ * The checks of a `security` event, or null for one that cannot be read as
+ * each security check's outcome: anything but a pre-check that ran, with at
+ * least one check, each an object with an outcome the host reports. A
+ * manifest with no security check is refused by the host, so a pre-check
+ * with none is not one (I5).
+ */
+function precheckLines(security: unknown): readonly PrecheckLine[] | null {
+  if (typeof security !== 'object' || security === null) return null;
+  const { ok, checks } = security as { ok?: unknown; checks?: unknown };
+  if (ok !== true || !Array.isArray(checks) || checks.length === 0) return null;
+  const lines = checks as readonly unknown[];
+  return lines.every((line) => typeof line === 'object' && line !== null && PRECHECK_OUTCOMES.includes((line as PrecheckLine).outcome)) ? (lines as readonly PrecheckLine[]) : null;
 }
 
 /**
@@ -432,7 +452,7 @@ function precheckProblem(check: PrecheckLine): string | null {
  */
 async function readiness(io: CliIo, t: Target, revision: string | undefined, manifest: string | undefined): Promise<ExitCode> {
   // Set from inside the stream callback, so an object: a let narrowed at its declaration would read as never changed.
-  const seen: { report: boolean; failed: boolean; refused: boolean; security: unknown; unfinished: number } = { report: false, failed: false, refused: false, security: null, unfinished: 0 };
+  const seen: { report: boolean; failed: boolean; refused: boolean; security: unknown; unfinished: number; unread: boolean } = { report: false, failed: false, refused: false, security: null, unfinished: 0, unread: false };
   const path = manifest !== undefined || revision === undefined ? 'readiness' : `readiness?${new URLSearchParams({ revision }).toString()}`;
   const body = manifest === undefined ? undefined : revision === undefined ? { manifest } : { manifest, revision };
   const refused = await stream(io, t, path, (name, data) => {
@@ -441,8 +461,12 @@ async function readiness(io: CliIo, t: Target, revision: string | undefined, man
       io.err(`scanning ${typeof commit === 'string' ? commit : 'the commit'}; this runs the repository's install and checks in sandboxes, and takes minutes`);
     } else if (name === 'security') {
       seen.security = JSON.parse(data) as unknown;
-      const { checks } = seen.security as { checks?: unknown };
-      for (const check of Array.isArray(checks) ? (checks as PrecheckLine[]) : []) {
+      const checks = precheckLines(seen.security);
+      if (checks === null) {
+        seen.unread = true;
+        io.err("the host's answer could not be read as each security check's outcome, so no check is known to have finished");
+      }
+      for (const check of checks ?? []) {
         const problem = precheckProblem(check);
         if (problem === null) continue;
         seen.unfinished += 1;
@@ -457,7 +481,8 @@ async function readiness(io: CliIo, t: Target, revision: string | undefined, man
       }
     } else if (name === 'report') {
       const scanned = JSON.parse(data) as unknown;
-      io.out(json(manifest === undefined ? scanned : { ...(scanned as Record<string, unknown>), securityChecks: seen.security }));
+      const fields = typeof scanned === 'object' && scanned !== null && !Array.isArray(scanned) ? (scanned as Record<string, unknown>) : { report: scanned };
+      io.out(json(manifest === undefined ? scanned : { ...fields, securityChecks: seen.security }));
       seen.report = true;
     } else if (name === 'failed') {
       seen.failed = true;
@@ -469,6 +494,7 @@ async function readiness(io: CliIo, t: Target, revision: string | undefined, man
   if (seen.refused) return 1;
   if (manifest === undefined && seen.report) io.err('the security checks were not run: name the manifest with --manifest <path> to run each once before the first run');
   // A manifest was named and the stream carried no pre-check: not a pass (I5).
+  if (manifest !== undefined && seen.report && seen.unread) return 1;
   if (manifest !== undefined && seen.report && seen.security === null) {
     io.err('the host answered without running the security checks; it may not serve them');
     return 1;
