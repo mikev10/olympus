@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import type { ReadinessReport } from '@olympus-ai/readiness';
-import { createApiServer, GitHubBranchProtection, type ApiServer, type ReadinessScanner } from '../src/index.js';
+import { createApiServer, GitHubBranchProtection, type ApiServer, type ReadinessScanner, type SecurityPrecheck } from '../src/index.js';
 import { makeWorkspace, policyDocument, removeWorkspace, ROLES, stubComponents } from './harness.js';
 import { writeFile } from 'node:fs/promises';
 
@@ -32,7 +32,11 @@ afterEach(async () => {
   await removeWorkspace(workspace);
 });
 
-async function serve(readiness: ReadinessScanner | null): Promise<void> {
+/** A scanner whose pre-check is not asked for unless the test supplies one. */
+type Scanner = Omit<ReadinessScanner, 'securityChecks'> & Partial<Pick<ReadinessScanner, 'securityChecks'>>;
+
+async function serve(given: Scanner | null): Promise<void> {
+  const readiness: ReadinessScanner | null = given === null ? null : { securityChecks: () => Promise.reject(new Error('the route asked for the security checks')), ...given };
   const policyFile = `${workspace}.policy.yaml`;
   await writeFile(policyFile, JSON.stringify(policyDocument()));
   server = createApiServer({ components: stubComponents(workspace), token: TOKEN, principal: 'local', policyFile, rolesDirectory: ROLES, readiness });
@@ -89,10 +93,70 @@ describe('GET /readiness', () => {
     expect(JSON.parse(res.text)).toMatchObject({ error: 'refused' });
   });
 
-  test('the route needs the token, and only GET', async () => {
+  test('the route needs the token, and takes GET and POST alone', async () => {
     await serve({ ceilingAt: unusedCeiling, resolve: () => Promise.resolve(COMMIT), scan: () => Promise.resolve(REPORT) });
     expect((await fetch(`${url}/readiness`)).status).toBe(401);
-    expect((await fetch(`${url}/readiness`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}` } })).status).toBe(405);
+    expect((await fetch(`${url}/readiness`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"manifest":"verify.json"}' })).status).toBe(401);
+    expect((await fetch(`${url}/readiness`, { method: 'DELETE', headers: { authorization: `Bearer ${TOKEN}` } })).status).toBe(405);
+  });
+});
+
+describe('POST /readiness (R64)', () => {
+  const PRECHECK: Extract<SecurityPrecheck, { ok: true }> = {
+    ok: true, commit: COMMIT, manifest: '.factory/verify.json', removed: [], collectedBy: 'runtime',
+    checks: [{ checkId: 'secret-scan', kind: 'secret-scan', timeoutMs: 120000, collectedBy: 'runtime', outcome: 'finished', durationMs: 900, findings: 0 }],
+  };
+
+  async function post(body: unknown): Promise<{ status: number; text: string }> {
+    const res = await fetch(`${url}/readiness`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: res.status, text: await res.text() };
+  }
+
+  test('runs the security checks of the manifest over the commit, then the scan, and streams both', async () => {
+    const asked: string[] = [];
+    await serve({
+      ceilingAt: unusedCeiling, resolve: (rev) => { asked.push(rev); return Promise.resolve(COMMIT); },
+      securityChecks: (commit, manifest) => { asked.push(`${commit} ${manifest}`); return Promise.resolve(PRECHECK); },
+      scan: () => { asked.push('scan'); return Promise.resolve(REPORT); },
+    });
+    const res = await post({ manifest: '.factory/verify.json', revision: 'main' });
+    expect(res.status).toBe(200);
+    expect(asked).toEqual(['main', `${COMMIT} .factory/verify.json`, 'scan']);
+    const security = res.text.indexOf(`event: security\ndata: ${JSON.stringify(PRECHECK)}`);
+    const report = res.text.indexOf(`event: report\ndata: ${JSON.stringify(REPORT)}`);
+    expect(security).toBeGreaterThan(-1);
+    expect(report).toBeGreaterThan(security);
+  });
+
+  test('a manifest admission would refuse ends the stream with every problem, and nothing is scanned', async () => {
+    let scanned = false;
+    const problems = [{ path: 'manifest.checks', code: 'missing' as const, message: 'manifest.checks pins no secret-scan check; every run is scanned for it' }];
+    await serve({
+      ceilingAt: unusedCeiling, resolve: () => Promise.resolve(COMMIT),
+      securityChecks: () => Promise.resolve({ ok: false, problems }),
+      scan: () => { scanned = true; return Promise.resolve(REPORT); },
+    });
+    const res = await post({ manifest: 'verify.json' });
+    expect(res.text).toContain(`event: refused\ndata: ${JSON.stringify({ problems })}`);
+    expect(res.text).not.toContain('event: report');
+    expect(res.text).not.toContain('event: security');
+    expect(scanned).toBe(false);
+  });
+
+  test('a pre-check that throws ends the stream with failed, never a result', async () => {
+    await serve({ ceilingAt: unusedCeiling, resolve: () => Promise.resolve(COMMIT), securityChecks: () => Promise.reject(new Error('the tree could not be written')), scan: () => Promise.resolve(REPORT) });
+    const res = await post({ manifest: 'verify.json' });
+    expect(res.text).toContain('event: failed');
+    expect(res.text).not.toContain('event: security');
+    expect(res.text).not.toContain('event: report');
+  });
+
+  test('a body that names no manifest, or a key the route does not define, is refused before anything runs', async () => {
+    await serve({ ceilingAt: unusedCeiling, resolve: () => Promise.reject(new Error('the route resolved a revision')), scan: () => Promise.resolve(REPORT) });
+    expect((await post({})).status).toBe(400);
+    expect((await post({ manifest: 7 })).status).toBe(400);
+    expect((await post({ manifest: 'verify.json', image: 'evil@sha256:0' })).status).toBe(400);
+    expect((await post({ manifest: 'verify.json', revision: '' })).status).toBe(400);
   });
 });
 
