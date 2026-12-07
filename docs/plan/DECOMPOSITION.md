@@ -641,7 +641,7 @@ order between them is settled before any of them is picked up.
 | R42 | Getting-started docs and readable readiness ([#147](https://github.com/mikev10/olympus/issues/147), [#144](https://github.com/mikev10/olympus/issues/144), [#142](https://github.com/mikev10/olympus/issues/142), [#133](https://github.com/mikev10/olympus/issues/133), [#331](https://github.com/mikev10/olympus/issues/331), [#354](https://github.com/mikev10/olympus/issues/354)) | M2 | R35, R36b | — |
 | R43 | Readiness installs from manifests, with granted hosts ([#160](https://github.com/mikev10/olympus/issues/160), [#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R1, R29, R34, R40 | — |
 | R44a | What a drafted check may be judged by ([#286](https://github.com/mikev10/olympus/issues/286), [#67](https://github.com/mikev10/olympus/issues/67), [#72](https://github.com/mikev10/olympus/issues/72), [#66](https://github.com/mikev10/olympus/issues/66)) | M2 | P7, R19, R60 | — |
-| R44b | What the critic and the test drafter are told ([#73](https://github.com/mikev10/olympus/issues/73), [#103](https://github.com/mikev10/olympus/issues/103)) | M2 | R7, R8b, R19 | — |
+| R44b | What the critic and the test drafter are told ([#103](https://github.com/mikev10/olympus/issues/103)) | M2 | R7, R8b, R19 | — |
 | R45 | Workspace repositories install ([#138](https://github.com/mikev10/olympus/issues/138)) | M2 | R34, R29 | — |
 | R46 | Release setup for the first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R35, R36b | — |
 | R47 | Security scanning beyond TypeScript ([#120](https://github.com/mikev10/olympus/issues/120), [#97](https://github.com/mikev10/olympus/issues/97)) | M2 | R13a, R17, R29 | — |
@@ -667,7 +667,7 @@ order between them is settled before any of them is picked up.
 | R67 | Committed directories named like dependency trees are judged or refused ([#203](https://github.com/mikev10/olympus/issues/203)) | M2 | R17, R34 | — |
 | R68 | Instruction files loaded during tool use are covered ([#206](https://github.com/mikev10/olympus/issues/206)) | M2 | R24, R38, R52 | — |
 | R69 | A Python build runs its tests in its own sandbox ([#241](https://github.com/mikev10/olympus/issues/241)) | M2 | R29, R57 | — |
-| R70 | The benchmark can tell two critics apart, and a real model builds ([#227](https://github.com/mikev10/olympus/issues/227), [#223](https://github.com/mikev10/olympus/issues/223)) | M2 | R7, R19, R54 | — |
+| R70 | The benchmark can tell two critics apart, and a real model builds ([#227](https://github.com/mikev10/olympus/issues/227), [#223](https://github.com/mikev10/olympus/issues/223), [#73](https://github.com/mikev10/olympus/issues/73)) | M2 | R7, R19, R54 | — |
 | R71 | A committed benchmark result is bound to the run that produced it ([#228](https://github.com/mikev10/olympus/issues/228)) | M2 | R7, R38, R54 | — |
 | R72 | The Codex driver's tiers, chosen by the benchmark ([#236](https://github.com/mikev10/olympus/issues/236)) | M2 | P13, R7, R14, R26, R70 | — |
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14 | — |
@@ -4188,6 +4188,12 @@ iterations or parks (#223).
 
 - The six control trials' findings are read and classified first. The
   controls, the rubric, or the count of controls changes on that evidence.
+- What R44b left of [#73](https://github.com/mikev10/olympus/issues/73) (D-A-BL-14): R44b found that at `fast` the
+  critic's answers were sound and the reader refused their form, and fixed
+  the reader. The `deep` results of 2026-11-24 kept no answer text, so
+  whether they had the same cause is not known. The critic arm now keeps the
+  text of a refused answer, so this unit's first `deep` run says, and #73
+  closes on that evidence or is fixed here.
 - An arm in which a real driver builds a small set of tasks through the
   line, reporting attempts per station, parks and metered cost per model,
   each with its sample size. The set includes at least one edge case, one
