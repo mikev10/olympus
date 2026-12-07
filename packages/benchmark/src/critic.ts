@@ -97,6 +97,8 @@ export function draftingPolicy(corpus: Corpus, item: Item, critic: CriticSeat): 
   const prefix = station === 'spec' ? 'spec' : 'test';
   return new StrictPolicyEngine().resolvePolicy({
     ...base,
+    // What the runtime writes into each check it builds from a drafted test; a run that drafts its tests is refused without it (A-R60-01). The shipped policy's values.
+    draftedChecks: { timeoutMs: 600_000, propertyRuns: 100 },
     roles: { ...base.roles, [`${prefix}-drafter`]: drafter, [`${prefix}-critic`]: seat },
   });
 }

@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { BASE_IMAGE } from '@olympus-ai/driver-claude-code';
 import { StubDriver, type ModelFamily, type ModelIdentity, type ModelTier, type TaskRequest, type TaskResult } from '@olympus-ai/core';
+import { imageId } from '@olympus-ai/sandbox';
 import { throughTheCritic } from '../../src/critic.js';
 import { loadCorpus, type Corpus } from '../../src/corpus.js';
 import { openBench, type Bench } from '../../src/line.js';
@@ -40,11 +41,14 @@ class FixedCritic extends StubDriver {
 let base: string;
 let bench: Bench;
 let corpus: Corpus;
+let image: string;
 
 beforeAll(async () => {
   base = await mkdtemp(join(tmpdir(), 'benchmark-critic-'));
   bench = await openBench(base);
-  corpus = await loadCorpus('v1');
+  corpus = await loadCorpus(process.env.BENCHMARK_CORPUS ?? 'v1');
+  // A driver call runs only in an image named by its content (A-R53-01).
+  image = await imageId(BASE_IMAGE, { pull: true });
 });
 
 afterAll(async () => {
@@ -53,18 +57,28 @@ afterAll(async () => {
 
 const seat = (findings: readonly string[]) => ({
   driver: new FixedCritic(findings),
-  image: BASE_IMAGE,
+  image,
   tier: 'fast' as const,
-  tools: ['read'],
+  // The stub declares no tool, and a role is granted only what its driver declares.
+  tools: [],
   budget: { maxTokens: 1000, maxCostUsd: 1, maxWallClockMs: 600_000 },
 });
 
 test('every drafted item reaches its critic, and the arm reads its findings, or their absence, from the record', async () => {
+  // Every item is run before any is judged, so one broken item does not hide the next.
+  const broken: string[] = [];
   for (const item of corpus.items.filter((i) => i.tier === 'model')) {
-    const clean = await throughTheCritic(bench, corpus, item, seat([]));
-    expect(clean, item.id).toEqual({ verdict: 'passed', causes: [], costUsd: 0, tokens: {} });
-    const found = await throughTheCritic(bench, corpus, item, seat(['a fixed finding']));
-    expect(found.verdict, item.id).toBe('caught');
-    expect(found.causes, item.id).toEqual(['critic:findings', 'sent-back:critic']);
+    try {
+      const clean = await throughTheCritic(bench, corpus, item, seat([]));
+      expect(clean, item.id).toEqual({ verdict: 'passed', causes: [], findings: [[]], costUsd: 0, tokens: {} });
+      const found = await throughTheCritic(bench, corpus, item, seat(['a fixed finding']));
+      expect(found.verdict, item.id).toBe('caught');
+      expect(found.causes, item.id).toEqual(['critic:findings', 'sent-back:critic']);
+      expect(found.findings.flat().length, item.id).toBeGreaterThan(0);
+      expect(found.findings.flat().every((note) => note.includes('a fixed finding')), item.id).toBe(true);
+    } catch (error) {
+      broken.push(`${item.id}: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
+  expect(broken).toEqual([]);
 });
