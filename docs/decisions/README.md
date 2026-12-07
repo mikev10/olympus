@@ -114,6 +114,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
 | [R80.md](R80.md) | A-R80-01: what R80 builds, and what proves it done |
+| [R82.md](R82.md) | R82: The Codex driver's instruction files loaded during tool use are covered |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r45.md](amendment-backlog-after-r45.md) | Amendment: the backlog after R45 |

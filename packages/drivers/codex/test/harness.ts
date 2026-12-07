@@ -11,6 +11,11 @@
  * The free tests use a sandbox with no relay and no route out. The inspection
  * (D-R26-02) runs entirely on the sandbox's loopback, so they read the request
  * a session would send, on the real CLI, without a key and without a model.
+ *
+ * `withRecordingDriver` is the third kind (R82): the driver's own relay,
+ * forwarding to a recording endpoint on the host instead of the API. A task
+ * runs through `runTask` as it would in a run, tools included, and no model
+ * is called.
  */
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -20,8 +25,9 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, expect } from 'vitest';
 import type { Budget, CompiledRole, RoleId, TaskId, TaskRequest } from '@olympus-ai/core';
-import type { ExecOptions, ExecResult, LocalDockerProvider, MeterReading, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
+import type { ExecOptions, ExecResult, LocalDockerProvider, MeterReading, RelaySpec, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
 import { CodexDriver, MODEL_CREDENTIAL, MODEL_RELAY, ensureImage, parseEvents, type CodexDriverOptions } from '../src/index.js';
+import { startRecorder, type RecordedRequest, type ScriptedCall } from './recorder.js';
 
 const run = promisify(execFile);
 
@@ -115,15 +121,28 @@ export interface HarnessOptions {
   /** Give the sandbox a relay holding the host's credential. Paid tests only. */
   readonly relay: boolean;
   readonly driver?: Partial<Omit<CodexDriverOptions, 'provider'>>;
+  /** A port on the Docker host the relay forwards to instead of the API. Set by `withRecordingDriver` alone, with `relay` false. */
+  readonly recordingPort?: number;
 }
 
-export function spec(image: string, workspaceDir: string, relay: boolean): SandboxSpec {
+/** The driver's relay to the API, holding the credential the provider was given. */
+function apiRelay(): RelaySpec {
+  return { ...MODEL_RELAY, paths: [...MODEL_RELAY.paths], budget: { maxTokens: BUDGET.maxTokens, maxCostUsd: BUDGET.maxCostUsd } };
+}
+
+/** The driver's relay, pointed at the recording endpoint: keyless, local, and nothing else changed (A-R21-01, A-R21-02). */
+function recordingRelay(port: number): RelaySpec {
+  return { ...apiRelay(), upstream: { local: 'docker-host', port }, scheme: 'none', credential: null };
+}
+
+/** `relay`: none, the driver's relay to the API, or a relay given whole. */
+export function spec(image: string, workspaceDir: string, relay: boolean | RelaySpec): SandboxSpec {
   return {
     image,
     mounts: { workspace: { source: workspaceDir, target: WORKDIR, mode: 'rw' }, others: [] },
     // No egress at all: the relay, when there is one, is the sandbox's one route (P12).
     egress: { mode: 'deny-all', allow: [] },
-    ...(relay ? { relay: { ...MODEL_RELAY, paths: [...MODEL_RELAY.paths], budget: { maxTokens: BUDGET.maxTokens, maxCostUsd: BUDGET.maxCostUsd } } } : {}),
+    ...(relay === false ? {} : { relay: relay === true ? apiRelay() : relay }),
     limits: { cpus: 2, memoryMb: 2048, pids: 512, wallClockMs: 600_000 },
     // The image's own `node` user. The workspace is opened to every uid below, as the Claude Code harness does.
     user: { uid: 1000, gid: 1000 },
@@ -131,7 +150,9 @@ export function spec(image: string, workspaceDir: string, relay: boolean): Sandb
 }
 
 export async function withDriver<T>(options: HarnessOptions, body: (h: Harness) => Promise<T>): Promise<T> {
+  if (options.relay && options.recordingPort !== undefined) throw new Error('a harness relays to the API or to a recording endpoint, never both');
   const secret = options.relay ? credential() : undefined;
+  const relay: boolean | RelaySpec = options.recordingPort === undefined ? options.relay : recordingRelay(options.recordingPort);
   const image = await ensureImage();
   const base = await mkdtemp(join(tmpdir(), 'codex-driver-'));
   const workspaceDir = join(base, 'workspace');
@@ -143,8 +164,9 @@ export async function withDriver<T>(options: HarnessOptions, body: (h: Harness) 
   const provider = await Provider.create({
     vaultPaths: [vaultDir],
     ...(secret === undefined ? {} : { credentials: { [MODEL_CREDENTIAL]: secret } }),
+    ...(options.recordingPort === undefined ? {} : { dockerHostPorts: [options.recordingPort] }),
   });
-  const handle = await provider.provision(spec(image, workspaceDir, options.relay));
+  const handle = await provider.provision(spec(image, workspaceDir, relay));
   const extra: SandboxHandle[] = [];
   const counts = new Map<SandboxHandle, SessionCounts>();
   const countsFor = (h: SandboxHandle): SessionCounts => {
@@ -167,7 +189,8 @@ export async function withDriver<T>(options: HarnessOptions, body: (h: Harness) 
       execs.push({ cmd: [...cmd], env: o?.env });
       try {
         const result = await provider.exec(h, cmd, o);
-        recordCost(result.stdout);
+        // A recorded answer's usage is the endpoint's invention, not money spent.
+        if (options.recordingPort === undefined) recordCost(result.stdout);
         const usage = parseEvents(result.stdout).usage;
         if (usage !== undefined) {
           const c = countsFor(h);
@@ -213,7 +236,7 @@ export async function withDriver<T>(options: HarnessOptions, body: (h: Harness) 
         const dir = join(base, `workspace-${String(extra.length)}`);
         await mkdir(dir, { recursive: true });
         await chmod(dir, 0o777);
-        extra.push(await provider.provision(spec(image, dir, options.relay)));
+        extra.push(await provider.provision(spec(image, dir, relay)));
       }
       return extra.slice(-count);
     },
@@ -234,6 +257,31 @@ export async function withDriver<T>(options: HarnessOptions, body: (h: Harness) 
       if (options.relay) meteredSessions.push({ test, reading, cli: countsFor(h) });
     }
     await rm(base, { recursive: true, force: true });
+  }
+}
+
+/** A harness whose relay forwards to a recording endpoint on the host instead of the API (R82). */
+export interface RecordingHarness extends Harness {
+  /** Every request the endpoint received, in the order they arrived. One sandbox runs one session at a time, so a slice of it is one session's. */
+  readonly recorded: readonly RecordedRequest[];
+  /** Has the endpoint answer every later turn with these calls, one per request, before it ends the turn with text. */
+  answerWithToolCalls(calls: readonly ScriptedCall[]): void;
+}
+
+/**
+ * The same harness, with the relay forwarding to a recording endpoint on the
+ * host. Needs a Docker daemon and no credential, and calls no model. Its
+ * sandboxes are kept out of `meteredSessions`: the meter control is about
+ * usage the API reported, and a recorded answer's is not.
+ */
+export async function withRecordingDriver<T>(body: (h: RecordingHarness) => Promise<T>): Promise<T> {
+  const recorder = await startRecorder();
+  try {
+    return await withDriver({ relay: false, recordingPort: recorder.port }, (h) =>
+      body({ ...h, recorded: recorder.recorded, answerWithToolCalls: (calls) => { recorder.answerWithToolCalls(calls); } }),
+    );
+  } finally {
+    await recorder.close();
   }
 }
 

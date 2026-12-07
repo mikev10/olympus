@@ -4711,6 +4711,15 @@ recording endpoint the same way is read from the code first.
 **Not verified:** whether the pinned Codex CLI loads any instruction file
 during tool use at all. A coverage gap, not observed behaviour.
 
+**Found by the unit (D-R82-02):** the pinned CLI, 0.166.0, loads none. With
+the driver's instruction settings removed, a session that runs a command in a
+nested directory, patches a file there, and views an image there sends the
+root `AGENTS.md` from the start and no instruction file planted in that
+directory. So the unit ends on the second branch of its done-when: nothing
+is registered, `packages/conformance/` is untouched, and the control is kept
+as a test in the driver's suite that fails when a later CLI loads one
+(D-R82-03).
+
 **Out of scope:** the Claude Code driver's assertions; the openai-compatible
 driver, which runs its own tool loop and reads no instruction file; any
 change to the Codex driver's invocation unless the control shows a plant
