@@ -225,11 +225,11 @@ const PROXIED: EgressLog = {
 };
 
 /**
- * The third sandbox is the driver's call: the first two run the fixture's
+ * The fourth sandbox is the driver's call: the first three run the fixture's
  * reproduction and its secret scan over the base at `test-design`
- * (D-A-BF-01, R17).
+ * (D-A-BF-01, R17), and the scan is two, the proof and the scan (R85).
  */
-const DRIVER_CALL = 3;
+const DRIVER_CALL = 4;
 
 /** The driver's call reports three connections; the check sandboxes report none. */
 async function egressScenario(verdict: EgressConnection['verdict']): Promise<void> {
@@ -955,6 +955,8 @@ async function checkMark(key: CauseKey, row: Exclude<Row, { kind: 'scenario' }>)
 
 export const ENFORCEMENT_DECISIONS_RECORDED: LocalAssertion = runtime({
   id: 'I2.enforcement-decisions-recorded-by-the-enforcer',
+  // 59 line runs. Each scan is a sandbox more since R85, which took this past the default minute on a slow host.
+  timeoutMs: 180_000,
   title:
     'every cause of an enforcement decision — each admission and resume refusal, each station refusal and park by cause, each approval granted or refused, each egress connection, each violation, and each relay refusal — is recorded through recordDecision, naming the component that decided, the run, task, and station, and verifies with sha256sum alone; a refused admission leaves only its decision; a status read records nothing; a cause with no scenario has a mark whose check fails when it stops holding (D-P14-10, D-P14-12)',
   run: async () => {

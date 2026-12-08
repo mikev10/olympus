@@ -70,6 +70,7 @@ export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
   // The shape this stand-in finds, seeded as the real scanner's is, so a run on it is held to the same proof (D-R80-05).
   proof: Object.freeze({ files: SCAN_PROOF_FILES, text: `${STAND_IN_PROOF}\n`, fingerprint: secretFingerprint('seeded-secret', STAND_IN_PROOF) }),
   scanned: null,
+  coverage: null,
   configFile: SECRET_SCANNER.configFile,
   invocation: () => ['node', '-e', script(SEEDED_SECRET, 'gitleaks')],
   completed: [0],
@@ -89,6 +90,7 @@ export const STAND_IN_STATIC_ANALYSIS_SCANNER: SecurityScanner = {
   proof: null,
   // It lists every file it read, as Semgrep's report does, so a run on it is held to the same account (D-R80-05).
   scanned: semgrepScanned,
+  coverage: null,
   configFile: 'rules.yaml',
   invocation: () => ['node', '-e', script(SEEDED_SINK, 'semgrep')],
   completed: [0],

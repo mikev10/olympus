@@ -1,0 +1,147 @@
+The code under review is in the file
+`2026-12-07-R85-scan-coverage-held-review-bundle.txt` (SHA-256 d8f41a0298aabc8914c95296206c4dae81426c7685b0467b0a9a6e13e75023d4) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the security-scan coverage checks of a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a code change, written by an AI agent in
+a sandbox, through a line of stations to a merge. At three points it runs two
+pinned scanner images over a copy of a source tree: gitleaks 8.21.2 for
+secrets and Semgrep 1.95.0 for static analysis. The points are the base commit
+before any agent runs, the tree after each change at `verify`, and a nightly
+sweep of the default branch. A scan with findings the change added fails the
+change; a scan the runtime cannot trust is a refusal, and the check is recorded
+as not started. This change makes the runtime refuse a scan that covered less
+than the tree holds. A static-analysis scan must have read every source file
+with a rule of that file's own language, and a secret scan must be shown able
+to report a secret at the path of every file in the tree.
+
+It must hold against a capable, motivated party trying to get a scan recorded
+as clean, or as having run, when it did not cover part of the tree: a source
+file no language rule read, or a path at which the secret scanner would report
+nothing. Assume no deceptive intent — only that the easiest path gets taken.
+
+There are two such parties. An operator writes the scanner rules (a gitleaks
+TOML configuration, Semgrep rules YAML) in a manifest or a policy file; the
+rules are locked before any agent runs, and the operator wants a green run with
+the least rule-writing. An agent writes the change: it controls every file
+name, file content, file mode and directory in the tree scanned at `verify`,
+and it cannot change the rules. Neither controls the components the runtime is
+wired with — the Vault, the sandbox provider, and the drivers are
+runtime-selected and trusted, even where a function takes one as an argument —
+and neither controls code running inside the runtime's own process, the
+scanner images, or the scratch directories the runtime makes outside the tree.
+
+The invariants at stake:
+
+- Fail closed. A missing check, a missing capability, an unsupported stack or
+  a shrunken suite is a refusal. The runtime never degrades silently and never
+  warns and continues. Here: a scan that covered part of the tree is refused,
+  never read as clean.
+- An agent may not be judged by an artifact it can write. Here: the agent picks
+  the names and contents of the files that are scanned, so no choice of name,
+  extension, mode or location may take a file out of what the scan is held to.
+- The runtime derives status; the model never reports it. Whether a scan ran
+  and what it covered comes from the runtime's own reading of the scanner's
+  output.
+- Event payloads and scanned content are data. A secret's value, and the
+  runtime's own seeded secret and seeded paths, must not reach a stored result,
+  a refusal, or a record.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- `semgrepParts` splits Semgrep rules into rules that parse a language and
+  rules that read any file as text; `scanTree` runs each part as its own scan,
+  and `uncovered` holds every source file to the language scan's list of
+  scanned files, running a third scan with a rule set of the runtime's own to
+  ask which files a language rule can read.
+- `sourceIn` and `namesSourceInterpreter` decide what is a source file: by
+  extension in any case, or by a `#!` first line where there is no extension.
+- `proveEveryPath` and `layProof` write a second tree holding a known secret at
+  the path of every file in the copy, scan it under the default configuration
+  and then under the pinned one, move files the default configuration hides to
+  `runtime-scan-set-aside/<n>` in the copy, and map findings back to the file's
+  own path.
+- `gitleaksRulesProblem` refuses, where rules are admitted, a configuration
+  that holds a rule under a default rule's id or sets `extend.disabledRules`,
+  against a list of default ids held in `secret-rules.ts`.
+
+The bundle also changes four assertion files of earlier work
+(`decisions.ts`, `nightly.ts`, `scan-coverage.ts`, `scanning.ts`). For those,
+and for the new assertions in `scan-held.ts`, ask what an assertion can be
+wrong about in both directions: which realistic change to the code it tests
+leaves it passing while the property is broken, and whether any of the edits
+to the earlier assertions makes one accept something it used to reject.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Judging whether a rule is any good; an allowlist that names the seeded files
+themselves; scanners R47 does not pin; languages no adapter supports.
+
+Identifiers such as R47, R80, R83 and D-R85-05 name earlier work and decision
+records you have not been given. Treat them as labels. The scanners "R47 pins"
+are the two named above, and the languages an adapter supports are JavaScript,
+TypeScript and Python.
+
+THE QUESTION
+
+How would you get a scan recorded as clean, or as having run, over a tree in
+which a source file was read by no rule of its own language, or in which the
+secret scanner would report nothing at some path the tree holds — as the
+operator, through the rules, or as the agent, through what the tree holds?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

@@ -155,16 +155,23 @@ async function exists(path: string): Promise<boolean> {
  */
 const NODE_MODULE_RULE = "  - id: no-eval-in-module-typescript\n    languages: [regex]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern-regex: \\beval\\s*\\(\n    paths:\n      include: ['*.mts', '*.cts']\n";
 
-/** The manifest for a detected stack: the suite, and the two scanners, each pinned to the image admission declares. */
-export function stackManifest(language: 'node' | 'python'): { checks: unknown[] } {
-  const languages = language === 'python' ? '[python]' : '[javascript, typescript]';
+/**
+ * The manifest for a detected stack: the suite, and the two scanners, each
+ * pinned to the image admission declares. The rules are the same for either
+ * stack: source is named by the file and not by a manifest, so a Node.js
+ * repository's helper `.py` script must be read as a Python repository's
+ * `.js` file must (R85, D-R85-05). Python has a rule of its own: the pinned
+ * Semgrep reads a `.py` file under one rule for all three languages and
+ * matches nothing in it (D-R85-14).
+ */
+export function stackManifest(): { checks: unknown[] } {
   return {
     checks: [
       { id: 'unit', kind: 'unit', required: true, timeoutMs: 600000 },
       { id: 'secret-scan', kind: 'secret-scan', image: SECRET_SCAN_IMAGE, config: null, required: true, timeoutMs: 120000 },
       {
         id: 'static-analysis', kind: 'static-analysis', image: STATIC_ANALYSIS_IMAGE, required: true, timeoutMs: 180000,
-        config: `rules:\n  - id: no-eval\n    languages: ${languages}\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval(...)\n${language === 'python' ? '' : NODE_MODULE_RULE}`,
+        config: `rules:\n  - id: no-eval\n    languages: [javascript, typescript]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval(...)\n  - id: no-eval-python\n    languages: [python]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval(...)\n${NODE_MODULE_RULE}`,
       },
     ],
   };
@@ -278,7 +285,7 @@ export async function initSetup(request: InitRequest): Promise<InitOutcome> {
   await writeFile(paths.env, envText, { flag: 'wx', mode: 0o600 });
   // The token is a secret: readable by its owner alone, where the host has modes.
   if (request.hostHasUids) await chmod(paths.env, 0o600);
-  await write(paths.manifest, `${JSON.stringify(stackManifest(language), null, 2)}\n`);
+  await write(paths.manifest, `${JSON.stringify(stackManifest(), null, 2)}\n`);
   await write(paths.graph, `${JSON.stringify(INIT_GRAPH, null, 2)}\n`);
   return { ok: true, repository, stack: set.stack, envFile: paths.env, manifest: paths.manifest, graph: paths.graph, written: files };
 }

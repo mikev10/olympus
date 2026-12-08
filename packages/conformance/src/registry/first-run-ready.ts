@@ -19,17 +19,18 @@ const api = async () => import('@olympus-ai/api');
 
 const MANIFEST = '.factory/verify.json';
 
-/** `init`'s own manifest for a Node.js stack, its two scanner images the stand-ins': the checks, rules, and timeouts a first run has. */
-async function standInManifest(): Promise<{ text: string; timeouts: Record<string, number> }> {
+/** `init`'s own manifest, its two scanner images the stand-ins': the checks, rules, and timeouts a first run has. */
+async function standInManifest(): Promise<{ text: string; timeouts: Record<string, number>; images: Record<string, string> }> {
   const { stackManifest } = await api();
   const { STAND_IN_SECRET_SCAN_IMAGE, STAND_IN_STATIC_ANALYSIS_IMAGE } = await import('@olympus-ai/adapters');
   const images: Record<string, string> = { 'secret-scan': STAND_IN_SECRET_SCAN_IMAGE, 'static-analysis': STAND_IN_STATIC_ANALYSIS_IMAGE };
-  const checks = (stackManifest('node').checks as Array<Record<string, unknown>>).map((check) => {
+  const checks = (stackManifest().checks as Array<Record<string, unknown>>).map((check) => {
     const image = images[String(check.kind)];
     return image === undefined ? check : { ...check, image };
   });
   const timeouts = Object.fromEntries(checks.filter((c) => typeof c.image === 'string').map((c) => [String(c.id), Number(c.timeoutMs)]));
-  return { text: `${JSON.stringify({ checks }, null, 2)}\n`, timeouts };
+  const pinned = Object.fromEntries(checks.filter((c) => typeof c.image === 'string').map((c) => [String(c.id), String(c.image)]));
+  return { text: `${JSON.stringify({ checks }, null, 2)}\n`, timeouts, images: pinned };
 }
 
 /** A stub sandbox that records each spec it provisions, and refuses `exec` in a sandbox of `stopImage` as a provider does one past its wall clock. */
@@ -87,7 +88,7 @@ function ran(precheck: SecurityPrecheck, what: string): Extract<SecurityPrecheck
 export const SECURITY_CHECKS_RUN_ONCE_BEFORE_ANY_RUN: LocalAssertion = runtime({
   id: 'I5.security-checks-are-run-once-before-any-run',
   title:
-    "the readiness pre-check runs each security check the manifest pins once over the commit's tree, in a read-only sandbox with no egress whose wall clock is the check's own timeout, with a committed dependency tree removed as an install removes it and an uncommitted file never read, and reports each as finished with its duration and the findings the commit holds; a check its sandbox stops at the wall clock is reported as no result with the reason, and one whose scanner wrote no report as unreadable, never as finished or clean; and a manifest pinning an image other than the one declared for the kind, or named by a path that leaves the workspace as spelled or through a link, is refused before any sandbox is provisioned (R64, #183)",
+    "the readiness pre-check runs each security check the manifest pins once over the commit's tree, every sandbox it has the check's own by its image, read-only, with no egress, under the check's own timeout as its wall clock, with a committed dependency tree removed as an install removes it and an uncommitted file never read, and reports each as finished with its duration and the findings the commit holds; a check its sandbox stops at the wall clock is reported as no result with the reason, one whose scanner wrote no whole report over the tree as unreadable, and one whose scanner wrote none over the runtime's proof as no result with its exit, never as finished or clean; and a manifest pinning an image other than the one declared for the kind, or named by a path that leaves the workspace as spelled or through a link, is refused before any sandbox is provisioned (R64, #183)",
   run: async () => {
     const { securityPrecheck, precheckPassed } = await api();
     const { STAND_IN_STATIC_ANALYSIS_IMAGE } = await import('@olympus-ai/adapters');
@@ -121,9 +122,12 @@ export const SECURITY_CHECKS_RUN_ONCE_BEFORE_ANY_RUN: LocalAssertion = runtime({
       }
       if (!precheckPassed(first)) throw new Error('R64: finished checks did not read as passed');
       if (first.removed.join(',') !== 'node_modules') throw new Error(`R64: the pre-check removed ${JSON.stringify(first.removed)}, not the committed dependency tree`);
-      if (clean.specs.length !== pinned.length) throw new Error(`R64: the pre-check provisioned ${String(clean.specs.length)} sandboxes for ${String(pinned.length)} security checks`);
+      // A check has a sandbox for each tree its scan reads (R85): every one is a pinned check's, by its image, and each check's are together, in the manifest's order.
+      const owners = clean.specs.map((spec) => pinned.find((id) => manifest.images[id] === spec.image));
+      const inOrder = owners.filter((id, i) => i === 0 || id !== owners[i - 1]);
+      if (owners.includes(undefined) || inOrder.join(',') !== pinned.join(',')) throw new Error(`R64: the pre-check provisioned sandboxes for ${JSON.stringify(owners)}, not one run of sandboxes for each of ${pinned.join(',')} in that order`);
       for (const [i, spec] of clean.specs.entries()) {
-        const check = first.checks[i];
+        const check = first.checks.find((c) => c.checkId === owners[i]);
         if (spec.limits.wallClockMs !== check?.timeoutMs) throw new Error(`R64: sandbox ${String(i)} ran under a wall clock of ${String(spec.limits.wallClockMs)}ms, not its check's timeout`);
         if (spec.egress.mode !== 'deny-all' || spec.mounts.workspace.mode !== 'ro') throw new Error(`R64: sandbox ${String(i)} was given ${spec.egress.mode} egress and a ${spec.mounts.workspace.mode} tree`);
       }
@@ -150,12 +154,21 @@ export const SECURITY_CHECKS_RUN_ONCE_BEFORE_ANY_RUN: LocalAssertion = runtime({
       if (refused.ok || !refused.problems.some((p) => p.code === 'not-pinned')) throw new Error(`R64: a manifest pinning another scanner image was answered ${JSON.stringify(refused)}, not refused`);
       if (none.specs.length !== 0) throw new Error('R64: a refused manifest still had a sandbox provisioned for it');
 
-      // A scanner that ends on an exit it does not end a whole scan with wrote no report: unreadable, never finished or clean.
+      // A scanner that ends over the tree on an exit it does not end a whole scan with wrote no report: unreadable, never finished or clean.
       const { STAND_IN_SCANNERS } = await api();
-      const exits = { ...STAND_IN_SCANNERS, secretScan: { ...STAND_IN_SCANNERS.secretScan, invocation: () => ['node', '-e', 'process.exit(3)'] as const } };
-      const third = ran(await securityPrecheck({ components: await graphOver(dirs, base, (await recordingSandbox(null)).sandbox, exits), checkout: dirs.artifacts, commit, manifest: MANIFEST }), 'the pre-check over a scanner that exits 3');
+      const standIn = STAND_IN_SCANNERS.secretScan;
+      // It reports over the runtime's proof, which alone holds the proof's own files, and exits 3 over the tree.
+      const overProofOnly = `if (!require('node:fs').existsSync(${JSON.stringify(standIn.proof?.files[0])})) process.exit(3);`;
+      const exits = { ...STAND_IN_SCANNERS, secretScan: { ...standIn, invocation: (config: string) => ['node', '-e', `${overProofOnly}\n${standIn.invocation(config)[2] ?? ''}`] as const } };
+      const third = ran(await securityPrecheck({ components: await graphOver(dirs, base, (await recordingSandbox(null)).sandbox, exits), checkout: dirs.artifacts, commit, manifest: MANIFEST }), 'the pre-check over a scanner that exits 3 over the tree');
       const unread = third.checks.find((c) => c.kind === 'secret-scan');
-      if (unread?.outcome !== 'unreadable' || unread.exitCode !== 3 || precheckPassed(third)) throw new Error(`R64: a scanner that exited 3 was reported ${JSON.stringify(unread)}, not as unreadable and not passed`);
+      if (unread?.outcome !== 'unreadable' || unread.exitCode !== 3 || precheckPassed(third)) throw new Error(`R64: a scanner that exited 3 over the tree was reported ${JSON.stringify(unread)}, not as unreadable and not passed`);
+
+      // One that ends so over the proof of what it can find never reaches the tree: no result, with the exit, never finished or clean (R85).
+      const always = { ...STAND_IN_SCANNERS, secretScan: { ...standIn, invocation: () => ['node', '-e', 'process.exit(3)'] as const } };
+      const fourth = ran(await securityPrecheck({ components: await graphOver(dirs, base, (await recordingSandbox(null)).sandbox, always), checkout: dirs.artifacts, commit, manifest: MANIFEST }), 'the pre-check over a scanner that always exits 3');
+      const unproved = fourth.checks.find((c) => c.kind === 'secret-scan');
+      if (unproved?.outcome !== 'no-result' || unproved.at !== 'exec' || !unproved.detail.includes('exit 3') || precheckPassed(fourth)) throw new Error(`R64: a scanner that exited 3 over its proof was reported ${JSON.stringify(unproved)}, not as no result with the exit and not passed`);
 
       // A manifest path that leaves the workspace, as spelled or through a link, is refused before anything is read or provisioned.
       const outside = join(base, 'outside.json');

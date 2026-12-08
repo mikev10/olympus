@@ -386,40 +386,66 @@ the scanner image the runtime declares for it:
 A `config` string must hold at least one rule, or the run is refused at
 admission: a gitleaks config needs `[extend] useDefault = true`, with any
 `[[rules]]` of its own beside it, and Semgrep rules need a non-empty `rules`
-list. A scan that runs no rule finds nothing whatever the tree holds.
+list. A scan that runs no rule finds nothing whatever the tree holds. A
+gitleaks rule under the id of a default rule replaces that rule, so it is
+refused too, as is `[extend] disabledRules`; give a rule of your own an id
+of its own.
 
-A scan that could find nothing is refused too, when it runs. The runtime
-seeds a secret gitleaks' default rules report into the copy it scans, and a
-config whose scan does not report it, such as one that allowlists every
-match, is refused. Semgrep reads every directory of the copy, `test/`,
-`dist/` and `build/` included, and files of any size.
+A scan that could find nothing is refused too, when it runs. Before it
+scans a tree the runtime runs gitleaks over a second tree of its own, which
+holds a secret the default rules report at the path of every file in the
+first. A config that does not report it at one of them is refused, naming
+the file: one that allowlists every match, and one whose path allowlist
+hides a file the tree holds, whether by directory, by extension or by name.
+An allowlist of a path the tree holds nothing at is not refused, and
+neither is an allowlist of a value. A finding the base already had does not
+fail a run, so a fixture's fake secret needs no path allowlist.
 
-So is a scan that read part of the tree. Semgrep's report says which files
-it scanned, and rules that leave any source file out of it are refused,
-naming a file that was not read. Source is `.ts`, `.js` and their variants
-where the repository holds a `package.json`, and `.py` where it holds a
-`pyproject.toml` or a requirements file, at any depth and whatever the
-extension's case. The pinned Semgrep reads `.mts`, `.cts` and an upper-case
-extension under no language, so a repository that holds one needs a rule
-that reads it, such as the `regex` rule `init` writes for `.mts` and `.cts`.
-The secret is seeded at the root of the copy and once for every source
-extension under a directory, so a gitleaks path allowlist that hides
-subdirectories or a kind of source is refused; one for a directory of
-fixtures is not. A link named as source counts as source, and Semgrep
-follows no link, so a tree that holds one is refused.
+gitleaks' default rules skip some paths of their own accord: `go.sum`,
+lockfiles, `.svg` and `.pdf` files, anything under `node_modules/`, and any
+path that ends in `bin`, among others. The runtime finds which of the
+tree's files they skip, scans each under another name, and reports what it
+finds at the file's own path. A tree whose root holds `runtime-scan-proof`,
+`runtime-scan-proof.txt` or `runtime-scan-set-aside` is refused before the
+scan.
+
+So is a static-analysis scan that read part of the tree. Semgrep reads
+every directory of the copy, `test/`, `dist/` and `build/` included, and
+files of any size, and its report says which files it scanned. The runtime
+runs the rules that parse a language and the rules that read any file as
+text (`regex`, `generic`) as two scans. Every source file must have been
+read by a language rule, so a `regex` rule that reads every file does not
+cover for a TypeScript rule that skips one. Where no language rule can read
+a file, any rule that read it will do: the pinned Semgrep reads `.mts`,
+`.cts` and an upper-case extension under no language, so a repository that
+holds one needs a rule such as the `regex` rule `init` writes for `.mts`
+and `.cts`. A refusal names a file that was not read.
+
+Source is every `.ts`, `.js` and `.py` file and their variants, wherever it
+is, whatever the extension's case, and whatever manifest the repository
+has. Any other file is source when its first line is `#!` naming `node`,
+`python`, `deno`, `bun`, `ts-node`, `tsx` or `pypy`, directly or through
+`env`, whether it has no extension or one such as `.dat`. So a
+Node.js repository with a helper `.py` script needs rules that read Python,
+and the rules `init` writes read all three languages. A link named as
+source counts as source, and Semgrep follows no link, so a tree that holds
+one is refused.
 
 What these checks do not show:
 
-- The list is of files any rule read. One rule that reads every file, such
-  as a `regex` rule with no `paths`, puts on it a file a language rule
-  skips (#350).
-- The seeds sample paths. An allowlist of a path no seed sits at, such as
-  an upper-case extension, a directory two levels down, or `.json` files,
-  is not refused (#351), and neither is the default rules' own path
-  allowlist (#345).
-- A file in a language no manifest names, such as a `.py` script in a
-  repository with only a `package.json`, and a script with no extension,
-  are not source (#352).
+- Whether a rule is any good. A rule that reads a file and matches nothing
+  passes, and so does an allowlist of a value that is a real secret, or
+  of every line but the one the runtime seeds.
+- A file in a language the runtime does not know, such as `.rb` or `.sh`,
+  is not source, and neither is a file run by naming it to an interpreter
+  that has neither a source extension nor a `#!` line.
+- Semgrep parses a script named by its first line only when it is
+  executable. One that is not is held to any rule that read it, as `.mts`
+  is, so a text rule can be all that read it.
+- The secret scan is proved by path, not by content. gitleaks skips a file
+  whose first bytes are an archive's or a PDF's, whatever its name, and
+  reads no link, so neither those bytes nor a link's own target text is
+  scanned.
 
 A finding the change adds fails the run; one the base already had does not.
 

@@ -195,11 +195,6 @@ function declaredRequirements(toml: Record<string, unknown>): string[] {
   return out;
 }
 
-/** Whether a file of this name declares a Python project in the directory that holds it: a `pyproject.toml` or a requirements file. */
-export function isPythonManifestName(name: string): boolean {
-  return name === 'pyproject.toml' || /^requirements[\w.-]*\.txt$/u.test(name);
-}
-
 /** The root's requirements files, `requirements.txt` and its `requirements-dev.txt`-style siblings; a `requirements/` directory is not read. */
 async function requirementsFiles(root: string): Promise<string[]> {
   const names = (await readdir(root, { withFileTypes: true })).filter((e) => e.isFile() && /^requirements[\w.-]*\.txt$/u.test(e.name)).map((e) => e.name);

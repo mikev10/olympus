@@ -57,12 +57,14 @@ describe('the security pre-check', () => {
       { checkId: 'secret-scan', kind: 'secret-scan', timeoutMs: 30_000, collectedBy: 'runtime', outcome: 'finished', durationMs: expect.any(Number) as unknown, findings: 0 },
     ]);
     expect(precheckPassed(precheck)).toBe(true);
-    // One sandbox, for the one security check: the manifest's two other checks are not run.
-    expect(specs).toHaveLength(1);
-    expect(specs[0]?.image).toBe(STAND_IN_SECRET_SCAN_IMAGE);
-    expect(specs[0]?.limits.wallClockMs).toBe(30_000);
-    expect(specs[0]?.egress).toEqual({ mode: 'deny-all', allow: [] });
-    expect(specs[0]?.mounts.workspace.mode).toBe('ro');
+    // Two sandboxes, both the one security check's: its proof at every path, then the tree (R85). The manifest's two other checks are not run.
+    expect(specs).toHaveLength(2);
+    for (const spec of specs) {
+      expect(spec.image).toBe(STAND_IN_SECRET_SCAN_IMAGE);
+      expect(spec.limits.wallClockMs).toBe(30_000);
+      expect(spec.egress).toEqual({ mode: 'deny-all', allow: [] });
+      expect(spec.mounts.workspace.mode).toBe('ro');
+    }
   });
 
   test('scans the commit, not the working copy, and counts what the base already holds', async () => {
@@ -94,9 +96,20 @@ describe('the security pre-check', () => {
 
   test('a scanner that ends on an exit it does not end a whole scan with is unreadable, not clean', async () => {
     const commit = commitFixture(workspace);
-    const scanners = { ...STAND_IN_SCANNERS, secretScan: { ...STAND_IN_SECRET_SCANNER, invocation: () => ['node', '-e', 'process.exit(3)'] as const } };
+    // It reports over the runtime's proof, which alone holds the proof's own files, and exits 3 over the tree.
+    const overProofOnly = `if (!require('node:fs').existsSync(${JSON.stringify(STAND_IN_SECRET_SCANNER.proof?.files[0])})) process.exit(3);`;
+    const invocation = (config: string) => ['node', '-e', `${overProofOnly}\n${STAND_IN_SECRET_SCANNER.invocation(config)[2] ?? ''}`] as const;
+    const scanners = { ...STAND_IN_SCANNERS, secretScan: { ...STAND_IN_SECRET_SCANNER, invocation } };
     const precheck = passed(await securityPrecheck({ components: stubComponents(workspace, { scanners }), checkout: workspace, commit, manifest: MANIFEST }));
     expect(precheck.checks[0]).toMatchObject({ outcome: 'unreadable', exitCode: 3 });
+    expect(precheckPassed(precheck)).toBe(false);
+  });
+
+  test('a scanner that ends so over the proof of what it can find has no result, not clean', async () => {
+    const commit = commitFixture(workspace);
+    const scanners = { ...STAND_IN_SCANNERS, secretScan: { ...STAND_IN_SECRET_SCANNER, invocation: () => ['node', '-e', 'process.exit(3)'] as const } };
+    const precheck = passed(await securityPrecheck({ components: stubComponents(workspace, { scanners }), checkout: workspace, commit, manifest: MANIFEST }));
+    expect(precheck.checks[0]).toMatchObject({ outcome: 'no-result', at: 'exec', detail: expect.stringContaining('exit 3') as unknown });
     expect(precheckPassed(precheck)).toBe(false);
   });
 
