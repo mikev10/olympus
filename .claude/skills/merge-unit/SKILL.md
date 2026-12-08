@@ -1,6 +1,6 @@
 ---
 name: merge-unit
-description: Merge a triaged unit's pull request and tag it, on the maintainer's word. The maintainer typing `/merge-unit <id>` is the approval. Re-checks the four merge conditions, starts the paid CI run under the standing run-driver authorization and its weekly cap, reruns a known-intermittent paid failure once, squash-merges with the Gate-Change line where needed, tags reviewed/<id> on the squash commit, closes the issues the unit delivered, and prints the next unit. Takes a unit id, e.g. merge-unit R38.
+description: Merge a triaged unit's pull request and tag it, on the maintainer's word. The maintainer typing `/merge-unit <id>` is the approval. Re-checks the four merge conditions, starts the paid CI run under the standing run-driver authorization and its weekly cap, reruns a known-intermittent paid failure once, squash-merges with the Gate-Change line where needed, tags reviewed/<id> on the squash commit, closes the issues the unit delivered, and prints the next unit. Takes one or more unit ids, e.g. merge-unit R38, or merge-unit R38 R41 to merge several in the order typed.
 ---
 
 # Merge a unit
@@ -19,6 +19,15 @@ could forge one. The typed command is the one signal the session cannot
 produce for itself.
 
 **If no unit id was given, ask for one and stop.** Never infer it.
+
+**Several ids.** `/merge-unit R38 R41` approves exactly the units typed, each
+one, in the order typed. Run sections 1 to 5 for the first id, then for the
+next, each from a fresh `git fetch`: a merge moves `v2`, so the next pull
+request's conditions are checked against the `v2` the last merge made. Stop at
+the first id that fails a condition, fails a check, or would pass the paid-run
+cap, and leave the ids after it untouched. Never add an id that was not typed,
+and never reorder them. Section 6 runs once, at the end, and reports every id:
+merged and tagged, or where it stopped and the ids not attempted.
 
 ## 1. Find the pull request and re-check the four conditions
 
@@ -182,7 +191,8 @@ next", as the exact command for a fresh session: `/start-unit <next id>`.
 
 ## Never
 
-- Run without the maintainer having typed `/merge-unit <id>` in this session
+- Run without the maintainer having typed `/merge-unit <id>` in this session,
+  or merge an id that command did not name
 - Merge on a red newest check, or on a green one whose paid suites did not run
 - Rerun a paid job more than once per pull request, or for a failure not in
   an intermittent issue

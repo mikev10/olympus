@@ -319,3 +319,13 @@ Confirmed by the maintainer on 2026-12-07, in R64's session, as the fourth recom
 - **Also looked at, and left to the maintainer:** other ways to pay less for a second family, read from vendor pages and the Artificial Analysis index on 2026-12-07. No model outside Google, OpenAI, and Anthropic scored near `gemini-4-neon` there (62; the nearest, Kimi K3.1 Pro, 47), so another family would be a weaker reviewer. `gemini-4-hydrogen` has a free tier and scores 54. Google's Antigravity CLI has a headless mode that a consumer subscription may cover; its pages do not say the subscription's quota covers headless runs, and its JSON output reports no model id unless one is passed. None of these is taken here.
 - **Not verified until the next paid runs:** how often a full bundle is shed, how long flex takes on one, and whether a 15-minute limit is enough for it. Whether Google bills a request it preempts is not stated on its pages.
 - **Reverse:** make `geminiRequest`'s default tier `standard` and set `FLEX_ATTEMPTS` to 0.
+
+### D-TOOLING-35: `/merge-unit` takes several ids
+
+Asked by the maintainer on 2026-12-07: the nightly jobs leave more units at the merge gate than a session per merge can clear. A pinned issue, rewritten each morning by a maintainer-local job, lists the units ready to merge and ends with one line to paste.
+
+- **Problem:** `/merge-unit` took one id, so clearing four ready units took four sessions, each re-reading the same skill.
+- **Chosen:** `/merge-unit <id> <id> ...` approves exactly the ids typed, in the order typed. Sections 1 to 5 run for each id in turn, each from a fresh fetch, since a merge moves `v2`. The first id that fails a condition, a check, or the paid-run cap stops the run, and the ids after it are left untouched. Section 6 reports every id once at the end.
+- **Why the approval holds:** it is still the maintainer's typed command, and it names each unit. The session can neither add an id nor reorder them. The paid-run cap and the ledger are unchanged: every merge counts against the same $5 rolling week.
+- **Rejected:** (a) approving from a comment on the queue issue: a comment is written with the maintainer's own token, which the session also holds, so it could forge one (section 0 of the skill). (b) `/merge-unit all`: the approval must name what it approves.
+- **Reverse:** restore the description's "Takes a unit id" and delete the "Several ids" paragraph and the added clause in "Never".
