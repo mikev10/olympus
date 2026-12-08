@@ -114,6 +114,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R65.md](R65.md) | R65: Start-up checks every key the host holds |
 | [R66.md](R66.md) | R66 — The relay meters what it forwards, and starts on Windows |
 | [R68.md](R68.md) | R68: Instruction files loaded during tool use are covered |
+| [R70.md](R70.md) | A-R70-01: what R70 builds, and what proves it done |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
 | [R80.md](R80.md) | A-R80-01: what R80 builds, and what proves it done |
