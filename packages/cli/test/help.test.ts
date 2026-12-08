@@ -81,6 +81,98 @@ describe('<command> --help', () => {
     expect(out.errors).toContain('the scan failed: no policy');
     expect(out.lines).toEqual([]);
   });
+
+  describe('readiness --manifest (R64)', () => {
+    const report = { commit: 'c', ceiling: { kind: 'scanned' } };
+    const finished = { checkId: 'secret-scan', kind: 'secret-scan', timeoutMs: 120000, outcome: 'finished', durationMs: 900, findings: 0 };
+    const events = (...blocks: Array<[string, unknown]>): string => [...blocks.flatMap(([name, data]) => [`event: ${name}`, `data: ${JSON.stringify(data)}`, '']), ''].join('\n');
+    const asked = (out: ReturnType<typeof io>, sse: string): { io: ReturnType<typeof io>; calls: Array<{ url: string; method: string | undefined; body: unknown }> } => {
+      const calls: Array<{ url: string; method: string | undefined; body: unknown }> = [];
+      const fetching = ((u: URL | string, init?: RequestInit) => {
+        calls.push({ url: String(u), method: init?.method, body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined });
+        return Promise.resolve(new Response(sse, { status: 200 }));
+      }) as typeof fetch;
+      return { io: { ...out, fetch: fetching }, calls };
+    };
+    const args = ['--url', 'http://127.0.0.1:1', '--token', 't'];
+
+    test('posts the manifest and the revision, and prints what each security check did with the report', async () => {
+      const out = io();
+      const security = { ok: true, commit: 'c', checks: [finished] };
+      const { io: streaming, calls } = asked(out, events(['started', { commit: 'c' }], ['security', security], ['report', report]));
+      expect(await runCli(['readiness', '--manifest', '.factory/verify.json', '--revision', 'main', ...args], streaming)).toBe(0);
+      expect(calls).toEqual([{ url: 'http://127.0.0.1:1/readiness', method: 'POST', body: { manifest: '.factory/verify.json', revision: 'main' } }]);
+      expect(JSON.parse(out.lines.join('\n'))).toEqual({ ...report, securityChecks: security });
+    });
+
+    test('a security check that did not finish inside its timeout is said on stderr, and exits 1', async () => {
+      const out = io();
+      const stopped = { checkId: 'static-analysis', kind: 'static-analysis', timeoutMs: 180000, outcome: 'no-result', at: 'exec', detail: 'it exceeded its wall-clock limit of 180000ms' };
+      const { io: streaming } = asked(out, events(['started', { commit: 'c' }], ['security', { ok: true, commit: 'c', checks: [finished, stopped] }], ['report', report]));
+      expect(await runCli(['readiness', '--manifest', 'verify.json', ...args], streaming)).toBe(1);
+      expect(out.errors).toContain('security check static-analysis produced no result (its timeout is 180000ms): it exceeded its wall-clock limit of 180000ms');
+      // The report is still printed: the scan ran, and the pre-check gates nothing.
+      expect(JSON.parse(out.lines.join('\n'))).toMatchObject(report);
+    });
+
+    test('a security check whose report could not be read is said on stderr, and exits 1', async () => {
+      const out = io();
+      const unread = { checkId: 'secret-scan', kind: 'secret-scan', timeoutMs: 120000, outcome: 'unreadable', durationMs: 5, exitCode: 3, detail: 'the scanner exited 3, which is not an exit it ends a whole scan with' };
+      const { io: streaming } = asked(out, events(['started', { commit: 'c' }], ['security', { ok: true, commit: 'c', checks: [unread] }], ['report', report]));
+      expect(await runCli(['readiness', '--manifest', 'verify.json', ...args], streaming)).toBe(1);
+      expect(out.errors).toContain('security check secret-scan wrote no report the runtime could read: the scanner exited 3, which is not an exit it ends a whole scan with');
+    });
+
+    test('a refused manifest prints every problem and exits 1, with no report', async () => {
+      const out = io();
+      const problems = [{ path: 'manifest.checks', code: 'missing', message: 'manifest.checks pins no secret-scan check; every run is scanned for it' }];
+      const { io: streaming } = asked(out, events(['started', { commit: 'c' }], ['refused', { problems }]));
+      expect(await runCli(['readiness', '--manifest', 'verify.json', ...args], streaming)).toBe(1);
+      expect(out.errors).toContain('  manifest.checks: manifest.checks pins no secret-scan check; every run is scanned for it');
+      expect(out.lines).toEqual([]);
+    });
+
+    test('a host that answers with a report and no pre-check is not read as a pass', async () => {
+      const out = io();
+      const { io: streaming } = asked(out, events(['started', { commit: 'c' }], ['report', report]));
+      expect(await runCli(['readiness', '--manifest', 'verify.json', ...args], streaming)).toBe(1);
+      expect(out.errors.join('\n')).toMatch(/without running the security checks/u);
+    });
+
+    // R64 review, codex-3 and gemini-4: a pre-check the CLI cannot read as each check's outcome is not a pass.
+    test.each([
+      ['an empty object', {}],
+      ['no checks', { ok: true, checks: [] }],
+      ['checks that are not a list', { ok: true, checks: 'none' }],
+      ['a pre-check that says it did not run', { ok: false, checks: [finished] }],
+      ['null', null],
+      ['a check that is null', { ok: true, checks: [null] }],
+      ['a check with an outcome that is not one', { ok: true, checks: [{ ...finished, outcome: 'fine' }] }],
+    ])('a security event holding %s exits 1 and says it could not be read', async (_name, security) => {
+      const out = io();
+      const { io: streaming } = asked(out, events(['started', { commit: 'c' }], ['security', security], ['report', report]));
+      expect(await runCli(['readiness', '--manifest', 'verify.json', ...args], streaming)).toBe(1);
+      expect(out.errors.join('\n')).toMatch(/could not be read as each security check's outcome/u);
+    });
+
+    // R64 review, gemini-7: only a scan that ran is said against its timeout.
+    test('a security check whose sandbox was not provisioned is not said to have run out of time', async () => {
+      const out = io();
+      const unprovisioned = { checkId: 'secret-scan', kind: 'secret-scan', timeoutMs: 120000, outcome: 'no-result', at: 'provision', detail: 'its sandbox could not be provisioned: no such image' };
+      const { io: streaming } = asked(out, events(['started', { commit: 'c' }], ['security', { ok: true, commit: 'c', checks: [unprovisioned] }], ['report', report]));
+      expect(await runCli(['readiness', '--manifest', 'verify.json', ...args], streaming)).toBe(1);
+      expect(out.errors).toContain('security check secret-scan could not be run: its sandbox could not be provisioned: no such image');
+    });
+
+    test('without the flag, stderr says the security checks were not run', async () => {
+      const out = io();
+      const { io: streaming, calls } = asked(out, events(['started', { commit: 'c' }], ['report', report]));
+      expect(await runCli(['readiness', ...args], streaming)).toBe(0);
+      expect(calls).toEqual([{ url: 'http://127.0.0.1:1/readiness', method: undefined, body: undefined }]);
+      expect(out.errors.join('\n')).toMatch(/the security checks were not run: name the manifest with --manifest/u);
+      expect(JSON.parse(out.lines.join('\n'))).toEqual(report);
+    });
+  });
 });
 
 describe('what the table makes the parser send (review: codex-6)', () => {

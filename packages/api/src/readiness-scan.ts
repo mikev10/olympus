@@ -12,11 +12,17 @@ import { resolveCommit, scan, SECRET_SCAN_IMAGE, type BranchProtectionChecker, t
 import type { BuiltGraph } from './graph.js';
 import type { AdmissionReadiness } from './run.js';
 import { loadPolicyFile } from './policy-file.js';
+import { securityPrecheck, type SecurityPrecheck } from './security-precheck.js';
 
 /** Resolves a revision first, so a bad one is refused before a stream opens, then scans that commit. */
 export interface ReadinessScanner extends AdmissionReadiness {
   resolve(revision: string): Promise<string>;
   scan(commit: string): Promise<ReadinessReport>;
+  /**
+   * Each security check the manifest at `manifest` pins, run once over `commit`'s tree as a run's base scan
+   * would read it, or the problems admission would refuse the manifest for (R64). It gates nothing.
+   */
+  securityChecks(commit: string, manifest: string): Promise<SecurityPrecheck>;
 }
 
 export interface ReadinessScannerOptions {
@@ -56,6 +62,7 @@ export function readinessScanner(options: ReadinessScannerOptions): ReadinessSca
   return {
     resolve: (revision) => resolveCommit(options.repository, revision),
     scan: async (commit) => scanAt(options.repository, commit, await policyInputs(options.policyFile)),
+    securityChecks: (commit, manifest) => securityPrecheck({ components: options.components, checkout: options.repository, commit, manifest }),
     ceilingAt: async (checkout, commit) => {
       const inputs = await policyInputs(options.policyFile);
       const key = createHash('sha256').update(JSON.stringify([checkout, commit, inputs.protectedPaths, inputs.installRegistries])).digest('hex');

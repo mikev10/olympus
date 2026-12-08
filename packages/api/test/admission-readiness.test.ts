@@ -34,6 +34,7 @@ describe('the server enforces its scanner\'s ceiling at admission', () => {
     const readiness: ReadinessScanner = {
       resolve: () => Promise.reject(new Error('the route is not under test')),
       scan: () => Promise.reject(new Error('the route is not under test')),
+      securityChecks: () => Promise.reject(new Error('the route is not under test')),
       ceilingAt: (_checkout, commit) => {
         asked.push(commit);
         return Promise.resolve({ kind: 'scanned', level: 0, heldBy: { kind: 'probe', probe: 'testing.adapter' }, commit });

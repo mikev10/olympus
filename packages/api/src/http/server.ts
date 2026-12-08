@@ -30,7 +30,7 @@ import { runReport, type RunReport } from '../report.js';
 import { outcomes, type OutcomeWindow } from '../outcomes.js';
 import { dismissFinding, listFindings } from '../findings.js';
 import { telemetryOf, type TelemetryExport } from '../telemetry.js';
-import type { ApproveBody, BugFixIntentBody, CandidateSummary, CandidateView, CreateRunBody, DismissBody, CreatedRun, DeliveryAnswer, DraftView, DriveEnd, ErrorBody, ErrorCode, RejectBody, RunEvent, RunView } from './wire.js';
+import type { ApproveBody, BugFixIntentBody, CandidateSummary, CandidateView, CreateRunBody, DismissBody, CreatedRun, DeliveryAnswer, DraftView, DriveEnd, ErrorBody, ErrorCode, ReadinessBody, RejectBody, RunEvent, RunView } from './wire.js';
 
 export interface ApiServerOptions {
   readonly components: BuiltGraph;
@@ -165,6 +165,17 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[], at: 
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((v) => typeof v === 'string');
+}
+
+/** `POST /readiness`: the manifest whose security checks are run before the scan, and optionally the revision (R64). */
+function readinessBody(value: unknown): ReadinessBody {
+  if (!isRecord(value)) throw new HttpError(400, 'bad-request', 'the body must be an object');
+  const { revision, ...required } = value;
+  exactKeys(required, ['manifest'], '');
+  const { manifest } = required;
+  if (typeof manifest !== 'string') throw new HttpError(400, 'bad-request', "manifest is the verification manifest's path in the workspace");
+  if (revision !== undefined && (typeof revision !== 'string' || revision === '')) throw new HttpError(400, 'bad-request', 'revision must be a non-empty string');
+  return revision === undefined ? { manifest } : { manifest, revision };
 }
 
 function createBody(value: unknown): CreateRunBody {
@@ -634,8 +645,14 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
    * commit, a comment every 15 s keeps a client waiting through a scan that
    * outlasts its header timeout, and one `report` or `failed` event ends it.
    * Read-only: nothing is written, and admission does not read the ceiling.
+   *
+   * `POST /readiness` names a manifest too (R64): before the scan, each
+   * security check it pins is run once over the commit, and one `security`
+   * event carries what each did. A manifest admission would refuse ends the
+   * stream with one `refused` event naming every problem, and nothing is
+   * scanned. Neither changes what a run is admitted on.
    */
-  const readiness = async (revision: string, res: ServerResponse): Promise<void> => {
+  const readiness = async (revision: string, manifest: string | null, res: ServerResponse): Promise<void> => {
     const scanner = options.readiness ?? null;
     if (scanner === null) throw new HttpError(409, 'refused', 'this server scans no repository; readiness is served by factory-host over its FACTORY_REPOSITORY');
     let commit: string;
@@ -649,6 +666,14 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     res.write(`event: started\ndata: ${JSON.stringify({ revision, commit })}\n\n`);
     const beat = setInterval(() => { res.write(': scanning\n\n'); }, 15_000);
     try {
+      if (manifest !== null) {
+        const precheck = await scanner.securityChecks(commit, manifest);
+        if (!precheck.ok) {
+          res.write(`event: refused\ndata: ${JSON.stringify({ problems: precheck.problems })}\n\n`);
+          return;
+        }
+        res.write(`event: security\ndata: ${JSON.stringify(precheck)}\n\n`);
+      }
       const report = await scanner.scan(commit);
       res.write(`event: report\ndata: ${JSON.stringify(report)}\n\n`);
     } catch (error) {
@@ -707,8 +732,13 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
       return;
     }
     if (parts[0] === 'readiness' && parts.length === 1) {
+      if (method === 'POST') {
+        const body = readinessBody(await readJson(req));
+        await readiness(body.revision ?? 'HEAD', body.manifest, res);
+        return;
+      }
       if (method !== 'GET') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
-      await readiness(url.searchParams.get('revision') ?? 'HEAD', res);
+      await readiness(url.searchParams.get('revision') ?? 'HEAD', null, res);
       return;
     }
     if (parts[0] !== 'runs' || parts.length > 3) throw new HttpError(404, 'not-found', `no route ${url.pathname}`);

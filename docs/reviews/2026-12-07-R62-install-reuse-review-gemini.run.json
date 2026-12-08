@@ -1,0 +1,48 @@
+{
+  "unit": "R62",
+  "family": "gemini",
+  "artifacts": {
+    "promptFile": "2026-12-07-R62-install-reuse-review-prompt.txt",
+    "bundleFile": "2026-12-07-R62-install-reuse-review-bundle.txt",
+    "matchingPairs": 1
+  },
+  "invocation": {
+    "kind": "api",
+    "method": "POST",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent",
+    "modelRequested": "gemini-4-neon",
+    "headerNames": [
+      "x-goog-api-key",
+      "content-type"
+    ]
+  },
+  "cleanRoom": null,
+  "exitCode": 0,
+  "timedOut": false,
+  "startedAt": "2026-12-07T19:29:58.082Z",
+  "endedAt": "2026-12-07T19:33:52.935Z",
+  "durationMs": 234853,
+  "cliVersion": "api:generativelanguage/v1beta",
+  "modelReported": "gemini-4-neon",
+  "tokenUsage": {
+    "promptTokenCount": 30601,
+    "candidatesTokenCount": 2420,
+    "totalTokenCount": 58127,
+    "thoughtsTokenCount": 25106
+  },
+  "payloadSha256": "a27b7fa0777728cdb3a688a98aeb46f8943a4eaac8086a952740582e5ab1228f",
+  "payloadBytes": 108320,
+  "ingestion": {
+    "kind": "complete",
+    "inputTokens": 30601,
+    "floor": 21664
+  },
+  "postRunFileCount": null,
+  "recordedApprovalPolicy": null,
+  "bundleSha256": "f8b5eb913925204c712ee5c05cc2881a98644758ab5dc7de1e5b8b55f2c61f9b",
+  "integrity": {
+    "kind": "verified"
+  },
+  "replySha256": "61854e5c43c3269830b4843d6e765f3a8c59b18a49620d2a3dfff555025ae583",
+  "outcome": "counted"
+}
