@@ -115,7 +115,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R66.md](R66.md) | R66 — The relay meters what it forwards, and starts on Windows |
 | [R67.md](R67.md) | R67: Committed directories named like dependency trees are judged or refused |
 | [R68.md](R68.md) | R68: Instruction files loaded during tool use are covered |
-| [R69.md](R69.md) | D-R69-01: what R69 builds, and what proves it done<br>D-R69-02: assumptions, each verified<br>D-R69-04, D-R69-05: the choices the entry left open |
+| [R69.md](R69.md) | D-R69-01: what R69 builds, and what proves it done<br>D-R69-02: assumptions, each verified<br>D-R69-04, D-R69-05: the choices the entry left open<br>D-R69-06: what was shown failing |
 | [R70.md](R70.md) | A-R70-01: what R70 builds, and what proves it done |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
