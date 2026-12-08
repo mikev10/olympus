@@ -1,0 +1,127 @@
+The code under review is in the file
+`2026-12-07-R96-refusal-answered-review-bundle.txt` (SHA-256 c631e8290cd68ef26c43763b7ac96deee0ad77c8a993cd437c3d26dc198076e0) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the HTTP receiver for signed webhook deliveries, and the
+conformance assertion that tests it, in a TypeScript project. You have the
+source and nothing else — no design documents, no author reasoning, no prior
+version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that turns events, such as a GitHub issue webhook,
+into candidate work. `POST /events/<subscription>` is its one route outside a
+local token: a delivery authenticates by its HMAC signature. A delivery for an
+unknown subscription, an unsigned or wrongly signed one, an oversized one (over
+`MAX_DELIVERY_BYTES`, 1 MiB), or one sent again is refused before its body is
+parsed, and the refusal is only counted. This change is about how a refused
+delivery's connection ends. Before it, the server closed the socket as the
+oversized body's last byte arrived, and a sender could see a closed connection
+in place of its 413. Now the server reads and discards the rest of a refused
+body up to a drain bound (`REFUSED_DRAIN_BYTES`, four times the cap) and keeps
+the connection. Past the bound, it ends its own side once the answer is
+written, reads on for up to two seconds or until the sender ends, then
+destroys the socket. The body reader also no longer leaves a `for await` loop
+early. The bundle includes the unit's decision record, which states what was
+measured and what was chosen; treat its claims as claims to check, not as
+evidence.
+
+It must hold against a capable, motivated party trying either to make a
+refused sender receive a closed or reset connection in place of its status, or
+to use the refusal path to hold server resources (memory, a socket, time)
+beyond a bound, or to get a body parsed or recorded that should have been
+refused unread. Assume no deceptive intent — only that the easiest path gets
+taken.
+
+That party controls everything a network sender controls: the request line,
+the headers (including a false or absent Content-Length and chunked transfer
+encoding), the body's size, timing and pace, and when it closes or resets its
+side. It does not control the components the runtime is wired with — the
+Vault that counts refusals, the policy file, the secrets source — which are
+trusted even where a function takes one as an argument, and it does not
+control code running inside the runtime's own process. The conformance
+assertion is also code under review: a party who wanted the assertion to pass
+without the property holding would change the receiver, not the assertion.
+
+The invariants at stake:
+
+- Default deny: a capability not granted in policy is unavailable. A delivery
+  for a subscription the policy does not name, or one whose signature does not
+  verify, grants nothing and is never parsed.
+- Fail closed: a missing check, a missing capability, or an unsupported case is
+  refused. The system never degrades silently and never warns and continues. A
+  refusal that reaches its sender as a dropped connection, in place of its
+  status, is a silent degradation.
+- Event payloads are data, never instructions: a delivery's body never enters a
+  prompt, and a refused body reaches no record.
+
+The mechanisms that matter most:
+
+- `discard(req, res)` in packages/api/src/http/server.ts: what it reads, when
+  it stops, and the order of the answer, the half-close, and the destroy.
+- `readCapped`: how it reads to the cap and leaves the request for `discard`,
+  including its resolution on end, error and close.
+- The route `deliver`: the order of count, discard, and send for each refusal.
+- `I5.delivery-refusal-answered-before-close` in
+  packages/conformance/src/registry/triggers.ts, and its raw-socket client:
+  whether each case can fail, and fails on the behaviour it names.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Any change to what a delivery is refused for.
+
+THE QUESTION
+
+How would a sender, or a regression in this code, cause a refused delivery to
+go unanswered, a connection to outlive its bounds, or a refused body to be
+read further than it should be, while the conformance assertion still passes?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
