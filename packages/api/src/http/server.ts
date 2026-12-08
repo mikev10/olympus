@@ -260,36 +260,94 @@ function dismissBody(value: unknown): DismissBody {
   return { cause: cause as DismissalCause };
 }
 
+/** How much of a refused delivery's body is read for nothing, past the refusal, before the connection is let go (A-R96-01). */
+export const REFUSED_DRAIN_BYTES = 4 * MAX_DELIVERY_BYTES;
+
+/** How long a connection past the drain bound is still read after its answer, before it is destroyed (A-R96-01). */
+const REFUSED_LINGER_MS = 2_000;
+
 /**
- * Lets a refused delivery's bytes pass without buffering or parsing any of
- * them, so the sender reads the answer rather than a reset; past `cap` more
- * bytes the connection is cut, so a sender cannot hold it open.
+ * Reads and throws away the rest of a refused delivery's body, buffering and
+ * parsing none of it, so the sender reads the answer before the connection
+ * closes (A-R96-01). A body that ends within `REFUSED_DRAIN_BYTES` keeps the
+ * connection, as any answered request does: closing it as the body's last
+ * byte arrives loses the answer to a client still finishing its write (#366).
+ * Past the bound, and only once the answer is written, the server ends its
+ * own side and reads on until the sender ends or `REFUSED_LINGER_MS` passes,
+ * then destroys the socket, so a sender can neither hold the connection open
+ * nor be reset before it has read why it was refused.
  */
-function discard(req: IncomingMessage, cap: number): void {
+function discard(req: IncomingMessage, res: ServerResponse): void {
   let seen = 0;
+  let lingering = false;
+  const linger = (): void => {
+    const socket = req.socket;
+    const close = (): void => {
+      socket.destroy();
+    };
+    const timer = setTimeout(close, REFUSED_LINGER_MS);
+    timer.unref();
+    socket.once('close', () => {
+      clearTimeout(timer);
+    });
+    socket.once('end', close);
+    socket.end();
+  };
   req.on('data', (chunk: Buffer) => {
     seen += chunk.byteLength;
-    if (seen > cap) req.destroy();
+    if (lingering || seen <= REFUSED_DRAIN_BYTES) return;
+    lingering = true;
+    if (res.writableFinished) linger();
+    else res.once('finish', linger);
   });
   req.resume();
 }
 
 /**
  * Reads a delivery's body, held to `cap` while it is read: a body over it is
- * never buffered past the cap, and is refused as oversize (D-A-TF-06).
+ * never buffered past the cap, and is refused as oversize (D-A-TF-06). Read by
+ * its events rather than iterated: leaving a `for await` early destroys the
+ * request, and with it the connection the refusal is answered on (A-R96-01).
  */
 async function readCapped(req: IncomingMessage, cap: number): Promise<Buffer | 'oversize'> {
   const declared = Number(req.headers['content-length'] ?? '0');
   if (Number.isFinite(declared) && declared > cap) return 'oversize';
-  const chunks: Buffer[] = [];
-  let length = 0;
-  for await (const chunk of req) {
-    const buffer = chunk as Buffer;
-    length += buffer.byteLength;
-    if (length > cap) return 'oversize';
-    chunks.push(buffer);
-  }
-  return Buffer.concat(chunks);
+  return new Promise<Buffer | 'oversize'>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let length = 0;
+    const settle = (): void => {
+      req.off('data', onData);
+      req.off('end', onEnd);
+      req.off('error', onError);
+      req.off('close', onClose);
+    };
+    const onData = (chunk: Buffer): void => {
+      length += chunk.byteLength;
+      if (length > cap) {
+        settle();
+        req.pause();
+        resolve('oversize');
+        return;
+      }
+      chunks.push(chunk);
+    };
+    const onEnd = (): void => {
+      settle();
+      resolve(Buffer.concat(chunks));
+    };
+    const onError = (error: Error): void => {
+      settle();
+      reject(error);
+    };
+    const onClose = (): void => {
+      settle();
+      reject(new Error('server: a delivery closed its connection before its body ended'));
+    };
+    req.on('data', onData);
+    req.once('end', onEnd);
+    req.once('error', onError);
+    req.once('close', onClose);
+  });
 }
 
 /** A delivery's answer: 202 for what was recorded, and the cause's status for a refusal. */
@@ -600,12 +658,12 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     let outcome: DeliveryOutcome;
     if (subscription === null) {
       outcome = await intake.count(UNSUBSCRIBED_BUCKET, 'not-subscribed');
-      discard(req, MAX_DELIVERY_BYTES);
+      discard(req, res);
     } else {
       const body = await readCapped(req, MAX_DELIVERY_BYTES);
       if (body === 'oversize') {
         outcome = await intake.count(subscription.id, 'oversize');
-        discard(req, MAX_DELIVERY_BYTES);
+        discard(req, res);
       } else {
         const signature = req.headers['x-hub-signature-256'];
         outcome = await intake.deliver(policy.policy, subscription, typeof signature === 'string' ? signature : undefined, body);

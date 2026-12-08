@@ -367,6 +367,191 @@ const DELIVERY_REFUSED_BEFORE_IT_IS_READ = runtime({
   },
 });
 
+// ---------------------------------------------------------------------------
+// I5: a refused delivery is answered before its connection closes (R96, #366).
+
+/** One HTTP/1.1 answer read off a raw socket: its status, or how the connection ended first. */
+type Answer = { readonly status: number } | { readonly ended: 'end' | 'error'; readonly detail: string };
+
+/** How many oversized posts the fetch loop makes in a row; every registry run counts them again (A-R96-01). */
+const FETCH_REPEATS = 100;
+
+/**
+ * A raw connection to the server, so the assertion sees what a sender sees:
+ * whether the answer arrives, and whether the connection is still there
+ * after it. `fetch` hides both behind its pool.
+ */
+async function rawConnection(address: string) {
+  const { connect } = await import('node:net');
+  const url = new URL(address);
+  const socket = connect(Number(url.port), url.hostname);
+  await new Promise<void>((resolve, reject) => {
+    socket.once('connect', resolve);
+    socket.once('error', reject);
+  });
+  let buffered = Buffer.alloc(0);
+  let ended: { ended: 'end' | 'error'; detail: string } | null = null;
+  let wake: (() => void) | null = null;
+  let gone = false;
+  const notify = (): void => {
+    const w = wake;
+    wake = null;
+    w?.();
+  };
+  const waitForMore = async (): Promise<void> => new Promise<void>((resolve) => {
+    wake = resolve;
+  });
+  socket.on('data', (chunk: Buffer) => {
+    buffered = Buffer.concat([buffered, chunk]);
+    notify();
+  });
+  socket.on('end', () => {
+    ended ??= { ended: 'end', detail: 'the server closed the connection' };
+    notify();
+  });
+  socket.on('error', (error: Error & { code?: string }) => {
+    ended = { ended: 'error', detail: error.code ?? error.message };
+    notify();
+  });
+  socket.on('close', () => {
+    gone = true;
+    notify();
+  });
+  /** The next whole answer, parsed by its content length, or how the connection ended before one arrived. */
+  const answer = async (): Promise<Answer> => {
+    for (;;) {
+      const head = buffered.indexOf('\r\n\r\n');
+      if (head >= 0) {
+        const lines = buffered.subarray(0, head).toString('latin1').split('\r\n');
+        const length = Number(/^content-length:\s*(\d+)$/im.exec(lines.join('\n'))?.[1] ?? '0');
+        if (buffered.byteLength >= head + 4 + length) {
+          buffered = buffered.subarray(head + 4 + length);
+          return { status: Number(lines[0]?.split(' ')[1]) };
+        }
+      }
+      if (ended !== null) return ended;
+      await waitForMore();
+    }
+  };
+  /** Read through a call: the event handlers above change `ended`, which narrowing at a check cannot see. */
+  const open = (): boolean => ended === null && !socket.destroyed;
+  /** Writes `bytes`, waiting out back-pressure; false once the connection has ended. */
+  const write = async (bytes: Buffer | string): Promise<boolean> => {
+    if (!open()) return false;
+    if (!socket.write(bytes)) {
+      await new Promise<void>((resolve) => {
+        const done = (): void => {
+          socket.off('drain', done);
+          socket.off('close', done);
+          resolve();
+        };
+        socket.on('drain', done);
+        socket.on('close', done);
+      });
+    }
+    return open();
+  };
+  /** Waits until the connection is gone, and says how it ended: a reset after the end still reads as one. */
+  const closed = async (): Promise<{ ended: 'end' | 'error'; detail: string }> => {
+    while (!gone) await waitForMore();
+    return ended ?? { ended: 'end', detail: 'closed' };
+  };
+  return { socket, answer, write, closed };
+}
+
+const REFUSAL_ANSWERED_BEFORE_CLOSE = runtime({
+  id: 'I5.delivery-refusal-answered-before-close',
+  title: 'a delivery refused unread is answered with its status before its connection closes: a body that ends within the drain bound, declared or sent in chunks, leaves the connection open for the next request, and one past it is answered and then ended, never reset',
+  timeoutMs: 120_000,
+  run: async () => {
+    await withLine('r96-close-', async (rig) => {
+      const { createApiServer, REFUSED_DRAIN_BYTES } = await api();
+      const { MAX_DELIVERY_BYTES, signBody } = await triggers();
+      const policy = await issuePolicy();
+      const policyFile = join(rig.dirs.artifacts, '..', 'policy.yaml');
+      await writeFile(policyFile, JSON.stringify(policy));
+      const server = createApiServer({ readiness: RIG_SCANNER, components: await rig.components(), token: TOKEN, principal: 'conformance', policyFile, rolesDirectory: rig.roles, secrets: SECRETS });
+      const address = await server.listen(0, '127.0.0.1');
+      const head = (fields: string): string => `POST /events/${ISSUES} HTTP/1.1\r\nhost: conformance\r\n${fields}\r\n`;
+      const expectStatus = (got: Answer, wanted: number, what: string): void => {
+        if (!('status' in got)) throw new Error(`I5: ${what} was not answered: ${got.detail}`);
+        if (got.status !== wanted) throw new Error(`I5: ${what} answered ${String(got.status)}, not ${String(wanted)}`);
+      };
+      /** The connection is still there after a refusal: a second request on it is answered. */
+      const stillOpen = async (conn: Awaited<ReturnType<typeof rawConnection>>, what: string): Promise<void> => {
+        const wrote = await conn.write('GET /intake HTTP/1.1\r\nhost: conformance\r\n\r\n');
+        const next: Answer = wrote ? await conn.answer() : { ended: 'end', detail: 'the connection had closed' };
+        if (!('status' in next)) throw new Error(`I5: after ${what} was refused, the connection closed before the next request was answered: ${next.detail}`);
+        if (next.status !== 401) throw new Error(`I5: the request after ${what} answered ${String(next.status)}`);
+      };
+      try {
+        if (REFUSED_DRAIN_BYTES <= MAX_DELIVERY_BYTES) throw new Error(`I5: the drain bound ${String(REFUSED_DRAIN_BYTES)} does not pass the delivery cap`);
+
+        // A declared body one byte over the cap: refused unread, read to its end, and the connection kept.
+        const big = Buffer.alloc(MAX_DELIVERY_BYTES + 1, 0x20);
+        const declared = await rawConnection(address);
+        try {
+          await declared.write(head(`content-length: ${String(big.byteLength)}\r\nx-hub-signature-256: ${signBody(big, SECRET)}\r\n`));
+          await declared.write(big);
+          expectStatus(await declared.answer(), 413, 'a declared oversized body');
+          await stillOpen(declared, 'a declared oversized body');
+        } finally {
+          declared.socket.destroy();
+        }
+
+        // In chunks, with no length declared, and still being sent: refused once the cap is passed, answered while
+        // the sender is mid-body, and the connection kept for the rest of the body and the request after it.
+        const chunked = await rawConnection(address);
+        try {
+          const block = Buffer.alloc(64 * 1024, 0x20);
+          const chunk = Buffer.concat([Buffer.from(`${block.byteLength.toString(16)}\r\n`), block, Buffer.from('\r\n')]);
+          await chunked.write(head('transfer-encoding: chunked\r\n'));
+          for (let sent = 0; sent <= MAX_DELIVERY_BYTES; sent += block.byteLength) {
+            if (!(await chunked.write(chunk))) break;
+          }
+          expectStatus(await chunked.answer(), 413, 'a chunked oversized body, mid-body');
+          await chunked.write(Buffer.concat([chunk, Buffer.from('0\r\n\r\n')]));
+          await stillOpen(chunked, 'a chunked oversized body');
+        } finally {
+          chunked.socket.destroy();
+        }
+
+        // Past the drain bound: answered, then the server ends its side, and the sender is never reset.
+        const huge = REFUSED_DRAIN_BYTES + 2 * MAX_DELIVERY_BYTES;
+        const past = await rawConnection(address);
+        try {
+          await past.write(head(`content-length: ${String(huge)}\r\n`));
+          const block = Buffer.alloc(64 * 1024, 0x20);
+          for (let sent = 0; sent < huge; sent += block.byteLength) {
+            if (!(await past.write(block.subarray(0, Math.min(block.byteLength, huge - sent))))) break;
+          }
+          expectStatus(await past.answer(), 413, 'a body past the drain bound');
+          past.socket.end();
+          const end = await past.closed();
+          if (end.ended !== 'end') throw new Error(`I5: a body past the drain bound was answered, then reset: ${end.detail}`);
+        } finally {
+          past.socket.destroy();
+        }
+
+        // As a sender makes it: an unsigned post, then the oversized one, through fetch on a kept-alive connection, many times in a row (#366).
+        for (let i = 0; i < FETCH_REPEATS; i += 1) {
+          for (const [body, wanted] of [[Buffer.from('x'), 401], [big, 413]] as const) {
+            const headers: Record<string, string> = body === big ? { 'x-hub-signature-256': signBody(big, SECRET) } : {};
+            const res = await fetch(`${address}/events/${ISSUES}`, { method: 'POST', body, headers }).catch((error: unknown) => {
+              const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+              throw new Error(`I5: post ${String(i + 1)} of ${String(FETCH_REPEATS)} got no answer: ${cause?.code ?? ''} ${cause?.message ?? String(error)}`);
+            });
+            await res.arrayBuffer();
+            if (res.status !== wanted) throw new Error(`I5: post ${String(i + 1)} answered ${String(res.status)}, not ${String(wanted)}`);
+          }
+        }
+      } finally {
+        await server.close();
+      }
+    });
+  },
+});
+
 const WEBHOOK_SECRET_IS_THE_HOSTS = runtime({
   id: 'I4.webhook-secret-is-held-by-the-host',
   title: "a subscription's secret is a host variable with the webhook prefix: the validator refuses any other name, the host reads no other, and the sandbox provider is given none",
@@ -615,6 +800,8 @@ const MISSED_FIRING_RECORDED = runtime({
 });
 
 export const R22_I4: readonly LocalAssertion[] = [DELIVERY_REFUSED_BEFORE_IT_IS_READ, WEBHOOK_SECRET_IS_THE_HOSTS];
+/** R96's: the order of a refusal's answer and its connection's close. */
+export const R96_I5: readonly LocalAssertion[] = [REFUSAL_ANSWERED_BEFORE_CLOSE];
 export const R22_I5: readonly LocalAssertion[] = [
   TRIGGER_POLICY_BINDS_HUMAN_RUNS, TRIGGER_POLICY_BINDS_CANDIDATE_RUNS, CANDIDATE_ADMITS_ONE_RUN,
   STALE_DELIVERY_REFUSED, DELIVERY_OVER_BUDGET_REFUSED, MISSED_FIRING_RECORDED,

@@ -56,7 +56,7 @@ import { R8A_I5 } from './observe.js';
 import { R8B_I5 } from './observe-plan.js';
 import { R8A_REVIEW_I5 } from './observe-review.js';
 import { R13B_I5 } from './nightly-review.js';
-import { R22_I5 } from './triggers.js';
+import { R22_I5, R96_I5 } from './triggers.js';
 import { R10_I5 } from './ratchet.js';
 import { R60_ASSERTIONS } from './derived-drafts.js';
 import { R44A_ASSERTIONS } from './judged-checks.js';
@@ -120,6 +120,7 @@ export const I5: InvariantEntry = {
     ...R20_I5,
     // R22: the trigger framework.
     ...R22_I5,
+    ...R96_I5,
     // R10: the trust ratchet.
     ...R10_I5,
     // R13a: the nightly checks that call no model.
