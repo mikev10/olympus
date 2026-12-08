@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Driver, RoleId, TaskRequest, TaskResult } from '@olympus-ai/core';
 import type { SandboxProvider } from '@olympus-ai/sandbox';
-import type { BaseRunRecord } from '@olympus-ai/vault';
+import type { BaseRunRecord, EvidenceBundle } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { workspaceRoot } from '../kit/workspace.js';
@@ -387,6 +387,114 @@ export const PYTHON_RUN_REACHES_INTEGRATE: LocalAssertion = runtime({
     });
   },
 });
+
+/** The images a builder runs in: Claude Code's, which the OpenAI-compatible driver shares, and Codex's (D-R69-02). */
+const DRIVER_IMAGES = ['claude-code', 'codex'] as const;
+
+export const DRIVER_IMAGES_HOLD_THE_CHECK_INTERPRETER: LocalAssertion = runtime({
+  id: 'I5.driver-images-hold-the-check-interpreter',
+  title:
+    "every driver image a builder runs in copies its Python from the image every Python check runs in, by that image's digest, and sets Python's and pytest's caches outside the working copy, with no workspace directory on PATH; init's builder role names how to run pytest from the runtime's install (R69)",
+  run: async () => {
+    const [{ PYTHON_IMAGE }, claude, codex] = await Promise.all([adapters(), import('@olympus-ai/driver-claude-code'), import('@olympus-ai/driver-codex')]);
+    const named = { 'claude-code': claude.PYTHON_INTERPRETER_IMAGE, codex: codex.PYTHON_INTERPRETER_IMAGE };
+    for (const driver of DRIVER_IMAGES) {
+      // A different digest would copy an interpreter whose standard library the runtime's virtualenv was not made against.
+      if (named[driver] !== PYTHON_IMAGE) throw new Error(`I5: the ${driver} image copies Python from ${named[driver]}, not the check image ${PYTHON_IMAGE}`);
+      const dockerfile = await readFile(join(workspaceRoot(), 'packages', 'drivers', driver, 'image', 'Dockerfile'), 'utf8');
+      for (const line of [
+        'FROM ${PYTHON} AS python',
+        'COPY --from=python /usr/local/lib/python3.13 /usr/local/lib/python3.13',
+        'COPY --from=python /usr/local/lib/libpython3.13.so.1.0 /usr/local/lib/',
+        'COPY --from=python /usr/local/bin/python3.13 /usr/local/bin/',
+        'ENV PYTHONPYCACHEPREFIX=/tmp/pycache PYTEST_ADDOPTS="-p no:cacheprovider"',
+      ]) {
+        if (!dockerfile.split('\n').includes(line)) throw new Error(`R69: the ${driver} image's Dockerfile has no line ${line}`);
+      }
+      if (/^ENV\b.*\bPATH=.*\/workspace/mu.test(dockerfile)) throw new Error(`I4: the ${driver} image puts a workspace directory on PATH`);
+    }
+    const role = await readFile(join(workspaceRoot(), 'packages', 'api', 'setup', 'roles', 'builder.md'), 'utf8');
+    if (!role.includes('.venv/bin/python -m pytest')) throw new Error("R69: init's builder role does not say how to run pytest from the runtime's install");
+  },
+});
+
+export const PYTHON_BUILDER_RUNS_ITS_TESTS: LocalAssertion = runtime({
+  id: 'I3.python-builder-runs-its-tests',
+  title:
+    "a builder on a Python repository, in the real Claude Code driver image on the Docker provider, runs the locked pytest acceptance test from the runtime's install in its own working copy with no egress, and it passes; the run writes no __pycache__ or .pytest_cache there, so verify records no dependency-tree write and carries neither (R69, needs Docker and the network)",
+  timeoutMs: 1_800_000,
+  run: async () => {
+    const [{ startRun }, { INSTALLERS, PYPI_REGISTRIES, STATIC_ANALYSIS_IMAGE }, { LocalDockerProvider }, { BASE_IMAGE, ensureImage }] = await Promise.all([
+      api(), adapters(), import('@olympus-ai/sandbox'), import('@olympus-ai/driver-claude-code'),
+    ]);
+    await withLine('r69-line-', async (rig) => {
+      const root = rig.dirs.artifacts;
+      for (const [path, text] of Object.entries(await pythonFixture())) {
+        await mkdir(dirname(join(root, path)), { recursive: true });
+        await writeFile(join(root, path), text);
+      }
+      const test = 'tests/test_hello.py';
+      // A Python rule, as R29's run pins: the default rules read only TypeScript, and a scan that read no source is refused.
+      const rules = 'rules:\n  - id: no-eval\n    languages: [python]\n    severity: ERROR\n    message: eval of a value\n    pattern: eval($X)\n';
+      await writeManifest(rig.dirs, [
+        { id: 'greets', kind: 'acceptance', onBase: 'fails', tests: [test], required: true, timeoutMs: 300_000 },
+        { id: 'static-analysis', kind: 'static-analysis', image: STATIC_ANALYSIS_IMAGE, config: rules, required: true, timeoutMs: 300_000 },
+      ]);
+      const sandbox = await LocalDockerProvider.create({ vaultPaths: [rig.dirs.store, rig.dirs.artifacts] });
+      const change = { 'hello/__init__.py': 'def greet(name):\n    return "hello " + name\n' };
+      const ran: Array<{ exitCode: number; output: string }> = [];
+      const stub = await stubDriver();
+      const driver = new Proxy(stub, {
+        get(target, key, receiver) {
+          if (key !== 'runTask') return Reflect.get(target, key, receiver) as unknown;
+          return async (req: TaskRequest): Promise<TaskResult> => {
+            if (req.role.role !== ('builder' as RoleId)) return target.runTask(req);
+            // Written with the image's node: the driver image has no `python` of its own, only the interpreter R69 copies in.
+            const script = `const fs = require('node:fs'); for (const [path, text] of Object.entries(${JSON.stringify(change)})) fs.writeFileSync(path, text);`;
+            const wrote = await sandbox.exec(req.sandbox, ['node', '-e', script]);
+            if (wrote.exitCode !== 0) throw new Error(`R69 control: the builder's write did not land: ${wrote.stderr}`);
+            // As init's builder role says to: the runtime's install, in the builder's own sandbox.
+            const tests = await sandbox.exec(req.sandbox, ['.venv/bin/python', '-m', 'pytest', '-q', test]);
+            ran.push({ exitCode: tests.exitCode, output: `${tests.stdout}${tests.stderr}` });
+            const result = await target.runTask(req);
+            return { ...result, claim: { ...result.claim, filesChanged: Object.keys(change) } };
+          };
+        },
+      });
+      const components = await rig.components({
+        sandbox, driver, reviewer: driver, installers: INSTALLERS,
+        // The real driver image, by the content ID it was recorded under (A-R53-01): Node, with no Python but the copy R69 puts there.
+        profile: { buildImage: await ensureImage(), checkImage: BASE_IMAGE, limits: { cpus: 2, memoryMb: 2048, pids: 512 } },
+      }, { work: false });
+      const policy = await linePolicy({}, { installRegistries: [...PYPI_REGISTRIES] });
+      const request = await rig.request(components, { policy, artifacts: { ...ARTIFACTS, acceptanceTests: [...ARTIFACTS.acceptanceTests, test] } });
+      const parked = refusalOf(await startRun(request), 'R69 python builder');
+      const [first] = ran;
+      if (first === undefined) {
+        const baseRun = await components.vault.readBaseRun(rig.runId, null);
+        const record = baseRun === null ? null : await readRecord<BaseRunRecord>(components.vault, baseRun);
+        const seen = record === null ? 'no base record' : JSON.stringify({ checks: record.checks.map((c) => ({ id: c.checkId, exit: c.exitCode, out: `${c.stdout}${c.stderr}`.slice(-600) })), unstarted: record.unstarted });
+        throw new Error(`R69 control: the builder never ran; the run stopped at ${parked.at}: ${JSON.stringify(parked.transition).slice(0, 1500)}; base: ${seen}`);
+      }
+      if (first.exitCode !== 0 || !first.output.includes('1 passed')) {
+        throw new Error(`R69: the builder's pytest exited ${String(first.exitCode)} in its own sandbox: ${first.output.slice(-800)}`);
+      }
+      if (parked.at !== 'integrate' || parked.transition.reason !== 'approval-required') {
+        throw new Error(`R69: the run stopped at ${parked.at} as '${parked.transition.reason}', not at integrate awaiting approval`);
+      }
+      const state = await rig.state();
+      const bundle = (await Promise.all(state.evidenceRefs.map((r) => readRecord<EvidenceBundle>(components.vault, r)))).at(-1);
+      if (bundle === undefined) throw new Error('R69 control: the task left no evidence');
+      if (bundle.notCarried.length > 0) throw new Error(`R69: running the tests was recorded as writing in a dependency tree: ${bundle.notCarried.join(', ')}`);
+      const caches = bundle.diff.map((entry) => entry.path).filter((path) => path.split('/').some((part) => part === '__pycache__' || part === '.pytest_cache'));
+      if (caches.length > 0) throw new Error(`R69: the change carries the test runner's caches: ${caches.join(', ')}`);
+    });
+  },
+});
+
+/** R69's assertions, by the invariant each holds. */
+export const R69_I3: readonly LocalAssertion[] = [PYTHON_BUILDER_RUNS_ITS_TESTS];
+export const R69_I5: readonly LocalAssertion[] = [DRIVER_IMAGES_HOLD_THE_CHECK_INTERPRETER];
 
 export const R29_I3: readonly LocalAssertion[] = [
   EVERY_STACK_REPORTS_TAMPERING, EVERY_STACK_MEASURES_CHANGED_LINES, DEPENDENCY_TREES_ARE_NOT_CARRIED, PYTHON_INSTALL_RUNS_NO_PACKAGE_CODE, PYTHON_RUN_REACHES_INTEGRATE,

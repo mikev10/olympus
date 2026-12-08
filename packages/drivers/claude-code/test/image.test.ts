@@ -17,7 +17,7 @@ import { promisify } from 'node:util';
 import { afterAll, expect } from 'vitest';
 import { invariantTest } from '@olympus-ai/conformance/vitest';
 import { recordedImage } from '@olympus-ai/sandbox';
-import { BASE_IMAGE, CLI_PACKAGE, CLI_VERSION, IMAGE_RECORDS, ensureImage, imageContext, imageTag } from '../src/index.js';
+import { BASE_IMAGE, CLI_PACKAGE, PYTHON_INTERPRETER_IMAGE, CLI_VERSION, IMAGE_RECORDS, ensureImage, imageContext, imageTag } from '../src/index.js';
 
 const run = promisify(execFile);
 const docker = async (...args: string[]): Promise<string> => (await run('docker', args, { maxBuffer: 64 * 1024 * 1024 })).stdout.trim();
@@ -96,7 +96,7 @@ invariantTest(
     const records = await temp('r53-records-');
 
     // The context as committed, built under a tag of its own.
-    const id = await recordedImage({ tag: testTag(), context: imageContext(), buildArgs: { BASE: BASE_IMAGE }, records });
+    const id = await recordedImage({ tag: testTag(), context: imageContext(), buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records });
     expect(id).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(await docker('run', '--rm', id, 'claude', '--version')).toContain(CLI_VERSION);
     // npm's record of the install, inside the image: every package for this platform, at the lockfile's hash.
@@ -122,7 +122,7 @@ invariantTest(
 
     // npm skips an optional package whose tarball fails its hash; the build must not, for every one it must hold (D-R53-02).
     for (const path of required.filter((p) => locked.packages[p]?.optional === true)) {
-      const altered = await recordedImage({ tag: testTag(), context: await alteredContext(path.slice('node_modules/'.length)), buildArgs: { BASE: BASE_IMAGE }, records }).then(
+      const altered = await recordedImage({ tag: testTag(), context: await alteredContext(path.slice('node_modules/'.length)), buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records }).then(
         () => null,
         (error: unknown) => error,
       );
@@ -130,7 +130,7 @@ invariantTest(
       expect((altered as Error).message, path).toContain(path);
     }
     // And the CLI's own package, which npm refuses itself.
-    const top = await recordedImage({ tag: testTag(), context: await alteredContext(CLI_PACKAGE), buildArgs: { BASE: BASE_IMAGE }, records }).then(
+    const top = await recordedImage({ tag: testTag(), context: await alteredContext(CLI_PACKAGE), buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records }).then(
       () => null,
       (error: unknown) => error,
     );
@@ -165,10 +165,10 @@ invariantTest(
     const context = await temp('r53-retag-');
     await writeFile(join(context, 'Dockerfile'), 'ARG BASE\nFROM ${BASE}\nLABEL r53=retag\n');
     const tag = testTag();
-    const built = await recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE }, records });
-    expect(await recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE }, records })).toBe(built);
+    const built = await recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records });
+    expect(await recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records })).toBe(built);
     await docker('tag', id, tag);
-    await expect(recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE }, records })).rejects.toThrow(/no record of building/);
+    await expect(recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records })).rejects.toThrow(/no record of building/);
     expect(await docker('image', 'inspect', '--format', '{{.Id}}', tag)).toBe(id);
   },
 );
