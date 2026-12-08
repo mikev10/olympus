@@ -139,3 +139,6 @@ node scripts/unit-status.ts
 | R97 | Admission reads a run's artifacts only from inside the workspace | M2 | R64 | **open** |
 | R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | **open** |
 | R99 | What a second model family adds to review is measured against a same-family reviewer | M2 | — | **open** |
+| R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded | M2 | P13, R6 | **open** |
+| R101 | The policy names the family that reviews | M2 | R9, R14 | **open** |
+| R102 | Driver: a Google model | M2 | P5, P10, P12, P13, R23 | **open** |
