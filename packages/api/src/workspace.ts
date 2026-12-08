@@ -151,6 +151,20 @@ export function installPath(store: WorkspaceStore, runId: RunId, key: string): s
   return join(runDir(store, runId), 'installs', key);
 }
 
+/**
+ * Where the installs every run of this store may reuse are kept (R62). The
+ * name opens with a dot, which no run id does, so it is never a run's
+ * directory. Read by copy alone: no sandbox mounts it or anything in it.
+ */
+export function installStorePath(store: WorkspaceStore): string {
+  return join(store.root, '.installs');
+}
+
+/** Where the store keeps the installs published under one key, each in a directory of its own: the trees a run published, and what it recorded of them. */
+export function storedInstallPath(store: WorkspaceStore, key: string): string {
+  return join(installStorePath(store), key);
+}
+
 export function draftBaseRunPath(store: WorkspaceStore, runId: RunId, draft: string): string {
   return join(runDir(store, runId), 'base-runs', draft);
 }

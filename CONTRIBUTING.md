@@ -257,7 +257,10 @@ type, so omitting one is a compile error.
   `pnpm test:tooling`. All of them must pass. Run them locally first; they need Node 22, pnpm 12, and
   a Docker daemon. `node scripts/local-check.ts preflight` runs typecheck,
   lint, the tests of the packages your branch changed, and the registry entries
-  those packages can affect, in minutes for most packages (D-TOOLING-32);
+  whose own file names one of those packages, in minutes for most packages
+  (D-TOOLING-32). It says how many more entries reach the change through
+  another file or package and were not run, and `--reached` runs those too
+  (D-TOOLING-33);
   `node scripts/local-check.ts full` runs every package's tests and the
   registry last, as CI orders them. It names the entries only CI's paid
   suites can prove as `NOT RUN HERE`, never as passed.

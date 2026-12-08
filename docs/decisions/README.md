@@ -110,6 +110,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R60.md](R60.md) | A-R60-01: what R60 builds, and the contract changes it opens with |
 | [R61.md](R61.md) | A-R61-01: R61's saving is measured in `report`, not in the benchmark |
 | [R63.md](R63.md) | R63: Drafted files stay out of the person's tree, and approved tests ship with the change |
+| [R64.md](R64.md) | R64: `init` prepares the first run |
 | [R65.md](R65.md) | R65: Start-up checks every key the host holds |
 | [R66.md](R66.md) | R66 — The relay meters what it forwards, and starts on Windows |
 | [R68.md](R68.md) | R68: Instruction files loaded during tool use are covered |
@@ -123,10 +124,14 @@ git grep -n "D-P3-06" -- docs/decisions
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r45.md](amendment-backlog-after-r45.md) | Amendment: the backlog after R45 |
+| [amendment-backlog-after-r64.md](amendment-backlog-after-r64.md) | Amendment: the backlog after R64 |
 | [amendment-backlog-after-r77.md](amendment-backlog-after-r77.md) | Amendment: the backlog after R77 |
 | [amendment-backlog-after-r80.md](amendment-backlog-after-r80.md) | Amendment: the backlog after R80 |
+| [amendment-backlog-after-r44b.md](amendment-backlog-after-r44b.md) | Amendment: the backlog after R44b |
 | [amendment-backlog-after-r83.md](amendment-backlog-after-r83.md) | Amendment: the backlog after R83 |
 | [amendment-backlog-after-r84.md](amendment-backlog-after-r84.md) | Amendment: the backlog after R84 |
+| [amendment-backlog-after-r43.md](amendment-backlog-after-r43.md) | Amendment: the backlog after R43 |
+| [amendment-backlog-after-r85.md](amendment-backlog-after-r85.md) | Amendment: the backlog after R85 |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |

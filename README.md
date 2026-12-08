@@ -291,7 +291,13 @@ so it stays current:
   lets the runtime install a repository's dependencies: before any check
   runs, it installs the lockfile (`package-lock.json` or `pnpm-lock.yaml`,
   every package pinned by hash) in a sandbox of its own with no lifecycle
-  scripts, and the checks run over that install with no network. A
+  scripts, and the checks run over that install with no network. An install
+  is made once: a later run whose lockfile, manifests, installer image,
+  install steps and granted registries are all the same takes a copy of it, checked against the
+  hash it was recorded with, and its evidence names the run that made it.
+  The installs are kept in `.installs` under `FACTORY_TREES`
+  and are not pruned; deleting that directory is safe, and the next run
+  installs again. A
   repository that declares dependencies under a policy granting no registry,
   or with a lockfile that is missing or unhashed, is refused. An npm or pnpm
   workspace installs from its root lockfile, each member linked where the
@@ -464,7 +470,17 @@ exists, and then writes nothing at all. It writes:
   `.factory/graph.json`, one build task and its review. You need not commit
   them.
 
-It ends by printing the next two commands. Start the host with the model key
+`host.env` also holds a second model family, commented out:
+`FACTORY_CODEX_SEATS` naming the two critics, the reviewer, and the test
+drafter, and an empty `FACTORY_CODEX_KEY`. As written, one family fills every
+seat: the run works, records its review seat's independence as reduced, and
+records each draft as not judged, and its tests as not written, by another
+family. Uncomment both lines and fill in an OpenAI key and those seats run on
+the Codex driver, so the family that builds a change does not also judge its
+drafts, write its tests, or review it. Those seats then bill that OpenAI
+account, within the same per-task budgets the policy sets.
+
+It ends by printing the next three commands. Start the host with the model key
 and the git token set in its environment. In bash:
 
 ```
@@ -501,7 +517,23 @@ Once it listens it prints one line, and stays in the foreground until Ctrl+C:
 factory-host: listening on http://127.0.0.1:7300, admitting runs from /path/to/repo; stop with Ctrl+C
 ```
 
-In another terminal, from the repository, start the run with the `create`
+In another terminal, from the repository, check the setup before the first
+run. This calls no model and spends no API credit:
+
+```
+olympus-ai --env-file ~/.factory/host.env readiness --manifest .factory/verify.json
+```
+
+It runs the readiness scan (see Readiness), and first runs each security
+check `verify.json` pins once over the commit, as a run will: the same
+scanner image, rules, and limits, with the check's own `timeoutMs` as its
+time limit. A check that does not finish inside its timeout, or writes no
+report the runtime can read, is named on stderr with the reason and the
+command exits 1. A run with such a check is refused at `test-design`, after
+its spec and tests have been drafted and paid for, so raise that check's
+`timeoutMs` in `verify.json` and run the command again first.
+
+Then start the run with the `create`
 command `init` printed, which has your workspace filled in, with your intent
 in place of `<what to change>`. Its shape:
 
@@ -545,7 +577,7 @@ The other commands:
 | `findings` | Every located review, critic, and nightly finding, and whether it is open, addressed, or dismissed. |
 | `dismiss-finding <finding id> --cause <cause>` | Records that a finding will not be worked, with a cause and no text. |
 | `telemetry <run id>...` | A finished run as OTLP/JSON traces and metrics, printed or sent to a collector. |
-| `readiness [--revision <rev>]` | The autonomy ceiling the repository supports at a commit (see Readiness). |
+| `readiness [--revision <rev>] [--manifest <path>]` | The autonomy ceiling the repository supports at a commit, and with `--manifest`, whether each security check finishes inside its timeout (see Readiness). |
 
 A run is built over the tree of `--base-commit` as git stores it, never over
 the working copy: nothing uncommitted, untracked, or ignored there (a `.env`,
@@ -607,6 +639,50 @@ Admission runs the same scan on a run's base commit. A run that asks for a
 level above that commit's ceiling is refused, never lowered, and the refusal
 names the probe or the scan limit that holds the ceiling. Policy still caps
 the level as before; the lower of the two binds.
+
+With `--manifest <path>`, naming a verification manifest in the working copy
+as `create` does, the host first runs each security check the manifest pins
+once over the commit's tree and prints what each did under `securityChecks`:
+`finished` with how long it took and how many findings the commit already
+holds, `unreadable` for a report the runtime could not read, or `no-result`
+with the reason for a scan that was stopped at its timeout or could not run.
+The tree is the one a run's base scan reads: the commit, less every
+directory named as a dependency tree, which a run's install removes. Only
+the scanner image declared for a check's kind is run, with no network
+access; a manifest admission would refuse is refused here with the same
+problems, and nothing is scanned. So is a path that leaves the working copy,
+as spelled or through a link, a file over 1 MiB, and a commit holding a
+submodule, which no run can be built over. This reports and gates nothing: no run is
+refused and no ceiling lowered by it. Without the flag the command says the
+security checks were not run.
+
+### Hosted previews
+
+A host that builds a preview for each pull request, such as Vercel, may
+refuse to build the ones a run opens. The cause is who the commits are from.
+The pull request is opened by the account `FACTORY_GIT_TOKEN` belongs to,
+but each commit in it is authored and committed by the runtime itself, as
+`Factory runtime <runtime@factory.invalid>`. That address belongs to no
+account anywhere, so a preview host that builds only for commit authors it
+knows sees an author outside the team and blocks the deployment. Vercel's
+project collaboration check did exactly this to the pull request of this
+project's own proof run. Adding the token's account to the team does not
+change it, and the identity is not configurable today.
+
+What works today, when you want to try a change before approving the merge
+at `integrate`:
+
+- Deploy the run's branch yourself. The branch is `factory/<run id>` on
+  `FACTORY_GIT_REPOSITORY`. Fetch it and deploy it with the preview host's
+  own command line, which deploys as you and not as the commit's author:
+  `git fetch origin factory/<run id>`, check it out in a separate worktree,
+  and run, for Vercel, `vercel deploy` there.
+- Run the change locally from that same branch.
+
+The preview host's own page on the check is the reference for what it
+allows; for Vercel, see "Troubleshoot project collaboration" in its
+documentation. Nothing in a run depends on a preview: the gate at
+`integrate` waits for a person's approval whether or not one was built.
 
 ## Contributing
 

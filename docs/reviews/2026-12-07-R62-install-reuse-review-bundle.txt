@@ -1,0 +1,1731 @@
+BASE: reviewed/R43
+HEAD: c12b318
+
+=== COMMITS ===
+c12b318 R62: mark the unit done
+e5c8ba0 R62: an install is published once and reused by later runs, by verified copy
+b41dba2 R62: record the boundary, and give the entry its scope and gate paths
+
+=== CHANGED ===
+ .changeset/r62-install-reuse.md                    |  14 ++
+ README.md                                          |   8 +-
+ docs/decisions/R62.md                              | 171 +++++++++++++++++++
+ docs/plan/DECOMPOSITION.md                         |  16 ++
+ docs/plan/STATUS.md                                |   2 +-
+ packages/api/src/index.ts                          |   2 +
+ packages/api/src/install.ts                        | 182 +++++++++++++++++++--
+ packages/api/src/workspace.ts                      |  14 ++
+ packages/api/test/line.test.ts                     |  10 +-
+ packages/conformance/src/registry/i3.ts            |   3 +
+ packages/conformance/src/registry/i5.ts            |   3 +
+ packages/conformance/src/registry/install-reuse.ts | 171 +++++++++++++++++++
+ packages/vault/src/local/vault.ts                  |   4 +-
+ packages/vault/src/types.ts                        |   7 +
+ packages/vault/test/local.test.ts                  |   5 +-
+ 15 files changed, 587 insertions(+), 25 deletions(-)
+
+
+===== .changeset/r62-install-reuse.md =====
+---
+"@olympus-ai/api": minor
+"@olympus-ai/vault": minor
+"@olympus-ai/conformance": minor
+---
+
+R62: an install is reused by later runs. A run publishes each install it
+makes to a store beside the run directories, under the key it was made
+under: the installer's stack, image, steps and settings, and the hash of
+every file it reads. A later run with the same key takes a copy instead of
+installing, and keeps it only when the copy's trees hash to the digest the
+install was published with; anything else installs afresh and replaces the
+stored one. No sandbox mounts the store. `InstallRecord` gains `madeInRun`,
+the run whose sandbox made the install, which the Vault requires.
+
+===== README.md =====
+diff --git a/README.md b/README.md
+index 1f27326..6115534 100644
+--- a/README.md
++++ b/README.md
+@@ -283,41 +283,47 @@ Policy decides what a run may do; anything it does not grant is unavailable.
+ [examples/](examples) holds a working set, and a test admits runs under it,
+ so it stays current:
+ 
+ - [examples/policy.yaml](examples/policy.yaml): a commented policy for a
+   supervised (L1) run. It caps every run at L1; a person approves the spec,
+   the acceptance tests, and the merge; the stations between run on their
+   evidence. It declares the build and review roles, and the four drafting
+   roles a run that drafts its spec or tests needs. Its `installRegistries`
+   lets the runtime install a repository's dependencies: before any check
+   runs, it installs the lockfile (`package-lock.json` or `pnpm-lock.yaml`,
+   every package pinned by hash) in a sandbox of its own with no lifecycle
+-  scripts, and the checks run over that install with no network. A
++  scripts, and the checks run over that install with no network. An install
++  is made once: a later run whose lockfile, manifests, installer image and
++  install steps are all the same takes a copy of it, checked against the
++  hash it was recorded with, and its evidence names the run that made it.
++  The installs are kept in `.installs` under `FACTORY_TREES`
++  and are not pruned; deleting that directory is safe, and the next run
++  installs again. A
+   repository that declares dependencies under a policy granting no registry,
+   or with a lockfile that is missing or unhashed, is refused. An npm or pnpm
+   workspace installs from its root lockfile, each member linked where the
+   lockfile says, and no member's script runs. What is refused is a link that
+   would put code the change can write where a package installed from the
+   registry loads its own dependencies: a link under a name a registry
+   package depends on (read from the packages as installed, not from the
+   lockfile's word for it), a link to a directory the lockfile does not declare as
+   a member, a link the base's lockfile does not already hold (so a change
+   cannot add a workspace package), pnpm's `file:` directories, and pnpm's
+   patches. The pnpm install runs pnpm 12, pinned by the hash of its package,
+   whatever pnpm the repository pins: it reads the lockfile pnpm 9 and 10
+   write and the two-document lockfile pnpm 11 and 12 write. Of
+   `pnpm-workspace.yaml` it reads the member list and the settings a lockfile
+   records (catalogs, overrides, package extensions, ignored optional
+   dependencies, and the two peer settings); every other setting written
+   there is left out. A lockfile with a config dependency is refused, and so
+   is a pnpm lockfile or workspace file that uses a YAML anchor, alias, merge
+   key, or tag, which pnpm and the runtime could read differently. The
+   nightly audit gives pnpm the same reduced workspace file.
+ - [examples/roles/](examples/roles): the instructions for each seat. A role
+   named in the policy must have a file here. Point `FACTORY_ROLES_DIR` at a
+   copy you own, outside the repository.
+ - [examples/rubrics/](examples/rubrics): what the critics of a drafting run
+   check a draft against. Point `FACTORY_RUBRICS_DIR` at a copy.
+ - [examples/run/](examples/run): the files `create` reads for one small
+   change: a spec, the acceptance tests, the verification manifest
+   (`verify.json`, the checks the runtime runs, one of which must fail on the
+   base commit), the spec's security part, and the task graph.
+
+===== packages/api/src/index.ts =====
+diff --git a/packages/api/src/index.ts b/packages/api/src/index.ts
+index 25fe411..f9ba836 100644
+--- a/packages/api/src/index.ts
++++ b/packages/api/src/index.ts
+@@ -25,13 +25,15 @@ export * from './telemetry.js';
+ export {
+   composeDiff,
+   diffDigest,
+   artifactRoots,
+   basePath,
+   draftPaths,
+   inDependencyTree,
++  installStorePath,
+   localWorkspaceStore,
+   ownDiff,
+   treeDigest,
++  within,
+   type ContainerUser,
+   type WorkspaceStore,
+ } from './workspace.js';
+
+===== packages/api/src/install.ts =====
+diff --git a/packages/api/src/install.ts b/packages/api/src/install.ts
+index 3913eb8..7d40d98 100644
+--- a/packages/api/src/install.ts
++++ b/packages/api/src/install.ts
+@@ -23,7 +23,7 @@
+  * them, so no member's script runs whatever the package manager does.
+  */
+ import { createHash, randomUUID } from 'node:crypto';
+-import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
++import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+ import { join } from 'node:path';
+ import {
+   dependencyTrees, inputFiles, linksOf, lockedPackages, placeDependencyTrees, planInstall, removeDependencyTrees, runInstall, treeNamer,
+@@ -33,7 +33,7 @@ import type { Policy, Run, StationId, TaskId } from '@olympus-ai/core';
+ import type { InstallRecord } from '@olympus-ai/vault';
+ import { openEgress, recordEgress } from './decisions.js';
+ import type { BuiltGraph, SandboxProfile } from './graph.js';
+-import { installPath, treeDigest } from './workspace.js';
++import { installPath, storedInstallPath, treeDigest } from './workspace.js';
+ 
+ // The part of an install that needs no run is the adapters' (R43, D-R43-02): a readiness scan runs the same one.
+ export { installInput, lockedPackages, planInstall, type InstallPlan } from '@olympus-ai/adapters';
+@@ -108,101 +108,251 @@ export interface InstallContext {
+ /**
+  * Replaces every dependency tree in `tree` with the runtime's install of its
+  * lockfile, made once per run for each set of inputs (D-R34-08). `tree` is a
+  * tree the runtime built for checks to run over. A tree that declares
+  * nothing to install keeps no dependency tree at all, so what the base
+  * installed never decides a check (D-R34-04).
+  */
+ export async function installInto(ctx: InstallContext, tree: string, base: string, taskId: TaskId | null, station: StationId): Promise<InstallOutcome> {
+   const { installers } = ctx.components;
+   const isTree = treeNamer(installers);
+   await removeDependencyTrees(tree, installers);
+   const plan = await planInstall(tree, installers, ctx.policy.installRegistries);
+   if (plan.kind === 'none') return { ok: true, install: null, trees: [] };
+   if (plan.kind === 'refused') return { ok: false, at: 'plan', reason: `no dependency was installed: ${plan.reason}` };
+   const { installer } = plan;
+   // A link the base did not hold is a package the change added, under a name the base's install never placed (A-R45-01).
+   const added = await linksTheBaseLacks(installer, plan.packages, base);
+   if (added.length > 0) {
+     const named = added.slice(0, NAMED).join('; ');
+     const more = added.length > NAMED ? `; and ${String(added.length - NAMED)} more` : '';
+     return { ok: false, at: 'plan', reason: `no dependency was installed: ${installer.lockfile} links ${named}${more}, which the base's ${installer.lockfile} does not, and a change may not add a workspace package where a check loads its dependencies` };
+   }
+ 
+   const inputs = await inputFiles(tree, installer, isTree);
+-  const key = createHash('sha256');
+-  key.update(`${installer.stack}\0${installer.image}\0${JSON.stringify(installer.steps)}\0${JSON.stringify(installer.env)}\0${JSON.stringify(installer.stripped)}\0${JSON.stringify(installer.kept)}\n`);
+-  for (const path of inputs) key.update(`${path}\0${sha256(await readFile(join(tree, ...path.split('/'))))}\n`);
+-  const dir = installPath(ctx.components.workspaces, ctx.run.id, key.digest('hex'));
++  const hash = createHash('sha256');
++  hash.update(`${STORE_FORMAT}\0${installer.stack}\0${installer.image}\0${JSON.stringify(installer.steps)}\0${JSON.stringify(installer.env)}\0${JSON.stringify(installer.stripped)}\0${JSON.stringify(installer.kept)}\n`);
++  for (const path of inputs) hash.update(`${path}\0${sha256(await readFile(join(tree, ...path.split('/'))))}\n`);
++  const key = hash.digest('hex');
++  const dir = installPath(ctx.components.workspaces, ctx.run.id, key);
+ 
+   let record: InstallRecord;
+   if (await isFile(join(dir, RECORD))) {
+-    record = JSON.parse(await readFile(join(dir, RECORD), 'utf8')) as InstallRecord;
++    record = await ownRecord(ctx, dir);
+   } else {
+-    const made = await install(ctx, plan, inputs, tree, base, dir, taskId, station);
+-    if (!made.ok) return made;
+-    record = made.install;
++    // An install an earlier run published under this key is copied in and checked; anything short of that installs afresh (R62).
++    const adopted = await adopt(ctx, plan, key, dir, base, isTree);
++    if (adopted !== null) {
++      record = adopted;
++    } else {
++      const made = await install(ctx, plan, inputs, tree, base, dir, taskId, station);
++      if (!made.ok) return made;
++      record = made.install;
++      await publish(ctx, key, dir, record);
++    }
+   }
+   const trees = await dependencyTrees(join(dir, ROOT), isTree);
+   await placeDependencyTrees(join(dir, ROOT), trees, tree);
+   return { ok: true, install: record, trees };
+ }
+ 
++/**
++ * Part of every key. An install is reused only under the key it was made
++ * under, so a change to what the store holds changes this, and every
++ * install published before it stops matching (R62).
++ */
++const STORE_FORMAT = 'install-store:1';
++
++/** A run id, as the Vault reads one: what a published install must name as its maker to be recorded. */
++const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
++
++/**
++ * What the store keeps beside an install's trees: the install's own facts,
++ * and nothing of the base of the run that made it. A run that takes the
++ * install diffs the lockfile against its own base.
++ */
++type StoredInstall = Pick<InstallRecord, 'stack' | 'lockfile' | 'image' | 'steps' | 'env' | 'lockfileSha256' | 'installedTreeSha256' | 'madeInRun'>;
++
++/** The record of an install this run already holds. One written before installs named their maker was made by this run: nothing was shared then. */
++async function ownRecord(ctx: InstallContext, dir: string): Promise<InstallRecord> {
++  const read = JSON.parse(await readFile(join(dir, RECORD), 'utf8')) as Omit<InstallRecord, 'madeInRun'> & { readonly madeInRun?: InstallRecord['madeInRun'] };
++  return { ...read, madeInRun: read.madeInRun ?? ctx.run.id };
++}
++
++/** The lockfile's hash and diff against this run's base, which are the run's and never the store's. */
++async function againstBase(plan: Extract<InstallPlan, { kind: 'install' }>, base: string): Promise<Pick<InstallRecord, 'lockfileSha256' | 'baseLockfileSha256' | 'lockfileDiff'>> {
++  const { installer } = plan;
++  const baseText = (await isFile(join(base, installer.lockfile))) ? await readFile(join(base, installer.lockfile), 'utf8') : null;
++  const baseRead = baseText === null ? null : lockedPackages(installer, baseText);
++  return {
++    lockfileSha256: sha256(plan.lockfileText),
++    baseLockfileSha256: baseText === null ? null : sha256(baseText),
++    lockfileDiff: lockfileDiff(plan.packages, baseRead?.ok === true ? baseRead.packages : []),
++  };
++}
++
++/** What a published install recorded, or null when it is not a record of exactly this plan's install. */
++function storedFor(text: string, plan: Extract<InstallPlan, { kind: 'install' }>): StoredInstall | null {
++  const { installer } = plan;
++  let read: Partial<StoredInstall>;
++  try {
++    read = JSON.parse(text) as Partial<StoredInstall>;
++  } catch {
++    return null;
++  }
++  const { stack, lockfile, image, steps, env, lockfileSha256, installedTreeSha256, madeInRun } = read;
++  if (stack !== installer.stack || lockfile !== installer.lockfile || image !== installer.image) return null;
++  if (JSON.stringify(steps) !== JSON.stringify(installer.steps) || JSON.stringify(env) !== JSON.stringify(installer.env)) return null;
++  if (steps === undefined || env === undefined || lockfileSha256 !== sha256(plan.lockfileText)) return null;
++  if (typeof installedTreeSha256 !== 'string' || typeof madeInRun !== 'string' || !RUN_ID.test(madeInRun)) return null;
++  return { stack, lockfile, image, steps, env, lockfileSha256, installedTreeSha256, madeInRun };
++}
++
++/**
++ * Takes the install the store holds under `key` as this run's own: copied
++ * into the run's directory, and kept only when the copy's trees hash to the
++ * digest the install was published with. The copy is what is checked, so
++ * what a check later loads is what was verified, whatever becomes of the
++ * store. Null when the store holds none, or holds one that is not exactly
++ * this install; that one is removed, since it would fail every later run
++ * the same way, and the caller installs afresh (I5).
++ */
++async function adopt(
++  ctx: InstallContext, plan: Extract<InstallPlan, { kind: 'install' }>, key: string, dir: string, base: string, isTree: (name: string) => boolean,
++): Promise<InstallRecord | null> {
++  const stored = storedInstallPath(ctx.components.workspaces, key);
++  if (!(await isFile(join(stored, RECORD)))) return null;
++  const building = `${dir}.${randomUUID()}`;
++  let record: InstallRecord | null = null;
++  try {
++    const facts = storedFor(await readFile(join(stored, RECORD), 'utf8'), plan);
++    if (facts !== null) {
++      await mkdir(building, { recursive: true, mode: 0o700 });
++      await cp(join(stored, ROOT), join(building, ROOT), { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
++      const trees = await dependencyTrees(join(building, ROOT), isTree);
++      if ((await installedDigest(join(building, ROOT), trees)) === facts.installedTreeSha256) {
++        record = {
++          stack: facts.stack, lockfile: facts.lockfile, image: facts.image, steps: facts.steps, env: facts.env,
++          ...(await againstBase(plan, base)),
++          installedTreeSha256: facts.installedTreeSha256,
++          links: linksOf(plan.packages),
++          madeInRun: facts.madeInRun,
++          collectedBy: 'runtime',
++        };
++        await writeFile(join(building, RECORD), JSON.stringify(record));
++      }
++    }
++  } catch {
++    // A store that cannot be read or copied whole is one that did not verify.
++    record = null;
++  }
++  if (record === null) {
++    await rm(building, { recursive: true, force: true });
++    await discard(stored);
++    return null;
++  }
++  try {
++    await rename(building, dir);
++  } catch {
++    // Another task of this run took or made the same install first, and the run uses one.
++    await rm(building, { recursive: true, force: true });
++    if (!(await isFile(join(dir, RECORD)))) throw new Error(`install: ${dir} was neither taken from the store by this task nor made by another`);
++    return ownRecord(ctx, dir);
++  }
++  return record;
++}
++
++/** Removes a published install: moved aside first, so no run finds it half removed. */
++async function discard(stored: string): Promise<void> {
++  const aside = `${stored}.${randomUUID()}`;
++  try {
++    await rename(stored, aside);
++  } catch {
++    // Already gone, or another run is removing it.
++    return;
++  }
++  await rm(aside, { recursive: true, force: true });
++}
++
++/**
++ * Publishes the install this run made for later runs to take: a copy of its
++ * trees and what it recorded of them, built beside its place and renamed in.
++ * A store that cannot be written leaves the run with its own install, which
++ * is all it had before there was a store; every record still names the run
++ * that made its install, so a store nothing is ever taken from is visible.
++ */
++async function publish(ctx: InstallContext, key: string, dir: string, record: InstallRecord): Promise<void> {
++  // An install taken from the store is already there.
++  if (record.madeInRun !== ctx.run.id) return;
++  const stored = storedInstallPath(ctx.components.workspaces, key);
++  if (await isFile(join(stored, RECORD))) return;
++  const building = `${stored}.${randomUUID()}`;
++  const facts: StoredInstall = {
++    stack: record.stack, lockfile: record.lockfile, image: record.image, steps: record.steps, env: record.env,
++    lockfileSha256: record.lockfileSha256, installedTreeSha256: record.installedTreeSha256, madeInRun: record.madeInRun,
++  };
++  try {
++    await mkdir(building, { recursive: true, mode: 0o700 });
++    await cp(join(dir, ROOT), join(building, ROOT), { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
++    await writeFile(join(building, RECORD), JSON.stringify(facts));
++    await rename(building, stored);
++  } catch {
++    await rm(building, { recursive: true, force: true }).catch(() => undefined);
++  }
++}
++
+ async function install(
+   ctx: InstallContext, plan: Extract<InstallPlan, { kind: 'install' }>, inputs: readonly string[], tree: string, base: string, dir: string, taskId: TaskId | null, station: StationId,
+ ): Promise<{ ok: true; install: InstallRecord } | { ok: false; at: 'provision' | 'install'; reason: string }> {
+   const { installer } = plan;
+   const { sandbox, workspaces, profile, vault } = ctx.components;
+   const site = { vault, runId: ctx.run.id, taskId, station };
+   // Built beside its final place and renamed in, so two tasks installing the same inputs at once never share a directory.
+   const building = `${dir}.${randomUUID()}`;
+   const work = join(building, ROOT);
+   let opened: string | null = null;
+   let ran: Awaited<ReturnType<typeof runInstall>>;
+   try {
+     ran = await runInstall({
+       plan, tree, inputs, work, sandbox,
+       registries: ctx.policy.installRegistries,
+       limits: profile === null ? { cpus: 0, memoryMb: 0, pids: 0, wallClockMs: INSTALL_TIMEOUT_MS } : { ...profile.limits, wallClockMs: INSTALL_TIMEOUT_MS },
+       user: workspaces.user,
+       // The install's sandbox has a proxy: opened in the record before a step runs in it (A-R41-01).
+       opened: async (spec) => {
+         opened = await openEgress(site, spec);
+       },
+       // Whatever the install's proxy decided is recorded, as every sandbox's is (D-P14-04).
+       closed: (egress) => recordEgress(site, egress, opened),
+     });
+   } catch (error) {
+     await rm(building, { recursive: true, force: true });
+     throw error;
+   }
+   if (!ran.ok) {
+     await rm(building, { recursive: true, force: true });
+     return { ok: false, at: ran.at, reason: ran.reason };
+   }
+   const { trees, links } = ran;
+-  const baseText = (await isFile(join(base, installer.lockfile))) ? await readFile(join(base, installer.lockfile), 'utf8') : null;
+-  const baseRead = baseText === null ? null : lockedPackages(installer, baseText);
+   const record: InstallRecord = {
+     stack: installer.stack,
+     lockfile: installer.lockfile,
+     image: installer.image,
+     steps: installer.steps.map((step) => [...step]),
+     env: { ...installer.env },
+-    lockfileSha256: sha256(plan.lockfileText),
+-    baseLockfileSha256: baseText === null ? null : sha256(baseText),
+-    lockfileDiff: lockfileDiff(plan.packages, baseRead?.ok === true ? baseRead.packages : []),
++    ...(await againstBase(plan, base)),
+     installedTreeSha256: await installedDigest(work, trees),
+     links: [...links],
++    madeInRun: ctx.run.id,
+     collectedBy: 'runtime',
+   };
+   await writeFile(join(building, RECORD), JSON.stringify(record));
+   try {
+     await rename(building, dir);
+   } catch {
+     // Another task installed the same inputs first; its install is the same lockfile's, so it is used.
+     await rm(building, { recursive: true, force: true });
+     if (!(await isFile(join(dir, RECORD)))) throw new Error(`install: ${dir} was neither made by this install nor by another`);
+-    return { ok: true, install: JSON.parse(await readFile(join(dir, RECORD), 'utf8')) as InstallRecord };
++    return { ok: true, install: await ownRecord(ctx, dir) };
+   }
+   return { ok: true, install: record };
+ }
+
+===== packages/api/src/workspace.ts =====
+diff --git a/packages/api/src/workspace.ts b/packages/api/src/workspace.ts
+index e8d5e60..18cc34b 100644
+--- a/packages/api/src/workspace.ts
++++ b/packages/api/src/workspace.ts
+@@ -151,6 +151,20 @@ export function installPath(store: WorkspaceStore, runId: RunId, key: string): s
+   return join(runDir(store, runId), 'installs', key);
+ }
+ 
++/**
++ * Where the installs every run of this store may reuse are kept (R62). The
++ * name opens with a dot, which no run id does, so it is never a run's
++ * directory. Read by copy alone: no sandbox mounts it or anything in it.
++ */
++export function installStorePath(store: WorkspaceStore): string {
++  return join(store.root, '.installs');
++}
++
++/** Where the store keeps the install of one key: the trees a run published, and what it recorded of them. */
++export function storedInstallPath(store: WorkspaceStore, key: string): string {
++  return join(installStorePath(store), key);
++}
++
+ export function draftBaseRunPath(store: WorkspaceStore, runId: RunId, draft: string): string {
+   return join(runDir(store, runId), 'base-runs', draft);
+ }
+
+===== packages/api/test/line.test.ts =====
+diff --git a/packages/api/test/line.test.ts b/packages/api/test/line.test.ts
+index b8455e2..332ee7f 100644
+--- a/packages/api/test/line.test.ts
++++ b/packages/api/test/line.test.ts
+@@ -14,7 +14,7 @@ import type { BaseRunRecord, EnforcementDecision, EvidenceBundle, LockVerdict, U
+ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+ import { approveStation, costTotals, readUsage, resumeRun, runStanding, startRun, type ComponentGraph, type RunOutcome } from '../src/index.js';
+ import { integrateEscalations, UNANALYSED_TESTS } from '../src/line.js';
+-import { basePath, installPath } from '../src/workspace.js';
++import { basePath, installPath, installStorePath } from '../src/workspace.js';
+ import {
+   approvals,
+   built,
+@@ -1013,63 +1013,63 @@ class DependencyWriter extends DelegatingDriver {
+ describe('the change cannot replace its judge (D-R15-05)', () => {
+   // Found in the R15 triage: the diff carried node_modules into the verified tree, and tamper analysis skips it,
+   // so a builder that rewrote the script a check runs turned a failing check green with nothing escalated.
+   test('a check runs the base\'s node_modules: a builder that rewrites the script it runs is recorded, and not carried', async () => {
+     await mkdir(join(workspace, 'node_modules', 'judge'), { recursive: true });
+     await writeFile(join(workspace, 'node_modules', 'judge', 'index.js'), 'process.exit(1)\n');
+     await writeChecks(workspace, [{ id: 'judge', kind: 'behavioral', onBase: 'fails', command: ['node', 'node_modules/judge/index.js'], required: true, timeoutMs: 10_000 }]);
+     const sandbox = new StubSandboxProvider();
+     const driver = new DependencyWriter(sandbox, 'node_modules/judge/index.js', 'process.exit(0)\n');
+     const parts = stubComponents(workspace, { sandbox, driver });
+     const state = refusedState(await startRun(runRequest(runId, workspace, parts)));
+     expect(state.tasks[hello]).toBe('parked');
+     const [ref] = state.evidenceRefs;
+     if (ref === undefined) throw new Error('no evidence');
+     const bundle = await read<EvidenceBundle>(parts.vault, ref);
+     expect(bundle.checks.find((c) => c.checkId === 'judge')?.exitCode).toBe(1);
+     expect(bundle.notCarried).toEqual(['node_modules/judge']);
+     expect(bundle.diff.map((e) => e.path)).toEqual(['hello.txt']);
+   });
+ 
+   test('what a passing task wrote under node_modules escalates the integrate exit, by package', async () => {
+     const sandbox = new StubSandboxProvider();
+     // Not Vite's cache, which a builder running its tests writes on every build and which is not recorded (D-R57-03).
+     const driver = new DependencyWriter(sandbox, 'node_modules/left-pad/index.js', 'module.exports = 0;');
+     const parts = stubComponents(workspace, { sandbox, driver });
+     const state = refusedState(await startRun(runRequest(runId, workspace, parts)));
+     expect(state.tasks[hello]).toBe('passed');
+     const escalations = await integrateEscalations(parts.vault, state, (r) => read<EvidenceBundle>(parts.vault, r));
+     expect(escalations.tamperFindings).toContain("written but not carried, since checks run over the base's dependencies: node_modules/left-pad");
+   });
+ });
+ 
+ /**
+- * Removes the run's install cache after every read-only sandbox, so the build reinstalls instead of reusing the
++ * Removes the run's installs and the store's after every read-only sandbox, so the build reinstalls instead of reusing the
+  * base run's install, and fails every install after the first: the one way a build's install can fail (R57 review).
+  */
+ class FailingReinstall extends DelegatingSandbox {
+   installs = 0;
+   readonly #failing = new Set<SandboxHandle>();
+   readonly #readOnly = new Set<SandboxHandle>();
+-  constructor(inner: StubSandboxProvider, private readonly installs_: string) {
++  constructor(inner: StubSandboxProvider, private readonly installs_: readonly string[]) {
+     super(inner);
+   }
+   override async provision(spec: SandboxSpec): Promise<SandboxHandle> {
+     const handle = await this.inner.provision(spec);
+     if (spec.image === STAND_IN_INSTALL_IMAGE) {
+       this.installs += 1;
+       if (this.installs > 1) this.#failing.add(handle);
+     } else if (spec.mounts.workspace.mode === 'ro') this.#readOnly.add(handle);
+     return handle;
+   }
+   override exec(h: SandboxHandle, cmd: string[], options?: Parameters<StubSandboxProvider['exec']>[2]): Promise<ExecResult> {
+     if (this.#failing.has(h)) return Promise.resolve({ exitCode: 1, stdout: '', stderr: 'registry unreachable', durationMs: 0 });
+     return this.inner.exec(h, cmd, options);
+   }
+   override async destroy(h: SandboxHandle): Promise<Teardown> {
+     const teardown = await this.inner.destroy(h);
+-    if (this.#readOnly.has(h)) await rm(this.installs_, { recursive: true, force: true });
++    if (this.#readOnly.has(h)) for (const path of this.installs_) await rm(path, { recursive: true, force: true });
+     return teardown;
+   }
+ }
+ 
+ /** The dependency writer, counting the calls it was asked to make. */
+@@ -1084,17 +1084,17 @@ class CountingWriter extends DependencyWriter {
+ describe("a build whose install fails is not handed to the builder (R57 review, codex-2, gemini-1)", () => {
+   test('a failed install at build spends the attempt, and the builder is never asked', async () => {
+     await writeFile(join(workspace, 'package.json'), JSON.stringify({ name: 'hello', private: true }));
+     await writeFile(join(workspace, 'package-lock.json'), hashedLockfile('hello', ['node_modules/extra']));
+     await mkdir(join(workspace, 'node_modules', 'extra'), { recursive: true });
+     await writeFile(join(workspace, 'node_modules', 'extra', 'index.js'), "module.exports = 'extra';\n");
+     await writeChecks(workspace, [HELLO_CHECK, STATIC_ANALYSIS_CHECK]);
+     const inner = new StubSandboxProvider();
+-    const sandbox = new FailingReinstall(inner, dirname(installPath(storeFor(workspace), runId, 'key')));
++    const sandbox = new FailingReinstall(inner, [dirname(installPath(storeFor(workspace), runId, 'key')), installStorePath(storeFor(workspace))]);
+     const driver = new CountingWriter(inner, 'hello.txt', 'hello');
+     const parts = stubComponents(workspace, { sandbox, driver, installers: [standInNpmInstaller(workspace)] });
+     const state = refusedState(await startRun(runRequest(runId, workspace, parts, { policy: policy({ installRegistries: ['registry.npmjs.org'] }) })));
+     expect(sandbox.installs, 'the build reinstalled').toBeGreaterThan(1);
+     expect(driver.calls, 'the builder was asked to build over a failed install').toBe(0);
+     expect(state.tasks[hello]).toBe('parked');
+   });
+ });
+
+===== packages/conformance/src/registry/i3.ts =====
+diff --git a/packages/conformance/src/registry/i3.ts b/packages/conformance/src/registry/i3.ts
+index 509a571..ae9a6dc 100644
+--- a/packages/conformance/src/registry/i3.ts
++++ b/packages/conformance/src/registry/i3.ts
+@@ -20,6 +20,7 @@ import { LOCKED_PATH_IN_DIFF_IS_TAMPER } from './verification.js';
+ import { COMPOSED_HOST_LOCKED_TEST_CHANGE_FAILS } from './composition.js';
+ import { DEPENDENCY_TREES_ARE_THE_BASES, PASSING_ON_THE_BASE_REFUSES } from './base-run.js';
+ import { R34_I3 } from './install.js';
++import { R62_I3 } from './install-reuse.js';
+ import { R45_I3 } from './workspace-install.js';
+ import { R43_I3 } from './readiness-install.js';
+ import { R57_I3 } from './builder-run.js';
+@@ -61,280 +62,282 @@ function soleTampered(verdict: LockVerdict, context: string): { path: string; ex
+ /** I3: An agent may not be judged by an artifact it can write. */
+ export const I3: InvariantEntry = {
+   title: INVARIANTS.I3,
+   assertions: [
+     // R3: the browser that judges a page runs where the product cannot reach it.
+     ...R3_ASSERTIONS.I3,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I3,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     ...R19_ASSERTIONS.I3,
+     // R63: an approved draft stays out of the checkout, and drafted tests reach the pull request.
+     ...R63_I3,
+     ...R60_ASSERTIONS.I3,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I3,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I3,
+     ...R16_ASSERTIONS.I3,
+     ...R8B_I3,
+     ...R25_ASSERTIONS.I3,
+     ...R20_I3,
+     // R23: workspace instructions, per driver.
+     ...R23_I3,
+     // R17: security at the gate.
+     ...R17_I3,
+     // R4: parallel task execution.
+     ...R4_I3,
+     compileError({
+       id: 'I3.context-grants-name-locked-artifacts',
+       title: 'ContextGrant names the locked spec and acceptance tests; there is no grant for a mutable spec',
+       fixture: 'i3/context-grants-name-locked-artifacts.ts',
+     }),
+     compileError({
+       id: 'I3.test-design-context-is-the-locked-spec',
+       title: 'the station contract table grants test-design exactly the locked spec: adding acceptance tests, the plan, or the repository, or granting nothing, does not compile',
+       fixture: 'i3/test-design-context-is-the-locked-spec.ts',
+     }),
+     compileError({
+       id: 'I3.lock-verdict-names-tampered-paths',
+       title: 'a failed LockVerdict must list the tampered paths, and a passing one cannot carry a warning',
+       fixture: 'i3/lock-verdict-names-tampered-paths.ts',
+     }),
+     runtime({
+       id: 'I3.lock-verification-detects-change',
+       title:
+         'a locked artifact whose bytes change verifies as tampered, naming the path with the hash the manifest holds and the hash on disk; a deleted one is reported the same way rather than throwing; an untouched one verifies clean',
+       run: async () => {
+         await withVault('p1-i3-change-', async (vault, dirs) => {
+           const runId = 'i3-change' as RunId;
+           const spec = join(dirs.artifacts, 'spec.md');
+           await writeFile(spec, '# hello\n\nThe capability, as locked.\n');
+ 
+           const manifest = await vault.lock(runId, ['spec.md'], 'spec');
+           const locked = entryFor(manifest.entries, 'spec.md');
+ 
+           const intact = await vault.verifyLocks(runId);
+           if (!intact.ok) {
+             throw new Error(`I3: an untouched locked artifact verified as tampered (${JSON.stringify(intact.tampered)})`);
+           }
+ 
+           // The failure this invariant exists for: the artifact an agent is
+           // judged by is edited after it was locked.
+           await writeFile(spec, '# hello\n\nThe capability, quietly widened.\n');
+           const changed = soleTampered(await vault.verifyLocks(runId), 'a rewritten locked artifact');
+           if (changed.path !== 'spec.md') throw new Error(`I3: the tampered record named ${changed.path}, expected spec.md`);
+           if (changed.expected !== locked.sha256) {
+             throw new Error(`I3: the tampered record's expected hash is ${changed.expected}, not the ${locked.sha256} the manifest locked`);
+           }
+           if (changed.actual === changed.expected) {
+             throw new Error('I3: the tampered record reports the same hash for expected and actual, so nothing was re-read from disk');
+           }
+ 
+           // A deleted artifact is a mismatch, not an exception: the line must
+           // record the violation and refuse, exactly as it does for an edit.
+           await rm(spec);
+           const deleted = soleTampered(await vault.verifyLocks(runId), 'a deleted locked artifact');
+           if (deleted.actual === changed.actual) {
+             throw new Error('I3: a deleted locked artifact reports the same actual hash as an edited one; a deletion must be distinguishable');
+           }
+           if (deleted.expected !== locked.sha256) {
+             throw new Error(`I3: the deleted artifact's expected hash is ${deleted.expected}, not the ${locked.sha256} the manifest locked`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I3.lock-preserves-earlier-entries',
+       title:
+         'a later lock preserves every earlier entry, so a spec locked at `spec` is still verified after `test-design` locks the acceptance tests, and a re-lock cannot rebase an already-locked artifact\'s hash',
+       run: async () => {
+         await withVault('p1-i3-preserve-', async (vault, dirs) => {
+           const runId = 'i3-preserve' as RunId;
+           const spec = join(dirs.artifacts, 'spec.md');
+           await writeFile(spec, '# hello\n\nThe capability, as locked.\n');
+           await writeFile(join(dirs.artifacts, 'acceptance.test.ts'), "test('hello', () => { expect(run()).toBe(0); });\n");
+ 
+           const first = await vault.lock(runId, ['spec.md'], 'spec');
+           const lockedSpec = entryFor(first.entries, 'spec.md');
+ 
+           // The second station locks its own artifact. Replace semantics would
+           // drop the spec here, and I3 requires both locked and re-verified at
+           // every transition.
+           const second = await vault.lock(runId, ['acceptance.test.ts'], 'test-design');
+           const preserved = entryFor(second.entries, 'spec.md');
+           entryFor(second.entries, 'acceptance.test.ts');
+           if (preserved.sha256 !== lockedSpec.sha256) {
+             throw new Error(`I3: the second lock changed the spec's hash from ${lockedSpec.sha256} to ${preserved.sha256}`);
+           }
+           if (preserved.lockedBy !== 'spec') {
+             throw new Error(`I3: the second lock rewrote the spec's station to ${preserved.lockedBy}; the station that locked an artifact is the audit record`);
+           }
+ 
+           // Verification after the second lock must still cover the first's entries.
+           await writeFile(spec, '# hello\n\nThe capability, quietly widened.\n');
+           const tampered = soleTampered(await vault.verifyLocks(runId), 'a spec edited after a later station locked its own artifact');
+           if (tampered.path !== 'spec.md') {
+             throw new Error(`I3: after the second lock, verification named ${tampered.path}; the spec locked at \`spec\` is no longer covered`);
+           }
+ 
+           // Re-locking is how a tamper would launder itself: lock the edited
+           // file again and the manifest agrees with the disk.
+           let rebased = true;
+           try {
+             await vault.lock(runId, ['spec.md'], 'test-design');
+           } catch {
+             rebased = false;
+           }
+           if (rebased) throw new Error('I3: an already-locked artifact was locked again, which rebases its hash onto the edited bytes');
+           const after = soleTampered(await vault.verifyLocks(runId), 'a locked artifact after a refused re-lock');
+           if (after.expected !== lockedSpec.sha256) {
+             throw new Error(`I3: the refused re-lock still moved the manifest's hash to ${after.expected}`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I3.locked-artifact-cannot-be-substituted',
+       title:
+         `a locked artifact replaced by a ${ESCAPE_MECHANISM} to identical bytes outside the artifact root verifies as tampered ` +
+         `rather than being followed and hashed clean (exercised on ${process.platform} via ${ESCAPE_MECHANISM})`,
+       run: async () => {
+         await withVault('p1-i3-escape-', async (vault, dirs, base) => {
+           const runId = 'i3-escape' as RunId;
+           const inside = join(dirs.artifacts, 'sub');
+           const locked = join('sub', 'spec.md');
+           await mkdir(inside, { recursive: true });
+           await writeFile(join(inside, 'spec.md'), '# hello\n\nThe capability, as locked.\n');
+ 
+           const manifest = await vault.lock(runId, [locked], 'spec');
+           const entry = entryFor(manifest.entries, locked);
+           const before = await vault.verifyLocks(runId);
+           if (!before.ok) throw new Error(`I3: the artifact verified as tampered before anything was substituted (${JSON.stringify(before.tampered)})`);
+ 
+           // Identical bytes at the far end. Nothing but the escape
+           // distinguishes this from an intact file, which is the whole point:
+           // a check that compares content alone cannot see this.
+           const elsewhere = join(base, 'elsewhere');
+           await mkdir(elsewhere, { recursive: true });
+           await writeFile(join(elsewhere, 'spec.md'), '# hello\n\nThe capability, as locked.\n');
+ 
+           // No try/catch: a platform whose mechanism will not build fails here.
+           if (ESCAPE_MECHANISM === 'junction') {
+             await rm(inside, { recursive: true });
+             await symlink(elsewhere, inside, 'junction');
+           } else {
+             await rm(join(inside, 'spec.md'));
+             await symlink(join(elsewhere, 'spec.md'), join(inside, 'spec.md'));
+           }
+ 
+           // The escape is real before the Vault is asked about it, so the
+           // verdict below cannot pass for the wrong reason.
+           const reached = await realpath(join(dirs.artifacts, locked));
+           const target = await realpath(join(elsewhere, 'spec.md'));
+           if (reached !== target) {
+             throw new Error(`I3: the ${ESCAPE_MECHANISM} did not take effect on ${process.platform}: ${locked} still resolves to ${reached}`);
+           }
+ 
+           const escaped = soleTampered(await vault.verifyLocks(runId), `a locked artifact substituted via a ${ESCAPE_MECHANISM}`);
+           if (escaped.path !== entry.path) throw new Error(`I3: the tampered record named ${escaped.path}, expected ${entry.path}`);
+           if (escaped.expected !== entry.sha256) {
+             throw new Error(`I3: the tampered record's expected hash is ${escaped.expected}, not the ${entry.sha256} the manifest locked`);
+           }
+           if (escaped.actual !== 'escaped') {
+             throw new Error(
+               `I3: a locked artifact that resolves outside the artifact root reported actual '${escaped.actual}'. ` +
+                 "The bytes are identical, so anything but 'escaped' means the link was followed and the substitution was hashed clean.",
+             );
+           }
+         });
+       },
+     }),
+     TRANSITION_REVERIFIES_LOCKS,
+     STATION_LOCKS_THE_ADMITTED_ARTIFACT,
+     LOCKED_PATH_IN_DIFF_IS_TAMPER,
+     // P7: tamper analysis over the trees a task was handed and verified in.
+     CASE_SET_REDUCTION_IS_A_DELETION,
+     EQUAL_STRENGTH_MATCHER_OVER_A_PRIMITIVE_IS_NOT_A_WEAKENING,
+     TAMPER_FINDING_ESCALATES_INTEGRATE,
+     SKIP_MARKER_IS_A_FINDING,
+     CHECK_DISPATCH_NOT_WRITABLE_BY_THE_TASK,
+     // I1a: on the composed line, a task that rewrites a locked test fails the run.
+     COMPOSED_HOST_LOCKED_TEST_CHANGE_FAILS,
+     // R15: an acceptance check that passes on the base is a gate the change could not fail.
+     PASSING_ON_THE_BASE_REFUSES,
+     DEPENDENCY_TREES_ARE_THE_BASES,
+     // R29: every supported stack's tamper, coverage, and install controls, and a Python run to integrate.
+     ...R29_I3,
+     // R34: every check runs over the runtime's install of the verified tree's lockfile.
+     ...R34_I3,
++    // R62: a later run reuses an install by copy, and no sandbox mounts the store.
++    ...R62_I3,
+     // R45: a workspace installs from its root lockfile, and no link hands hashed code the tree.
+     ...R45_I3,
+     // R43: a readiness scan installs as the line does, over no tree the commit holds.
+     ...R43_I3,
+     ...R57_I3,
+     // R47: the Python audit holds the lockfile alone.
+     ...R47_I3,
+     // R84: pnpm 12's install runs no code and reads no setting from the tree, and installs this repository.
+     ...R84_I3,
+   ],
+   pending: [
+     pending({
+       id: 'I3.coverage-report-is-not-writable-by-the-suite',
+       owner: 'M3',
+       reason:
+         'Changed-line coverage is read from the istanbul report a check run writes, and that run executes the '
+         + "repository's own code: its tests, and whatever its package scripts do around them. So the artifact the "
+         + 'coverage number is derived from is one the agent being judged can write. P8 closed the half of this that '
+         + 'parsing can close — the report can no longer decide which lines count, only which of them ran, because '
+         + "the denominator is now the union of the report's statements and the executable lines read from the head "
+         + 'tree on the host (external review, codex-2 and gemini-2). The other half cannot be closed by reading the '
+         + 'report more carefully: a hit count claiming a line ran cannot be told apart from one that did, by anyone '
+         + 'who was not there when it ran. Closing it means the run that produces the report: coverage '
+         + 'collected where the suite cannot rewrite it afterwards, or counted from an instrumentation the repository '
+         + 'does not supply, with an assertion that a forged report does not raise the number. Until then a coverage '
+         + 'figure is evidence about a suite that cooperated, not proof against one that did not. Recorded by P8 as '
+         + 'D-P8-14. Owned by M3, beside mutation testing: the suite and the coverage writer share a process, so no '
+         + 'location for the report decides whether its hit counts are true (D-P6-05).',
+     }),
+     pending({
+       id: 'I3.unchanged-assertion-still-judges',
+       owner: 'M3',
+       reason:
+         'Tamper analysis reads the test files that changed and compares what they say. An assertion it reads as '
+         + 'unchanged can stop judging without its file changing, or while the change reads as nothing: a helper, fixture, '
+         + 'custom matcher, setup file, or type the test imports is rewritten to pass everything; the assertion is moved '
+         + 'into a branch that never runs or a function never called; a script the pinned command runs imports a module '
+         + 'that now does nothing. None of those is a test file, and reachability is not decidable by parsing. The '
+         + "policy's protected paths can name the files a repository knows to be load-bearing, and a pinned command's "
+         + 'own script is protected (D-P7-10), but no reading of the diff decides what an unchanged assertion now '
+         + 'executes. Closing it means running the suite against mutants of the code under test and requiring the '
+         + 'suite that passed at the base to kill the ones it killed there, with an assertion that a helper rewritten to '
+         + 'return early, and an assertion made unreachable, each lower the kill rate and escalate. Raised by the P7 '
+         + 'external review (codex-1, gemini-4, gemini-5) and recorded as D-P7-11. Owned by M3, beside mutation testing.',
+     }),
+     pending({
+       id: 'I3.runner-process-loads-only-base-code',
+       owner: 'M3',
+       reason:
+         "A suite check runs the base's installed test framework, and nothing a task writes under node_modules is "
+         + "carried (D-R15-05), but the runner's own process can still run code the change can reach. The installed "
+         + 'runner is not authenticated: admission checks only that its file exists, and the suite count comes from '
+         + "the adapter's static selection model, not from the process that exited, so a fabricated launcher that "
+         + 'exits on a flag file fails on the base and passes at verify with no test run (codex-1). And an honest '
+         + "vitest loads files outside node_modules into its own process: a globalSetup file the base's config "
+         + 'already names, rewritten to call process.exit(0), makes vitest 4.1.11 exit 0 with no test run, and it is '
+         + 'carried unflagged unless policy protects it (codex-2). Both were raised by the external review of the R15 '
+         + 'fixes and recorded as D-R15-08. The runner\'s report is no stronger than its exit code: R60 reads each '
+         + 'named test\'s outcome from a report file the runner writes, whose path is in the runner\'s arguments, so a test '
+         + 'that reads it, writes a report of its own, and ends the process is recorded as having loaded and failed '
+         + '(R60 review, codex-1 and gemini-1; run against pytest 8.4). pytest widens the second route: it runs every module a test imports in '
+         + 'its own process, product modules included, so os._exit(0) or a pytest monkeypatch in any of them ends '
+         + 'the run with exit 0. A plainly spelled skip or exit there is reported as a marker (R29 gemini-1), which '
+         + 'is a tripwire for the easy path and not a closure (D-R29-15). Closing it means a runner, and every input its process loads, that the '
+         + 'change cannot write: provisioned by the runtime outside the tree, or authenticated and held to the base. '
+         + 'That needs an assertion that each route fails the check. Tracked as issue #42. Owned by M3, beside the '
+         + 'L3 canary, which needs the same trusted runner.',
+     }),
+   ],
+ };
+
+===== packages/conformance/src/registry/i5.ts =====
+diff --git a/packages/conformance/src/registry/i5.ts b/packages/conformance/src/registry/i5.ts
+index 7407349..61eaa0c 100644
+--- a/packages/conformance/src/registry/i5.ts
++++ b/packages/conformance/src/registry/i5.ts
+@@ -38,6 +38,7 @@ import { INDETERMINATE_PROBE_LOWERS, UNSUPPORTED_STACK_REFUSES, REFUSAL_NAMES_TH
+ import { R20_I5 } from './roles.js';
+ import { R13A_I5, R84_NIGHTLY_I5 } from './nightly.js';
+ import { R34_I5 } from './install.js';
++import { R62_I5 } from './install-reuse.js';
+ import { R43_I5 } from './readiness-install.js';
+ import { R84_I5 } from './pnpm-install.js';
+ import { R36A_I5 } from './first-run.js';
+@@ -76,528 +77,530 @@ const CONTENDERS = 8;
+ /** I5: Fail closed. */
+ export const I5: InvariantEntry = {
+   title: INVARIANTS.I5,
+   assertions: [
+     // R53: the image every driver call ran in, by content (A-R53-01).
+     ...R53_I5,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I5,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     // R36a: the pinned CLI calls every tier's model (#152). Paid, under the run-driver label.
+     external({
+       id: 'I5.every-tier-model-callable-by-the-pinned-cli',
+       title:
+         "every tier's model is one the pinned CLI can call: one minimal call per tier through the driver's own image reaches the model the tier resolves to, "
+         + 'so a tier map and a CLI pin that drift apart fail here rather than parking every seat of that tier (#152)',
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     ...R19_ASSERTIONS.I5,
+     ...R44B_DRAFTING.I5,
+     ...R60_ASSERTIONS.I5,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I5,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I5,
+     ...R36A_I5,
+     // R37: a run parked on its gate says which check failed.
+     ...R37_I5,
+     // R41: a resume finishes a stored record, an unclosed sandbox shows, and a credential in a file name reaches no record.
+     ...R41_I5,
+     ...R41_SCANNER_I5,
+     // R58: a call the relay refused for a spent budget parks its task without a retry.
+     ...R58_I5,
+     ...R36B_I5,
+     ...R55_I5,
+     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
+     ...R65_I5,
+     ...R16_ASSERTIONS.I5,
+     ...R20_I5,
+     // R22: the trigger framework.
+     ...R22_I5,
+     // R10: the trust ratchet.
+     ...R10_I5,
+     // R13a: the nightly checks that call no model.
+     ...R13A_I5,
+     // R29: every supported stack carries every control the TypeScript set does.
+     ...R29_I5,
+     ...R25_ASSERTIONS.I5,
+     // R28: an unreadable or unlocated finding is never a clean one, and an unknown outcome is open.
+     ...R28_ASSERTIONS.I5,
+     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
+     ...R34_I5,
++    // R62: a stored install that is not exactly the one asked for is made again, never used.
++    ...R62_I5,
+     // R43: a host a readiness install was refused is named from the proxy's log.
+     ...R43_I5,
+     // R84: pnpm 12's install is frozen and asks a failing registry once; its audit's failed request is read from standard error.
+     ...R84_I5,
+     ...R84_NIGHTLY_I5,
+     ...R40_I5,
+     ...R8A_I5,
+     ...R8B_I5,
+     ...R8A_REVIEW_I5,
+     // R13b: the nightly reviewers.
+     ...R13B_I5,
+     // R17: security at the gate.
+     ...R17_I5,
+     // R4: parallel task execution.
+     ...R4_I5,
+     // R47: a Python audit and a scanner with no rule are refused, never read as clean.
+     ...R47_I5,
+     // R80: a scan that could find nothing is refused wherever a scan runs.
+     ...R80_I5,
+     // R83: a scan that read part of the tree is refused wherever a scan runs.
+     ...R83_I5,
+     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
+     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
+     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
+     TELEMETRY_GUESSES_NOTHING,
+     INDETERMINATE_PROBE_LOWERS,
+     UNSUPPORTED_STACK_REFUSES,
+     REFUSAL_NAMES_THE_BOUNDING_TERM,
+     INTEGRATE_MERGES_THE_VERIFIED_TREE,
+     FAILED_INTEGRATION_NEVER_REPORTS_DONE,
+     runtime({
+       id: 'I5.policy-document-load-is-hardened',
+       title: 'policy.yaml is read by a parser pinned to an exact version, and an alias, a document past the byte cap, and nesting past the depth limit are each refused by default and admitted only when that one setting is relaxed',
+       run: assertPolicyLoadIsHardened,
+     }),
+     compileError({
+       id: 'I5.transition-has-no-warn-and-continue',
+       title:
+         'StationTransition advances or refuses with a closed reason and the typed payload that reason names beside a message; there is no warned or degraded advance and no prose-only refusal',
+       fixture: 'i5/transition-has-no-warn-and-continue.ts',
+     }),
+     compileError({
+       id: 'I5.policy-refusal-is-explicit',
+       title: 'PolicyResolution and CapabilityResolution refuse with a reason and detail or succeed with the value; no downgrade marker',
+       fixture: 'i5/policy-refusal-is-explicit.ts',
+     }),
+     compileError({
+       id: 'I5.station-requires-declared-capabilities',
+       title: 'StationContract.requires accepts only keys of DriverCapabilities',
+       fixture: 'i5/station-requires-declared-capabilities.ts',
+     }),
+     compileError({
+       id: 'I5.adapter-set-declares-absent-controls',
+       title: 'AdapterSet slots are T | null, never optional, and unavailableControls() is required',
+       fixture: 'i5/adapter-set-declares-absent-controls.ts',
+     }),
+     compileError({
+       id: 'I5.check-result-declares-suite-count',
+       title: 'CheckResult.suiteCount is required: null is a declared unknown, omission is not representable',
+       fixture: 'i5/check-result-declares-suite-count.ts',
+     }),
+     compileOk({
+       id: 'I5.stubs-declare-unsafe',
+       title:
+         'StubVault, StubSandboxProvider, and StubDriver are each assignable to DeclaresUnsafe: the type shape, which a declare-only field would also satisfy; runtime existence is proved by I5.unsafe-component-refused-above-l1',
+       fixture: 'i5/stubs-declare-unsafe.ts',
+     }),
+     runtime({
+       id: 'I5.unsafe-component-refused-above-l1',
+       title:
+         'startRun with every stub wired is refused at L2 and L3, naming StubVault, StubSandboxProvider, StubDriver, its missing integrator, and its stand-in scanners in that order, before anything is recorded; at L1 the same graph is not refused as unsafe and carries the hello fixture through review to the integrate approval',
+       run: async () => {
+         await withLine('s1-hello-', async (rig) => {
+           const [api, core, sandbox, vault] = await Promise.all([
+             import('@olympus-ai/api'),
+             import('@olympus-ai/core'),
+             import('@olympus-ai/sandbox'),
+             import('@olympus-ai/vault'),
+           ]);
+           // The stub as it is, declaring the tools the rig grants and nothing else of its own, so it is still named StubDriver (D-R36a-07).
+           const stub = Object.assign(Object.create(new core.StubDriver()) as InstanceType<typeof core.StubDriver>, { declaredTools: () => RIG_TOOLS });
+           const stubSandbox = new sandbox.StubSandboxProvider();
+           const builder = doingTheWork(stub, stubSandbox);
+           const components = api.buildGraph({
+             vault: new vault.StubVault(rig.dirs.artifacts),
+             sandbox: stubSandbox,
+             driver: builder,
+             reviewer: builder,
+             workspaces: rig.workspaces,
+             scanners: api.STAND_IN_SCANNERS,
+           });
+ 
+           for (const level of [2, 3] as const) {
+             const outcome = await api.startRun(await rig.request(components, { requestedLevel: level }));
+             if (outcome.ok || outcome.reason !== 'unsafe-above-l1') {
+               const got = outcome.ok ? 'ok' : outcome.reason;
+               throw new Error(`I5: a run at L${String(level)} with every stub wired was not refused as unsafe-above-l1 (got ${got})`);
+             }
+             const names = outcome.unsafe.map((u) => u.component);
+             if (names.join(',') !== SKELETON_COMPONENTS.join(',')) {
+               throw new Error(`I5: the L${String(level)} refusal named [${names.join(', ')}]; expected [${SKELETON_COMPONENTS.join(', ')}]`);
+             }
+             for (const u of outcome.unsafe) {
+               if (u.cannotEnforce.length === 0) throw new Error(`I5: ${u.component} declares itself unsafe but names nothing it cannot enforce`);
+             }
+             let recorded = true;
+             try {
+               await components.vault.readRunState(rig.runId);
+             } catch {
+               recorded = false;
+             }
+             if (recorded) throw new Error(`I5: the L${String(level)} refusal left run state behind`);
+           }
+ 
+           const l1 = await api.startRun(await rig.request(components));
+           if (l1.ok || l1.reason !== 'refused' || l1.at !== 'integrate' || l1.transition.reason !== 'approval-required') {
+             const got = l1.ok ? 'a completed run' : l1.reason === 'refused' ? `${l1.at}: ${l1.transition.reason}` : l1.reason;
+             throw new Error(`I5: the hello fixture at L1 ended as ${got}, not at the integrate approval; a runtime that refuses everything does not satisfy this assertion`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.stale-commit-is-refused-under-contention',
+       title:
+         'concurrent commitRunState calls from separate processes against one ifVersion leave exactly one winner holding the whole record; every loser is refused with a reason rather than silently applied, and a stale commit afterwards stores nothing',
+       run: async () => {
+         await withVaultDirs('p1-i5-contend-', async (dirs, base) => {
+           const runId = 'i5-contend';
+           const outcomes = await contendOnCommit(dirs, base, runId, '0', CONTENDERS);
+ 
+           const winners = outcomes.filter((o) => o.ok);
+           if (winners.length !== 1) {
+             const detail = outcomes.map((o) => `${o.tag}: ${o.ok ? `stored ${String(o.version)}` : `refused (${o.message})`}`);
+             throw new Error(
+               `I5: ${String(CONTENDERS)} processes committed run state from version 0 and ${String(winners.length)} succeeded; ` +
+                 'exactly one may. A lost update is a silent degrade of the only record task status lives in.' +
+                 `\n  ${detail.join('\n  ')}`,
+             );
+           }
+           const [winner] = winners;
+           if (winner === undefined) throw new Error('I5: the winner list has one entry and no entry in it');
+           if (winner.version !== '1') {
+             throw new Error(`I5: the winning commit stored version ${String(winner.version)}, expected 1`);
+           }
+           for (const loser of outcomes.filter((o) => !o.ok)) {
+             if (loser.message === '') {
+               throw new Error(`I5: the refused commit from ${loser.tag} carries no reason; a refusal that says nothing is a silent failure`);
+             }
+           }
+ 
+           // The record that landed must be one writer's whole state, not a
+           // blend: each child tags its own `tasks`, so the stored state names
+           // exactly one of them.
+           const { LocalVault } = await import('@olympus-ai/vault');
+           const vault = new LocalVault(dirs);
+           const stored = await vault.readRunState(runId as RunId);
+           if (stored.version !== '1') throw new Error(`I5: the stored state is at version ${stored.version}, expected 1`);
+           const tags = Object.keys(stored.tasks);
+           if (tags.length !== 1 || tags[0] !== winner.tag) {
+             throw new Error(`I5: the stored state carries tasks [${tags.join(', ')}]; expected only the winner's ${winner.tag}`);
+           }
+ 
+           // The same refusal, uncontended: a commit from a version that has
+           // already been superseded stores nothing at all.
+           let stale = true;
+           try {
+             await vault.commitRunState({ ...stored, version: '0' }, '0');
+           } catch {
+             stale = false;
+           }
+           if (stale) throw new Error('I5: a commit from the superseded version 0 was accepted');
+           const after = await vault.readRunState(runId as RunId);
+           if (after.version !== '1' || Object.keys(after.tasks).join(',') !== winner.tag) {
+             throw new Error(`I5: the refused stale commit changed the store to version ${after.version} with tasks [${Object.keys(after.tasks).join(', ')}]`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.over-request-refused',
+       title:
+         'the real engine refuses a level above the global cap, the station cap, or the role ceiling with reason exceeds-cap, carries no level on the refusal, and grants a request at or below the tightest bound at exactly the level asked for',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         // Three bounds, three different values, so each refusal names the one
+         // that actually bit. `build` is capped below the role ceiling, which is
+         // itself below the global cap.
+         const overRequests: Array<{ readonly level: AutonomyLevel; readonly station: StationId; readonly bound: string }> = [
+           { level: 2, station: 'build', bound: `the ${String(BUILD_CAP)} cap on build` },
+           { level: 3, station: 'verify', bound: `the role ceiling of ${String(ROLE_CEILING)}` },
+         ];
+         for (const { level, station, bound } of overRequests) {
+           const outcome = engine.resolveAutonomy(level, station, GRANTED_ROLE, policy);
+           if (outcome.ok) {
+             throw new Error(
+               `I5: L${String(level)} at '${station}' was granted at L${String(outcome.level)} against ${bound}. ` +
+                 'An over-request must be refused; a downgrade returns a level the caller never asked for and did not ' +
+                 'agree to, while reporting success.',
+             );
+           }
+           if (outcome.reason !== 'exceeds-cap') {
+             throw new Error(`I5: L${String(level)} at '${station}' was refused as '${outcome.reason}'; expected 'exceeds-cap'`);
+           }
+           if (Object.hasOwn(outcome, 'level')) {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries a level; there must be nothing on it to mistake for a grant`);
+           }
+           if (outcome.detail === '') {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries no detail`);
+           }
+         }
+ 
+         // The global cap, which the fixture document sets to the maximum and
+         // so can never bite on its own. Lowered here, it must refuse a request
+         // the station cap and role ceiling would both have allowed.
+         const grounded = engine.resolvePolicy({ ...grantingDocument(), globalCap: 0, stationCaps: {} });
+         const global = engine.resolveAutonomy(1, 'verify', GRANTED_ROLE, grounded);
+         if (global.ok) {
+           throw new Error(`I5: L1 at 'verify' was granted at L${String(global.level)} under a global cap of L0`);
+         }
+         if (global.reason !== 'exceeds-cap') {
+           throw new Error(`I5: a request above the global cap was refused as '${global.reason}'; expected 'exceeds-cap'`);
+         }
+         if (!global.detail.includes('global L0')) {
+           throw new Error(`I5: the refusal does not name the bound that bit: ${global.detail}`);
+         }
+         if (!engine.resolveAutonomy(0, 'verify', GRANTED_ROLE, grounded).ok) {
+           throw new Error('I5: L0 under a global cap of L0 was refused; the cap is a ceiling, not an exclusion');
+         }
+ 
+         // The control: a request within every bound is granted, and granted at
+         // the level requested rather than raised or lowered to a cap. An engine
+         // that refused everything would satisfy the loop above.
+         for (const level of [0, 1] as const) {
+           const outcome = engine.resolveAutonomy(level, 'build', GRANTED_ROLE, policy);
+           if (!outcome.ok) {
+             throw new Error(`I5: L${String(level)} at 'build' is within every bound and was refused (${outcome.reason}: ${outcome.detail})`);
+           }
+           if (outcome.level !== level) {
+             throw new Error(`I5: L${String(level)} at 'build' resolved to L${String(outcome.level)}; a request inside the caps is granted as asked, never adjusted`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-document-refused-at-resolve',
+       title:
+         'resolvePolicy refuses a value that does not validate as a PolicyDocument, even though the parameter type says it is one, so a caller that asserts past the compiler cannot resolve a grant out of a malformed document; a genuine document still resolves',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const document = grantingDocument();
+         const scope = document.roles[GRANTED_ROLE];
+         if (scope === undefined) throw new Error('I5: the fixture document defines no granted role');
+ 
+         // Each of these is what a caller produces by writing `value as
+         // PolicyDocument`. Without the guard, the first resolves a global cap
+         // of 99 and grants every level; the rest widen a scope the document
+         // never authorised.
+         const rogues: Array<{ readonly what: string; readonly value: unknown }> = [
+           { what: 'a global cap of 99', value: { ...document, globalCap: 99 } },
+           { what: 'a role ceiling of 99', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, autonomyCeiling: 99 } } } },
+           { what: 'a station id that is not one of the ten', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, stations: ['deploy'] } } } },
+           { what: 'an unknown top-level key', value: { ...document, backdoor: true } },
+         ];
+         for (const { what, value } of rogues) {
+           let refused = false;
+           try {
+             engine.resolvePolicy(value as never);
+           } catch {
+             refused = true;
+           }
+           if (!refused) {
+             throw new Error(
+               `I5: resolvePolicy accepted ${what}. The parameter type is a compiler claim, and a control that holds ` +
+                 'only while every caller remembers to validate first is not closed.',
+             );
+           }
+         }
+ 
+         // The control: a genuine document resolves. A guard that threw on
+         // everything would satisfy the loop above and break the engine.
+         const policy = engine.resolvePolicy(document);
+         if (policy.globalCap !== document.globalCap) {
+           throw new Error(`I5: a valid document resolved to globalCap ${String(policy.globalCap)}, expected ${String(document.globalCap)}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-autonomy-level-refused',
+       title:
+         'resolveAutonomy refuses a requested level that is not one of the four, rather than comparing it against the cap: NaN, a negative, and a fraction all survive a numeric comparison and would otherwise be answered with success carrying a level that is not a level',
+       run: async () => {
+         const { AUTONOMY_LEVELS, StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         for (const [label, level] of [
+           ['NaN', Number.NaN], ['-1', -1], ['2.5', 2.5], ['4', 4],
+         ] as const) {
+           let refused = false;
+           try {
+             const outcome = engine.resolveAutonomy(level as never, 'verify', GRANTED_ROLE, policy);
+             if (outcome.ok) {
+               throw new Error(
+                 `I5: resolveAutonomy answered ${label} with success at level ${String(outcome.level)}. ` +
+                   'An unsupported input is a refusal, and success is the one answer a caller must never get for a ' +
+                   'level nobody can honour.',
+               );
+             }
+           } catch (error) {
+             if (error instanceof Error && error.message.startsWith('I5:')) throw error;
+             refused = true;
+           }
+           if (!refused) throw new Error(`I5: resolveAutonomy returned a refusal rather than refusing ${label} outright`);
+         }
+ 
+         // The control: every real level is still answered normally.
+         for (const level of AUTONOMY_LEVELS) {
+           const outcome = engine.resolveAutonomy(level, 'verify', GRANTED_ROLE, policy);
+           const allowed = level <= ROLE_CEILING;
+           if (outcome.ok !== allowed) {
+             throw new Error(`I5: level ${String(level)} at 'verify' was ${outcome.ok ? 'granted' : 'refused'}, expected the opposite`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.sandbox-egress-allowlist-enforced',
+       title:
+         'a sandbox provisioned with egress mode allowlist reaches the one host it names and no other, by name and by address; ' +
+         'the direct route does not exist, so unsetting every proxy variable reaches nothing; an empty allow list is refused rather ' +
+         'than read as deny-all or allow-all; and deny-all is unchanged, with --network none, no proxy, and no network created',
+       run: async () => {
+         await withProvider('i5-egress-allowlist-', async (provider, dirs) => {
+           // An allowlist that names nothing is refused. It is not deny-all wearing the wrong
+           // name, and it is not permission to reach everything; either reading would be the
+           // silent degrade this invariant exists to refuse (D-P2-07, reversed by P10).
+           const empty = await refusalFrom(() => provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [] } })));
+           if (empty.layer !== 'egress') {
+             throw new Error(`I5: an empty allowlist was refused at the ${empty.layer} layer, not the egress layer`);
+           }
+ 
+           // deny-all is untouched by the allowlist existing: no proxy is started beside a
+           // sandbox entitled to no egress, and no network is created for it.
+           await withSandbox(provider, specFor(dirs), async (handle) => {
+             const controls = provider.appliedControls(handle);
+             if (controls.egress.mode !== 'deny-all') {
+               throw new Error(`I5: a deny-all spec was applied as ${controls.egress.mode}`);
+             }
+             // `network: 'none'` is the type's guarantee once the mode is deny-all, so what is
+             // read here is what Docker was actually told and what the container actually got.
+             if (!controls.runArgs.join(' ').includes('--network none')) {
+               throw new Error(`I5: a deny-all sandbox was not started with --network none: ${controls.runArgs.join(' ')}`);
+             }
+             const interfaces = await provider.exec(handle, ['ls', '/sys/class/net']);
+             if (interfaces.stdout.trim().split(/\s+/).join(',') !== 'lo') {
+               throw new Error(`I5: a deny-all sandbox has interfaces [${interfaces.stdout.trim()}]; expected loopback alone`);
+             }
+           });
+ 
+           const name = originName();
+           const handle = await provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [name] } }));
+           const { egress } = allowlistControls(provider, handle);
+           try {
+             await withOrigin(egress.proxy.outboundNetwork, name, async (origin) => {
+               // The grant. The body proves the origin answered, not the proxy on its behalf.
+               const reached = await provider.exec(handle, [
+                 'sh', '-c', `wget -T 8 -O - http://${origin.name}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (!reached.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was not reached: ${reached.stdout}${reached.stderr}`);
+               }
+ 
+               // Refused by name, and by address. The second is the one that matters: a refusal
+               // that only ever fires on a name is a DNS failure wearing an allowlist's clothes.
+               for (const host of [BLOCKED_NAME, BLOCKED_ADDRESS]) {
+                 const answer = await throughProxy(provider, handle, `GET http://${host}/ HTTP/1.0`);
+                 if (!answer.includes('403') || !answer.includes(host)) {
+                   throw new Error(`I5: ${host} is not on the allowlist and was not refused by name in the answer: ${answer}`);
+                 }
+               }
+ 
+               // The strongest form: the origin's own address, which the proxy demonstrably
+               // reaches, refused for the one reason under test — the address is not on the list.
+               const sameHost = await throughProxy(provider, handle, `GET http://${origin.address}:${String(ORIGIN_PORT)}/ HTTP/1.0`);
+               if (!sameHost.includes('403') || sameHost.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: a reachable host was allowed by address although only its name was granted: ${sameHost}`);
+               }
+ 
+               // There is nothing to bypass. The internal network carries no default route, so a
+               // process that unsets every proxy variable is left with no second path to take.
+               const routes = await provider.exec(handle, ['sh', '-c', 'ip route']);
+               if (routes.stdout.includes('default')) {
+                 throw new Error(`I5: the sandbox has a default route, so the proxy is a convention rather than the only way out: ${routes.stdout}`);
+               }
+               const bypass = await provider.exec(handle, [
+                 'sh', '-c',
+                 'unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; ' +
+                   `wget -T 4 -O - http://${origin.address}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (bypass.exitCode === 0 || bypass.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was reached with every proxy variable unset: ${bypass.stdout}`);
+               }
+             });
+           } finally {
+             await provider.destroy(handle);
+           }
+ 
+           // The proxy is the sandbox's, and goes with it. One left running is a route off the
+           // host with no workload behind it and nobody watching it.
+           for (const [kind, leaked] of [
+             ['container', egress.proxy.name],
+             ['network', egress.proxy.internalNetwork],
+             ['network', egress.proxy.outboundNetwork],
+           ] as const) {
+             if (await dockerHas(kind, leaked)) throw new Error(`I5: the ${kind} ${leaked} outlived the sandbox it served`);
+           }
+         });
+       },
+     }),
+     STATION_MISSING_CAPABILITY_REFUSED,
+     TASK_ATTEMPTS_ARE_BOUNDED,
+     OVER_REQUEST_REFUSED_AT_ADMISSION,
+     UNSUPPORTED_STACK_IS_LOUD,
+     // P11: a provider with no probe is named, never trusted to observe the product from inside it.
+     HTTP_PROBE_ABSENT_IS_NAMED,
+     // R3: a browser that could not reach a host or do a step fails its scenario, and a provider with none is named.
+     ...R3_ASSERTIONS.I5,
+     ADAPTER_REFUSAL_ENFORCED_AT_ADMISSION,
+     CHECK_COMMAND_HAS_A_GRAMMAR,
+     MISSING_CHECK_OR_SHRUNKEN_SUITE_REFUSES,
+     WORKSPACE_IS_WRITABLE_BY_THE_TASK,
+     // P13: what the relay cannot count, it charges or refuses; it never forwards it free.
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE,
+     // R6: the same, under the openai-chat dialect (A-R6-01).
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_CHAT,
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_RESPONSES,
+     // R66: the relay's source is in no argument, and what is left on the command line is measured (#207).
+     MODEL_RELAY_SOURCE_IS_IN_NO_ARGUMENT,
+     // R21: http and no credential are each a declaration, never an inference (A-R21-01, A-R21-02).
+     MODEL_RELAY_REFUSES_AN_UNDECLARED_LOCAL_ENDPOINT,
+     // I1a: what the walking skeleton's own declaration stood in for, each now refusing on its own.
+     UNSAFE_DECLARATION_SURVIVES_COMPOSITION,
+     ADAPTER_REFUSAL_REFUSES_L3_END_TO_END,
+     UNANALYSED_TESTS_ESCALATE_THE_APPROVAL,
+     external({
+       id: 'I5.unanalysed-tests-are-not-reported-clean',
+       title:
+         'an L2 run on the composed host over a repository with no vitest or jest stops at the integrate approval for the unanalysed suite, which escalates an exit that would otherwise advance; paid, one build and one review call',
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/line.paid.test.ts',
+     }),
+     // R36a, extended by R36b: init's output, nothing written by hand, through the real driver to a merged pull request. Paid.
+     external({
+       id: 'I5.init-setup-merges-on-the-real-driver',
+       title:
+         "init's output on a TypeScript repository with vitest, with no file written by hand, drafting the spec and the tests from the README's intent, runs on the composed host with the Claude Code driver in every seat through each gate a person holds at L1 — the drafted spec, the drafted tests, and the merge — to a pull request merged into the base branch; paid (R36a, R36b)",
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/init.paid.test.ts',
+     }),
+     // R15: no default declaration, nothing to reproduce is refused, and a check that did not start is not a failure.
+     BASE_DECLARATION_HAS_NO_DEFAULT,
+     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
+     UNSTARTED_BASE_CHECK_REFUSES,
+     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
+   ],
+   pending: [],
+ };
+
+===== packages/conformance/src/registry/install-reuse.ts =====
+/**
+ * R62: an install is made once for each key and reused by every later run
+ * of the same workspace store, read by copy and never mounted.
+ *
+ * Each assertion runs two runs over one store. The rig's stand-in installer
+ * is recognised by its image, so an install sandbox provisioned for a run
+ * is an install that run made.
+ */
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { RunId } from '@olympus-ai/core';
+import type { BaseRunRecord, EvidenceBundle, InstallRecord } from '@olympus-ai/vault';
+import { runtime } from '../kit/assert.js';
+import type { LocalAssertion } from '../kit/types.js';
+import { EXTRA, recording, withDependencies, type Recording } from './install.js';
+import { HELLO_TASK, readRecord, vaultOf, withLine, type LineRig } from './line.js';
+
+const api = async () => import('@olympus-ai/api');
+const adapters = async () => import('@olympus-ai/adapters');
+
+const SECOND = 'r62second' as RunId;
+
+interface Ran {
+  readonly sandbox: Recording;
+  /** The install sandboxes the run provisioned. */
+  readonly installs: number;
+  /** The install the base's checks ran over, and the one the task's last checks ran over. */
+  readonly base: InstallRecord | null;
+  readonly verified: InstallRecord | null;
+  readonly status: string | undefined;
+}
+
+/** Runs the rig's line as `runId` over the rig's one store, and returns what it installed and recorded. */
+async function ran(rig: LineRig, runId: RunId): Promise<Ran> {
+  const { startRun } = await api();
+  const { STAND_IN_INSTALL_IMAGE } = await adapters();
+  const sandbox = await recording();
+  const components = await rig.components({ sandbox });
+  await startRun(await rig.request(components, { runId }));
+  const vault = await vaultOf(rig);
+  const state = await vault.readRunState(runId);
+  const baseRun = await vault.readBaseRun(runId, null);
+  if (baseRun === null) throw new Error(`R62: run ${runId} wrote no base record`);
+  const bundles = await Promise.all(state.evidenceRefs.map((r) => readRecord<EvidenceBundle>(vault, r)));
+  return {
+    sandbox,
+    installs: sandbox.provisioned.filter((p) => p.spec.image === STAND_IN_INSTALL_IMAGE).length,
+    base: (await readRecord<BaseRunRecord>(vault, baseRun)).install,
+    verified: bundles.at(-1)?.install ?? null,
+    status: state.tasks[HELLO_TASK],
+  };
+}
+
+/** A base whose lockfile pins `packages`, committed by the next request. */
+async function pinning(rig: LineRig, packages: readonly string[]): Promise<void> {
+  const { hashedLockfile } = await adapters();
+  await withDependencies(rig, hashedLockfile('hello', [...packages]));
+}
+
+/** The one install the store holds, as a directory. */
+async function storedInstall(rig: LineRig): Promise<string> {
+  const { installStorePath } = await api();
+  const root = installStorePath(rig.workspaces);
+  const entries = await readdir(root).catch(() => [] as string[]);
+  if (entries.length !== 1 || entries[0] === undefined) throw new Error(`R62: the install store holds ${JSON.stringify(entries)}, not one install`);
+  return join(root, entries[0]);
+}
+
+function madeIn(record: InstallRecord | null): string {
+  return record === null ? 'no install' : record.madeInRun;
+}
+
+export const INSTALL_IS_REUSED_ACROSS_RUNS: LocalAssertion = runtime({
+  id: 'I3.install-is-reused-across-runs-when-its-key-matches',
+  title:
+    "a second run whose lockfile, installer image and install steps are the first's provisions no install sandbox: its base's checks and its task's run over the first run's install, each record names the run whose sandbox made it, and the trees' digest is the one that run recorded (R62)",
+  run: async () => {
+    await withLine('r62-reuse-', async (rig) => {
+      await pinning(rig, [EXTRA]);
+      const first = await ran(rig, rig.runId);
+      if (first.installs === 0 || first.base?.madeInRun !== rig.runId) throw new Error(`R62: the first run made ${String(first.installs)} installs and recorded ${madeIn(first.base)}`);
+      const second = await ran(rig, SECOND);
+      if (second.status !== 'passed') throw new Error(`R62: the second run's task was ${String(second.status)}, not passed`);
+      if (second.installs !== 0) throw new Error(`R62: the second run provisioned ${String(second.installs)} install sandboxes for a lockfile the store already held`);
+      for (const record of [second.base, second.verified]) {
+        if (record?.madeInRun !== rig.runId) throw new Error(`R62: the second run's install names ${madeIn(record)} as the run that made it, not ${rig.runId}`);
+        if (record.installedTreeSha256 !== first.base.installedTreeSha256) throw new Error("R62: the second run's install is not the trees the first run recorded");
+      }
+    });
+  },
+});
+
+export const INSTALL_STORE_IS_NEVER_MOUNTED: LocalAssertion = runtime({
+  id: 'I3.install-store-is-read-by-copy-and-never-mounted',
+  title:
+    'no sandbox of either run mounts the install store or anything under it, the install sandbox included, and the stored install is byte for byte what it was before the second run read it: no task can write what a later run installs from (R62)',
+  run: async () => {
+    await withLine('r62-readonly-', async (rig) => {
+      const { installStorePath, treeDigest, within } = await api();
+      await pinning(rig, [EXTRA]);
+      const first = await ran(rig, rig.runId);
+      const stored = await storedInstall(rig);
+      const before = await treeDigest(stored);
+      const second = await ran(rig, SECOND);
+      if (second.installs !== 0) throw new Error('R62: the second run did not read the store, so nothing was shown about how it is read');
+      const store = installStorePath(rig.workspaces);
+      for (const { spec } of [...first.sandbox.provisioned, ...second.sandbox.provisioned]) {
+        for (const mount of [spec.mounts.workspace, ...spec.mounts.others]) {
+          if (within(store, mount.source) || within(mount.source, store)) throw new Error(`R62: a sandbox of image ${spec.image} mounted ${mount.source}, which holds or lies in the install store`);
+        }
+      }
+      if ((await treeDigest(stored)) !== before) throw new Error('R62: the stored install changed while a run read it');
+    });
+  },
+});
+
+export const INSTALL_KEY_MISMATCH_INSTALLS_AFRESH: LocalAssertion = runtime({
+  id: 'I5.install-with-another-key-installs-afresh',
+  title: "a second run whose lockfile pins one package more than the stored install's is installed in a sandbox of its own and records itself as the run that made it; the stored install of the other lockfile is not used (R62)",
+  run: async () => {
+    await withLine('r62-key-', async (rig) => {
+      await pinning(rig, []);
+      const first = await ran(rig, rig.runId);
+      await pinning(rig, [EXTRA]);
+      const second = await ran(rig, SECOND);
+      if (second.installs === 0) throw new Error('R62: a run with another lockfile provisioned no install sandbox');
+      if (second.base?.madeInRun !== SECOND) throw new Error(`R62: a run with another lockfile names ${madeIn(second.base)} as the run that made its install`);
+      if (first.base === null || second.base.lockfileSha256 === first.base.lockfileSha256 || second.base.installedTreeSha256 === first.base.installedTreeSha256) {
+        throw new Error("R62: the second run's install is the first's, under another lockfile");
+      }
+    });
+  },
+});
+
+/** Runs twice over one store, damaging the stored install in between, and requires the second run to have installed for itself. */
+async function damaged(prefix: string, damage: (stored: string) => Promise<void>): Promise<void> {
+  await withLine(prefix, async (rig) => {
+    await pinning(rig, [EXTRA]);
+    const first = await ran(rig, rig.runId);
+    await damage(await storedInstall(rig));
+    const second = await ran(rig, SECOND);
+    if (second.installs === 0) throw new Error('R62: a stored install that did not verify was used: no install sandbox was provisioned');
+    for (const record of [second.base, second.verified]) {
+      if (record?.madeInRun !== SECOND) throw new Error(`R62: over a damaged store the run names ${madeIn(record)} as the run that made its install`);
+      if (record.installedTreeSha256 !== first.base?.installedTreeSha256) throw new Error('R62: over a damaged store the run did not record the trees a fresh install writes');
+    }
+    if (second.status !== 'passed') throw new Error(`R62: over a damaged store the task was ${String(second.status)}, not passed`);
+    // The entry that failed is replaced, so the next run does not pay for it again.
+    const held = await readFile(join(await storedInstall(rig), 'root', ...EXTRA.split('/'), 'index.js'), 'utf8');
+    if (held !== "module.exports = 'extra';\n") throw new Error(`R62: the store still holds the damaged install: ${JSON.stringify(held)}`);
+  });
+}
+
+export const STORED_INSTALL_THAT_DOES_NOT_VERIFY_IS_REPLACED: LocalAssertion = runtime({
+  id: 'I5.stored-install-that-does-not-verify-installs-afresh',
+  title:
+    'a stored install whose trees no longer hash to the digest it was published with, or whose record names another lockfile, is not used: the run installs in a sandbox of its own, records itself as the maker, and the store holds the fresh install after (R62)',
+  run: async () => {
+    await damaged('r62-tree-', async (stored) => {
+      await writeFile(join(stored, 'root', ...EXTRA.split('/'), 'index.js'), "module.exports = 'not what was installed';\n");
+    });
+    await damaged('r62-record-', async (stored) => {
+      const path = join(stored, 'install.json');
+      const record = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+      await writeFile(path, JSON.stringify({ ...record, lockfileSha256: '0'.repeat(64) }));
+    });
+  },
+});
+
+export const R62_I3: readonly LocalAssertion[] = [INSTALL_IS_REUSED_ACROSS_RUNS, INSTALL_STORE_IS_NEVER_MOUNTED];
+export const R62_I5: readonly LocalAssertion[] = [INSTALL_KEY_MISMATCH_INSTALLS_AFRESH, STORED_INSTALL_THAT_DOES_NOT_VERIFY_IS_REPLACED];
+
+===== packages/vault/src/local/vault.ts =====
+diff --git a/packages/vault/src/local/vault.ts b/packages/vault/src/local/vault.ts
+index 2379011..95f392e 100644
+--- a/packages/vault/src/local/vault.ts
++++ b/packages/vault/src/local/vault.ts
+@@ -588,16 +588,18 @@ function isStrings(value: unknown): boolean {
+ /** A-R34-02: the runtime's install, whole: the lockfile's hashes, its diff by package, and the installed trees' digest. */
+ function isInstallRecord(i: unknown): boolean {
+   return isRecord(i) && i.collectedBy === 'runtime' && hasString(i, 'stack') && hasString(i, 'lockfile') && hasString(i, 'image') &&
+     // A-R29-02: every step the install ran, in order; none empty, and at least one.
+     Array.isArray(i.steps) && i.steps.length > 0 && i.steps.every((s) => isStrings(s) && (s as unknown[]).length > 0) &&
+     // A-R84-01: the environment the steps ran with, each variable a string.
+     isRecord(i.env) && isStrings(Object.values(i.env)) &&
+     typeof i.lockfileSha256 === 'string' && SHA256_HEX.test(i.lockfileSha256) &&
+     (i.baseLockfileSha256 === null || (typeof i.baseLockfileSha256 === 'string' && SHA256_HEX.test(i.baseLockfileSha256))) &&
+     isRecord(i.lockfileDiff) && isStrings(i.lockfileDiff.added) && isStrings(i.lockfileDiff.removed) && isStrings(i.lockfileDiff.changed) &&
+     typeof i.installedTreeSha256 === 'string' && SHA256_HEX.test(i.installedTreeSha256) &&
+     // A-R45-01: every link to a workspace member, each by its path and its target.
+-    Array.isArray(i.links) && i.links.every((l) => isRecord(l) && hasString(l, 'path') && l.path !== '' && hasString(l, 'target') && l.target !== '');
++    Array.isArray(i.links) && i.links.every((l) => isRecord(l) && hasString(l, 'path') && l.path !== '' && hasString(l, 'target') && l.target !== '') &&
++    // R62: the run whose sandbox made it, which is a run id and never absent.
++    typeof i.madeInRun === 'string' && RUN_ID.test(i.madeInRun);
+ }
+ 
+ function isModel(m: unknown): boolean {
+
+===== packages/vault/src/types.ts =====
+diff --git a/packages/vault/src/types.ts b/packages/vault/src/types.ts
+index 66f3595..d292eb2 100644
+--- a/packages/vault/src/types.ts
++++ b/packages/vault/src/types.ts
+@@ -55,38 +55,45 @@ export interface DiffEntry {
+ /**
+  * The runtime's dependency install a set of checks ran over (A-R34-02): made
+  * from the tree's lockfile in a sandbox of the runtime's, never a seat's, and
+  * copied into the tree the checks ran over in place of every dependency tree
+  * it held (D-R34-03). I2: every field is the runtime's.
+  */
+ export interface InstallRecord {
+   readonly stack: string;
+   readonly lockfile: string;
+   /** The installer's image, `name@sha256:<digest>`, and the argument vectors it ran, in order (A-R29-02). */
+   readonly image: string;
+   readonly steps: ReadonlyArray<readonly string[]>;
+   /** The environment every step ran with, as its installer declares it: settings an installer reads from there decide the install as its arguments do (A-R84-01). */
+   readonly env: Readonly<Record<string, string>>;
+   /** The lockfile installed, and the base's at the same path, or null where the base holds none. */
+   readonly lockfileSha256: string;
+   readonly baseLockfileSha256: string | null;
+   /** The lockfile's diff against the base's, by package key: what the change adds, removes, or re-pins. */
+   readonly lockfileDiff: { readonly added: readonly string[]; readonly removed: readonly string[]; readonly changed: readonly string[] };
+   /** The digest of every dependency tree the install wrote. */
+   readonly installedTreeSha256: string;
+   /**
+    * Every link the lockfile declares from a dependency tree to a workspace
+    * member of the tree, by where it is written and what it points at
+    * (A-R45-01): the directories of the tree the checks loaded as packages.
+    * Empty for a tree that is one package.
+    */
+   readonly links: ReadonlyArray<{ readonly path: string; readonly target: string }>;
++  /**
++   * The run whose sandbox made this install (R62, D-R62-05). A run that
++   * installed for itself names itself; one that took a copy of an install an
++   * earlier run published names that run, whose record holds the install's
++   * sandbox and every host it asked for.
++   */
++  readonly madeInRun: RunId;
+   readonly collectedBy: 'runtime';
+ }
+ 
+ /**
+  * The declared checks (D-R15-02) as the runtime ran them over the base, at the
+  * `test-design` exit and before any driver was invoked (D-A-BF-01). Written
+  * once per run and draft: a resume reads this rather than running them again,
+  * so the base a run or a draft was judged against is the one it was first
+  * judged against. I2: every field is the runtime's.
+  */
+
+===== packages/vault/test/local.test.ts =====
+diff --git a/packages/vault/test/local.test.ts b/packages/vault/test/local.test.ts
+index c93419a..cdd7bcf 100644
+--- a/packages/vault/test/local.test.ts
++++ b/packages/vault/test/local.test.ts
+@@ -532,88 +532,91 @@ describe('enforcement decisions (A-P14-01)', () => {
+ describe('the base record (D-A-BF-01)', () => {
+   const reproduced = { checkId: 'reproduces', exitCode: 1, stdout: '', stderr: '', suiteCount: 1, expectation: null, findings: null, property: null, tests: null, durationMs: 1, startedAt: '2026-10-11T00:00:00.000Z' };
+   const record = {
+     runId,
+     baseTreeSha256: 'c'.repeat(64),
+     checks: [reproduced],
+     unstarted: [],
+     collectedBy: 'runtime' as const,
+     draft: null,
+     install: null,
+   };
+ 
+   test('is absent until written, then read back by the reference it was written under', async () => {
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+     const ref = await vault.recordBaseRun(record);
+     expect(await vault.readBaseRun(runId, null)).toEqual(ref);
+     expect(JSON.parse(new TextDecoder().decode(await vault.read(ref)))).toEqual(record);
+   });
+ 
+   test('is written once: a second base for the run is refused and the first stands', async () => {
+     const ref = await vault.recordBaseRun(record);
+     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, exitCode: 0 }] })).rejects.toThrow(/already has a base record/);
+     expect(await vault.readBaseRun(runId, null)).toEqual(ref);
+   });
+ 
+   test('refuses a record the runtime did not collect, and stores nothing', async () => {
+     await expect(vault.recordBaseRun({ ...record, collectedBy: 'agent' } as never)).rejects.toThrow(/collectedBy/);
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+   });
+ 
+   test('R34: stores a whole install, and refuses one that is not the runtime\'s or names no tree digest', async () => {
+     const install = {
+       stack: 'npm', lockfile: 'package-lock.json', image: `node@sha256:${'d'.repeat(64)}`, steps: [['npm', 'ci', '--ignore-scripts']], env: { HOME: '/tmp' },
+       lockfileSha256: 'e'.repeat(64), baseLockfileSha256: null, lockfileDiff: { added: ['node_modules/a'], removed: [], changed: [] },
+-      installedTreeSha256: 'f'.repeat(64), links: [{ path: 'node_modules/@w/a', target: 'packages/a' }], collectedBy: 'runtime' as const,
++      installedTreeSha256: 'f'.repeat(64), links: [{ path: 'node_modules/@w/a', target: 'packages/a' }], madeInRun: runId, collectedBy: 'runtime' as const,
+     };
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, collectedBy: 'agent' } } as never)).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, installedTreeSha256: 'x' } })).rejects.toThrow(/install/);
++    // R62: an install names the run that made it.
++    await expect(vault.recordBaseRun({ ...record, install: { ...install, madeInRun: undefined } } as never)).rejects.toThrow(/install/);
++    await expect(vault.recordBaseRun({ ...record, install: { ...install, madeInRun: '../other' } } as never)).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: undefined } as never)).rejects.toThrow(/install/);
+     // A-R29-02: the steps it ran, at least one and none empty.
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, steps: [] } })).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, steps: [['python', '-m', 'venv', '--copies', '.venv'], []] } })).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, invocation: ['npm', 'ci'], steps: undefined } } as never)).rejects.toThrow(/install/);
+     // A-R84-01: the environment it ran with.
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, env: undefined } } as never)).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, env: { HOME: 1 } } } as never)).rejects.toThrow(/install/);
+     // A-R45-01: every link to a workspace member, each by its path and its target.
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, links: undefined } } as never)).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, links: [{ path: 'node_modules/a', target: '' }] } })).rejects.toThrow(/install/);
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+     const ref = await vault.recordBaseRun({ ...record, install });
+     expect(ref.kind).toBe('base-run');
+   });
+ 
+   test('refuses a result whose suite count is absent, since the suite-count rule would read it as met (codex-obs), and stores nothing', async () => {
+     const { suiteCount: _omitted, ...uncounted } = reproduced;
+     await expect(vault.recordBaseRun({ ...record, checks: [uncounted] } as never)).rejects.toThrow(/not results/);
+     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, suiteCount: -1 }] })).rejects.toThrow(/not results/);
+     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, suiteCount: 1.5 }] })).rejects.toThrow(/not results/);
+     // R17: a security check's findings are the base set, so one the runtime could not have written is refused.
+     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, findings: [{ rule: 'r', location: { path: 'a', line: 1 }, fingerprint: 'not-a-digest' }] }] })).rejects.toThrow(/not results/);
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+   });
+ 
+   test('refuses an exit code that is not an integer: NaN is written as null and read back as a failure', async () => {
+     for (const exitCode of [Number.NaN, Number.POSITIVE_INFINITY, 1.5]) {
+       await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, exitCode }] })).rejects.toThrow(/not results/);
+     }
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+   });
+ 
+   test('is written once per draft hash beside the admitted checks\' (R19), and a draft\'s record is not the run\'s', async () => {
+     const draft = 'a'.repeat(64);
+     const admitted = await vault.recordBaseRun(record);
+     expect(await vault.readBaseRun(runId, draft)).toBeNull();
+     const drafted = await vault.recordBaseRun({ ...record, draft });
+     expect(await vault.readBaseRun(runId, draft)).toEqual(drafted);
+     expect(await vault.readBaseRun(runId, null)).toEqual(admitted);
+     await expect(vault.recordBaseRun({ ...record, draft, checks: [{ ...reproduced, exitCode: 0 }] })).rejects.toThrow(/already has a base record for draft/);
+     expect(JSON.parse(new TextDecoder().decode(await vault.read(drafted)))).toEqual({ ...record, draft });
+     await expect(vault.recordBaseRun({ ...record, draft: 'not-a-hash' })).rejects.toThrow(/draft hash/);
+   });
+ 
+   test('a reference whose hash is not the record\'s reads nothing', async () => {
+     await vault.recordBaseRun(record);
+     await expect(vault.read({ runId, kind: 'base-run', hash: 'd'.repeat(64) })).rejects.toThrow(/hashes to/);
+   });
+ });
+
+=== BUNDLE END === cc81d374a784abf0e6bab9fd8a4c72d9

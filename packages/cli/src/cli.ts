@@ -108,7 +108,10 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     name: 'readiness', args: '', summary: 'the autonomy ceiling the host\'s repository supports at a commit, with every probe\'s outcome',
-    flags: { revision: { type: 'string', value: '<rev>', help: 'the revision scanned; default HEAD of the host\'s FACTORY_REPOSITORY' } },
+    flags: {
+      revision: { type: 'string', value: '<rev>', help: 'the revision scanned; default HEAD of the host\'s FACTORY_REPOSITORY' },
+      manifest: { type: 'string', value: '<path>', help: 'also run each security check this verification manifest pins, once, and say which do not finish inside their timeout' },
+    },
   },
 ];
 
@@ -364,8 +367,9 @@ function one(positionals: string[], names: readonly string[]): string[] {
  * data; a block that is only a comment, a keep-alive, is skipped. A response
  * that is not a stream is reported as any other and its exit code returned.
  */
-async function stream(io: CliIo, t: Target, path: string, onEvent: (name: string, data: string) => void): Promise<ExitCode | null> {
-  const res = await io.fetch(endpoint(t, path), { headers: { authorization: `Bearer ${t.token}`, accept: 'text/event-stream' } });
+async function stream(io: CliIo, t: Target, path: string, onEvent: (name: string, data: string) => void, post?: unknown): Promise<ExitCode | null> {
+  const headers = { authorization: `Bearer ${t.token}`, accept: 'text/event-stream' };
+  const res = await io.fetch(endpoint(t, path), post === undefined ? { headers } : { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(post) });
   if (res.status !== 200 || res.body === null) return report(io, { status: res.status, body: await res.text().then((text) => { try { return JSON.parse(text) as unknown; } catch { return text; } }) });
   const decoder = new TextDecoder();
   let buffered = '';
@@ -393,30 +397,109 @@ async function events(io: CliIo, t: Target, runId: string): Promise<ExitCode> {
   return (await stream(io, t, runPath(runId, 'events'), (name, data) => { io.out(`${name} ${data}`); })) ?? 0;
 }
 
+/** One security check of the pre-check, as the stream carries it: only the fields the CLI words a line from. */
+interface PrecheckLine {
+  readonly checkId?: unknown;
+  readonly at?: unknown;
+  readonly outcome?: unknown;
+  readonly timeoutMs?: unknown;
+  readonly durationMs?: unknown;
+  readonly detail?: unknown;
+}
+
+/** A security check that did not finish with a readable report, in one line; null for one that did. */
+function precheckProblem(check: PrecheckLine): string | null {
+  if (check.outcome === 'finished') return null;
+  const id = typeof check.checkId === 'string' ? check.checkId : 'a security check';
+  const budget = typeof check.timeoutMs === 'number' ? `${String(check.timeoutMs)}ms` : 'its timeout';
+  const detail = typeof check.detail === 'string' ? check.detail : 'no reason was given';
+  if (check.outcome === 'unreadable') return `security check ${id} wrote no report the runtime could read: ${detail}`;
+  // Only a scan that ran is said against its timeout, and the timeout is named, not blamed: the reason given is the host's own.
+  return check.at === 'provision'
+    ? `security check ${id} could not be run: ${detail}`
+    : `security check ${id} produced no result (its timeout is ${budget}): ${detail}`;
+}
+
+const PRECHECK_OUTCOMES: readonly unknown[] = ['finished', 'unreadable', 'no-result'];
+
+/**
+ * The checks of a `security` event, or null for one that cannot be read as
+ * each security check's outcome: anything but a pre-check that ran, with at
+ * least one check, each an object with an outcome the host reports. A
+ * manifest with no security check is refused by the host, so a pre-check
+ * with none is not one (I5).
+ */
+function precheckLines(security: unknown): readonly PrecheckLine[] | null {
+  if (typeof security !== 'object' || security === null) return null;
+  const { ok, checks } = security as { ok?: unknown; checks?: unknown };
+  if (ok !== true || !Array.isArray(checks) || checks.length === 0) return null;
+  const lines = checks as readonly unknown[];
+  return lines.every((line) => typeof line === 'object' && line !== null && PRECHECK_OUTCOMES.includes((line as PrecheckLine).outcome)) ? (lines as readonly PrecheckLine[]) : null;
+}
+
 /**
  * The readiness report for one revision of the host's repository: the commit
  * is said on stderr as the scan starts, and the report printed on stdout when
  * it ends. A scan that failed, or a stream that ended without a report, exits 1.
+ *
+ * With `--manifest`, the host first runs each security check the manifest
+ * pins once over the commit (R64). What each did is printed with the report,
+ * under `securityChecks`; one that did not finish inside its timeout, or
+ * wrote no readable report, is also said on stderr, and the command exits 1.
+ * A manifest the host refuses is said with every problem, and exits 1.
+ * Without the flag, stderr says the security checks were not run, so their
+ * absence is never read as a pass.
  */
-async function readiness(io: CliIo, t: Target, revision: string | undefined): Promise<ExitCode> {
+async function readiness(io: CliIo, t: Target, revision: string | undefined, manifest: string | undefined): Promise<ExitCode> {
   // Set from inside the stream callback, so an object: a let narrowed at its declaration would read as never changed.
-  const seen = { report: false, failed: false };
-  const path = revision === undefined ? 'readiness' : `readiness?${new URLSearchParams({ revision }).toString()}`;
+  const seen: { report: boolean; failed: boolean; refused: boolean; security: unknown; unfinished: number; unread: boolean } = { report: false, failed: false, refused: false, security: null, unfinished: 0, unread: false };
+  const path = manifest !== undefined || revision === undefined ? 'readiness' : `readiness?${new URLSearchParams({ revision }).toString()}`;
+  const body = manifest === undefined ? undefined : revision === undefined ? { manifest } : { manifest, revision };
   const refused = await stream(io, t, path, (name, data) => {
     if (name === 'started') {
       const { commit } = JSON.parse(data) as { commit?: unknown };
       io.err(`scanning ${typeof commit === 'string' ? commit : 'the commit'}; this runs the repository's install and checks in sandboxes, and takes minutes`);
+    } else if (name === 'security') {
+      seen.security = JSON.parse(data) as unknown;
+      const checks = precheckLines(seen.security);
+      if (checks === null) {
+        seen.unread = true;
+        io.err("the host's answer could not be read as each security check's outcome, so no check is known to have finished");
+      }
+      for (const check of checks ?? []) {
+        const problem = precheckProblem(check);
+        if (problem === null) continue;
+        seen.unfinished += 1;
+        io.err(problem);
+      }
+    } else if (name === 'refused') {
+      seen.refused = true;
+      const { problems } = JSON.parse(data) as { problems?: unknown };
+      io.err('the manifest was refused, and nothing was scanned:');
+      for (const problem of Array.isArray(problems) ? (problems as Array<{ path?: unknown; message?: unknown }>) : []) {
+        io.err(`  ${typeof problem.path === 'string' ? problem.path : '?'}: ${typeof problem.message === 'string' ? problem.message : JSON.stringify(problem)}`);
+      }
     } else if (name === 'report') {
-      io.out(json(JSON.parse(data) as unknown));
+      const scanned = JSON.parse(data) as unknown;
+      const fields = typeof scanned === 'object' && scanned !== null && !Array.isArray(scanned) ? (scanned as Record<string, unknown>) : { report: scanned };
+      io.out(json(manifest === undefined ? scanned : { ...fields, securityChecks: seen.security }));
       seen.report = true;
     } else if (name === 'failed') {
       seen.failed = true;
       const { message } = JSON.parse(data) as { message?: unknown };
       io.err(`the scan failed: ${typeof message === 'string' ? message : data}`);
     }
-  });
+  }, body);
   if (refused !== null) return refused;
-  if (seen.report) return 0;
+  if (seen.refused) return 1;
+  if (manifest === undefined && seen.report) io.err('the security checks were not run: name the manifest with --manifest <path> to run each once before the first run');
+  // A manifest was named and the stream carried no pre-check: not a pass (I5).
+  if (manifest !== undefined && seen.report && seen.unread) return 1;
+  if (manifest !== undefined && seen.report && seen.security === null) {
+    io.err('the host answered without running the security checks; it may not serve them');
+    return 1;
+  }
+  if (seen.report) return seen.unfinished > 0 ? 1 : 0;
   if (!seen.failed) io.err('the scan ended without a report');
   return 1;
 }
@@ -608,7 +691,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
       case 'readiness': {
         const { values: flags, positionals: named } = parseOwn(command, own);
         if (named.length > 0) throw new UsageError(`readiness takes no positional arguments: ${named.join(' ')}`);
-        return await readiness(io, t, str(flags, 'revision'));
+        return await readiness(io, t, str(flags, 'revision'), str(flags, 'manifest'));
       }
       default:
         throw new UsageError(`'${command}' is in the command table but has no handler`);

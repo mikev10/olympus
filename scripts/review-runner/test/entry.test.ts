@@ -20,7 +20,7 @@ import {
   reconcileAuthAfterRun,
 } from '../../run-external-review.ts';
 import { PAYLOAD_BYTES_CEILING } from '../cost.ts';
-import type { Manifest } from '../evidence.ts';
+import type { ApiAttempt, Manifest } from '../evidence.ts';
 import { RECORDABLE_ENV, keylessUrl, outcomeOf, redactEnv } from '../evidence.ts';
 import type { GeminiResult } from '../gemini.ts';
 import { RequestTimeoutError } from '../gemini.ts';
@@ -543,6 +543,7 @@ function geminiFacts(overrides: Partial<Omit<Manifest, 'outcome'>> = {}): Omit<M
       url: keylessUrl('https://generativelanguage.googleapis.com/v1beta/models/m:generateContent'),
       modelRequested: 'gemini-4-neon',
       headerNames: ['x-goog-api-key', 'content-type'],
+      attempts: [{ serviceTier: 'flex', httpStatus: 200, timedOut: false }],
     },
     cleanRoom: null,
     cliVersion: 'api:generativelanguage/v1beta',
@@ -927,6 +928,8 @@ describe('main: egress order', () => {
     readonly usageMetadata?: Readonly<Record<string, unknown>>;
     /** The stand-in Gemini call rejects with this. */
     readonly geminiRejects?: () => Error;
+    /** The requests the fake Gemini call reports having sent. */
+    readonly geminiAttempts?: readonly ApiAttempt[];
     /** The signal the maintainer sends while the vendor call is in flight. The
      *  stand-in Codex refreshes its credential first. The call never settles. */
     readonly interrupt?: 'SIGINT' | 'SIGTERM';
@@ -1027,8 +1030,9 @@ describe('main: egress order', () => {
         );
         return Promise.resolve({ exitCode: 0, timedOut: false, stdout: '', stderr: '' });
       },
-      callGemini: () => {
+      callGemini: (_payload, onAttempt) => {
         calls.push('callGemini');
+        for (const attempt of options.geminiAttempts ?? []) onAttempt(attempt);
         if (options.interrupt !== undefined) {
           fire(options.interrupt);
           return new Promise<never>(() => undefined);
@@ -1206,6 +1210,62 @@ describe('main: egress order', () => {
 
     await main([UNIT, 'gemini'], h.deps);
     expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain('cost      about $0.93: 29661 input, 52419 thinking and 3412 reply tokens');
+  });
+
+  it('gemini: a call Google reports as flex is priced at the flex rate, half the standard one (D-TOOLING-34)', async () => {
+    const h = harness({
+      usageMetadata: { promptTokenCount: 29661, thoughtsTokenCount: 52419, candidatesTokenCount: 3412, serviceTier: 'flex' },
+    });
+
+    await main([UNIT, 'gemini'], h.deps);
+    const printed = vi.mocked(console.log).mock.calls.flat().join('\n');
+    expect(printed).toContain('cost      about $0.46: 29661 input, 52419 thinking and 3412 reply tokens, at the flex rate');
+  });
+
+  it('gemini: a call with no reported tier, or another one, is priced at the standard rate, never less', async () => {
+    for (const serviceTier of [undefined, 'standard', 'priority']) {
+      vi.mocked(console.log).mockClear();
+      const h = harness({
+        usageMetadata: {
+          promptTokenCount: 29661,
+          thoughtsTokenCount: 52419,
+          candidatesTokenCount: 3412,
+          ...(serviceTier === undefined ? {} : { serviceTier }),
+        },
+      });
+
+      await main([UNIT, 'gemini'], h.deps);
+      expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain('reply tokens, at the standard rate');
+    }
+  });
+
+  it('gemini: the manifest lists every request sent, and a request that returned nothing is printed', async () => {
+    const geminiAttempts: readonly ApiAttempt[] = [
+      { serviceTier: 'flex', httpStatus: 503, timedOut: false },
+      { serviceTier: 'flex', httpStatus: null, timedOut: true },
+      { serviceTier: 'standard', httpStatus: 200, timedOut: false },
+    ];
+    const h = harness({ geminiAttempts });
+
+    expect(await main([UNIT, 'gemini'], h.deps)).toBe(0);
+    const manifest = JSON.parse(
+      readFileSync(join(h.reviews, `2026-09-21-${UNIT}-probe-review-gemini.run.json`), 'utf8'),
+    ) as Manifest; // JSON-parse boundary: the file this run just wrote.
+    expect(manifest.invocation).toMatchObject({ kind: 'api', attempts: geminiAttempts });
+    expect(manifest.outcome).toBe('counted');
+    const printed = vi.mocked(console.error).mock.calls.flat().join('\n');
+    expect(printed).toContain('request 1 to Google, at the flex tier, ended with HTTP 503');
+    expect(printed).toContain('request 2 to Google, at the flex tier, ran out of time');
+    expect(printed).not.toContain('request 3');
+  });
+
+  it('gemini: --dry-run says the flex tier is asked for first, and prints the cost at both rates', async () => {
+    const h = harness();
+
+    expect(await main([UNIT, 'gemini', '--dry-run'], h.deps)).toBe(0);
+    const printed = vi.mocked(console.log).mock.calls.flat().join('\n');
+    expect(printed).toMatch(/service tier {4}flex, asked up to 3 times; standard if none is answered/);
+    expect(printed).toMatch(/at the flex rate; about \$\d+\.\d{2} at the standard rate/);
   });
 
   it('gemini: a run whose response reported no output counts prints no figure', async () => {

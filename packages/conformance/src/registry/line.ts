@@ -50,6 +50,7 @@ export const RIG_READINESS: AdmissionReadiness = {
 export const RIG_SCANNER: ReadinessScanner = {
   resolve: () => Promise.reject(new Error('the readiness route is not under test')),
   scan: () => Promise.reject(new Error('the readiness route is not under test')),
+  securityChecks: () => Promise.reject(new Error('the readiness route is not under test')),
   ceilingAt: (checkout, commit) => RIG_READINESS.ceilingAt(checkout, commit),
 };
 

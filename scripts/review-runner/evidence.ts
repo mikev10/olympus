@@ -43,6 +43,20 @@ export function keylessUrl(url: string): KeylessUrl {
   return url as KeylessUrl;
 }
 
+/** Which of the vendor's price tiers a request asked for. The model, the
+ *  request, and the reply are the same at both; the tier decides when the
+ *  vendor runs it and what it bills (D-TOOLING-34). */
+export type ServiceTier = 'flex' | 'standard';
+
+/** One request sent to an API reviewer. Every one carried the payload, so a
+ *  run that was refused and tried again lists each. */
+export interface ApiAttempt {
+  readonly serviceTier: ServiceTier;
+  /** Null when no response arrived: a timeout or a failed connection. */
+  readonly httpStatus: number | null;
+  readonly timedOut: boolean;
+}
+
 /** How the reviewer was reached. Neither variant ever holds a secret's value. */
 export type Invocation =
   | {
@@ -59,6 +73,9 @@ export type Invocation =
       readonly modelRequested: string;
       /** Header NAMES only. Values are never recorded. */
       readonly headerNames: readonly string[];
+      /** Every request sent, in order. Manifests written before D-TOOLING-34
+       *  carry none: each of those runs was one standard request. */
+      readonly attempts: readonly ApiAttempt[];
     };
 
 export interface Manifest {

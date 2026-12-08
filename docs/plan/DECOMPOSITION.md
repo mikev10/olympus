@@ -641,13 +641,13 @@ order between them is settled before any of them is picked up.
 | R42 | Getting-started docs and readable readiness ([#147](https://github.com/mikev10/olympus/issues/147), [#144](https://github.com/mikev10/olympus/issues/144), [#142](https://github.com/mikev10/olympus/issues/142), [#133](https://github.com/mikev10/olympus/issues/133), [#331](https://github.com/mikev10/olympus/issues/331), [#354](https://github.com/mikev10/olympus/issues/354)) | M2 | R35, R36b | — |
 | R43 | Readiness installs from manifests, with granted hosts ([#160](https://github.com/mikev10/olympus/issues/160), [#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R1, R29, R34, R40 | — |
 | R44a | What a drafted check may be judged by ([#286](https://github.com/mikev10/olympus/issues/286), [#67](https://github.com/mikev10/olympus/issues/67), [#72](https://github.com/mikev10/olympus/issues/72), [#66](https://github.com/mikev10/olympus/issues/66)) | M2 | P7, R19, R60 | — |
-| R44b | What the critic and the test drafter are told ([#73](https://github.com/mikev10/olympus/issues/73), [#103](https://github.com/mikev10/olympus/issues/103)) | M2 | R7, R8b, R19 | — |
+| R44b | What the critic and the test drafter are told ([#103](https://github.com/mikev10/olympus/issues/103)) | M2 | R7, R8b, R19 | — |
 | R45 | Workspace repositories install ([#138](https://github.com/mikev10/olympus/issues/138)) | M2 | R34, R29 | — |
 | R46 | Release setup for the first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R35, R36b | — |
 | R47 | Security scanning beyond TypeScript ([#120](https://github.com/mikev10/olympus/issues/120), [#97](https://github.com/mikev10/olympus/issues/97)) | M2 | R13a, R17, R29 | — |
 | R48 | Code-scanning alerts as a bug-fix intake source ([#50](https://github.com/mikev10/olympus/issues/50)) | M3 | R16, R22 | — |
 | R49 | The store authenticates its own history ([#96](https://github.com/mikev10/olympus/issues/96)) | M3 | R13a, R41 | — |
-| R50 | A runner the change cannot reach ([#42](https://github.com/mikev10/olympus/issues/42)) | M3 | R15, R29 | — |
+| R50 | A runner the change cannot reach ([#42](https://github.com/mikev10/olympus/issues/42), [#160](https://github.com/mikev10/olympus/issues/160)) | M3 | R15, R29 | — |
 | R51 | Adapter sets after Python ([#113](https://github.com/mikev10/olympus/issues/113)) | M3 | R29, R47 | — |
 | R52 | The driver's CLI is current, and Code Mode is off ([#170](https://github.com/mikev10/olympus/issues/170), [#172](https://github.com/mikev10/olympus/issues/172)) | M2 | P5, R36a | — |
 | R53 | Harness integrity: the agent CLI by content, the image in evidence ([#169](https://github.com/mikev10/olympus/issues/169)) (opens with a contract amendment) | M2 | P5, R26, R9, R52 | — |
@@ -667,7 +667,7 @@ order between them is settled before any of them is picked up.
 | R67 | Committed directories named like dependency trees are judged or refused ([#203](https://github.com/mikev10/olympus/issues/203)) | M2 | R17, R34 | — |
 | R68 | Instruction files loaded during tool use are covered ([#206](https://github.com/mikev10/olympus/issues/206)) | M2 | R24, R38, R52 | — |
 | R69 | A Python build runs its tests in its own sandbox ([#241](https://github.com/mikev10/olympus/issues/241)) | M2 | R29, R57 | — |
-| R70 | The benchmark can tell two critics apart, and a real model builds ([#227](https://github.com/mikev10/olympus/issues/227), [#223](https://github.com/mikev10/olympus/issues/223)) | M2 | R7, R19, R54 | — |
+| R70 | The benchmark can tell two critics apart, and a real model builds ([#227](https://github.com/mikev10/olympus/issues/227), [#223](https://github.com/mikev10/olympus/issues/223), [#73](https://github.com/mikev10/olympus/issues/73)) | M2 | R7, R19, R54 | — |
 | R71 | A committed benchmark result is bound to the run that produced it ([#228](https://github.com/mikev10/olympus/issues/228)) | M2 | R7, R38, R54 | — |
 | R72 | The Codex driver's tiers, chosen by the benchmark ([#236](https://github.com/mikev10/olympus/issues/236)) | M2 | P13, R7, R14, R26, R70 | — |
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14 | — |
@@ -685,6 +685,16 @@ order between them is settled before any of them is picked up.
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path ([#345](https://github.com/mikev10/olympus/issues/345), [#350](https://github.com/mikev10/olympus/issues/350), [#351](https://github.com/mikev10/olympus/issues/351), [#352](https://github.com/mikev10/olympus/issues/352)) | M2 | R83 | — |
 | R86 | The paid benchmark run takes its harness and its cap from the base branch ([#353](https://github.com/mikev10/olympus/issues/353)) | M2 | R78 | — |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else ([#355](https://github.com/mikev10/olympus/issues/355)) | M2 | R84 | — |
+| R88 | Hosts a build or a generation step may reach, granted by policy ([#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R43, R34 | — |
+| R89 | The install refuses a file where a dependency tree belongs ([#365](https://github.com/mikev10/olympus/issues/365)) | M2 | R43 | — |
+| R90 | The example run grants planning, so `--draft-plan` works on a first run ([#256](https://github.com/mikev10/olympus/issues/256)) | M2 | R5a, R64 | — |
+| R91 | What the test drafter is told about the repository's checks ([#378](https://github.com/mikev10/olympus/issues/378)) | M3 | R44b | — |
+| R92 | The host can name the identity its commits carry ([#370](https://github.com/mikev10/olympus/issues/370)) | M2 | R64 | — |
+| R93 | Static analysis reads each source file under a name its language rule parses ([#374](https://github.com/mikev10/olympus/issues/374)) | M2 | R85 | — |
+| R94 | The secret scan reads the bytes of every path it proved ([#375](https://github.com/mikev10/olympus/issues/375)) | M2 | R85 | — |
+| R95 | A scan refuses with a reason where its copy cannot be changed ([#376](https://github.com/mikev10/olympus/issues/376)) | M2 | R85 | — |
+| R96 | A delivery refused before it is parsed is answered every time ([#366](https://github.com/mikev10/olympus/issues/366)) | M2 | — | — |
+| R97 | Admission reads a run's artifacts only from inside the workspace ([#369](https://github.com/mikev10/olympus/issues/369)) | M2 | R64 | — |
 
 ### R1 — Readiness
 
@@ -3610,6 +3620,13 @@ authenticated and held to the base.
 **Why M3:** the registry already places it beside the L3 canary, which
 needs the same trusted runner.
 
+A readiness scan reads the same reports, so its test probes carry the same
+limit: a suite's own process can write the report that judges it, and a
+build can write a file a later tool loads. [#160](https://github.com/mikev10/olympus/issues/160) asked for that to end;
+R43 delivered its other two points and recorded this one as a limit with
+this unit as its owner. The runner this unit builds is the one the scan's
+test probes use (D-A-BL-16).
+
 ### R51 — Adapter sets after Python
 
 Issue [#113](https://github.com/mikev10/olympus/issues/113). R29 delivered
@@ -4012,6 +4029,22 @@ scratch, minutes per run on a real repository.
   and the install steps, and reused read-only when all three match.
 - It stays the runtime's: no task can write it, and a key that does not
   match exactly installs afresh rather than reusing a near match.
+- A run's install record names the run whose sandbox made the install, so
+  a run that reused one says where that install's egress was recorded.
+
+**Out of scope:** evicting or capping the store; sharing it with the
+readiness scan's or the nightly audit's installs; removing the copy an
+install makes into each tree its checks run over; changing what any
+installer runs.
+
+**Done when:** `pnpm typecheck`, `pnpm lint`, `pnpm test`, and
+`pnpm conformance` pass, with an assertion for each bullet above that fails
+when its behaviour is deleted (I8).
+
+**Gate paths:** `packages/conformance/`, for those assertions, and
+`packages/vault/src/types.ts`, for the record's one new field
+(`docs/decisions/R62.md`, D-R62-05). The pull request carries `gate-change`,
+and the squash body carries `Gate-Change: acknowledged`.
 
 ### R63 — Drafted files stay out of the person's tree, and approved tests ship with the change
 
@@ -4071,6 +4104,30 @@ A reviewer may never share the author's model family, because a model
 judging its own family shares its blind spots. This unit makes that easy to
 satisfy on a first run; it does not change the rule or what is recorded
 when one family fills every seat.
+
+The first bullet is delivered by the readiness scan: `readiness --manifest`
+runs the manifest's security checks in the host, with the sandbox, image,
+and limits a run's base scan uses, which `init` does not have (D-R64-04).
+The hosted-previews section is in the README, which is the getting-started
+guide until R42 changes that.
+
+**Out of scope:** a refusal at admission, or a lower readiness ceiling, for
+a security check that does not finish: this unit reports and changes no
+gate; running the repository's install for the pre-check; any check that is
+not a security check; changing which seats a second family may fill, what is
+recorded when one family fills every seat, or the rule itself; writing any
+secret; the identity the runtime's commits carry, and any setting on a
+preview host; detecting a preview host from the repository; whether the
+example policy grants planning (#256), which waits on the maintainer.
+
+**Done when:** `pnpm typecheck`, `pnpm lint`, `pnpm test`, and
+`pnpm conformance` pass, with an assertion for each of the first two bullets
+that fails when its behaviour is deleted (I8), and the README holds the
+third.
+
+**Gate paths:** `packages/conformance/`, for those assertions. The pull
+request carries `gate-change`, and the squash body carries
+`Gate-Change: acknowledged`.
 
 ### R65 — Start-up checks every key the host holds
 
@@ -4188,6 +4245,12 @@ iterations or parks (#223).
 
 - The six control trials' findings are read and classified first. The
   controls, the rubric, or the count of controls changes on that evidence.
+- What R44b left of [#73](https://github.com/mikev10/olympus/issues/73) (D-A-BL-14): R44b found that at `fast` the
+  critic's answers were sound and the reader refused their form, and fixed
+  the reader. The `deep` results of 2026-11-24 kept no answer text, so
+  whether they had the same cause is not known. The critic arm now keeps the
+  text of a refused answer, so this unit's first `deep` run says, and #73
+  closes on that evidence or is fixed here.
 - An arm in which a real driver builds a small set of tasks through the
   line, reporting attempts per station, parks and metered cost per model,
   each with its sample size. The set includes at least one edge case, one
@@ -4311,9 +4374,11 @@ spec is written when the unit starts and verified against the code then.
 
 **Folded into existing units:**
 - [#256](https://github.com/mikev10/olympus/issues/256) (the example policy and `init` grant no planning, so
-  `--draft-plan` needs a hand edit) joins R64, which is what a first-time
-  operator meets at `init`. A test holds the setup files to the examples
-  byte for byte, so both change together.
+  `--draft-plan` needs a hand edit) was given to R64, which is what a
+  first-time operator meets at `init`. R64's entry gave it no deliverable
+  and R64 did not deliver it; R90 owns it since 2026-12-07 (D-A-BL-15). A
+  test holds the setup files to the examples byte for byte, so both change
+  together.
 - [#264](https://github.com/mikev10/olympus/issues/264) (the critic-plumbing tier is refused by `buildGraph`
   since A-R53-01, and no workflow runs it) joins R70, which reworks the
   critic arm. The tier names its image by content ID, and a workflow runs
@@ -4732,7 +4797,8 @@ each. A later group does not wait for an earlier one unless the dependency
 table says so.
 
 1. **The tests and CI every later unit pays for:** R77, then R78. R60, which
-   was already open, runs beside them.
+   was already open, runs beside them. R96 (an assertion that fails now and
+   then on a closed connection; added on 2026-12-07, D-A-BL-18).
 2. **What the line may be judged by, and what it may leave behind:** R44a (a
    drafted check may name a path the builder can write, I3), R63 (drafted
    files left in the person's checkout, approved tests missing from the
@@ -4746,14 +4812,17 @@ table says so.
    on 2026-11-28, D-A-BL-03, which makes nineteen), R83 (a scan that read
    part of the tree reads as clean; added on 2026-11-29, D-A-BL-04, which
    makes twenty), R85 (a scan's coverage held to what the tree holds; added
-   on 2026-12-06, D-A-BL-11).
+   on 2026-12-06, D-A-BL-11), R97 (admission reads a run's artifacts
+   through a link that leaves the workspace; added on 2026-12-07,
+   D-A-BL-15).
 3. **Repositories that are refused or slow today:** R45 (npm and pnpm
    workspaces), R43 (readiness installs, with granted hosts), R62 (the base
    install reused), R69 (a Python build runs its tests), R84 (the install runs
    pnpm 12, so the line runs on this repository; added on 2026-12-06,
    D-A-BL-09), R87 (the nightly audit's proof that the advisory host was
    asked; added on 2026-12-06, D-A-BL-12).
-4. **The first run, then the publish:** R64 (`init`), R42 (getting-started
+4. **The first run, then the publish:** R64 (`init`), R90 (the example run
+   grants planning; added on 2026-12-07, D-A-BL-15), R42 (getting-started
    documents, written last so they describe what ships), R46 (the publish).
 
 **R84 is the next unit started** (set on 2026-12-06, D-A-BL-09). R45
@@ -4774,7 +4843,16 @@ daemon against a stall no step makes today, added on 2026-11-28 when R77
 merged), R81 (the registry's reports: this repository's own CI, on no
 operator's path; added on 2026-11-28, D-A-BL-01), R86 (the paid benchmark
 run: this repository's own CI, started only by the maintainer's label; added
-on 2026-12-06, D-A-BL-11). The M3 units follow as
+on 2026-12-06, D-A-BL-11), R88 (hosts a build may reach: the scan names the
+refused host today, and the grant is new; added on 2026-12-07, D-A-BL-16),
+R89 (a file where a dependency tree belongs: it fails closed today; added
+on 2026-12-07, D-A-BL-16), R92 (the identity the runtime's commits carry: a
+preview host's convenience, with a workaround in the README; added on
+2026-12-07, D-A-BL-15), R93 (source no language rule parses under its
+own name: a stated limit that fails closed with no text rule), R94 (bytes
+the secret scan does not read: secrets hidden on purpose), R95 (a scan
+that throws where it should refuse: it fails closed; all three added on
+2026-12-07, D-A-BL-18). The M3 units follow as
 the dependency table orders them.
 
 A unit found necessary for daily use that is not in the seventeen is added
@@ -5088,6 +5166,378 @@ other than the ones each auditor declares today.
 is evidence that the advisory host was asked and found nothing. For pnpm,
 the stack this repository itself uses, one half of that is met by fetching
 the tool.
+
+### The backlog after R43: what its merge left open
+
+Placed on 2026-12-07, after R43 merged (#362, `reviewed/R43`). R43 narrowed
+[#141](https://github.com/mikev10/olympus/issues/141) and delivered two of [#160](https://github.com/mikev10/olympus/issues/160)'s three points, and its external
+review found one defect in the install the line shares that no open unit
+owns ([#365](https://github.com/mikev10/olympus/issues/365)). Each is placed here (D-A-BL-16). The specs are written
+when the units start and verified against the code then.
+
+### R88 — Hosts a build or a generation step may reach, granted by policy
+
+Issue [#141](https://github.com/mikev10/olympus/issues/141). R43 lets the scan's install reach the hosts in the
+policy's `installRegistries` and names a host the proxy refused. Every
+other sandbox of a scan runs with no network, and the install runs with
+lifecycle scripts off. A repository whose build fetches at build time, or
+whose client is generated by a script that downloads (Prisma's engines,
+fonts fetched by a Next.js build), is still held at L0, and its operator
+has no grant to write.
+
+What the unit delivers:
+
+- A policy grant for the hosts a build or a generation step may reach,
+  apart from `installRegistries`, absent by default. Whether it is one
+  list or one per step, and what the field is called, is decided at start.
+- The grant applies to the line's own step and to the scan's probe alike:
+  the ceiling describes a build a run can repeat, which is why R43 did not
+  give egress to the scan's build alone (A-R43-01).
+- How a generation step runs at all, with install scripts off, is decided
+  at start, by running each way on a Prisma fixture: at least a declared
+  step that runs after the install under the grant, and leaving it to the
+  repository's build script.
+- A probe whose sandbox was refused a host names it from the proxy's log,
+  as `build.install` does since R43.
+- Assertions on the real path: with no grant the build's sandbox is given
+  no network; with a grant it reaches that host and no other; each fails
+  when its check is deleted.
+
+**Out of scope:** hosts for test runs; browser downloads (R3's image owns
+the browser); a default list of well-known hosts.
+
+**Depends on:** R43, R34.
+
+**Why M2, and after the publish:** since R43 the report says which host
+was refused, so an operator sees a true L0 with its reason. Letting a
+repository's own code reach the network is a new grant with its own risks,
+and it is not hurried in before the publish.
+
+### R89 — The install refuses a file where a dependency tree belongs
+
+Issue [#365](https://github.com/mikev10/olympus/issues/365). The shared install collects directories and links named
+as a dependency tree, so a regular file named `node_modules` or `.venv`
+is left in place, and placing the installed tree over it throws. R43 made
+the scan report `build.install` as absent in that case. The line's install
+still ends on the thrown error.
+
+What the unit delivers:
+
+- The install's plan refuses a tree that holds anything but a directory or
+  a link under a dependency tree's name, with a reason that names the
+  path, for a run and for a scan alike. Whether to remove such a file
+  instead is decided at start; the line's workspace is the operator's.
+- An assertion on the real path through the line, which fails when the
+  refusal is deleted.
+
+**Out of scope:** any other change to what the install removes or places.
+
+**Depends on:** R43.
+
+**Why M2, and after the publish:** it fails closed today. Nothing passes
+that should not; a run ends on an error where a refusal with a reason is
+owed.
+### The backlog after R64: what the first run's unit left for an owner
+
+Placed on 2026-12-07, at R64's merge gate (#363). R64 found three things it
+could not deliver inside its scope, and each has a unit here (D-A-BL-15):
+an issue the backlog had given it with no deliverable (#256), a finding of
+its external review about a gate it did not change (#369), and the wrong
+premise of one of its own issues (#370). The spec of each is written when
+the unit starts and verified against the code then.
+
+### R90 — The example run grants planning, so `--draft-plan` works on a first run
+
+Issue [#256](https://github.com/mikev10/olympus/issues/256). R5a added drafting at `plan` (`create --draft-plan`). It needs
+a `planning` key in the policy, a scope at `plan` for the roles `planner`
+and `plan-critic`, and those two roles' files. `examples/policy.yaml`,
+`packages/api/setup/policy.yaml`, `examples/roles/` and
+`packages/api/setup/roles/` hold none of them, so a person who ran `init`
+and then asks for a drafted plan is refused until they edit the policy by
+hand.
+
+What the unit delivers:
+
+- A run from what `init` writes, with `--draft-plan`, is admitted with no
+  hand edit. The policy the example ships grants planning with a stated
+  bound: the most build tasks, and the roles a planner may seat them under.
+  The bound is chosen at start and recorded with its reason.
+- The two role files are in the example and in the setup, and the test that
+  holds the setup files to the examples byte for byte holds these too.
+- What `init` prints stays true: whether it goes on writing a graph file and
+  a `create` command that names it, or prints `--draft-plan`, is decided at
+  start. Both are run and the choice is recorded.
+- An assertion that fails when the example stops granting what
+  `--draft-plan` needs.
+- The README's hand-edit instructions are removed or rewritten to match.
+
+**Needs the maintainer at start:** the bound, and whether a first run
+drafts its plan or is given one. A default that grants more is a default
+people run with, so the session proposes the smallest bound that admits the
+README's own example and waits for the answer.
+
+**Out of scope:** what a planner may do, the plan critic's rubric, and any
+change to admission's planning rules; these are R5a's and R5b's.
+
+**Why M2, and before the publish:** #256 is labelled a bug, and the
+getting-started documents (R42) describe the first run as it ships. A
+documented flag that the documented set-up refuses is what the first reader
+meets.
+
+### R97 — Admission reads a run's artifacts only from inside the workspace
+
+Issue [#369](https://github.com/mikev10/olympus/issues/369). Found by both external reviews of R64, which fixed the
+same reading in the pre-check it added. Admission checks an artifact path as
+it is spelled (not empty, not absolute, no `..` segment) and then reads
+`resolve(workspace, path)` whole. A path that is a link, or that passes
+through a linked directory, is followed wherever it points; a repository can
+hold such a link as a committed file. Nothing bounds the read or requires a
+regular file, and `C:name` resolves against a drive's current directory.
+What is read is hashed, admitted, and written into every tree the run
+builds.
+
+What the unit delivers:
+
+- Every file admission reads for a run (the spec and its parts, the
+  acceptance tests, the verification manifest, the task graph, and the
+  second read that overlays them on the base) is resolved through the file
+  system and refused when it is not inside the workspace, when it is not a
+  regular file, and when it is over a stated size. It is read from the
+  handle whose size was checked. A link that stays inside the workspace is
+  still read.
+- One function does this for admission and for R64's pre-check, so the two
+  cannot come to disagree about the same manifest.
+- A drive-relative path is refused as absolute.
+- The first step traces how far an admitted file's bytes travel (a prompt,
+  a tree, the tests commit of the pull request) and records it, so the
+  unit's record says what a link could have carried out.
+- Assertions on the real path: an artifact linked out of the workspace, one
+  reached through a linked directory, a device or a directory in a file's
+  place, and a file over the limit are each refused before any sandbox or
+  model is paid for, and each assertion fails when its check is removed.
+
+**Out of scope:** a file replaced between the check and the read by a party
+that can write the working copy while the request runs, which is the
+operator; the content rules for each artifact, which are unchanged; links
+inside the commit's own tree, which `materialize` already holds to the copy.
+
+**Why M2, and before the publish:** this guards the gate. A run is judged
+by its admitted artifacts, and a host run as a service takes the path from a
+caller and the link from a repository.
+
+**Gate paths:** `packages/api/src/run.ts`, `packages/api/src/validate.ts`,
+and `packages/conformance/`.
+
+### R92 — The host can name the identity its commits carry
+
+Issue [#370](https://github.com/mikev10/olympus/issues/370). Every commit the runtime makes is authored by
+`Factory runtime <runtime@factory.invalid>`, fixed in
+`packages/api/src/integrate.ts`. A hosted preview service that builds only
+for commits whose author is a member of its team refuses the factory's pull
+requests, and no setting there can allow an address in a domain nobody
+owns. R64's README section gives the workaround.
+
+What the unit delivers:
+
+- The host can be given the name and address its commits carry. With
+  nothing given they are what they are today. An empty name, or an address
+  that is not one, is refused at start-up and never met mid-run.
+- The record of a run still says the runtime made the commit, whatever name
+  it carries. The identity is a label for a service outside; nothing reads
+  it as evidence of who did the work, and an assertion holds that.
+- An assertion that the configured identity is the one on both commits the
+  runtime makes, and that it fails when the setting is ignored.
+- `init` writes the setting into `host.env`, commented out, and the README's
+  "Hosted previews" section says how to use it.
+
+**Out of scope:** signing commits; detecting a preview host; any setting on
+the preview host itself; a different identity per run or per repository.
+
+**Why after the publish:** nothing is refused or wrong without it. A person
+whose preview host rejects the commits has a workaround in the README.
+
+### The backlog after R44b: what its review asked that it could not answer
+
+Placed on 2026-12-07, after R44b merged (#344, `reviewed/R44b`). R44b's
+external review raised one question the unit could not settle inside its
+scope, filed as [#378](https://github.com/mikev10/olympus/issues/378) (D-A-BL-17). The numbers R88 to R90 are taken
+or claimed by amendments open on the same day, so this unit is R91. The
+spec is written when the unit starts and verified against the code then.
+
+### R91 — What the test drafter is told about the repository's checks
+
+Issue [#378](https://github.com/mikev10/olympus/issues/378). Since R44b the test drafter is handed the names of
+the checks reported on the base commit, so its observation plan names real
+ones. The names are text the repository's CI chose, up to 255 bytes each
+and 500 of them. Above L2 the run is narrowed before the drafter sees
+them. At L2 and below it is not. The test drafter is meant to work from
+the spec alone, and this is a small channel around that. It cannot carry
+the run's own implementation, because the names are read on the base
+commit and no build has run; it can carry text about the repository as it
+stood, written by whoever controls its CI.
+
+What the unit delivers:
+
+- A decision, made at start against the code and recorded: the limit is
+  accepted and stated where the black-box rule is stated, or the drafter
+  stops receiving raw names. The options to verify are at least opaque
+  identifiers the runtime maps back to checks, a separate constrained step
+  that chooses the checks, and narrowing at every autonomy level.
+- If the names stay: the rule and its limit are stated in the spine's
+  terms, and an assertion holds the size and the form of what is handed.
+- If they go: the plan is still held to checks reported on the base
+  commit, by the gate R44b built, and an assertion on the real path shows
+  no check name reaches the drafter's prompt; it fails when the change is
+  deleted.
+- The handed list's cut at 500 in sorted order is settled by the same
+  decision: what a repository with more checks is told, and in what order.
+
+**Out of scope:** which checks count as reported (a skipped or neutral run
+on the base still counts, R44b's triage, gemini-3a); the gate that holds a
+plan to reported checks; the critic's reader.
+
+**May need a contract change:** what a drafter's request carries. If the
+decision takes that route it is an amendment, declared before building.
+
+**Depends on:** R44b.
+
+**Why M3:** nothing passes today that should not. The behaviour is the one
+the maintainer confirmed in A-R44-02, the gate reads every reported run,
+and a run above L2 is narrowed. It is a design question about a boundary,
+not a defect in front of the publish.
+
+### The backlog after R85: what its review and its acceptance run left open
+
+Placed on 2026-12-07, at R85's triage, before its merge (#367). R85's
+external review named three things past what the unit was confirmed to
+build ([#374](https://github.com/mikev10/olympus/issues/374), [#375](https://github.com/mikev10/olympus/issues/375), [#376](https://github.com/mikev10/olympus/issues/376)), and its first acceptance run failed once on an
+assertion the unit does not touch ([#366](https://github.com/mikev10/olympus/issues/366)). Each is placed here (D-A-BL-18).
+The specs are written when the units start and verified against the code
+then.
+
+### R93 — Static analysis reads each source file under a name its language rule parses
+
+Issue [#374](https://github.com/mikev10/olympus/issues/374). Since R85 a source file must be read by a rule of its own
+language, unless no language rule can read it under its own name: `.mts`
+and `.cts`, an extension in upper case such as `UP.TS`, and a script named
+by its `#!` line that is not executable. Such a file is held to any rule
+that read it, so a `regex` rule that lists it is enough (D-R85-02). The
+change under review chooses a file's name and mode, so it chooses whether a
+language rule ever parses the file.
+
+What the unit delivers:
+
+- In the copy a static-analysis scan reads, a source file the pinned
+  Semgrep does not parse under its own name is given one it does (`mod.mts`
+  as `mod.ts`, `UP.TS` as `up.ts`, a script with its executable bit set),
+  and a finding is reported at the file's own path. Which names and modes
+  need it is measured against the pinned image at start, not kept as a
+  table from memory.
+- A source file that still is in no language rule's account of what it
+  scanned is refused, naming the file. The text-rule exception of D-R85-02
+  ends, and `init` stops writing the `regex` rule for `.mts` and `.cts` if
+  nothing needs it.
+- A name the copy would give a file that another file already holds is
+  refused, as a set-aside name is.
+- Assertions against the pinned image: `eval` in a `.mts` file, in `UP.TS`
+  and in a script that is not executable is found by the language rule and
+  reported at the file's own path; each fails when the renaming is deleted.
+
+**Out of scope:** languages no adapter supports; a file run by naming it to
+an interpreter that has neither a source extension nor a `#!` line; judging
+whether a rule is any good.
+
+**Depends on:** R85.
+
+**Why M2, and after the publish:** it fails closed where no text rule is
+pinned, and the limit is stated in the README. Closing it changes what the
+scanned copy holds, which deserves a start of its own.
+
+### R94 — The secret scan reads the bytes of every path it proved
+
+Issue [#375](https://github.com/mikev10/olympus/issues/375). R85 proves a secret scanner at the path of every regular
+file. That shows the path is read, not the file's bytes. Run against the
+pinned gitleaks 8.21.2 at R85's triage: a file whose first bytes are an
+archive's or a PDF's is skipped whatever its name; a link's own target
+text, which git stores as its content, is never scanned; and a
+`regexTarget = "line"` allowlist that spares the seeded line hides other
+lines.
+
+What the unit delivers:
+
+- A link's target text is scanned as a file of the runtime's own naming,
+  and a finding is reported at the link's path.
+- A file the scanner skips by its content is either scanned in a form the
+  scanner reads or named in the result as not scanned. Which, and whether
+  a tree holding one is refused, is decided at start against what real
+  repositories hold: every image and archive is such a file.
+- Whether a line-target allowlist is refused where rules are admitted is
+  decided at start. A value allowlist stays out of scope, as R85 left it.
+- Assertions against the pinned image for each, failing when its check is
+  deleted.
+
+**Out of scope:** secrets encoded so that no rule matches them; the
+contents of archives; judging whether a rule is any good.
+
+**Depends on:** R85.
+
+**Why M2, and after the publish:** each case is a secret placed where a
+scanner does not look on purpose, which no secret scanner here is claimed
+to hold against. The limit is stated in the README.
+
+### R95 — A scan refuses with a reason where its copy cannot be changed
+
+Issue [#376](https://github.com/mikev10/olympus/issues/376). A scan copies the workspace, renames files inside the copy,
+and removes it at the end. None of those calls is wrapped. Read from the
+code at R85's triage and not reproduced, since directory modes differ on
+the maintainer's Windows host: a directory the workspace holds with mode
+`0555` may make a rename fail with `EACCES`, and the removal after it, so
+the scan ends on a raw error and leaves its scratch directory behind.
+
+What the unit delivers:
+
+- The fault reproduced on Linux first. If it does not reproduce, the issue
+  is closed with what was run, and the unit ends there.
+- If it does: the copy's directories are made writable by the runtime
+  before anything in the copy is moved, the scratch directory is removed
+  whatever the modes inside it, and a copy that still cannot be changed is
+  a refusal with a reason that names the path.
+- An assertion that runs on Linux in CI and fails when the fix is deleted.
+
+**Out of scope:** modes of the person's own workspace, which the scan does
+not change; any other change to what a scan copies.
+
+**Depends on:** R85.
+
+**Why M2, and after the publish:** it fails closed today. No scan is read
+as clean; a run ends on an error where a refusal with a reason is owed, as
+R89's case does.
+
+### R96 — A delivery refused before it is parsed is answered every time
+
+Issue [#366](https://github.com/mikev10/olympus/issues/366). `I4.delivery-refused-before-it-is-parsed` failed once in R85's
+first full local run with a failed fetch, the other side having closed the
+connection, then passed three times of three alone and in the second full
+run. The cause is not known.
+
+What the unit delivers:
+
+- The cause, found first: whether the receiver closes the connection
+  before its refusal is written, or the assertion's own client gives up.
+- If the receiver: a refused delivery is answered with its status before
+  the connection closes, and an assertion that fails when that order is
+  undone. If the assertion: it is made to wait for what it asserts,
+  checking no less than it checks today.
+- The assertion run enough times in a row, on Windows and in CI, to show
+  the failure is gone, with the count recorded.
+
+**Out of scope:** any change to what a delivery is refused for.
+
+**Depends on:** nothing open.
+
+**Why M2, and before the publish:** it is a failure every later unit's
+acceptance run and CI can meet, and the publish asks for no open bug. If
+the receiver is at fault, a sender is also not told why it was refused.
 
 ## Working Rules
 
