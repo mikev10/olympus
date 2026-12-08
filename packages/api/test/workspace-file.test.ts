@@ -46,6 +46,19 @@ describe('readWorkspaceFile', () => {
     expect(await readWorkspaceFile(workspace, 'linked/secret.txt')).toMatchObject({ ok: false, code: 'escapes' });
   });
 
+  // Review, gemini-3: a directory whose path begins with the workspace's own is still outside it.
+  test('refuses a link into a sibling directory whose name begins with the workspace\'s', async () => {
+    const sibling = `${workspace}-other`;
+    await mkdir(sibling);
+    try {
+      await writeFile(join(sibling, 'secret.txt'), 'beside, not inside');
+      await symlink(sibling, join(workspace, 'beside'), 'junction');
+      expect(await readWorkspaceFile(workspace, 'beside/secret.txt')).toMatchObject({ ok: false, code: 'escapes' });
+    } finally {
+      await rm(sibling, { recursive: true, force: true });
+    }
+  });
+
   test('reads through a link that stays inside the workspace, as the file or as a directory on the way', async () => {
     await mkdir(join(workspace, 'real'));
     await writeFile(join(workspace, 'real', 'spec.md'), 'inside');
@@ -59,7 +72,7 @@ describe('readWorkspaceFile', () => {
 
   test('refuses the workspace itself, a directory, and a file that is not there', async () => {
     await mkdir(join(workspace, 'folder'));
-    expect(await readWorkspaceFile(workspace, '.')).toMatchObject({ ok: false, code: 'escapes' });
+    expect(await readWorkspaceFile(workspace, '.')).toEqual({ ok: false, code: 'unreadable', why: 'it is not a regular file' });
     expect(await readWorkspaceFile(workspace, 'folder')).toEqual({ ok: false, code: 'unreadable', why: 'it is not a regular file' });
     expect(await readWorkspaceFile(workspace, 'absent.md')).toEqual({ ok: false, code: 'unreadable', why: '' });
   });

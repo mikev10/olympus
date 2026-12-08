@@ -44,7 +44,9 @@ export async function readWorkspaceFile(workspace: string, path: string): Promis
     return unreadable('');
   }
   const inside = relative(root, file);
-  if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+  // The workspace itself is inside nothing else, and it is no file (review, gemini-6).
+  if (inside === '') return unreadable('it is not a regular file');
+  if (inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
     return { ok: false, code: 'escapes', why: 'it is a link, or lies under one, that leads out of the workspace' };
   }
   try {
