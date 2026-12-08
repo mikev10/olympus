@@ -107,10 +107,11 @@ export const COMMANDS: readonly Command[] = [
     },
   },
   {
-    name: 'readiness', args: '', summary: 'the autonomy ceiling the host\'s repository supports at a commit, with every probe\'s outcome',
+    name: 'readiness', args: '', summary: 'the autonomy ceiling the host\'s repository supports at a commit, the probe that holds it, and what to fix',
     flags: {
       revision: { type: 'string', value: '<rev>', help: 'the revision scanned; default HEAD of the host\'s FACTORY_REPOSITORY' },
       manifest: { type: 'string', value: '<path>', help: 'also run each security check this verification manifest pins, once, and say which do not finish inside their timeout' },
+      json: { type: 'boolean', help: 'print the whole report as JSON, with every probe\'s evidence, in place of the summary' },
     },
   },
 ];
@@ -405,6 +406,7 @@ interface PrecheckLine {
   readonly timeoutMs?: unknown;
   readonly durationMs?: unknown;
   readonly detail?: unknown;
+  readonly findings?: unknown;
 }
 
 /** A security check that did not finish with a readable report, in one line; null for one that did. */
@@ -438,9 +440,123 @@ function precheckLines(security: unknown): readonly PrecheckLine[] | null {
 }
 
 /**
+ * Text from the repository being scanned, made safe to print: a probe's
+ * detail holds the output of the repository's own tools, and a terminal obeys
+ * what it is sent. Escape sequences go whole, then every other control
+ * character but the line break (I7).
+ */
+export function printable(text: string): string {
+  return text
+    .replace(OSC_SEQUENCE, '')
+    .replace(CSI_SEQUENCE, '')
+    .replace(OTHER_ESCAPE, '')
+    .replace(/\r\n?/gu, '\n')
+    .replace(/\t/gu, ' ')
+    .replace(/[^\P{Cc}\n]/gu, '');
+}
+
+// Built from the character, not written into a pattern, so no pattern here holds a control character.
+const ESC = String.fromCharCode(27);
+const BEL = String.fromCharCode(7);
+/** An operating-system command: ESC ] to its terminator, or to the end of the text where it has none. */
+const OSC_SEQUENCE = new RegExp(`${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)?`, 'gu');
+/** A control sequence: ESC [, parameters, intermediates, one final byte. */
+const CSI_SEQUENCE = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]`, 'gu');
+/** Any other escape, with the one byte it introduces. */
+const OTHER_ESCAPE = new RegExp(`${ESC}[@-_]?`, 'gu');
+
+/** One gap of a summary, as the stream carries it: only the fields the CLI words a line from. */
+interface GapLine {
+  readonly probe: string;
+  readonly outcome: string;
+  readonly detail: string;
+  readonly holdsBelow?: number;
+}
+
+interface SummaryLines {
+  readonly commit: string;
+  readonly level: number;
+  readonly heldBy: string | null;
+  readonly gaps: readonly GapLine[];
+  readonly advisory: readonly GapLine[];
+}
+
+function gapLines(value: unknown, ceilingBearing: boolean): readonly GapLine[] | null {
+  if (!Array.isArray(value)) return null;
+  const gaps: GapLine[] = [];
+  for (const entry of value as readonly unknown[]) {
+    if (typeof entry !== 'object' || entry === null) return null;
+    const { probe, outcome, detail, holdsBelow } = entry as { probe?: unknown; outcome?: unknown; detail?: unknown; holdsBelow?: unknown };
+    if (typeof probe !== 'string' || typeof outcome !== 'string' || typeof detail !== 'string') return null;
+    if (ceilingBearing && holdsBelow !== 1 && holdsBelow !== 2) return null;
+    gaps.push(ceilingBearing ? { probe, outcome, detail, holdsBelow: holdsBelow as number } : { probe, outcome, detail });
+  }
+  return gaps;
+}
+
+/**
+ * A `summary` event, or null for one that cannot be read as a ceiling and
+ * its gaps. One that cannot is not worded: the report is printed in full
+ * instead, so nothing is said that the host did not derive (I5).
+ */
+function summaryLines(value: unknown): SummaryLines | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { commit, level, heldBy, gaps, advisory } = value as { commit?: unknown; level?: unknown; heldBy?: unknown; gaps?: unknown; advisory?: unknown };
+  if (typeof commit !== 'string' || (level !== 0 && level !== 1 && level !== 2) || typeof heldBy !== 'object' || heldBy === null) return null;
+  const held = heldBy as { kind?: unknown; probe?: unknown };
+  if (held.kind !== 'scan-limit' && !(held.kind === 'probe' && typeof held.probe === 'string')) return null;
+  const bearing = gapLines(gaps, true);
+  const other = gapLines(advisory, false);
+  if (bearing === null || other === null) return null;
+  // A ceiling below L2 is held by a gap; a summary that names none, or one above its own ceiling only, contradicts itself.
+  if (level < 2 && !bearing.some((g) => g.holdsBelow === level + 1)) return null;
+  if (bearing.some((g) => (g.holdsBelow ?? 0) <= level)) return null;
+  return { commit, level, heldBy: held.kind === 'probe' ? (held.probe as string) : null, gaps: bearing, advisory: other };
+}
+
+function gapText(gap: GapLine): string[] {
+  const [first = '', ...rest] = printable(gap.detail).split('\n').filter((line) => line.trim() !== '');
+  return [`  ${printable(gap.probe)} (${printable(gap.outcome)}): ${first}`, ...rest.map((line) => `    ${line}`)];
+}
+
+/** The summary in words: the ceiling, what holds it, what to fix for each level above it, and what admission does with it. */
+export function summaryText(summary: SummaryLines, security: readonly PrecheckLine[] | null): string[] {
+  const lines: string[] = [];
+  const held = summary.heldBy === null ? 'every probe the ceiling reads is supported, and no scan grants L3' : `held by ${printable(summary.heldBy)}`;
+  lines.push(`readiness of ${printable(summary.commit)}: ceiling L${String(summary.level)}, ${held}`);
+  lines.push(`a run on this commit that asks for a level above L${String(summary.level)} is refused at admission; the policy may cap it lower`);
+  for (const target of [1, 2]) {
+    const gaps = summary.gaps.filter((g) => g.holdsBelow === target);
+    if (target <= summary.level || gaps.length === 0) continue;
+    lines.push('', target === summary.level + 1 ? `to reach L${String(target)}, fix:` : `to reach L${String(target)}, fix those and:`);
+    for (const gap of gaps) lines.push(...gapText(gap));
+  }
+  if (summary.advisory.length > 0) {
+    lines.push('', 'not supported, and not read by the ceiling:');
+    for (const gap of summary.advisory) lines.push(...gapText(gap));
+  }
+  if (security !== null) {
+    lines.push('', 'security checks, each run once over the commit:');
+    for (const check of security) {
+      const id = typeof check.checkId === 'string' ? printable(check.checkId) : 'a security check';
+      const took = typeof check.durationMs === 'number' ? ` in ${String(Math.round(check.durationMs))}ms` : '';
+      const found = typeof check.findings === 'number' ? `, ${String(check.findings)} finding(s) already in the commit` : '';
+      lines.push(check.outcome === 'finished' ? `  ${id}: finished${took}${found}` : `  ${id}: did not finish with a readable report`);
+    }
+  }
+  lines.push('', 'every probe with its evidence: the same command with --json');
+  return lines;
+}
+
+/**
  * The readiness report for one revision of the host's repository: the commit
  * is said on stderr as the scan starts, and the report printed on stdout when
  * it ends. A scan that failed, or a stream that ended without a report, exits 1.
+ *
+ * What is printed is the host's summary of the report, in words: the ceiling,
+ * the probe that holds it, and what to fix (R42, #142). `--json` prints the
+ * report itself. A host that sent no summary the CLI can read is said to have
+ * sent none, and the report is printed in full.
  *
  * With `--manifest`, the host first runs each security check the manifest
  * pins once over the commit (R64). What each did is printed with the report,
@@ -450,9 +566,9 @@ function precheckLines(security: unknown): readonly PrecheckLine[] | null {
  * Without the flag, stderr says the security checks were not run, so their
  * absence is never read as a pass.
  */
-async function readiness(io: CliIo, t: Target, revision: string | undefined, manifest: string | undefined): Promise<ExitCode> {
+async function readiness(io: CliIo, t: Target, revision: string | undefined, manifest: string | undefined, asJson: boolean): Promise<ExitCode> {
   // Set from inside the stream callback, so an object: a let narrowed at its declaration would read as never changed.
-  const seen: { report: boolean; failed: boolean; refused: boolean; security: unknown; unfinished: number; unread: boolean } = { report: false, failed: false, refused: false, security: null, unfinished: 0, unread: false };
+  const seen: { report: boolean; failed: boolean; refused: boolean; security: unknown; unfinished: number; unread: boolean; summary: unknown } = { report: false, failed: false, refused: false, security: null, unfinished: 0, unread: false, summary: undefined };
   const path = manifest !== undefined || revision === undefined ? 'readiness' : `readiness?${new URLSearchParams({ revision }).toString()}`;
   const body = manifest === undefined ? undefined : revision === undefined ? { manifest } : { manifest, revision };
   const refused = await stream(io, t, path, (name, data) => {
@@ -479,10 +595,20 @@ async function readiness(io: CliIo, t: Target, revision: string | undefined, man
       for (const problem of Array.isArray(problems) ? (problems as Array<{ path?: unknown; message?: unknown }>) : []) {
         io.err(`  ${typeof problem.path === 'string' ? problem.path : '?'}: ${typeof problem.message === 'string' ? problem.message : JSON.stringify(problem)}`);
       }
+    } else if (name === 'summary') {
+      seen.summary = JSON.parse(data) as unknown;
     } else if (name === 'report') {
       const scanned = JSON.parse(data) as unknown;
       const fields = typeof scanned === 'object' && scanned !== null && !Array.isArray(scanned) ? (scanned as Record<string, unknown>) : { report: scanned };
-      io.out(json(manifest === undefined ? scanned : { ...fields, securityChecks: seen.security }));
+      const summary = asJson ? null : summaryLines(seen.summary);
+      // The summary is of the report it precedes, or it is not printed as that report's.
+      const mine = summary !== null && summary.commit === fields.commit ? summary : null;
+      if (mine !== null) {
+        io.out(summaryText(mine, manifest === undefined ? null : precheckLines(seen.security)).join('\n'));
+      } else {
+        if (!asJson) io.err('the host sent no summary of this report that could be read, so the report is printed in full');
+        io.out(json(manifest === undefined ? scanned : { ...fields, securityChecks: seen.security }));
+      }
       seen.report = true;
     } else if (name === 'failed') {
       seen.failed = true;
@@ -691,7 +817,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
       case 'readiness': {
         const { values: flags, positionals: named } = parseOwn(command, own);
         if (named.length > 0) throw new UsageError(`readiness takes no positional arguments: ${named.join(' ')}`);
-        return await readiness(io, t, str(flags, 'revision'), str(flags, 'manifest'));
+        return await readiness(io, t, str(flags, 'revision'), str(flags, 'manifest'), bool(flags, 'json'));
       }
       default:
         throw new UsageError(`'${command}' is in the command table but has no handler`);

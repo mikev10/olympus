@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CEILING_BEARING, NOT_SCANNED, PROBES, deriveCeiling, renderReport, resolveWithReadiness, type ProbeId, type ProbeOutcome, type ProbeResult } from '../src/index.js';
+import { CEILING_BEARING, NOT_SCANNED, PROBES, deriveCeiling, renderReport, summarize, resolveWithReadiness, type ProbeId, type ProbeOutcome, type ProbeResult } from '../src/index.js';
 import { StrictPolicyEngine, type PolicyDocument, type RoleId } from '@olympus-ai/core';
 
 const result = (probe: ProbeId, outcome: ProbeOutcome): ProbeResult => ({
@@ -61,5 +61,44 @@ describe('renderReport', () => {
     const text = renderReport({ commit: 'abc', ceiling: { kind: 'scanned', level: 1, heldBy: { kind: 'probe', probe: 'integrate.branch-protection' }, commit: 'abc' }, probes, skipped: [], collectedBy: 'runtime' });
     expect(text).toContain('Readiness ceiling L1 at abc, held by integrate.branch-protection: integrate.branch-protection indeterminate');
     expect(text).not.toMatch(/score|index/iu);
+  });
+});
+
+describe('summarize (R42)', () => {
+  const everyProbe = () => PROBES.map((p) => result(p.id, 'supported'));
+  const report = (probes: ProbeResult[], level: 0 | 1 | 2, heldBy: ProbeId | null) => ({
+    commit: 'abc', probes, skipped: [], collectedBy: 'runtime' as const,
+    ceiling: { kind: 'scanned' as const, level, commit: 'abc', heldBy: heldBy === null ? { kind: 'scan-limit' as const } : { kind: 'probe' as const, probe: heldBy } },
+  });
+
+  it('names every ceiling-bearing gap with the level it holds the repository below, in derivation order', () => {
+    const probes = everyProbe().map((r) => (r.probe === 'build.install' || r.probe === 'testing.coverage' || r.probe === 'integrate.branch-protection' ? result(r.probe, r.probe === 'testing.coverage' ? 'indeterminate' : 'absent') : r));
+    const summary = summarize(report(probes, 0, 'build.install'));
+    expect(summary).toMatchObject({ commit: 'abc', level: 0, heldBy: { kind: 'probe', probe: 'build.install' }, advisory: [], collectedBy: 'runtime' });
+    expect(summary.gaps.map((g) => [g.probe, g.outcome, g.holdsBelow])).toEqual([
+      ['build.install', 'absent', 1], ['testing.coverage', 'indeterminate', 2], ['integrate.branch-protection', 'absent', 2],
+    ]);
+    expect(summary.gaps[0]?.detail).toBe(probes.find((p) => p.probe === 'build.install')?.detail);
+  });
+
+  it('agrees with the derivation: the first gap is the probe that holds the ceiling, at the level it holds', () => {
+    for (const id of CEILING_BEARING) {
+      const probes = everyProbe().map((r) => (r.probe === id ? result(r.probe, 'absent') : r));
+      const derived = deriveCeiling(probes);
+      const summary = summarize(report(probes, derived.level, id));
+      expect(summary.gaps.map((g) => g.probe)).toEqual([id]);
+      expect(summary.gaps[0]?.holdsBelow).toBe(derived.level + 1);
+    }
+  });
+
+  it('keeps a probe that holds no ceiling apart, and names a probe with no result', () => {
+    const probes = everyProbe().filter((r) => r.probe !== 'testing.enumerate').map((r) => (r.probe === 'style.lint' ? result(r.probe, 'absent') : r));
+    const summary = summarize(report(probes, 0, 'testing.enumerate'));
+    expect(summary.gaps).toEqual([{ probe: 'testing.enumerate', outcome: 'missing', detail: 'the report holds no result for this probe', holdsBelow: 1 }]);
+    expect(summary.advisory.map((g) => g.probe)).toEqual(['style.lint']);
+  });
+
+  it('has no gap when every ceiling-bearing probe is supported', () => {
+    expect(summarize(report(everyProbe(), 2, null))).toMatchObject({ level: 2, heldBy: { kind: 'scan-limit' }, gaps: [], advisory: [] });
   });
 });

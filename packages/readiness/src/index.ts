@@ -26,4 +26,5 @@ export {
   type ScanOptions,
 } from './scan.js';
 export { renderReport } from './report.js';
+export { summarize, type CeilingGap, type GapOutcome, type ReadinessSummary, type SummaryGap } from './summary.js';
 export { materialize, resolveCommit, type Materialized } from './tree.js';
