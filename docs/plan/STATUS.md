@@ -142,5 +142,6 @@ node scripts/unit-status.ts
 | R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded | M2 | P13, R6 | **open** |
 | R101 | The policy names the family that reviews | M2 | R9, R14 | **open** |
 | R102 | Driver: a Google model | M2 | P5, P10, P12, P13, R23 | **open** |
+| R103 | Admission bounds how many artifacts a request names and how many bytes it reads | M2 | R97 | **open** |
 | R104 | An error while admission reads the base is a refusal that leaves nothing behind | M2 | R67 | **open** |
 | R105 | Readiness reports a dependency tree in the commit that `create` will refuse | M2 | R67 | **open** |
