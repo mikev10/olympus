@@ -327,7 +327,8 @@ export async function withLine<T>(prefix: string, body: (rig: LineRig) => Promis
         const req: RunRequest = {
           runId,
           // The fixture as it stands, committed: admission reads the base from the commit (D-R36a-04).
-          baseCommit: Object.hasOwn(overrides, 'baseCommit') ? '0'.repeat(40) : commitFixture(dirs.artifacts),
+          // Without the dependency trees a fixture lays out for its stand-in install: a base that holds one is refused (R67).
+          baseCommit: Object.hasOwn(overrides, 'baseCommit') ? '0'.repeat(40) : commitFixture(dirs.artifacts, { without: (await import('@olympus-ai/adapters')).DEPENDENCY_TREES }),
           requestedLevel: 1,
           workspace: dirs.artifacts,
           artifacts: ARTIFACTS,

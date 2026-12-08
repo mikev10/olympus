@@ -22,8 +22,10 @@ produce for itself.
 
 **Several ids.** `/merge-unit R38 R41` approves exactly the units typed, each
 one, in the order typed. Run sections 1 to 5 for the first id, then for the
-next, each from a fresh `git fetch`: a merge moves `v2`, so the next pull
-request's conditions are checked against the `v2` the last merge made. Stop at
+next. Each starts with section 1's `git fetch`, and section 2 reads only
+checks that ran on the `v2` that fetch brought: a merge moves `v2`, so the
+checks a later pull request passed before it no longer say what merging it
+does. Stop at
 the first id that fails a condition, fails a check, or would pass the paid-run
 cap, and leave the ids after it untouched. Never add an id that was not typed,
 and never reorder them. Section 6 runs once, at the end, and reports every id:
@@ -32,6 +34,7 @@ merged and tagged, or where it stopped and the ids not attempted.
 ## 1. Find the pull request and re-check the four conditions
 
 ```
+git fetch origin
 gh pr list --state open --head unit/<id lowercase> --json number,labels,headRefName
 ```
 
@@ -59,6 +62,23 @@ gh pr view <n> --json statusCheckRollup,labels
 
 Read only the newest run of each check: a re-run's earlier failure stays in
 the list.
+
+**The checks must have run on the current `v2`** (D-TOOLING-36). A pull
+request's checks test its head merged into `v2` as `v2` stood when the run
+started, so a green run from before another merge says nothing about the
+`v2` this merge lands on. A run counts when either holds:
+
+```
+git merge-base --is-ancestor origin/v2 origin/unit/<id lowercase>   # the branch holds v2's tip
+git log -1 --format=%cI origin/v2                                    # or: the run's createdAt is later than this
+gh run list --branch unit/<id lowercase> --workflow CI --limit 1 --json createdAt,databaseId
+```
+
+Adding `run-driver` below starts a new run of every check on the current
+`v2`, so in the usual case this holds by itself. Where the label is already
+on the pull request and neither line holds, remove it and add it again,
+writing a ledger line first, and read that run. Never merge on a run that
+started before `v2` last moved.
 
 **The paid suites need `run-driver`.** Without the label, the main job fails
 on stale driver reports (every problem line is an `(external: …)` entry or

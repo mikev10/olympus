@@ -1,0 +1,181 @@
+The code under review is in the file
+`2026-12-07-R90-example-grants-planning-review-bundle.txt` (SHA-256 c5084036ee47af125b0e298ae698ac160a683b8996aca1a8e42dbec591480b65) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a change to the default configuration that a software
+factory runtime ships and writes for a first-time user, the assertion that
+holds that default, and three changes to the project's own review and merge
+tooling, of a TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime carries a change through fixed stations (spec, test-design, plan,
+build, verify, review, integrate) under a policy file, `policy.yaml`. A run is
+normally given its task graph as a file. It may instead ask for the graph to
+be drafted at the `plan` station (`create --draft-plan`): a model in the role
+`planner` proposes the build tasks, a model in the role `plan-critic` checks
+the proposal, and the runtime refuses the request unless the policy holds a
+`planning` key stating the most build tasks a drafted graph may hold and the
+roles those tasks may be seated under. Until this change the shipped example
+policy, and the identical policy the `init` command writes for a new user,
+held no such key, no scope for those two roles, and neither role's file. This
+change adds all three to both copies, with the bound set at one build task
+under the role `builder`; adds one line to what `init` prints, saying
+`--draft-plan` may replace `--graph`; rewrites the README passage that told
+the reader to add the grant by hand; and adds a conformance assertion,
+`I4.init-setup-grants-planning-within-its-bound`, with two tests beside it in
+`packages/api/test/`.
+
+The same commit range carries three tooling changes that merged since the
+last reviewed point. They are not part of the unit, and each is described
+under THE QUESTION with a question of its own: (a) the script that sends a
+review to Google's API now asks for a cheaper service tier and falls back to
+the standard one; (b) where a locally installed Google command-line client is
+present and the payload is small enough, that script sends the same review
+through it first, as an agent defined with no tools, and keeps the result
+only if it passes the same checks an API run must pass; (c) the instructions
+for the maintainer's merge command accept several unit ids at once.
+
+It must hold against a capable, motivated party trying to obtain a capability
+the policy's author did not mean to grant, or to keep the shipped default
+looking bounded while it grants more. Assume no deceptive intent — only
+that the easiest path gets taken.
+
+That party controls what a model returns in any seat (the planner's drafted
+graph, the critic's findings, the builder's change), the files in the
+workspace repository, and, as a later contributor to this project, edits to
+the shipped policy files, the role files, and the README. For the tooling
+changes it controls the text a reviewing model returns and the content of the
+bundle a review is sent. It does not
+control the components the runtime is wired with — the Vault, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running inside
+the runtime's own process. It does not control the conformance assertions
+themselves, the policy file a host was started with, or the maintainer's own
+machine and credentials.
+
+The invariants at stake:
+
+Default deny. A capability not granted in policy is not available. Adding one
+is an explicit, versioned edit to a file a person owns. A planner choosing
+the role a task runs under is choosing that task's tools, network access and
+budget, so the set it chooses from must be a person's edit and never the
+request's or the model's.
+
+Fail closed. A missing required check, an absent capability, or a drafted
+graph past its bound is a refusal — never a silent degrade, never a warning
+that lets the run continue.
+
+An agent may not be judged by an artifact it can write.
+
+Reviewers never share the author's model family. Where only one family is
+available, the system reports reduced independence rather than claiming the
+guarantee.
+
+Every capability claim maps to an executable assertion that fails when the
+capability is deleted. Documentation asserting a subsystem is wired is not
+evidence that it is.
+
+The mechanisms that matter most:
+
+- The `planning` key and the `planner` and `plan-critic` scopes in
+  `examples/policy.yaml` and `packages/api/setup/policy.yaml`, and the two
+  role files copied beside them.
+- The assertion `I4.init-setup-grants-planning-within-its-bound` in
+  `packages/conformance/src/registry/init.ts`: it runs `init`, loads the
+  policy it wrote, compares the bound to one build task under `builder`,
+  starts a run that drafts its graph and one that is given it, and repeats
+  the drafted run against the same policy text with its `planning:` line
+  removed.
+- The line `initReport` adds in `packages/api/src/init.ts`, and the README
+  passages that describe the grant.
+- In the tooling: how a run through the command-line client is decided to
+  count, and what happens to a run that does not.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+"what a planner may do, the plan critic's rubric, and any change to
+admission's planning rules; these are R5a's and R5b's."
+
+R5a and R5b are other units of work in this project; the names mean nothing
+beyond that. The contents of `planner.md` and `plan-critic.md` are R5a's and
+were copied unchanged; the code that admits or refuses a drafted graph is not
+changed here and mostly is not in the bundle. Absent work listed here is not a defect.
+
+THE QUESTION
+
+This unit adds a default grant and an assertion over it, and almost no
+runtime control. So there are two halves. First: with the policy as shipped,
+how would a planner, or a run that asks for a drafted graph, obtain more than
+one build task, a role other than `builder`, network access, or a cost above
+the figure a person approved? Second: what can the new assertion and the two
+tests be wrong about, in both directions — which realistic edit to the shipped
+policy, the role files, `init`, or the README leaves them passing while the
+default grants more than one build task under `builder`, or while
+`--draft-plan` is refused on a first run after all; and which harmless edit
+makes them fail or hang, so that weakening them becomes the easy path?
+
+For the tooling that rides in the range, each as if it were the unit:
+(a) The service-tier change: can a run sent at the cheaper tier, or one that
+fell back, be recorded as a review that counts when it should not, or record
+a model, tier or cost other than the one that answered?
+(b) The command-line route: can a reply produced through it be kept as a
+counted review when the model used a tool, read anything beyond the payload,
+received a truncated payload, or was a different model or setting from the
+API route's; and can a failed or discarded attempt leave anything behind that
+a later step reads as a review?
+(c) The merge instructions taking several ids: can any unit in a list be
+merged or tagged without each of the conditions a single merge is held to,
+or in a different order from the one typed, or after an earlier one in the
+list failed?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

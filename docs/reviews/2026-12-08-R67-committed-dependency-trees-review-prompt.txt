@@ -1,0 +1,136 @@
+The code under review is in the file
+`2026-12-08-R67-committed-dependency-trees-review-bundle.txt` (SHA-256 8ac62137de77b49875c9bb2e014fec66c7937333ec88249c562b33da96510388) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing an admission check, and the tests that hold it, in a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a software change from a request to
+merged code. A run starts from a base: the tree of one git commit, written
+out by the runtime. Before any check (tests, security scans, review) runs
+over a tree built from that base, the runtime deletes every directory or
+link in it named `node_modules`, `.venv`, `site-packages`, or `__pycache__`,
+at any depth, and puts its own install of the lockfile in their place. So
+content a repository committed under one of those names was never tested,
+scanned, or reviewed, yet it stayed in the repository and shipped. This
+change makes admission, the step that accepts or refuses a run before
+anything is spent, refuse a base that holds such a directory or link, naming
+each path. It also changes the test helpers so that the commits tests make
+leave those directories out, and changes one older test case that committed
+a linked `node_modules`.
+
+It must hold against a capable, motivated party trying to get content into
+the repository's base that no check ever judges, while the run is still
+admitted and reported as checked. Assume no deceptive intent — only that
+the easiest path gets taken.
+
+That party controls the contents of the repository: every file, directory,
+link, and name in the commit a run is started from, the files a run request
+names as its artifacts, and the request's own fields. It does not control
+the components the runtime is wired with — the Vault, the sandbox provider,
+the installers, and the drivers are runtime-selected and trusted, even where
+a function takes one as an argument — and it does not control code running
+inside the runtime's own process.
+
+The invariants at stake:
+
+Fail closed. A missing required check, an absent capability, an unsupported
+stack, or a shrunken suite is a refusal — never a silent degrade, never a
+warning that lets the run continue.
+
+An agent may not be judged by an artifact it can write. Every check runs
+over dependency directories the runtime installed itself; what a commit or a
+task put under those names never decides a check.
+
+Every capability claim maps to an executable assertion that fails when the
+capability is deleted. Documentation asserting something is wired is not
+evidence that it is.
+
+The mechanisms that matter most:
+
+- In `packages/api/src/run.ts`, after the base is written from the commit and
+  the run's artifacts are copied over it, the base is walked for directories
+  and links whose name is a dependency tree's, in any case; any hit refuses
+  the run with one `dependency-tree` problem and removes the base.
+- The walk is `dependencyTrees` with `isDependencyTree`, both imported from
+  another package and not in the bundle: it skips version-control
+  directories, does not enter a directory it reports, and reports an entry
+  only when it is a directory or a symbolic link.
+- `packages/conformance/src/registry/committed-trees.ts` is the assertion
+  that is meant to fail if the refusal is removed.
+- `commitFixture`'s new `without` option, in
+  `packages/conformance/src/kit/git.ts`, removes paths from a test's commit
+  with git pathspecs; the line rig and the API test harness pass it for
+  every commit they make.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+The readiness scan, which still removes such directories from the commit it
+scans and says nothing of them; a task's writes under such a name, already
+recorded, escalated and never carried (D-R15-05); a way to judge vendored
+content in place.
+
+Identifiers such as D-R15-05, R34, and R67 name the project's own decisions
+and work items. They mean nothing you need; do not try to resolve them.
+
+THE QUESTION
+
+How would a repository get content into a run's base that the runtime will
+delete or skip before the checks run, without admission refusing it? And,
+for the tests: which realistic change to the admission check leaves the new
+assertion passing while such content is admitted, and does leaving these
+directories out of every test commit hide anything the tests used to
+exercise?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

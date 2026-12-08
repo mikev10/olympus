@@ -92,6 +92,30 @@ describe('the shipped examples', () => {
     expect(worstCase.tasks.reduce((sum, t) => sum + t.usd, 0)).toBeCloseTo(worstCase.usd, 6);
   });
 
+  // R90 (#256): the example grants planning, so the flag the README names is admitted with no hand edit.
+  test('admit an L1 run that drafts its task graph, at a worst case the planner and its critic raise over a supplied graph', async () => {
+    const body = { workspace, baseCommit: commitFixture(workspace), requestedLevel: 1, approvedCostUsd: null };
+    const files = { spec: ['spec.md'], acceptanceTests: ['acceptance.md'], verificationManifest: 'verify.json', specParts: { security: 'security.json' } };
+    const supplied = await create({ ...body, artifacts: { ...files, taskGraph: 'graph.json' } });
+    const drafted = await create({ ...body, artifacts: { ...files, taskGraph: 'draft' } });
+    const usd = (answer: { body: Record<string, unknown> }): number => (answer.body.refusal as { worstCase: { usd: number } }).worstCase.usd;
+    // One build task either way: the planner's 1 and its critic's 0.5, each over the attempts `plan` allows, and nothing else.
+    expect(usd(drafted)).toBeGreaterThan(usd(supplied));
+    const created = await admit({ ...body, artifacts: { ...files, taskGraph: 'draft' } });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+  });
+
+  test('bound a drafted graph at one build task under the builder, and seat the planner and its critic at plan alone with no egress', async () => {
+    const loaded = await loadPolicyFile(join(EXAMPLES, 'policy.yaml'));
+    if (!loaded.ok) throw new Error(JSON.stringify(loaded));
+    expect(loaded.policy.planning).toEqual({ maxBuildTasks: 1, roles: ['builder'] });
+    for (const role of ['planner', 'plan-critic']) {
+      const scope = new Map(Object.entries(loaded.policy.roles)).get(role);
+      expect(scope?.stations, role).toEqual(['plan']);
+      expect(scope?.network.egress, role).toBe('none');
+    }
+  });
+
   // The stub graph refuses every run above L1 for its own components, so an L2 create here would be refused
   // whatever the policy said (review: codex-7, gemini-3). The policy's cap is checked where it is enforced.
   test('cap every seated role at L1, refusing L2 for the policy\'s own cap', async () => {
@@ -99,7 +123,7 @@ describe('the shipped examples', () => {
     expect(loaded.ok).toBe(true);
     if (!loaded.ok) return;
     const engine = new StrictPolicyEngine();
-    const seats = [['build', 'builder'], ['review', 'reviewer'], ['spec', 'spec-drafter'], ['spec', 'spec-critic'], ['test-design', 'test-drafter'], ['test-design', 'test-critic']] as const;
+    const seats = [['build', 'builder'], ['review', 'reviewer'], ['spec', 'spec-drafter'], ['spec', 'spec-critic'], ['test-design', 'test-drafter'], ['test-design', 'test-critic'], ['plan', 'planner'], ['plan', 'plan-critic']] as const;
     for (const [station, role] of seats) {
       expect(engine.resolveAutonomy(1, station, role as RoleId, loaded.policy), `${role} at ${station}, L1`).toEqual({ ok: true, level: 1 });
       expect(engine.resolveAutonomy(2, station, role as RoleId, loaded.policy), `${role} at ${station}, L2`).toMatchObject({ ok: false, reason: 'exceeds-cap' });

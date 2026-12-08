@@ -286,8 +286,10 @@ so it stays current:
 - [examples/policy.yaml](examples/policy.yaml): a commented policy for a
   supervised (L1) run. It caps every run at L1; a person approves the spec,
   the acceptance tests, and the merge; the stations between run on their
-  evidence. It declares the build and review roles, and the four drafting
-  roles a run that drafts its spec or tests needs. Its `installRegistries`
+  evidence. It declares the build and review roles, the four drafting
+  roles a run that drafts its spec or tests needs, and the planner and its
+  critic for a run that drafts its task graph, which it bounds at one build
+  task. Its `installRegistries`
   lets the runtime install a repository's dependencies: before any check
   runs, it installs the lockfile (`package-lock.json` or `pnpm-lock.yaml`,
   every package pinned by hash) in a sandbox of its own with no lifecycle
@@ -334,8 +336,8 @@ the rest of its CLI's built-in tools; `create` refuses a run that grants a
 seat a tool its driver does not declare, naming the role and the tool. Each
 role's `budget` is per task, and `maxTokens` counts the tokens a model reads
 from its cache: a model reading the repository spends most of its tokens
-there. The example gives the builder, the reviewer, and each drafter
-1000000, and each critic 200000.
+there. The example gives the builder, the reviewer, each drafter, and the
+planner 1000000, and each critic 200000.
 
 A role's `tier` asks for a size of model, and the driver that fills the seat
 decides which model that is:
@@ -356,23 +358,28 @@ A run can draft its task graph too: `create --draft-plan` in place of
 `--graph`. A planner then reads the locked spec and the repository at `plan`
 and proposes the build tasks and their order; the runtime adds the review
 itself, a critic checks the proposal against `rubrics/plan.md`, and the gate
-at `plan` passes it, a person at L1, before any task is built. The example policy does not grant
-this. To grant it, add a `planning` key naming the most build tasks a
-drafted graph may hold and the roles a planner may seat them under, and a
-scope at `plan` for the roles `planner` and `plan-critic`, with no egress:
+at `plan` passes it, a person at L1, before any task is built.
+
+The example policy grants this, and so does the one `init` writes, with the
+smallest bound: a `planning` key that allows a drafted graph one build task,
+under the role `builder` and no other, and a scope at `plan` for the roles
+`planner` and `plan-critic`, with no egress. Their role files, `planner.md`
+and `plan-critic.md`, are in the example's roles directory and in the one
+`init` writes.
 
 ```yaml
-planning:
-  maxBuildTasks: 4
-  roles: [builder]
+planning: { maxBuildTasks: 1, roles: [builder] }
 ```
 
-Copy `planner.md` and `plan-critic.md` from
-[packages/compiler/roles/](packages/compiler/roles) into your roles
-directory. The cost `create` prints for such a run is the bound's worst
-case: that many build tasks under the costliest role listed, plus the
-planner, its critic, and the review. A drafted graph past the bound, or
-naming another role, is sent back and never run.
+A planner choosing a task's role is choosing its tools, network, and
+budget, so it chooses only from the roles listed. To let a planner split a
+change into more tasks, raise `maxBuildTasks`; to let it seat another role,
+add the role, which must have a scope at `build`. The cost `create` prints
+for such a run is the bound's worst case: that many build tasks under the
+costliest role listed, plus the planner, its critic, and the review, so
+each task added raises the figure you approve. A drafted graph past the
+bound, or naming another role, is sent back and never run. A policy with no
+`planning` key refuses `--draft-plan`.
 
 Every run is scanned by two security checks the manifest must pin, each with
 the scanner image the runtime declares for it:
@@ -394,40 +401,66 @@ the scanner image the runtime declares for it:
 A `config` string must hold at least one rule, or the run is refused at
 admission: a gitleaks config needs `[extend] useDefault = true`, with any
 `[[rules]]` of its own beside it, and Semgrep rules need a non-empty `rules`
-list. A scan that runs no rule finds nothing whatever the tree holds.
+list. A scan that runs no rule finds nothing whatever the tree holds. A
+gitleaks rule under the id of a default rule replaces that rule, so it is
+refused too, as is `[extend] disabledRules`; give a rule of your own an id
+of its own.
 
-A scan that could find nothing is refused too, when it runs. The runtime
-seeds a secret gitleaks' default rules report into the copy it scans, and a
-config whose scan does not report it, such as one that allowlists every
-match, is refused. Semgrep reads every directory of the copy, `test/`,
-`dist/` and `build/` included, and files of any size.
+A scan that could find nothing is refused too, when it runs. Before it
+scans a tree the runtime runs gitleaks over a second tree of its own, which
+holds a secret the default rules report at the path of every file in the
+first. A config that does not report it at one of them is refused, naming
+the file: one that allowlists every match, and one whose path allowlist
+hides a file the tree holds, whether by directory, by extension or by name.
+An allowlist of a path the tree holds nothing at is not refused, and
+neither is an allowlist of a value. A finding the base already had does not
+fail a run, so a fixture's fake secret needs no path allowlist.
 
-So is a scan that read part of the tree. Semgrep's report says which files
-it scanned, and rules that leave any source file out of it are refused,
-naming a file that was not read. Source is `.ts`, `.js` and their variants
-where the repository holds a `package.json`, and `.py` where it holds a
-`pyproject.toml` or a requirements file, at any depth and whatever the
-extension's case. The pinned Semgrep reads `.mts`, `.cts` and an upper-case
-extension under no language, so a repository that holds one needs a rule
-that reads it, such as the `regex` rule `init` writes for `.mts` and `.cts`.
-The secret is seeded at the root of the copy and once for every source
-extension under a directory, so a gitleaks path allowlist that hides
-subdirectories or a kind of source is refused; one for a directory of
-fixtures is not. A link named as source counts as source, and Semgrep
-follows no link, so a tree that holds one is refused.
+gitleaks' default rules skip some paths of their own accord: `go.sum`,
+lockfiles, `.svg` and `.pdf` files, anything under `node_modules/`, and any
+path that ends in `bin`, among others. The runtime finds which of the
+tree's files they skip, scans each under another name, and reports what it
+finds at the file's own path. A tree whose root holds `runtime-scan-proof`,
+`runtime-scan-proof.txt` or `runtime-scan-set-aside` is refused before the
+scan.
+
+So is a static-analysis scan that read part of the tree. Semgrep reads
+every directory of the copy, `test/`, `dist/` and `build/` included, and
+files of any size, and its report says which files it scanned. The runtime
+runs the rules that parse a language and the rules that read any file as
+text (`regex`, `generic`) as two scans. Every source file must have been
+read by a language rule, so a `regex` rule that reads every file does not
+cover for a TypeScript rule that skips one. Where no language rule can read
+a file, any rule that read it will do: the pinned Semgrep reads `.mts`,
+`.cts` and an upper-case extension under no language, so a repository that
+holds one needs a rule such as the `regex` rule `init` writes for `.mts`
+and `.cts`. A refusal names a file that was not read.
+
+Source is every `.ts`, `.js` and `.py` file and their variants, wherever it
+is, whatever the extension's case, and whatever manifest the repository
+has. Any other file is source when its first line is `#!` naming `node`,
+`python`, `deno`, `bun`, `ts-node`, `tsx` or `pypy`, directly or through
+`env`, whether it has no extension or one such as `.dat`. So a
+Node.js repository with a helper `.py` script needs rules that read Python,
+and the rules `init` writes read all three languages. A link named as
+source counts as source, and Semgrep follows no link, so a tree that holds
+one is refused.
 
 What these checks do not show:
 
-- The list is of files any rule read. One rule that reads every file, such
-  as a `regex` rule with no `paths`, puts on it a file a language rule
-  skips (#350).
-- The seeds sample paths. An allowlist of a path no seed sits at, such as
-  an upper-case extension, a directory two levels down, or `.json` files,
-  is not refused (#351), and neither is the default rules' own path
-  allowlist (#345).
-- A file in a language no manifest names, such as a `.py` script in a
-  repository with only a `package.json`, and a script with no extension,
-  are not source (#352).
+- Whether a rule is any good. A rule that reads a file and matches nothing
+  passes, and so does an allowlist of a value that is a real secret, or
+  of every line but the one the runtime seeds.
+- A file in a language the runtime does not know, such as `.rb` or `.sh`,
+  is not source, and neither is a file run by naming it to an interpreter
+  that has neither a source extension nor a `#!` line.
+- Semgrep parses a script named by its first line only when it is
+  executable. One that is not is held to any rule that read it, as `.mts`
+  is, so a text rule can be all that read it.
+- The secret scan is proved by path, not by content. gitleaks skips a file
+  whose first bytes are an archive's or a PDF's, whatever its name, and
+  reads no link, so neither those bytes nor a link's own target text is
+  scanned.
 
 A finding the change adds fails the run; one the base already had does not.
 
@@ -460,7 +493,7 @@ exists, and then writes nothing at all. It writes:
   them.
 
 `host.env` also holds a second model family, commented out:
-`FACTORY_CODEX_SEATS` naming the two critics, the reviewer, and the test
+`FACTORY_CODEX_SEATS` naming the three critics, the reviewer, and the test
 drafter, and an empty `FACTORY_CODEX_KEY`. As written, one family fills every
 seat: the run works, records its review seat's independence as reduced, and
 records each draft as not judged, and its tests as not written, by another
@@ -553,6 +586,11 @@ olympus-ai --env-file $HOME\.factory\host.env create --workspace C:\path\to\repo
   --level 1 --draft-spec --draft-tests --intent "<what to change>" --manifest .factory/verify.json --graph .factory/graph.json
 ```
 
+That run is given its task graph, the file `init` wrote. To have a planner
+draft it instead, put `--draft-plan` in place of `--graph` and its file: the
+policy `init` wrote allows a drafted graph one build task, and the cost to
+approve is higher by the planner and its critic.
+
 `git rev-parse HEAD` prints the full sha in either shell. Every command takes
 `--env-file`, which gives it the host's address and token; `--url` and
 `--token`, or `FACTORY_API_URL` and `FACTORY_API_TOKEN`, do the same.
@@ -618,6 +656,13 @@ bytes differ from the working copy's (on a `core.autocrlf=true` checkout its
 line endings do) is refused. A secret that is committed is in the tree; keep
 it out of every model's tree with the policy's `sensitivePaths`.
 
+A commit that holds a directory named `node_modules`, `.venv`,
+`site-packages`, or `__pycache__`, at any depth, is refused by `create`,
+which names each path. A run replaces every such directory with its own
+install before a check runs, so what the commit holds there would never be
+tested, scanned, or reviewed. Move, rename, or remove it. `readiness` does
+not refuse such a commit: it scans it without those directories.
+
 When a model or sandbox call fails, the run retries it, and the failure is
 recorded with the error's first 400 characters: `events` shows each one as it
 happens, and a run stopped by its retries shows the last under
@@ -629,6 +674,10 @@ set for one small change: a spec, the acceptance tests, a verification
 manifest with a check that fails on the base, the spec's security part, and
 the task graph. Copy it into the working copy and name its files to `create`
 with `--spec`, `--tests`, `--security-part`, `--manifest`, and `--graph`.
+Each is a path inside the working copy and is read only from there: a file
+that is a link out of it, or lies under one, is refused, as is anything but
+a regular file and a file over 1 MiB. A link that stays inside the working
+copy is read.
 
 ### Readiness
 

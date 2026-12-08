@@ -10,7 +10,7 @@
     },
     {
       "id": "static-analysis", "kind": "static-analysis", "required": true, "timeoutMs": 120000,
-      "config": "rules:\n  - id: no-eval\n    languages: [javascript, typescript]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval($X)\n  - id: no-eval-in-module-typescript\n    languages: [regex]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern-regex: \\beval\\s*\\(\n    paths:\n      include: ['*.mts', '*.cts']\n",
+      "config": "rules:\n  - id: no-eval\n    languages: [javascript, typescript]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval($X)\n  - id: no-eval-python\n    languages: [python]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval($X)\n  - id: no-eval-in-module-typescript\n    languages: [regex]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern-regex: \\beval\\s*\\(\n    paths:\n      include: ['*.mts', '*.cts']\n",
       "image": "semgrep/semgrep@sha256:30e6afa99ebd8e7b4115d4904898108eb4bf77025819e9263f09cf14e6f6e549"
     }
   ]

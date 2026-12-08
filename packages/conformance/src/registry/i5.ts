@@ -46,8 +46,10 @@ import { R40_I5 } from './admission-readiness.js';
 import { R37_I5 } from './gate-retry.js';
 import { R41_I5 } from './enforcement-record.js';
 import { R58_I5 } from './refusals.js';
+import { R67_I5 } from './committed-trees.js';
 import { R36B_I5 } from './init.js';
 import { R64_I5 } from './first-run-ready.js';
+import { R97_I5 } from './admission-reads.js';
 import { R55_I5, R65_I5 } from './startup-key.js';
 import { R29_I5 } from './stacks.js';
 import { R25_ASSERTIONS } from './property.js';
@@ -56,7 +58,7 @@ import { R8A_I5 } from './observe.js';
 import { R8B_I5 } from './observe-plan.js';
 import { R8A_REVIEW_I5 } from './observe-review.js';
 import { R13B_I5 } from './nightly-review.js';
-import { R22_I5 } from './triggers.js';
+import { R22_I5, R96_I5 } from './triggers.js';
 import { R10_I5 } from './ratchet.js';
 import { R60_ASSERTIONS } from './derived-drafts.js';
 import { R44A_ASSERTIONS } from './judged-checks.js';
@@ -66,6 +68,7 @@ import { R16_ASSERTIONS } from './bug-fix.js';
 import { R24_I5 } from './repo-instructions.js';
 import { R53_I5 } from './harness-image.js';
 import { R83_I5 } from './scan-coverage.js';
+import { R85_I5 } from './scan-held.js';
 import { R80_I5 } from './scan-reach.js';
 import { R47_I5 } from './scanning.js';
 
@@ -110,9 +113,13 @@ export const I5: InvariantEntry = {
     ...R41_SCANNER_I5,
     // R58: a call the relay refused for a spent budget parks its task without a retry.
     ...R58_I5,
+    // R67: a base that holds a directory named as a dependency tree is refused at admission.
+    ...R67_I5,
     ...R36B_I5,
     // R64: the security checks are run once before any run, and init offers a second family without seating it.
     ...R64_I5,
+    // R97: admission reads a run's artifacts only from inside the workspace.
+    ...R97_I5,
     ...R55_I5,
     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
     ...R65_I5,
@@ -120,6 +127,7 @@ export const I5: InvariantEntry = {
     ...R20_I5,
     // R22: the trigger framework.
     ...R22_I5,
+    ...R96_I5,
     // R10: the trust ratchet.
     ...R10_I5,
     // R13a: the nightly checks that call no model.
@@ -154,6 +162,8 @@ export const I5: InvariantEntry = {
     ...R80_I5,
     // R83: a scan that read part of the tree is refused wherever a scan runs.
     ...R83_I5,
+    // R85: a scan's coverage is held to what the tree holds, rule by rule and path by path.
+    ...R85_I5,
     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.

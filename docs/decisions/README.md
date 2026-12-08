@@ -114,13 +114,17 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R64.md](R64.md) | R64: `init` prepares the first run |
 | [R65.md](R65.md) | R65: Start-up checks every key the host holds |
 | [R66.md](R66.md) | R66 — The relay meters what it forwards, and starts on Windows |
+| [R67.md](R67.md) | R67: Committed directories named like dependency trees are judged or refused |
 | [R68.md](R68.md) | R68: Instruction files loaded during tool use are covered |
+| [R70.md](R70.md) | A-R70-01: what R70 builds, and what proves it done |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
 | [R80.md](R80.md) | A-R80-01: what R80 builds, and what proves it done |
 | [R82.md](R82.md) | R82: The Codex driver's instruction files loaded during tool use are covered |
 | [R83.md](R83.md) | A-R83-01: what R83 builds, and what proves it done<br>D-R83-01 to D-R83-08: the choices the entry left open<br>D-R83-09, D-R83-10: review fixes, and what the review left with an issue |
 | [R84.md](R84.md) | A-R84-01: what R84 builds, and the contract changes it opens with |
+| [R85.md](R85.md) | D-R85-01: what R85 builds, and what proves it done<br>D-R85-02 to D-R85-07: the choices the entry left to the start |
+| [R97.md](R97.md) | D-R97-01: what R97 builds, and what proves it done<br>D-R97-02: how far an admitted file's bytes travel<br>D-R97-03 to D-R97-07: the choices the entry left open<br>D-R97-08: what was shown failing, and the one read no assertion reaches<br>D-R97-09: review fixes, and what the review left with an issue |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r45.md](amendment-backlog-after-r45.md) | Amendment: the backlog after R45 |
@@ -132,6 +136,8 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-backlog-after-r84.md](amendment-backlog-after-r84.md) | Amendment: the backlog after R84 |
 | [amendment-backlog-after-r43.md](amendment-backlog-after-r43.md) | Amendment: the backlog after R43 |
 | [amendment-backlog-after-r85.md](amendment-backlog-after-r85.md) | Amendment: the backlog after R85 |
+| [amendment-backlog-after-r67.md](amendment-backlog-after-r67.md) | Amendment: the backlog after R67 |
+| [amendment-nightly-placement-2026-12-08.md](amendment-nightly-placement-2026-12-08.md) | Amendment: the backlog after R97 |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |

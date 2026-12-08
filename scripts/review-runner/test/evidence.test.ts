@@ -2,6 +2,57 @@ import { describe, expect, it } from 'vitest';
 import type { KeylessUrl, RedactedEnv } from '../evidence.ts';
 import { CODEX_KEEP, keylessUrl, outcomeOf, redactEnv, stripSessionLog } from '../evidence.ts';
 
+describe('outcomeOf, for a run through the agent CLI: the model and the stream (D-TOOLING-36)', () => {
+  const clean = {
+    exitCode: 0,
+    timedOut: false,
+    recordedApprovalPolicy: null,
+    ingestion: { kind: 'complete', inputTokens: 100, floor: 10 },
+    integrity: { kind: 'verified' },
+  } as const;
+  const agent = { kind: 'agent', toolSteps: 0, streamFaults: [], modelRequested: 'gemini-4-neon-medium' } as const;
+
+  it('counts a run whose model is the one asked for and whose stream has no fault', () => {
+    expect(outcomeOf({ ...clean, modelReported: 'gemini-4-neon-medium', invocation: agent })).toBe('counted');
+  });
+
+  it('fails a run that reports another model, or none', () => {
+    expect(outcomeOf({ ...clean, modelReported: 'gemini-4-neon-low', invocation: agent })).toBe('FAILED');
+    expect(outcomeOf({ ...clean, modelReported: null, invocation: agent })).toBe('FAILED');
+    expect(outcomeOf({ ...clean, invocation: agent })).toBe('FAILED');
+    expect(outcomeOf({ ...clean, modelReported: 'gemini-4-neon-medium', invocation: { kind: 'agent', toolSteps: 0, streamFaults: [] } })).toBe('FAILED');
+  });
+
+  it('fails a run whose stream has a fault, or whose manifest does not say', () => {
+    const faulty = { ...agent, streamFaults: ['1 line of the stream is not a JSON object'] };
+    expect(outcomeOf({ ...clean, modelReported: 'gemini-4-neon-medium', invocation: faulty })).toBe('FAILED');
+    const silent = { kind: 'agent', toolSteps: 0, modelRequested: 'gemini-4-neon-medium' } as const;
+    expect(outcomeOf({ ...clean, modelReported: 'gemini-4-neon-medium', invocation: silent })).toBe('FAILED');
+  });
+
+  it('does not hold an api or a cli run to either', () => {
+    expect(outcomeOf({ ...clean, modelReported: 'something-else', invocation: { kind: 'api' } })).toBe('counted');
+    expect(outcomeOf({ ...clean, recordedApprovalPolicy: 'never', modelReported: null, invocation: { kind: 'cli' } })).toBe('counted');
+  });
+});
+
+describe('outcomeOf, for a run through the agent CLI (D-TOOLING-35)', () => {
+  const ingested = { kind: 'complete', inputTokens: 40_000, floor: 21_664 } as const;
+  const clean = { exitCode: 0, timedOut: false, recordedApprovalPolicy: null, ingestion: ingested, integrity: { kind: 'verified' } } as const;
+
+  it('counts a clean run in which the model took no tool step, with no approval policy to record', () => {
+    expect(outcomeOf({ ...clean, modelReported: 'm', invocation: { kind: 'agent', toolSteps: 0, streamFaults: [], modelRequested: 'm' } })).toBe('counted');
+  });
+
+  it('fails a run in which the model took a tool step, whatever else is true of it', () => {
+    expect(outcomeOf({ ...clean, invocation: { kind: 'agent', toolSteps: 1 } })).toBe('FAILED');
+  });
+
+  it('fails a run whose tool steps were never counted: absent is not zero', () => {
+    expect(outcomeOf({ ...clean, invocation: { kind: 'agent' } })).toBe('FAILED');
+  });
+});
+
 describe('outcomeOf', () => {
   // An api run: no approval policy exists to record.
   const api = { invocation: { kind: 'api' }, recordedApprovalPolicy: null } as const;

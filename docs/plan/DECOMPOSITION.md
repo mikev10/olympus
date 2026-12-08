@@ -667,7 +667,7 @@ order between them is settled before any of them is picked up.
 | R67 | Committed directories named like dependency trees are judged or refused ([#203](https://github.com/mikev10/olympus/issues/203)) | M2 | R17, R34 | — |
 | R68 | Instruction files loaded during tool use are covered ([#206](https://github.com/mikev10/olympus/issues/206)) | M2 | R24, R38, R52 | — |
 | R69 | A Python build runs its tests in its own sandbox ([#241](https://github.com/mikev10/olympus/issues/241)) | M2 | R29, R57 | — |
-| R70 | The benchmark can tell two critics apart, and a real model builds ([#227](https://github.com/mikev10/olympus/issues/227), [#223](https://github.com/mikev10/olympus/issues/223), [#73](https://github.com/mikev10/olympus/issues/73)) | M2 | R7, R19, R54 | — |
+| R70 | The benchmark can tell two critics apart, and a real model builds ([#227](https://github.com/mikev10/olympus/issues/227), [#223](https://github.com/mikev10/olympus/issues/223), [#73](https://github.com/mikev10/olympus/issues/73)) | M2 | R7, R19, R54 | `docs/plan/R70-benchmark-critics.md` |
 | R71 | A committed benchmark result is bound to the run that produced it ([#228](https://github.com/mikev10/olympus/issues/228)) | M2 | R7, R38, R54 | — |
 | R72 | The Codex driver's tiers, chosen by the benchmark ([#236](https://github.com/mikev10/olympus/issues/236)) | M2 | P13, R7, R14, R26, R70 | — |
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14 | — |
@@ -695,6 +695,14 @@ order between them is settled before any of them is picked up.
 | R95 | A scan refuses with a reason where its copy cannot be changed ([#376](https://github.com/mikev10/olympus/issues/376)) | M2 | R85 | — |
 | R96 | A delivery refused before it is parsed is answered every time ([#366](https://github.com/mikev10/olympus/issues/366)) | M2 | — | — |
 | R97 | Admission reads a run's artifacts only from inside the workspace ([#369](https://github.com/mikev10/olympus/issues/369)) | M2 | R64 | — |
+| R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | — |
+| R99 | What a second model family adds to review is measured against a same-family reviewer ([#387](https://github.com/mikev10/olympus/issues/387)) | M2 | — | — |
+| R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P13, R6 | — |
+| R101 | The policy names the family that reviews ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | R9, R14 | — |
+| R102 | Driver: a Google model ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P5, P10, P12, P13, R23 | — |
+| R103 | Admission bounds how many artifacts a request names and how many bytes it reads ([#395](https://github.com/mikev10/olympus/issues/395)) | M2 | R97 | — |
+| R104 | An error while admission reads the base is a refusal that leaves nothing behind ([#400](https://github.com/mikev10/olympus/issues/400)) | M2 | R67 | — |
+| R105 | Readiness reports a dependency tree in the commit that `create` will refuse ([#401](https://github.com/mikev10/olympus/issues/401)) | M2 | R67 | — |
 
 ### R1 — Readiness
 
@@ -4197,10 +4205,24 @@ stack's dependency trees, at any depth, before the checks run. That
 includes directories the repository itself committed. Their content is
 never tested, scanned or reviewed, and it is what ships.
 
-**Needs maintainer design** at start. The two options the issue records:
-refuse at admission a base that commits such a directory, naming the path;
-or keep committed content in the judged tree and remove only what an
-install made. Either way no content in the base goes unjudged silently.
+The maintainer chose the design at the unit's start (2026-12-07, D-R67-03):
+a base that holds such a directory is refused at admission. The other
+option the issue records, keeping committed content in the judged tree and
+removing only what an install made, was rejected: a run's base is written
+from the commit, so every such directory in it is committed, and keeping
+them would let what a commit holds under `node_modules` decide a check.
+
+- Admission refuses a base that holds a directory, or a link, named as a
+  dependency tree (`node_modules`, `.venv`, `site-packages`,
+  `__pycache__`), at any depth and in any case, naming each path. The
+  refusal comes before the cost estimate is approved and leaves nothing
+  behind.
+- A conformance case that fails with the refusal removed.
+
+Out of scope: the readiness scan, which still removes such directories
+from the commit it scans and says nothing of them; a task's writes under
+such a name, already recorded, escalated and never carried (D-R15-05); a
+way to judge vendored content in place.
 
 ### R68 — Instruction files loaded during tool use are covered
 
@@ -4250,6 +4272,16 @@ back every clean control for both models, six of six, so it cannot tell a
 careful critic from one that always objects (#227). And the benchmark seats
 a model only as a judge of finished work, so it says nothing about
 iterations or parks (#223).
+
+**Spec:** `docs/plan/R70-benchmark-critics.md` (A-R70-01, drafted on
+2026-12-08), which holds the unit's out-of-scope list, its gate paths and
+its done-when. Checked against the code on that date, three statements in
+this entry and in the backlog after R3 no longer hold as written, and the
+spec corrects each. The six control trials' findings were not kept by the
+run that made them, so they are classified from one more paid run. The
+critic-plumbing tier already names its image by content ID (R44b); what
+remains of #264 is that CI runs it. And the arm's error does not yet carry
+the failed attempt's detail (#273).
 
 - The six control trials' findings are read and classified first. The
   controls, the rubric, or the count of controls changes on that evidence.
@@ -4860,7 +4892,21 @@ preview host's convenience, with a workaround in the README; added on
 own name: a stated limit that fails closed with no text rule), R94 (bytes
 the secret scan does not read: secrets hidden on purpose), R95 (a scan
 that throws where it should refuse: it fails closed; all three added on
-2026-12-07, D-A-BL-18). The M3 units follow as
+2026-12-07, D-A-BL-18). R98 (the install store pruned: it grows by one
+install for each lockfile a host meets, and deleting it by hand is safe;
+added on 2026-12-07, D-A-BL-19). R99 (what a second family adds to
+review, measured: no run is wrong without it, and it changes no rule;
+added on 2026-12-07, D-A-BL-20). R100, R101 and R102 (a cheaper tier
+and a second route, the reviewing family named in the policy, a driver for
+a Google model: a run is not wrong without them, it costs more and is set
+up in two places; added on 2026-12-08, D-A-BL-21). R103 (a bound on how
+many artifacts a request names: no run is wrong without it, and the caller
+it holds back already bears the local token; added on 2026-12-08,
+D-A-BL-22). R104 (an error while
+admission reads the base: nothing is admitted, and a directory is left
+behind) and R105 (a scan that does not say `create` will refuse the
+commit: the refusal itself names the paths; both added on 2026-12-08,
+D-A-BL-23). The M3 units follow as
 the dependency table orders them.
 
 A unit found necessary for daily use that is not in the seventeen is added
@@ -5071,6 +5117,25 @@ What the unit delivers:
 **Out of scope:** judging whether a rule is any good; an allowlist that
 names the seeded files themselves; scanners R47 does not pin; languages no
 adapter supports.
+
+**Done when:** through the real images, at the base, at `verify` and in the
+nightly sweep: a language rule that skips a source file beside a rule that
+reads every file as text is refused, naming the scanner and the file, and
+`init`'s rule set over a tree holding `.mts` and `.cts` is not; a
+secret-scan path allowlist that hides any file the tree holds is refused
+naming the scanner and a hidden file, the four of #351 among them; a token
+in a file the default rules' own allowlist hides is reported at that file's
+path; a source file in a language no manifest names, and a script with no
+extension, are each refused under rules that do not read them, naming the
+file; a secret-scan rule that reuses a default rule's id is refused where
+rules are admitted; no seeded secret or seeded path is in a finding or a
+stored output; R80's and R83's assertions pass unloosened; deleting any of
+these checks fails an assertion; and `pnpm typecheck`, `pnpm lint`,
+`pnpm test` and `pnpm conformance` pass (D-R85-01).
+
+**Gate paths:** `packages/conformance/`, for those assertions. The pull
+request carries the `gate-change` label and the squash body carries
+`Gate-Change: acknowledged`. No contract file changes.
 
 **Why M2, and before the publish:** it is D-A-BL-04's reason one step
 further in. R83's README says what its checks do not show, so nothing is
@@ -5317,6 +5382,16 @@ caller and the link from a repository.
 **Gate paths:** `packages/api/src/run.ts`, `packages/api/src/validate.ts`,
 and `packages/conformance/`.
 
+**Done when:** on the real path, a run whose artifact is a link out of the
+workspace, is reached through a linked directory, is a directory or a named
+pipe, or is over the stated size is refused at admission with nothing
+provisioned, no model called and no run state left; a link that stays
+inside the workspace is read; a drive-relative path is refused as absolute;
+admission and the pre-check give one manifest the same answer; deleting any
+of these checks fails an assertion; R64's assertion passes unloosened; and
+`pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass
+(D-R97-01).
+
 ### R92 — The host can name the identity its commits carry
 
 Issue [#370](https://github.com/mikev10/olympus/issues/370). Every commit the runtime makes is authored by
@@ -5524,9 +5599,260 @@ What the unit delivers:
 
 **Depends on:** nothing open.
 
+**Gate paths:** `packages/conformance/` is protected (the assertion that a
+refusal is answered before its connection closes sits in the registry), so
+the pull request carries the `gate-change` label and the squash body carries
+`Gate-Change: acknowledged`. Added at start and confirmed by the maintainer
+on 2026-12-07 (A-R96-01).
+
 **Why M2, and before the publish:** it is a failure every later unit's
 acceptance run and CI can meet, and the publish asks for no open bug. If
 the receiver is at fault, a sender is also not told why it was refused.
+
+### R98 — The install store is pruned, and what a stopped publish left is removed
+
+Left open by R62 (D-A-BL-19). Since R62 a run publishes each install it
+makes to a store under the host's trees directory, and later runs take a
+copy. Nothing ever removes an install from it: the store grows by one
+install for every distinct lockfile, manifest set, installer and registry
+grant the host meets. A publish or a removal that stops half way also
+leaves a directory behind, under a name no run reads.
+
+What the unit delivers:
+
+- A bound on the store, set by the host and with a default, and a rule for
+  which installs go first when it is passed. What the bound counts, bytes or
+  age or both, and when pruning runs, are decided at start against the
+  code.
+- Removing an install never breaks a run that is reading it: a run whose
+  copy is cut short installs afresh, as R62 already has it, and an
+  assertion shows that with an install removed between two runs.
+- The directories a stopped publish or a stopped removal left are removed,
+  and never one a live publish is still writing.
+- An assertion for each, which fails when the behaviour is deleted.
+
+**Out of scope:** what an install is keyed by, how a stored install is
+verified, and what a run records of it, which are R62's; sharing the store
+with the readiness scan's or the nightly audit's installs; the copy an
+install makes into each tree its checks run over.
+
+**Depends on:** R62.
+
+**Why M2, and after the publish:** nothing is wrong with a run today. The
+store costs disk, slowly, and deleting `.installs` by hand is safe: the
+next run installs again.
+
+### R99 — What a second model family adds to review is measured against a same-family reviewer
+
+Owns [#387](https://github.com/mikev10/olympus/issues/387) (D-A-BL-20). A
+reviewer never shares the author's model family: at L3 a same-family
+reviewer is refused, and below it the seat is filled and the run records a
+weaker grade. That rests on reasoning, that models from one lab share
+training and blind spots, and on research from outside this repository.
+Nothing here measures how much a second family adds over the nearest
+alternative, a reviewer from the author's family on a different model with
+fresh context.
+
+What the unit delivers:
+
+- A comparison over 15 to 20 units whose external reviews are triaged. The
+  committed prompt and bundle of each go, unchanged, to a reviewer from the
+  author's family on a different model from the author, with fresh context,
+  more than once for each bundle.
+- Its findings triaged against the code the way the two existing reviews
+  were, and for each unit: how many findings already known to hold it
+  raised, how many new findings it raised that hold, and how many of its
+  findings do not hold.
+- The difference between two runs of one reviewer, so that it can be told
+  apart from the difference between families.
+- A record of the method, the figures and their limits under `docs/`, and
+  a recommendation on the two questions the issue names: whether L3 needs a
+  second family, and whether a run below L3 that reviews within one family
+  is told so at admission.
+
+**Out of scope:** changing the rule, the grades, or what L3 refuses, which
+is an amendment made on the result; a reviewer from a fourth family; a
+change to the review runner beyond what sending these bundles to one more
+reviewer needs, which is tooling and goes by its own pull request.
+
+**Depends on:** nothing. It reads the review records already committed.
+
+**Why M2, and after the publish:** no run is wrong without it. How the
+reviews are paid for is settled at start, and the maintainer is asked
+before any run that bills.
+
+### R100 — A driver asks for a cheaper service tier or a second route, and every attempt is recorded
+
+Owns the first two parts of [#389](https://github.com/mikev10/olympus/issues/389)
+(D-A-BL-21). Some providers bill less for a request that may be answered
+later or refused when busy, and one model can often be reached more than
+one way. No driver can ask for either, so an operator pays the standard
+rate for every call.
+
+What the unit delivers:
+
+- A driver's configuration may name a cheaper service tier for a model, and
+  an ordered list of routes to it. Neither is used unless it is granted:
+  absent means the one route and the standard tier, as today.
+- A request the cheaper tier or the first route refuses is sent again by
+  the next, a bounded number of times, and then the task is refused with
+  the reason. The model asked for is never changed to reach an answer.
+- Every attempt is in the evidence, with the tier or route it used and how
+  it ended, and cost is priced at the tier the provider reported.
+- The budget counts every attempt, and a spent budget stops the next one.
+- An assertion for each, which fails when the behaviour is deleted.
+
+**Out of scope:** falling back to a different model or family; a ceiling
+for a whole run and an estimate from past runs, which other units own;
+paying through a consumer subscription; the policy field for the
+reviewer's family (R101); a new driver (R102).
+
+**Depends on:** P13, R6. Which drivers gain it first, and whether the
+shape is a contract change, are decided at start against the code; a
+contract change the entry does not name stops the unit for the maintainer.
+
+**Why M2, and after the publish:** a run is not wrong without it. It
+costs more.
+
+### R101 — The policy names the family that reviews
+
+Owns the third part of [#389](https://github.com/mikev10/olympus/issues/389)
+(D-A-BL-21). Which driver fills a seat is set in the host's environment,
+and the reviewer's family follows from the driver. The policy, where an
+operator writes budgets, tiers and autonomy, cannot say which family
+reviews, so the one setting that decides a review's independence is not in
+the file that is reviewed and hashed.
+
+What the unit delivers:
+
+- A policy field naming the family, or families, that may fill a review
+  seat. It is a constraint, checked at admission against the seats the host
+  can fill: a run whose reviewer would be of another family is refused
+  before it starts, with the reason.
+- Absent, a policy behaves as it does today. The field never selects a
+  driver, and a family is still the one a driver declares, never inferred.
+- What L3 refuses and what a lower level records are unchanged.
+- The shipped example policy and `init` state the field, and an assertion
+  for each behaviour fails when it is deleted.
+
+**Out of scope:** moving seat assignment out of the host's environment;
+naming a model or a driver in the policy; a warning below L3 for a
+same-family review, which waits on R99's result.
+
+**Depends on:** R9, R14. It changes the policy contract; that change is in
+this unit's scope.
+
+**Why M2, and after the publish:** the grade a run records already says
+what family reviewed. This puts the choice where it can be read first.
+
+### R102 — Driver: a Google model
+
+Owns the last part of [#389](https://github.com/mikev10/olympus/issues/389)
+(D-A-BL-21). The drivers are Claude Code, Codex, and an OpenAI-compatible
+endpoint whose family the operator declares. An operator who wants a
+Google model in a seat has only the last.
+
+What the unit delivers:
+
+- A driver for a Google model that meets the driver conformance suite as
+  the Codex driver does: the family declared, the model resolved from the
+  tier, usage and cost reported from what the provider returned, and every
+  call through the relay and inside the sandbox.
+- `init` and the host configuration can give it seats, as they do for
+  Codex.
+- Its paid assertions, registered like the other drivers' and run only on
+  the maintainer's word.
+
+**Out of scope:** which model each tier maps to by benchmark, which is a
+unit of its own as R54 and R72 are; service tiers and routes (R100).
+
+**Depends on:** P5, P10, P12, P13, R23, as the Codex driver did. What it
+drives, a vendor's command-line agent or an API, is decided at start
+against what can be run inside the sandbox; if neither can meet the
+conformance suite, the unit ends there and says so.
+
+**Why M2, and after the publish:** a second family is already available
+through Codex.
+
+### The backlog after R97: a bound across a request, and three small things in preflight
+
+Placed on 2026-12-08 by the nightly amendment (D-A-BL-22). Two open issues
+named no unit. One was filed by R97's review triage for the next backlog
+amendment and has a unit below. The other is maintainer tooling and needs
+none. R97 is not merged yet (#394); its row is on `v2`, and R103 waits for
+it as the table says.
+
+**New unit:** R103 ([#395](https://github.com/mikev10/olympus/issues/395)).
+
+**Already placed outside these tables:** [#385](https://github.com/mikev10/olympus/issues/385) (three small things left in
+`scripts/local-check.ts` after #373: a `NONE CHOSEN` note that can name
+nothing, a comment separated from its constant, and a conformance-only
+change that any one named id gets past the refusal) is maintainer tooling,
+as #289 was. It goes through a tooling pull request of its own and no unit
+owns it.
+
+### R103 — Admission bounds how many artifacts a request names and how many bytes it reads
+
+Issue [#395](https://github.com/mikev10/olympus/issues/395). Found by both external reviews of R97 (codex-3, gemini-1),
+which holds each file admission reads to the workspace, to a regular file,
+and to 1 MiB. Nothing holds the request as a whole. `artifactProblems`
+puts no limit on how many paths `artifacts.spec` or
+`artifacts.acceptanceTests` name, and finds a duplicate by comparing the
+paths as text, so `a.md` and `./a.md` are two files. `admitArtifacts` reads
+a list all at once and keeps every file's bytes, though the spec's and the
+tests' are used only for their hash, and `overlayArtifacts` reads each
+again and holds them all before it writes the base. A request body may be
+64 KiB, which is several thousand short paths: at 1 MiB each that is
+gigabytes of the host's memory, as many open files, and the same again on
+disk in the base. Nothing leaves the workspace by this. It is the host's
+memory and disk a caller can spend.
+
+What the unit delivers:
+
+- A stated most number of artifacts a request may name, counted across the
+  two lists and the single files, and a stated most bytes across them.
+  A request over either is refused at admission, naming the bound, before
+  the base is taken and before any sandbox or model is paid for. The two
+  numbers are chosen at start, each with its reason, and are large enough
+  for every example and fixture the repository holds.
+- A file named twice is found by the path the file system resolves it to,
+  not by its spelling: `a.md` beside `./a.md`, and two links inside the
+  workspace to one file, are each refused as a duplicate.
+- The lists are read a few files at a time, and a file's bytes are kept
+  only where they are parsed: the spec's and the tests' are hashed and let
+  go. The overlay no longer holds every file's bytes before it writes the
+  base. Whether it checks every file first and reads again to write, or
+  writes as it reads and discards the base on a refusal, is decided at
+  start against the code; either way a refused request leaves no base
+  behind.
+- An assertion on the real path for each refusal: too many artifacts, too
+  many bytes, one file under two spellings, and one file under two links.
+  Each fails when its check is removed.
+
+**Out of scope:** the bound on one file, the rule that a file is inside
+the workspace, and the reader both share, which are R97's; the 64 KiB
+bound on a request body; a rate limit on requests, or a bound across
+several runs; the content rules for each artifact, which are unchanged.
+
+**Depends on:** R97, whose reader this unit counts through.
+
+**Why M2, and after the publish:** no run is judged wrongly without it,
+and nothing leaves the workspace. The caller it holds back already bears
+the host's local token, which the one route that admits a run requires,
+and that caller can already spend the host's budget by starting runs.
+
+**Gate paths:** admission's own files, `packages/api/src/run.ts` and
+`packages/api/src/validate.ts`, as R97 names them, and
+`packages/conformance/`, which `.github/protected-paths.txt` protects.
+
+**Done when:** on the real path, a request that names more artifacts than
+the stated number, or whose artifacts hold more bytes than the stated
+total, or that names one file under two spellings or through two links
+inside the workspace, is refused at admission with nothing provisioned, no
+model called and no run state left; a request at each bound is admitted;
+deleting any of these checks fails an assertion; R97's assertions pass
+unloosened; every package change has a changeset; and `pnpm typecheck`,
+`pnpm lint`, `pnpm test` and `pnpm conformance` pass.
 
 ## Working Rules
 
@@ -5535,3 +5861,70 @@ the receiver is at fault, a sender is also not told why it was refused.
 3. **Conformance before implementation.** Write the unit's conformance suite first; it is the acceptance criteria in executable form.
 4. **Invariants outrank convenience.** A change that makes a unit easier and weakens I1–I10 is wrong, however clean.
 5. **Verify before building; never assume.** A unit's entry here is a claim about the code, not evidence of it. Read the code the unit touches, verify every assumption, and record the plan and the assumptions in the unit's file under `docs/decisions/` before writing code. What cannot be verified from here stops the work and is asked. `CLAUDE.md`, working rule 6, holds the full rule and its stop conditions.
+
+### The backlog after R67: what its review and its out-of-scope list left open
+
+Placed on 2026-12-08, at R67's merge (#393). R67's external review named
+one thing in admission that the unit does not own ([#400](https://github.com/mikev10/olympus/issues/400)), and the unit left
+one thing out of scope with no owner ([#401](https://github.com/mikev10/olympus/issues/401)). Each is placed here
+(D-A-BL-23). The specs are written when the units start and verified
+against the code then.
+
+### R104 — An error while admission reads the base is a refusal that leaves nothing behind
+
+Issue [#400](https://github.com/mikev10/olympus/issues/400). When `create` admits a run it writes the base from the
+commit and then reads it five times before anything is spent: it copies the
+run's artifacts over it, walks it for directories named as a dependency
+tree (R67), digests it, looks for a drafted directory, and plans the
+install (`packages/api/src/run.ts`). Each discards the run when it returns
+a refusal. None is wrapped, so when one throws, the error leaves `startRun`
+and the base stays on disk. Read from the code at R67's triage and not
+reproduced.
+
+What the unit delivers:
+
+- Its first check reproduces a throw from each of the five reads, or
+  records which cannot throw on a base the runtime wrote itself.
+- A throw from any of them discards the run and comes back as a refusal
+  that names what could not be read. Nothing is admitted, as now.
+- An assertion for each read that can throw, failing when its handling is
+  deleted, and showing no base is left.
+
+**Out of scope:** a throw after admission, which the line's own stations
+handle; what R97 and R103 change about how artifacts are read; removing
+directories an earlier crash left behind.
+
+**Depends on:** R67. R97 and R103 change the same function, so whichever
+starts later is built on the other.
+
+**Why M2, and after the publish:** it fails closed. A run that meets it is
+not admitted and spends nothing; what is left is a directory on the host
+and an error with no reason.
+
+### R105 — Readiness reports a dependency tree in the commit that `create` will refuse
+
+Issue [#401](https://github.com/mikev10/olympus/issues/401). Since R67, `create` refuses a commit that holds a
+directory or link named as a dependency tree, and names each path.
+`readiness` removes such directories from its copy before it installs
+(`restoreTrees`, `packages/readiness/src/scan.ts`) and says nothing of
+them, so a repository can be told it is ready and have its first run
+refused.
+
+What the unit delivers:
+
+- `readiness` reports the paths `create` would refuse, from the same walk
+  and the same names, and its result says a run on this commit will be
+  refused. Whether that is a probe's outcome, a lower ceiling, or a line of
+  its own in the report is decided at start against the report's contract;
+  a change to a contract file is an amendment first.
+- An assertion that fails when the report is removed, and one that holds
+  the two lists equal for the same commit.
+
+**Out of scope:** judging vendored content in place; changing what
+`create` refuses; how the readiness report reads to a person, which R42
+owns.
+
+**Depends on:** R67.
+
+**Why M2, and after the publish:** nothing unsafe follows. The refusal at
+`create` names every path and the README says `readiness` does not refuse.

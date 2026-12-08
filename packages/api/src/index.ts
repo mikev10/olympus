@@ -52,7 +52,7 @@ export { CODEX_KEY_ACCEPTED_STATUS, CODEX_KEY_PROBE_BODY, CODEX_KEY_PROBE_URL, M
 export { awaitingKey, readDraft, type DraftRead } from './draft-view.js';
 export { CONFIG_DIRECTORY_NAME, DEFAULT_PORT, githubRepository, HOST_ENV_FILE, INIT_GRAPH, initReport, initSetup, NO_UID_CONTAINER_USER, RUN_FILES_DIRECTORY, SECOND_FAMILY_LINES, SECOND_FAMILY_SEATS, SETUP_DIRECTORY, stackManifest, stackPolicy, type InitOutcome, type InitRefusal, type InitRequest } from './init.js';
 export type * from './http/wire.js';
-export { NAMES_FILE, SCAN_CONFIG, scanNames, scanTree, unableToFind, type NameScanOutcome, type ScanOptions, type ScanOutcome } from './scan.js';
+export { NAMES_FILE, SCAN_CONFIG, scanNames, scanTree, SET_ASIDE_SUFFIX, unableToFind, type NameScanOutcome, type ScanOptions, type ScanOutcome } from './scan.js';
 export {
   denialRefusal,
   isSecurityCheck,
@@ -77,6 +77,7 @@ export {
 } from './observation-plan.js';
 export { GitHubCheckReader, type GitHubCheckReaderOptions } from './checks.js';
 export { GitHubBranchProtection, readinessScanner, type ReadinessScanner, type ReadinessScannerOptions } from './readiness-scan.js';
+export { WORKSPACE_FILE_MAX_BYTES } from './workspace-file.js';
 export { precheckPassed, securityPrecheck, type SecurityPrecheck, type SecurityPrecheckOptions, type SecurityPrecheckResult } from './security-precheck.js';
 export { classifyReversal, parseHunkRanges, type ChangeInverse, type CommitDiff, type HunkRange, type Reversal } from './history.js';
 export {

@@ -74,7 +74,7 @@ import type {
   VaultRef,
 } from '@olympus-ai/core';
 import { isRunTemplate, validateToolGrants, type ModelIdentity } from '@olympus-ai/core';
-import { adapterAdmission, buildAdapterSet, missingControls, type AdapterSet, type DependencyInstaller } from '@olympus-ai/adapters';
+import { adapterAdmission, buildAdapterSet, dependencyTrees, isDependencyTree, missingControls, type AdapterSet, type DependencyInstaller } from '@olympus-ai/adapters';
 import { compileRoles, readRepoInstructions, type RepoInstructionRefusal, type RoleFileRefusal } from '@olympus-ai/compiler';
 import type { CheckSpec } from '@olympus-ai/integrity';
 import type { SandboxProvider } from '@olympus-ai/sandbox';
@@ -94,12 +94,23 @@ import type { BuiltGraph } from './graph.js';
 import { reachesRemote, type Integrator } from './integrate.js';
 import { unsafeComponents, type UnsafeDeclaration } from './safety.js';
 import { parseSecurityPart, type SecurityPart, type SecurityScanners } from './security.js';
-import { mergedCheckProblems, parseGraph, parseManifest, reproductionProblems, requestProblems, securityProblems, type RequestProblem } from './validate.js';
+import { mergedCheckProblems, parseGraph, parseManifest, reproductionProblems, requestProblems, securityProblems, unreadProblem, type RequestProblem } from './validate.js';
+import { readWorkspaceFile } from './workspace-file.js';
 import { boundGraph, parseDraftedGraph, seatedRolesOf, type GraphBound, type SeatedRoles } from './planning.js';
 import { suiteBindingProblems } from './verification.js';
 import { propertyAdmissionProblems } from './property.js';
 import { planInstall } from './install.js';
 import { BaseExists, BaseRefusal, basePath, discardRun, existsIn, hashAt, snapshotBase, treeDigest, within, writeFiles, type WorkspaceStore } from './workspace.js';
+
+/** How many paths a refusal names before it counts the rest. */
+const NAMED_TREES = 20;
+
+/** Why a base holding `paths`, each a directory or link named as a dependency tree, is not admitted (R67). */
+function unjudgedTrees(paths: readonly string[]): string {
+  const named = paths.slice(0, NAMED_TREES).join('; ');
+  const more = paths.length > NAMED_TREES ? `; and ${String(paths.length - NAMED_TREES)} more` : '';
+  return `the base holds ${paths.length === 1 ? 'a directory' : 'directories'} named as a dependency tree: ${named}${more}. A run replaces every such directory with its own install before a check runs, so what the base holds there would never be tested, scanned, or reviewed; move, rename, or remove ${paths.length === 1 ? 'it' : 'them'}`;
+}
 
 export interface ComponentGraph {
   readonly vault: Vault;
@@ -467,9 +478,10 @@ interface ReadArtifact {
   readonly bytes: Uint8Array;
 }
 
-async function readArtifact(workspace: string, path: string): Promise<ReadArtifact | undefined> {
+/** An artifact of the run's base, which the runtime wrote: admission put each one there as a regular file with the bytes it hashed. */
+async function readArtifact(base: string, path: string): Promise<ReadArtifact | undefined> {
   try {
-    const bytes = await readFile(resolve(workspace, path));
+    const bytes = await readFile(resolve(base, path));
     return { admitted: { path, sha256: sha256(bytes) }, bytes };
   } catch {
     return undefined;
@@ -527,9 +539,11 @@ async function admitArtifacts(req: RunRequest, planning: Policy['planning']): Pr
   const graphBound = graphDrafted && planning !== null ? { maxBuildTasks: planning.maxBuildTasks, roles: [...planning.roles] } : null;
   const problems: RequestProblem[] = [];
   const read = async (at: string, path: string): Promise<ReadArtifact | undefined> => {
-    const artifact = await readArtifact(req.workspace, path);
-    if (artifact === undefined) problems.push({ path: at, code: 'unreadable', message: `${at}: '${path}' cannot be read from the workspace` });
-    return artifact;
+    // Held inside the workspace as the file system resolves the path, to a regular file, and to a size (R97).
+    const file = await readWorkspaceFile(req.workspace, path);
+    if (file.ok) return { admitted: { path, sha256: sha256(file.bytes) }, bytes: file.bytes };
+    problems.push(unreadProblem(at, path, file));
+    return undefined;
   };
   const readSet = async (list: 'spec' | 'acceptanceTests'): Promise<ReadArtifact[] | 'drafted'> => {
     const paths = req.artifacts[list];
@@ -1044,7 +1058,9 @@ async function overlayArtifacts(base: string, workspace: string, artifacts: unkn
   const problems: RequestProblem[] = [];
   const files: Array<{ path: string; bytes: Uint8Array }> = [];
   for (const artifact of admittedEntries(artifacts)) {
-    const bytes = await readFile(resolve(workspace, artifact.path)).catch(() => null);
+    // By the reader admission hashed it through: a file that is now a link out of the workspace has changed (R97).
+    const read = await readWorkspaceFile(workspace, artifact.path);
+    const bytes = read.ok ? read.bytes : null;
     if (bytes === null || sha256(bytes) !== artifact.sha256) {
       problems.push({ path: 'artifacts', code: 'changed', message: `${artifact.path} changed in the workspace while the run was being admitted` });
       continue;
@@ -1402,6 +1418,14 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   if (overlaid.length > 0) {
     await discardRun(workspaces, req.runId);
     return { ok: false, reason: 'invalid-request', problems: overlaid };
+  }
+  // A run's install replaces every directory named as a dependency tree with its own before a check runs
+  // (D-R34-04), so what the base holds under one would ship untested, unscanned, and unreviewed. Refused
+  // here, by path, after the overlay so an admitted artifact under such a name is refused too (R67, I5).
+  const unjudged = (await dependencyTrees(basePath(workspaces, req.runId), isDependencyTree)).sort();
+  if (unjudged.length > 0) {
+    await discardRun(workspaces, req.runId);
+    return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'dependency-tree', message: unjudgedTrees(unjudged) }] };
   }
   baseTreeSha256 = await treeDigest(basePath(workspaces, req.runId));
   // Where the drafters write, in trees copied from the base; a base that already holds it would mix them (R19).

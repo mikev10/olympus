@@ -19,6 +19,8 @@ import {
   planArchive,
   reconcileAuthAfterRun,
 } from '../../run-external-review.ts';
+import { AGENT_DEFINITION, AGENT_FILE, AGY_MODEL, SUBSCRIPTION_PAYLOAD_BYTES, buildAgyScratch } from '../agy.ts';
+import type { CliResult, RunCliOptions } from '../codex.ts';
 import { PAYLOAD_BYTES_CEILING } from '../cost.ts';
 import type { ApiAttempt, Manifest } from '../evidence.ts';
 import { RECORDABLE_ENV, keylessUrl, outcomeOf, redactEnv } from '../evidence.ts';
@@ -928,6 +930,28 @@ describe('main: egress order', () => {
     readonly usageMetadata?: Readonly<Record<string, unknown>>;
     /** The stand-in Gemini call rejects with this. */
     readonly geminiRejects?: () => Error;
+    /** The bundle is too long for the Antigravity CLI and under the ceiling. */
+    readonly large?: boolean;
+    /** The Antigravity CLI is installed, and this is how its run goes. */
+    readonly agy?: {
+      /** The tools the model reached for; each becomes a tool step. */
+      readonly tools?: readonly string[];
+      readonly status?: string;
+      readonly exitCode?: number;
+      readonly timedOut?: boolean;
+      /** The reply leaves out the bundle's markers, as a cut-off payload's does. */
+      readonly noEcho?: boolean;
+      /** `agy --version` prints nothing. */
+      readonly noVersion?: boolean;
+      /** A file is in the scratch home before the run. */
+      readonly contaminate?: boolean;
+      /** The model the CLI's init event names, where it is not the one asked for. */
+      readonly model?: string;
+      /** A line put in the stream as it is, before the reply's step. */
+      readonly rawLine?: string;
+      /** `AGY_BIN` names no file, so finding the CLI throws. */
+      readonly badBin?: boolean;
+    };
     /** The requests the fake Gemini call reports having sent. */
     readonly geminiAttempts?: readonly ApiAttempt[];
     /** The signal the maintainer sends while the vendor call is in flight. The
@@ -943,6 +967,8 @@ describe('main: egress order', () => {
     readonly home: string;
     /** Signal listeners still registered on the stand-in process. */
     readonly listening: () => number;
+    /** Every call made to the stand-in Antigravity CLI. */
+    readonly agyRuns: RunCliOptions[];
   }
 
   const temps: string[] = [];
@@ -964,7 +990,12 @@ describe('main: egress order', () => {
     mkdirSync(reviews, { recursive: true });
     writeFileSync(join(reviews, PROMPT), 'Review the bundle.\n');
     const tail = options.nonce === false ? [] : [`=== BUNDLE END === ${NONCE}`];
-    const body = options.oversized === true ? 'export const a = 1;\n'.repeat(PAYLOAD_BYTES_CEILING / 20) : 'export const a = 1;';
+    const body =
+      options.oversized === true
+        ? 'export const a = 1;\n'.repeat(PAYLOAD_BYTES_CEILING / 20)
+        : options.large === true
+          ? 'export const a = 1;\n'.repeat(SUBSCRIPTION_PAYLOAD_BYTES / 20 + 1)
+          : 'export const a = 1;';
     writeFileSync(
       join(reviews, BUNDLE),
       ['BASE: 1111111', 'HEAD: 2222222', '', '===== packages/core/src/a.ts =====', body, ...tail, ''].join('\n'),
@@ -985,7 +1016,56 @@ describe('main: egress order', () => {
     };
     const listening = (): number => [...listeners.values()].reduce((sum, list) => sum + list.length, 0);
     const reply = `## Findings\n${ECHO}\n${options.replyExtra ?? ''}`;
+    const agyRuns: RunCliOptions[] = [];
+    /** The CLI's event stream, in the shape agy 1.5.25 printed on 2026-12-07. */
+    const agyStream = (agy: NonNullable<Options['agy']>): string => {
+      const usage = { input_tokens: 1000, output_tokens: 300, thinking_tokens: 250, cache_read_tokens: 0, total_tokens: 1300 };
+      const events: unknown[] = [
+        { event: 'init', conversation_id: 'conv-test', init: { model: agy.model ?? AGY_MODEL, agent: 'reviewer', tools: ['run_command'] } },
+        { event: 'step_update', step_update: { step_index: 0, state: 'DONE', step_type: 'user_input' } },
+      ];
+      (agy.tools ?? []).forEach((tool, i) => {
+        events.push({ event: 'step_update', step_update: { step_index: i + 1, state: 'ACTIVE', step_type: 'tool', tool_name: tool } });
+        events.push({ event: 'step_update', step_update: { step_index: i + 1, state: 'ERROR', step_type: 'tool', tool_name: tool } });
+      });
+      const lines = events.map((event) => JSON.stringify(event));
+      if (agy.rawLine !== undefined) lines.push(agy.rawLine);
+      lines.push(JSON.stringify({ event: 'step_update', step_update: { step_index: 9, state: 'DONE', step_type: 'agent_response', text_delta: 'x' } }));
+      lines.push(
+        JSON.stringify({
+          event: 'result',
+          result: { status: agy.status ?? 'SUCCESS', response: agy.noEcho === true ? '## Findings\nnone' : reply, usage },
+        }),
+      );
+      return lines.join('\n');
+    };
     const deps: RunnerDeps = {
+      resolveAgy: () => {
+        if (options.agy?.badBin === true) throw new Error('AGY_BIN is set to "/nowhere/agy", but no file exists there');
+        return options.agy === undefined ? null : join(root, 'agy.exe');
+      },
+      runAgy: (spawnOptions): Promise<CliResult> => {
+        const agy = options.agy ?? {};
+        agyRuns.push(spawnOptions);
+        if (spawnOptions.args.includes('--version')) {
+          calls.push('runAgy --version');
+          return Promise.resolve({ exitCode: 0, timedOut: false, stdout: agy.noVersion === true ? '' : '9.9.9\n', stderr: '' });
+        }
+        calls.push('runAgy');
+        return Promise.resolve({
+          exitCode: agy.exitCode ?? 0,
+          timedOut: agy.timedOut ?? false,
+          stdout: agy.timedOut === true ? '' : agyStream(agy),
+          stderr: '',
+        });
+      },
+      buildAgyScratch: () => {
+        calls.push('buildAgyScratch');
+        const scratch = buildAgyScratch();
+        temps.push(scratch.root);
+        if (options.agy?.contaminate === true) writeFileSync(join(scratch.configHome, 'settings.json'), '{}');
+        return scratch;
+      },
       repoRoot: root,
       homeDir: home,
       env: { CODEX_JS: join(install, 'bin', 'codex.js'), GEMINI_API_KEY: FAKE_KEY, ...options.env },
@@ -1098,7 +1178,7 @@ describe('main: egress order', () => {
         },
       },
     };
-    return { deps, calls, gitCalls, reviews, home, listening };
+    return { deps, calls, gitCalls, reviews, home, listening, agyRuns };
   }
 
   /** An earlier FAILED attempt, so any archive that ran would show as a rename. */
@@ -1257,6 +1337,17 @@ describe('main: egress order', () => {
     expect(printed).toContain('request 1 to Google, at the flex tier, ended with HTTP 503');
     expect(printed).toContain('request 2 to Google, at the flex tier, ran out of time');
     expect(printed).not.toContain('request 3');
+    // The figure is the answered request's alone, and the output says so (D-TOOLING-36).
+    expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain(
+      '1 earlier request got no response and may have been billed as well; the figure above does not count it',
+    );
+  });
+
+  it('gemini: a refused request and a subscription run that was dropped add no warning to the cost', async () => {
+    const h = harness({ geminiAttempts: [{ serviceTier: 'flex', httpStatus: 503, timedOut: false }], agy: { timedOut: true, exitCode: 1 } });
+
+    expect(await main([UNIT, 'gemini'], h.deps)).toBe(0);
+    expect(vi.mocked(console.log).mock.calls.flat().join('\n')).not.toContain('may have been billed');
   });
 
   it('gemini: --dry-run says the flex tier is asked for first, and prints the cost at both rates', async () => {
@@ -1266,6 +1357,197 @@ describe('main: egress order', () => {
     const printed = vi.mocked(console.log).mock.calls.flat().join('\n');
     expect(printed).toMatch(/service tier {4}flex, asked up to 3 times; standard if none is answered/);
     expect(printed).toMatch(/at the flex rate; about \$\d+\.\d{2} at the standard rate/);
+  });
+
+  describe('gemini, through the subscription (D-TOOLING-35)', () => {
+    const readManifest = (h: Harness): Manifest =>
+      // JSON-parse boundary: the file this run just wrote.
+      JSON.parse(readFileSync(join(h.reviews, `2026-09-21-${UNIT}-probe-review-gemini.run.json`), 'utf8')) as Manifest;
+    const logged = (): string => vi.mocked(console.log).mock.calls.flat().join('\n');
+    const errors = (): string => vi.mocked(console.error).mock.calls.flat().join('\n');
+
+    it('is not tried when the Antigravity CLI is not installed, and the API is called as before', async () => {
+      const h = harness();
+
+      expect(await main([UNIT, 'gemini'], h.deps)).toBe(0);
+      expect(h.calls).not.toContain('buildAgyScratch');
+      expect(h.calls).toContain('callGemini');
+      expect(logged()).toContain('subscription not tried: the Antigravity CLI is not installed');
+      expect(readManifest(h).invocation.kind).toBe('api');
+    });
+
+    it('keeps a run that counts: the API is never called, and nothing is billed', async () => {
+      const h = harness({ agy: {} });
+
+      expect(await main([UNIT, 'gemini'], h.deps)).toBe(0);
+      expect(h.calls).not.toContain('callGemini');
+      const manifest = readManifest(h);
+      expect(manifest.outcome).toBe('counted');
+      expect(outcomeOf(manifest)).toBe('counted');
+      expect(manifest.invocation).toMatchObject({
+        kind: 'agent',
+        modelRequested: AGY_MODEL,
+        agentSha256: sha256(AGENT_DEFINITION),
+        toolSteps: 0,
+      });
+      expect(manifest.cleanRoom).toEqual({ configHome: [], workDir: [AGENT_FILE] });
+      expect(manifest.cliVersion).toBe('agy 9.9.9');
+      expect(manifest.modelReported).toBe(AGY_MODEL);
+      expect(manifest.tokenUsage).toMatchObject({ input_tokens: 1000, thinking_tokens: 250 });
+      expect(manifest.ingestion.kind).toBe('complete');
+      expect(manifest.recordedApprovalPolicy).toBeNull();
+      expect(logged()).toContain('cost      none billed');
+    });
+
+    it('gives the CLI the payload on stdin, an agent with no tools, deny rules, and no key', async () => {
+      const h = harness({ agy: {}, env: { SYSTEMROOT: 'C:\\Windows', LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local' } });
+
+      await main([UNIT, 'gemini'], h.deps);
+      const run = h.agyRuns.find((r) => !r.args.includes('--version'));
+      if (run === undefined) throw new Error('the stand-in CLI was never asked for a review');
+      // JSON-parse boundary: the line the runner just built.
+      const message = JSON.parse(run.stdin) as { event: string; message: { content: string } };
+      expect(message.event).toBe('user');
+      expect(message.message.content).toContain('<<<BEGIN REVIEW BUNDLE');
+      expect(message.message.content).toContain(NONCE);
+      expect(run.args.join(' ')).not.toContain(NONCE);
+      expect(run.args).toContain('--agent');
+      expect(run.args[run.args.indexOf('--model') + 1]).toBe(AGY_MODEL);
+      const settings = run.args[run.args.indexOf('--settings') + 1] ?? '';
+      for (const action of ['command', 'read_file', 'write_file', 'read_url', 'execute_url', 'download_url', 'mcp']) {
+        expect(settings).toContain(`"${action}(*)"`);
+      }
+      expect(Object.keys(run.env).sort()).toEqual(['HOME', 'SYSTEMROOT', 'USERPROFILE']);
+      expect(run.env.HOME).toBe(run.env.USERPROFILE);
+      expect(JSON.stringify(run.env)).not.toContain(FAKE_KEY);
+      expect(run.args[run.args.indexOf('--agent') + 1]).toBe('reviewer');
+    });
+
+    it('removes the scratch, the CLI\'s transcript with it, and keeps no message text in the session record', async () => {
+      const h = harness({ agy: {} });
+
+      await main([UNIT, 'gemini'], h.deps);
+      const run = h.agyRuns[0];
+      if (run === undefined) throw new Error('the stand-in CLI was never run');
+      expect(existsSync(run.cwd)).toBe(false);
+      expect(h.listening()).toBe(0);
+      const session = readFileSync(join(h.reviews, `2026-09-21-${UNIT}-probe-review-gemini.session.jsonl`), 'utf8');
+      expect(session).toContain('"toolSteps":0');
+      expect(session).not.toContain('Findings');
+    });
+
+    const dropped: ReadonlyArray<readonly [string, NonNullable<Options['agy']>, RegExp, boolean]> = [
+      ['the model reached for a tool, even one that was refused', { tools: ['run_command'] }, /reached for tools \(run_command\)/, false],
+      ['the CLI exited non-zero', { exitCode: 3 }, /exited 3/, false],
+      ['the result was not a success', { status: 'ERROR' }, /the result was ERROR/, false],
+      ['the reply does not carry the bundle\'s markers, as a cut-off payload\'s does not', { noEcho: true }, /would be INTEGRITY_FAILED/, false],
+      ['the CLI ran out of time', { timedOut: true, exitCode: 1 }, /ran out of time/, true],
+      ['the CLI answered as another model (D-TOOLING-36)', { model: 'gemini-4-neon-low' }, /answered as gemini-4-neon-low, not gemini-4-neon-medium/, false],
+      ['a line of the stream cannot be read (D-TOOLING-36)', { rawLine: 'not json' }, /1 line of the stream is not a JSON object/, false],
+      [
+        'the stream holds an event under a name the runner does not know (D-TOOLING-36)',
+        { rawLine: JSON.stringify({ event: 'tool_call', tool_call: { name: 'run_command' } }) },
+        /events this runner does not know \(tool_call\)/,
+        false,
+      ],
+    ];
+    for (const [name, agy, reason, timedOut] of dropped) {
+      it(`drops the run and goes on to the API when ${name}`, async () => {
+        const h = harness({ agy });
+
+        expect(await main([UNIT, 'gemini'], h.deps)).toBe(0);
+        expect(h.calls.indexOf('runAgy')).toBeLessThan(h.calls.indexOf('callGemini'));
+        const manifest = readManifest(h);
+        expect(manifest.outcome).toBe('counted');
+        if (manifest.invocation.kind !== 'api') throw new Error('the kept run should be the API call');
+        expect(manifest.invocation.attempts[0]).toMatchObject({ serviceTier: 'subscription', httpStatus: null, timedOut });
+        expect(manifest.invocation.attempts[0]?.reason).toMatch(reason);
+        expect(errors()).toMatch(/through the subscription was not kept: .*Going on to the API/);
+        expect(manifest.cleanRoom).toBeNull();
+      });
+    }
+
+    it('is not tried for a payload the CLI would cut, and nothing is sent to it', async () => {
+      const h = harness({ agy: {}, large: true });
+
+      await main([UNIT, 'gemini'], h.deps);
+      expect(h.agyRuns).toEqual([]);
+      expect(h.calls).toContain('callGemini');
+      expect(logged()).toContain(`over the ${String(SUBSCRIPTION_PAYLOAD_BYTES)} bytes`);
+    });
+
+    it('is not tried when GEMINI_TRANSPORT is api', async () => {
+      const h = harness({ agy: {}, env: { GEMINI_TRANSPORT: 'api' } });
+
+      expect(await main([UNIT, 'gemini'], h.deps)).toBe(0);
+      expect(h.agyRuns).toEqual([]);
+      expect(h.calls).toContain('callGemini');
+    });
+
+    for (const [name, agy] of [
+      ['the CLI reports no version', { noVersion: true }],
+      ['the scratch home is not empty before the run', { contaminate: true }],
+    ] as const) {
+      it(`sends nothing through the CLI when ${name}, and records no attempt`, async () => {
+        const h = harness({ agy });
+
+        expect(await main([UNIT, 'gemini'], h.deps)).toBe(0);
+        expect(h.calls).not.toContain('runAgy');
+        const manifest = readManifest(h);
+        if (manifest.invocation.kind !== 'api') throw new Error('the kept run should be the API call');
+        expect(manifest.invocation.attempts).toEqual([]);
+        expect(errors()).toContain('subscription not tried: the Antigravity CLI could not be prepared');
+      });
+    }
+
+    it('still refuses before anything is sent when GEMINI_API_KEY is absent: the fallback must exist', async () => {
+      const h = harness({ agy: {}, env: { GEMINI_API_KEY: undefined } });
+
+      expect(await main([UNIT, 'gemini'], h.deps)).toBe(1);
+      expect(h.agyRuns).toEqual([]);
+    });
+
+    it('refuses before anything is sent or moved when AGY_BIN names no file, and does not go on to the API (D-TOOLING-36)', async () => {
+      for (const extra of [[], ['--dry-run']]) {
+        vi.mocked(console.error).mockClear();
+        const h = harness({ agy: { badBin: true } });
+
+        expect(await main([UNIT, 'gemini', ...extra], h.deps)).toBe(1);
+        expect(h.calls).not.toContain('callGemini');
+        expect(h.calls).not.toContain('buildAgyScratch');
+        expect(h.agyRuns).toEqual([]);
+        expect(errors()).toContain('AGY_BIN is set to');
+        expect(existsSync(join(h.reviews, `2026-09-21-${UNIT}-probe-review-gemini.run.json`))).toBe(false);
+      }
+    });
+
+    it('a bad AGY_BIN is no refusal where the subscription is not tried at all', async () => {
+      const h = harness({ agy: { badBin: true }, env: { GEMINI_TRANSPORT: 'api' } });
+
+      expect(await main([UNIT, 'gemini'], h.deps)).toBe(0);
+      expect(h.calls).toContain('callGemini');
+    });
+
+    it('records the stream as read whole in the manifest of a kept run, and outcomeOf fails it otherwise (D-TOOLING-36)', async () => {
+      const h = harness({ agy: {} });
+
+      expect(await main([UNIT, 'gemini'], h.deps)).toBe(0);
+      const manifest = readManifest(h);
+      if (manifest.invocation.kind !== 'agent') throw new Error('the kept run should be the subscription');
+      expect(manifest.invocation.streamFaults).toEqual([]);
+      expect(manifest.modelReported).toBe(manifest.invocation.modelRequested);
+      expect(outcomeOf({ ...manifest, modelReported: 'another-model' })).toBe('FAILED');
+      expect(outcomeOf({ ...manifest, invocation: { ...manifest.invocation, streamFaults: ['x'] } })).toBe('FAILED');
+    });
+
+    it('--dry-run says the subscription is tried first, and runs nothing', async () => {
+      const h = harness({ agy: {} });
+
+      expect(await main([UNIT, 'gemini', '--dry-run'], h.deps)).toBe(0);
+      expect(logged()).toMatch(/subscription {4}tried first, through .*agy\.exe, as gemini-4-neon-medium/);
+      expect(h.agyRuns).toEqual([]);
+      expect(h.calls).not.toContain('buildAgyScratch');
+    });
   });
 
   it('gemini: a run whose response reported no output counts prints no figure', async () => {
