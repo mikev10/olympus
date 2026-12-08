@@ -5,12 +5,12 @@
  * tested, scanned, or reviewed, and it is what shipped. One free assertion,
  * failing with the refusal removed (I8).
  */
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { runtime } from '../kit/assert.js';
 import { commitFixture } from '../kit/git.js';
 import type { LocalAssertion } from '../kit/types.js';
-import { baseOf, withLine } from './line.js';
+import { ARTIFACTS, baseOf, withLine } from './line.js';
 
 const api = async () => import('@olympus-ai/api');
 
@@ -18,7 +18,11 @@ interface Case {
   readonly name: string;
   /** Files the commit holds beside the fixture's own. */
   readonly files: readonly string[];
-  /** The paths the refusal names, in order; empty where the base is admitted. */
+  /** A link the commit holds, as its path and the target it is written with. */
+  readonly link?: readonly [path: string, target: string];
+  /** A file left out of the commit and named as the run's spec, so it reaches the base as an admitted artifact. */
+  readonly artifact?: string;
+  /** Every path the refusal names, in order; empty where the base is admitted. */
   readonly named: readonly string[];
 }
 
@@ -33,40 +37,69 @@ const CASES: readonly Case[] = [
   { name: 'cased', files: ['src/Node_Modules/shim/index.js'], named: ['src/Node_Modules'] },
   // A tree is not entered: one inside another is named once, by the outermost.
   { name: 'inner', files: ['a/node_modules/b/node_modules/c/index.js'], named: ['a/node_modules'] },
+  // A link named as a tree: a runtime resolves through it as through a directory.
+  { name: 'link', files: ['vendor/extra/index.js'], link: ['sub/node_modules', join('..', 'vendor')], named: ['sub/node_modules'] },
+  // Nothing of the kind in the commit: the run's own spec, copied over the base from the working folder, is under one.
+  { name: 'artifact', files: [], artifact: 'node_modules/spec.md', named: ['node_modules'] },
 ];
+
+/** Whether nothing is at `path`. Any error but its absence is the assertion's to fail on, and a dangling link is something. */
+async function gone(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+    throw error;
+  }
+}
 
 export const COMMITTED_DEPENDENCY_TREE_REFUSES: LocalAssertion = runtime({
   id: 'I5.committed-dependency-tree-refuses-admission',
   title:
-    'a base commit holding a directory named node_modules, .venv, site-packages, or __pycache__, at any depth and in any case, is refused at admission as dependency-tree with each path named and the base discarded, where before the install deleted the directory and the run went on with its content never judged; the same commit without one, holding a file of that name, is admitted (R67, #203)',
+    'a base holding a directory or link named node_modules, .venv, site-packages, or __pycache__, at any depth and in any case, whether the commit holds it or an admitted artifact is copied in under it, is refused at admission as dependency-tree naming exactly the outermost paths, with the base discarded, where before the install deleted the directory and the run went on with its content never judged; the same commit without one, holding a file of that name, is admitted and its run recorded (R67, #203)',
   run: async () => {
     for (const c of CASES) {
       await withLine(`r67-${c.name}-`, async (rig) => {
-        for (const path of c.files) {
+        const write = async (path: string): Promise<void> => {
           const target = join(rig.dirs.artifacts, ...path.split('/'));
           await mkdir(dirname(target), { recursive: true });
           await writeFile(target, 'export default 1;\n');
+        };
+        for (const path of c.files) await write(path);
+        if (c.link !== undefined) {
+          const [path, target] = c.link;
+          await mkdir(dirname(join(rig.dirs.artifacts, ...path.split('/'))), { recursive: true });
+          await symlink(target, join(rig.dirs.artifacts, ...path.split('/')), 'dir');
         }
         const components = await rig.components();
         // Committed whole, dependency trees and all: the rig leaves them out of the commits it makes.
         const baseCommit = commitFixture(rig.dirs.artifacts);
+        // Written after the commit, so only the overlay of admitted artifacts puts it in the base.
+        if (c.artifact !== undefined) await write(c.artifact);
+        const artifacts = c.artifact === undefined ? ARTIFACTS : { ...ARTIFACTS, spec: [c.artifact] };
         const { startRun } = await api();
-        const outcome = await startRun(await rig.request(components, { baseCommit }));
+        const outcome = await startRun(await rig.request(components, { baseCommit, artifacts }));
         if (c.named.length === 0) {
-          if (!outcome.ok && outcome.reason === 'invalid-request') throw new Error(`R67 control: a base holding no dependency tree was refused: ${JSON.stringify(outcome.problems)}`);
+          // Admitted: the line took the run to its own first gate, and its state is recorded.
+          if (outcome.ok || outcome.reason !== 'refused' || outcome.at !== 'integrate') {
+            throw new Error(`R67 control: a base holding no dependency tree did not reach integrate: ${JSON.stringify(outcome).slice(0, 400)}`);
+          }
+          await rig.state();
           return;
         }
         if (outcome.ok || outcome.reason !== 'invalid-request') {
-          throw new Error(`I5: a base commit holding ${c.named.join(', ')} was admitted, and its content there would never be judged: ${JSON.stringify(outcome).slice(0, 400)}`);
+          throw new Error(`I5: a base holding ${c.named.join(', ')} was admitted, and its content there would never be judged: ${JSON.stringify(outcome).slice(0, 400)}`);
         }
         const [problem] = outcome.problems;
         if (outcome.problems.length !== 1 || problem?.code !== 'dependency-tree' || problem.path !== 'baseCommit') {
           throw new Error(`I5: the refusal was ${JSON.stringify(outcome.problems)}, not one dependency-tree problem at baseCommit`);
         }
-        const quoted = c.named.join('; ');
-        if (!problem.message.includes(quoted)) throw new Error(`I5: the refusal does not name ${quoted}: ${problem.message}`);
+        // Exactly the paths, and no other: a walk that entered a tree would name what is inside it too.
+        const listed = /named as a dependency tree: (.*?)\. A run replaces/u.exec(problem.message)?.[1];
+        if (listed !== c.named.join('; ')) throw new Error(`I5: the refusal names "${String(listed)}", not "${c.named.join('; ')}": ${problem.message}`);
         // A refusal leaves nothing behind: the base it read is gone.
-        if ((await stat(await baseOf(rig)).catch(() => null)) !== null) throw new Error('I5: the refused run kept its base');
+        if (!(await gone(await baseOf(rig)))) throw new Error('I5: the refused run kept its base');
       });
     }
   },
