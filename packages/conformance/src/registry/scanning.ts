@@ -37,11 +37,11 @@ const UV_LOCK = [
 /** The same package as pip installs it by hash, behind a comment and across a continuation. Line 2 names it. */
 const REQUIREMENTS = ['# pinned', 'requests==2.19.0 \\', `    --hash=sha256:${HASH}`, ''].join('\n');
 const ADVISORY = 'GHSA-x84v-xcm2-53pg';
-const OSV: NonNullable<RigOptions['nightly']> = { scanners: [{ kind: 'secret-scan', config: null }], advisoryHost: 'api.osv.dev' };
+export const OSV: NonNullable<RigOptions['nightly']> = { scanners: [{ kind: 'secret-scan', config: null }], advisoryHost: 'api.osv.dev' };
 const OSV_REACHED: EgressLog = { kind: 'proxied', connections: [{ verdict: 'tunnelled', host: 'api.osv.dev', at: '2026-11-02T03:00:01.000Z' }] };
 
-const UV_TREE = { 'pyproject.toml': '[project]\nname = "target"\nversion = "0.1.0"\n', 'uv.lock': UV_LOCK, 'target.py': 'VALUE = 1\n' };
-const PIP_TREE = { 'requirements.txt': REQUIREMENTS, 'target.py': 'VALUE = 1\n' };
+export const UV_TREE = { 'pyproject.toml': '[project]\nname = "target"\nversion = "0.1.0"\n', 'uv.lock': UV_LOCK, 'target.py': 'VALUE = 1\n' };
+export const PIP_TREE = { 'requirements.txt': REQUIREMENTS, 'target.py': 'VALUE = 1\n' };
 
 /** osv-scanner's report for `requests` 2.19.0, with every package listed, as 2.2.2 printed it. */
 function osvReport(packages: ReadonlyArray<{ name: string; version: string; ids?: readonly string[] }>): string {

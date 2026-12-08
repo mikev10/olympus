@@ -196,6 +196,11 @@ export interface RigOptions {
   readonly nightly?: Nightly;
   /** Run on a real daemon, with the Vault's root declared to it, in place of the recording provider. */
   readonly real?: boolean;
+  /**
+   * With `real`: the daemon's proxy is told to allow a host nothing asks for, in place of the one the audit was
+   * granted, so every request the audit's sandbox makes is refused and logged (R87).
+   */
+  readonly refuseEgress?: boolean;
 }
 
 /** This process's uid where the host has uids, so a real container can read the copy the runtime made. */
@@ -203,14 +208,17 @@ const HOST_USER = process.getuid === undefined || process.getgid === undefined ?
 
 export async function withNightly<T>(prefix: string, audit: { stdout: string; exitCode: number; stderr?: string }, body: (rig: Rig) => Promise<T>, options: RigOptions = {}): Promise<T> {
   const { Intake: IntakeClass, NightlyJobs: Jobs, SCANNERS } = await api();
-  const { DEPENDENCY_AUDIT_IMAGE } = await adapters();
+  const { AUDITORS, DEPENDENCY_AUDIT_IMAGE } = await adapters();
+  // The image the scripted audit answers for is the one the tree's own auditor declares.
+  const declared = AUDITORS.find((a) => Object.hasOwn(options.tree ?? NPM_TREE, a.lockfile))?.image ?? DEPENDENCY_AUDIT_IMAGE;
   const { LocalVault } = await import('@olympus-ai/vault');
   return withVaultDirs(prefix, async (dirs, base) => {
     const vault = new LocalVault(dirs);
     const target = join(base, 'target');
     await checkout(target, options.files, options.tree);
-    const sandbox = new ScriptedProvider(audit, options.auditImage ?? DEPENDENCY_AUDIT_IMAGE, options.auditEgress, options.scanReport);
-    const real = options.real === true ? await (await import('@olympus-ai/sandbox')).LocalDockerProvider.create({ vaultPaths: [dirs.store] }) : null;
+    const sandbox = new ScriptedProvider(audit, options.auditImage ?? declared, options.auditEgress, options.scanReport);
+    const daemon = options.real === true ? await (await import('@olympus-ai/sandbox')).LocalDockerProvider.create({ vaultPaths: [dirs.store] }) : null;
+    const real = daemon !== null && options.refuseEgress === true ? refusing(daemon) : daemon;
     const jobs = new Jobs({
       vault, sandbox: real ?? sandbox, workspaces: { root: join(base, 'trees'), user: real === null ? { uid: 1000, gid: 1000 } : HOST_USER },
       limits: real === null ? null : { cpus: 1, memoryMb: 1024, pids: 256 }, scanners: SCANNERS,
@@ -218,6 +226,19 @@ export async function withNightly<T>(prefix: string, audit: { stdout: string; ex
     });
     const intake = new IntakeClass({ vault, secrets: () => undefined, jobs });
     return body({ vault, store: dirs.store, jobs, intake, sandbox, policy: await nightlyPolicy(options.nightly) });
+  });
+}
+
+/** `provider`, with every allowlist replaced by one host nothing asks for. A sandbox with no egress is left as it is. */
+function refusing(provider: SandboxProvider): SandboxProvider {
+  return new Proxy(provider, {
+    get(target, key) {
+      if (key === 'provision') {
+        return (spec: SandboxSpec) => target.provision(spec.egress.mode === 'allowlist' ? { ...spec, egress: { mode: 'allowlist', allow: ['granted-to-nothing.invalid'] } } : spec);
+      }
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
   });
 }
 
@@ -511,7 +532,7 @@ const BASELINE_MUST_BE_RECORDED = runtime({
 });
 
 /** A pnpm target: one package pinned, as pnpm 12.3.4 writes the lockfile of a manifest that pins no pnpm. */
-const PNPM_TREE = {
+export const PNPM_TREE = {
   'package.json': JSON.stringify({ name: 'target', private: true, dependencies: { minimist: '1.2.5' } }),
   'pnpm-lock.yaml': "lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .:\n    dependencies:\n      minimist:\n        specifier: 1.2.5\n        version: 1.2.5\n\npackages:\n\n  minimist@1.2.5:\n    resolution: {integrity: sha512-FM9nNUYrRBAELZQT3xeZQ7fmMOBg6nWNmJKTcgsJeaLstP/UODVpGsr5OhXhhXg6f+qtJ8uiZ+PUxkDWcgIXLw==}\n\nsnapshots:\n\n  minimist@1.2.5: {}\n",
 };
@@ -535,7 +556,7 @@ const PNPM_UNREACHABLE = [
 const PNPM_AUDIT_IS_READ = runtime({
   id: 'I5.nightly-pnpm-audit-reads-a-failed-request-from-stderr',
   title:
-    "the nightly audit of a pnpm target runs pnpm 12 by the hash of its package, and reads what it prints: a report on standard output becomes its finding, located in the lockfile; a failed request, which pnpm 12 prints to standard error alone, is a refusal naming the advisory host as unreachable, never zero findings; and standard error that names no failed request is a failed audit, never an unreachable one (R84, A-R84-01)",
+    "the nightly audit of a pnpm target runs the pnpm its pinned image holds, and nothing that would fetch one, and reads what it prints: a report on standard output becomes its finding, located in the lockfile; a failed request, which pnpm 12 prints to standard error alone, is a refusal naming the advisory host as unreachable, never zero findings; and standard error that names no failed request is a failed audit, never an unreachable one (R84, A-R84-01)",
   run: async () => {
     const { PNPM_AUDITOR } = await adapters();
     const refusal = async (prefix: string, stderr: string): Promise<string[]> =>
@@ -558,10 +579,13 @@ const PNPM_AUDIT_IS_READ = runtime({
       const fields = entry?.candidate?.extracted;
       if (more.length > 0 || fields?.rule !== 'GHSA-xvch-5gv4-984h' || fields.path !== 'pnpm-lock.yaml' || fields.line !== '17') throw new Error(`I5: the pnpm finding is ${JSON.stringify(fields)}, with ${String(more.length)} more`);
       const ran = sandbox.execs.find((cmd) => cmd.includes('audit'));
-      if (JSON.stringify(ran) !== JSON.stringify(PNPM_AUDITOR.invocation) || !/^pnpm@12\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/u.test(ran?.[1] ?? '')) throw new Error(`I5: the audit ran ${JSON.stringify(ran)}`);
-      // pnpm fetches its binary with Node's fetch, which reads the sandbox's proxy only when told to (codex-5).
+      // pnpm itself, from the image: corepack or a wrapper in its place would fetch one from the advisory host (R87).
+      if (JSON.stringify(ran) !== JSON.stringify(PNPM_AUDITOR.invocation) || ran?.[0] !== 'pnpm') throw new Error(`I5: the audit ran ${JSON.stringify(ran)}`);
+      const audited = sandbox.provisioned.find((p) => p.listed.includes('pnpm-lock.yaml') && p.spec.egress.mode === 'allowlist');
+      if (audited?.spec.image !== PNPM_AUDITOR.image || !/^ghcr\.io\/pnpm\/pnpm@sha256:[0-9a-f]{64}$/u.test(PNPM_AUDITOR.image)) throw new Error(`I5: the audit ran in ${String(audited?.spec.image)}`);
+      // One request and no retry of it, so a refused host is one refused connection (D-R87-03).
       const env = sandbox.envs[sandbox.execs.findIndex((cmd) => cmd.includes('audit'))];
-      if (env?.NODE_USE_ENV_PROXY !== '1') throw new Error(`I5: the audit ran with the environment ${JSON.stringify(env)}`);
+      if (env?.PNPM_CONFIG_FETCH_RETRIES !== '0' || Object.keys(env).some((name) => /COREPACK|NODE_USE_ENV_PROXY/u.test(name))) throw new Error(`I5: the audit ran with the environment ${JSON.stringify(env)}`);
     }, { tree: PNPM_TREE });
     // The workspace file reaches the audit as the keys the installer keeps: pnpm reads which advisories to leave out from it (gemini-2).
     await withNightly('r84-settings-', { stdout: PNPM_REPORT, stderr: '', exitCode: 1 }, async ({ intake, policy, sandbox }) => {
