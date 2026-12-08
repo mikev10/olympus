@@ -58,7 +58,7 @@ export const SECOND_FAMILY_SEATS = ['specCritic', 'testCritic', 'reviewer', 'tes
 export const SECOND_FAMILY_LINES: readonly string[] = [
   '#',
   '# A second model family, off until both lines below are uncommented and the key is filled in.',
-  '# What it buys: the critics, the reviewer, and the test drafter run on the Codex driver, so the model family',
+  '# What it buys: the spec and test critics, the reviewer, and the test drafter run on the Codex driver, so the model family',
   '# that builds a change does not also judge its drafts, write its tests, or review it. With one family in every',
   '# seat a run still works, and records that its review and its drafts were not independent.',
   '# What it costs: those seats bill the OpenAI account the key belongs to, within the same per-task budgets',
@@ -285,14 +285,14 @@ export async function initSetup(request: InitRequest): Promise<InitOutcome> {
 /** The client's executable name, exactly: the one spelling the name scan exempts. */
 const CLI = 'olympus-ai';
 
-/** What `factory-host init` prints: what it wrote, or why it refused, then the two commands that follow. */
+/** What `factory-host init` prints: what it wrote, or why it refused, then the commands that follow, and that the run may draft its task graph (R90). */
 export function initReport(outcome: InitOutcome): string[] {
   if (!outcome.ok) return [`init refused (${outcome.reason}): ${outcome.message}`];
   return [
     `stack: ${outcome.stack}`,
     ...outcome.written.map((file) => `wrote ${file}`),
     '',
-    `a second model family for the critics, the reviewer, and the test drafter is in ${outcome.envFile}, commented out: uncommenting it makes drafting and review independent of the builder's family, and bills those seats to an OpenAI account`,
+    `a second model family for the spec and test critics, the reviewer, and the test drafter is in ${outcome.envFile}, commented out: uncommenting it makes drafting and review independent of the builder's family, and bills those seats to an OpenAI account`,
     '',
     'next, with ANTHROPIC_API_KEY and FACTORY_GIT_TOKEN set in the environment:',
     `  factory-host --env-file ${outcome.envFile}`,
@@ -300,5 +300,6 @@ export function initReport(outcome: InitOutcome): string[] {
     `  ${CLI} --env-file ${outcome.envFile} readiness --manifest ${RUN_FILES_DIRECTORY}/verify.json`,
     'then start the run:',
     `  ${CLI} --env-file ${outcome.envFile} create --workspace ${outcome.repository} --base-commit <full sha of HEAD> --level 1 --draft-spec --draft-tests --intent "<what to change>" --manifest ${RUN_FILES_DIRECTORY}/verify.json --graph ${RUN_FILES_DIRECTORY}/graph.json`,
+    `that run is given its task graph, ${RUN_FILES_DIRECTORY}/graph.json: one build task and its review. To have a planner draft the graph instead, put --draft-plan in place of --graph and its file; the policy allows a drafted graph one build task, and create prints a higher cost to approve, for the planner and its critic`,
   ];
 }

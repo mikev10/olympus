@@ -181,4 +181,75 @@ export const HOST_REFUSES_MISSING_CONTAINER_USER: LocalAssertion = runtime({
   },
 });
 
+export const INIT_SETUP_GRANTS_PLANNING: LocalAssertion = runtime({
+  id: 'I4.init-setup-grants-planning-within-its-bound',
+  title:
+    "the policy init writes grants planning with a stated bound, one build task under the role builder and no other, with a scope at plan for the planner and its critic and no egress for either, and init writes both role files; a run from init's files that drafts its task graph is admitted with no hand edit, the only answer left being the cost to approve, and that cost counts the planner and its critic; with the planning key removed from the same policy the same run is refused, naming the grant (R90, #256)",
+  run: async () => {
+    const { checkStartup, loadPolicyFile, mergeEnvFile, startRun } = await api();
+    await withVaultDirs('r90-init-', async (dirs, base) => {
+      await vitestRepository(dirs.artifacts);
+      const baseCommit = asClone(dirs.artifacts);
+      const config = join(base, 'config');
+      const outcome = await init(dirs.artifacts, config, false);
+      if (!outcome.ok) throw new Error(`R90: init refused a vitest repository: ${JSON.stringify(outcome)}`);
+      for (const role of ['planner.md', 'plan-critic.md']) {
+        if (!existsSync(join(config, 'roles', role))) throw new Error(`R90: init wrote no roles/${role}, which a run drafting its task graph needs`);
+      }
+      const text = await readFile(outcome.envFile, 'utf8');
+      const merged = mergeEnvFile(outcome.envFile, text, { ANTHROPIC_API_KEY: 'sk-ant-by-hand', FACTORY_GIT_TOKEN: 'git-token-by-hand' });
+      if (!merged.ok) throw new Error(`R90: the host refuses init's environment file: ${merged.problems.join('; ')}`);
+      const startup = await checkStartup(merged.env, undefined, { uids: false }, () => Promise.resolve(null));
+      if (!startup.ok) throw new Error(`R90: the host's start-up refuses init's configuration: ${startup.problems.join('; ')}`);
+      const loaded = await loadPolicyFile(startup.settings.policyFile);
+      if (!loaded.ok) throw new Error(`R90: init's policy does not load: ${JSON.stringify(loaded)}`);
+
+      // The bound is held, not only its presence: a default that grants more is one people run with (D-R90-02).
+      const planning = loaded.policy.planning;
+      if (planning === null) throw new Error("R90: init's policy grants no planning, so --draft-plan is refused on a first run");
+      if (planning.maxBuildTasks !== 1 || planning.roles.join(',') !== 'builder') {
+        throw new Error(`R90: init's policy bounds a drafted graph at ${String(planning.maxBuildTasks)} build task(s) under ${JSON.stringify(planning.roles)}, not one under builder`);
+      }
+      const scopes = new Map(Object.entries(loaded.policy.roles));
+      for (const role of ['planner', 'plan-critic']) {
+        const scope = scopes.get(role);
+        if (scope === undefined) throw new Error(`R90: init's policy seats no ${role}`);
+        if (scope.stations.join(',') !== 'plan') throw new Error(`R90: init's policy seats the ${role} at ${JSON.stringify(scope.stations)}, not at plan alone`);
+        if (scope.network.egress !== 'none') throw new Error(`R90: init's policy gives the ${role} egress ${JSON.stringify(scope.network.egress)}`);
+      }
+
+      const request = async (policy: RunRequest['policy'], runId: string, taskGraph: string): Promise<RunRequest> => ({
+        runId: runId as RunRequest['runId'],
+        baseCommit, requestedLevel: 1, workspace: dirs.artifacts, policy,
+        roles: startup.settings.rolesDirectory, rubrics: startup.settings.rubricsDirectory,
+        components: await exampleGraph(dirs, base), approvedCostUsd: null, readiness: RIG_READINESS,
+        intent: { text: 'Add a multiply(a, b) function to src/math.ts that returns the product.', from: 'principal' },
+        artifacts: { spec: 'draft', acceptanceTests: 'draft', verificationManifest: '.factory/verify.json', taskGraph },
+      });
+      const drafted = await startRun(await request(loaded.policy, 'r90-init-drafted', 'draft'));
+      if (drafted.ok || drafted.reason !== 'cost-unapproved') throw new Error(`R90: a run from init's files drafting its task graph was answered ${JSON.stringify(drafted)}, not with the cost to approve`);
+      const supplied = await startRun(await request(loaded.policy, 'r90-init-supplied', '.factory/graph.json'));
+      if (supplied.ok || supplied.reason !== 'cost-unapproved') throw new Error(`R90: a run from init's files with its graph supplied was answered ${JSON.stringify(supplied)}, not with the cost to approve`);
+      // One build task either way, so what the drafted run adds is the planner and its critic and nothing else.
+      if (!(drafted.worstCase.usd > supplied.worstCase.usd)) {
+        throw new Error(`R90: the drafted run's worst case, ${String(drafted.worstCase.usd)}, does not count a planner and a critic over the supplied graph's ${String(supplied.worstCase.usd)}`);
+      }
+
+      // Control: the grant is what admits it. The same policy file without the key refuses the same run.
+      const policyText = await readFile(startup.settings.policyFile, 'utf8');
+      const without = policyText.split('\n').filter((line) => !line.startsWith('planning:')).join('\n');
+      if (without === policyText) throw new Error("R90 control: init's policy holds no line starting 'planning:' to remove");
+      const bare = join(base, 'policy-without-planning.yaml');
+      await writeFile(bare, without);
+      const ungranted = await loadPolicyFile(bare);
+      if (!ungranted.ok) throw new Error(`R90 control: the policy without its planning key does not load: ${JSON.stringify(ungranted)}`);
+      const refused = await startRun(await request(ungranted.policy, 'r90-init-ungranted', 'draft'));
+      if (refused.ok || refused.reason !== 'policy-refused' || refused.station !== 'plan' || refused.refusal.reason !== 'capability-missing') {
+        throw new Error(`R90 control: without the planning key the drafted run was answered ${JSON.stringify(refused)}, not refused for the missing grant`);
+      }
+    });
+  },
+});
+
 export const R36B_I5: readonly LocalAssertion[] = [INIT_SETUP_ADMITTED, INIT_REFUSES_UNSUPPORTED_STACK, INIT_REFUSES_TO_OVERWRITE, HOST_REFUSES_MISSING_CONTAINER_USER];
+export const R90_I4: readonly LocalAssertion[] = [INIT_SETUP_GRANTS_PLANNING];
