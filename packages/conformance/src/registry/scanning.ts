@@ -260,7 +260,7 @@ const EMPTY_RULES_REAL_SCANNERS = runtime({
         const check: SecurityCheckSpec = { id: kind, kind, image: kind === 'secret-scan' ? SECRET_SCAN_IMAGE : STATIC_ANALYSIS_IMAGE, config, required: true, timeoutMs: 300_000 };
         const outcome = await scanTree({
           sandbox: provider, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
-          check, scanner: scannerFor(kind, SCANNERS), limits: { cpus: 1, memoryMb: 1024, pids: 256 }, user, installed: [], stack: tree,
+          check, scanner: scannerFor(kind, SCANNERS), limits: { cpus: 1, memoryMb: 1024, pids: 256 }, user, installed: [],
         });
         // A report without the secret the runtime seeded is a scan that ran and could find nothing (R80).
         if (!outcome.ok && outcome.reason.includes('did not report the secret the runtime seeded')) return 'could-not-find';

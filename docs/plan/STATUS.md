@@ -124,7 +124,7 @@ node scripts/unit-status.ts
 | R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | done |
 | R83 | A security scan that read part of the tree is refused | M2 | R80 | done |
 | R84 | The install runs pnpm 12, and the line runs on this repository | M2 | R45 | done |
-| R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path | M2 | R83 | **open** |
+| R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path | M2 | R83 | done |
 | R86 | The paid benchmark run takes its harness and its cap from the base branch | M2 | R78 | **open** |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else | M2 | R84 | **open** |
 | R88 | Hosts a build or a generation step may reach, granted by policy | M2 | R43, R34 | **open** |
@@ -138,3 +138,7 @@ node scripts/unit-status.ts
 | R96 | A delivery refused before it is parsed is answered every time | M2 | — | **open** |
 | R97 | Admission reads a run's artifacts only from inside the workspace | M2 | R64 | **open** |
 | R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | **open** |
+| R99 | What a second model family adds to review is measured against a same-family reviewer | M2 | — | **open** |
+| R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded | M2 | P13, R6 | **open** |
+| R101 | The policy names the family that reviews | M2 | R9, R14 | **open** |
+| R102 | Driver: a Google model | M2 | P5, P10, P12, P13, R23 | **open** |

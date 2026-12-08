@@ -47,11 +47,11 @@ function leftUnread(reason: string | undefined, file: string): boolean {
 const UNREAD_SOURCE_IS_REFUSED = runtime({
   id: 'I5.static-analysis-that-left-a-source-file-unread-is-refused',
   title:
-    "the pinned Semgrep, run by the runtime with rules that read some of a tree's source and leave one source file out of what it scanned, is refused naming the scanner and a file it did not read: rules for TypeScript over a tree that also holds a .js file, rules for Node.js over a tree that also declares Python, a rule whose own paths exclude a file, .mts and .cts files under language rules alone, an extension in another case, and Python source under a manifest in a subdirectory, whether the tree that names the stack holds that manifest or only the scanned tree does; each of those trees under rules that read every source file is not refused, the rule set init writes over the .mts and .cts tree among them, where it reports eval in both (needs Docker)",
+    "the pinned Semgrep, run by the runtime with rules that read some of a tree's source and leave one source file out of what it scanned, is refused naming the scanner and a file it did not read: rules for TypeScript over a tree that also holds a .js file, rules for Node.js over a tree that also declares Python, a rule whose own paths exclude a file, .mts and .cts files under language rules alone, an extension in another case, and Python source under a manifest in a subdirectory; each of those trees under rules that read every source file is not refused, the rule set init writes over the .mts and .cts tree among them, where it reports eval in both (needs Docker)",
   timeoutMs: 1_800_000,
   run: async () => {
     const { stackManifest } = await api();
-    const initRules = (stackManifest('node').checks as ReadonlyArray<{ kind?: unknown; config?: unknown }>).find((c) => c.kind === 'static-analysis')?.config;
+    const initRules = (stackManifest().checks as ReadonlyArray<{ kind?: unknown; config?: unknown }>).find((c) => c.kind === 'static-analysis')?.config;
     if (typeof initRules !== 'string') throw new Error('R83: init writes no static-analysis rules for Node.js');
     await withProvider('conformance-r83-source-', async (provider, _dirs, base) => {
       const node = { 'package.json': NODE_MANIFEST, 'src/app.ts': EVAL_TS };
@@ -62,8 +62,6 @@ const UNREAD_SOURCE_IS_REFUSED = runtime({
         excluded: { 'package.json': NODE_MANIFEST, 'src/a.ts': EVAL_TS, 'src/b.ts': EVAL_TS },
         module: { ...node, 'legacy.cts': EVAL_MODULE, 'src/mod.mts': EVAL_MODULE, 'vitest.config.mts': EVAL_MODULE },
         cased: { ...node, 'src/UP.TS': EVAL_TS },
-        // The base of a change that adds the service: it names Node.js alone.
-        nodeOnly: node,
       };
       const roots = new Map<string, string>();
       for (const [name, files] of Object.entries(trees)) roots.set(name, await lay(join(base, name), files));
@@ -72,8 +70,8 @@ const UNREAD_SOURCE_IS_REFUSED = runtime({
         if (path === undefined) throw new Error(`R83: no tree ${name}`);
         return path;
       };
-      // [label, tree, rules, the file a refusal names or null where the scan is admitted, the tree that names the stack]
-      const cases: ReadonlyArray<readonly [string, string, string, string | null, string?]> = [
+      // [label, tree, rules, the file a refusal names or null where the scan is admitted]
+      const cases: ReadonlyArray<readonly [string, string, string, string | null]> = [
         ['typescript rules over a tree holding a .js file', 'two', TYPESCRIPT, 'eslint.config.js'],
         ['node rules over the same tree', 'two', NODE_LANGUAGES, null],
         ['node rules over a tree that declares python too', 'mixed', NODE_LANGUAGES, 'tool.py'],
@@ -81,15 +79,14 @@ const UNREAD_SOURCE_IS_REFUSED = runtime({
         ['rules for every language over the same tree', 'mixed', EVERY_LANGUAGE, null],
         ['node rules over python under a manifest in a subdirectory', 'service', NODE_LANGUAGES, 'services/api/app.py'],
         ['rules for every language over the same tree', 'service', EVERY_LANGUAGE, null],
-        ['node rules over a service the scanned tree alone declares', 'service', NODE_LANGUAGES, 'services/api/app.py', 'nodeOnly'],
-        ['a rule whose paths exclude one file', 'excluded', ONE_FILE_EXCLUDED, 'src/b.ts'],
+                ['a rule whose paths exclude one file', 'excluded', ONE_FILE_EXCLUDED, 'src/b.ts'],
         ['typescript rules over the same tree', 'excluded', TYPESCRIPT, null],
         ['node rules over .mts and .cts files', 'module', NODE_LANGUAGES, 'legacy.cts'],
         ["init's rules over the same tree", 'module', initRules, null],
         ['node rules over an extension in another case', 'cased', NODE_LANGUAGES, 'src/UP.TS'],
       ];
-      for (const [index, [label, tree, rules, unread, stack]] of cases.entries()) {
-        const outcome = await scan(provider, join(base, `scratch-${String(index)}`), root(tree), 'static-analysis', rules, stack === undefined ? undefined : root(stack));
+      for (const [index, [label, tree, rules, unread]] of cases.entries()) {
+        const outcome = await scan(provider, join(base, `scratch-${String(index)}`), root(tree), 'static-analysis', rules);
         if (outcome.ok !== (unread === null)) throw new Error(`I5: ${label} was ${outcome.ok ? 'read as a scan' : `refused: ${outcome.reason}`}`);
         if (!outcome.ok && unread !== null && !leftUnread(outcome.reason, unread)) throw new Error(`I5: the refusal of ${label} does not name the scanner and ${unread}: ${outcome.reason}`);
         if (outcome.ok && rules === initRules && JSON.stringify(outcome.paths) !== '["legacy.cts","src/app.ts","src/mod.mts","vitest.config.mts"]') {

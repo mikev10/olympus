@@ -69,14 +69,14 @@ export async function lay(root: string, files: Files): Promise<string> {
 
 type Scanned = { ok: true; paths: string[]; stored: string } | { ok: false; reason: string };
 
-/** `kind`'s pinned scanner over `tree` through the runtime's own scan, on a real daemon. `stack` is the tree that names the stack beside it: the tree itself where none is given. */
-export async function scan(provider: SandboxProvider, scratch: string, tree: string, kind: SecurityCheckSpec['kind'], config: string | null, stack: string = tree): Promise<Scanned> {
+/** `kind`'s pinned scanner over `tree` through the runtime's own scan, on a real daemon. */
+export async function scan(provider: SandboxProvider, scratch: string, tree: string, kind: SecurityCheckSpec['kind'], config: string | null): Promise<Scanned> {
   const { scanTree, SCANNERS, scannerFor } = await api();
   const scanner = scannerFor(kind, SCANNERS);
   const check: SecurityCheckSpec = { id: kind, kind, image: scanner.image, config, required: true, timeoutMs: 300_000 };
   const outcome = await scanTree({
     sandbox: provider, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
-    check, scanner, limits: LIMITS, user: USER, installed: [], stack,
+    check, scanner, limits: LIMITS, user: USER, installed: [],
   });
   if (!outcome.ok) return { ok: false, reason: outcome.reason };
   if (outcome.result.findings === null) throw new Error(`R80: the ${kind} scan over ${JSON.stringify(config)} wrote no whole report (exit ${String(outcome.result.exitCode)})`);

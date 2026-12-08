@@ -4,11 +4,11 @@
  * The line runs every security check through it, at the base and at
  * `verify`, and records the egress it returns.
  */
-import { cp, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, relative, sep } from 'node:path';
-import { stackSource, type ScannedSecret, type SecurityScanner } from '@olympus-ai/adapters';
+import { namesSourceInterpreter, SCAN_SET_ASIDE_DIR, SOURCE_EXTENSIONS, type ScannedSecret, type SecurityScanner } from '@olympus-ai/adapters';
 import type { CheckResult, Finding, SecurityCheckSpec } from '@olympus-ai/integrity';
-import type { EgressLog, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
+import type { EgressLog, ExecResult, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
 import { renderFindings } from './security.js';
 
 /** Where a security check's rules are mounted in its sandbox, beside the tree at `/workspace` and outside it. */
@@ -18,7 +18,7 @@ export interface ScanOptions {
   readonly sandbox: SandboxProvider;
   /** The tree the check judges. It is copied, never mounted. */
   readonly tree: string;
-  /** A directory the runtime owns and nothing else uses: the copy and the rules are written under it, and it is removed when the scan ends. */
+  /** A directory the runtime owns and nothing else uses: the copy, the rules and the proof are written under it, and it is removed when the scan ends. */
   readonly scratch: { readonly dir: string; readonly tree: string; readonly config: string };
   readonly check: SecurityCheckSpec;
   readonly scanner: SecurityScanner;
@@ -32,22 +32,13 @@ export interface ScanOptions {
    * scanned whatever it is called (R36b review, codex-1 and gemini-1).
    */
   readonly installed: readonly string[];
-  /**
-   * A tree whose manifests name the stack a static-analysis scan must have
-   * read source of, beside the scanned tree's own: the run's base for the
-   * line, which no task writes, and the scanned tree itself where nothing
-   * but the runtime wrote it. Never the tree a change wrote alone, or
-   * removing a manifest there would turn the check off (R80 review, codex-2
-   * and gemini-4). The scanned tree's manifests count too, so a change can
-   * add a stack and never remove one (R83).
-   */
-  readonly stack: string;
 }
 
 /**
- * `at: 'exec'` is a scan whose sandbox existed and that produced nothing to
- * judge: it could not be run, or it ran to a report that shows it could find
- * nothing (R80). Either way it names why, and carries the sandbox's egress.
+ * `at: 'exec'` is a scan one of whose sandboxes existed and that produced
+ * nothing to judge: it could not be run, or it ran to a report that shows it
+ * could find nothing (R80). Either way it names why, and carries the egress
+ * of every sandbox the scan had.
  */
 export type ScanOutcome =
   | { readonly ok: true; readonly result: CheckResult; readonly egress: EgressLog }
@@ -114,42 +105,75 @@ async function copyScanned(source: string, target: string, installed: readonly s
   });
 }
 
-/**
- * Every regular file and link under `root` whose extension is one of `extensions`
- * whatever its case, as `/`-separated paths relative to it, sorted. A file
- * named `UP.TS` is source as `up.ts` is (R83). A link is never followed, and
- * one named as source is source: the copy holds it as a link, a runtime can
- * load it by that name, and a scanner that follows no link never lists it,
- * so a tree that holds one is refused (R83 review, gemini-4).
- */
-async function filesWith(root: string, extensions: readonly string[]): Promise<string[]> {
-  const wanted = new Set(extensions);
-  const found: string[] = [];
+/** One entry under a tree: its `/`-separated path from the root, and whether it is a link. */
+interface Entry {
+  readonly path: string;
+  readonly link: boolean;
+}
+
+/** Every regular file and link under `root`, sorted by path. A link is listed and never followed. */
+async function entriesOf(root: string): Promise<Entry[]> {
+  const found: Entry[] = [];
   const visit = async (dir: string): Promise<void> => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) await visit(path);
-      else if ((entry.isFile() || entry.isSymbolicLink()) && wanted.has(extname(entry.name).toLowerCase())) found.push(relative(root, path).split(sep).join('/'));
+      else if (entry.isFile() || entry.isSymbolicLink()) found.push({ path: relative(root, path).split(sep).join('/'), link: entry.isSymbolicLink() });
     }
   };
-  if (wanted.size > 0) await visit(root);
-  return found.sort();
+  await visit(root);
+  return found.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+/** The first line of the file at `path`, or of as much of it as the first 256 bytes hold. */
+async function firstLine(path: string): Promise<string> {
+  const file = await open(path, 'r');
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(256), 0, 256, 0);
+    return buffer.subarray(0, bytesRead).toString('latin1').split(/\r?\n/)[0] ?? '';
+  } finally {
+    await file.close();
+  }
+}
+
+/**
+ * The source under `root`, as sorted `/`-separated paths: every file and
+ * link whose extension is one the runtime knows, whatever its case, and
+ * every other file whose first line names an interpreter of one, with no
+ * extension or with one the runtime does not know (R85, D-R85-05, D-R85-17). No manifest is read: a `.py` script in a repository with
+ * only a `package.json` is source, and so is `bin/cli` with `#!/usr/bin/env
+ * node`. A file named `UP.TS` is source as `up.ts` is (R83). A link named as
+ * source is source: the copy holds it as a link, a runtime can load it by
+ * that name, and a scanner that follows no link never lists it, so a tree
+ * that holds one is refused (R83 review, gemini-4).
+ */
+async function sourceIn(root: string): Promise<string[]> {
+  const known = new Set(SOURCE_EXTENSIONS);
+  const source: string[] = [];
+  for (const entry of await entriesOf(root)) {
+    const extension = extname(entry.path).toLowerCase();
+    if (known.has(extension)) source.push(entry.path);
+    else if (!entry.link && namesSourceInterpreter(await firstLine(join(root, ...entry.path.split('/'))))) source.push(entry.path);
+  }
+  return source;
 }
 
 type Proof = NonNullable<SecurityScanner['proof']>;
 
-/** The entry at the root of `tree` that one of the proof's files would be written at or under, by lower case, or undefined where the tree holds none. */
-async function proofClash(tree: string, proof: Proof): Promise<string | undefined> {
+/** The entry at the root of `tree` that one of `paths` would be written at or under, by lower case, or undefined where the tree holds none. */
+async function rootClash(tree: string, paths: readonly string[]): Promise<string | undefined> {
   const held = new Set((await readdir(tree)).map((name) => name.toLowerCase()));
-  return [...new Set(proof.files.map((file) => file.split('/')[0] ?? file))].find((name) => held.has(name.toLowerCase()));
+  return [...new Set(paths.map((path) => path.split('/')[0] ?? path))].find((name) => held.has(name.toLowerCase()));
 }
 
-/** Writes the proof's secret at each of its files under `tree`, none of which the tree holds. */
-async function seedProof(tree: string, proof: Proof): Promise<void> {
-  for (const file of proof.files) {
-    const path = join(tree, ...file.split('/'));
+/** A tree of the runtime's own at `root` holding `text` at each of `paths`. */
+async function layProof(root: string, paths: readonly string[], text: string): Promise<void> {
+  await rm(root, { recursive: true, force: true });
+  await mkdir(root, { recursive: true });
+  for (const file of paths) {
+    const path = join(root, ...file.split('/'));
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, proof.text, { flag: 'wx' });
+    await writeFile(path, text, { flag: 'wx' });
   }
 }
 
@@ -159,143 +183,294 @@ function named(scanner: SecurityScanner): string {
 }
 
 /**
- * Why a completed scan shows its scanner could have found nothing in some
- * part of the tree, or undefined where it does not (R80, R83, I5). A secret
- * scanner whose report lacks the seeded secret at any one of the files the
- * runtime seeded ran rules that cannot find, there, what its default rules
- * report: at the root, none at all; under the seeded directory, none in a
- * subdirectory or in a file of that extension. A static-analysis scanner
- * whose report does not say what it scanned, or leaves out a source file
- * the copy holds, did not read that code. Each is read from the scanner's
- * own report, never from its exit code, and neither judges what a rule
- * matches.
+ * Why a report over the runtime's proof shows its scanner could find nothing
+ * at one of the files the runtime always seeds, or undefined where it found
+ * the secret at each (R80, R83, I5): at the root, no rule finds what the
+ * default rules report; under the seeded directory, none in a subdirectory
+ * or in a file of that extension. Another finding at a seeded file proves
+ * nothing (codex-3).
  *
  * A seeded file is described and not named: the reason is stored, and no
  * seeded path is in anything stored (R80).
  */
-export function unableToFind(scanner: SecurityScanner, stdout: string, findings: readonly Finding[], source: readonly string[]): string | undefined {
+export function unableToFind(scanner: SecurityScanner, findings: readonly Finding[]): string | undefined {
   const { proof } = scanner;
-  if (proof !== null) {
-    const unreported = proof.files.find((file) => !findings.some((f) => f.location.path === file && f.fingerprint === proof.fingerprint));
-    if (unreported !== undefined && !unreported.includes('/')) {
-      return `${named(scanner)} did not report the secret the runtime seeded in the copy it scanned; rules that cannot find it cannot show the tree holds none`;
+  if (proof === null) return undefined;
+  const unreported = proof.files.find((file) => !findings.some((f) => f.location.path === file && f.fingerprint === proof.fingerprint));
+  if (unreported === undefined) return undefined;
+  if (!unreported.includes('/')) {
+    return `${named(scanner)} did not report the secret the runtime seeded in the copy it scanned; rules that cannot find it cannot show the tree holds none`;
+  }
+  return `${named(scanner)} did not report the secret the runtime seeded in a ${extname(unreported)} file under a directory of the copy it scanned; a path its rules allow hides such a file, and a scan that read part of the tree cannot show the rest holds none`;
+}
+
+/** The logs of every sandbox one scan had, as one. */
+function joined(logs: readonly EgressLog[]): EgressLog {
+  const proxied = logs.flatMap((log) => (log.kind === 'proxied' ? [log] : []));
+  return proxied.length === 0 ? { kind: 'none' } : { kind: 'proxied', connections: proxied.flatMap((log) => log.connections) };
+}
+
+type Ran = { readonly ok: true; readonly exec: ExecResult; readonly startedAt: string } | { readonly ok: false; readonly reason: string };
+type Refused = { readonly ok: false; readonly at: 'provision'; readonly reason: string } | { readonly ok: false; readonly at: 'exec'; readonly reason: string; readonly egress: EgressLog };
+
+/**
+ * The scanner's runs for one scan. Each is a sandbox of its own with one
+ * tree at `/workspace` and one rule set beside it, in the image the check
+ * pins, with no egress, run with the scanner declaration's arguments and
+ * never the manifest's. A path allowlist matches a path from the root a
+ * scanner is run in, and `exec` takes no working directory, so a second tree
+ * is a second sandbox (D-R85-01). Every rule set is written under the same
+ * name, since a scanner may name a rule by the file that holds it.
+ */
+class Runs {
+  readonly #logs: EgressLog[] = [];
+  #count = 0;
+  constructor(private readonly options: Pick<ScanOptions, 'sandbox' | 'scratch' | 'check' | 'scanner' | 'limits' | 'user'>) {}
+
+  async run(tree: string, rules: string): Promise<Ran> {
+    const { sandbox, scratch, check, scanner, limits, user } = this.options;
+    const config = join(scratch.config, String(this.#count));
+    this.#count += 1;
+    await mkdir(config, { recursive: true });
+    await writeFile(join(config, scanner.configFile), rules);
+    const spec: SandboxSpec = {
+      // The image is the check's pin, never the host's profile; a sandbox that runs no image ignores it.
+      image: check.image,
+      mounts: { workspace: { source: tree, target: '/workspace', mode: 'ro' }, others: [{ source: config, target: SCAN_CONFIG, mode: 'ro' }] },
+      egress: { mode: 'deny-all', allow: [] },
+      limits: limits === null ? { cpus: 0, memoryMb: 0, pids: 0, wallClockMs: check.timeoutMs } : { ...limits, wallClockMs: check.timeoutMs },
+      user: { ...user },
+    };
+    let handle: SandboxHandle;
+    try {
+      handle = await sandbox.provision(spec);
+    } catch (error) {
+      return { ok: false, reason: `its sandbox could not be provisioned: ${describe(error)}` };
     }
-    if (unreported !== undefined) {
-      return `${named(scanner)} did not report the secret the runtime seeded in a ${extname(unreported)} file under a directory of the copy it scanned; a path its rules allow hides such a file, and a scan that read part of the tree cannot show the rest holds none`;
+    try {
+      const startedAt = new Date().toISOString();
+      // A scanner writes caches under its home; the container's own is not the runtime's to assume writable.
+      const exec = await sandbox.exec(handle, [...scanner.invocation(`${SCAN_CONFIG}/${scanner.configFile}`)], { env: { HOME: '/tmp' } });
+      return { ok: true, exec, startedAt };
+    } catch (error) {
+      return { ok: false, reason: describe(error) };
+    } finally {
+      // Read after the scan whatever it did, so the caller records it (D-P14-04).
+      this.#logs.push((await sandbox.destroy(handle)).egress);
     }
   }
-  if (scanner.scanned === null) return undefined;
-  const scanned = scanner.scanned(stdout);
-  if (scanned === undefined) return `${named(scanner)} wrote a report that does not say which files it scanned`;
-  const read = new Set(scanned);
-  const unread = source.filter((file) => !read.has(file));
+
+  get egress(): EgressLog {
+    return joined(this.#logs);
+  }
+
+  /** A refusal: with the egress of the sandboxes there were, or before any was. */
+  refuse(reason: string): Refused {
+    return this.#logs.length === 0 ? { ok: false, at: 'provision', reason } : { ok: false, at: 'exec', reason, egress: this.egress };
+  }
+}
+
+/** The findings a completed run reports, or null where it did not run to a whole report: never an empty list (I5). */
+function reported(scanner: SecurityScanner, exec: ExecResult): Finding[] | null {
+  return scanner.completed.includes(exec.exitCode) ? scanner.parse(exec.stdout) ?? null : null;
+}
+
+/** The paths at which `findings` hold the proof's own finding. */
+function provedAt(findings: readonly Finding[], proof: Proof): Set<string> {
+  return new Set(findings.filter((f) => f.fingerprint === proof.fingerprint).map((f) => f.location.path));
+}
+
+/**
+ * Proves a secret scanner at every path the copy holds, before the copy is
+ * scanned (R85, D-R85-03, D-R85-04). The proof is a tree of the runtime's
+ * own: the secret at the path of every file in the copy, beside the files
+ * R80 and R83 seed. It is scanned first under the scanner's default rules.
+ * A path that does not report the secret there is one those rules' own
+ * allowlist hides, such as `go.sum`, a lockfile, or anything under
+ * `node_modules/`, and the file is moved in the copy to a numbered name
+ * under `SCAN_SET_ASIDE_DIR`, so its bytes are scanned. The proof is then
+ * laid for the copy as it stands and scanned under the pinned rules. A path
+ * that does not report the secret now is one the rules hide, a set-aside
+ * name included, and the scan is refused naming the file: a scan that read
+ * part of the tree cannot show the rest holds no secret (I5).
+ *
+ * Returns the refusal, or the files it moved, by the name each now has.
+ */
+async function proveEveryPath(runs: Runs, options: Pick<ScanOptions, 'scratch' | 'scanner'>, proof: Proof, rules: string): Promise<{ readonly refused: string } | { readonly aside: ReadonlyMap<string, string> }> {
+  const { scratch, scanner } = options;
+  const lay = async (name: string, paths: readonly string[]): Promise<string> => {
+    const root = join(scratch.dir, name);
+    await layProof(root, [...paths, ...proof.files], proof.text);
+    return root;
+  };
+  const probe = async (name: string, paths: readonly string[], under: string): Promise<{ readonly refused: string } | { readonly findings: Finding[] }> => {
+    const ran = await runs.run(await lay(name, paths), under);
+    if (!ran.ok) return { refused: ran.reason };
+    const findings = reported(scanner, ran.exec);
+    return findings === null ? { refused: `${named(scanner)} wrote no whole report over the runtime's proof (exit ${String(ran.exec.exitCode)}), so nothing shows what it can find` } : { findings };
+  };
+  // A link is not listed: the scanner reads a file under its own name, and the copy holds a link as a link.
+  let held = (await entriesOf(scratch.tree)).filter((entry) => !entry.link).map((entry) => entry.path);
+  const aside = new Map<string, string>();
+  const first = scanner.defaultConfig ?? rules;
+  let last = await probe('proof-default', held, first);
+  if ('refused' in last) return last;
+  const proved = provedAt(last.findings, proof);
+  const hidden = held.filter((path) => !proved.has(path));
+  for (const [index, path] of hidden.entries()) {
+    const name = `${SCAN_SET_ASIDE_DIR}/${String(index).padStart(6, '0')}`;
+    await mkdir(join(scratch.tree, SCAN_SET_ASIDE_DIR), { recursive: true });
+    await rename(join(scratch.tree, ...path.split('/')), join(scratch.tree, ...name.split('/')));
+    aside.set(name, path);
+  }
+  if (hidden.length > 0 || rules !== first) {
+    const moved = new Set(hidden);
+    held = [...held.filter((path) => !moved.has(path)), ...aside.keys()];
+    last = await probe('proof-pinned', held, rules);
+    if ('refused' in last) return last;
+  }
+  const unable = unableToFind(scanner, last.findings);
+  if (unable !== undefined) return { refused: unable };
+  const shown = provedAt(last.findings, proof);
+  const unproved = held.filter((path) => !shown.has(path)).map((path) => aside.get(path) ?? path).sort();
+  if (unproved.length > 0) {
+    return { refused: `${named(scanner)} did not report the secret the runtime put at ${String(unproved.length)} of the ${String(held.length)} paths the tree holds, ${unproved[0] ?? ''} among them; a path its rules allow hides each, and a scan that read part of the tree cannot show the rest holds none` };
+  }
+  return { aside };
+}
+
+/** A check's result from the runs that made it: the first run's start, the last run's exit, and every run's time and stderr. */
+function resultOf(check: SecurityCheckSpec, ran: ReadonlyArray<Extract<Ran, { ok: true }>>, findings: Finding[] | null): CheckResult {
+  const last = ran.at(-1);
+  return {
+    checkId: check.id,
+    exitCode: last?.exec.exitCode ?? 0,
+    stdout: renderFindings(findings),
+    stderr: ran.map((r) => r.exec.stderr).filter((text) => text !== '').join('\n'),
+    suiteCount: null,
+    expectation: null,
+    findings,
+    property: null,
+    tests: null,
+    durationMs: ran.reduce((total, r) => total + r.exec.durationMs, 0),
+    startedAt: ran[0]?.startedAt ?? new Date().toISOString(),
+  };
+}
+
+/**
+ * Why static-analysis reports leave source of the tree uncovered, or
+ * undefined where every source file was read by a rule that could (R80, R83,
+ * R85, I5). `language` is what the language rules scanned and `text` what
+ * the text rules did; `readable` says whether a language rule can read a
+ * file, and is asked only of a file the text rules alone read.
+ */
+async function uncovered(scanner: SecurityScanner, source: readonly string[], language: ReadonlySet<string>, text: ReadonlySet<string>, readable: () => Promise<ReadonlySet<string> | string>): Promise<string | undefined> {
+  const unparsed = source.filter((file) => !language.has(file));
+  const unread = unparsed.filter((file) => !text.has(file));
   if (unread.length > 0 && unread.length === source.length) {
     return `${named(scanner)} scanned none of the ${String(source.length)} source files the tree holds, ${source[0] ?? ''} among them; its rules cover no source of this stack, and a scan that read no source finds nothing`;
   }
   if (unread.length > 0) {
     return `${named(scanner)} did not scan ${String(unread.length)} of the ${String(source.length)} source files the tree holds, ${unread[0] ?? ''} among them; its rules leave that source unread, and a scan that read part of the tree cannot show the rest holds nothing`;
   }
-  return undefined;
+  if (unparsed.length === 0) return undefined;
+  const can = await readable();
+  if (typeof can === 'string') return can;
+  const held = unparsed.filter((file) => can.has(file));
+  if (held.length === 0) return undefined;
+  return `${named(scanner)} ran no rule of its own language over ${String(held.length)} of the ${String(source.length)} source files the tree holds, ${held[0] ?? ''} among them; a rule that reads every file as text read each, which does not stand in for a rule that parses it, and a scan that read part of the tree cannot show the rest holds nothing`;
 }
 
 /**
  * Runs the check's scanner over a copy of `tree` with every file the scanner
  * reads from a tree whatever it is told set aside under another name, its
- * bytes still scanned (D-R17-03, D-R17-07), with the locked
- * rules on a second read-only mount, in the image the check pins, with no
- * egress. The arguments are the scanner declaration's, never the
- * manifest's. Its stdout carries what it found, a secret's value included,
- * so the result keeps the runtime's rendering of the findings in its place
- * and the scanner's own output is never returned (D-R17-02). An exit outside
- * the scanner's completed codes, or a report it cannot parse, is findings
+ * bytes still scanned (D-R17-03, D-R17-07), with the locked rules on a
+ * second read-only mount, in the image the check pins, with no egress. Its
+ * stdout carries what it found, a secret's value included, so the result
+ * keeps the runtime's rendering of the findings in its place and the
+ * scanner's own output is never returned (D-R17-02). An exit outside the
+ * scanner's completed codes, or a report it cannot parse, is findings
  * `null`: never an empty list (I5).
  *
- * A scan that could find nothing is refused, never read as clean (R80). The
- * copy holds the scanner's own files in place of the tree's, so it skips
- * nothing it was not told to, and the scanner's proof, a secret its default
- * rules report. A completed report is held to `unableToFind`, and every
- * finding at one of the proof's files is the runtime's own and is removed,
- * so the seeded secret is in no result.
- *
- * Nor is a scan that read part of the tree (R83). Every source file the copy
- * holds must be in a static-analysis report's account of what it scanned,
- * where source is named by the manifests of `stack` and of the copy, at any
- * depth; and the proof is seeded under a directory once for every source
- * extension, so a path allowlist that hides source hides a seed.
+ * A scan that could find nothing is refused, never read as clean (R80), and
+ * so is one that read part of the tree (R83). Each is held to what the tree
+ * holds (R85). A secret scanner is proved at the path of every file before
+ * the copy is scanned (`proveEveryPath`), and a finding at a file it moved
+ * aside is reported at the file's own path. A static-analysis scanner that
+ * declares `coverage` runs its language rules and its text rules as two
+ * scans: every source file must be in the first one's account of what it
+ * scanned, or be one no language rule can read, such as `.mts`, in the
+ * second's. Source is named by the file (`sourceIn`).
  */
 export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
-  const { sandbox, scratch, check, scanner } = options;
+  const { scratch, check, scanner } = options;
   const rules = check.config ?? scanner.defaultConfig;
   // Admission refuses a check with no rules for a scanner that has none of its own.
   if (rules === null) throw new Error(`scan: ${check.kind} check ${check.id} pins no rules, and its scanner has none of its own`);
   await rm(scratch.dir, { recursive: true, force: true });
   await mkdir(scratch.config, { recursive: true });
+  const runs = new Runs(options);
   try {
     await copyScanned(options.tree, scratch.tree, options.installed);
     const clash = await setAsideNamed(scratch.tree, scanner.inTreeConfig);
     if (clash !== undefined) {
       const name = relative(scratch.tree, clash).replace(/\\/g, '/');
-      return { ok: false, at: 'provision', reason: `its copy of the tree could not set ${name} aside: the tree already holds ${name}${SET_ASIDE_SUFFIX}` };
+      return runs.refuse(`its copy of the tree could not set ${name} aside: the tree already holds ${name}${SET_ASIDE_SUFFIX}`);
     }
     const { proof } = scanner;
-    const held = proof === null ? undefined : await proofClash(scratch.tree, proof);
-    if (held !== undefined) {
-      return { ok: false, at: 'provision', reason: `its copy of the tree could not hold the runtime's ${held}: the tree already holds one` };
-    }
+    const held = proof === null ? undefined : await rootClash(scratch.tree, [...proof.files, SCAN_SET_ASIDE_DIR]);
+    if (held !== undefined) return runs.refuse(`its copy of the tree could not hold the runtime's ${held}: the tree already holds one`);
     // After the tree's own were set aside, so each is the only file of its name the scanner reads.
     for (const own of scanner.ownInTree) await writeFile(join(scratch.tree, own.name), own.text, { flag: 'wx' });
-    // Before the proof is written, which is the runtime's and no source of the tree.
-    const source = scanner.scanned === null ? [] : await filesWith(scratch.tree, await stackSource([options.stack, scratch.tree], options.installed));
-    if (proof !== null) await seedProof(scratch.tree, proof);
-    await writeFile(join(scratch.config, scanner.configFile), rules);
-    const spec: SandboxSpec = {
-      // The image is the check's pin, never the host's profile; a sandbox that runs no image ignores it.
-      image: check.image,
-      mounts: { workspace: { source: scratch.tree, target: '/workspace', mode: 'ro' }, others: [{ source: scratch.config, target: SCAN_CONFIG, mode: 'ro' }] },
-      egress: { mode: 'deny-all', allow: [] },
-      limits: options.limits === null ? { cpus: 0, memoryMb: 0, pids: 0, wallClockMs: check.timeoutMs } : { ...options.limits, wallClockMs: check.timeoutMs },
-      user: { ...options.user },
-    };
-    let handle: SandboxHandle;
-    try {
-      handle = await sandbox.provision(spec);
-    } catch (error) {
-      return { ok: false, at: 'provision', reason: `its sandbox could not be provisioned: ${describe(error)}` };
+    // Before anything of the runtime's is moved in the copy: source is the tree's.
+    const source = scanner.scanned === null ? [] : await sourceIn(scratch.tree);
+    let aside: ReadonlyMap<string, string> = new Map();
+    if (proof !== null) {
+      const proved = await proveEveryPath(runs, options, proof, rules);
+      if ('refused' in proved) return runs.refuse(proved.refused);
+      ({ aside } = proved);
     }
-    let outcome: { ok: true; result: CheckResult } | { ok: false; reason: string };
-    let egress: EgressLog;
-    try {
-      const startedAt = new Date().toISOString();
-      try {
-        // A scanner writes caches under its home; the container's own is not the runtime's to assume writable.
-        const exec = await sandbox.exec(handle, [...scanner.invocation(`${SCAN_CONFIG}/${scanner.configFile}`)], { env: { HOME: '/tmp' } });
-        const reported = scanner.completed.includes(exec.exitCode) ? scanner.parse(exec.stdout) ?? null : null;
-        const unable = reported === null ? undefined : unableToFind(scanner, exec.stdout, reported, source);
-        const findings = reported === null || proof === null ? reported : reported.filter((f) => !proof.files.includes(f.location.path));
-        outcome = unable !== undefined ? { ok: false, reason: unable } : {
-          ok: true,
-          result: {
-            checkId: check.id,
-            exitCode: exec.exitCode,
-            stdout: renderFindings(findings),
-            stderr: exec.stderr,
-            suiteCount: null,
-            expectation: null,
-            findings,
-            property: null,
-            tests: null,
-            durationMs: exec.durationMs,
-            startedAt,
-          },
-        };
-      } catch (error) {
-        outcome = { ok: false, reason: describe(error) };
+
+    const parts = scanner.coverage === null ? { language: rules, text: null } : scanner.coverage.split(rules);
+    if (parts === undefined) return runs.refuse(`${named(scanner)}'s rules could not be read as the rules that parse a language and the rules that read text`);
+    const ran: Array<Extract<Ran, { ok: true }>> = [];
+    const lists: Array<ReadonlySet<string>> = [];
+    let findings: Finding[] | null = [];
+    // Rules of neither kind go to the scanner as they are: what it does with none is its own to say (R47).
+    const each = parts.language === null && parts.text === null ? [rules, null] : [parts.language, parts.text];
+    for (const part of each) {
+      if (part === null) {
+        lists.push(new Set());
+        continue;
       }
-    } finally {
-      // Read after the scan whatever it did, so the caller records it (D-P14-04).
-      ({ egress } = await sandbox.destroy(handle));
+      const pass = await runs.run(scratch.tree, part);
+      if (!pass.ok) return runs.refuse(pass.reason);
+      ran.push(pass);
+      const found = reported(scanner, pass.exec);
+      // A part with no whole report leaves the scan with none.
+      if (found === null) return { ok: true, result: resultOf(check, ran, null), egress: runs.egress };
+      findings = [...findings, ...found];
+      if (scanner.scanned === null) continue;
+      const scanned = scanner.scanned(pass.exec.stdout);
+      if (scanned === undefined) return runs.refuse(`${named(scanner)} wrote a report that does not say which files it scanned`);
+      lists.push(new Set(scanned));
     }
-    return outcome.ok ? { ok: true, result: outcome.result, egress } : { ok: false, at: 'exec', reason: outcome.reason, egress };
+    if (scanner.scanned !== null) {
+      const { coverage, scanned } = scanner;
+      const unable = await uncovered(scanner, source, lists[0] ?? new Set(), lists[1] ?? new Set(), async () => {
+        // A scanner with one account has no rule set to ask, and its account is every rule's.
+        if (coverage === null) return new Set();
+        const pass = await runs.run(scratch.tree, coverage.every);
+        const list = pass.ok && reported(scanner, pass.exec) !== null ? scanned(pass.exec.stdout) : undefined;
+        return list === undefined ? `${named(scanner)} did not say which files a rule of each language reads, so nothing shows the source its text rules read was parsed` : new Set(list);
+      });
+      if (unable !== undefined) return runs.refuse(unable);
+    }
+    const mapped = findings.map((f) => {
+      const own = aside.get(f.location.path);
+      return own === undefined ? f : { ...f, location: { ...f.location, path: own } };
+    });
+    return { ok: true, result: resultOf(check, ran, mapped), egress: runs.egress };
   } finally {
     await rm(scratch.dir, { recursive: true, force: true });
   }
@@ -317,15 +492,16 @@ export type NameScanOutcome =
  * the caller to replace in what it records, and nothing of it is stored
  * here.
  *
- * It is held to what `scanTree` is (R80, R83): the tree holds the scanner's
- * own files and its proof at every file, and a report that does not find
- * the proof at each is a scan that could find nothing there, refused and never read as clean names. The
- * proof's own secret is the runtime's and is not returned. A scanner that
- * does not report what it matched, an exit outside its completed codes, and
- * a report it cannot read are each a scan that did not run (I5).
+ * It is held to what `scanTree` is (R80, R83, R85): the scanner is proved at
+ * the names file's own path and at every file the runtime seeds before the
+ * names are scanned, and a report that does not find the proof at each is a
+ * scan that could find nothing there, refused and never read as clean names.
+ * The tree it scans holds no seed. A scanner that does not report what it
+ * matched, an exit outside its completed codes, and a report it cannot read
+ * are each a scan that did not run (I5).
  */
-export async function scanNames(options: Omit<ScanOptions, 'tree' | 'installed' | 'stack'> & { readonly paths: readonly string[] }): Promise<NameScanOutcome> {
-  const { sandbox, scratch, check, scanner } = options;
+export async function scanNames(options: Omit<ScanOptions, 'tree' | 'installed'> & { readonly paths: readonly string[] }): Promise<NameScanOutcome> {
+  const { scratch, check, scanner } = options;
   const read = scanner.secrets === undefined ? undefined : (stdout: string) => scanner.secrets?.(stdout);
   if (read === undefined) {
     return { ok: false, at: 'provision', reason: `the scanner of ${check.kind} check ${check.id} does not report what it matched, so a path that names a secret could not be redacted` };
@@ -335,50 +511,23 @@ export async function scanNames(options: Omit<ScanOptions, 'tree' | 'installed' 
   if (rules === null) throw new Error(`scan: ${check.kind} check ${check.id} pins no rules, and its scanner has none of its own`);
   await rm(scratch.dir, { recursive: true, force: true });
   await mkdir(scratch.config, { recursive: true });
+  const runs = new Runs(options);
   try {
     await mkdir(scratch.tree, { recursive: true });
     await writeFile(join(scratch.tree, NAMES_FILE), `${options.paths.join('\n')}\n`, { flag: 'wx' });
     for (const own of scanner.ownInTree) await writeFile(join(scratch.tree, own.name), own.text, { flag: 'wx' });
     const { proof } = scanner;
-    // Each file the tree scan seeds, so one configuration is refused by both or by neither (D-R83-02).
-    if (proof !== null) await seedProof(scratch.tree, proof);
-    await writeFile(join(scratch.config, scanner.configFile), rules);
-    const spec: SandboxSpec = {
-      image: check.image,
-      mounts: { workspace: { source: scratch.tree, target: '/workspace', mode: 'ro' }, others: [{ source: scratch.config, target: SCAN_CONFIG, mode: 'ro' }] },
-      egress: { mode: 'deny-all', allow: [] },
-      limits: options.limits === null ? { cpus: 0, memoryMb: 0, pids: 0, wallClockMs: check.timeoutMs } : { ...options.limits, wallClockMs: check.timeoutMs },
-      user: { ...options.user },
-    };
-    let handle: SandboxHandle;
-    try {
-      handle = await sandbox.provision(spec);
-    } catch (error) {
-      return { ok: false, at: 'provision', reason: `its sandbox could not be provisioned: ${describe(error)}` };
+    // As the tree scan is proved, so one configuration is refused by both or by neither (D-R83-02).
+    if (proof !== null) {
+      const proved = await proveEveryPath(runs, options, proof, rules);
+      if ('refused' in proved) return runs.refuse(proved.refused);
     }
-    let outcome: { ok: true; secrets: readonly ScannedSecret[] } | { ok: false; reason: string };
-    let egress: EgressLog;
-    try {
-      try {
-        const exec = await sandbox.exec(handle, [...scanner.invocation(`${SCAN_CONFIG}/${scanner.configFile}`)], { env: { HOME: '/tmp' } });
-        const completed = scanner.completed.includes(exec.exitCode);
-        const reported = completed ? scanner.parse(exec.stdout) : undefined;
-        const secrets = completed ? read(exec.stdout) : undefined;
-        if (reported === undefined || secrets === undefined) {
-          outcome = { ok: false, reason: 'the scanner wrote no report of the changed paths the runtime could read' };
-        } else {
-          // The names file is no source of any stack, so only the proof is asked of the report.
-          const unable = unableToFind({ ...scanner, scanned: null }, exec.stdout, reported, []);
-          outcome = unable !== undefined ? { ok: false, reason: unable } : { ok: true, secrets: proof === null ? secrets : secrets.filter((s) => s.fingerprint !== proof.fingerprint) };
-        }
-      } catch (error) {
-        outcome = { ok: false, reason: describe(error) };
-      }
-    } finally {
-      // Read after the scan whatever it did, so the caller records it (D-P14-04).
-      ({ egress } = await sandbox.destroy(handle));
-    }
-    return outcome.ok ? { ok: true, secrets: outcome.secrets, egress } : { ok: false, at: 'exec', reason: outcome.reason, egress };
+    const pass = await runs.run(scratch.tree, rules);
+    if (!pass.ok) return runs.refuse(pass.reason);
+    const completed = scanner.completed.includes(pass.exec.exitCode);
+    const secrets = completed && scanner.parse(pass.exec.stdout) !== undefined ? read(pass.exec.stdout) : undefined;
+    if (secrets === undefined) return runs.refuse('the scanner wrote no report of the changed paths the runtime could read');
+    return { ok: true, secrets, egress: runs.egress };
   } finally {
     await rm(scratch.dir, { recursive: true, force: true });
   }
