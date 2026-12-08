@@ -100,6 +100,15 @@ clean room:
   `invocation.attempts`, and one run can take several minutes longer for it.
   Do not rerun a family because a flex request was refused: the runner has
   already gone on.
+- **Gemini through the subscription.** Where the Antigravity CLI (`agy`) is
+  installed and the payload is at most 180,000 bytes, the runner first sends
+  the review through it, signed in to the maintainer's Google subscription, to
+  the same model at the same thinking level, and nothing is billed. The model
+  runs as an agent with no tools, in a scratch home and work folder. The run is
+  kept only if it counts; anything else is printed, recorded as the first of
+  `invocation.attempts`, and followed by the API call, so it needs no rerun. A
+  kept run's manifest has `invocation.kind` `agent` and a `cleanRoom`
+  listing. `GEMINI_TRANSPORT=api` skips the subscription for one run.
 
 Give the runner the unit and the family and nothing else; `--dry-run` is its
 only flag, and it sends nothing. It refuses on its own terms — an absent,
@@ -255,7 +264,7 @@ Next: /triage-review <UNIT>
 ```
 
 The runner prints what each Gemini call cost, from the token counts Google
-reported for it, at the tier Google reported, flex or standard. Copy that line; do not work a figure out. A run that failed
+reported for it, at the tier Google reported, flex or standard, or that nothing was billed for a run kept from the subscription. Copy that line; do not work a figure out. A run that failed
 before the model ran prints that the cost is not known, and that is what the
 report says.
 
