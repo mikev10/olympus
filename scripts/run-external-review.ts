@@ -1219,23 +1219,26 @@ async function runCodex(
   }
 }
 
-/** Why the subscription is not tried for this run, or null when it is. Sends
- *  nothing and builds nothing, so the dry run can print it. */
-function subscriptionSkip(
+type SubscriptionRoute = { readonly skip: string } | { readonly agy: string };
+
+/**
+ * Why the subscription is not tried for this run, or where its CLI is. Sends
+ * nothing and builds nothing, so the dry run can print it. Throws where the
+ * maintainer named a CLI that is not there: an `AGY_BIN` with no file is a
+ * mistake in the setup, and going on to the paid call would hide it behind a
+ * bill (D-TOOLING-36). A CLI that is simply not installed is a skip.
+ */
+function subscriptionRoute(
   p: Prepared,
   env: Readonly<Record<string, string>>,
   deps: RunnerDeps,
-): { readonly skip: string } | { readonly agy: string } {
+): SubscriptionRoute {
   if (env.GEMINI_TRANSPORT === 'api') return { skip: 'GEMINI_TRANSPORT is api' };
   if (p.payloadBytes > SUBSCRIPTION_PAYLOAD_BYTES) {
     return { skip: `the payload is over the ${String(SUBSCRIPTION_PAYLOAD_BYTES)} bytes the Antigravity CLI takes whole` };
   }
-  try {
-    const agy = deps.resolveAgy();
-    return agy === null ? { skip: 'the Antigravity CLI is not installed' } : { agy };
-  } catch (err) {
-    return { skip: printable(messageOf(err), env) };
-  }
+  const agy = deps.resolveAgy();
+  return agy === null ? { skip: 'the Antigravity CLI is not installed' } : { agy };
 }
 
 /** Why a subscription run would not count, in words for the run's output. */
@@ -1244,8 +1247,10 @@ function subscriptionFailure(result: CliResult | null, parsed: AgyResult | null,
   if (result.timedOut) return 'it ran out of time';
   if (result.exitCode !== 0) return `the Antigravity CLI exited ${String(result.exitCode)}`;
   if (parsed.toolSteps !== 0) return `the model reached for tools (${parsed.toolNames.join(', ')})`;
+  if (parsed.faults.length !== 0) return parsed.faults.join('; ');
   if (parsed.status !== 'SUCCESS') return `the result was ${parsed.status ?? 'missing'}`;
   if (parsed.reply === null) return 'there was no reply';
+  if (parsed.model !== AGY_MODEL) return `the CLI answered as ${parsed.model ?? 'no model it named'}, not ${AGY_MODEL}`;
   return `the run would be ${manifest?.outcome ?? 'FAILED'}`;
 }
 
@@ -1267,8 +1272,8 @@ async function trySubscription(
   p: Prepared,
   env: Readonly<Record<string, string>>,
   deps: RunnerDeps,
+  where: SubscriptionRoute,
 ): Promise<SubscriptionOutcome> {
-  const where = subscriptionSkip(p, env, deps);
   if ('skip' in where) {
     console.log(`subscription not tried: ${where.skip}`);
     return { kind: 'dropped', attempt: null };
@@ -1342,6 +1347,7 @@ async function trySubscription(
           modelRequested: AGY_MODEL,
           agentSha256: sha256(AGENT_DEFINITION),
           toolSteps: parsed.toolSteps,
+          streamFaults: parsed.faults,
         },
         cleanRoom,
         // The CLI exits 0 for a turn that ended badly, so a result that is not
@@ -1407,8 +1413,12 @@ async function runGemini(
   // Step 6: nothing local is loaded, so there is no clean room to build.
   let cliVersion: string;
   const request = geminiRequest(p.payload);
+  let where: SubscriptionRoute;
   try {
     cliVersion = geminiApiVersion(request.url);
+    // Before the dry run prints and before an earlier attempt's files are
+    // moved, so a setup that is wrong changes nothing and sends nothing.
+    where = subscriptionRoute(p, env, deps);
   } catch (err) {
     return refuse(err, env);
   }
@@ -1422,7 +1432,6 @@ async function runGemini(
     console.log(`  api version     ${cliVersion}`);
     console.log(`  header names    ${request.headerNames.join(', ')}`);
     const estimate = estimateGeminiCost(p.payloadBytes);
-    const where = subscriptionSkip(p, env, deps);
     console.log(
       'skip' in where
         ? `  subscription    not tried: ${where.skip}`
@@ -1449,7 +1458,7 @@ async function runGemini(
   if (archiveBeforeEgress(p, false, env, deps) === null) return 1;
 
   // The subscription first, where the payload fits and the CLI is installed.
-  const subscription = await trySubscription(args, p, env, deps);
+  const subscription = await trySubscription(args, p, env, deps, where);
   if (subscription.kind === 'kept') return subscription.exitCode;
   const attempts: ApiAttempt[] = subscription.attempt === null ? [] : [subscription.attempt];
 
@@ -1686,6 +1695,18 @@ function finish(
         : `  cost      about $${cost.dollars.toFixed(2)}: ${String(cost.inputTokens)} input, ${String(cost.thinkingTokens)} thinking and ` +
             `${String(cost.replyTokens)} reply tokens, at the ${cost.rate} rate`,
     );
+    // The figure is the answered request's. A request that got no response
+    // may have run at Google all the same, and reported no counts to price.
+    const unanswered = (manifest.invocation.kind === 'api' ? manifest.invocation.attempts : []).filter(
+      (attempt) => attempt.serviceTier !== 'subscription' && attempt.httpStatus === null,
+    ).length;
+    if (unanswered > 0) {
+      console.log(
+        unanswered === 1
+          ? '            1 earlier request got no response and may have been billed as well; the figure above does not count it'
+          : `            ${String(unanswered)} earlier requests got no response and may have been billed as well; the figure above does not count them`,
+      );
+    }
   }
   for (const path of written) console.log(`  wrote     ${path}`);
   return manifest.outcome === 'counted' ? 0 : 1;

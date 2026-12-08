@@ -23,7 +23,7 @@ const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models
 // Set to the model's ceiling: thinking tokens count against this limit, and
 // on 2026-10-02 the I1a review spent 31458 of 32768 thinking and was cut off.
 // `gemini-4-neon` reports the same 65,536 ceiling (D-TOOLING-25).
-const MAX_OUTPUT_TOKENS = 65_536;
+export const MAX_OUTPUT_TOKENS = 65_536;
 
 /**
  * How hard the model thinks before it answers (D-TOOLING-26). Neon's own

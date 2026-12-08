@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { GEMINI_MODEL, GEMINI_THINKING_LEVEL } from './gemini.ts';
+import { GEMINI_MODEL, GEMINI_THINKING_LEVEL, MAX_OUTPUT_TOKENS } from './gemini.ts';
 import type { CodexScratch } from './scratch.ts';
 
 /**
@@ -29,6 +29,19 @@ export const SUBSCRIPTION_PAYLOAD_BYTES = 180_000;
 /** The model slug the CLI lists for the pinned model at the pinned thinking
  *  level, so the subscription and the API are asked for the same reviewer. */
 export const AGY_MODEL = `${GEMINI_MODEL}-${GEMINI_THINKING_LEVEL}`;
+
+/**
+ * The output a reply may use before it is taken as cut: the limit the API
+ * request sets for the same model, thinking included, as the CLI's
+ * `output_tokens` is. The CLI states no limit of its own and reports no
+ * finish reason, so a reply at this count cannot be shown to be whole
+ * (D-TOOLING-36).
+ */
+export const AGY_OUTPUT_TOKENS = MAX_OUTPUT_TOKENS;
+
+/** What the CLI puts where it cut text: `<truncated 52748 bytes>`, measured
+ *  on a message over its limit (D-TOOLING-35). */
+const TRUNCATION_MARKER = /<truncated \d+ bytes>/;
 
 export const AGENT_NAME = 'reviewer';
 
@@ -179,6 +192,14 @@ export interface AgyResult {
   /** What those steps were, for the message that says why the run was dropped. */
   readonly toolNames: readonly string[];
   readonly conversationId: string | null;
+  /**
+   * Why the stream cannot be taken as the whole record of the run, in words.
+   * The count of tool steps is only as good as the stream it was counted
+   * from: a line that could not be read, or an event under a name this
+   * runner does not know, may be a tool call. Empty for a stream that was
+   * read whole and ended in a reply nothing shows to be cut.
+   */
+  readonly faults: readonly string[];
 }
 
 function asRecord(value: unknown): Readonly<Record<string, unknown>> {
@@ -192,10 +213,18 @@ function asRecord(value: unknown): Readonly<Record<string, unknown>> {
 /** The step types a run with no tools consists of. Anything else is a tool. */
 const PLAIN_STEPS: readonly string[] = ['user_input', 'agent_response'];
 
+/** The events the stream was measured to consist of, on agy 1.5.25. */
+const KNOWN_EVENTS: readonly string[] = ['init', 'step_update', 'result'];
+
 /**
- * Reads the CLI's event stream defensively: one JSON object per line, and a
- * line that is not one is skipped. A step is judged by its `step_type`, and a
- * step with none is counted as a tool, since it cannot be shown to be plain.
+ * Reads the CLI's event stream: one JSON object per line. A step is judged by
+ * its `step_type`, and a step with none is counted as a tool, since it cannot
+ * be shown to be plain. What cannot be read is not passed over: a line that
+ * is not a JSON object, an event under an unknown name, a stream without the
+ * message's step or the reply's, and a reply that may be cut are each a
+ * fault, and a run with a fault is not kept (D-TOOLING-36). The format is no
+ * published contract, so a CLI that renames an event is refused here, and
+ * the review goes to the API, until this file is taught the new name.
  */
 export function parseAgyOutput(stdout: string): AgyResult {
   let model: string | null = null;
@@ -204,6 +233,10 @@ export function parseAgyOutput(stdout: string): AgyResult {
   let usage: Readonly<Record<string, number>> | null = null;
   let conversationId: string | null = null;
   const toolSteps = new Map<string, string>();
+  let unread = 0;
+  const unknownEvents = new Set<string>();
+  const plainSeen = new Set<string>();
+  let sawResult = false;
 
   for (const line of stdout.split(/\r?\n/)) {
     if (line.trim() === '') continue;
@@ -211,21 +244,31 @@ export function parseAgyOutput(stdout: string): AgyResult {
     try {
       parsed = JSON.parse(line);
     } catch {
+      unread += 1;
+      continue;
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      unread += 1;
       continue;
     }
     const event = asRecord(parsed);
-    if (event.event === 'init') {
+    if (typeof event.event !== 'string' || !KNOWN_EVENTS.includes(event.event)) {
+      unknownEvents.add(typeof event.event === 'string' ? event.event : 'none');
+    } else if (event.event === 'init') {
       const init = asRecord(event.init);
       if (typeof init.model === 'string') model = init.model;
       if (typeof event.conversation_id === 'string') conversationId = event.conversation_id;
     } else if (event.event === 'step_update') {
       const step = asRecord(event.step_update);
       const type = typeof step.step_type === 'string' ? step.step_type : 'unknown';
-      if (!PLAIN_STEPS.includes(type)) {
+      if (PLAIN_STEPS.includes(type)) {
+        plainSeen.add(type);
+      } else {
         const name = typeof step.tool_name === 'string' ? step.tool_name : type;
         toolSteps.set(String(step.step_index), name);
       }
     } else if (event.event === 'result') {
+      sawResult = true;
       const result = asRecord(event.result);
       if (typeof result.status === 'string') status = result.status;
       if (typeof result.response === 'string' && result.response.trim() !== '') reply = result.response;
@@ -237,7 +280,30 @@ export function parseAgyOutput(stdout: string): AgyResult {
     }
   }
 
+  const faults: string[] = [];
+  if (unread > 0) {
+    faults.push(unread === 1 ? '1 line of the stream is not a JSON object' : `${String(unread)} lines of the stream are not JSON objects`);
+  }
+  if (unknownEvents.size > 0) {
+    faults.push(`the stream holds events this runner does not know (${[...unknownEvents].sort().join(', ')})`);
+  }
+  // Judged only for a stream that ended in a result: without one there is no
+  // reply to keep, and the missing result is what the run's output says.
+  if (sawResult) {
+    for (const type of PLAIN_STEPS) {
+      if (!plainSeen.has(type)) faults.push(`the stream has no ${type} step`);
+    }
+    if (reply !== null && TRUNCATION_MARKER.test(reply)) faults.push("the reply holds the CLI's truncation marker");
+    const output = usage?.output_tokens;
+    if (output === undefined) {
+      faults.push('the result reports no output token count');
+    } else if (output >= AGY_OUTPUT_TOKENS) {
+      faults.push(`the reply used all ${String(AGY_OUTPUT_TOKENS)} output tokens a reply may, so it may be cut`);
+    }
+  }
+
   return {
+    faults,
     reply,
     model,
     status,

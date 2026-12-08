@@ -945,6 +945,12 @@ describe('main: egress order', () => {
       readonly noVersion?: boolean;
       /** A file is in the scratch home before the run. */
       readonly contaminate?: boolean;
+      /** The model the CLI's init event names, where it is not the one asked for. */
+      readonly model?: string;
+      /** A line put in the stream as it is, before the reply's step. */
+      readonly rawLine?: string;
+      /** `AGY_BIN` names no file, so finding the CLI throws. */
+      readonly badBin?: boolean;
     };
     /** The requests the fake Gemini call reports having sent. */
     readonly geminiAttempts?: readonly ApiAttempt[];
@@ -1015,22 +1021,29 @@ describe('main: egress order', () => {
     const agyStream = (agy: NonNullable<Options['agy']>): string => {
       const usage = { input_tokens: 1000, output_tokens: 300, thinking_tokens: 250, cache_read_tokens: 0, total_tokens: 1300 };
       const events: unknown[] = [
-        { event: 'init', conversation_id: 'conv-test', init: { model: AGY_MODEL, agent: 'reviewer', tools: ['run_command'] } },
+        { event: 'init', conversation_id: 'conv-test', init: { model: agy.model ?? AGY_MODEL, agent: 'reviewer', tools: ['run_command'] } },
         { event: 'step_update', step_update: { step_index: 0, state: 'DONE', step_type: 'user_input' } },
       ];
       (agy.tools ?? []).forEach((tool, i) => {
         events.push({ event: 'step_update', step_update: { step_index: i + 1, state: 'ACTIVE', step_type: 'tool', tool_name: tool } });
         events.push({ event: 'step_update', step_update: { step_index: i + 1, state: 'ERROR', step_type: 'tool', tool_name: tool } });
       });
-      events.push({ event: 'step_update', step_update: { step_index: 9, state: 'DONE', step_type: 'agent_response', text_delta: 'x' } });
-      events.push({
-        event: 'result',
-        result: { status: agy.status ?? 'SUCCESS', response: agy.noEcho === true ? '## Findings\nnone' : reply, usage },
-      });
-      return events.map((event) => JSON.stringify(event)).join('\n');
+      const lines = events.map((event) => JSON.stringify(event));
+      if (agy.rawLine !== undefined) lines.push(agy.rawLine);
+      lines.push(JSON.stringify({ event: 'step_update', step_update: { step_index: 9, state: 'DONE', step_type: 'agent_response', text_delta: 'x' } }));
+      lines.push(
+        JSON.stringify({
+          event: 'result',
+          result: { status: agy.status ?? 'SUCCESS', response: agy.noEcho === true ? '## Findings\nnone' : reply, usage },
+        }),
+      );
+      return lines.join('\n');
     };
     const deps: RunnerDeps = {
-      resolveAgy: () => (options.agy === undefined ? null : join(root, 'agy.exe')),
+      resolveAgy: () => {
+        if (options.agy?.badBin === true) throw new Error('AGY_BIN is set to "/nowhere/agy", but no file exists there');
+        return options.agy === undefined ? null : join(root, 'agy.exe');
+      },
       runAgy: (spawnOptions): Promise<CliResult> => {
         const agy = options.agy ?? {};
         agyRuns.push(spawnOptions);
@@ -1324,6 +1337,17 @@ describe('main: egress order', () => {
     expect(printed).toContain('request 1 to Google, at the flex tier, ended with HTTP 503');
     expect(printed).toContain('request 2 to Google, at the flex tier, ran out of time');
     expect(printed).not.toContain('request 3');
+    // The figure is the answered request's alone, and the output says so (D-TOOLING-36).
+    expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain(
+      '1 earlier request got no response and may have been billed as well; the figure above does not count it',
+    );
+  });
+
+  it('gemini: a refused request and a subscription run that was dropped add no warning to the cost', async () => {
+    const h = harness({ geminiAttempts: [{ serviceTier: 'flex', httpStatus: 503, timedOut: false }], agy: { timedOut: true, exitCode: 1 } });
+
+    expect(await main([UNIT, 'gemini'], h.deps)).toBe(0);
+    expect(vi.mocked(console.log).mock.calls.flat().join('\n')).not.toContain('may have been billed');
   });
 
   it('gemini: --dry-run says the flex tier is asked for first, and prints the cost at both rates', async () => {
@@ -1418,6 +1442,14 @@ describe('main: egress order', () => {
       ['the result was not a success', { status: 'ERROR' }, /the result was ERROR/, false],
       ['the reply does not carry the bundle\'s markers, as a cut-off payload\'s does not', { noEcho: true }, /would be INTEGRITY_FAILED/, false],
       ['the CLI ran out of time', { timedOut: true, exitCode: 1 }, /ran out of time/, true],
+      ['the CLI answered as another model (D-TOOLING-36)', { model: 'gemini-4-neon-low' }, /answered as gemini-4-neon-low, not gemini-4-neon-medium/, false],
+      ['a line of the stream cannot be read (D-TOOLING-36)', { rawLine: 'not json' }, /1 line of the stream is not a JSON object/, false],
+      [
+        'the stream holds an event under a name the runner does not know (D-TOOLING-36)',
+        { rawLine: JSON.stringify({ event: 'tool_call', tool_call: { name: 'run_command' } }) },
+        /events this runner does not know \(tool_call\)/,
+        false,
+      ],
     ];
     for (const [name, agy, reason, timedOut] of dropped) {
       it(`drops the run and goes on to the API when ${name}`, async () => {
@@ -1473,6 +1505,39 @@ describe('main: egress order', () => {
 
       expect(await main([UNIT, 'gemini'], h.deps)).toBe(1);
       expect(h.agyRuns).toEqual([]);
+    });
+
+    it('refuses before anything is sent or moved when AGY_BIN names no file, and does not go on to the API (D-TOOLING-36)', async () => {
+      for (const extra of [[], ['--dry-run']]) {
+        vi.mocked(console.error).mockClear();
+        const h = harness({ agy: { badBin: true } });
+
+        expect(await main([UNIT, 'gemini', ...extra], h.deps)).toBe(1);
+        expect(h.calls).not.toContain('callGemini');
+        expect(h.calls).not.toContain('buildAgyScratch');
+        expect(h.agyRuns).toEqual([]);
+        expect(errors()).toContain('AGY_BIN is set to');
+        expect(existsSync(join(h.reviews, `2026-09-21-${UNIT}-probe-review-gemini.run.json`))).toBe(false);
+      }
+    });
+
+    it('a bad AGY_BIN is no refusal where the subscription is not tried at all', async () => {
+      const h = harness({ agy: { badBin: true }, env: { GEMINI_TRANSPORT: 'api' } });
+
+      expect(await main([UNIT, 'gemini'], h.deps)).toBe(0);
+      expect(h.calls).toContain('callGemini');
+    });
+
+    it('records the stream as read whole in the manifest of a kept run, and outcomeOf fails it otherwise (D-TOOLING-36)', async () => {
+      const h = harness({ agy: {} });
+
+      expect(await main([UNIT, 'gemini'], h.deps)).toBe(0);
+      const manifest = readManifest(h);
+      if (manifest.invocation.kind !== 'agent') throw new Error('the kept run should be the subscription');
+      expect(manifest.invocation.streamFaults).toEqual([]);
+      expect(manifest.modelReported).toBe(manifest.invocation.modelRequested);
+      expect(outcomeOf({ ...manifest, modelReported: 'another-model' })).toBe('FAILED');
+      expect(outcomeOf({ ...manifest, invocation: { ...manifest.invocation, streamFaults: ['x'] } })).toBe('FAILED');
     });
 
     it('--dry-run says the subscription is tried first, and runs nothing', async () => {

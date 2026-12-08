@@ -99,6 +99,11 @@ export type Invocation =
       /** Steps that were neither the message nor the reply, counted from the
        *  CLI's event stream. `outcomeOf` fails a run where this is not 0. */
       readonly toolSteps: number;
+      /** Why the event stream could not be taken as the whole record of the
+       *  run: an unreadable line, an unknown event, a missing step, a reply
+       *  that may be cut (D-TOOLING-36). `outcomeOf` fails a run where this
+       *  is not an empty list; a manifest without it is not one with none. */
+      readonly streamFaults: readonly string[];
     };
 
 export interface Manifest {
@@ -158,7 +163,15 @@ export interface Manifest {
  *  `outcomeOf(manifest)` reproduces the outcome the manifest records, and a
  *  verifier re-deriving it gets the same answer. */
 export interface OutcomeFacts {
-  readonly invocation: { readonly kind: Invocation['kind']; readonly toolSteps?: number };
+  readonly invocation: {
+    readonly kind: Invocation['kind'];
+    readonly toolSteps?: number;
+    readonly streamFaults?: readonly string[];
+    readonly modelRequested?: string;
+  };
+  /** Read for an agent run only, where the CLI is asked for a model by name
+   *  and nothing else says which one answered. */
+  readonly modelReported?: string | null;
   readonly exitCode: number | null;
   readonly timedOut: boolean;
   readonly recordedApprovalPolicy: string | null;
@@ -182,7 +195,14 @@ export function outcomeOf(run: OutcomeFacts): Outcome {
   if (run.invocation.kind === 'cli' && run.recordedApprovalPolicy !== 'never') return 'FAILED';
   // An agent run is a review only if the model answered from the payload
   // alone. A count that is absent is not a count of zero.
-  if (run.invocation.kind === 'agent' && run.invocation.toolSteps !== 0) return 'FAILED';
+  if (run.invocation.kind === 'agent') {
+    if (run.invocation.toolSteps !== 0) return 'FAILED';
+    // The count above is only as good as the stream it was read from.
+    if (run.invocation.streamFaults?.length !== 0) return 'FAILED';
+    // The review counts as the pinned model's. A CLI that answered as another
+    // model, or named none, gave a review nobody can place (D-TOOLING-36).
+    if (typeof run.modelReported !== 'string' || run.modelReported !== run.invocation.modelRequested) return 'FAILED';
+  }
   if (run.ingestion.kind !== 'complete') return 'INTEGRITY_FAILED';
   if (run.integrity.kind === 'failed') return 'INTEGRITY_FAILED';
   if (run.integrity.kind === 'unverified') return 'INTEGRITY_UNVERIFIED';
