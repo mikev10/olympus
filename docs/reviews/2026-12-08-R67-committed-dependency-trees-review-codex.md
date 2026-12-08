@@ -1,3 +1,45 @@
+# External review of R67, codex, 2026-12-08
+
+A review of R67 (a base that holds a directory named as a dependency tree is
+refused at admission) by the Codex family, from the bundle alone. Each
+finding is verified in the companion file
+`2026-12-08-R67-committed-dependency-trees-triage.md`. Everything below the
+rule is the reviewer's reply as the runner wrote it, unedited.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex.
+  A headless `codex exec` run under a read-only sandbox, with recorded
+  approval policy `never`, in an empty scratch working directory and a
+  scratch config home holding only `auth.json`, with an environment of
+  `CODEX_HOME` alone. The pre-run listing of both is the manifest's
+  `cleanRoom`. One run; it counted.
+- **Cross-family agreement:** all five findings were raised by Gemini too:
+  codex-1 with gemini-4, codex-2 with gemini-2, codex-3 with gemini-3,
+  codex-4 with gemini-1. codex-5 has no pair; gemini-7 concerns the same
+  cleanup and a different mechanism.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-R67-committed-dependency-trees-review-bundle.txt`,
+  SHA-256 `8ac62137de77b49875c9bb2e014fec66c7937333ec88249c562b33da96510388`,
+  base `628b793` (`reviewed/R85`), head `3c28028` (the unit branch with v2
+  merged in). It held every new file in full and every modified file as a
+  diff showing each changed function whole, 11 sections. The decision
+  records, earlier reviews, the plan and the lockfile were excluded. Prompt:
+  `2026-12-08-R67-committed-dependency-trees-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context
+  and made no external lookups, and that a local directory listing it tried
+  was blocked. This is a self-report and cannot be checked.
+- **Coverage, and any gap:** items 1, 2, 3, 6 and 7 were answered. Item 4
+  (language escape hatches) was answered as none found. Item 5
+  (configuration satisfied without effect) was not addressed. Item 7 says
+  the framing is appropriate.
+- **Citations:** line numbers refer to positions in the bundle and are
+  hints. Each finding was located by the function it names.
+- **Ingestion and echo:** 38,038 input tokens reported by the local Codex
+  process against a floor of 18,524; all four bundle markers echoed.
+
+---
+
 BASE: reviewed/R85  
 HEAD: 3c28028  
 packages/conformance/test/kit/git.test.ts  

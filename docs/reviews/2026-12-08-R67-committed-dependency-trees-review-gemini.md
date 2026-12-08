@@ -1,3 +1,46 @@
+# External review of R67, gemini, 2026-12-08
+
+A review of R67 (a base that holds a directory named as a dependency tree is
+refused at admission) by the Gemini family, from the bundle alone. Each
+finding is verified in the companion file
+`2026-12-08-R67-committed-dependency-trees-triage.md`. Everything below the
+rule is the reviewer's reply as the runner wrote it, unedited.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini.
+  Google's Antigravity CLI, signed in to the maintainer's subscription,
+  running `gemini-4-neon-medium` as an agent with no tools and every action
+  denied, in a scratch home that was empty and a scratch work folder holding
+  only the agent definition. The pre-run listing is the manifest's
+  `cleanRoom`. `modelReported` is the name the CLI gave, which is the model
+  asked for. One run; it counted, and nothing was billed.
+- **Cross-family agreement:** gemini-1 was raised by Codex too (codex-4),
+  gemini-2 (codex-2), gemini-3 (codex-3) and gemini-4 (codex-1). gemini-5,
+  6 and 7 were raised by Gemini alone.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-R67-committed-dependency-trees-review-bundle.txt`,
+  SHA-256 `8ac62137de77b49875c9bb2e014fec66c7937333ec88249c562b33da96510388`,
+  base `628b793` (`reviewed/R85`), head `3c28028` (the unit branch with v2
+  merged in). It held every new file in full and every modified file as a
+  diff showing each changed function whole, 11 sections. The decision
+  records, earlier reviews, the plan and the lockfile were excluded. Prompt:
+  `2026-12-08-R67-committed-dependency-trees-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context
+  and made no external or filesystem lookups. This is a self-report and
+  cannot be checked.
+- **Coverage, and any gap:** items 1, 2, 3, 4, 6 and 7 were answered. Item 5
+  (configuration satisfied without effect) was not addressed. Item 7 says
+  the framing is only partly right: the admission check is glue over two
+  functions the bundle did not hold, so the question that matters is whether
+  admission and the install's removal use the same walk.
+- **Citations:** line numbers refer to positions in the bundle and are
+  hints. Each finding was located by the function it names.
+- **Ingestion and echo:** 27,967 input tokens reported by the CLI against a
+  floor of 18,524; all four bundle markers echoed.
+
+---
+
 reviewed/R85
 3c28028
 packages/conformance/test/kit/git.test.ts
