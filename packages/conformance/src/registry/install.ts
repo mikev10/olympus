@@ -17,6 +17,7 @@ import type { ExecOptions, ExecResult, SandboxCapabilities, SandboxHandle, Sandb
 import type { BaseRunRecord, EvidenceBundle } from '@olympus-ai/vault';
 import type { Driver, TaskRequest, TaskResult } from '@olympus-ai/core';
 import { runtime } from '../kit/assert.js';
+import { commitFixture } from '../kit/git.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { HELLO_TASK, linePolicy, readRecord, refusalOf, stubDriver, withLine, writeManifest, type LineRig } from './line.js';
 
@@ -291,12 +292,23 @@ export const INSTALL_REFUSES_TREE_CODE: LocalAssertion = runtime({
       await mkdir(join(rig.dirs.artifacts, 'sub'), { recursive: true });
       await symlink(join('..', 'vendor'), join(rig.dirs.artifacts, 'sub', 'node_modules'), 'dir');
       await writeManifest(rig.dirs, [NEEDS_EXTRA]);
-      const outcome = await startRun(await rig.request(await rig.components()));
+      // Committed whole once the request has written what it writes, the link with it: the rig leaves
+      // dependency trees out of the commits it makes, and this case must not rest on what that leaves in.
+      const req = await rig.request(await rig.components());
+      const outcome = await startRun({ ...req, baseCommit: commitFixture(rig.dirs.artifacts) });
       if (outcome.ok || outcome.reason !== 'invalid-request' || !outcome.problems.some((p) => p.code === 'dependency-tree' && p.message.includes('sub/node_modules'))) {
         throw new Error(`R34: a base holding node_modules as a link was not refused at admission naming it: ${JSON.stringify(outcome).slice(0, 400)}`);
       }
       // Nothing was built for a check to run over.
-      if ((await lstat(join(rig.workspaces.root, rig.runId)).catch(() => null)) !== null) throw new Error('R34: the refused run left trees behind');
+      // Only its absence shows it gone: any other error is this case's to fail on.
+      let left = true;
+      try {
+        await lstat(join(rig.workspaces.root, rig.runId));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        left = false;
+      }
+      if (left) throw new Error('R34: the refused run left trees behind');
     });
   },
 });
