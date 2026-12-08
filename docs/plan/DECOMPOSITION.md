@@ -4194,10 +4194,24 @@ stack's dependency trees, at any depth, before the checks run. That
 includes directories the repository itself committed. Their content is
 never tested, scanned or reviewed, and it is what ships.
 
-**Needs maintainer design** at start. The two options the issue records:
-refuse at admission a base that commits such a directory, naming the path;
-or keep committed content in the judged tree and remove only what an
-install made. Either way no content in the base goes unjudged silently.
+The maintainer chose the design at the unit's start (2026-12-07, D-R67-03):
+a base that holds such a directory is refused at admission. The other
+option the issue records, keeping committed content in the judged tree and
+removing only what an install made, was rejected: a run's base is written
+from the commit, so every such directory in it is committed, and keeping
+them would let what a commit holds under `node_modules` decide a check.
+
+- Admission refuses a base that holds a directory, or a link, named as a
+  dependency tree (`node_modules`, `.venv`, `site-packages`,
+  `__pycache__`), at any depth and in any case, naming each path. The
+  refusal comes before the cost estimate is approved and leaves nothing
+  behind.
+- A conformance case that fails with the refusal removed.
+
+Out of scope: the readiness scan, which still removes such directories
+from the commit it scans and says nothing of them; a task's writes under
+such a name, already recorded, escalated and never carried (D-R15-05); a
+way to judge vendored content in place.
 
 ### R68 — Instruction files loaded during tool use are covered
 
