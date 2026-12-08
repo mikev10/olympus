@@ -138,3 +138,4 @@ node scripts/unit-status.ts
 | R96 | A delivery refused before it is parsed is answered every time | M2 | — | **open** |
 | R97 | Admission reads a run's artifacts only from inside the workspace | M2 | R64 | **open** |
 | R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | **open** |
+| R99 | What a second model family adds to review is measured against a same-family reviewer | M2 | — | **open** |

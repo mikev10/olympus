@@ -696,6 +696,7 @@ order between them is settled before any of them is picked up.
 | R96 | A delivery refused before it is parsed is answered every time ([#366](https://github.com/mikev10/olympus/issues/366)) | M2 | — | — |
 | R97 | Admission reads a run's artifacts only from inside the workspace ([#369](https://github.com/mikev10/olympus/issues/369)) | M2 | R64 | — |
 | R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | — |
+| R99 | What a second model family adds to review is measured against a same-family reviewer ([#387](https://github.com/mikev10/olympus/issues/387)) | M2 | — | — |
 
 ### R1 — Readiness
 
@@ -4855,7 +4856,9 @@ the secret scan does not read: secrets hidden on purpose), R95 (a scan
 that throws where it should refuse: it fails closed; all three added on
 2026-12-07, D-A-BL-18). R98 (the install store pruned: it grows by one
 install for each lockfile a host meets, and deleting it by hand is safe;
-added on 2026-12-07, D-A-BL-19). The M3 units follow as
+added on 2026-12-07, D-A-BL-19). R99 (what a second family adds to
+review, measured: no run is wrong without it, and it changes no rule;
+added on 2026-12-07, D-A-BL-20). The M3 units follow as
 the dependency table orders them.
 
 A unit found necessary for daily use that is not in the seventeen is added
@@ -5555,6 +5558,45 @@ install makes into each tree its checks run over.
 **Why M2, and after the publish:** nothing is wrong with a run today. The
 store costs disk, slowly, and deleting `.installs` by hand is safe: the
 next run installs again.
+
+### R99 — What a second model family adds to review is measured against a same-family reviewer
+
+Owns [#387](https://github.com/mikev10/olympus/issues/387) (D-A-BL-20). A
+reviewer never shares the author's model family: at L3 a same-family
+reviewer is refused, and below it the seat is filled and the run records a
+weaker grade. That rests on reasoning, that models from one lab share
+training and blind spots, and on research from outside this repository.
+Nothing here measures how much a second family adds over the nearest
+alternative, a reviewer from the author's family on a different model with
+fresh context.
+
+What the unit delivers:
+
+- A comparison over 15 to 20 units whose external reviews are triaged. The
+  committed prompt and bundle of each go, unchanged, to a reviewer from the
+  author's family on a different model from the author, with fresh context,
+  more than once for each bundle.
+- Its findings triaged against the code the way the two existing reviews
+  were, and for each unit: how many findings already known to hold it
+  raised, how many new findings it raised that hold, and how many of its
+  findings do not hold.
+- The difference between two runs of one reviewer, so that it can be told
+  apart from the difference between families.
+- A record of the method, the figures and their limits under `docs/`, and
+  a recommendation on the two questions the issue names: whether L3 needs a
+  second family, and whether a run below L3 that reviews within one family
+  is told so at admission.
+
+**Out of scope:** changing the rule, the grades, or what L3 refuses, which
+is an amendment made on the result; a reviewer from a fourth family; a
+change to the review runner beyond what sending these bundles to one more
+reviewer needs, which is tooling and goes by its own pull request.
+
+**Depends on:** nothing. It reads the review records already committed.
+
+**Why M2, and after the publish:** no run is wrong without it. How the
+reviews are paid for is settled at start, and the maintainer is asked
+before any run that bills.
 
 ## Working Rules
 
