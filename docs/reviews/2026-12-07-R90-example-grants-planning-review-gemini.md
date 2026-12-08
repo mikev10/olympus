@@ -1,3 +1,40 @@
+# External review of R90, gemini, 2026-12-07
+
+A review of R90 (the example run grants planning) and of the three tooling
+changes that rode in its commit range. Its findings are triaged with the
+other family's in `2026-12-07-R90-example-grants-planning-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini.
+  A direct `generateContent` API call to `gemini-4-neon`, offering no
+  tools. `cleanRoom` is `null` because an API call loads no local
+  configuration. The subscription route was not tried: the payload was over
+  the 180,000 bytes it takes. The first request, at the flex tier, ended
+  with HTTP 503; the reply is from a later request, billed at the flex
+  rate. Every request is in the manifest's `invocation.attempts`.
+- **Cross-family agreement:** Codex raised gemini-1 (as codex-1), gemini-2
+  (codex-2) and gemini-5 (codex-5) too. gemini-4 and codex-3 are about the
+  same assertion and different fields of the policy. gemini-3, gemini-6,
+  gemini-7, gemini-8, gemini-9 and gemini-10 were raised by Gemini alone.
+- **Date:** 2026-12-07
+- **Bundle:** `2026-12-07-R90-example-grants-planning-review-bundle.txt`,
+  SHA-256 `c5084036ee47af125b0e298ae698ac160a683b8996aca1a8e42dbec591480b65`,
+  base `fee34ce` (`reviewed/R62`), head `59437e6` (the unit branch after
+  `v2` was merged in, before any review fix). It held every changed file
+  outside `docs/decisions/`, `docs/reviews/`, `docs/plan/` and the lockfile:
+  new files whole, modified files as function-context diffs. Prompt:
+  `2026-12-07-R90-example-grants-planning-review-prompt.txt`.
+- **Prior context and lookups:** it reported none of either. A self-report,
+  not independently verifiable.
+- **Coverage, and any gap:** ten numbered findings, and an answer to each
+  of the prompt's seven items, item 7 included.
+- **Citations:** line numbers refer to positions in the bundle's diffs.
+  They were treated as hints; each finding was located by the construct it
+  describes.
+
+---
+
 reviewed/R62
 59437e6
 scripts/run-external-review.ts

@@ -1,3 +1,41 @@
+# External review of R90, codex, 2026-12-07
+
+A review of R90 (the example run grants planning) and of the three tooling
+changes that rode in its commit range. Its findings are triaged with the
+other family's in `2026-12-07-R90-example-grants-planning-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex.
+  A headless `codex exec` run under a read-only sandbox, with recorded
+  approval policy `never`, in an empty scratch working directory and a
+  scratch config home holding only `auth.json`, with an environment of
+  `CODEX_HOME` alone. The pre-run listing of both is the manifest's
+  `cleanRoom`.
+- **Cross-family agreement:** Gemini raised codex-1 (as gemini-1), codex-2
+  (gemini-2) and codex-5 (gemini-5) too. codex-3 and gemini-4 are about the
+  same assertion and different fields of the policy. codex-4 appears in
+  Gemini's reply as a note under its sixth answer, not as a finding.
+- **Date:** 2026-12-07
+- **Bundle:** `2026-12-07-R90-example-grants-planning-review-bundle.txt`,
+  SHA-256 `c5084036ee47af125b0e298ae698ac160a683b8996aca1a8e42dbec591480b65`,
+  base `fee34ce` (`reviewed/R62`), head `59437e6` (the unit branch after
+  `v2` was merged in, before any review fix). It held every changed file
+  outside `docs/decisions/`, `docs/reviews/`, `docs/plan/` and the lockfile:
+  new files whole, modified files as function-context diffs. Prompt:
+  `2026-12-07-R90-example-grants-planning-review-prompt.txt`.
+- **Prior context and lookups:** it reported none of either, and that a
+  local file-listing command was blocked and no test was run. A
+  self-report, not independently verifiable.
+- **Coverage, and any gap:** five numbered findings, then prose that
+  answers items 2, 3, 4, 6 and 7 of the prompt. Item 5 (configuration
+  satisfied without doing what it appears to do) has no answer of its own.
+- **Citations:** line numbers refer to positions in the bundle's diffs.
+  They were treated as hints; each finding was located by the construct it
+  describes.
+
+---
+
 BASE: reviewed/R62
 HEAD: 59437e6
 scripts/run-external-review.ts
