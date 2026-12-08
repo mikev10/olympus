@@ -136,7 +136,7 @@ node scripts/unit-status.ts
 | R94 | The secret scan reads the bytes of every path it proved | M2 | R85 | **open** |
 | R95 | A scan refuses with a reason where its copy cannot be changed | M2 | R85 | **open** |
 | R96 | A delivery refused before it is parsed is answered every time | M2 | — | **open** |
-| R97 | Admission reads a run's artifacts only from inside the workspace | M2 | R64 | **open** |
+| R97 | Admission reads a run's artifacts only from inside the workspace | M2 | R64 | done |
 | R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | **open** |
 | R99 | What a second model family adds to review is measured against a same-family reviewer | M2 | — | **open** |
 | R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded | M2 | P13, R6 | **open** |
