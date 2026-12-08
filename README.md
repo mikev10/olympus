@@ -286,8 +286,10 @@ so it stays current:
 - [examples/policy.yaml](examples/policy.yaml): a commented policy for a
   supervised (L1) run. It caps every run at L1; a person approves the spec,
   the acceptance tests, and the merge; the stations between run on their
-  evidence. It declares the build and review roles, and the four drafting
-  roles a run that drafts its spec or tests needs. Its `installRegistries`
+  evidence. It declares the build and review roles, the four drafting
+  roles a run that drafts its spec or tests needs, and the planner and its
+  critic for a run that drafts its task graph, which it bounds at one build
+  task. Its `installRegistries`
   lets the runtime install a repository's dependencies: before any check
   runs, it installs the lockfile (`package-lock.json` or `pnpm-lock.yaml`,
   every package pinned by hash) in a sandbox of its own with no lifecycle
@@ -334,30 +336,35 @@ the rest of its CLI's built-in tools; `create` refuses a run that grants a
 seat a tool its driver does not declare, naming the role and the tool. Each
 role's `budget` is per task, and `maxTokens` counts the tokens a model reads
 from its cache: a model reading the repository spends most of its tokens
-there. The example gives the builder, the reviewer, and each drafter
-1000000, and each critic 200000.
+there. The example gives the builder, the reviewer, each drafter, and the
+planner 1000000, and each critic 200000.
 
 A run can draft its task graph too: `create --draft-plan` in place of
 `--graph`. A planner then reads the locked spec and the repository at `plan`
 and proposes the build tasks and their order; the runtime adds the review
 itself, a critic checks the proposal against `rubrics/plan.md`, and the gate
-at `plan` passes it, a person at L1, before any task is built. The example policy does not grant
-this. To grant it, add a `planning` key naming the most build tasks a
-drafted graph may hold and the roles a planner may seat them under, and a
-scope at `plan` for the roles `planner` and `plan-critic`, with no egress:
+at `plan` passes it, a person at L1, before any task is built.
+
+The example policy grants this, and so does the one `init` writes, with the
+smallest bound: a `planning` key that allows a drafted graph one build task,
+under the role `builder` and no other, and a scope at `plan` for the roles
+`planner` and `plan-critic`, with no egress. Their role files, `planner.md`
+and `plan-critic.md`, are in the example's roles directory and in the one
+`init` writes.
 
 ```yaml
-planning:
-  maxBuildTasks: 4
-  roles: [builder]
+planning: { maxBuildTasks: 1, roles: [builder] }
 ```
 
-Copy `planner.md` and `plan-critic.md` from
-[packages/compiler/roles/](packages/compiler/roles) into your roles
-directory. The cost `create` prints for such a run is the bound's worst
-case: that many build tasks under the costliest role listed, plus the
-planner, its critic, and the review. A drafted graph past the bound, or
-naming another role, is sent back and never run.
+A planner choosing a task's role is choosing its tools, network, and
+budget, so it chooses only from the roles listed. To let a planner split a
+change into more tasks, raise `maxBuildTasks`; to let it seat another role,
+add the role, which must have a scope at `build`. The cost `create` prints
+for such a run is the bound's worst case: that many build tasks under the
+costliest role listed, plus the planner, its critic, and the review, so
+each task added raises the figure you approve. A drafted graph past the
+bound, or naming another role, is sent back and never run. A policy with no
+`planning` key refuses `--draft-plan`.
 
 Every run is scanned by two security checks the manifest must pin, each with
 the scanner image the runtime declares for it:
@@ -471,7 +478,7 @@ exists, and then writes nothing at all. It writes:
   them.
 
 `host.env` also holds a second model family, commented out:
-`FACTORY_CODEX_SEATS` naming the two critics, the reviewer, and the test
+`FACTORY_CODEX_SEATS` naming the three critics, the reviewer, and the test
 drafter, and an empty `FACTORY_CODEX_KEY`. As written, one family fills every
 seat: the run works, records its review seat's independence as reduced, and
 records each draft as not judged, and its tests as not written, by another
@@ -541,6 +548,11 @@ in place of `<what to change>`. Its shape:
 olympus-ai --env-file ~/.factory/host.env create --workspace /path/to/repo --base-commit <full sha of HEAD> \
   --level 1 --draft-spec --draft-tests --intent "<what to change>" --manifest .factory/verify.json --graph .factory/graph.json
 ```
+
+That run is given its task graph, the file `init` wrote. To have a planner
+draft it instead, put `--draft-plan` in place of `--graph` and its file: the
+policy `init` wrote allows a drafted graph one build task, and the cost to
+approve is higher by the planner and its critic.
 
 `git rev-parse HEAD` prints the full sha in either shell. Every command takes
 `--env-file`, which gives it the host's address and token; `--url` and

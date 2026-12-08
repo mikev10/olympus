@@ -44,11 +44,12 @@ export const DEFAULT_PORT = 7300;
 export const NO_UID_CONTAINER_USER = { uid: 1000, gid: 1000 } as const;
 
 /**
- * The seats a second model family is recommended for (R64, #209): the two
- * critics, the reviewer, and the test drafter, so no draft is judged, no
+ * The seats a second model family is recommended for (R64, #209): the three
+ * critics, the plan critic among them since the policy `init` writes grants
+ * planning (R90), the reviewer, and the test drafter, so no draft is judged, no
  * change reviewed, and no test written by the family that builds.
  */
-export const SECOND_FAMILY_SEATS = ['specCritic', 'testCritic', 'reviewer', 'testDrafter'] as const;
+export const SECOND_FAMILY_SEATS = ['specCritic', 'testCritic', 'planCritic', 'reviewer', 'testDrafter'] as const;
 
 /**
  * The second family's two variables as `init` writes them: commented out,
@@ -292,7 +293,7 @@ export async function initSetup(request: InitRequest): Promise<InitOutcome> {
 /** The client's executable name, exactly: the one spelling the name scan exempts. */
 const CLI = 'olympus-ai';
 
-/** What `factory-host init` prints: what it wrote, or why it refused, then the two commands that follow. */
+/** What `factory-host init` prints: what it wrote, or why it refused, then the commands that follow, and that the run may draft its task graph (R90). */
 export function initReport(outcome: InitOutcome): string[] {
   if (!outcome.ok) return [`init refused (${outcome.reason}): ${outcome.message}`];
   return [
@@ -307,5 +308,6 @@ export function initReport(outcome: InitOutcome): string[] {
     `  ${CLI} --env-file ${outcome.envFile} readiness --manifest ${RUN_FILES_DIRECTORY}/verify.json`,
     'then start the run:',
     `  ${CLI} --env-file ${outcome.envFile} create --workspace ${outcome.repository} --base-commit <full sha of HEAD> --level 1 --draft-spec --draft-tests --intent "<what to change>" --manifest ${RUN_FILES_DIRECTORY}/verify.json --graph ${RUN_FILES_DIRECTORY}/graph.json`,
+    `that run is given its task graph, ${RUN_FILES_DIRECTORY}/graph.json: one build task and its review. To have a planner draft the graph instead, put --draft-plan in place of --graph and its file; the policy allows a drafted graph one build task, and create prints a higher cost to approve, for the planner and its critic`,
   ];
 }

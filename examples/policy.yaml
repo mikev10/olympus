@@ -133,6 +133,38 @@ roles:
     sensitiveGrants: []
     narrowed: null
     repoInstructions: false
+  # The two planning seats, used only by a run that drafts its task graph
+  # (create --draft-plan in place of --graph). Delete them, and the planning
+  # key below, if no run does. The planner reads the locked spec and the
+  # repository, so it gets the builder's tokens; its critic reads the draft.
+  planner:
+    stations: [plan]
+    writableGlobs: ["**"]
+    tools: [Read, Write]
+    network: { egress: none }
+    tier: standard
+    tierByStation: {}
+    escalation: none
+    autonomyCeiling: 1
+    triggerKinds: [human]
+    budget: { maxTokens: 1000000, maxCostUsd: 1, maxWallClockMs: 600000 }
+    sensitiveGrants: []
+    narrowed: null
+    repoInstructions: false
+  plan-critic:
+    stations: [plan]
+    writableGlobs: ["**"]
+    tools: [Read, Write]
+    network: { egress: none }
+    tier: standard
+    tierByStation: {}
+    escalation: none
+    autonomyCeiling: 1
+    triggerKinds: [human]
+    budget: { maxTokens: 200000, maxCostUsd: 0.5, maxWallClockMs: 600000 }
+    sensitiveGrants: []
+    narrowed: null
+    repoInstructions: false
 
 # Paths a change may touch only with a person's approval: CI, test
 # configuration, package scripts. A change touching one is escalated.
@@ -167,3 +199,13 @@ installRegistries: [registry.npmjs.org]
 # tests: the check's timeout, and the cases a drafted property check runs.
 # Absent: a run that drafts its tests is refused at admission.
 draftedChecks: { timeoutMs: 600000, propertyRuns: 100 }
+
+# What a drafted task graph is held to: the most build tasks it may hold, and
+# the roles a planner may seat them under. A planner choosing a task's role
+# is choosing its tools, network, and budget, so it chooses only from this
+# list. This example allows one build task under the builder, the same shape
+# as a graph file with one task. The cost create asks you to approve is this
+# bound's worst case, so raising maxBuildTasks raises it by one builder task
+# each. A drafted graph past the bound is sent back and never run.
+# Absent: a run that drafts its task graph is refused at admission.
+planning: { maxBuildTasks: 1, roles: [builder] }

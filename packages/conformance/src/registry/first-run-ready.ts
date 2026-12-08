@@ -215,13 +215,13 @@ export const INIT_OFFERS_A_SECOND_FAMILY_WITHOUT_SEATING_IT: LocalAssertion = ru
       if (!merged.ok) throw new Error(`R64: the host refuses the file with the second family uncommented: ${merged.problems.join('; ')}`);
       const two = await checkStartup(merged.env, undefined, { uids: false }, accepts, { codex: accepts });
       if (!two.ok) throw new Error(`R64: start-up refuses the second family init offers: ${two.problems.join('; ')}`);
-      if (two.settings.codex?.seats.join(',') !== 'specCritic,testCritic,reviewer,testDrafter') {
+      if (two.settings.codex?.seats.join(',') !== 'specCritic,testCritic,planCritic,reviewer,testDrafter') {
         throw new Error(`R64: the second family init offers is seated at ${JSON.stringify(two.settings.codex?.seats)}, not the critics, the reviewer, and the test drafter`);
       }
-      // What the host composes from those settings, by the function it composes with: the second family in those four seats, and not in the builder's or a drafter's.
+      // What the host composes from those settings, by the function it composes with: the second family in those five seats, the plan critic among them since the policy init writes grants planning (R90), and not in the builder's, a drafter's, or the planner's.
       const seated = seatedDrivers('first', null, { driver: 'second', seats: two.settings.codex.seats });
       const second = Object.entries(seated).filter(([, family]) => family === 'second').map(([seat]) => seat).sort().join(',');
-      if (second !== 'reviewer,specCritic,testCritic,testDrafter' || seated.driver !== 'first' || seated.specDrafter !== 'first') {
+      if (second !== 'planCritic,reviewer,specCritic,testCritic,testDrafter' || seated.driver !== 'first' || seated.specDrafter !== 'first' || seated.planner !== 'first') {
         throw new Error(`R64: from the settings init offers the host seats ${JSON.stringify(seated)}: not the second family as the critics, the reviewer, and the test drafter, with the builder left on the first`);
       }
 

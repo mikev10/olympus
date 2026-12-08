@@ -36,6 +36,7 @@ import { R16_ASSERTIONS } from './bug-fix.js';
 import { LOCAL_TOKEN_REACHES_NO_SANDBOX, SECURITY_SEAT_READS_ONLY_ITS_GRANTS } from './separation.js';
 import { R24_I4 } from './repo-instructions.js';
 import { R47_I4 } from './scanning.js';
+import { R90_I4 } from './init.js';
 
 /** I4: Default deny. */
 export const I4: InvariantEntry = {
@@ -69,6 +70,8 @@ export const I4: InvariantEntry = {
     ...R4_I4,
     // R47: an audit runs only on the host its auditor declares.
     ...R47_I4,
+    // R90: the policy init writes grants planning, and no more than its stated bound.
+    ...R90_I4,
     READINESS_NEVER_RAISES_A_CAP,
     ABSENT_SCAN_IS_NOT_A_PASS,
     MERGE_TOKEN_REACHES_NO_SANDBOX,
