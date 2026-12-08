@@ -184,7 +184,7 @@ export const HOST_REFUSES_MISSING_CONTAINER_USER: LocalAssertion = runtime({
 export const INIT_SETUP_GRANTS_PLANNING: LocalAssertion = runtime({
   id: 'I4.init-setup-grants-planning-within-its-bound',
   title:
-    "the policy init writes grants planning with a stated bound, one build task under the role builder and no other, with a scope at plan for the planner and its critic and no egress for either, and init writes both role files; a run from init's files that drafts its task graph is admitted with no hand edit, the only answer left being the cost to approve, and that cost counts the planner and its critic; with the planning key removed from the same policy the same run is refused, naming the grant (R90, #256)",
+    "the policy init writes grants planning with a stated bound, one build task under the role builder and no other, with a scope at plan for the planner and its critic and no egress for either, and init writes both role files; a run from init's files that drafts its task graph is admitted with no hand edit, the only answer left being the cost to approve, and that cost counts the planner and its critic; each planning seat holds what the drafting seat of its kind holds apart from its station, and the role the bound lists has no egress; under the same policy with no planning grant the same run is refused for the missing grant (R90, #256)",
   run: async () => {
     const { checkStartup, loadPolicyFile, mergeEnvFile, startRun } = await api();
     await withVaultDirs('r90-init-', async (dirs, base) => {
@@ -217,6 +217,19 @@ export const INIT_SETUP_GRANTS_PLANNING: LocalAssertion = runtime({
         if (scope.stations.join(',') !== 'plan') throw new Error(`R90: init's policy seats the ${role} at ${JSON.stringify(scope.stations)}, not at plan alone`);
         if (scope.network.egress !== 'none') throw new Error(`R90: init's policy gives the ${role} egress ${JSON.stringify(scope.network.egress)}`);
       }
+      // What each planning seat holds beyond its station is what the drafting seat of its kind holds, and no more:
+      // tools, globs, tier, ceiling, budget, grants. A planner given Bash or a larger budget alone differs from it
+      // (R90 review, gemini-4).
+      const apart = (role: string): string => JSON.stringify({ ...scopes.get(role), stations: null });
+      for (const [seat, like] of [['planner', 'spec-drafter'], ['plan-critic', 'spec-critic']] as const) {
+        if (apart(seat) !== apart(like)) throw new Error(`R90: init's policy gives the ${seat} a scope that differs from the ${like}'s in more than its station: ${apart(seat)} against ${apart(like)}`);
+      }
+      // A planner seating a task under a role hands it that role's network, so the roles the bound lists reach
+      // nothing in the default (R90 review, codex-3).
+      for (const role of planning.roles) {
+        const egress = scopes.get(role)?.network.egress;
+        if (egress !== 'none') throw new Error(`R90: init's policy lets a planner seat a task under ${role}, whose egress is ${JSON.stringify(egress)}, not none`);
+      }
 
       const request = async (policy: RunRequest['policy'], runId: string, taskGraph: string): Promise<RunRequest> => ({
         runId: runId as RunRequest['runId'],
@@ -235,15 +248,10 @@ export const INIT_SETUP_GRANTS_PLANNING: LocalAssertion = runtime({
         throw new Error(`R90: the drafted run's worst case, ${String(drafted.worstCase.usd)}, does not count a planner and a critic over the supplied graph's ${String(supplied.worstCase.usd)}`);
       }
 
-      // Control: the grant is what admits it. The same policy file without the key refuses the same run.
-      const policyText = await readFile(startup.settings.policyFile, 'utf8');
-      const without = policyText.split('\n').filter((line) => !line.startsWith('planning:')).join('\n');
-      if (without === policyText) throw new Error("R90 control: init's policy holds no line starting 'planning:' to remove");
-      const bare = join(base, 'policy-without-planning.yaml');
-      await writeFile(bare, without);
-      const ungranted = await loadPolicyFile(bare);
-      if (!ungranted.ok) throw new Error(`R90 control: the policy without its planning key does not load: ${JSON.stringify(ungranted)}`);
-      const refused = await startRun(await request(ungranted.policy, 'r90-init-ungranted', 'draft'));
+      // Control: the grant is what admits it. The same policy with no planning grant refuses the same run. The grant
+      // is taken out of the loaded policy, not out of the file's text, so how the file spells the key does not matter
+      // (R90 review, codex-5, gemini-5).
+      const refused = await startRun(await request({ ...loaded.policy, planning: null }, 'r90-init-ungranted', 'draft'));
       if (refused.ok || refused.reason !== 'policy-refused' || refused.station !== 'plan' || refused.refusal.reason !== 'capability-missing') {
         throw new Error(`R90 control: without the planning key the drafted run was answered ${JSON.stringify(refused)}, not refused for the missing grant`);
       }
