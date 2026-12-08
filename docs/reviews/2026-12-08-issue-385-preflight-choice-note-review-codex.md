@@ -1,3 +1,19 @@
+# External review of issue-385, codex, 2026-12-08
+
+The cross-family review of PR #398 (closes #385), the change to the note preflight's entry-choosing step prints when it passes. The triage of both reviews is `2026-12-08-issue-385-preflight-choice-note-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-3 was raised by gemini too (gemini-4). codex-2 shares its mechanism with gemini-3, part (b) (the zero-chosen note misstates which entries run). codex-1 was raised by codex alone.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-issue-385-preflight-choice-note-review-bundle.txt`, SHA-256 `ae34d3dcb4dd01040ed21e70d4937cb74b5c111987ef149ce4cca3995418d97d` (the manifest's `bundleSha256`), base `628b793` (the merge base of PR #398 with `v2`; this work has no `reviewed/` tag of its own, since it is a tooling fix with no unit), head `b5ab532` (the tip of `agent/issue-385` as the nightly issue agent opened it). It held `scripts/local-check.ts` as a function-context diff and `scripts/test/local-check.test.ts` as a function-context diff; nothing under `docs/decisions/`, `docs/reviews/`, or `docs/plan/` changed in the range, so nothing was excluded. Prompt: `2026-12-08-issue-385-preflight-choice-note-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated it had no prior project context and performed no lookups. This is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** items 1 and 6 answered with findings and a list of sound mechanisms; item 2 answered within that list (the new assertions are judged not tautological); items 3, 4 and 5 answered together in one sentence ("no introduced fail-open error handling, type-system escape hatch, configuration bypass"); item 7 answered (it proposes distinguishing automatic selection, requested execution, and verified execution).
+- **Citations:** Line numbers are positions on the new side of the bundle's diffs, not located repository lines; each was resolved against the named construct during triage.
+
+---
+
 BASE: 628b793  
 HEAD: b5ab532  
 scripts/test/local-check.test.ts  

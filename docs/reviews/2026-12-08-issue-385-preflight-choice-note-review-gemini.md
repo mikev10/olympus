@@ -1,3 +1,19 @@
+# External review of issue-385, gemini, 2026-12-08
+
+The cross-family review of PR #398 (closes #385), the change to the note preflight's entry-choosing step prints when it passes. The triage of both reviews is `2026-12-08-issue-385-preflight-choice-note-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition. The pre-run listing is the manifest's `cleanRoom`, and `invocation.toolSteps` is 0. `modelReported` is the name the CLI gave, which is the model asked for.
+- **Cross-family agreement:** gemini-4 was raised by codex too (codex-3). gemini-3, part (b), shares its mechanism with codex-2. gemini-1, gemini-2 and gemini-5 were raised by gemini alone.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-issue-385-preflight-choice-note-review-bundle.txt`, SHA-256 `ae34d3dcb4dd01040ed21e70d4937cb74b5c111987ef149ce4cca3995418d97d` (the manifest's `bundleSha256`), base `628b793` (the merge base of PR #398 with `v2`; this work has no `reviewed/` tag of its own, since it is a tooling fix with no unit), head `b5ab532` (the tip of `agent/issue-385` as the nightly issue agent opened it). It held `scripts/local-check.ts` as a function-context diff and `scripts/test/local-check.test.ts` as a function-context diff; nothing under `docs/decisions/`, `docs/reviews/`, or `docs/plan/` changed in the range, so nothing was excluded. Prompt: `2026-12-08-issue-385-preflight-choice-note-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated none and none. This is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** all seven numbered items answered explicitly, item 7 included (it judges the framing partly right and reframes it as reporting completeness for mixed changes).
+- **Citations:** Line numbers are positions on the new side of the bundle's diffs, not located repository lines; each was resolved against the named construct during triage.
+
+---
+
 628b793
 b5ab532
 scripts/test/local-check.test.ts
