@@ -93,6 +93,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R39.md](R39.md) | R39: Tests that cannot pass by accident |
 | [R40.md](R40.md) | R40: Admission enforces the readiness ceiling |
 | [R41.md](R41.md) | A-R41-01: what R41 builds, and the contract changes it opens with<br>D-R41-01: the boundary, and every assumption, before any code<br>D-R41-02: an unreferenced bundle is unjudged, not failed<br>D-R41-03: what was decided while building<br>D-R41-04: what the external review changed<br>D-R41-05: the name scan is held to R80's proof<br>D-R41-06: the deterministic benchmark's committed result gains the two causes |
+| [R42.md](R42.md) | A-R42-01: what R42 builds, and what proves it done<br>D-R42-01: the boundary, and every assumption, before any code<br>D-R42-02: the choices the entry left open |
 | [R43.md](R43.md) | A-R43-01: what R43 builds, and what proves it done<br>D-R43-01: the boundary, and every assumption, before any code<br>D-R43-02: the choices the entry left open<br>D-R43-03: what was decided while building |
 | [R44.md](R44.md) | A-R44-01: R44 splits, and what R44a opens with |
 | [R44a.md](R44a.md) | R44a: What a drafted check may be judged by |
