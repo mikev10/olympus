@@ -1,3 +1,40 @@
+# External review of R97, gemini, 2026-12-08
+
+An adversarial review of R97, admission reading a run's artifacts only from
+inside the workspace, by a second model family working from the bundle alone.
+The findings are weighed in `2026-12-08-R97-admission-reads-inside-workspace-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. The manifest's
+  `invocation.kind` is `agent`: the review ran through the Antigravity CLI
+  on the Google subscription, the model as an agent with no tools, in a
+  scratch home and work folder listed in the manifest's `cleanRoom`. Nothing
+  was billed.
+- **Cross-family agreement:** gemini-1 (no bound across a request's files) is
+  codex-3; gemini-2 (the pre-check's pipe case is not asserted) is codex-1;
+  the message-text part of gemini-5 is codex-5; the overlay part of gemini-4
+  is in codex's closing notes. gemini-3, gemini-6, gemini-7, and the rest of
+  gemini-4 and gemini-5 were raised by this family alone.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-R97-admission-reads-inside-workspace-review-bundle.txt`, SHA-256
+  `14b2505fec1753349e8dd4f6fc4c63916035be0acfb9a62237a1455989d00fd2`, base
+  `628b793` (`reviewed/R85`), head `85623ff` (the unit's tip when the
+  bundle was built). Twelve changed files: each new file in full, each
+  modified file as a diff showing every changed function whole. Excluded:
+  `docs/decisions/`, `docs/reviews/`, `docs/plan/`. Prompt:
+  `2026-12-08-R97-admission-reads-inside-workspace-review-prompt.txt`.
+- **Prior context and lookups:** it reported none of either. This is its own
+  account and cannot be checked independently.
+- **Coverage, and any gap:** items 1, 2, 4, 6 and 7 are answered. Items 3
+  (anything that fails open) and 5 (configuration satisfied without doing
+  what it appears to do) have no answer of their own.
+- **Citations:** line numbers are positions in the bundle's diffs, not in the
+  repository. Each was treated as a hint and the construct it describes was
+  read in the code.
+
+---
+
 reviewed/R85
 85623ff
 packages/conformance/src/registry/i5.ts

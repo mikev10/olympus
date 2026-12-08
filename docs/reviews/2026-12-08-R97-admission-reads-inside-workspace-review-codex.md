@@ -1,3 +1,40 @@
+# External review of R97, codex, 2026-12-08
+
+An adversarial review of R97, admission reading a run's artifacts only from
+inside the workspace, by a second model family working from the bundle alone.
+The findings are weighed in `2026-12-08-R97-admission-reads-inside-workspace-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under
+  a read-only sandbox, with recorded approval policy `never`, in an empty
+  scratch working directory and a scratch config home holding only
+  `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run
+  listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 (the pre-check's pipe case is not
+  asserted) is gemini-2; codex-3 (no bound across a request's files) is
+  gemini-1; codex-5 (assertions match on message text) is part of gemini-5.
+  codex-2 and codex-4 were raised by this family alone. Its closing note that
+  the overlay's second read is not asserted is part of gemini-4.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-R97-admission-reads-inside-workspace-review-bundle.txt`, SHA-256
+  `14b2505fec1753349e8dd4f6fc4c63916035be0acfb9a62237a1455989d00fd2`, base
+  `628b793` (`reviewed/R85`), head `85623ff` (the unit's tip when the
+  bundle was built). Twelve changed files: each new file in full, each
+  modified file as a diff showing every changed function whole. Excluded:
+  `docs/decisions/`, `docs/reviews/`, `docs/plan/`. Prompt:
+  `2026-12-08-R97-admission-reads-inside-workspace-review-prompt.txt`.
+- **Prior context and lookups:** it reported no prior context, no lookups and
+  no execution. This is its own account and cannot be checked independently.
+- **Coverage, and any gap:** items 1, 2, 3, 6 and 7 are answered. Item 4 is
+  answered as nothing found. Item 5, configuration satisfied without doing
+  what it appears to do, has no answer of its own.
+- **Citations:** line numbers are positions in the bundle's diffs, not in the
+  repository. Each was treated as a hint and the construct it describes was
+  read in the code.
+
+---
+
 BASE: reviewed/R85
 HEAD: 85623ff
 packages/conformance/src/registry/i5.ts
