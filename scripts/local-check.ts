@@ -364,6 +364,54 @@ export function unplacedChanges(paths: readonly string[], ids: readonly string[]
   return paths.filter((path) => !path.startsWith('src/') || !holders.some((source) => source.reaches.includes(path.slice('src/'.length))));
 }
 
+/** What the step that chooses entries knows when it passes. */
+export interface Choice {
+  /** Entries chosen and run, of `listed`. */
+  readonly chosen: number;
+  readonly listed: number;
+  /** Entries that reach the change through another file or package, and were not run. */
+  readonly left: number;
+  /** The changed packages, the conformance package left out. */
+  readonly named: readonly string[];
+  /** The changed files of the conformance package no entry is known to reach (`unplacedChanges`). */
+  readonly unplaced: readonly string[];
+}
+
+/**
+ * The note of the step that chooses entries, when it passes (#364, #385).
+ * It says what the pass does not cover: the entries left to a full run, and
+ * each changed file of the conformance package that no entry is known to
+ * reach, for which the step passes because ids were named and not because
+ * one of them was found to reach it.
+ */
+export function choiceNote(choice: Choice): string {
+  const rest = choice.left === 0 ? '' : `; ${String(choice.left)} more reach the change through another file or package and were NOT RUN HERE (--reached runs them, and full always does)`;
+  const unreached = choice.unplaced.length === 0 ? '' : `; no entry is known to reach ${choice.unplaced.join(', ')}, and the step passes for ${choice.unplaced.length === 1 ? 'it' : 'them'} only because ids were named`;
+  if (choice.chosen > 0) return `${String(choice.chosen)} of ${String(choice.listed)} chosen${rest}${unreached}`;
+  // Nothing chosen means only what `runIds` adds besides the chosen is run.
+  const ran = 'only the ids named and those always run are run';
+  // With no workspace package but the conformance package changed there is no package to name.
+  const why = choice.named.length === 0
+    ? `no workspace package but ${CONFORMANCE} changed, and no entry was chosen for it here; ${ran}`
+    : `no registry file names ${choice.named.join(', ')}, so no entry was chosen for this change here; ${ran}`;
+  return `NONE CHOSEN: ${why}${rest}${unreached}`;
+}
+
+/** The ids preflight runs: those always run, those named, and those chosen. */
+export function runIds(chosen: readonly string[], named: readonly string[]): string[] {
+  return [...new Set([...ALWAYS_IDS, ...named, ...chosen])];
+}
+
+/**
+ * The entries that reach the change and that this run leaves out (#385): a
+ * reached entry that was named, or is always run, is run, so it is never
+ * counted as not run here.
+ */
+export function notRunHere(all: readonly string[], chosen: readonly string[], named: readonly string[]): string[] {
+  const run = runIds(chosen, named);
+  return all.filter((id) => !run.includes(id));
+}
+
 /**
  * The named packages and every workspace package that depends on one,
  * directly or through another (#364): an entry that imports the API is
@@ -429,7 +477,6 @@ interface Ran {
   readonly output: string;
 }
 
-/** Characters cmd.exe gives a meaning; an argument holding one is refused, as `local-release.ts` refuses it. */
 /**
  * The environment every command here runs in: the caller's, without a shard
  * name. A run under this script is a whole run. With a shard named, the
@@ -440,6 +487,7 @@ export function wholeRunEnv(env: Readonly<Record<string, string | undefined>>): 
   return Object.fromEntries(Object.entries(env).filter(([name]) => name !== SHARD_ENV));
 }
 
+/** Characters cmd.exe gives a meaning; an argument holding one is refused, as `local-release.ts` refuses it. */
 const CMD_META = /["%^&|<>!\r\n]/u;
 
 /**
@@ -605,14 +653,12 @@ async function preflight(base: string, ids: readonly string[], reached: boolean,
       const all = affectedIds(listed, sources, reach, ownSources);
       const direct = [...new Set([...affectedIds(listed, ownText(sources), named), ...affectedIds(listed, sources, [], ownSources)])];
       affected.push(...(reached ? all : direct));
-      const left = all.filter((id) => !affected.includes(id)).length;
-      const rest = left === 0 ? '' : `; ${String(left)} more reach the change through another file or package and were NOT RUN HERE (--reached runs them, and full always does)`;
-      if (affected.length === 0) return { ok: true, note: `NONE CHOSEN: no registry file names ${named.join(', ')}, so no entry checked this change here${rest}` };
-      return { ok: true, note: `${String(affected.length)} of ${String(listed.length)} chosen${rest}` };
+      const left = notRunHere(all, affected, ids).length;
+      return { ok: true, note: choiceNote({ chosen: affected.length, listed: listed.length, left, named, unplaced }) };
     });
     if (!chosen) return;
   }
-  const wanted = [...new Set([...ALWAYS_IDS, ...ids, ...affected])];
+  const wanted = runIds(affected, ids);
   const label = wanted.length > 6 ? `${wanted.slice(0, 6).join(', ')} and ${String(wanted.length - 6)} more` : wanted.join(', ');
   await step(steps, `registry: ${label}`, async () => {
     // The named entries run, then the registry reads the report that run wrote: a

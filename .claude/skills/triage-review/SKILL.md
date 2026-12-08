@@ -142,8 +142,11 @@ triage file by name.>
   subscription, running `modelRequested` as an agent with no tools and every
   action denied, in a scratch home that was empty and a scratch work folder
   holding only the agent definition. The pre-run listing is the manifest's
-  `cleanRoom`, and `invocation.toolSteps` is 0 in a run that counts. Say that
-  `modelReported` is the name the CLI gave, which is the model asked for.>
+  `cleanRoom`. In a run that counts, `invocation.toolSteps` is 0,
+  `invocation.streamFaults` is an empty list, and `modelReported` equals
+  `modelRequested`: the runner fails the run otherwise (D-TOOLING-36). Say
+  that `modelReported` is the name the CLI's own stream gave, checked against
+  the model asked for, and not a name Google's API service reported.>
 - **Cross-family agreement:** <which of this review's findings the other family
   raised too, and which it raised alone; or, where only one family counted,
   `not available` with the other family's outcome named>

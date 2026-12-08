@@ -5,6 +5,7 @@ import {
   AGENT_DEFINITION,
   AGENT_FILE,
   AGY_MODEL,
+  AGY_OUTPUT_TOKENS,
   type AGY_SETTINGS,
   SUBSCRIPTION_PAYLOAD_BYTES,
   agyArgv,
@@ -118,7 +119,36 @@ describe('parseAgyOutput', () => {
       toolSteps: 0,
       toolNames: [],
       conversationId: 'c-1',
+      faults: [],
     });
+  });
+
+  it('finds a fault in a stream it cannot read whole (D-TOOLING-36)', () => {
+    const faults = (lines: readonly string[]): readonly string[] => parseAgyOutput(lines.join('\n')).faults;
+    expect(faults([init, user, answer, result])).toEqual([]);
+    expect(faults([init, user, 'not json', answer, result])).toEqual(['1 line of the stream is not a JSON object']);
+    expect(faults([init, user, '[1]', '7', answer, result])).toEqual(['2 lines of the stream are not JSON objects']);
+    const renamed = line({ event: 'tool_call', tool_call: { name: 'run_command' } });
+    expect(faults([init, user, renamed, line({ step: 1 }), answer, result])).toEqual([
+      'the stream holds events this runner does not know (none, tool_call)',
+    ]);
+  });
+
+  it('finds a fault where the message or the reply is not among the steps, so no steps is not no tools', () => {
+    const faults = (lines: readonly string[]): readonly string[] => parseAgyOutput(lines.join('\n')).faults;
+    expect(faults([init, result])).toEqual(['the stream has no user_input step', 'the stream has no agent_response step']);
+    expect(faults([init, user, result])).toEqual(['the stream has no agent_response step']);
+  });
+
+  it('finds a fault in a reply that was cut, or whose length nobody reported', () => {
+    const ended = (response: string, counts: Record<string, number>): readonly string[] =>
+      parseAgyOutput([init, user, answer, line({ event: 'result', result: { status: 'SUCCESS', response, usage: counts } })].join('\n')).faults;
+    expect(ended('a review <truncated 52748 bytes> and more', usage)).toEqual(["the reply holds the CLI's truncation marker"]);
+    expect(ended('a review', { ...usage, output_tokens: AGY_OUTPUT_TOKENS })).toEqual([
+      `the reply used all ${String(AGY_OUTPUT_TOKENS)} output tokens a reply may, so it may be cut`,
+    ]);
+    expect(ended('a review', { ...usage, output_tokens: AGY_OUTPUT_TOKENS - 1 })).toEqual([]);
+    expect(ended('a review', { input_tokens: 5 })).toEqual(['the result reports no output token count']);
   });
 
   it('does not count the tools the CLI lists in init: only a step is a tool the model reached for', () => {
@@ -142,7 +172,7 @@ describe('parseAgyOutput', () => {
   });
 
   it('reports nothing it was not given: no result, an empty reply, and lines that are not JSON', () => {
-    expect(parseAgyOutput('')).toEqual({ reply: null, model: null, status: null, usage: null, toolSteps: 0, toolNames: [], conversationId: null });
+    expect(parseAgyOutput('')).toMatchObject({ reply: null, model: null, status: null, usage: null, toolSteps: 0, toolNames: [], conversationId: null });
     const empty = line({ event: 'result', result: { status: 'SUCCESS', response: '  \n' } });
     expect(parseAgyOutput(['not json', init, empty].join('\n'))).toMatchObject({ reply: null, status: 'SUCCESS', usage: null });
   });

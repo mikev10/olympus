@@ -4,7 +4,7 @@
  * including anything it cannot read, stays a failure.
  */
 import { describe, expect, test } from 'vitest';
-import { affectedIds, changedPackages, dependents, ownText, unplacedChanges, wholeRunEnv, withReach, classify, listedIds, idPattern, isPaid, isRegistryId, outcomesOf, problemLines, RECONCILIATION_ID, runnerProblems, unexecuted, unproven, type TestOutcome } from '../local-check.ts';
+import { affectedIds, ALWAYS_IDS, changedPackages, choiceNote, dependents, notRunHere, ownText, unplacedChanges, wholeRunEnv, withReach, classify, listedIds, idPattern, isPaid, isRegistryId, outcomesOf, problemLines, RECONCILIATION_ID, runnerProblems, unexecuted, unproven, type TestOutcome } from '../local-check.ts';
 
 const REGISTRY = 'test/registry.test.ts';
 const AGGREGATE = 'no entry is missing, no record is malformed, and no pending count exceeds its baseline';
@@ -292,6 +292,52 @@ describe('the entries a changed package can affect (#289)', () => {
       expect(dependents(['adapters'], packages)).toEqual(['adapters', 'readiness', 'api', 'cli']);
       expect(dependents(['vault'], packages)).toEqual(['vault']);
       expect(dependents([], packages)).toEqual([]);
+    });
+  });
+
+  describe('what the choosing step says when it passes (#385)', () => {
+    const NOT_RUN = '; 3 more reach the change through another file or package and were NOT RUN HERE (--reached runs them, and full always does)';
+    const RAN = 'only the ids named and those always run are run';
+
+    test('a reached entry that was named, or is always run, is never counted as not run here', () => {
+      const always = ALWAYS_IDS[0] ?? 'always';
+      const all = ['I1.chosen', 'I2.named', always, 'I3.left'];
+      expect(notRunHere(all, ['I1.chosen'], ['I2.named'])).toEqual(['I3.left']);
+      expect(notRunHere(all, [], [])).toEqual(['I1.chosen', 'I2.named', 'I3.left']);
+    });
+
+    test('entries chosen for a changed package are counted, with what was left to a full run', () => {
+      expect(choiceNote({ chosen: 11, listed: 431, left: 0, named: ['@olympus-ai/readiness'], unplaced: [] })).toBe('11 of 431 chosen');
+      expect(choiceNote({ chosen: 11, listed: 431, left: 3, named: ['@olympus-ai/readiness'], unplaced: [] })).toBe(`11 of 431 chosen${NOT_RUN}`);
+    });
+
+    test('a changed package no registry file names is said by name, with what is run for it', () => {
+      expect(choiceNote({ chosen: 0, listed: 431, left: 3, named: ['@olympus-ai/benchmark'], unplaced: [] })).toBe(`NONE CHOSEN: no registry file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}${NOT_RUN}`);
+    });
+
+    test('a change to the conformance package alone names that package, never an empty list of packages', () => {
+      const note = choiceNote({ chosen: 0, listed: 431, left: 0, named: [], unplaced: ['test/registry/entries.ts'] });
+      expect(note).not.toContain('names ,');
+      expect(note).toBe(`NONE CHOSEN: no workspace package but @olympus-ai/conformance changed, and no entry was chosen for it here; ${RAN}; no entry is known to reach test/registry/entries.ts, and the step passes for it only because ids were named`);
+    });
+
+    test('a changed file no entry reaches is named wherever ids let it pass, beside whatever was chosen', () => {
+      const unplaced = ['test/registry/entries.ts', 'pending-baseline.json'];
+      const reached = '; no entry is known to reach test/registry/entries.ts, pending-baseline.json, and the step passes for them only because ids were named';
+      expect(choiceNote({ chosen: 4, listed: 431, left: 3, named: ['@olympus-ai/readiness'], unplaced })).toBe(`4 of 431 chosen${NOT_RUN}${reached}`);
+      expect(choiceNote({ chosen: 0, listed: 431, left: 0, named: ['@olympus-ai/benchmark'], unplaced })).toBe(`NONE CHOSEN: no registry file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}${reached}`);
+    });
+
+    test('with only the conformance package changed, nothing chosen means a file was unplaced: every placed file chooses an entry', () => {
+      const files = { 'registry/plain.ts': "export const plain = entry('I4.plain');", 'kit/unused.ts': 'export const nothing = 1;' };
+      const reach = withReach(files);
+      const listed = ['I4.plain'];
+      // A changed file an entry holds is placed, and chooses that entry.
+      expect(unplacedChanges(['src/registry/plain.ts'], listed, reach)).toEqual([]);
+      expect(affectedIds(listed, reach, [], ['registry/plain.ts'])).toEqual(['I4.plain']);
+      // One no entry reaches is unplaced, and chooses none: the case the note above is written for.
+      expect(unplacedChanges(['src/kit/unused.ts'], listed, reach)).toEqual(['src/kit/unused.ts']);
+      expect(affectedIds(listed, reach, [], ['kit/unused.ts'])).toEqual([]);
     });
   });
 
