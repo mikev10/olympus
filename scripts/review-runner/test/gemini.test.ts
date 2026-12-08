@@ -1,9 +1,13 @@
 import type { Socket } from 'node:net';
 import { createServer } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { ApiAttempt } from '../evidence.ts';
 import type { FetchLike } from '../gemini.ts';
 import {
+  FLEX_ATTEMPTS,
+  FLEX_RETRY_WAIT_MS,
   GEMINI_MODEL,
+  GeminiRequestError,
   RequestTimeoutError,
   callGemini,
   geminiRequest,
@@ -93,6 +97,18 @@ describe('geminiRequest', () => {
 
   it('asks for medium thinking, since the model\'s default spent the whole output limit thinking and returned no reply (D-TOOLING-26, D-TOOLING-31)', () => {
     expect(request.body.generationConfig).toEqual({ maxOutputTokens: 65536, thinkingConfig: { thinkingLevel: 'medium' } });
+  });
+
+  it('asks for the flex tier by default, at the top of the body (D-TOOLING-34)', () => {
+    expect(request.body.serviceTier).toBe('flex');
+  });
+
+  it('carries no tier for a standard request, and gives the model the same contents and settings at both', () => {
+    const standard = geminiRequest('the whole review bundle', 'standard');
+    expect(standard.body).not.toHaveProperty('serviceTier');
+    expect(standard.url).toBe(request.url);
+    expect(standard.headerNames).toEqual(request.headerNames);
+    expect({ ...request.body, serviceTier: undefined }).toEqual({ ...standard.body, serviceTier: undefined });
   });
 
   it('lists x-goog-api-key and content-type as header names, carrying no values', () => {
@@ -381,6 +397,136 @@ describe('callGemini', () => {
       callGemini('bundle text', { env: { GEMINI_API_KEY: FAKE_KEY }, fetchImpl }),
     ).rejects.toThrow();
     expect(callCount).toBe(1);
+  });
+
+  describe('service tiers (D-TOOLING-34)', () => {
+    const OK = {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: () => Promise.resolve({ candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }] }),
+      text: () => Promise.resolve(''),
+    };
+    const refused = (status: number) => ({
+      ok: false,
+      status,
+      statusText: 'Refused',
+      json: () => Promise.resolve({}),
+      text: () => Promise.resolve('This model is currently experiencing high demand.'),
+    });
+
+    /** Answers each request in turn from `script`, and records what was sent. */
+    function scripted(script: ReadonlyArray<() => ReturnType<FetchLike>>) {
+      const tiers: string[] = [];
+      const waits: number[] = [];
+      const attempts: ApiAttempt[] = [];
+      const fetchImpl: FetchLike = (_url, init) => {
+        // JSON-parse boundary: the body this module just built.
+        const body = JSON.parse(init.body) as { serviceTier?: string };
+        tiers.push(body.serviceTier ?? 'none');
+        const next = script[tiers.length - 1];
+        if (next === undefined) throw new Error('more requests were sent than the test scripted');
+        return next();
+      };
+      const options = {
+        env: { GEMINI_API_KEY: FAKE_KEY },
+        fetchImpl,
+        onAttempt: (attempt: ApiAttempt) => {
+          attempts.push(attempt);
+        },
+        sleep: (ms: number) => {
+          waits.push(ms);
+          return Promise.resolve();
+        },
+      };
+      return { tiers, waits, attempts, options };
+    }
+
+    it('sends one flex request when Google answers it', async () => {
+      const s = scripted([() => Promise.resolve(OK)]);
+
+      const result = await callGemini('bundle text', s.options);
+
+      expect(result.complete).toBe(true);
+      expect(s.tiers).toEqual(['flex']);
+      expect(s.waits).toEqual([]);
+      expect(s.attempts).toEqual([{ serviceTier: 'flex', httpStatus: 200, timedOut: false }]);
+    });
+
+    it('asks again at flex after a wait when a request is shed, with a 503 or a 429', async () => {
+      const s = scripted([() => Promise.resolve(refused(503)), () => Promise.resolve(refused(429)), () => Promise.resolve(OK)]);
+
+      const result = await callGemini('bundle text', s.options);
+
+      expect(result.reply).toBe('ok');
+      expect(s.tiers).toEqual(['flex', 'flex', 'flex']);
+      expect(s.waits).toEqual([FLEX_RETRY_WAIT_MS, FLEX_RETRY_WAIT_MS]);
+      expect(s.attempts.map((a) => a.httpStatus)).toEqual([503, 429, 200]);
+    });
+
+    it('sends the standard request, with no tier, once every flex request has been shed', async () => {
+      expect(FLEX_ATTEMPTS).toBe(3);
+      const s = scripted([
+        () => Promise.resolve(refused(503)),
+        () => Promise.resolve(refused(503)),
+        () => Promise.resolve(refused(503)),
+        () => Promise.resolve(OK),
+      ]);
+
+      const result = await callGemini('bundle text', s.options);
+
+      expect(result.reply).toBe('ok');
+      expect(s.tiers).toEqual(['flex', 'flex', 'flex', 'none']);
+      expect(s.waits).toEqual([FLEX_RETRY_WAIT_MS, FLEX_RETRY_WAIT_MS]);
+      expect(s.attempts.at(-1)).toEqual({ serviceTier: 'standard', httpStatus: 200, timedOut: false });
+    });
+
+    it('goes straight to the standard request when a flex request runs out of time', async () => {
+      const s = scripted([() => Promise.reject(new RequestTimeoutError()), () => Promise.resolve(OK)]);
+
+      const result = await callGemini('bundle text', s.options);
+
+      expect(result.reply).toBe('ok');
+      expect(s.tiers).toEqual(['flex', 'none']);
+      expect(s.waits).toEqual([]);
+      expect(s.attempts).toEqual([
+        { serviceTier: 'flex', httpStatus: null, timedOut: true },
+        { serviceTier: 'standard', httpStatus: 200, timedOut: false },
+      ]);
+    });
+
+    it('fails with the standard request\'s own error when that is refused too, and sends nothing after it', async () => {
+      const s = scripted([
+        () => Promise.resolve(refused(503)),
+        () => Promise.resolve(refused(503)),
+        () => Promise.resolve(refused(503)),
+        () => Promise.resolve(refused(503)),
+      ]);
+
+      await expect(callGemini('bundle text', s.options)).rejects.toBeInstanceOf(GeminiRequestError);
+      expect(s.tiers).toEqual(['flex', 'flex', 'flex', 'none']);
+      expect(s.attempts).toHaveLength(4);
+    });
+
+    it('does not try another tier for a refusal that is not about the tier', async () => {
+      for (const status of [400, 402, 404]) {
+        const s = scripted([() => Promise.resolve(refused(status))]);
+
+        await expect(callGemini('bundle text', s.options)).rejects.toBeInstanceOf(GeminiRequestError);
+        expect(s.tiers).toEqual(['flex']);
+        expect(s.attempts).toEqual([{ serviceTier: 'flex', httpStatus: status, timedOut: false }]);
+      }
+    });
+
+    it('does not ask again for a reply that came back cut off: the same model would cut it off again', async () => {
+      const cutOff = { ...OK, json: () => Promise.resolve({ candidates: [{ finishReason: 'MAX_TOKENS' }] }) };
+      const s = scripted([() => Promise.resolve(cutOff)]);
+
+      const result = await callGemini('bundle text', s.options);
+
+      expect(result.complete).toBe(false);
+      expect(s.tiers).toEqual(['flex']);
+    });
   });
 
   describe('when no env is injected', () => {

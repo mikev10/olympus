@@ -90,10 +90,16 @@ clean room:
   `CODEX_HOME` alone. Both scratch directories are listed before the run; the
   listing is the manifest's `cleanRoom`. Codex records the approval policy it
   ran under, and a run whose policy is not `never` cannot count.
-- **Gemini** is one direct `generateContent` API call to the pinned model,
+- **Gemini** is a direct `generateContent` API call to the pinned model,
   offering the model no tools. No CLI runs and no local configuration is
   loaded, so there is no clean room to build, and the manifest's `cleanRoom` is
-  `null`.
+  `null`. The runner asks at Google's flex tier first, which bills half for
+  the same model and the same request. Google may refuse a flex request when
+  it is busy; the runner asks again, three times in all, then sends the
+  standard request. Every request sent is in the manifest's
+  `invocation.attempts`, and one run can take several minutes longer for it.
+  Do not rerun a family because a flex request was refused: the runner has
+  already gone on.
 
 Give the runner the unit and the family and nothing else; `--dry-run` is its
 only flag, and it sends nothing. It refuses on its own terms — an absent,
@@ -249,7 +255,7 @@ Next: /triage-review <UNIT>
 ```
 
 The runner prints what each Gemini call cost, from the token counts Google
-reported for it. Copy that line; do not work a figure out. A run that failed
+reported for it, at the tier Google reported, flex or standard. Copy that line; do not work a figure out. A run that failed
 before the model ran prints that the cost is not known, and that is what the
 report says.
 
