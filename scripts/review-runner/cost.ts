@@ -34,6 +34,12 @@ const INPUT_PER_MILLION = 3;
 const OUTPUT_PER_MILLION = 15;
 
 /**
+ * The flex tier's price as a share of the standard one: $1.50 and $7.50 on
+ * Google's pricing page on 2026-12-07 (D-TOOLING-34).
+ */
+const FLEX_SHARE = 0.5;
+
+/**
  * Output a run is assumed to bill: the most thinking any run has used (34,274
  * tokens, I1a) rounded up, plus a reply larger than any yet returned (1,329,
  * P12). Both were measured on Gemini 3.1 Pro. An estimate, never a cap: the
@@ -46,14 +52,17 @@ const ASSUMED_OUTPUT_TOKENS = 36_500;
 export interface CostEstimate {
   readonly inputTokens: number;
   readonly outputTokens: number;
+  /** At the standard rate: what the run costs if no flex request is answered. */
   readonly dollars: number;
+  /** At the flex rate, which the runner asks for first. */
+  readonly flexDollars: number;
 }
 
 /** An upper estimate for a payload under the ceiling, for the dry run to print. */
 export function estimateGeminiCost(payloadBytes: number): CostEstimate {
   const inputTokens = Math.ceil(payloadBytes / BYTES_PER_TOKEN_LOW);
   const dollars = (inputTokens * INPUT_PER_MILLION + ASSUMED_OUTPUT_TOKENS * OUTPUT_PER_MILLION) / 1_000_000;
-  return { inputTokens, outputTokens: ASSUMED_OUTPUT_TOKENS, dollars };
+  return { inputTokens, outputTokens: ASSUMED_OUTPUT_TOKENS, dollars, flexDollars: dollars * FLEX_SHARE };
 }
 
 export interface RunCost {
@@ -61,6 +70,8 @@ export interface RunCost {
   readonly thinkingTokens: number;
   readonly replyTokens: number;
   readonly dollars: number;
+  /** The rate `dollars` was worked out at. */
+  readonly rate: 'flex' | 'standard';
 }
 
 /**
@@ -69,14 +80,22 @@ export interface RunCost {
  * output price. Null when the prompt count or both output counts are absent,
  * so a figure is never made from a count nobody reported. A call that failed
  * after the model ran is billed too, and reports its counts the same way.
+ *
+ * `serviceTier` is the tier Google reported for the call. Only a reported
+ * `flex` is priced at the flex rate; anything else, or nothing, is priced at
+ * the standard rate, the higher one, so the figure is never an undercount.
  */
-export function geminiRunCost(usage: Readonly<Record<string, number>> | null): RunCost | null {
+export function geminiRunCost(
+  usage: Readonly<Record<string, number>> | null,
+  serviceTier: string | null = null,
+): RunCost | null {
   const inputTokens = usage?.promptTokenCount;
   const thinking = usage?.thoughtsTokenCount;
   const reply = usage?.candidatesTokenCount;
   if (inputTokens === undefined || (thinking === undefined && reply === undefined)) return null;
   const thinkingTokens = thinking ?? 0;
   const replyTokens = reply ?? 0;
-  const dollars = (inputTokens * INPUT_PER_MILLION + (thinkingTokens + replyTokens) * OUTPUT_PER_MILLION) / 1_000_000;
-  return { inputTokens, thinkingTokens, replyTokens, dollars };
+  const rate = serviceTier === 'flex' ? 'flex' : 'standard';
+  const standard = (inputTokens * INPUT_PER_MILLION + (thinkingTokens + replyTokens) * OUTPUT_PER_MILLION) / 1_000_000;
+  return { inputTokens, thinkingTokens, replyTokens, dollars: rate === 'flex' ? standard * FLEX_SHARE : standard, rate };
 }
