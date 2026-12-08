@@ -364,6 +364,37 @@ export function unplacedChanges(paths: readonly string[], ids: readonly string[]
   return paths.filter((path) => !path.startsWith('src/') || !holders.some((source) => source.reaches.includes(path.slice('src/'.length))));
 }
 
+/** What the step that chooses entries knows when it passes. */
+export interface Choice {
+  /** Entries chosen and run, of `listed`. */
+  readonly chosen: number;
+  readonly listed: number;
+  /** Entries that reach the change through another file or package, and were not run. */
+  readonly left: number;
+  /** The changed packages, the conformance package left out. */
+  readonly named: readonly string[];
+  /** The changed files of the conformance package no entry is known to reach (`unplacedChanges`). */
+  readonly unplaced: readonly string[];
+}
+
+/**
+ * The note of the step that chooses entries, when it passes (#364, #385).
+ * It says what the pass does not cover: the entries left to a full run, and
+ * each changed file of the conformance package that no entry is known to
+ * reach, for which the step passes because ids were named and not because
+ * one of them was found to reach it.
+ */
+export function choiceNote(choice: Choice): string {
+  const rest = choice.left === 0 ? '' : `; ${String(choice.left)} more reach the change through another file or package and were NOT RUN HERE (--reached runs them, and full always does)`;
+  const unreached = choice.unplaced.length === 0 ? '' : `; no entry is known to reach ${choice.unplaced.join(', ')}, and the step passes for ${choice.unplaced.length === 1 ? 'it' : 'them'} only because ids were named`;
+  if (choice.chosen > 0) return `${String(choice.chosen)} of ${String(choice.listed)} chosen${rest}${unreached}`;
+  // With the conformance package alone changed there is no package to name.
+  const why = choice.named.length === 0
+    ? `the change is to ${CONFORMANCE} alone, so only the ids named are run for it here`
+    : `no registry file names ${choice.named.join(', ')}, so no entry checked this change here`;
+  return `NONE CHOSEN: ${why}${rest}${unreached}`;
+}
+
 /**
  * The named packages and every workspace package that depends on one,
  * directly or through another (#364): an entry that imports the API is
@@ -429,7 +460,6 @@ interface Ran {
   readonly output: string;
 }
 
-/** Characters cmd.exe gives a meaning; an argument holding one is refused, as `local-release.ts` refuses it. */
 /**
  * The environment every command here runs in: the caller's, without a shard
  * name. A run under this script is a whole run. With a shard named, the
@@ -440,6 +470,7 @@ export function wholeRunEnv(env: Readonly<Record<string, string | undefined>>): 
   return Object.fromEntries(Object.entries(env).filter(([name]) => name !== SHARD_ENV));
 }
 
+/** Characters cmd.exe gives a meaning; an argument holding one is refused, as `local-release.ts` refuses it. */
 const CMD_META = /["%^&|<>!\r\n]/u;
 
 /**
@@ -606,9 +637,7 @@ async function preflight(base: string, ids: readonly string[], reached: boolean,
       const direct = [...new Set([...affectedIds(listed, ownText(sources), named), ...affectedIds(listed, sources, [], ownSources)])];
       affected.push(...(reached ? all : direct));
       const left = all.filter((id) => !affected.includes(id)).length;
-      const rest = left === 0 ? '' : `; ${String(left)} more reach the change through another file or package and were NOT RUN HERE (--reached runs them, and full always does)`;
-      if (affected.length === 0) return { ok: true, note: `NONE CHOSEN: no registry file names ${named.join(', ')}, so no entry checked this change here${rest}` };
-      return { ok: true, note: `${String(affected.length)} of ${String(listed.length)} chosen${rest}` };
+      return { ok: true, note: choiceNote({ chosen: affected.length, listed: listed.length, left, named, unplaced }) };
     });
     if (!chosen) return;
   }
