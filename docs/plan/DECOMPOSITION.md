@@ -5519,6 +5519,12 @@ What the unit delivers:
 
 **Depends on:** nothing open.
 
+**Gate paths:** `packages/conformance/` is protected (the assertion that a
+refusal is answered before its connection closes sits in the registry), so
+the pull request carries the `gate-change` label and the squash body carries
+`Gate-Change: acknowledged`. Added at start and confirmed by the maintainer
+on 2026-12-07 (A-R96-01).
+
 **Why M2, and before the publish:** it is a failure every later unit's
 acceptance run and CI can meet, and the publish asks for no open bug. If
 the receiver is at fault, a sender is also not told why it was refused.
