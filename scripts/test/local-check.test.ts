@@ -4,7 +4,7 @@
  * including anything it cannot read, stays a failure.
  */
 import { describe, expect, test } from 'vitest';
-import { affectedIds, changedPackages, classify, listedIds, idPattern, isPaid, isRegistryId, outcomesOf, problemLines, RECONCILIATION_ID, runnerProblems, unexecuted, unproven, type TestOutcome } from '../local-check.ts';
+import { affectedIds, changedPackages, dependents, ownText, unplacedChanges, wholeRunEnv, withReach, classify, listedIds, idPattern, isPaid, isRegistryId, outcomesOf, problemLines, RECONCILIATION_ID, runnerProblems, unexecuted, unproven, type TestOutcome } from '../local-check.ts';
 
 const REGISTRY = 'test/registry.test.ts';
 const AGGREGATE = 'no entry is missing, no record is malformed, and no pending count exceeds its baseline';
@@ -227,21 +227,76 @@ describe('a whole-suite run that did not run (#249)', () => {
 
 describe('the entries a changed package can affect (#289)', () => {
   const VAULT = '@olympus-ai/vault';
-  const SOURCES: Record<string, string> = {
+  const SOURCES = withReach({
     'nightly.ts': "import type { Vault } from '@olympus-ai/vault';\nconst A = runtime({ id: 'I5.nightly-rate-drift-is-found' });",
     'decisions.ts': "const { LocalVault } = await import('@olympus-ai/vault');\nconst B = runtime({ id: 'I2.decision-order' });",
     'compose.ts': "import { x } from '@olympus-ai/vault/stub';\nconst C = runtime({ id: 'I4.compose' });",
     'other.ts': "import { y } from '@olympus-ai/vaults';\nconst D = runtime({ id: 'I4.other' });",
     'i8.ts': "import type { Vault } from '@olympus-ai/vault';\nconst E = runtime({ id: 'I8.registry-complete' });",
-  };
+  });
   const IDS = ['I5.nightly-rate-drift-is-found', 'I2.decision-order', 'I4.compose', 'I4.other', 'I8.registry-complete'];
 
   test('every id held by a file that names the package, by import line, dynamic import, or subpath', () => {
     expect(affectedIds(IDS, SOURCES, [VAULT])).toEqual(['I5.nightly-rate-drift-is-found', 'I2.decision-order', 'I4.compose']);
   });
 
-  test('a package no registry file names chooses nothing', () => {
+  test('a package no registry file names chooses nothing, and still chooses an id no file holds (#364)', () => {
     expect(affectedIds(IDS, SOURCES, ['@olympus-ai/learning'])).toEqual([]);
+    expect(affectedIds([...IDS, 'I3.computed'], SOURCES, ['@olympus-ai/learning'])).toEqual(['I3.computed']);
+  });
+
+  describe('an entry that reaches the package through another file or another package (#364)', () => {
+    const FILES = {
+      'registry/install.ts': "import { fixture } from './helpers/line.js';\nimport { rule } from '../kit/assert';\nconst A = runtime({ id: 'I5.install' });",
+      'registry/helpers/line.ts': "export { x } from './deeper.js';",
+      'registry/helpers/deeper.ts': "const { api } = await import('@olympus-ai/api');",
+      'registry/plain.ts': "import { rule } from '../kit/assert.js';\nconst B = runtime({ id: 'I4.plain' });",
+      'registry/nested/far.ts': "import '@olympus-ai/vault';\nconst C = runtime({ id: 'I1.far' });",
+      'kit/assert.ts': "export const rule = 1;",
+      'kit/unused.ts': "export const nothing = 1;",
+    };
+    const REACH = withReach(FILES);
+    const LISTED = ['I5.install', 'I4.plain', 'I1.far'];
+
+    test('a file reaches what it imports relatively, through any number of files, with or without an extension', () => {
+      expect([...(REACH['registry/install.ts']?.reaches ?? [])].sort()).toEqual(['kit/assert.ts', 'registry/helpers/deeper.ts', 'registry/helpers/line.ts', 'registry/install.ts']);
+      expect(REACH['kit/unused.ts']?.reaches).toEqual(['kit/unused.ts']);
+    });
+
+    test('a package named only by a helper two imports away chooses the entry', () => {
+      expect(affectedIds(LISTED, REACH, ['@olympus-ai/api'])).toEqual(['I5.install']);
+    });
+
+    test('read by its own text alone, a file names only what it imports itself', () => {
+      expect(affectedIds(LISTED, ownText(REACH), ['@olympus-ai/api'])).toEqual([]);
+      expect(affectedIds(LISTED, ownText(REACH), ['@olympus-ai/vault'])).toEqual(['I1.far']);
+    });
+
+    test('a file below the registry directory is read', () => {
+      expect(affectedIds(LISTED, REACH, ['@olympus-ai/vault'])).toEqual(['I1.far']);
+    });
+
+    test('a changed file of the registry chooses every entry that reaches it', () => {
+      expect(affectedIds(LISTED, REACH, [], ['kit/assert.ts'])).toEqual(['I5.install', 'I4.plain']);
+      expect(affectedIds(LISTED, REACH, [], ['registry/plain.ts'])).toEqual(['I4.plain']);
+    });
+
+    test('a changed file no entry reaches cannot be placed: a test, a config, or a source file nothing with an id imports', () => {
+      expect(unplacedChanges(['src/kit/assert.ts', 'src/registry/plain.ts'], LISTED, REACH)).toEqual([]);
+      expect(unplacedChanges(['src/kit/unused.ts', 'test/registry/entries.ts', 'registry-baseline.json'], LISTED, REACH)).toEqual(['src/kit/unused.ts', 'test/registry/entries.ts', 'registry-baseline.json']);
+    });
+
+    test('a changed package brings every package built on it, through any number of others', () => {
+      const pkg = (name: string, ...dependsOn: string[]): { name: string; dir: string; dependsOn: string[]; tested: boolean } => ({ name, dir: `packages/${name}`, dependsOn, tested: true });
+      const packages = [pkg('adapters'), pkg('readiness', 'adapters'), pkg('api', 'readiness'), pkg('cli', 'api'), pkg('vault')];
+      expect(dependents(['adapters'], packages)).toEqual(['adapters', 'readiness', 'api', 'cli']);
+      expect(dependents(['vault'], packages)).toEqual(['vault']);
+      expect(dependents([], packages)).toEqual([]);
+    });
+  });
+
+  test('a run under this script names no shard, so the reports of an earlier run are cleared (#364)', () => {
+    expect(wholeRunEnv({ PATH: 'x', CONFORMANCE_SHARD: 'shard-1' })).toEqual({ PATH: 'x' });
   });
 
   test('an id no file holds cannot be placed, so it is chosen rather than left out', () => {
@@ -253,7 +308,7 @@ describe('the entries a changed package can affect (#289)', () => {
   });
 
   test('an id is matched whole, not as the prefix of a longer one', () => {
-    const sources = { 'a.ts': "'@olympus-ai/vault'; id: 'I5.drift-long'", 'b.ts': "id: 'I5.drift'" };
+    const sources = withReach({ 'a.ts': "'@olympus-ai/vault'; id: 'I5.drift-long'", 'b.ts': "id: 'I5.drift'" });
     expect(affectedIds(['I5.drift', 'I5.drift-long'], sources, [VAULT])).toEqual(['I5.drift-long']);
   });
 
@@ -267,6 +322,8 @@ describe('the entries a changed package can affect (#289)', () => {
     expect(() => listedIds({})).toThrow();
     expect(() => listedIds([{ file: 'x' }])).toThrow();
     expect(() => listedIds([list[2]])).toThrow();
+    // A test that lost its bracketed id is not dropped in silence (#364).
+    expect(() => listedIds([...list, { name: 'I5 heading > nightly-rate-drift-is-found a title', file: 'I5.test.ts' }])).toThrow(/carries no entry id/u);
   });
 
   test('a chosen entry that did not pass is unproven: a skip is never a pass', () => {

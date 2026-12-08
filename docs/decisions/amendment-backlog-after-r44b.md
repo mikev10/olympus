@@ -45,7 +45,8 @@ unit, and the maintainer answered "do what you recommend".
 - **The number:** R88 and R89 are on `v2` (D-A-BL-16), and pull request
   #372 (D-A-BL-15), open on the same day, names R88 to R90. R91 is the
   first number no branch claims. D-A-BL-15 is that pull request's id, so
-  this entry is D-A-BL-17.
+  this entry is D-A-BL-17. Pull request #372 merged first and renumbered
+  its units R90, R92 and R97, leaving R91 to this one.
 - **Rejected:** adding it to R70, which is about the benchmark and not the
   drafter's input; an M2 unit before the publish, since nothing passes
   today that should not and the behaviour is a confirmed decision; and

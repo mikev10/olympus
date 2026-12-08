@@ -116,6 +116,7 @@ beforeEach(async () => {
     readiness: {
       resolve: () => Promise.reject(new Error('the readiness route is not under test')),
       scan: () => Promise.reject(new Error('the readiness route is not under test')),
+      securityChecks: () => Promise.reject(new Error('the readiness route is not under test')),
       ceilingAt: (_checkout, commit) => Promise.resolve({ kind: 'scanned', level: 2, heldBy: { kind: 'scan-limit' }, commit }),
     },
   });

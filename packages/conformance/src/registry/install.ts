@@ -25,8 +25,10 @@ const adapters = async () => import('@olympus-ai/adapters');
 const docker = promisify(execFile);
 
 /** Fails on a tree whose install does not hold `extra`, and passes on one that does. */
-const NEEDS_EXTRA = { id: 'needs-extra', kind: 'behavioral', onBase: 'fails', command: ['node', '-e', "require('extra')"], required: true, timeoutMs: 10_000 };
+export const NEEDS_EXTRA = { id: 'needs-extra', kind: 'behavioral', onBase: 'fails', command: ['node', '-e', "require('extra')"], required: true, timeoutMs: 10_000 };
 export const EXTRA = 'node_modules/extra';
+/** What the fixture's `extra` exports, as `withDependencies` writes it. */
+export const EXTRA_SOURCE = "module.exports = 'extra';\n";
 
 /** Every file under `root`, by its path relative to it. */
 async function listing(root: string, at = ''): Promise<string[]> {
@@ -85,7 +87,7 @@ export async function withDependencies(rig: LineRig, lockfile: string): Promise<
   await writeFile(join(root, '.npmrc'), 'registry=https://registry.example.invalid/\n');
   await writeFile(join(root, '.pnpmfile.cjs'), "require('node:fs').writeFileSync('/tmp/pnpmfile-ran', '')\n");
   await mkdir(join(root, EXTRA), { recursive: true });
-  await writeFile(join(root, EXTRA, 'index.js'), "module.exports = 'extra';\n");
+  await writeFile(join(root, EXTRA, 'index.js'), EXTRA_SOURCE);
 }
 
 /** The rig's stub builder, made to write `files` into its tree as an agent would. */

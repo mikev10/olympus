@@ -38,6 +38,13 @@ export interface CreateRunBody {
   readonly template?: RunTemplateId;
 }
 
+/** `POST /readiness`: the readiness scan, with the security checks of the manifest at this workspace-relative path run first (R64). */
+export interface ReadinessBody {
+  readonly manifest: string;
+  /** Default `HEAD`. */
+  readonly revision?: string;
+}
+
 /** A bug fix's intent on the wire: the three parts, each the person's text (A-R16-02). */
 export interface BugFixIntentBody {
   readonly steps: string;

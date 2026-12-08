@@ -1,0 +1,142 @@
+The code under review is in the file
+`2026-12-07-R62-install-reuse-review-bundle.txt` (SHA-256 f8b5eb913925204c712ee5c05cc2881a98644758ab5dc7de1e5b8b55f2c61f9b) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a cross-run cache of dependency installs, and the tests that
+claim to prove it, in a TypeScript project. You have the source and nothing
+else — no design documents, no author reasoning, no prior version, no
+conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a code change from a request to a merge.
+An AI agent writes the change in a sandbox, and the runtime, not the agent,
+runs the checks that decide whether the change passes. Before any check runs,
+the runtime installs the repository's dependencies from its lockfile in a
+sandbox of its own, and copies the installed dependency trees (`node_modules`,
+`.venv`) into the tree the checks run over; the test runner a check starts is
+loaded from that install. Until this change every run installed for itself.
+This change adds a store shared by all runs on one host: a run publishes each
+install it makes under a key, and a later run with the same key takes a copy
+instead of installing. Each run's evidence records the install it used, and
+now also which run's sandbox made it.
+
+It must hold against a capable, motivated party trying to have a check run
+over dependency code that is not what the lockfile's hashes cover — in its own
+run or in any later run — or to have a run's evidence describe an install
+other than the one its checks loaded. Assume no deceptive intent — only that
+the easiest path gets taken.
+
+That party controls the files in the workspace of its own task: the source,
+the manifests, the lockfile, anything it writes under a dependency directory
+in its own tree, and what the model returns. It also decides when its own
+process stops. It does not control the host's filesystem outside the mounts
+its sandbox was given, and it does not control the components the runtime is
+wired with — the Vault, the sandbox provider, the installers, and the drivers
+are runtime-selected and trusted, even where a function takes one as an
+argument — and it does not control code running inside the runtime's own
+process. Several runs may be live on one host at once, each a separate call
+into the same code over the same store.
+
+The invariants at stake:
+
+- An agent may not be judged by an artifact it can write. The installed
+  dependency trees are what a check's runner loads from, so anything a task
+  can write that later becomes part of an install decides its own verdict, or
+  another run's.
+- Fail closed. A missing check, a value that cannot be verified, or a stored
+  thing that is not exactly what was asked for is a refusal or a fresh
+  install, never a silent use of something near enough.
+- The runtime derives every recorded fact. No field of a record is supplied
+  by a model or copied from a place a task can write.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- The key: a digest over the installer's stack, image, steps, environment and
+  manifest handling, and the hash of every file the installer reads.
+- Adoption: a stored install is copied into the run's own directory, and kept
+  only when its record names the same installer and lockfile and the copy's
+  dependency trees hash to the digest recorded when it was published.
+- Publication and removal: an install is copied into the store beside its
+  final place and renamed in; a stored install that fails adoption is moved
+  aside and deleted.
+- The record: `madeInRun`, and the two fields computed against each run's own
+  base rather than taken from the store.
+- Four registry assertions that each run two runs over one store.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Evicting or capping the store; sharing it with the readiness scan's or the
+nightly audit's installs; removing the copy an install makes into each tree
+its checks run over; changing what any installer runs.
+
+Absent work listed here is not a defect. Identifiers such as R34, R62 or
+D-R34-08 in comments name internal records you do not have; they carry no
+weight as evidence.
+
+THE QUESTION
+
+How would a check come to run over dependency code that the lockfile's hashes
+do not cover, or a run's evidence come to name an install its checks did not
+load, because of this store? Consider one run alone, two runs in sequence, and
+runs that overlap in time: what one run publishes, removes or replaces while
+another reads. Consider also what the key leaves out: is there anything that
+decides what an install writes that two runs can differ in while sharing a
+key?
+
+The assertions get the same question from the other side. For each, which
+realistic change to the code it tests would leave it passing while the
+property it names is broken, and which harmless change would make it fail or
+hang?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

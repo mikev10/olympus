@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { PYPI_REGISTRIES } from '@olympus-ai/adapters';
 import { DEFAULT_RUBRICS_DIRECTORY } from '../src/rubrics.js';
-import { githubRepository, INIT_GRAPH, SETUP_DIRECTORY, stackManifest, stackPolicy } from '../src/init.js';
+import { githubRepository, INIT_GRAPH, initReport, SECOND_FAMILY_LINES, SECOND_FAMILY_SEATS, SETUP_DIRECTORY, stackManifest, stackPolicy } from '../src/init.js';
+import { parseCodexSeats } from '../src/host/compose.js';
+import { mergeEnvFile } from '../src/host/config.js';
 import { buildManifest, parseDeclarations, parseGraph, parseManifest } from '../src/index.js';
 
 const EXAMPLES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'examples');
@@ -86,5 +88,49 @@ describe('the merge target', () => {
     expect(githubRepository('ssh://git@github.com/owner/name')).toBe('owner/name');
     expect(githubRepository('https://gitlab.com/owner/name.git')).toBeNull();
     expect(githubRepository('https://github.com/owner')).toBeNull();
+  });
+});
+
+describe('the second model family init offers (R64, #209)', () => {
+  test('every line is a comment, so a host started on the file as written seats one family as before', () => {
+    for (const line of SECOND_FAMILY_LINES) expect(line.startsWith('#'), line).toBe(true);
+    const merged = mergeEnvFile('host.env', SECOND_FAMILY_LINES.join('\n'), {});
+    expect(merged).toEqual({ ok: true, env: {} });
+  });
+
+  test('uncommented and given a key, the two lines are a pair the host accepts, naming the recommended seats', () => {
+    const lines = SECOND_FAMILY_LINES.filter((line) => /^# FACTORY_CODEX_(?:SEATS|KEY)=/u.test(line)).map((line) => line.slice(2));
+    expect(lines).toEqual([`FACTORY_CODEX_SEATS=${SECOND_FAMILY_SEATS.join(',')}`, 'FACTORY_CODEX_KEY=']);
+    // The key line is empty: init writes no secret.
+    const merged = mergeEnvFile('host.env', `${lines[0] ?? ''}\nFACTORY_CODEX_KEY=sk-by-hand`, {});
+    if (!merged.ok) throw new Error(merged.problems.join('; '));
+    expect(parseCodexSeats(merged.env.FACTORY_CODEX_SEATS ?? '', merged.env.FACTORY_CODEX_KEY ?? '')).toEqual({ key: 'sk-by-hand', seats: ['specCritic', 'testCritic', 'reviewer', 'testDrafter'] });
+  });
+
+  test('the comment says what the seats buy and what they cost', () => {
+    const text = SECOND_FAMILY_LINES.join('\n');
+    expect(text).toMatch(/What it buys:/u);
+    expect(text).toMatch(/What it costs:.*OpenAI account/u);
+  });
+});
+
+describe('what init prints next (R64)', () => {
+  const lines = initReport({ ok: true, repository: '/repo', stack: 'vitest@4', envFile: '/cfg/host.env', manifest: '/repo/.factory/verify.json', graph: '/repo/.factory/graph.json', written: [] });
+
+  test('the readiness command that runs the security checks once comes after the host starts and before the run', () => {
+    const host = lines.findIndex((line) => line.trim() === 'factory-host --env-file /cfg/host.env');
+    const ready = lines.findIndex((line) => line.endsWith(' --env-file /cfg/host.env readiness --manifest .factory/verify.json'));
+    const create = lines.findIndex((line) => line.includes(' create --workspace /repo '));
+    expect(host).toBeGreaterThan(-1);
+    expect(ready).toBeGreaterThan(host);
+    expect(create).toBeGreaterThan(ready);
+    expect(lines.join('\n')).toMatch(/spends no API credit/u);
+  });
+
+  test('the second family is named in one line, with what it buys and what it costs', () => {
+    const line = lines.find((l) => l.includes('second model family'));
+    expect(line).toMatch(/\/cfg\/host\.env, commented out/u);
+    expect(line).toMatch(/independent/u);
+    expect(line).toMatch(/OpenAI account/u);
   });
 });

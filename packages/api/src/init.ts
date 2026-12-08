@@ -43,6 +43,30 @@ export const DEFAULT_PORT = 7300;
 /** The container user written on a host with no uids: not root, and the one the conformance rigs use (D-R36b-04). */
 export const NO_UID_CONTAINER_USER = { uid: 1000, gid: 1000 } as const;
 
+/**
+ * The seats a second model family is recommended for (R64, #209): the two
+ * critics, the reviewer, and the test drafter, so no draft is judged, no
+ * change reviewed, and no test written by the family that builds.
+ */
+export const SECOND_FAMILY_SEATS = ['specCritic', 'testCritic', 'reviewer', 'testDrafter'] as const;
+
+/**
+ * The second family's two variables as `init` writes them: commented out,
+ * and the key empty, since `init` writes no secret. A host started on the
+ * file as written seats one family, exactly as it did before these lines.
+ */
+export const SECOND_FAMILY_LINES: readonly string[] = [
+  '#',
+  '# A second model family, off until both lines below are uncommented and the key is filled in.',
+  '# What it buys: the critics, the reviewer, and the test drafter run on the Codex driver, so the model family',
+  '# that builds a change does not also judge its drafts, write its tests, or review it. With one family in every',
+  '# seat a run still works, and records that its review and its drafts were not independent.',
+  '# What it costs: those seats bill the OpenAI account the key belongs to, within the same per-task budgets',
+  '# policy.yaml sets. The key needs permission to write responses and no other.',
+  `# FACTORY_CODEX_SEATS=${SECOND_FAMILY_SEATS.join(',')}`,
+  '# FACTORY_CODEX_KEY=',
+];
+
 export interface InitRequest {
   /** The repository's working copy, or any directory in it; its top level is what runs are admitted from. */
   readonly repository: string;
@@ -226,6 +250,7 @@ export async function initSetup(request: InitRequest): Promise<InitOutcome> {
     '# Start the host with: factory-host --env-file <this file>',
     '# init writes no secret: set ANTHROPIC_API_KEY and FACTORY_GIT_TOKEN in the environment, or add them to this file.',
     ...env.map(([name, value]) => `${name}=${value}`),
+    ...SECOND_FAMILY_LINES,
     '',
   ].join('\n');
   // A value the file cannot carry back unchanged (a quote, a #, a line break in a path) is refused, not mangled.
@@ -267,9 +292,13 @@ export function initReport(outcome: InitOutcome): string[] {
     `stack: ${outcome.stack}`,
     ...outcome.written.map((file) => `wrote ${file}`),
     '',
+    `a second model family for the critics, the reviewer, and the test drafter is in ${outcome.envFile}, commented out: uncommenting it makes drafting and review independent of the builder's family, and bills those seats to an OpenAI account`,
+    '',
     'next, with ANTHROPIC_API_KEY and FACTORY_GIT_TOKEN set in the environment:',
     `  factory-host --env-file ${outcome.envFile}`,
-    'then, in another terminal, from the repository:',
+    'then, in another terminal, from the repository, check that it is ready and that each security check finishes inside its timeout; this calls no model and spends no API credit:',
+    `  ${CLI} --env-file ${outcome.envFile} readiness --manifest ${RUN_FILES_DIRECTORY}/verify.json`,
+    'then start the run:',
     `  ${CLI} --env-file ${outcome.envFile} create --workspace ${outcome.repository} --base-commit <full sha of HEAD> --level 1 --draft-spec --draft-tests --intent "<what to change>" --manifest ${RUN_FILES_DIRECTORY}/verify.json --graph ${RUN_FILES_DIRECTORY}/graph.json`,
   ];
 }

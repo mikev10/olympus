@@ -1,0 +1,171 @@
+The code under review is in the file
+`2026-12-07-R64-init-first-run-review-bundle.txt` (SHA-256 e2068449a707a0dfd58ba3c3733320e0601b916722099e90cdecfedf25ee8b25) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a pre-run check of security scanners, and a set-up command's
+offer of a second model vendor, in a TypeScript project. You have the source
+and nothing else — no design documents, no author reasoning, no prior version,
+no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a code change through a fixed line of
+stations (spec, test design, build, verify, review, integrate), with models
+doing the work in sandboxes and the runtime deciding what advances. A run names
+a verification manifest: a JSON file of checks, among them security checks
+(a secret scanner and a static analyser), each with a container image, rules,
+and a timeout. Before this change, a security check that could not finish
+inside its timeout on a repository was discovered only after a run had already
+paid models to draft its spec and tests.
+
+This change adds a request, `POST /readiness` with a body naming a manifest by
+its path in the host's working copy (the CLI's `readiness --manifest <path>`),
+on which the host runs each security check the manifest pins once over a
+commit's tree and reports, per check, that it finished (with its duration and
+finding count), that its report was unreadable, or that it produced no result
+(with the reason). It is meant to report only: it refuses no run and lowers no
+ceiling. The same change has the set-up command `init` write two commented-out
+lines into the host's environment file that, uncommented and given a key, seat
+a second model vendor as critic, reviewer, and test drafter, and it adds
+documentation.
+
+It must hold against a capable, motivated party trying to have the host run or
+read something it should not through this request, or to have the pre-check say
+a security check finished when a run's own scan of the same commit would not
+(or the reverse), so that the report is believed and the paid run then fails or
+a scan is skipped. Assume no deceptive intent — only that the easiest path gets
+taken.
+
+That party controls the files in the repository and its working copy (the
+manifest file's bytes among them, and what is committed), the body of a request
+to the host's API by a caller holding its token, and the arguments to the CLI.
+It does not control the components the runtime is wired with — the Vault, the
+sandbox provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running inside
+the runtime's own process, the host's environment, or the scanner declarations
+the host was composed with.
+
+The invariants at stake:
+
+- Fail closed. A missing check, a missing capability, an unsupported stack, or
+  a result the runtime cannot read is a refusal or a reported failure. Nothing
+  degrades silently and nothing warns and continues. Here: a scan that was
+  stopped, could not be provisioned, or wrote no readable report must never be
+  reported as finished, and a manifest the run's admission would refuse must
+  not be scanned.
+- Default deny. A capability not granted is unavailable. Here: the request may
+  cause only the declared scanner for a check's kind to run, with the image the
+  host declares for it, in a sandbox with no network access, and may read only
+  the named manifest and the commit's tree.
+- The runtime derives status; nothing a model or a scanned repository writes
+  is taken as the status. Each result is marked as collected by the runtime
+  and is computed from what the runtime observed of the scanner's exit and
+  report.
+- Event payloads and file contents are data, never instructions.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. The two new assertions are in
+  packages/conformance/src/registry/first-run-ready.ts.
+- A reviewer may never share the author's model family. This change does not
+  alter that rule; it writes commented-out configuration that makes it easier
+  to satisfy, and must not seat a second family, or write a key, by itself.
+- The runtime is a service and the CLI is a client: nothing in the service
+  assumes a terminal.
+
+The mechanisms that matter most:
+
+- `securityPrecheck` (packages/api/src/security-precheck.ts): validates the
+  manifest path, reads and parses the file, applies the admission rules for
+  security checks against the commit tree's adapter set, materializes the
+  commit into a temporary directory, removes dependency-tree directories, and
+  calls `scanTree` once per security check, mapping each outcome.
+- The HTTP route (packages/api/src/http/server.ts): parses the body, and
+  streams `started`, then `security` or `refused`, then the scan's `report`.
+- The CLI (packages/cli/src/cli.ts): prints the report with the pre-check
+  under `securityChecks` and derives its exit status from the events.
+- `init` (packages/api/src/init.ts): the commented-out lines and the printed
+  next steps.
+
+Also in the range, and not part of the unit: a change to the repository's own
+local verification script (scripts/local-check.ts, its test, and two sentences
+of documentation). Its `preflight` mode now also runs "the registry entries a
+changed package can affect", chosen by listing the registry's test ids and
+searching the registry's source files for quoted package names and quoted ids.
+For it, ask: which change to a package would leave an entry that exercises that
+package unchosen, so that preflight passes while the entry would fail; and can
+the listing or the search fail in a way that selects nothing and still reports
+success?
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+A refusal at admission, or a lower readiness ceiling, for a security check that
+does not finish: this unit reports and changes no gate; running the
+repository's install for the pre-check; any check that is not a security check;
+changing which seats a second family may fill, what is recorded when one family
+fills every seat, or the rule itself; writing any secret; the identity the
+runtime's commits carry, and any setting on a preview host; detecting a preview
+host from the repository; whether the example policy grants planning (#256),
+which waits on the maintainer.
+
+Issue numbers and unit or decision ids (such as R64, R36b, D-R64-04) appear in
+comments and mean nothing you can resolve from the bundle; ignore them. Absent
+work listed here is not a defect.
+
+THE QUESTION
+
+How would I get this request to read a file, run an image or a command, or
+reach a path the host did not intend; and how would I make the pre-check's
+answer for a commit differ from what a run's own security scan of that commit
+would do, in either direction, while every check here still passes? For the two
+new assertions: which realistic change to the code they test leaves them
+passing while the property is broken, and which harmless change makes them
+fail?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
