@@ -44,17 +44,22 @@ export function keylessUrl(url: string): KeylessUrl {
 }
 
 /** Which of the vendor's price tiers a request asked for. The model, the
- *  request, and the reply are the same at both; the tier decides when the
- *  vendor runs it and what it bills (D-TOOLING-34). */
-export type ServiceTier = 'flex' | 'standard';
+ *  request, and the reply are the same at `flex` and `standard`; the tier
+ *  decides when the vendor runs it and what it bills (D-TOOLING-34).
+ *  `subscription` is a send through the vendor's agent CLI that was not
+ *  kept, recorded on the API run that followed it (D-TOOLING-35). */
+export type ServiceTier = 'flex' | 'standard' | 'subscription';
 
 /** One request sent to an API reviewer. Every one carried the payload, so a
  *  run that was refused and tried again lists each. */
 export interface ApiAttempt {
   readonly serviceTier: ServiceTier;
-  /** Null when no response arrived: a timeout or a failed connection. */
+  /** Null when no response arrived: a timeout or a failed connection. Always
+   *  null for `subscription`, which is not an HTTP request of the runner's. */
   readonly httpStatus: number | null;
   readonly timedOut: boolean;
+  /** Why a `subscription` send was not kept. Absent on every other attempt. */
+  readonly reason?: string;
 }
 
 /** How the reviewer was reached. Neither variant ever holds a secret's value. */
@@ -76,6 +81,24 @@ export type Invocation =
       /** Every request sent, in order. Manifests written before D-TOOLING-34
        *  carry none: each of those runs was one standard request. */
       readonly attempts: readonly ApiAttempt[];
+    }
+  | {
+      /** The vendor's agent CLI, run with an agent that has no tools
+       *  (D-TOOLING-35). Not `cli`: that kind's evidence that the run could
+       *  not act is a policy the CLI recorded, and this one's is the count
+       *  of tool steps below. */
+      readonly kind: 'agent';
+      readonly command: string;
+      /** Carries the model, the agent's name, and the session's deny rules. */
+      readonly argv: readonly string[];
+      readonly envOverrides: RedactedEnv;
+      readonly modelRequested: string;
+      /** SHA-256 of the agent definition the run was given: all the model
+       *  was told besides the payload and the CLI's own framing. */
+      readonly agentSha256: string;
+      /** Steps that were neither the message nor the reply, counted from the
+       *  CLI's event stream. `outcomeOf` fails a run where this is not 0. */
+      readonly toolSteps: number;
     };
 
 export interface Manifest {
@@ -135,7 +158,7 @@ export interface Manifest {
  *  `outcomeOf(manifest)` reproduces the outcome the manifest records, and a
  *  verifier re-deriving it gets the same answer. */
 export interface OutcomeFacts {
-  readonly invocation: { readonly kind: Invocation['kind'] };
+  readonly invocation: { readonly kind: Invocation['kind']; readonly toolSteps?: number };
   readonly exitCode: number | null;
   readonly timedOut: boolean;
   readonly recordedApprovalPolicy: string | null;
@@ -157,6 +180,9 @@ export function outcomeOf(run: OutcomeFacts): Outcome {
   // A cli run whose recorded policy is not "never" could have been prompted,
   // and nothing else can show it was not.
   if (run.invocation.kind === 'cli' && run.recordedApprovalPolicy !== 'never') return 'FAILED';
+  // An agent run is a review only if the model answered from the payload
+  // alone. A count that is absent is not a count of zero.
+  if (run.invocation.kind === 'agent' && run.invocation.toolSteps !== 0) return 'FAILED';
   if (run.ingestion.kind !== 'complete') return 'INTEGRITY_FAILED';
   if (run.integrity.kind === 'failed') return 'INTEGRITY_FAILED';
   if (run.integrity.kind === 'unverified') return 'INTEGRITY_UNVERIFIED';

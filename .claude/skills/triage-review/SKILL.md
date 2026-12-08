@@ -137,7 +137,13 @@ triage file by name.>
   `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
   Gemini (`api`): a direct `generateContent` API call to `modelRequested`,
   offering no tools. `cleanRoom` is `null` because an API call loads no local
-  configuration. Never describe a Gemini review as a CLI run.>
+  configuration. Never describe an `api` review as a CLI run.
+  Gemini (`agent`): Google's Antigravity CLI, signed in to the maintainer's
+  subscription, running `modelRequested` as an agent with no tools and every
+  action denied, in a scratch home that was empty and a scratch work folder
+  holding only the agent definition. The pre-run listing is the manifest's
+  `cleanRoom`, and `invocation.toolSteps` is 0 in a run that counts. Say that
+  `modelReported` is the name the CLI gave, which is the model asked for.>
 - **Cross-family agreement:** <which of this review's findings the other family
   raised too, and which it raised alone; or, where only one family counted,
   `not available` with the other family's outcome named>
