@@ -667,7 +667,7 @@ order between them is settled before any of them is picked up.
 | R67 | Committed directories named like dependency trees are judged or refused ([#203](https://github.com/mikev10/olympus/issues/203)) | M2 | R17, R34 | — |
 | R68 | Instruction files loaded during tool use are covered ([#206](https://github.com/mikev10/olympus/issues/206)) | M2 | R24, R38, R52 | — |
 | R69 | A Python build runs its tests in its own sandbox ([#241](https://github.com/mikev10/olympus/issues/241)) | M2 | R29, R57 | — |
-| R70 | The benchmark can tell two critics apart, and a real model builds ([#227](https://github.com/mikev10/olympus/issues/227), [#223](https://github.com/mikev10/olympus/issues/223), [#73](https://github.com/mikev10/olympus/issues/73)) | M2 | R7, R19, R54 | — |
+| R70 | The benchmark can tell two critics apart, and a real model builds ([#227](https://github.com/mikev10/olympus/issues/227), [#223](https://github.com/mikev10/olympus/issues/223), [#73](https://github.com/mikev10/olympus/issues/73)) | M2 | R7, R19, R54 | `docs/plan/R70-benchmark-critics.md` |
 | R71 | A committed benchmark result is bound to the run that produced it ([#228](https://github.com/mikev10/olympus/issues/228)) | M2 | R7, R38, R54 | — |
 | R72 | The Codex driver's tiers, chosen by the benchmark ([#236](https://github.com/mikev10/olympus/issues/236)) | M2 | P13, R7, R14, R26, R70 | — |
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14 | — |
@@ -4263,6 +4263,16 @@ back every clean control for both models, six of six, so it cannot tell a
 careful critic from one that always objects (#227). And the benchmark seats
 a model only as a judge of finished work, so it says nothing about
 iterations or parks (#223).
+
+**Spec:** `docs/plan/R70-benchmark-critics.md` (A-R70-01, drafted on
+2026-12-08), which holds the unit's out-of-scope list, its gate paths and
+its done-when. Checked against the code on that date, three statements in
+this entry and in the backlog after R3 no longer hold as written, and the
+spec corrects each. The six control trials' findings were not kept by the
+run that made them, so they are classified from one more paid run. The
+critic-plumbing tier already names its image by content ID (R44b); what
+remains of #264 is that CI runs it. And the arm's error does not yet carry
+the failed attempt's detail (#273).
 
 - The six control trials' findings are read and classified first. The
   controls, the rubric, or the count of controls changes on that evidence.
