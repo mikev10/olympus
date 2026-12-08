@@ -410,7 +410,7 @@ export class NightlyJobs {
     const scanned = await scanTree({
       sandbox: this.#options.sandbox, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
       // Nightly installs nothing into the tree it scans, so nothing in it is the install's and all of it is scanned.
-      check, scanner, limits: this.#options.limits, user: this.#options.workspaces.user, installed: [], stack: tree,
+      check, scanner, limits: this.#options.limits, user: this.#options.workspaces.user, installed: [],
     });
     if (!scanned.ok) return { ok: false, reason: scanned.reason, egress: scanned.at === 'exec' ? scanned.egress : null };
     if (scanned.result.findings === null) return { ok: false, reason: `the scanner exited ${String(scanned.result.exitCode)} without a whole report`, egress: scanned.egress };

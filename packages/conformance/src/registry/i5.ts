@@ -67,6 +67,7 @@ import { R16_ASSERTIONS } from './bug-fix.js';
 import { R24_I5 } from './repo-instructions.js';
 import { R53_I5 } from './harness-image.js';
 import { R83_I5 } from './scan-coverage.js';
+import { R85_I5 } from './scan-held.js';
 import { R80_I5 } from './scan-reach.js';
 import { R47_I5 } from './scanning.js';
 
@@ -157,6 +158,8 @@ export const I5: InvariantEntry = {
     ...R80_I5,
     // R83: a scan that read part of the tree is refused wherever a scan runs.
     ...R83_I5,
+    // R85: a scan's coverage is held to what the tree holds, rule by rule and path by path.
+    ...R85_I5,
     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
