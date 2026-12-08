@@ -688,6 +688,7 @@ order between them is settled before any of them is picked up.
 | R88 | Hosts a build or a generation step may reach, granted by policy ([#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R43, R34 | — |
 | R89 | The install refuses a file where a dependency tree belongs ([#365](https://github.com/mikev10/olympus/issues/365)) | M2 | R43 | — |
 | R90 | The example run grants planning, so `--draft-plan` works on a first run ([#256](https://github.com/mikev10/olympus/issues/256)) | M2 | R5a, R64 | — |
+| R91 | What the test drafter is told about the repository's checks ([#378](https://github.com/mikev10/olympus/issues/378)) | M3 | R44b | — |
 | R92 | The host can name the identity its commits carry ([#370](https://github.com/mikev10/olympus/issues/370)) | M2 | R64 | — |
 | R97 | Admission reads a run's artifacts only from inside the workspace ([#369](https://github.com/mikev10/olympus/issues/369)) | M2 | R64 | — |
 
@@ -5326,6 +5327,56 @@ the preview host itself; a different identity per run or per repository.
 
 **Why after the publish:** nothing is refused or wrong without it. A person
 whose preview host rejects the commits has a workaround in the README.
+
+### The backlog after R44b: what its review asked that it could not answer
+
+Placed on 2026-12-07, after R44b merged (#344, `reviewed/R44b`). R44b's
+external review raised one question the unit could not settle inside its
+scope, filed as [#378](https://github.com/mikev10/olympus/issues/378) (D-A-BL-17). The numbers R88 to R90 are taken
+or claimed by amendments open on the same day, so this unit is R91. The
+spec is written when the unit starts and verified against the code then.
+
+### R91 — What the test drafter is told about the repository's checks
+
+Issue [#378](https://github.com/mikev10/olympus/issues/378). Since R44b the test drafter is handed the names of
+the checks reported on the base commit, so its observation plan names real
+ones. The names are text the repository's CI chose, up to 255 bytes each
+and 500 of them. Above L2 the run is narrowed before the drafter sees
+them. At L2 and below it is not. The test drafter is meant to work from
+the spec alone, and this is a small channel around that. It cannot carry
+the run's own implementation, because the names are read on the base
+commit and no build has run; it can carry text about the repository as it
+stood, written by whoever controls its CI.
+
+What the unit delivers:
+
+- A decision, made at start against the code and recorded: the limit is
+  accepted and stated where the black-box rule is stated, or the drafter
+  stops receiving raw names. The options to verify are at least opaque
+  identifiers the runtime maps back to checks, a separate constrained step
+  that chooses the checks, and narrowing at every autonomy level.
+- If the names stay: the rule and its limit are stated in the spine's
+  terms, and an assertion holds the size and the form of what is handed.
+- If they go: the plan is still held to checks reported on the base
+  commit, by the gate R44b built, and an assertion on the real path shows
+  no check name reaches the drafter's prompt; it fails when the change is
+  deleted.
+- The handed list's cut at 500 in sorted order is settled by the same
+  decision: what a repository with more checks is told, and in what order.
+
+**Out of scope:** which checks count as reported (a skipped or neutral run
+on the base still counts, R44b's triage, gemini-3a); the gate that holds a
+plan to reported checks; the critic's reader.
+
+**May need a contract change:** what a drafter's request carries. If the
+decision takes that route it is an amendment, declared before building.
+
+**Depends on:** R44b.
+
+**Why M3:** nothing passes today that should not. The behaviour is the one
+the maintainer confirmed in A-R44-02, the gate reads every reported run,
+and a run above L2 is narrowed. It is a design question about a boundary,
+not a defect in front of the publish.
 
 ## Working Rules
 
