@@ -36,6 +36,13 @@ export interface CommitOptions {
   readonly normalizeEndings?: boolean;
   /** Commit only these paths, leaving the rest of the directory untracked. Defaults to everything. */
   readonly paths?: readonly string[];
+  /**
+   * Directory names left out of the commit at any depth and in any case,
+   * whatever `paths` names. A rig passes the dependency trees: a fixture
+   * lays out the `node_modules` its stand-in install copies from, and a base
+   * that holds one is not admitted (R67).
+   */
+  readonly without?: readonly string[];
 }
 
 function git(dir: string, args: readonly string[], autocrlf = 'false'): string {
@@ -52,6 +59,8 @@ export function commitFixture(dir: string, options: CommitOptions = {}): string 
   // From an empty index, so `paths` is all the commit holds and no earlier commit's entries leak into it (codex-4).
   git(dir, ['read-tree', '--empty']);
   git(dir, ['add', '-A', ...(options.includeIgnored === false ? [] : ['-f']), '--', ...(options.paths ?? ['.'])], options.normalizeEndings === true ? 'input' : 'false');
+  const without = (options.without ?? []).map((name) => `:(glob,icase)**/${name}/**`);
+  if (without.length > 0) git(dir, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ...without]);
   const tree = git(dir, ['write-tree']);
   return git(dir, ['commit-tree', tree, '-m', 'fixture']);
 }

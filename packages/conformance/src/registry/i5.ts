@@ -46,6 +46,7 @@ import { R40_I5 } from './admission-readiness.js';
 import { R37_I5 } from './gate-retry.js';
 import { R41_I5 } from './enforcement-record.js';
 import { R58_I5 } from './refusals.js';
+import { R67_I5 } from './committed-trees.js';
 import { R36B_I5 } from './init.js';
 import { R64_I5 } from './first-run-ready.js';
 import { R55_I5, R65_I5 } from './startup-key.js';
@@ -56,7 +57,7 @@ import { R8A_I5 } from './observe.js';
 import { R8B_I5 } from './observe-plan.js';
 import { R8A_REVIEW_I5 } from './observe-review.js';
 import { R13B_I5 } from './nightly-review.js';
-import { R22_I5 } from './triggers.js';
+import { R22_I5, R96_I5 } from './triggers.js';
 import { R10_I5 } from './ratchet.js';
 import { R60_ASSERTIONS } from './derived-drafts.js';
 import { R44A_ASSERTIONS } from './judged-checks.js';
@@ -111,6 +112,8 @@ export const I5: InvariantEntry = {
     ...R41_SCANNER_I5,
     // R58: a call the relay refused for a spent budget parks its task without a retry.
     ...R58_I5,
+    // R67: a base that holds a directory named as a dependency tree is refused at admission.
+    ...R67_I5,
     ...R36B_I5,
     // R64: the security checks are run once before any run, and init offers a second family without seating it.
     ...R64_I5,
@@ -121,6 +124,7 @@ export const I5: InvariantEntry = {
     ...R20_I5,
     // R22: the trigger framework.
     ...R22_I5,
+    ...R96_I5,
     // R10: the trust ratchet.
     ...R10_I5,
     // R13a: the nightly checks that call no model.

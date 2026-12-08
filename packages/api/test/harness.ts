@@ -28,7 +28,7 @@ import {
   type TaskRequest,
   type TaskResult,
 } from '@olympus-ai/core';
-import { STAND_IN_SECRET_SCAN_IMAGE, STAND_IN_SECRET_SCANNER, STAND_IN_STATIC_ANALYSIS_IMAGE, STAND_IN_STATIC_ANALYSIS_SCANNER } from '@olympus-ai/adapters';
+import { DEPENDENCY_TREES, STAND_IN_SECRET_SCAN_IMAGE, STAND_IN_SECRET_SCANNER, STAND_IN_STATIC_ANALYSIS_IMAGE, STAND_IN_STATIC_ANALYSIS_SCANNER } from '@olympus-ai/adapters';
 import type { OtherCheckSpec } from '@olympus-ai/integrity';
 import { StubSandboxProvider, type SandboxProvider } from '@olympus-ai/sandbox';
 import { StubVault } from '@olympus-ai/vault';
@@ -304,7 +304,8 @@ export function runRequest(runId: RunId, workspace: string, parts: GraphParts, o
   const req: RunRequest = {
     runId,
     // The workspace as it stands, committed, so the base admission reads is the fixture (D-R36a-04).
-    baseCommit: Object.hasOwn(overrides, 'baseCommit') ? BASE_COMMIT : commitFixture(workspace),
+    // Without the dependency trees a test lays out for its stand-in install: a base that holds one is refused (R67).
+    baseCommit: Object.hasOwn(overrides, 'baseCommit') ? BASE_COMMIT : commitFixture(workspace, { without: DEPENDENCY_TREES }),
     requestedLevel: 1,
     workspace,
     artifacts: ARTIFACTS,

@@ -70,4 +70,8 @@ D-A-BL id.
   `node scripts/unit-status.ts write`.
 - **The ids:** R103 and D-A-BL-22. An amendment that merges after this one
   and took either needs `v2` merged in and
-  `node scripts/unit-status.ts write` run again.
+  `node scripts/unit-status.ts write` run again. D-A-BL-23 (#402) merged
+  first, later the same day, and took R104 and R105, leaving these two;
+  `v2` at c434272 was then merged into this branch and the status
+  regenerated. R67, R90 and R96 merged in between, and the lines cited
+  above are as they stood at 628b793.
