@@ -9,10 +9,10 @@ import type { CleanRoomProof } from './review-runner/cleanroom.ts';
 import { assertCleanRoom } from './review-runner/cleanroom.ts';
 import type { CliResult, RunCliOptions } from './review-runner/codex.ts';
 import { codexApprovalPolicy, codexArgv, codexModel, codexUsage, resolveCodexEntry, runCli } from './review-runner/codex.ts';
-import type { Family, Invocation, Manifest } from './review-runner/evidence.ts';
+import type { ApiAttempt, Family, Invocation, Manifest } from './review-runner/evidence.ts';
 import { CODEX_KEEP, RECORDABLE_ENV, outcomeOf, redactEnv, stripSessionLog } from './review-runner/evidence.ts';
 import type { GeminiResult } from './review-runner/gemini.ts';
-import { GEMINI_MODEL, GeminiRequestError, callGemini, geminiRequest, isTimeout } from './review-runner/gemini.ts';
+import { FLEX_ATTEMPTS, GEMINI_MODEL, GeminiRequestError, callGemini, geminiRequest, isTimeout } from './review-runner/gemini.ts';
 import { estimateGeminiCost, geminiRunCost, PAYLOAD_BYTES_CEILING } from './review-runner/cost.ts';
 import { verifyIngestion } from './review-runner/ingestion.ts';
 import type { BundleMarkers } from './review-runner/integrity.ts';
@@ -692,7 +692,8 @@ export interface RunnerDeps {
   readonly platform: NodeJS.Platform;
   readonly git: (cwd: string, args: readonly string[]) => string;
   readonly runCli: (options: RunCliOptions) => Promise<CliResult>;
-  readonly callGemini: (payload: string) => Promise<GeminiResult>;
+  /** `onAttempt` is told of every request sent, answered or not. */
+  readonly callGemini: (payload: string, onAttempt: (attempt: ApiAttempt) => void) => Promise<GeminiResult>;
   /** mkdtemp and the credential copy. */
   readonly buildScratch: (authJsonSource: string) => CodexScratch;
   /** rm of the scratch root. */
@@ -713,7 +714,7 @@ export function defaultDeps(): RunnerDeps {
     git: (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }),
     runCli,
     // callGemini reads GEMINI_API_KEY from process.env at call time.
-    callGemini: (payload) => callGemini(payload),
+    callGemini: (payload, onAttempt) => callGemini(payload, { onAttempt }),
     buildScratch: buildCodexScratch,
     removeScratch,
     writeFile: (path, bytes) => {
@@ -1221,8 +1222,12 @@ async function runGemini(
     console.log(`  header names    ${request.headerNames.join(', ')}`);
     const estimate = estimateGeminiCost(p.payloadBytes);
     console.log(
-      `  est. cost       about $${estimate.dollars.toFixed(2)}: up to ${String(estimate.inputTokens)} input ` +
-        `and ${String(estimate.outputTokens)} output tokens, at the standard rate`,
+      `  service tier    flex, asked up to ${String(FLEX_ATTEMPTS)} times; standard if none is answered`,
+    );
+    console.log(
+      `  est. cost       about $${estimate.flexDollars.toFixed(2)}: up to ${String(estimate.inputTokens)} input ` +
+        `and ${String(estimate.outputTokens)} output tokens, at the flex rate; ` +
+        `about $${estimate.dollars.toFixed(2)} at the standard rate`,
     );
     printWouldArchive(wouldArchive);
     return 0;
@@ -1243,8 +1248,15 @@ async function runGemini(
   let result: GeminiResult | null = null;
   let timedOut = false;
   let httpStatus: number | null = null;
+  const attempts: ApiAttempt[] = [];
   try {
-    result = await deps.callGemini(p.payload);
+    result = await deps.callGemini(p.payload, (attempt) => {
+      attempts.push(attempt);
+      if (attempt.httpStatus === null || attempt.httpStatus < 200 || attempt.httpStatus >= 300) {
+        const how = attempt.timedOut ? 'ran out of time' : `ended with HTTP ${String(attempt.httpStatus ?? 'no response')}`;
+        console.error(`request ${String(attempts.length)} to Google, at the ${attempt.serviceTier} tier, ${how}`);
+      }
+    });
   } catch (err) {
     timedOut = isTimeout(err);
     if (err instanceof GeminiRequestError) httpStatus = err.status;
@@ -1270,6 +1282,7 @@ async function runGemini(
     url: request.url,
     modelRequested: GEMINI_MODEL,
     headerNames: request.headerNames,
+    attempts,
   };
 
   // Step 9.
@@ -1308,7 +1321,16 @@ async function runGemini(
   if (httpStatus !== null) sessionRecord.httpStatus = httpStatus;
 
   // Steps 10 to 13.
-  return finish(args, manifest, evidenceFiles(p.outputs, manifest, replyFile, JSON.stringify(sessionRecord)), env, [], deps);
+  const reportedTier = result?.usageMetadata?.serviceTier;
+  return finish(
+    args,
+    manifest,
+    evidenceFiles(p.outputs, manifest, replyFile, JSON.stringify(sessionRecord)),
+    env,
+    [],
+    deps,
+    typeof reportedTier === 'string' ? reportedTier : null,
+  );
 }
 
 /** The pair this run was built from, as the manifest records it. `UnitArtifacts`
@@ -1400,6 +1422,8 @@ function finish(
   env: Readonly<Record<string, string>>,
   authSecrets: readonly string[],
   deps: RunnerDeps,
+  /** The tier Google reported for a Gemini call, which sets its price. */
+  serviceTier: string | null = null,
 ): number {
   // Step 12.
   const leaked = findLeakedSecrets(
@@ -1442,12 +1466,12 @@ function finish(
   console.log(`  ingestion ${ingested}`);
   if (args.family === 'gemini') {
     // What this call cost, so the spend is read off each run and not off the account's bill.
-    const cost = geminiRunCost(manifest.tokenUsage);
+    const cost = geminiRunCost(manifest.tokenUsage, serviceTier);
     console.log(
       cost === null
         ? '  cost      not known: the response reported no token counts for its output'
         : `  cost      about $${cost.dollars.toFixed(2)}: ${String(cost.inputTokens)} input, ${String(cost.thinkingTokens)} thinking and ` +
-            `${String(cost.replyTokens)} reply tokens, at the standard rate`,
+            `${String(cost.replyTokens)} reply tokens, at the ${cost.rate} rate`,
     );
   }
   for (const path of written) console.log(`  wrote     ${path}`);

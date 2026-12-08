@@ -1,5 +1,5 @@
 import { request as httpsRequest } from 'node:https';
-import type { KeylessUrl } from './evidence.ts';
+import type { ApiAttempt, KeylessUrl, ServiceTier } from './evidence.ts';
 import { keylessUrl } from './evidence.ts';
 import { DEFAULT_TIMEOUT_MS } from './codex.ts';
 
@@ -37,6 +37,18 @@ const MAX_OUTPUT_TOKENS = 65_536;
  */
 export const GEMINI_THINKING_LEVEL = 'medium';
 
+/**
+ * How many times a review is asked for at the flex tier before the standard
+ * one, and how long the runner waits between them (D-TOOLING-34). Flex bills
+ * half and is the same model and the same request; Google may refuse it with
+ * a 503 or a 429 when it is busy, and leaves the retry to the caller.
+ */
+export const FLEX_ATTEMPTS = 3;
+export const FLEX_RETRY_WAIT_MS = 30_000;
+
+/** The statuses that say a request was shed, not that it was wrong. */
+const SHED_STATUSES: readonly number[] = [429, 503];
+
 export interface GeminiPart {
   readonly text: string;
 }
@@ -52,6 +64,9 @@ export interface GeminiRequestBody {
     readonly maxOutputTokens: number;
     readonly thinkingConfig: { readonly thinkingLevel: typeof GEMINI_THINKING_LEVEL };
   };
+  /** Present only on a flex request. The standard request carries no tier,
+   *  and is byte for byte the request sent before D-TOOLING-34. */
+  readonly serviceTier?: 'flex';
 }
 
 export interface GeminiRequest {
@@ -74,13 +89,17 @@ export interface GeminiRequest {
  * That absence is the entire reason this transport replaced the Gemini CLI:
  * with no tools offered, the model has nothing to navigate the bundle with
  * and must read it directly.
+ *
+ * The tier changes nothing the model is given: the endpoint, the contents and
+ * the generation settings are the same at both.
  */
-export function geminiRequest(payload: string): GeminiRequest {
+export function geminiRequest(payload: string, serviceTier: ServiceTier = 'flex'): GeminiRequest {
   return {
     url: keylessUrl(GEMINI_ENDPOINT),
     body: {
       contents: [{ role: 'user', parts: [{ text: payload }] }],
       generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS, thinkingConfig: { thinkingLevel: GEMINI_THINKING_LEVEL } },
+      ...(serviceTier === 'flex' ? { serviceTier } : {}),
     },
     headerNames: ['x-goog-api-key', 'content-type'],
   };
@@ -331,8 +350,13 @@ export interface CallGeminiOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Defaults to `httpsFetch`. Injectable so tests never touch the network. */
   readonly fetchImpl?: FetchLike;
-  /** Bounds the whole request. Defaults to DEFAULT_TIMEOUT_MS. */
+  /** Bounds each request. Defaults to DEFAULT_TIMEOUT_MS. */
   readonly timeoutMs?: number;
+  /** Told of every request once it has ended, whether or not the call goes
+   *  on to succeed, so a caller can record a send that returned nothing. */
+  readonly onAttempt?: (attempt: ApiAttempt) => void;
+  /** The wait between flex requests. Injectable so a test does not wait. */
+  readonly sleep?: (ms: number) => Promise<void>;
 }
 
 /**
@@ -359,6 +383,12 @@ export class GeminiRequestError extends Error {
  * `headerNames`, never a second independent list — and never in the URL.
  * Refuses before sending if the key is absent, so a missing key never even
  * reaches `fetch`.
+ *
+ * Asks at the flex tier first (D-TOOLING-34). A flex request Google sheds is
+ * sent again after a wait, FLEX_ATTEMPTS times in all; when none is answered,
+ * or one runs out of time, the standard request is sent once. Any other
+ * failure is thrown as it is: a refusal that is not about the tier would be
+ * refused at the standard tier too. The model is the same in every request.
  */
 export async function callGemini(payload: string, options: CallGeminiOptions = {}): Promise<GeminiResult> {
   const env = options.env ?? process.env;
@@ -367,30 +397,64 @@ export async function callGemini(payload: string, options: CallGeminiOptions = {
     throw new Error('GEMINI_API_KEY is not set; refusing to call the Gemini API without a key');
   }
 
-  const request = geminiRequest(payload);
+  const headerNames = geminiRequest(payload).headerNames;
   const headerValues: Readonly<Record<string, string>> = {
     'x-goog-api-key': apiKey,
     'content-type': 'application/json',
   };
   const headers: Record<string, string> = {};
-  for (const name of request.headerNames) {
+  for (const name of headerNames) {
     const value = headerValues[name];
     if (value !== undefined) headers[name] = value;
   }
 
   const fetchImpl: FetchLike = options.fetchImpl ?? httpsFetch;
-  const response = await fetchImpl(request.url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(request.body),
-    signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
-  });
+  const onAttempt = options.onAttempt ?? ((): void => undefined);
+  const sleep =
+    options.sleep ??
+    ((ms: number): Promise<void> =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      }));
 
-  if (!response.ok) {
-    const bodyText = await response.text();
-    throw new GeminiRequestError(response.status, response.statusText, bodyText);
+  /** One request at one tier. Reports how it ended, then returns or throws. */
+  const send = async (serviceTier: ServiceTier): Promise<GeminiResult> => {
+    const request = geminiRequest(payload, serviceTier);
+    try {
+      const response = await fetchImpl(request.url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(request.body),
+        signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      });
+      if (!response.ok) {
+        const bodyText = await response.text();
+        throw new GeminiRequestError(response.status, response.statusText, bodyText);
+      }
+      const result = parseGeminiResponse(await response.json());
+      onAttempt({ serviceTier, httpStatus: response.status, timedOut: false });
+      return result;
+    } catch (err) {
+      onAttempt({
+        serviceTier,
+        httpStatus: err instanceof GeminiRequestError ? err.status : null,
+        timedOut: isTimeout(err),
+      });
+      throw err;
+    }
+  };
+
+  for (let attempt = 1; attempt <= FLEX_ATTEMPTS; attempt += 1) {
+    try {
+      return await send('flex');
+    } catch (err) {
+      const shed = err instanceof GeminiRequestError && SHED_STATUSES.includes(err.status);
+      if (!shed && !isTimeout(err)) throw err;
+      // A request that ran out of time is not asked for at flex again: the
+      // next one would wait as long.
+      if (!shed) break;
+      if (attempt < FLEX_ATTEMPTS) await sleep(FLEX_RETRY_WAIT_MS);
+    }
   }
-
-  const json = await response.json();
-  return parseGeminiResponse(json);
+  return send('standard');
 }
