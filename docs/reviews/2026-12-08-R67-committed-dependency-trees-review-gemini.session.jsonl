@@ -1,0 +1,1 @@
+{"conversationId":"30b6441d-7ce4-4f8d-add8-ef887105dd03","model":"gemini-4-neon-medium","status":"SUCCESS","usage":{"input_tokens":27967,"output_tokens":23297,"thinking_tokens":20713,"cache_read_tokens":0,"total_tokens":51264},"toolSteps":0}
