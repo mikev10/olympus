@@ -697,6 +697,9 @@ order between them is settled before any of them is picked up.
 | R97 | Admission reads a run's artifacts only from inside the workspace ([#369](https://github.com/mikev10/olympus/issues/369)) | M2 | R64 | — |
 | R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | — |
 | R99 | What a second model family adds to review is measured against a same-family reviewer ([#387](https://github.com/mikev10/olympus/issues/387)) | M2 | — | — |
+| R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P13, R6 | — |
+| R101 | The policy names the family that reviews ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | R9, R14 | — |
+| R102 | Driver: a Google model ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P5, P10, P12, P13, R23 | — |
 
 ### R1 — Readiness
 
@@ -4858,7 +4861,10 @@ that throws where it should refuse: it fails closed; all three added on
 install for each lockfile a host meets, and deleting it by hand is safe;
 added on 2026-12-07, D-A-BL-19). R99 (what a second family adds to
 review, measured: no run is wrong without it, and it changes no rule;
-added on 2026-12-07, D-A-BL-20). The M3 units follow as
+added on 2026-12-07, D-A-BL-20). R100, R101 and R102 (a cheaper tier
+and a second route, the reviewing family named in the policy, a driver for
+a Google model: a run is not wrong without them, it costs more and is set
+up in two places; added on 2026-12-08, D-A-BL-21). The M3 units follow as
 the dependency table orders them.
 
 A unit found necessary for daily use that is not in the seventeen is added
@@ -5597,6 +5603,99 @@ reviewer needs, which is tooling and goes by its own pull request.
 **Why M2, and after the publish:** no run is wrong without it. How the
 reviews are paid for is settled at start, and the maintainer is asked
 before any run that bills.
+
+### R100 — A driver asks for a cheaper service tier or a second route, and every attempt is recorded
+
+Owns the first two parts of [#389](https://github.com/mikev10/olympus/issues/389)
+(D-A-BL-21). Some providers bill less for a request that may be answered
+later or refused when busy, and one model can often be reached more than
+one way. No driver can ask for either, so an operator pays the standard
+rate for every call.
+
+What the unit delivers:
+
+- A driver's configuration may name a cheaper service tier for a model, and
+  an ordered list of routes to it. Neither is used unless it is granted:
+  absent means the one route and the standard tier, as today.
+- A request the cheaper tier or the first route refuses is sent again by
+  the next, a bounded number of times, and then the task is refused with
+  the reason. The model asked for is never changed to reach an answer.
+- Every attempt is in the evidence, with the tier or route it used and how
+  it ended, and cost is priced at the tier the provider reported.
+- The budget counts every attempt, and a spent budget stops the next one.
+- An assertion for each, which fails when the behaviour is deleted.
+
+**Out of scope:** falling back to a different model or family; a ceiling
+for a whole run and an estimate from past runs, which other units own;
+paying through a consumer subscription; the policy field for the
+reviewer's family (R101); a new driver (R102).
+
+**Depends on:** P13, R6. Which drivers gain it first, and whether the
+shape is a contract change, are decided at start against the code; a
+contract change the entry does not name stops the unit for the maintainer.
+
+**Why M2, and after the publish:** a run is not wrong without it. It
+costs more.
+
+### R101 — The policy names the family that reviews
+
+Owns the third part of [#389](https://github.com/mikev10/olympus/issues/389)
+(D-A-BL-21). Which driver fills a seat is set in the host's environment,
+and the reviewer's family follows from the driver. The policy, where an
+operator writes budgets, tiers and autonomy, cannot say which family
+reviews, so the one setting that decides a review's independence is not in
+the file that is reviewed and hashed.
+
+What the unit delivers:
+
+- A policy field naming the family, or families, that may fill a review
+  seat. It is a constraint, checked at admission against the seats the host
+  can fill: a run whose reviewer would be of another family is refused
+  before it starts, with the reason.
+- Absent, a policy behaves as it does today. The field never selects a
+  driver, and a family is still the one a driver declares, never inferred.
+- What L3 refuses and what a lower level records are unchanged.
+- The shipped example policy and `init` state the field, and an assertion
+  for each behaviour fails when it is deleted.
+
+**Out of scope:** moving seat assignment out of the host's environment;
+naming a model or a driver in the policy; a warning below L3 for a
+same-family review, which waits on R99's result.
+
+**Depends on:** R9, R14. It changes the policy contract; that change is in
+this unit's scope.
+
+**Why M2, and after the publish:** the grade a run records already says
+what family reviewed. This puts the choice where it can be read first.
+
+### R102 — Driver: a Google model
+
+Owns the last part of [#389](https://github.com/mikev10/olympus/issues/389)
+(D-A-BL-21). The drivers are Claude Code, Codex, and an OpenAI-compatible
+endpoint whose family the operator declares. An operator who wants a
+Google model in a seat has only the last.
+
+What the unit delivers:
+
+- A driver for a Google model that meets the driver conformance suite as
+  the Codex driver does: the family declared, the model resolved from the
+  tier, usage and cost reported from what the provider returned, and every
+  call through the relay and inside the sandbox.
+- `init` and the host configuration can give it seats, as they do for
+  Codex.
+- Its paid assertions, registered like the other drivers' and run only on
+  the maintainer's word.
+
+**Out of scope:** which model each tier maps to by benchmark, which is a
+unit of its own as R54 and R72 are; service tiers and routes (R100).
+
+**Depends on:** P5, P10, P12, P13, R23, as the Codex driver did. What it
+drives, a vendor's command-line agent or an API, is decided at start
+against what can be run inside the sandbox; if neither can meet the
+conformance suite, the unit ends there and says so.
+
+**Why M2, and after the publish:** a second family is already available
+through Codex.
 
 ## Working Rules
 
