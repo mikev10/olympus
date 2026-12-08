@@ -50,7 +50,7 @@ describe('what init copies', () => {
   // read costs so little that the token bound still is (R36b review, codex-4, gemini-2).
   test('every seat that reads the repository has room to read a small one: at least 1,000,000 tokens', async () => {
     const policy = await readFile(join(SETUP_DIRECTORY, 'policy.yaml'), 'utf8');
-    for (const seat of ['builder', 'reviewer', 'spec-drafter', 'test-drafter']) {
+    for (const seat of ['builder', 'reviewer', 'spec-drafter', 'test-drafter', 'planner']) {
       const block = new RegExp(`\\n  ${seat}:\\n[\\s\\S]*?budget: \\{ maxTokens: (\\d+), maxCostUsd: ([\\d.]+)`, 'u').exec(policy);
       expect(block, seat).not.toBeNull();
       expect(Number(block?.[1]), seat).toBeGreaterThanOrEqual(1_000_000);
@@ -102,7 +102,7 @@ describe('the second model family init offers (R64, #209)', () => {
     // The key line is empty: init writes no secret.
     const merged = mergeEnvFile('host.env', `${lines[0] ?? ''}\nFACTORY_CODEX_KEY=sk-by-hand`, {});
     if (!merged.ok) throw new Error(merged.problems.join('; '));
-    expect(parseCodexSeats(merged.env.FACTORY_CODEX_SEATS ?? '', merged.env.FACTORY_CODEX_KEY ?? '')).toEqual({ key: 'sk-by-hand', seats: ['specCritic', 'testCritic', 'reviewer', 'testDrafter'] });
+    expect(parseCodexSeats(merged.env.FACTORY_CODEX_SEATS ?? '', merged.env.FACTORY_CODEX_KEY ?? '')).toEqual({ key: 'sk-by-hand', seats: ['specCritic', 'testCritic', 'planCritic', 'reviewer', 'testDrafter'] });
   });
 
   test('the comment says what the seats buy and what they cost', () => {
@@ -123,6 +123,17 @@ describe('what init prints next (R64)', () => {
     expect(ready).toBeGreaterThan(host);
     expect(create).toBeGreaterThan(ready);
     expect(lines.join('\n')).toMatch(/spends no API credit/u);
+  });
+
+  // The policy init writes grants planning (R90, #256), so the flag it names is one that policy admits.
+  test('the run it prints is given its graph, and one line says --draft-plan may replace --graph, after the create command', () => {
+    const create = lines.findIndex((line) => line.includes(' create --workspace /repo '));
+    expect(lines[create]).toMatch(/--graph \.factory\/graph\.json$/u);
+    expect(lines[create]).not.toMatch(/--draft-plan/u);
+    const drafted = lines.findIndex((line) => line.includes('--draft-plan in place of --graph'));
+    expect(drafted).toBeGreaterThan(create);
+    expect(lines[drafted]).toMatch(/one build task/u);
+    expect(lines[drafted]).toMatch(/higher cost to approve/u);
   });
 
   test('the second family is named in one line, with what it buys and what it costs', () => {
