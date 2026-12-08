@@ -13,6 +13,7 @@
  */
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { Socket } from 'node:net';
 import { isAbsolute } from 'node:path';
 import { DRAFT_STATIONS, isApprovalKey, isRunTemplate, type CandidateId, type DraftStation, type RunCancellation, type RunId, type RunState, type TaskId } from '@olympus-ai/core';
 import { MAX_DELIVERY_BYTES } from '@olympus-ai/triggers';
@@ -263,25 +264,38 @@ function dismissBody(value: unknown): DismissBody {
 /** How much of a refused delivery's body is read for nothing, past the refusal, before the connection is let go (A-R96-01). */
 export const REFUSED_DRAIN_BYTES = 4 * MAX_DELIVERY_BYTES;
 
-/** How long a connection past the drain bound is still read after its answer, before it is destroyed (A-R96-01). */
-const REFUSED_LINGER_MS = 2_000;
+/** How long a refused delivery's body may take to arrive before the connection is let go, however few bytes it holds (A-R96-04). */
+export const REFUSED_DRAIN_MS = 10_000;
+
+/** How long a let-go connection is still read after the server ends its side, before it is destroyed (A-R96-01). */
+export const REFUSED_LINGER_MS = 2_000;
+
+/**
+ * Connections whose server side was ended after a refusal. Nothing more sent
+ * on one is dispatched: its answer could not be written, so what the request
+ * did would go unanswered (A-R96-04).
+ */
+const endedAfterRefusal = new WeakSet<Socket>();
 
 /**
  * Reads and throws away the rest of a refused delivery's body, buffering and
- * parsing none of it, so the sender reads the answer before the connection
- * closes (A-R96-01). A body that ends within `REFUSED_DRAIN_BYTES` keeps the
- * connection, as any answered request does: closing it as the body's last
- * byte arrives loses the answer to a client still finishing its write (#366).
- * Past the bound, and only once the answer is written, the server ends its
- * own side and reads on until the sender ends or `REFUSED_LINGER_MS` passes,
- * then destroys the socket, so a sender can neither hold the connection open
- * nor be reset before it has read why it was refused.
+ * parsing none of it, so the answer is written before the connection closes
+ * (A-R96-01). A body that ends within `REFUSED_DRAIN_BYTES` and
+ * `REFUSED_DRAIN_MS` keeps the connection, as any answered request does:
+ * closing it as the body's last byte arrives loses the answer to a client
+ * still finishing its write (#366). A body declared past the bound, one read
+ * past it, or one still arriving at the deadline is let go: once the answer is
+ * written, the server ends its own side, reads on until the sender ends or
+ * `REFUSED_LINGER_MS` passes, then destroys the socket. That bounds how long a
+ * sender holds the connection. It makes a reset before the sender reads the
+ * answer unlikely, not impossible: a sender can still stop reading (A-R96-04).
  */
 function discard(req: IncomingMessage, res: ServerResponse): void {
+  const socket = req.socket;
   let seen = 0;
-  let lingering = false;
+  let letGo = false;
   const linger = (): void => {
-    const socket = req.socket;
+    endedAfterRefusal.add(socket);
     const close = (): void => {
       socket.destroy();
     };
@@ -293,12 +307,25 @@ function discard(req: IncomingMessage, res: ServerResponse): void {
     socket.once('end', close);
     socket.end();
   };
-  req.on('data', (chunk: Buffer) => {
-    seen += chunk.byteLength;
-    if (lingering || seen <= REFUSED_DRAIN_BYTES) return;
-    lingering = true;
+  const letItGo = (): void => {
+    if (letGo) return;
+    letGo = true;
+    clearTimeout(deadline);
     if (res.writableFinished) linger();
     else res.once('finish', linger);
+  };
+  const deadline = setTimeout(letItGo, REFUSED_DRAIN_MS);
+  deadline.unref();
+  const arrived = (): void => {
+    clearTimeout(deadline);
+  };
+  req.once('end', arrived);
+  req.once('close', arrived);
+  const declared = Number(req.headers['content-length'] ?? '0');
+  if (Number.isFinite(declared) && declared > REFUSED_DRAIN_BYTES) letItGo();
+  req.on('data', (chunk: Buffer) => {
+    seen += chunk.byteLength;
+    if (seen > REFUSED_DRAIN_BYTES) letItGo();
   });
   req.resume();
 }
@@ -313,6 +340,11 @@ async function readCapped(req: IncomingMessage, cap: number): Promise<Buffer | '
   const declared = Number(req.headers['content-length'] ?? '0');
   if (Number.isFinite(declared) && declared > cap) return 'oversize';
   return new Promise<Buffer | 'oversize'>((resolve, reject) => {
+    // The route awaits the policy before this runs: a sender that closed meanwhile has emitted every event already (A-R96-04).
+    if (req.destroyed) {
+      reject(new Error('server: a delivery closed its connection before its body was read'));
+      return;
+    }
     const chunks: Buffer[] = [];
     let length = 0;
     const settle = (): void => {
@@ -843,6 +875,11 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
   };
 
   const server: Server = createServer((req, res) => {
+    // A request sent behind a refusal whose connection the server already ended is never dispatched (A-R96-04).
+    if (endedAfterRefusal.has(req.socket)) {
+      req.socket.destroy();
+      return;
+    }
     route(req, res).catch((error: unknown) => {
       const http = error instanceof HttpError ? error : new HttpError(500, 'internal', describe(error));
       if (res.headersSent) {

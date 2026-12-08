@@ -381,10 +381,10 @@ const FETCH_REPEATS = 100;
  * whether the answer arrives, and whether the connection is still there
  * after it. `fetch` hides both behind its pool.
  */
-async function rawConnection(address: string) {
+async function rawConnection(address: string, allowHalfOpen = false) {
   const { connect } = await import('node:net');
   const url = new URL(address);
-  const socket = connect(Number(url.port), url.hostname);
+  const socket = connect({ port: Number(url.port), host: url.hostname, allowHalfOpen });
   await new Promise<void>((resolve, reject) => {
     socket.once('connect', resolve);
     socket.once('error', reject);
@@ -430,8 +430,14 @@ async function rawConnection(address: string) {
         }
       }
       if (ended !== null) return ended;
+      if (gone) return { ended: 'end', detail: 'the connection closed' };
       await waitForMore();
     }
+  };
+  /** Waits until the server ends its side or the connection goes, and says how; the client's own side stays open. */
+  const serverEnded = async (): Promise<{ ended: 'end' | 'error'; detail: string }> => {
+    while (ended === null && !gone) await waitForMore();
+    return ended ?? { ended: 'end', detail: 'the connection closed' };
   };
   /** Read through a call: the event handlers above change `ended`, which narrowing at a check cannot see. */
   const open = (): boolean => ended === null && !socket.destroyed;
@@ -456,23 +462,33 @@ async function rawConnection(address: string) {
     while (!gone) await waitForMore();
     return ended ?? { ended: 'end', detail: 'closed' };
   };
-  return { socket, answer, write, closed };
+  return { socket, answer, write, closed, serverEnded, isGone: (): boolean => gone };
 }
 
 const REFUSAL_ANSWERED_BEFORE_CLOSE = runtime({
   id: 'I5.delivery-refusal-answered-before-close',
-  title: 'a delivery refused unread is answered with its status before its connection closes: a body that ends within the drain bound, declared or sent in chunks, leaves the connection open for the next request, and one past it is answered and then ended, never reset',
+  title: 'a delivery refused unread is answered with its status before its connection closes: a body that ends within the drain bound, declared or sent in chunks, to a subscription or to none, leaves the connection open for the next request; one past it, or one that stalls past the drain deadline, is answered and then ended by the server, never reset, and destroyed within the linger bound if the sender never ends; and nothing sent after it on that connection is dispatched',
   timeoutMs: 120_000,
   run: async () => {
     await withLine('r96-close-', async (rig) => {
-      const { createApiServer, REFUSED_DRAIN_BYTES } = await api();
+      const { createApiServer, REFUSED_DRAIN_BYTES, REFUSED_DRAIN_MS, REFUSED_LINGER_MS } = await api();
       const { MAX_DELIVERY_BYTES, signBody } = await triggers();
       const policy = await issuePolicy();
       const policyFile = join(rig.dirs.artifacts, '..', 'policy.yaml');
       await writeFile(policyFile, JSON.stringify(policy));
       const server = createApiServer({ readiness: RIG_SCANNER, components: await rig.components(), token: TOKEN, principal: 'conformance', policyFile, rolesDirectory: rig.roles, secrets: SECRETS });
       const address = await server.listen(0, '127.0.0.1');
-      const head = (fields: string): string => `POST /events/${ISSUES} HTTP/1.1\r\nhost: conformance\r\n${fields}\r\n`;
+      const vault = await localVault(rig.dirs);
+      const head = (fields: string, subscription: string = ISSUES): string => `POST /events/${subscription} HTTP/1.1\r\nhost: conformance\r\n${fields}\r\n`;
+      /** The server, not the sender, ends the connection: its end arrives while the sender's side is still open, and no reset follows. */
+      const serverEndsIt = async (conn: Awaited<ReturnType<typeof rawConnection>>, what: string, within: number): Promise<void> => {
+        const first = await Promise.race([conn.serverEnded(), new Promise<null>((resolve) => setTimeout(() => { resolve(null); }, within).unref())]);
+        if (first === null) throw new Error(`I5: after ${what}, the server had not ended the connection within ${String(within)} ms`);
+        if (first.ended !== 'end') throw new Error(`I5: after ${what}, the connection was reset: ${first.detail}`);
+        conn.socket.end();
+        const end = await conn.closed();
+        if (end.ended !== 'end') throw new Error(`I5: after ${what}, the server ended the connection, then reset it: ${end.detail}`);
+      };
       const expectStatus = (got: Answer, wanted: number, what: string): void => {
         if (!('status' in got)) throw new Error(`I5: ${what} was not answered: ${got.detail}`);
         if (got.status !== wanted) throw new Error(`I5: ${what} answered ${String(got.status)}, not ${String(wanted)}`);
@@ -497,6 +513,17 @@ const REFUSAL_ANSWERED_BEFORE_CLOSE = runtime({
           await stillOpen(declared, 'a declared oversized body');
         } finally {
           declared.socket.destroy();
+        }
+
+        // The same body to a subscription the policy does not name: refused unread as not subscribed, and kept the same way.
+        const unnamed = await rawConnection(address);
+        try {
+          await unnamed.write(head(`content-length: ${String(big.byteLength)}\r\n`, 'no-such-subscription'));
+          await unnamed.write(big);
+          expectStatus(await unnamed.answer(), 404, 'a declared oversized body to no subscription');
+          await stillOpen(unnamed, 'a declared oversized body to no subscription');
+        } finally {
+          unnamed.socket.destroy();
         }
 
         // In chunks, with no length declared, and still being sent: refused once the cap is passed, answered while
@@ -526,12 +553,70 @@ const REFUSAL_ANSWERED_BEFORE_CLOSE = runtime({
             if (!(await past.write(block.subarray(0, Math.min(block.byteLength, huge - sent))))) break;
           }
           expectStatus(await past.answer(), 413, 'a body past the drain bound');
-          past.socket.end();
-          const end = await past.closed();
-          if (end.ended !== 'end') throw new Error(`I5: a body past the drain bound was answered, then reset: ${end.detail}`);
+          await serverEndsIt(past, 'a body past the drain bound', REFUSED_LINGER_MS + 5_000);
         } finally {
           past.socket.destroy();
         }
+
+        // A sender that never ends its side, past the bound: the server ends its own, then destroys the connection within
+        // the linger bound, so the sender cannot hold it by writing on.
+        const holder = await rawConnection(address, true);
+        try {
+          await holder.write(head(`content-length: ${String(REFUSED_DRAIN_BYTES + 1)}\r\n`));
+          await holder.write(Buffer.alloc(64 * 1024, 0x20));
+          expectStatus(await holder.answer(), 413, 'a body declared past the drain bound');
+          const first = await holder.serverEnded();
+          if (first.ended !== 'end') throw new Error(`I5: a body declared past the drain bound was answered, then reset before the server ended its side: ${first.detail}`);
+          const ended = Date.now();
+          while (!holder.isGone() && Date.now() - ended < REFUSED_LINGER_MS + 5_000) {
+            holder.socket.write(Buffer.alloc(1024, 0x20));
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          if (!holder.isGone()) throw new Error(`I5: a sender that never ended still held the connection ${String(Date.now() - ended)} ms after the server ended its side`);
+        } finally {
+          holder.socket.destroy();
+        }
+
+        // A body within the bound that trickles in faster than the server's idle timeout: answered, then ended by the
+        // server once the drain deadline passes. A body that stops altogether is ended sooner, by the idle timeout; a
+        // trickle resets that timeout, so only the deadline ends it.
+        const trickled = await rawConnection(address);
+        let trickle: NodeJS.Timeout | undefined;
+        try {
+          await trickled.write(head(`content-length: ${String(big.byteLength)}\r\n`));
+          await trickled.write(Buffer.from('a few bytes'));
+          expectStatus(await trickled.answer(), 413, 'a trickled oversized body');
+          trickle = setInterval(() => {
+            if (!trickled.socket.destroyed && trickled.socket.writable) trickled.socket.write('a');
+          }, 500);
+          await serverEndsIt(trickled, 'a trickled oversized body', REFUSED_DRAIN_MS + REFUSED_LINGER_MS + 5_000);
+        } finally {
+          clearInterval(trickle);
+          trickled.socket.destroy();
+        }
+
+        // A delivery sent on the same connection behind a body past the bound is never dispatched: the server has ended
+        // its side, so nothing it did could be answered. Signed and not JSON, it would be recorded as a schema refusal.
+        const before = (await vault.readTriggerDecisions()).length;
+        // The sender keeps its side open, so only the server's linger bound ends the connection: a delivery dispatched in
+        // that time would be read and recorded.
+        const piped = await rawConnection(address, true);
+        try {
+          const junk = Buffer.from(`${MARKER} piped {`);
+          const behind = `${head(`content-length: ${String(junk.byteLength)}\r\nx-hub-signature-256: ${signBody(junk, SECRET)}\r\n`)}${junk.toString('latin1')}`;
+          const over = REFUSED_DRAIN_BYTES + 1;
+          await piped.write(head(`content-length: ${String(over)}\r\n`));
+          await piped.write(Buffer.concat([Buffer.alloc(over, 0x20), Buffer.from(behind, 'latin1')]));
+          expectStatus(await piped.answer(), 413, 'a body past the bound with a delivery behind it');
+          await piped.serverEnded();
+          // A half-open sender that writes nothing more is never told of the destroy; wait out the linger bound instead.
+          await new Promise((resolve) => setTimeout(resolve, REFUSED_LINGER_MS + 1_000));
+        } finally {
+          piped.socket.destroy();
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const after = (await vault.readTriggerDecisions()).length;
+        if (after !== before) throw new Error(`I5: a delivery sent behind a refused body past the bound was dispatched and recorded (${String(after - before)} new decisions)`);
 
         // As a sender makes it: an unsigned post, then the oversized one, through fetch on a kept-alive connection, many times in a row (#366).
         for (let i = 0; i < FETCH_REPEATS; i += 1) {
