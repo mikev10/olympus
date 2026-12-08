@@ -2,6 +2,23 @@ import { describe, expect, it } from 'vitest';
 import type { KeylessUrl, RedactedEnv } from '../evidence.ts';
 import { CODEX_KEEP, keylessUrl, outcomeOf, redactEnv, stripSessionLog } from '../evidence.ts';
 
+describe('outcomeOf, for a run through the agent CLI (D-TOOLING-35)', () => {
+  const ingested = { kind: 'complete', inputTokens: 40_000, floor: 21_664 } as const;
+  const clean = { exitCode: 0, timedOut: false, recordedApprovalPolicy: null, ingestion: ingested, integrity: { kind: 'verified' } } as const;
+
+  it('counts a clean run in which the model took no tool step, with no approval policy to record', () => {
+    expect(outcomeOf({ ...clean, invocation: { kind: 'agent', toolSteps: 0 } })).toBe('counted');
+  });
+
+  it('fails a run in which the model took a tool step, whatever else is true of it', () => {
+    expect(outcomeOf({ ...clean, invocation: { kind: 'agent', toolSteps: 1 } })).toBe('FAILED');
+  });
+
+  it('fails a run whose tool steps were never counted: absent is not zero', () => {
+    expect(outcomeOf({ ...clean, invocation: { kind: 'agent' } })).toBe('FAILED');
+  });
+});
+
 describe('outcomeOf', () => {
   // An api run: no approval policy exists to record.
   const api = { invocation: { kind: 'api' }, recordedApprovalPolicy: null } as const;

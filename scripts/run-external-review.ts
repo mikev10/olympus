@@ -3,6 +3,19 @@ import { existsSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { AgyResult } from './review-runner/agy.ts';
+import {
+  AGENT_DEFINITION,
+  AGENT_FILE,
+  AGY_MODEL,
+  SUBSCRIPTION_PAYLOAD_BYTES,
+  agyArgv,
+  agyEnv,
+  agyStdin,
+  buildAgyScratch,
+  parseAgyOutput,
+  resolveAgy,
+} from './review-runner/agy.ts';
 import type { UnitArtifacts } from './review-runner/artifacts.ts';
 import { findUnitArtifacts } from './review-runner/artifacts.ts';
 import type { CleanRoomProof } from './review-runner/cleanroom.ts';
@@ -694,6 +707,12 @@ export interface RunnerDeps {
   readonly runCli: (options: RunCliOptions) => Promise<CliResult>;
   /** `onAttempt` is told of every request sent, answered or not. */
   readonly callGemini: (payload: string, onAttempt: (attempt: ApiAttempt) => void) => Promise<GeminiResult>;
+  /** Where the Antigravity CLI is, or null when it is not installed. */
+  readonly resolveAgy: () => string | null;
+  /** Runs the Antigravity CLI: its version, then the review. */
+  readonly runAgy: (options: RunCliOptions) => Promise<CliResult>;
+  /** mkdtemp, an empty home, and the agent definition. */
+  readonly buildAgyScratch: () => CodexScratch;
   /** mkdtemp and the credential copy. */
   readonly buildScratch: (authJsonSource: string) => CodexScratch;
   /** rm of the scratch root. */
@@ -715,6 +734,9 @@ export function defaultDeps(): RunnerDeps {
     runCli,
     // callGemini reads GEMINI_API_KEY from process.env at call time.
     callGemini: (payload, onAttempt) => callGemini(payload, { onAttempt }),
+    resolveAgy: () => resolveAgy(process.env, process.platform, homedir()),
+    runAgy: runCli,
+    buildAgyScratch,
     buildScratch: buildCodexScratch,
     removeScratch,
     writeFile: (path, bytes) => {
@@ -1197,6 +1219,185 @@ async function runCodex(
   }
 }
 
+/** Why the subscription is not tried for this run, or null when it is. Sends
+ *  nothing and builds nothing, so the dry run can print it. */
+function subscriptionSkip(
+  p: Prepared,
+  env: Readonly<Record<string, string>>,
+  deps: RunnerDeps,
+): { readonly skip: string } | { readonly agy: string } {
+  if (env.GEMINI_TRANSPORT === 'api') return { skip: 'GEMINI_TRANSPORT is api' };
+  if (p.payloadBytes > SUBSCRIPTION_PAYLOAD_BYTES) {
+    return { skip: `the payload is over the ${String(SUBSCRIPTION_PAYLOAD_BYTES)} bytes the Antigravity CLI takes whole` };
+  }
+  try {
+    const agy = deps.resolveAgy();
+    return agy === null ? { skip: 'the Antigravity CLI is not installed' } : { agy };
+  } catch (err) {
+    return { skip: printable(messageOf(err), env) };
+  }
+}
+
+/** Why a subscription run would not count, in words for the run's output. */
+function subscriptionFailure(result: CliResult | null, parsed: AgyResult | null, manifest: Manifest | null): string {
+  if (result === null || parsed === null) return 'the Antigravity CLI could not be run';
+  if (result.timedOut) return 'it ran out of time';
+  if (result.exitCode !== 0) return `the Antigravity CLI exited ${String(result.exitCode)}`;
+  if (parsed.toolSteps !== 0) return `the model reached for tools (${parsed.toolNames.join(', ')})`;
+  if (parsed.status !== 'SUCCESS') return `the result was ${parsed.status ?? 'missing'}`;
+  if (parsed.reply === null) return 'there was no reply';
+  return `the run would be ${manifest?.outcome ?? 'FAILED'}`;
+}
+
+type SubscriptionOutcome =
+  | { readonly kind: 'kept'; readonly exitCode: number }
+  /** `attempt` is null when nothing was sent. */
+  | { readonly kind: 'dropped'; readonly attempt: ApiAttempt | null };
+
+/**
+ * The review through the maintainer's Google subscription (D-TOOLING-35):
+ * the same payload to the same model at the same thinking level, through the
+ * Antigravity CLI running an agent with no tools, in a scratch home and work
+ * folder. Kept, and written as this run's evidence, only when it counts.
+ * Anything else is printed and returned as an attempt, and the caller goes on
+ * to the API, so the subscription can never be why a review failed.
+ */
+async function trySubscription(
+  args: RunArgs,
+  p: Prepared,
+  env: Readonly<Record<string, string>>,
+  deps: RunnerDeps,
+): Promise<SubscriptionOutcome> {
+  const where = subscriptionSkip(p, env, deps);
+  if ('skip' in where) {
+    console.log(`subscription not tried: ${where.skip}`);
+    return { kind: 'dropped', attempt: null };
+  }
+  const notSent = (what: string, err: unknown): SubscriptionOutcome => {
+    console.error(`subscription not tried: ${what}: ${printable(messageOf(err), env)}`);
+    return { kind: 'dropped', attempt: null };
+  };
+
+  let scratch: CodexScratch;
+  try {
+    scratch = deps.buildAgyScratch();
+  } catch (err) {
+    return notSent('the scratch folders could not be built', err);
+  }
+  const guard = guardScratch(scratch, deps.removeScratch, deps.signals);
+  try {
+    const spawnSpec = {
+      command: where.agy,
+      args: agyArgv(),
+      cwd: scratch.workDir,
+      env: agyEnv(scratch.configHome, deps.env),
+    };
+
+    // Nothing is sent by asking for the version, and it writes nothing.
+    let cliVersion: string;
+    let cleanRoom: CleanRoomProof;
+    try {
+      const version = await deps.runAgy({ ...spawnSpec, args: ['--version'], stdin: '', timeoutMs: 30_000 });
+      const reported = version.stdout.trim();
+      if (version.exitCode !== 0 || version.timedOut || reported === '') throw new Error('it reported no version');
+      cliVersion = `agy ${reported}`;
+      cleanRoom = { configHome: listRecursive(scratch.configHome), workDir: listRecursive(scratch.workDir) };
+      assertCleanRoom(cleanRoom, { configFiles: [], workFiles: [AGENT_FILE] });
+    } catch (err) {
+      return notSent('the Antigravity CLI could not be prepared', err);
+    }
+
+    // From here the bundle is sent.
+    guard.sending('gemini', () => undefined);
+    const startedAt = new Date();
+    let result: CliResult | null = null;
+    try {
+      result = await deps.runAgy({ ...spawnSpec, stdin: agyStdin(p.payload) });
+    } catch (err) {
+      console.error(`the Antigravity CLI could not be run: ${printable(messageOf(err), env)}`);
+    }
+    const endedAt = new Date();
+
+    const parsed = result === null ? null : parseAgyOutput(result.stdout);
+    let manifest: Manifest | null = null;
+    let replyFile: EvidenceFile | null = null;
+    if (result !== null && parsed !== null) {
+      const completed = result.exitCode === 0 && parsed.status === 'SUCCESS' && parsed.reply !== null;
+      replyFile = parsed.reply === null ? null : evidenceFile(p.outputs.reply, parsed.reply);
+      let postRunFileCount: number | null = null;
+      try {
+        postRunFileCount = listRecursive(scratch.configHome).length;
+      } catch {
+        // Left null: a count nobody took is not a count of zero.
+      }
+      manifest = buildManifest({
+        unit: args.unit,
+        family: 'gemini',
+        artifacts: manifestArtifacts(p.artifacts),
+        invocation: {
+          kind: 'agent',
+          command: spawnSpec.command,
+          argv: spawnSpec.args,
+          envOverrides: redactEnv(spawnSpec.env),
+          modelRequested: AGY_MODEL,
+          agentSha256: sha256(AGENT_DEFINITION),
+          toolSteps: parsed.toolSteps,
+        },
+        cleanRoom,
+        // The CLI exits 0 for a turn that ended badly, so a result that is not
+        // a completed reply is recorded as a failure, as the API call's is.
+        exitCode: completed ? 0 : result.exitCode === 0 || result.exitCode === null ? 1 : result.exitCode,
+        timedOut: result.timedOut,
+        startedAt: startedAt.toISOString(),
+        endedAt: endedAt.toISOString(),
+        durationMs: endedAt.getTime() - startedAt.getTime(),
+        cliVersion,
+        modelReported: parsed.model,
+        tokenUsage: parsed.usage,
+        payloadSha256: p.payloadSha256,
+        payloadBytes: p.payloadBytes,
+        ingestion: verifyIngestion(p.payloadBytes, parsed.usage?.input_tokens ?? null),
+        postRunFileCount,
+        recordedApprovalPolicy: null,
+        bundleSha256: p.bundleSha256,
+        integrity: verifyEcho(p.markers, parsed.reply ?? ''),
+        replySha256: replyFile === null ? null : sha256(replyFile.bytes),
+      });
+    }
+
+    if (manifest === null || parsed === null || manifest.outcome !== 'counted') {
+      const reason = subscriptionFailure(result, parsed, manifest);
+      console.error(`the review through the subscription was not kept: ${reason}. Going on to the API.`);
+      return {
+        kind: 'dropped',
+        attempt: { serviceTier: 'subscription', httpStatus: null, timedOut: result?.timedOut ?? false, reason },
+      };
+    }
+
+    // The CLI's transcript restates the bundle and goes with the scratch. This
+    // line is the session's provenance, with no message text in it.
+    const sessionRecord = {
+      conversationId: parsed.conversationId,
+      model: parsed.model,
+      status: parsed.status,
+      usage: parsed.usage,
+      toolSteps: parsed.toolSteps,
+    };
+    const exitCode = finish(
+      args,
+      manifest,
+      evidenceFiles(p.outputs, manifest, replyFile, JSON.stringify(sessionRecord)),
+      env,
+      [],
+      deps,
+    );
+    return { kind: 'kept', exitCode };
+  } finally {
+    removeScratchOrReport(scratch, deps.removeScratch);
+    guard.release();
+  }
+}
+
 async function runGemini(
   args: RunArgs,
   p: Prepared,
@@ -1221,6 +1422,12 @@ async function runGemini(
     console.log(`  api version     ${cliVersion}`);
     console.log(`  header names    ${request.headerNames.join(', ')}`);
     const estimate = estimateGeminiCost(p.payloadBytes);
+    const where = subscriptionSkip(p, env, deps);
+    console.log(
+      'skip' in where
+        ? `  subscription    not tried: ${where.skip}`
+        : `  subscription    tried first, through ${where.agy}, as ${AGY_MODEL}; the API below if it does not count`,
+    );
     console.log(
       `  service tier    flex, asked up to ${String(FLEX_ATTEMPTS)} times; standard if none is answered`,
     );
@@ -1241,6 +1448,11 @@ async function runGemini(
 
   if (archiveBeforeEgress(p, false, env, deps) === null) return 1;
 
+  // The subscription first, where the payload fits and the CLI is installed.
+  const subscription = await trySubscription(args, p, env, deps);
+  if (subscription.kind === 'kept') return subscription.exitCode;
+  const attempts: ApiAttempt[] = subscription.attempt === null ? [] : [subscription.attempt];
+
   // Step 8. From here every path writes evidence that the bundle was sent,
   // and an interruption says so.
   const releaseEgress = guardEgress('gemini', deps.signals);
@@ -1248,7 +1460,6 @@ async function runGemini(
   let result: GeminiResult | null = null;
   let timedOut = false;
   let httpStatus: number | null = null;
-  const attempts: ApiAttempt[] = [];
   try {
     result = await deps.callGemini(p.payload, (attempt) => {
       attempts.push(attempt);
@@ -1464,7 +1675,9 @@ function finish(
   console.log(`${args.unit} ${args.family}: ${manifest.outcome}`);
   console.log(`  model     ${manifest.modelReported ?? 'none reported'}`);
   console.log(`  ingestion ${ingested}`);
-  if (args.family === 'gemini') {
+  if (manifest.invocation.kind === 'agent') {
+    console.log('  cost      none billed: the review ran on the Google subscription, through the Antigravity CLI');
+  } else if (args.family === 'gemini') {
     // What this call cost, so the spend is read off each run and not off the account's bill.
     const cost = geminiRunCost(manifest.tokenUsage, serviceTier);
     console.log(
