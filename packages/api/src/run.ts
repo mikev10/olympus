@@ -327,7 +327,7 @@ export type RunOutcome =
       readonly reason: 'cost-unapproved';
       readonly requestedLevel: AutonomyLevel;
       /** The figure to approve, and what makes it up, each task with the model its first call runs on (R42, #144). */
-      readonly worstCase: WorstCaseCost & { readonly tasks: readonly StartingTask[] };
+      readonly worstCase: StartingWorstCase;
       /** What past runs say this one will likely cost, beside the bound and never in its place (R2). */
       readonly likely: CostEstimate;
       readonly approvedCostUsd: number | null;
@@ -905,8 +905,13 @@ export interface StartingTask extends WorstCaseTask {
   readonly startingModel: string | null;
 }
 
+/** The worst case with each task's starting model: the bound's own figure and calls. */
+export interface StartingWorstCase extends Omit<WorstCaseCost, 'tasks'> {
+  readonly tasks: readonly StartingTask[];
+}
+
 /** The worst case as a refusal shows it (R42, #144): the same figure and tasks, each task naming its starting model. */
-function withStartingModels(worstCase: WorstCaseCost, components: ComponentGraph, policy: Policy): WorstCaseCost & { readonly tasks: readonly StartingTask[] } {
+function withStartingModels(worstCase: WorstCaseCost, components: ComponentGraph, policy: Policy): StartingWorstCase {
   return {
     ...worstCase,
     tasks: worstCase.tasks.map((task) => {
