@@ -17,6 +17,7 @@ import type { ExecOptions, ExecResult, SandboxCapabilities, SandboxHandle, Sandb
 import type { BaseRunRecord, EvidenceBundle } from '@olympus-ai/vault';
 import type { Driver, TaskRequest, TaskResult } from '@olympus-ai/core';
 import { runtime } from '../kit/assert.js';
+import { commitFixture } from '../kit/git.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { HELLO_TASK, linePolicy, readRecord, refusalOf, stubDriver, withLine, writeManifest, type LineRig } from './line.js';
 
@@ -251,7 +252,7 @@ export async function admissionOf(rig: LineRig, files: Readonly<Record<string, s
 export const INSTALL_REFUSES_TREE_CODE: LocalAssertion = runtime({
   id: 'I3.install-installs-no-code-from-the-tree',
   title:
-    "an install never puts code the change can write where a check loads a dependency: a lockfile that links a package to a directory in the tree it does not declare as a workspace member (npm's link entry, pnpm's link: importer), or patches a registry package (pnpm's patchedDependencies), is refused naming it; an install that writes a link resolving outside its own dependency trees, which its lockfile did not declare to a member, is refused; and a node_modules the base holds as a link is removed like any other (R34, external review codex-1, codex-2, gemini-1, gemini-2)",
+    "an install never puts code the change can write where a check loads a dependency: a lockfile that links a package to a directory in the tree it does not declare as a workspace member (npm's link entry, pnpm's link: importer), or patches a registry package (pnpm's patchedDependencies), is refused naming it; an install that writes a link resolving outside its own dependency trees, which its lockfile did not declare to a member, is refused; and a base that holds node_modules as a link is refused at admission like one that holds a directory (R34, R67, external review codex-1, codex-2, gemini-1, gemini-2)",
   run: async () => {
     const { PNPM_INSTALLER } = await adapters();
     await withLine('r34-npmlink-', async (rig) => {
@@ -281,7 +282,7 @@ export const INSTALL_REFUSES_TREE_CODE: LocalAssertion = runtime({
       const reason = record?.unstarted.find((u) => u.checkId === NEEDS_EXTRA.id)?.reason ?? '';
       if (!reason.includes('node_modules/escape')) throw new Error(`R34: an install that linked out of its trees was ${JSON.stringify(record)}`);
     });
-    // A base that holds node_modules as a link: it is removed from the tree the checks run over, as a directory is.
+    // A base that holds node_modules as a link is refused at admission, as one holding a directory is (R67): no check runs over it.
     await withLine('r34-baselink-', async (rig) => {
       const { startRun } = await api();
       const { hashedLockfile } = await adapters();
@@ -291,10 +292,23 @@ export const INSTALL_REFUSES_TREE_CODE: LocalAssertion = runtime({
       await mkdir(join(rig.dirs.artifacts, 'sub'), { recursive: true });
       await symlink(join('..', 'vendor'), join(rig.dirs.artifacts, 'sub', 'node_modules'), 'dir');
       await writeManifest(rig.dirs, [NEEDS_EXTRA]);
-      await startRun(await rig.request(await rig.components()));
-      const ranOver = join(rig.workspaces.root, rig.runId, 'base-run');
-      if ((await lstat(join(ranOver, 'package.json')).catch(() => null)) === null) throw new Error(`R34: the base run left no tree at ${ranOver}, so the case shows nothing`);
-      if ((await lstat(join(ranOver, 'sub', 'node_modules')).catch(() => null)) !== null) throw new Error("R34: the base's linked node_modules survived into the tree the checks ran over");
+      // Committed whole once the request has written what it writes, the link with it: the rig leaves
+      // dependency trees out of the commits it makes, and this case must not rest on what that leaves in.
+      const req = await rig.request(await rig.components());
+      const outcome = await startRun({ ...req, baseCommit: commitFixture(rig.dirs.artifacts) });
+      if (outcome.ok || outcome.reason !== 'invalid-request' || !outcome.problems.some((p) => p.code === 'dependency-tree' && p.message.includes('sub/node_modules'))) {
+        throw new Error(`R34: a base holding node_modules as a link was not refused at admission naming it: ${JSON.stringify(outcome).slice(0, 400)}`);
+      }
+      // Nothing was built for a check to run over.
+      // Only its absence shows it gone: any other error is this case's to fail on.
+      let left = true;
+      try {
+        await lstat(join(rig.workspaces.root, rig.runId));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        left = false;
+      }
+      if (left) throw new Error('R34: the refused run left trees behind');
     });
   },
 });
