@@ -133,6 +133,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-backlog-after-r84.md](amendment-backlog-after-r84.md) | Amendment: the backlog after R84 |
 | [amendment-backlog-after-r43.md](amendment-backlog-after-r43.md) | Amendment: the backlog after R43 |
 | [amendment-backlog-after-r85.md](amendment-backlog-after-r85.md) | Amendment: the backlog after R85 |
+| [amendment-backlog-after-r67.md](amendment-backlog-after-r67.md) | Amendment: the backlog after R67 |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |
