@@ -135,7 +135,7 @@ node scripts/unit-status.ts
 | R93 | Static analysis reads each source file under a name its language rule parses | M2 | R85 | **open** |
 | R94 | The secret scan reads the bytes of every path it proved | M2 | R85 | **open** |
 | R95 | A scan refuses with a reason where its copy cannot be changed | M2 | R85 | **open** |
-| R96 | A delivery refused before it is parsed is answered every time | M2 | — | **open** |
+| R96 | A delivery refused before it is parsed is answered every time | M2 | — | done |
 | R97 | Admission reads a run's artifacts only from inside the workspace | M2 | R64 | done |
 | R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | **open** |
 | R99 | What a second model family adds to review is measured against a same-family reviewer | M2 | — | **open** |
