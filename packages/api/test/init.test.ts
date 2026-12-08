@@ -104,7 +104,7 @@ describe('the second model family init offers (R64, #209)', () => {
     // The key line is empty: init writes no secret.
     const merged = mergeEnvFile('host.env', `${lines[0] ?? ''}\nFACTORY_CODEX_KEY=sk-by-hand`, {});
     if (!merged.ok) throw new Error(merged.problems.join('; '));
-    expect(parseCodexSeats(merged.env.FACTORY_CODEX_SEATS ?? '', merged.env.FACTORY_CODEX_KEY ?? '')).toEqual({ key: 'sk-by-hand', seats: ['specCritic', 'testCritic', 'reviewer', 'testDrafter'] });
+    expect(parseCodexSeats(merged.env.FACTORY_CODEX_SEATS ?? '', merged.env.FACTORY_CODEX_KEY ?? '')).toEqual({ key: 'sk-by-hand', seats: ['specCritic', 'testCritic', 'planCritic', 'reviewer', 'testDrafter'] });
   });
 
   test('the comment says what the seats buy and what they cost', () => {

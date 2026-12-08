@@ -452,7 +452,7 @@ exists, and then writes nothing at all. It writes:
   them.
 
 `host.env` also holds a second model family, commented out:
-`FACTORY_CODEX_SEATS` naming the two critics, the reviewer, and the test
+`FACTORY_CODEX_SEATS` naming the three critics, the reviewer, and the test
 drafter, and an empty `FACTORY_CODEX_KEY`. As written, one family fills every
 seat: the run works, records its review seat's independence as reduced, and
 records each draft as not judged, and its tests as not written, by another

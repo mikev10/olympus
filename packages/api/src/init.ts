@@ -44,11 +44,12 @@ export const DEFAULT_PORT = 7300;
 export const NO_UID_CONTAINER_USER = { uid: 1000, gid: 1000 } as const;
 
 /**
- * The seats a second model family is recommended for (R64, #209): the two
- * critics, the reviewer, and the test drafter, so no draft is judged, no
+ * The seats a second model family is recommended for (R64, #209): the three
+ * critics, the plan critic among them since the policy `init` writes grants
+ * planning (R90), the reviewer, and the test drafter, so no draft is judged, no
  * change reviewed, and no test written by the family that builds.
  */
-export const SECOND_FAMILY_SEATS = ['specCritic', 'testCritic', 'reviewer', 'testDrafter'] as const;
+export const SECOND_FAMILY_SEATS = ['specCritic', 'testCritic', 'planCritic', 'reviewer', 'testDrafter'] as const;
 
 /**
  * The second family's two variables as `init` writes them: commented out,
@@ -58,7 +59,7 @@ export const SECOND_FAMILY_SEATS = ['specCritic', 'testCritic', 'reviewer', 'tes
 export const SECOND_FAMILY_LINES: readonly string[] = [
   '#',
   '# A second model family, off until both lines below are uncommented and the key is filled in.',
-  '# What it buys: the spec and test critics, the reviewer, and the test drafter run on the Codex driver, so the model family',
+  '# What it buys: the critics, the reviewer, and the test drafter run on the Codex driver, so the model family',
   '# that builds a change does not also judge its drafts, write its tests, or review it. With one family in every',
   '# seat a run still works, and records that its review and its drafts were not independent.',
   '# What it costs: those seats bill the OpenAI account the key belongs to, within the same per-task budgets',
@@ -292,7 +293,7 @@ export function initReport(outcome: InitOutcome): string[] {
     `stack: ${outcome.stack}`,
     ...outcome.written.map((file) => `wrote ${file}`),
     '',
-    `a second model family for the spec and test critics, the reviewer, and the test drafter is in ${outcome.envFile}, commented out: uncommenting it makes drafting and review independent of the builder's family, and bills those seats to an OpenAI account`,
+    `a second model family for the critics, the reviewer, and the test drafter is in ${outcome.envFile}, commented out: uncommenting it makes drafting and review independent of the builder's family, and bills those seats to an OpenAI account`,
     '',
     'next, with ANTHROPIC_API_KEY and FACTORY_GIT_TOKEN set in the environment:',
     `  factory-host --env-file ${outcome.envFile}`,
