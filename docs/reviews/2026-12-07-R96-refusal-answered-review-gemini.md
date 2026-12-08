@@ -1,3 +1,20 @@
+# External review of R96, gemini, 2026-12-07
+
+The gemini review of R96 (a refused webhook delivery is answered before its connection closes), reproduced below exactly as the runner wrote it. The triage of both reviews is in `2026-12-07-R96-refusal-answered-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini.
+  Run on the Google subscription through the Antigravity CLI (`agy`, the manifest's `invocation.kind` `agent`), asking for `gemini-4-neon-medium` with the `reviewer` agent. Its settings deny every tool (commands, file reads and writes, URLs, MCP). It ran under a scratch home, and the manifest's `cleanRoom` lists the working directory as holding only the agent's definition. No API call was billed.
+- **Cross-family agreement:** gemini-1 is codex-2, gemini-2 is codex-1, and gemini-5 is codex-3. gemini-3, gemini-4, gemini-6 and gemini-7 were raised by Gemini alone.
+- **Date:** 2026-12-07
+- **Bundle:** `2026-12-07-R96-refusal-answered-review-bundle.txt`, SHA-256 `c631e8290cd68ef26c43763b7ac96deee0ad77c8a993cd437c3d26dc198076e0`, base `628b793` (`reviewed/R85`), head `dce0ee5` (R96's branch after `v2` was merged in). It held the changeset, the decision record `docs/decisions/R96.md`, `packages/api/src/http/server.ts` as a diff with function context, and the two changed registry files. Excluded: `docs/plan/` and earlier reviews. Prompt: `2026-12-07-R96-refusal-answered-review-prompt.txt`.
+- **Prior context and lookups:** It reported no prior context and no lookups. This is the reviewer's own report and can't be checked independently.
+- **Coverage, and any gap:** Items 1–4 and 6–7 were answered in findings and in an 'Additional Requested Assessments' section. Item 5 (configuration) was not addressed separately.
+- **Citations:** line numbers are positions in the bundle's new-side diff, not in the repository. They are hints, and each finding was located by its function.
+
+---
+
 628b793
 dce0ee5
 packages/conformance/src/registry/triggers.ts

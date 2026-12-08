@@ -1,3 +1,20 @@
+# External review of R96, codex, 2026-12-07
+
+The codex review of R96 (a refused webhook delivery is answered before its connection closes), reproduced below exactly as the runner wrote it. The triage of both reviews is in `2026-12-07-R96-refusal-answered-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex.
+  A headless `codex exec` run (CLI 0.155.1) under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The manifest's `cleanRoom` holds the pre-run listing of both.
+- **Cross-family agreement:** codex-1 is gemini-2, codex-2 is gemini-1, and codex-3 is gemini-5. codex-4 was raised by Codex alone.
+- **Date:** 2026-12-07
+- **Bundle:** `2026-12-07-R96-refusal-answered-review-bundle.txt`, SHA-256 `c631e8290cd68ef26c43763b7ac96deee0ad77c8a993cd437c3d26dc198076e0`, base `628b793` (`reviewed/R85`), head `dce0ee5` (R96's branch after `v2` was merged in). It held the changeset, the decision record `docs/decisions/R96.md`, `packages/api/src/http/server.ts` as a diff with function context, and the two changed registry files. Excluded: `docs/plan/` and earlier reviews. Prompt: `2026-12-07-R96-refusal-answered-review-prompt.txt`.
+- **Prior context and lookups:** It reported no prior context and no lookups, and said it ran no tests. This is the reviewer's own report and can't be checked independently.
+- **Coverage, and any gap:** Items 1–3 and 6–7 were answered in findings and closing prose. Item 4 (language escape hatches) and item 5 (configuration) were answered in a closing sentence with nothing found.
+- **Citations:** line numbers are positions in the bundle's new-side diff, not in the repository. They are hints, and each finding was located by its function.
+
+---
+
 BASE: 628b793
 HEAD: dce0ee5
 packages/conformance/src/registry/triggers.ts
