@@ -5,7 +5,7 @@
  * pre-check's manifest are both read through it.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -68,6 +68,24 @@ describe('readWorkspaceFile', () => {
     const through = await readWorkspaceFile(workspace, 'alias/spec.md');
     expect(file.ok && text(file.bytes)).toBe('inside');
     expect(through.ok && text(through.bytes)).toBe('inside');
+  });
+
+  // R103 (#395): two names for one file give one identity, however spelled or linked; two files with one content do not.
+  test('names the file it read, the same for every name of one file and another for another file', async () => {
+    await mkdir(join(workspace, 'real'));
+    await writeFile(join(workspace, 'real', 'spec.md'), 'inside');
+    await writeFile(join(workspace, 'copy.md'), 'inside');
+    await symlink(join(workspace, 'real', 'spec.md'), join(workspace, 'alias.md'), 'file');
+    await symlink(join(workspace, 'real'), join(workspace, 'alias'), 'junction');
+    await link(join(workspace, 'real', 'spec.md'), join(workspace, 'hard.md'));
+    const identity = async (path: string): Promise<string> => {
+      const read = await readWorkspaceFile(workspace, path);
+      if (!read.ok) throw new Error(`${path} was refused: ${read.why}`);
+      return read.identity;
+    };
+    const one = await identity('real/spec.md');
+    for (const path of ['./real/spec.md', 'real/./spec.md', 'alias.md', 'alias/spec.md', 'hard.md']) expect(await identity(path)).toBe(one);
+    expect(await identity('copy.md')).not.toBe(one);
   });
 
   test('refuses the workspace itself, a directory, and a file that is not there', async () => {

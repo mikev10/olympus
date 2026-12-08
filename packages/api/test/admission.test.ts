@@ -6,14 +6,14 @@
  * by field: a path and a code for a request problem, a payload for a transition.
  * And every one leaves nothing behind: no admission, no state, no lock.
  */
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, link, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hashedLockfile } from '@olympus-ai/adapters';
 import type { RunId, TaskId } from '@olympus-ai/core';
 import type { EvidenceBundle, Vault } from '@olympus-ai/vault';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { startRun, type ComponentGraph, type RequestProblemCode, type RunOutcome } from '../src/index.js';
+import { admitRun, ARTIFACTS_MAX_BYTES, ARTIFACTS_MAX_COUNT, startRun, type ComponentGraph, type RequestProblemCode, type RunOutcome } from '../src/index.js';
 import { WORKSPACE_FILE_MAX_BYTES } from '../src/workspace-file.js';
 import {
   ARTIFACTS,
@@ -230,6 +230,83 @@ describe('S1 finding 7: artifact paths', () => {
     await writeFile(join(workspace, 'huge.md'), new Uint8Array(WORKSPACE_FILE_MAX_BYTES + 1));
     await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['folder'] } }), 'artifacts.spec[0]', 'unreadable');
     await expectInvalid(await start({ artifacts: { ...ARTIFACTS, acceptanceTests: ['huge.md'] } }), 'artifacts.acceptanceTests[0]', 'unreadable');
+  });
+});
+
+describe('R103: a request is bounded as a whole', () => {
+  const fixture = ['spec.md', 'acceptance.md', 'verify.json', 'graph.json', 'security.json'];
+  /** Admits, and runs nothing: what a control shows is only that admission did not refuse. */
+  const admit = (overrides: Parameters<typeof runRequest>[3] = {}): ReturnType<typeof admitRun> => admitRun(runRequest(runId, workspace, components, overrides));
+
+  /** `count` small spec files, each present. */
+  async function specs(count: number): Promise<string[]> {
+    await mkdir(join(workspace, 'specs'), { recursive: true });
+    const names = Array.from({ length: count }, (_, i) => `specs/${String(i)}.md`);
+    for (const name of names) await writeFile(join(workspace, name), name);
+    return names;
+  }
+
+  /** Spec files that bring the fixture's artifacts to `total` bytes, none over the size of one file. */
+  async function bytesTo(total: number): Promise<string[]> {
+    let left = total;
+    for (const name of fixture) left -= (await stat(join(workspace, name))).size;
+    await mkdir(join(workspace, 'large'), { recursive: true });
+    const names: string[] = [];
+    while (left > 0) {
+      const size = Math.min(left, WORKSPACE_FILE_MAX_BYTES);
+      const name = `large/${String(names.length)}.md`;
+      await writeFile(join(workspace, name), new Uint8Array(size).fill(0x61 + names.length));
+      names.push(name);
+      left -= size;
+    }
+    return names;
+  }
+
+  test('one artifact over the most a request may name is refused, naming the bound, and the most is not', { timeout: 60_000 }, async () => {
+    const over = await specs(ARTIFACTS_MAX_COUNT + 1 - fixture.length);
+    const outcome = await start({ artifacts: { ...ARTIFACTS, spec: ['spec.md', ...over] } });
+    await expectInvalid(outcome, 'artifacts', 'too-many');
+    // Answered once, not once a name.
+    if (!outcome.ok && outcome.reason === 'invalid-request') {
+      expect(outcome.problems).toHaveLength(1);
+      expect(outcome.problems[0]?.message).toContain(String(ARTIFACTS_MAX_COUNT));
+    }
+    await expect(admit({ artifacts: { ...ARTIFACTS, spec: ['spec.md', ...over.slice(1)] } })).resolves.toMatchObject({ ok: true });
+  });
+
+  test('a list of names nobody could read is refused by its count, not read', async () => {
+    const outcome = await start({ artifacts: { ...ARTIFACTS, acceptanceTests: Array.from({ length: 5000 }, (_, i) => `absent-${String(i)}.md`) } });
+    await expectInvalid(outcome, 'artifacts', 'too-many');
+    if (!outcome.ok && outcome.reason === 'invalid-request') expect(outcome.problems).toHaveLength(1);
+  });
+
+  test('artifacts one byte over the most a request may hold together are refused, naming the bound, and the most is not', { timeout: 60_000 }, async () => {
+    const over = await bytesTo(ARTIFACTS_MAX_BYTES + 1);
+    const outcome = await start({ artifacts: { ...ARTIFACTS, spec: ['spec.md', ...over] } });
+    await expectInvalid(outcome, 'artifacts', 'too-large');
+    if (!outcome.ok && outcome.reason === 'invalid-request') expect(outcome.problems[0]?.message).toContain(String(ARTIFACTS_MAX_BYTES));
+    await rm(join(workspace, 'large'), { recursive: true });
+    const at = await bytesTo(ARTIFACTS_MAX_BYTES);
+    await expect(admit({ artifacts: { ...ARTIFACTS, spec: ['spec.md', ...at] } })).resolves.toMatchObject({ ok: true });
+  });
+
+  test('one file under two names is refused at the second, however the two are spelled or linked', async () => {
+    await mkdir(join(workspace, 'real'));
+    await writeFile(join(workspace, 'real', 'part.md'), 'part');
+    await symlink(join(workspace, 'real'), join(workspace, 'linked'), 'junction');
+    await symlink(join(workspace, 'spec.md'), join(workspace, 'alias.md'), 'file');
+    await link(join(workspace, 'spec.md'), join(workspace, 'hard.md'));
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['spec.md', './spec.md'] } }), 'artifacts.spec[1]', 'duplicate');
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, acceptanceTests: ['acceptance.md', './spec.md'] } }), 'artifacts.acceptanceTests[1]', 'duplicate');
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['spec.md', 'alias.md'] } }), 'artifacts.spec[1]', 'duplicate');
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['real/part.md', 'linked/part.md'] } }), 'artifacts.spec[1]', 'duplicate');
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['spec.md', 'hard.md'] } }), 'artifacts.spec[1]', 'duplicate');
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, specParts: { security: './acceptance.md' } } }), 'artifacts.specParts.security', 'duplicate');
+  });
+
+  test('two files with the same bytes are two files', async () => {
+    await writeFile(join(workspace, 'copy.md'), await readFile(join(workspace, 'spec.md')));
+    await expect(admit({ artifacts: { ...ARTIFACTS, spec: ['spec.md', 'copy.md'] } })).resolves.toMatchObject({ ok: true });
   });
 });
 

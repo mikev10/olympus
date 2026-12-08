@@ -94,8 +94,8 @@ import type { BuiltGraph } from './graph.js';
 import { reachesRemote, type Integrator } from './integrate.js';
 import { unsafeComponents, type UnsafeDeclaration } from './safety.js';
 import { parseSecurityPart, type SecurityPart, type SecurityScanners } from './security.js';
-import { mergedCheckProblems, parseGraph, parseManifest, reproductionProblems, requestProblems, securityProblems, unreadProblem, type RequestProblem } from './validate.js';
-import { readWorkspaceFile } from './workspace-file.js';
+import { ARTIFACTS_MAX_BYTES, mergedCheckProblems, parseGraph, parseManifest, reproductionProblems, requestProblems, securityProblems, unreadProblem, type RequestProblem } from './validate.js';
+import { readWorkspaceFile, type WorkspaceFileRead } from './workspace-file.js';
 import { boundGraph, parseDraftedGraph, seatedRolesOf, type GraphBound, type SeatedRoles } from './planning.js';
 import { suiteBindingProblems } from './verification.js';
 import { propertyAdmissionProblems } from './property.js';
@@ -528,6 +528,77 @@ function parsedPart<T>(
   return parsed.part;
 }
 
+/** A file a request's artifacts name: where the request names it, its path, and whether admission parses its bytes. */
+interface NamedArtifact {
+  readonly at: string;
+  readonly path: string;
+  readonly parsed: boolean;
+}
+
+/** A file admission read: its path and hash, and its bytes where admission parses them. */
+interface HashedArtifact {
+  readonly admitted: AdmittedArtifact;
+  readonly bytes: Uint8Array | null;
+}
+
+/** How many of a request's files are read at once (R103, D-R103-05). */
+const ARTIFACT_READS_AT_ONCE = 4;
+
+/**
+ * Reads every named file through the workspace's reader, a few at a time.
+ * Bytes no one parses are hashed and let go. Once the files read hold more
+ * than `ARTIFACTS_MAX_BYTES` together no further read starts, and the request
+ * is refused by that bound alone. A file named twice, however the two names
+ * are spelled or linked, is refused at its second name (R103, #395).
+ */
+async function readArtifacts(workspace: string, named: readonly NamedArtifact[]): Promise<{ ok: true; files: ReadonlyMap<string, HashedArtifact> } | { ok: false; problems: RequestProblem[] }> {
+  const outcomes: Array<{ readonly ok: true; readonly identity: string } | Extract<WorkspaceFileRead, { ok: false }> | undefined> = [];
+  const hashed: Array<HashedArtifact | undefined> = [];
+  let next = 0;
+  let total = 0;
+  const reader = async (): Promise<void> => {
+    while (total <= ARTIFACTS_MAX_BYTES && next < named.length) {
+      const index = next;
+      next += 1;
+      const entry = named[index];
+      if (entry === undefined) return;
+      const result = await readWorkspaceFile(workspace, entry.path);
+      if (result.ok) {
+        total += result.bytes.byteLength;
+        // The bytes of a file admission does not parse are let go here, hashed.
+        hashed[index] = { admitted: { path: entry.path, sha256: sha256(result.bytes) }, bytes: entry.parsed ? result.bytes : null };
+        outcomes[index] = { ok: true, identity: result.identity };
+      } else {
+        outcomes[index] = result;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(ARTIFACT_READS_AT_ONCE, named.length) }, reader));
+  if (total > ARTIFACTS_MAX_BYTES) {
+    return { ok: false, problems: [{ path: 'artifacts', code: 'too-large', message: `the artifacts hold more than ${String(ARTIFACTS_MAX_BYTES)} bytes together, the most a request may hold` }] };
+  }
+  const problems: RequestProblem[] = [];
+  const files = new Map<string, HashedArtifact>();
+  const first = new Map<string, NamedArtifact>();
+  named.forEach((entry, index) => {
+    const outcome = outcomes[index];
+    const file = hashed[index];
+    if (outcome === undefined) return;
+    if (!outcome.ok) {
+      problems.push(unreadProblem(entry.at, entry.path, outcome));
+      return;
+    }
+    const earlier = first.get(outcome.identity);
+    if (earlier !== undefined) {
+      problems.push({ path: entry.at, code: 'duplicate', message: `${entry.at}: '${entry.path}' is the file ${earlier.at} names as '${earlier.path}'` });
+      return;
+    }
+    first.set(outcome.identity, entry);
+    if (file !== undefined) files.set(entry.at, file);
+  });
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, files };
+}
+
 /**
  * Reads and hashes every supplied artifact, and parses the ones the line
  * reads, from the same bytes. A drafted artifact is recorded as drafted and
@@ -537,33 +608,50 @@ async function admitArtifacts(req: RunRequest, planning: Policy['planning']): Pr
   // A drafted graph is read nothing here: it does not exist yet, and what admission checks instead is its bound (A-R5a-01).
   const graphDrafted = req.artifacts.taskGraph === 'draft';
   const graphBound = graphDrafted && planning !== null ? { maxBuildTasks: planning.maxBuildTasks, roles: [...planning.roles] } : null;
-  const problems: RequestProblem[] = [];
-  const read = async (at: string, path: string): Promise<ReadArtifact | undefined> => {
-    // Held inside the workspace as the file system resolves the path, to a regular file, and to a size (R97).
-    const file = await readWorkspaceFile(req.workspace, path);
-    if (file.ok) return { admitted: { path, sha256: sha256(file.bytes) }, bytes: file.bytes };
-    problems.push(unreadProblem(at, path, file));
-    return undefined;
+  // Every file the request names, in the order it names them; only the files admission parses keep their bytes (R103).
+  const named: NamedArtifact[] = [];
+  for (const list of ['spec', 'acceptanceTests'] as const) {
+    const paths = req.artifacts[list];
+    if (paths !== 'draft') paths.forEach((path, i) => named.push({ at: `artifacts.${list}[${String(i)}]`, path, parsed: false }));
+  }
+  const parsed = (at: string, path: string | undefined): void => {
+    if (path !== undefined && path !== 'draft') named.push({ at, path, parsed: true });
   };
-  const readSet = async (list: 'spec' | 'acceptanceTests'): Promise<ReadArtifact[] | 'drafted'> => {
+  const parts = req.artifacts.specParts ?? {};
+  parsed('artifacts.verificationManifest', req.artifacts.verificationManifest);
+  parsed('artifacts.taskGraph', req.artifacts.taskGraph);
+  parsed('artifacts.acceptanceManifest', req.artifacts.acceptanceManifest);
+  parsed('artifacts.observationPlan', req.artifacts.observationPlan);
+  parsed('artifacts.specParts.security', parts.security);
+  parsed('artifacts.specParts.runRequirements', parts.runRequirements);
+  parsed('artifacts.specParts.questions', parts.questions);
+  const read = await readArtifacts(req.workspace, named);
+  if (!read.ok) return { ok: false, problems: read.problems };
+  const file = (at: string): ReadArtifact | undefined => {
+    const entry = read.files.get(at);
+    const bytes = entry?.bytes ?? null;
+    return entry === undefined || bytes === null ? undefined : { admitted: entry.admitted, bytes };
+  };
+  const setOf = (list: 'spec' | 'acceptanceTests'): AdmittedArtifact[] | 'drafted' => {
     const paths = req.artifacts[list];
     if (paths === 'draft') return 'drafted';
-    const files = await Promise.all(paths.map((path, i) => read(`artifacts.${list}[${String(i)}]`, path)));
-    return files.flatMap((file) => (file === undefined ? [] : [file]));
+    return paths.flatMap((_, i) => {
+      const entry = read.files.get(`artifacts.${list}[${String(i)}]`);
+      return entry === undefined ? [] : [entry.admitted];
+    });
   };
-  const spec = await readSet('spec');
-  const tests = await readSet('acceptanceTests');
-  const manifestFile = await read('artifacts.verificationManifest', req.artifacts.verificationManifest);
-  const graphFile = graphDrafted ? undefined : await read('artifacts.taskGraph', req.artifacts.taskGraph);
-  const acceptancePath = req.artifacts.acceptanceManifest;
-  const acceptanceFile = acceptancePath === undefined ? undefined : await read('artifacts.acceptanceManifest', acceptancePath);
+  const problems: RequestProblem[] = [];
+  const spec = setOf('spec');
+  const tests = setOf('acceptanceTests');
+  const manifestFile = file('artifacts.verificationManifest');
+  const graphFile = file('artifacts.taskGraph');
+  const acceptanceFile = file('artifacts.acceptanceManifest');
   const planPath = req.artifacts.observationPlan;
-  const planFile = planPath === undefined || planPath === 'draft' ? undefined : await read('artifacts.observationPlan', planPath);
-  const parts = req.artifacts.specParts ?? {};
-  const securityFile = parts.security === undefined ? undefined : await read('artifacts.specParts.security', parts.security);
-  const requirementsFile = parts.runRequirements === undefined ? undefined : await read('artifacts.specParts.runRequirements', parts.runRequirements);
-  const questionsFile = parts.questions === undefined ? undefined : await read('artifacts.specParts.questions', parts.questions);
-  if (problems.length > 0 || manifestFile === undefined || (graphFile === undefined && !graphDrafted)) return { ok: false, problems };
+  const planFile = file('artifacts.observationPlan');
+  const securityFile = file('artifacts.specParts.security');
+  const requirementsFile = file('artifacts.specParts.runRequirements');
+  const questionsFile = file('artifacts.specParts.questions');
+  if (manifestFile === undefined || (graphFile === undefined && !graphDrafted)) return { ok: false, problems };
 
   const securityPart = parsedPart(securityFile, 'artifacts.specParts.security', 'security part', parseSecurityPart, problems);
   const requirements = parsedPart(requirementsFile, 'artifacts.specParts.runRequirements', 'run-requirements part', (v) => parseRunRequirements(v, 'artifacts.specParts.runRequirements'), problems);
@@ -605,7 +693,7 @@ async function admitArtifacts(req: RunRequest, planning: Policy['planning']): Pr
     if (merged.length > 0) return { ok: false, problems: merged };
   }
 
-  const set = (files: ReadArtifact[] | 'drafted'): AdmittedSet => (files === 'drafted' ? { source: 'drafted' } : { source: 'supplied', files: files.map((f) => f.admitted) });
+  const set = (files: AdmittedArtifact[] | 'drafted'): AdmittedSet => (files === 'drafted' ? { source: 'drafted' } : { source: 'supplied', files });
   const acceptanceManifest: AdmittedManifest = tests === 'drafted' ? { source: 'drafted' } : acceptanceFile === undefined ? { source: 'none' } : { source: 'supplied', file: acceptanceFile.admitted };
   return {
     ok: true,
@@ -1022,10 +1110,14 @@ function admittedEntries(artifacts: unknown): AdmittedArtifact[] {
  * admitted, or what merges would be another tree than the one verified: a
  * checkout whose line endings differ from its commit's is refused here,
  * before any spend, and never at `integrate` after it (#154).
+ *
+ * Each file is written as it is read, so one file's bytes are held at a
+ * time, and the bytes written are the bytes checked. After the first problem
+ * nothing more is written; admission discards the base on any problem this
+ * returns, so a refused request leaves no base behind (R103, D-R103-06).
  */
 async function overlayArtifacts(base: string, workspace: string, artifacts: unknown): Promise<RequestProblem[]> {
   const problems: RequestProblem[] = [];
-  const files: Array<{ path: string; bytes: Uint8Array }> = [];
   for (const artifact of admittedEntries(artifacts)) {
     // By the reader admission hashed it through: a file that is now a link out of the workspace has changed (R97).
     const read = await readWorkspaceFile(workspace, artifact.path);
@@ -1042,9 +1134,8 @@ async function overlayArtifacts(base: string, workspace: string, artifacts: unkn
       });
       continue;
     }
-    files.push({ path: artifact.path, bytes });
+    if (problems.length === 0) await writeFiles(base, [{ path: artifact.path, bytes }]);
   }
-  if (problems.length === 0) await writeFiles(base, files);
   return problems;
 }
 
