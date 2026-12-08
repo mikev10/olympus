@@ -700,6 +700,8 @@ order between them is settled before any of them is picked up.
 | R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P13, R6 | — |
 | R101 | The policy names the family that reviews ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | R9, R14 | — |
 | R102 | Driver: a Google model ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P5, P10, P12, P13, R23 | — |
+| R104 | An error while admission reads the base is a refusal that leaves nothing behind ([#400](https://github.com/mikev10/olympus/issues/400)) | M2 | R67 | — |
+| R105 | Readiness reports a dependency tree in the commit that `create` will refuse ([#401](https://github.com/mikev10/olympus/issues/401)) | M2 | R67 | — |
 
 ### R1 — Readiness
 
@@ -4194,10 +4196,24 @@ stack's dependency trees, at any depth, before the checks run. That
 includes directories the repository itself committed. Their content is
 never tested, scanned or reviewed, and it is what ships.
 
-**Needs maintainer design** at start. The two options the issue records:
-refuse at admission a base that commits such a directory, naming the path;
-or keep committed content in the judged tree and remove only what an
-install made. Either way no content in the base goes unjudged silently.
+The maintainer chose the design at the unit's start (2026-12-07, D-R67-03):
+a base that holds such a directory is refused at admission. The other
+option the issue records, keeping committed content in the judged tree and
+removing only what an install made, was rejected: a run's base is written
+from the commit, so every such directory in it is committed, and keeping
+them would let what a commit holds under `node_modules` decide a check.
+
+- Admission refuses a base that holds a directory, or a link, named as a
+  dependency tree (`node_modules`, `.venv`, `site-packages`,
+  `__pycache__`), at any depth and in any case, naming each path. The
+  refusal comes before the cost estimate is approved and leaves nothing
+  behind.
+- A conformance case that fails with the refusal removed.
+
+Out of scope: the readiness scan, which still removes such directories
+from the commit it scans and says nothing of them; a task's writes under
+such a name, already recorded, escalated and never carried (D-R15-05); a
+way to judge vendored content in place.
 
 ### R68 — Instruction files loaded during tool use are covered
 
@@ -4864,7 +4880,11 @@ review, measured: no run is wrong without it, and it changes no rule;
 added on 2026-12-07, D-A-BL-20). R100, R101 and R102 (a cheaper tier
 and a second route, the reviewing family named in the policy, a driver for
 a Google model: a run is not wrong without them, it costs more and is set
-up in two places; added on 2026-12-08, D-A-BL-21). The M3 units follow as
+up in two places; added on 2026-12-08, D-A-BL-21). R104 (an error while
+admission reads the base: nothing is admitted, and a directory is left
+behind) and R105 (a scan that does not say `create` will refuse the
+commit: the refusal itself names the paths; both added on 2026-12-08,
+D-A-BL-23). The M3 units follow as
 the dependency table orders them.
 
 A unit found necessary for daily use that is not in the seventeen is added
@@ -5547,6 +5567,12 @@ What the unit delivers:
 
 **Depends on:** nothing open.
 
+**Gate paths:** `packages/conformance/` is protected (the assertion that a
+refusal is answered before its connection closes sits in the registry), so
+the pull request carries the `gate-change` label and the squash body carries
+`Gate-Change: acknowledged`. Added at start and confirmed by the maintainer
+on 2026-12-07 (A-R96-01).
+
 **Why M2, and before the publish:** it is a failure every later unit's
 acceptance run and CI can meet, and the publish asks for no open bug. If
 the receiver is at fault, a sender is also not told why it was refused.
@@ -5723,3 +5749,70 @@ through Codex.
 3. **Conformance before implementation.** Write the unit's conformance suite first; it is the acceptance criteria in executable form.
 4. **Invariants outrank convenience.** A change that makes a unit easier and weakens I1–I10 is wrong, however clean.
 5. **Verify before building; never assume.** A unit's entry here is a claim about the code, not evidence of it. Read the code the unit touches, verify every assumption, and record the plan and the assumptions in the unit's file under `docs/decisions/` before writing code. What cannot be verified from here stops the work and is asked. `CLAUDE.md`, working rule 6, holds the full rule and its stop conditions.
+
+### The backlog after R67: what its review and its out-of-scope list left open
+
+Placed on 2026-12-08, at R67's merge (#393). R67's external review named
+one thing in admission that the unit does not own ([#400](https://github.com/mikev10/olympus/issues/400)), and the unit left
+one thing out of scope with no owner ([#401](https://github.com/mikev10/olympus/issues/401)). Each is placed here
+(D-A-BL-23). The specs are written when the units start and verified
+against the code then.
+
+### R104 — An error while admission reads the base is a refusal that leaves nothing behind
+
+Issue [#400](https://github.com/mikev10/olympus/issues/400). When `create` admits a run it writes the base from the
+commit and then reads it five times before anything is spent: it copies the
+run's artifacts over it, walks it for directories named as a dependency
+tree (R67), digests it, looks for a drafted directory, and plans the
+install (`packages/api/src/run.ts`). Each discards the run when it returns
+a refusal. None is wrapped, so when one throws, the error leaves `startRun`
+and the base stays on disk. Read from the code at R67's triage and not
+reproduced.
+
+What the unit delivers:
+
+- Its first check reproduces a throw from each of the five reads, or
+  records which cannot throw on a base the runtime wrote itself.
+- A throw from any of them discards the run and comes back as a refusal
+  that names what could not be read. Nothing is admitted, as now.
+- An assertion for each read that can throw, failing when its handling is
+  deleted, and showing no base is left.
+
+**Out of scope:** a throw after admission, which the line's own stations
+handle; what R97 and R103 change about how artifacts are read; removing
+directories an earlier crash left behind.
+
+**Depends on:** R67. R97 and R103 change the same function, so whichever
+starts later is built on the other.
+
+**Why M2, and after the publish:** it fails closed. A run that meets it is
+not admitted and spends nothing; what is left is a directory on the host
+and an error with no reason.
+
+### R105 — Readiness reports a dependency tree in the commit that `create` will refuse
+
+Issue [#401](https://github.com/mikev10/olympus/issues/401). Since R67, `create` refuses a commit that holds a
+directory or link named as a dependency tree, and names each path.
+`readiness` removes such directories from its copy before it installs
+(`restoreTrees`, `packages/readiness/src/scan.ts`) and says nothing of
+them, so a repository can be told it is ready and have its first run
+refused.
+
+What the unit delivers:
+
+- `readiness` reports the paths `create` would refuse, from the same walk
+  and the same names, and its result says a run on this commit will be
+  refused. Whether that is a probe's outcome, a lower ceiling, or a line of
+  its own in the report is decided at start against the report's contract;
+  a change to a contract file is an amendment first.
+- An assertion that fails when the report is removed, and one that holds
+  the two lists equal for the same commit.
+
+**Out of scope:** judging vendored content in place; changing what
+`create` refuses; how the readiness report reads to a person, which R42
+owns.
+
+**Depends on:** R67.
+
+**Why M2, and after the publish:** nothing unsafe follows. The refusal at
+`create` names every path and the README says `readiness` does not refuse.

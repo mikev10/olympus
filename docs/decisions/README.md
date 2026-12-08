@@ -113,6 +113,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R64.md](R64.md) | R64: `init` prepares the first run |
 | [R65.md](R65.md) | R65: Start-up checks every key the host holds |
 | [R66.md](R66.md) | R66 — The relay meters what it forwards, and starts on Windows |
+| [R67.md](R67.md) | R67: Committed directories named like dependency trees are judged or refused |
 | [R68.md](R68.md) | R68: Instruction files loaded during tool use are covered |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
@@ -132,6 +133,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-backlog-after-r84.md](amendment-backlog-after-r84.md) | Amendment: the backlog after R84 |
 | [amendment-backlog-after-r43.md](amendment-backlog-after-r43.md) | Amendment: the backlog after R43 |
 | [amendment-backlog-after-r85.md](amendment-backlog-after-r85.md) | Amendment: the backlog after R85 |
+| [amendment-backlog-after-r67.md](amendment-backlog-after-r67.md) | Amendment: the backlog after R67 |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |

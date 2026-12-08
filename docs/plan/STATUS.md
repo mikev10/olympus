@@ -106,7 +106,7 @@ node scripts/unit-status.ts
 | R64 | `init` prepares the first run | M2 | R17, R26, R35, R36b | done |
 | R65 | Start-up checks every key the host holds | M2 | R6, R26, R55 | done |
 | R66 | The relay meters what it forwards, and starts on Windows | M2 | P13, R6, R26, R38, R56 | done |
-| R67 | Committed directories named like dependency trees are judged or refused | M2 | R17, R34 | **open** |
+| R67 | Committed directories named like dependency trees are judged or refused | M2 | R17, R34 | done |
 | R68 | Instruction files loaded during tool use are covered | M2 | R24, R38, R52 | done |
 | R69 | A Python build runs its tests in its own sandbox | M2 | R29, R57 | **open** |
 | R70 | The benchmark can tell two critics apart, and a real model builds | M2 | R7, R19, R54 | **open** |
@@ -142,3 +142,5 @@ node scripts/unit-status.ts
 | R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded | M2 | P13, R6 | **open** |
 | R101 | The policy names the family that reviews | M2 | R9, R14 | **open** |
 | R102 | Driver: a Google model | M2 | P5, P10, P12, P13, R23 | **open** |
+| R104 | An error while admission reads the base is a refusal that leaves nothing behind | M2 | R67 | **open** |
+| R105 | Readiness reports a dependency tree in the commit that `create` will refuse | M2 | R67 | **open** |
