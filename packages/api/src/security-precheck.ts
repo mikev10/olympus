@@ -174,7 +174,6 @@ export async function securityPrecheck(options: SecurityPrecheckOptions): Promis
         user: components.workspaces.user,
         // Nothing was installed into this tree, so nothing in it is an install's and all of it is scanned.
         installed: [],
-        stack: tree,
       });
       const named = { checkId: check.id, kind: check.kind, timeoutMs: check.timeoutMs, collectedBy: 'runtime' } as const;
       if (!scanned.ok) checks.push({ ...named, outcome: 'no-result', at: scanned.at, detail: scanned.reason });

@@ -19,12 +19,12 @@ const api = async () => import('@olympus-ai/api');
 
 const MANIFEST = '.factory/verify.json';
 
-/** `init`'s own manifest for a Node.js stack, its two scanner images the stand-ins': the checks, rules, and timeouts a first run has. */
+/** `init`'s own manifest, its two scanner images the stand-ins': the checks, rules, and timeouts a first run has. */
 async function standInManifest(): Promise<{ text: string; timeouts: Record<string, number> }> {
   const { stackManifest } = await api();
   const { STAND_IN_SECRET_SCAN_IMAGE, STAND_IN_STATIC_ANALYSIS_IMAGE } = await import('@olympus-ai/adapters');
   const images: Record<string, string> = { 'secret-scan': STAND_IN_SECRET_SCAN_IMAGE, 'static-analysis': STAND_IN_STATIC_ANALYSIS_IMAGE };
-  const checks = (stackManifest('node').checks as Array<Record<string, unknown>>).map((check) => {
+  const checks = (stackManifest().checks as Array<Record<string, unknown>>).map((check) => {
     const image = images[String(check.kind)];
     return image === undefined ? check : { ...check, image };
   });
