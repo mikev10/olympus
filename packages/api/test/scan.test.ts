@@ -4,20 +4,39 @@
  * dependency tree are escalated and never carried into the tree the checks
  * judge (D-R15-05), so a dependency tree is the install's, never the change's.
  */
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SCAN_PROOF_DIR, SCAN_PROOF_FILE, SCAN_PROOF_FILES, STAND_IN_SECRET_SCANNER, STAND_IN_STATIC_ANALYSIS_SCANNER, type SecurityScanner } from '@olympus-ai/adapters';
+import { SCAN_PROOF_DIR, SCAN_PROOF_FILE, SCAN_PROOF_FILES, SCAN_SET_ASIDE_DIR, STAND_IN_SECRET_SCANNER, STAND_IN_STATIC_ANALYSIS_SCANNER, type SecurityScanner } from '@olympus-ai/adapters';
 import type { SecurityCheckSpec } from '@olympus-ai/integrity';
-import { StubSandboxProvider, type ExecOptions, type ExecResult, type SandboxHandle } from '@olympus-ai/sandbox';
+import { StubSandboxProvider, type ExecOptions, type ExecResult, type SandboxHandle, type SandboxSpec } from '@olympus-ai/sandbox';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { scanNames, scanTree } from '../src/index.js';
 
 /** Every file under the working directory, as `/`-separated paths, one per line. */
 const LIST = "const fs=require('fs'),p=require('path');const w=(d,r)=>fs.readdirSync(d,{withFileTypes:true}).flatMap((e)=>e.isDirectory()?w(p.join(d,e.name),r+e.name+'/'):[r+e.name]);process.stdout.write(w('.','').join('\\n'))";
 
+/** Every file under `dir`, as sorted `/`-separated paths. */
+async function filesUnder(dir: string, prefix = ''): Promise<string[]> {
+  const found: string[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) found.push(...(await filesUnder(join(dir, entry.name), `${prefix}${entry.name}/`)));
+    else found.push(`${prefix}${entry.name}`);
+  }
+  return found.sort();
+}
+
+/** Records the last run's output, and what each sandbox's tree held when it was provisioned and which rules it was given. */
 class ListingSandbox extends StubSandboxProvider {
   listed = '';
+  readonly trees: string[][] = [];
+  readonly rules: string[] = [];
+  override async provision(spec: SandboxSpec): Promise<SandboxHandle> {
+    this.trees.push(await filesUnder(spec.mounts.workspace.source));
+    const config = spec.mounts.others[0]?.source;
+    this.rules.push(config === undefined ? '' : await readFile(join(config, (await readdir(config))[0] ?? ''), 'utf8'));
+    return super.provision(spec);
+  }
   override async exec(h: SandboxHandle, cmd: string[], options?: ExecOptions): Promise<ExecResult> {
     const result = await super.exec(h, cmd, options);
     this.listed = result.stdout;
@@ -46,7 +65,7 @@ async function scanListing(files: readonly string[], installed: readonly string[
   const scratch = join(root, 'scratch');
   const outcome = await scanTree({
     sandbox, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
-    check, scanner, limits: null, user: { uid: 1000, gid: 1000 }, installed, stack: tree,
+    check, scanner, limits: null, user: { uid: 1000, gid: 1000 }, installed,
   });
   expect(outcome.ok, JSON.stringify(outcome)).toBe(true);
   return sandbox.listed.split('\n').sort();
@@ -70,7 +89,7 @@ test('anything the install did not make is scanned, whatever it is named', async
 });
 
 // R80: a scan that could find nothing is refused, never read as clean.
-async function scanWith(files: Readonly<Record<string, string>>, scanner: SecurityScanner, config: string | null = null, stack?: string) {
+async function scanWith(files: Readonly<Record<string, string>>, scanner: SecurityScanner, config: string | null = null, installed: readonly string[] = []) {
   const tree = join(root, 'tree');
   await mkdir(tree, { recursive: true });
   for (const [name, text] of Object.entries(files)) {
@@ -82,13 +101,17 @@ async function scanWith(files: Readonly<Record<string, string>>, scanner: Securi
   const scratch = join(root, 'scratch');
   const outcome = await scanTree({
     sandbox, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
-    check, scanner, limits: null, user: { uid: 1000, gid: 1000 }, installed: [], stack: stack ?? tree,
+    check, scanner, limits: null, user: { uid: 1000, gid: 1000 }, installed,
   });
-  return { outcome, listed: sandbox.listed };
+  return { outcome, listed: sandbox.listed, trees: sandbox.trees, rules: sandbox.rules };
 }
+
+const fresh = (): Promise<void> => rm(join(root, 'tree'), { recursive: true, force: true });
 
 const RULES = 'rules:\n  - id: sink\n    pattern: eval(...)\n    message: m\n    languages: [javascript]\n    severity: ERROR\n';
 const NODE = { 'package.json': '{ "name": "x" }', 'src/app.js': 'module.exports = 1;\n' };
+/** A secret of the shape the stand-in reports, which is not the one the runtime seeds. */
+const SECRET = ['SEEDED', 'SECRET', 'ABCDEFGHIJ0123456789'].join('-');
 
 test('a secret scan reports the tree\'s findings without the secret the runtime seeded, which is in no result', async () => {
   const { outcome } = await scanWith({ 'a.txt': 'nothing here\n' }, STAND_IN_SECRET_SCANNER);
@@ -113,17 +136,15 @@ test('a tree that already holds the seeded file\'s name is refused before any sa
   expect(listed).toBe('');
 });
 
-test('a static-analysis scan that read none of the source its tree holds is refused; with no source of its stack it is not', async () => {
+test('a static-analysis scan that read none of the source its tree holds is refused; with no source it is not', async () => {
   const readsNothing: SecurityScanner = { ...STAND_IN_STATIC_ANALYSIS_SCANNER, scanned: () => ['package.json'] };
   const refused = await scanWith(NODE, readsNothing, RULES);
   expect(refused.outcome).toMatchObject({ ok: false, at: 'exec' });
   if (!refused.outcome.ok) expect(refused.outcome.reason).toContain('the static-analysis scanner stand-in/static-analysis scanned none of the 1 source files the tree holds, src/app.js among them');
-  await rm(join(root, 'tree'), { recursive: true, force: true });
-  // No manifest: no stack, so no source of one. And a manifest with no source file: nothing to have read.
-  expect((await scanWith({ 'src/app.js': 'module.exports = 1;\n' }, readsNothing, RULES)).outcome.ok).toBe(true);
-  await rm(join(root, 'tree'), { recursive: true, force: true });
+  await fresh();
+  // A manifest with no source file: nothing to have read.
   expect((await scanWith({ 'package.json': '{ "name": "x" }', 'README.md': '# x\n' }, readsNothing, RULES)).outcome.ok).toBe(true);
-  await rm(join(root, 'tree'), { recursive: true, force: true });
+  await fresh();
   // A Python project's source is its .py files.
   expect((await scanWith({ 'pyproject.toml': '[project]\nname = "x"\n', 'app.py': 'x = 1\n' }, readsNothing, RULES)).outcome.ok).toBe(false);
 });
@@ -133,7 +154,7 @@ test('a static-analysis report that does not say what it scanned is refused, and
   const refused = await scanWith(NODE, silent, RULES);
   expect(refused.outcome).toMatchObject({ ok: false, at: 'exec' });
   if (!refused.outcome.ok) expect(refused.outcome.reason).toContain('does not say which files it scanned');
-  await rm(join(root, 'tree'), { recursive: true, force: true });
+  await fresh();
   const read = await scanWith(NODE, STAND_IN_STATIC_ANALYSIS_SCANNER, RULES);
   expect(read.outcome.ok, JSON.stringify(read.outcome)).toBe(true);
 });
@@ -157,21 +178,19 @@ test('codex-3: a finding at the seeded file that is not the seeded secret does n
   expect(outcome).toMatchObject({ ok: false, at: 'exec' });
 });
 
-test('gemini-6: a secret the tree holds is still reported once the seeded one is removed', async () => {
-  const { outcome } = await scanWith({ 'a.txt': `${['SEEDED', 'SECRET', 'ABCDEFGHIJ0123456789'].join('-')}\n` }, STAND_IN_SECRET_SCANNER);
+test('gemini-6: a secret the tree holds is reported, and the seeded one is in no result', async () => {
+  const { outcome } = await scanWith({ 'a.txt': `${SECRET}\n` }, STAND_IN_SECRET_SCANNER);
   if (!outcome.ok) throw new Error(outcome.reason);
   expect(outcome.result.findings?.map((f) => f.location.path)).toEqual(['a.txt']);
   expect(JSON.stringify(outcome.result)).not.toContain(SCAN_PROOF_FILE);
 });
 
-test('codex-2: the source a scan must have read is named by the stack tree, not by a manifest the scanned tree holds or lacks', async () => {
-  const stack = join(root, 'base');
-  await mkdir(stack, { recursive: true });
-  await writeFile(join(stack, 'package.json'), '{ "name": "x" }');
+// R80 review, codex-2, held the stack to the base so a change could not drop a manifest. Source is named by the file now (R85): there is no manifest to drop.
+test('codex-2: a tree with no manifest still holds source a scan must have read', async () => {
   const readsNothing: SecurityScanner = { ...STAND_IN_STATIC_ANALYSIS_SCANNER, scanned: () => [] };
-  // The scanned tree has dropped its manifest; the base still names the stack.
-  const { outcome } = await scanWith({ 'src/app.js': 'module.exports = 1;\n' }, readsNothing, RULES, stack);
+  const { outcome } = await scanWith({ 'src/app.js': 'module.exports = 1;\n' }, readsNothing, RULES);
   expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) expect(outcome.reason).toContain('scanned none of the 1 source files the tree holds, src/app.js among them');
 });
 
 test('gemini-5: a scanner\'s in-tree file and the seeded file\'s name are matched whatever their case', async () => {
@@ -179,7 +198,7 @@ test('gemini-5: a scanner\'s in-tree file and the seeded file\'s name are matche
   const aside = await scanWith({ '.GITLEAKSIGNORE': 'x.py:github-pat:1\n', 'x.py': 'x\n' }, lists);
   expect(aside.outcome.ok, JSON.stringify(aside.outcome)).toBe(true);
   expect(aside.listed.split('\n').sort()).toEqual(['.GITLEAKSIGNORE.scan-set-aside', 'x.py']);
-  await rm(join(root, 'tree'), { recursive: true, force: true });
+  await fresh();
   const clash = await scanWith({ [SCAN_PROOF_FILE.toUpperCase()]: 'mine\n' }, STAND_IN_SECRET_SCANNER);
   expect(clash.outcome).toMatchObject({ ok: false, at: 'provision' });
 });
@@ -199,21 +218,30 @@ test('an extension in another case is source', async () => {
   if (!outcome.ok) expect(outcome.reason).toContain('did not scan 1 of the 2 source files the tree holds, src/UP.JS among them');
 });
 
-test('a manifest in a subdirectory names its stack, in the stack tree or in the scanned tree alone', async () => {
-  const service = { 'svc/pyproject.toml': '[project]\nname = "svc"\n', 'svc/app.py': 'x = 1\n' };
-  const inBoth = await scanWith({ ...NODE, ...service }, reads('src/app.js'), RULES);
-  expect(inBoth.outcome).toMatchObject({ ok: false, at: 'exec' });
-  if (!inBoth.outcome.ok) expect(inBoth.outcome.reason).toContain('svc/app.py among them');
-  await rm(join(root, 'tree'), { recursive: true, force: true });
-  // The stack tree names Node.js alone; the scanned tree, which a change wrote, adds the service.
-  const stack = join(root, 'base');
-  await mkdir(stack, { recursive: true });
-  await writeFile(join(stack, 'package.json'), '{ "name": "x" }');
-  const added = await scanWith({ ...NODE, ...service }, reads('src/app.js'), RULES, stack);
-  expect(added.outcome).toMatchObject({ ok: false, at: 'exec' });
-  if (!added.outcome.ok) expect(added.outcome.reason).toContain('svc/app.py among them');
-  await rm(join(root, 'tree'), { recursive: true, force: true });
-  expect((await scanWith({ ...NODE, ...service }, reads('src/app.js', 'svc/app.py'), RULES, stack)).outcome.ok).toBe(true);
+// R85, #352: source is named by the file, whatever manifest the tree has.
+test('a file in a language no manifest names is source, wherever it is', async () => {
+  const stray = await scanWith({ ...NODE, 'scripts/task.py': 'x = 1\n' }, reads('src/app.js'), RULES);
+  expect(stray.outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!stray.outcome.ok) expect(stray.outcome.reason).toContain('did not scan 1 of the 2 source files the tree holds, scripts/task.py among them');
+  await fresh();
+  expect((await scanWith({ ...NODE, 'scripts/task.py': 'x = 1\n' }, reads('src/app.js', 'scripts/task.py'), RULES)).outcome.ok).toBe(true);
+  await fresh();
+  // A requirements file under docs/ names nothing: with no .py file there is no Python source to have read.
+  expect((await scanWith({ ...NODE, 'docs/requirements.txt': 'sphinx\n' }, reads('src/app.js'), RULES)).outcome.ok).toBe(true);
+});
+
+// Whatever its extension: the pinned Semgrep reads an executable data/payload.dat that names node (R85 review, gemini-5).
+test('a file is source when its first line names an interpreter the runtime knows, with no extension or one the runtime does not know', async () => {
+  const files = { ...NODE, 'bin/cli': '#!/usr/bin/env node\nmodule.exports = 1;\n', 'bin/task': '#!/usr/bin/env python3\nx = 1\n', 'bin/build': '#!/bin/sh\necho x\n', LICENSE: 'MIT\n', 'data/payload.dat': '#!/usr/bin/env node\n', 'notes.txt': 'node\n' };
+  const refused = await scanWith(files, reads('src/app.js'), RULES);
+  expect(refused.outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!refused.outcome.ok) expect(refused.outcome.reason).toContain('did not scan 3 of the 4 source files the tree holds, bin/cli among them');
+  await fresh();
+  const partly = await scanWith(files, reads('src/app.js', 'bin/cli', 'bin/task'), RULES);
+  expect(partly.outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!partly.outcome.ok) expect(partly.outcome.reason).toContain('did not scan 1 of the 4 source files the tree holds, data/payload.dat among them');
+  await fresh();
+  expect((await scanWith(files, reads('src/app.js', 'bin/cli', 'bin/task', 'data/payload.dat'), RULES)).outcome.ok).toBe(true);
 });
 
 test('a secret scan that reports the root\'s seed and not one under the seeded directory is refused, describing the seed and not naming it', async () => {
@@ -226,50 +254,155 @@ test('a secret scan that reports the root\'s seed and not one under the seeded d
     expect(sparesRoot.outcome.reason).toContain('the secret-scan scanner stand-in/secret-scan did not report the secret the runtime seeded in a .ts file under a directory of the copy it scanned');
     expect(sparesRoot.outcome.reason).not.toContain(SCAN_PROOF_DIR);
   }
-  await rm(join(root, 'tree'), { recursive: true, force: true });
-  const python = await scanWith({ 'a.txt': 'x\n' }, without((path) => path.endsWith('.py')));
+  await fresh();
+  const python = await scanWith({ 'a.txt': 'x\n' }, without((path) => path.endsWith('/proof.py')));
   expect(python.outcome).toMatchObject({ ok: false, at: 'exec' });
   if (!python.outcome.ok) expect(python.outcome.reason).toContain('seeded in a .py file under a directory');
 });
 
-test('every seeded file is scanned and none is in a result; a tree whose root holds the seeded directory\'s name is refused before any sandbox', async () => {
-  const lists: SecurityScanner = { ...STAND_IN_SECRET_SCANNER, invocation: () => ['node', '-e', LIST], parse: () => SCAN_PROOF_FILES.map((path) => ({ rule: 'seeded-secret', location: { path, line: 1 }, fingerprint: STAND_IN_SECRET_SCANNER.proof?.fingerprint ?? '' })) };
-  const seeded = await scanWith({ 'a.txt': 'x\n' }, lists);
-  if (!seeded.outcome.ok) throw new Error(seeded.outcome.reason);
-  expect(seeded.listed.split('\n').sort()).toEqual(['a.txt', ...SCAN_PROOF_FILES].sort());
-  expect(seeded.outcome.result.findings).toEqual([]);
-  expect(JSON.stringify(seeded.outcome.result)).not.toContain(SCAN_PROOF_DIR);
-  await rm(join(root, 'tree'), { recursive: true, force: true });
-  for (const name of [SCAN_PROOF_DIR, SCAN_PROOF_DIR.toUpperCase()]) {
+// R85, #351: the proof is at the path of every file the tree holds, in a tree of its own.
+test('the proof is laid at every path in a tree of its own, and the copy that is scanned holds no seed', async () => {
+  const proved = await scanWith({ 'a.txt': 'x\n', 'src/deep/down/b.json': '{}\n' }, STAND_IN_SECRET_SCANNER);
+  if (!proved.outcome.ok) throw new Error(proved.outcome.reason);
+  expect(proved.trees).toEqual([['a.txt', 'src/deep/down/b.json', ...SCAN_PROOF_FILES].sort(), ['a.txt', 'src/deep/down/b.json']]);
+  expect(proved.outcome.result.findings).toEqual([]);
+  expect(JSON.stringify(proved.outcome.result)).not.toContain(SCAN_PROOF_DIR);
+  await fresh();
+  for (const name of [SCAN_PROOF_DIR, SCAN_PROOF_DIR.toUpperCase(), SCAN_SET_ASIDE_DIR, SCAN_SET_ASIDE_DIR.toUpperCase()]) {
     const clash = await scanWith({ [`${name}/mine.txt`]: 'mine\n' }, STAND_IN_SECRET_SCANNER);
     expect(clash.outcome).toMatchObject({ ok: false, at: 'provision' });
+    if (!clash.outcome.ok) expect(clash.outcome.reason).toContain(`could not hold the runtime's ${name.toLowerCase()}`);
     expect(clash.listed).toBe('');
-    await rm(join(root, 'tree'), { recursive: true, force: true });
+    await fresh();
   }
 });
 
-// R83 review. gemini-6: a manifest inside a directory the install made names no stack.
-test('gemini-6: a manifest under a directory the install made names no stack through a scan', async () => {
-  const tree = join(root, 'tree');
-  const files: Readonly<Record<string, string>> = { ...NODE, 'tool.py': 'x = 1\n', '.venv/pkg/pyproject.toml': '[project]\nname = "p"\n' };
-  for (const [name, text] of Object.entries(files)) {
-    await mkdir(join(tree, ...name.split('/').slice(0, -1)), { recursive: true });
-    await writeFile(join(tree, ...name.split('/')), text);
-  }
-  const scanner = reads('src/app.js');
-  const check: SecurityCheckSpec = { id: scanner.kind, kind: scanner.kind, image: scanner.image, config: RULES, required: true, timeoutMs: 60_000 };
-  const run = async (installed: readonly string[]) => {
-    const scratch = join(root, `scratch-${String(installed.length)}`);
-    return scanTree({
-      sandbox: new ListingSandbox(), tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
-      check, scanner, limits: null, user: { uid: 1000, gid: 1000 }, installed, stack: tree,
-    });
+/** The stand-in under rules that hide `hidden` paths: its first report, under the default rules, hides none. */
+function hiding(hidden: (path: string) => boolean): SecurityScanner {
+  let reports = 0;
+  return {
+    ...STAND_IN_SECRET_SCANNER,
+    parse: (stdout) => {
+      reports += 1;
+      const found = STAND_IN_SECRET_SCANNER.parse(stdout);
+      return reports === 1 ? found : found?.filter((f) => !hidden(f.location.path));
+    },
   };
-  expect((await run(['.venv'])).ok).toBe(true);
-  // The same tree with nothing named as the install's: the manifest is the tree's, and tool.py is source.
-  const named = await run([]);
-  expect(named).toMatchObject({ ok: false, at: 'exec' });
-  if (!named.ok) expect(named.reason).toContain('tool.py among them');
+}
+const PINNED = '[extend]\nuseDefault = true\n\n[allowlist]\npaths = []\n';
+
+test('a path the pinned rules hide is refused, naming the scanner and a file of the tree it hides', async () => {
+  const files = { 'a.txt': 'x\n', 'fixtures/keys.json': `${SECRET}\n`, 'fixtures/more/z.json': '{}\n' };
+  const { outcome, trees } = await scanWith(files, hiding((path) => path.startsWith('fixtures/')), PINNED);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) {
+    expect(outcome.reason).toContain('the secret-scan scanner stand-in/secret-scan did not report the secret the runtime put at 2 of the 3 paths the tree holds, fixtures/keys.json among them');
+    expect(outcome.reason).not.toContain(STAND_IN_SECRET_SCANNER.proof?.text.trim());
+  }
+  // The proof under the default rules, then under the pinned ones: the copy was never scanned.
+  expect(trees).toHaveLength(2);
+  await fresh();
+  // The same rules over a tree that holds nothing they hide are not refused.
+  const clear = await scanWith({ 'a.txt': `${SECRET}\n` }, hiding((path) => path.startsWith('fixtures/')), PINNED);
+  if (!clear.outcome.ok) throw new Error(clear.outcome.reason);
+  expect(clear.outcome.result.findings?.map((f) => f.location.path)).toEqual(['a.txt']);
+});
+
+// R85, #345: the stand-in skips `node_modules` as gitleaks' default allowlist does.
+test('a file the default rules hide is moved aside and scanned, and its finding is reported at its own path', async () => {
+  const files = { 'a.txt': 'x\n', 'node_modules/pkg/index.js': `const t = '${SECRET}';\n`, 'node_modules/pkg/clean.js': 'x\n' };
+  const { outcome, trees, rules } = await scanWith(files, STAND_IN_SECRET_SCANNER, PINNED);
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(outcome.result.findings?.map((f) => f.location.path)).toEqual(['node_modules/pkg/index.js']);
+  expect(JSON.stringify(outcome.result)).not.toContain(SCAN_SET_ASIDE_DIR);
+  const aside = [`${SCAN_SET_ASIDE_DIR}/000000`, `${SCAN_SET_ASIDE_DIR}/000001`];
+  expect(trees).toEqual([
+    ['a.txt', 'node_modules/pkg/clean.js', 'node_modules/pkg/index.js', ...SCAN_PROOF_FILES].sort(),
+    ['a.txt', ...aside, ...SCAN_PROOF_FILES].sort(),
+    ['a.txt', ...aside],
+  ]);
+  // The first proof runs under the scanner's default rules, and the rest under the pinned ones.
+  expect(rules).toEqual([STAND_IN_SECRET_SCANNER.defaultConfig, PINNED, PINNED]);
+});
+
+test('a name the file was moved to that the rules still hide is refused, naming the file by its own path', async () => {
+  const blindToAside: SecurityScanner = {
+    ...STAND_IN_SECRET_SCANNER, parse: (stdout) => STAND_IN_SECRET_SCANNER.parse(stdout)?.filter((f) => !f.location.path.startsWith(SCAN_SET_ASIDE_DIR)),
+  };
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'node_modules/pkg/index.js': 'x\n' }, blindToAside);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) expect(outcome.reason).toContain('at 1 of the 2 paths the tree holds, node_modules/pkg/index.js among them');
+});
+
+// R85, #350: language rules and text rules are two scans, and each source file is held to a rule of its own language.
+const SPLIT = { split: () => ({ language: 'language rules', text: 'text rules' }), every: 'every language' };
+/** A static-analysis stand-in whose runs list `lists` in turn: the language rules', the text rules', and what a language rule can read. */
+function staged(coverage: SecurityScanner['coverage'], ...lists: string[][]): SecurityScanner {
+  let run = 0;
+  return { ...STAND_IN_STATIC_ANALYSIS_SCANNER, coverage, scanned: () => lists[run++] };
+}
+const TWO = { 'src/a.ts': 'export {};\n', 'src/b.ts': 'export {};\n' };
+
+test('a source file only a text rule read, which a language rule can read, is refused naming the scanner and the file', async () => {
+  const { outcome, rules } = await scanWith(TWO, staged(SPLIT, ['src/a.ts'], ['src/a.ts', 'src/b.ts'], ['src/a.ts', 'src/b.ts']), RULES);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) expect(outcome.reason).toContain('the static-analysis scanner stand-in/static-analysis ran no rule of its own language over 1 of the 2 source files the tree holds, src/b.ts among them');
+  expect(rules).toEqual(['language rules', 'text rules', 'every language']);
+});
+
+test('a source file no language rule can read is held to any rule that read it', async () => {
+  const files = { 'src/a.ts': 'export {};\n', 'src/c.mts': 'export {};\n' };
+  const { outcome, rules } = await scanWith(files, staged(SPLIT, ['src/a.ts'], ['src/c.mts'], ['src/a.ts']), RULES);
+  expect(outcome.ok, JSON.stringify(outcome)).toBe(true);
+  expect(rules).toEqual(['language rules', 'text rules', 'every language']);
+  await fresh();
+  // Read by neither kind of rule, it is unread whatever could have read it.
+  const unread = await scanWith(files, staged(SPLIT, ['src/a.ts'], []), RULES);
+  expect(unread.outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!unread.outcome.ok) expect(unread.outcome.reason).toContain('did not scan 1 of the 2 source files the tree holds, src/c.mts among them');
+});
+
+test('the findings of both scans are joined, and what a language rule can read is asked only when a text rule alone read a source file', async () => {
+  const { outcome, rules } = await scanWith({ ...TWO, 'src/a.ts': 'eval(x)\n' }, staged(SPLIT, ['src/a.ts', 'src/b.ts'], ['src/a.ts', 'src/b.ts']), RULES);
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(rules).toEqual(['language rules', 'text rules']);
+  // The stand-in reads no rule, so each of the two scans reports the one sink.
+  expect(outcome.result.findings?.map((f) => f.location.path)).toEqual(['src/a.ts', 'src/a.ts']);
+});
+
+test('rules of one kind are one scan, rules of neither go to the scanner whole, and rules that cannot be split are refused', async () => {
+  const languageOnly = await scanWith(TWO, staged({ ...SPLIT, split: () => ({ language: 'language rules', text: null }) }, ['src/a.ts', 'src/b.ts']), RULES);
+  expect(languageOnly.outcome.ok, JSON.stringify(languageOnly.outcome)).toBe(true);
+  expect(languageOnly.rules).toEqual(['language rules']);
+  await fresh();
+  // Text rules alone over source a language rule can read.
+  const textOnly = await scanWith(TWO, staged({ ...SPLIT, split: () => ({ language: null, text: 'text rules' }) }, ['src/a.ts', 'src/b.ts'], ['src/a.ts', 'src/b.ts']), RULES);
+  expect(textOnly.outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!textOnly.outcome.ok) expect(textOnly.outcome.reason).toContain('ran no rule of its own language over 2 of the 2 source files the tree holds, src/a.ts among them');
+  await fresh();
+  const neither = await scanWith(TWO, staged({ ...SPLIT, split: () => ({ language: null, text: null }) }), RULES);
+  // What a scanner does with no rule is its own to say (R47): the rules are run as they are.
+  expect(neither.rules[0]).toBe(RULES);
+  await fresh();
+  const unsplit = await scanWith(TWO, staged({ ...SPLIT, split: () => undefined }), RULES);
+  expect(unsplit.outcome).toMatchObject({ ok: false, at: 'provision' });
+  if (!unsplit.outcome.ok) expect(unsplit.outcome.reason).toContain('could not be read as the rules that parse a language and the rules that read text');
+});
+
+test('a scanner that does not say what a language rule reads is refused where the answer is needed', async () => {
+  const { outcome } = await scanWith(TWO, staged(SPLIT, ['src/a.ts'], ['src/a.ts', 'src/b.ts']), RULES);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) expect(outcome.reason).toContain('did not say which files a rule of each language reads');
+});
+
+// R83 review, gemini-6, asked that a manifest under a directory the install made name no stack. No manifest names one now (R85): what holds is that the install's own files are not source.
+test('gemini-6: source under a directory the install made is not required of a scan, and the same file elsewhere is', async () => {
+  const files = { ...NODE, '.venv/pkg/mod.py': 'x = 1\n' };
+  expect((await scanWith(files, reads('src/app.js'), RULES, ['.venv'])).outcome.ok).toBe(true);
+  await fresh();
+  const named = await scanWith(files, reads('src/app.js'), RULES);
+  expect(named.outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!named.outcome.ok) expect(named.outcome.reason).toContain('.venv/pkg/mod.py among them');
 });
 
 // gemini-6: the name scan is held to every seed, as the tree scan is (D-R83-02).
@@ -277,18 +410,25 @@ test('gemini-6: a name scan that does not report a seed under the seeded directo
   const sparesRoot: SecurityScanner = {
     ...STAND_IN_SECRET_SCANNER, parse: (stdout) => STAND_IN_SECRET_SCANNER.parse(stdout)?.filter((f) => !f.location.path.includes('/')),
   };
-  const run = async (scanner: SecurityScanner, name: string) => {
+  const run = async (scanner: SecurityScanner, name: string, paths: readonly string[] = ['src/app.ts']) => {
     const scratch = join(root, name);
     const check: SecurityCheckSpec = { id: 'secret-scan', kind: 'secret-scan', image: scanner.image, config: null, required: true, timeoutMs: 60_000 };
-    return scanNames({
-      sandbox: new ListingSandbox(), scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
-      check, scanner, limits: null, user: { uid: 1000, gid: 1000 }, paths: ['src/app.ts'],
+    const sandbox = new ListingSandbox();
+    const outcome = await scanNames({
+      sandbox, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
+      check, scanner, limits: null, user: { uid: 1000, gid: 1000 }, paths,
     });
+    return { outcome, trees: sandbox.trees };
   };
-  expect((await run(STAND_IN_SECRET_SCANNER, 'whole')).ok).toBe(true);
+  expect((await run(STAND_IN_SECRET_SCANNER, 'whole')).outcome.ok).toBe(true);
   const refused = await run(sparesRoot, 'part');
-  expect(refused).toMatchObject({ ok: false, at: 'exec' });
-  if (!refused.ok) expect(refused.reason).toContain('seeded in a .ts file under a directory');
+  expect(refused.outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!refused.outcome.ok) expect(refused.outcome.reason).toContain('seeded in a .ts file under a directory');
+  // The names are scanned in a tree that holds no seed, and a secret in a name is returned (R85).
+  const named = await run(STAND_IN_SECRET_SCANNER, 'named', [`keys/${SECRET}.txt`]);
+  if (!named.outcome.ok) throw new Error(named.outcome.reason);
+  expect(named.outcome.secrets.map((s) => s.secret)).toEqual([SECRET]);
+  expect(named.trees.at(-1)).toEqual(['changed-paths.txt']);
 });
 
 // gemini-4: a link named as source is source. The scanner follows no link, so it is never in the list of what was read.

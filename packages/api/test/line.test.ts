@@ -225,8 +225,8 @@ describe('hello at L1', () => {
     expect(req).toMatchObject({ taskId: hello, role: { role: 'builder' }, variableSuffix: hello, tier: 'standard', tools: ['Read', 'Write'] });
     expect(req.stablePrefix).toContain(await readSpec(workspace));
     expect(req.stablePrefix).toContain('The black-box oracle');
-    // The first two run the reproduction and the secret scan over the base (D-A-BF-01, R17); the build's is the third.
-    expect(req.sandbox).toBe(sandbox.provisioned[2]);
+    // The first three run the reproduction, the secret scan's proof and the secret scan over the base (D-A-BF-01, R17, R85); the build's is the fourth.
+    expect(req.sandbox).toBe(sandbox.provisioned[3]);
   });
 
   test('a build runs in a rw sandbox, its checks and the review seat in ro ones, and every sandbox is destroyed; egress is denied', async () => {
@@ -236,7 +236,8 @@ describe('hello at L1', () => {
     // `**` and gets rw; `review` grants nothing and gets a tree it cannot write.
     expect(STATION_CONTRACTS.review.writeBoundary.workspaceGlobs).toEqual([]);
     // The base run's check and secret scan, the build, the scan of its changed paths' names (R41), its three checks, the review seat, and the security seat (R9).
-    expect(sandbox.specs.map((s) => s.mounts.workspace.mode)).toEqual(['ro', 'ro', 'rw', 'ro', 'ro', 'ro', 'ro', 'ro', 'ro']);
+    // Each secret scan is two sandboxes, its proof and then the scan (R85): at the base, over the names, and among the checks.
+    expect(sandbox.specs.map((s) => s.mounts.workspace.mode)).toEqual(['ro', 'ro', 'ro', 'rw', 'ro', 'ro', 'ro', 'ro', 'ro', 'ro', 'ro', 'ro']);
     expect(sandbox.destroyed).toEqual(sandbox.provisioned);
     for (const spec of sandbox.specs) expect(spec.egress).toEqual({ mode: 'deny-all', allow: [] });
   });
@@ -350,9 +351,10 @@ describe('each check runs alone (codex-2, codex-7)', () => {
     await writeChecks(workspace, [HELLO_CHECK, { ...HELLO_CHECK, id: 'second', timeoutMs: 2_500 }]);
     await startRun(runRequest(runId, workspace, { ...components, sandbox }));
     // The base run's check and secret scan, build, the scan of the changed paths' names (R41), then one per check, then review and the security seat (R9).
-    expect(sandbox.specs.map((s) => s.mounts.workspace.mode)).toEqual(['ro', 'ro', 'rw', 'ro', 'ro', 'ro', 'ro', 'ro', 'ro', 'ro']);
-    expect(sandbox.specs.slice(4, 6).map((s) => s.limits.wallClockMs)).toEqual([10_000, 2_500]);
-    expect(new Set(sandbox.provisioned.slice(4, 6)).size).toBe(2);
+    // Each secret scan is two sandboxes, its proof and then the scan (R85), so the build is the fourth and the checks begin at the seventh.
+    expect(sandbox.specs.map((s) => s.mounts.workspace.mode)).toEqual(['ro', 'ro', 'ro', 'rw', 'ro', 'ro', 'ro', 'ro', 'ro', 'ro', 'ro', 'ro', 'ro']);
+    expect(sandbox.specs.slice(6, 8).map((s) => s.limits.wallClockMs)).toEqual([10_000, 2_500]);
+    expect(new Set(sandbox.provisioned.slice(6, 8)).size).toBe(2);
     expect(sandbox.destroyed).toEqual(sandbox.provisioned);
   });
 });
@@ -776,8 +778,8 @@ describe('cost is what the relay counted, recorded per driver call (I2)', () => 
     const builds = vault.usage.filter((r) => r.station === 'build' && r.reading.kind !== 'pending');
     expect(driver.requests.filter((r) => r.taskId === hello)).toHaveLength(2);
     expect(builds).toHaveLength(2);
-    // The base run's two sandboxes, its check's and its secret scan's, are torn down first, so the first build's is the third.
-    expect(builds[0]?.reading).toMatchObject({ kind: 'metered', calls: 3 });
+    // The base run's three sandboxes, its check's and its secret scan's two (R85), are torn down first, so the first build's is the fourth.
+    expect(builds[0]?.reading).toMatchObject({ kind: 'metered', calls: 4 });
   });
 
   test('calls whose sandbox had no relay are counted as unmetered, never as zero cost', async () => {

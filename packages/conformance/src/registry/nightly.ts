@@ -94,6 +94,7 @@ export class ScriptedProvider implements SandboxProvider {
   /** The environment each exec was given, in the order of `execs`. */
   readonly envs: Array<Readonly<Record<string, string>>> = [];
   readonly #images = new Map<string, string>();
+  readonly #trees = new Map<string, string>();
   constructor(
     private readonly audit: { stdout: string; exitCode: number; stderr?: string },
     private readonly auditImage: string,
@@ -105,27 +106,43 @@ export class ScriptedProvider implements SandboxProvider {
     this.provisioned.push({ spec, listed: (await readdir(spec.mounts.workspace.source)).sort(), settings });
     const handle = `h${String(this.provisioned.length)}`;
     this.#images.set(handle, spec.image);
+    this.#trees.set(handle, spec.mounts.workspace.source);
     return handle as SandboxHandle;
   }
   async exec(h: SandboxHandle, cmd: string[], options?: ExecOptions): Promise<ExecResult> {
     this.execs.push([...cmd]);
     this.envs.push({ ...options?.env });
     if (this.#images.get(h) === this.auditImage) return { stderr: '', ...this.audit, durationMs: 1 };
-    return { exitCode: 0, stdout: await this.#withProof(this.scanReport), stderr: '', durationMs: 1 };
+    return { exitCode: 0, stdout: await this.#withProof(this.scanReport, this.#trees.get(h)), stderr: '', durationMs: 1 };
   }
-  /** A scripted gitleaks report with the findings the real scanner reports for the secret the runtime seeds at each of its files (R80, R83); any other text as it stands. */
-  async #withProof(report: string): Promise<string> {
+  /**
+   * The scripted report, or over a tree that holds the secret the runtime
+   * proves a scanner with, a finding at each file that holds it, as the real
+   * scanner reports them (R80, R83, R85): the proof is a tree of its own,
+   * laid at every path the scanned copy holds. Any text that is not a
+   * gitleaks report is returned as it stands.
+   */
+  async #withProof(report: string, tree: string | undefined): Promise<string> {
     let findings: unknown;
     try {
       findings = JSON.parse(report);
     } catch {
       return report;
     }
-    if (!Array.isArray(findings)) return report;
+    if (!Array.isArray(findings) || tree === undefined) return report;
     const { SECRET_SCANNER } = await adapters();
     const proof = SECRET_SCANNER.proof;
     if (proof === null) return report;
-    return JSON.stringify([...(findings as unknown[]), ...proof.files.map((file) => ({ RuleID: 'github-pat', File: file, StartLine: 1, Secret: proof.text.trim().split('=').at(-1) }))]);
+    const seeded: string[] = [];
+    const walk = async (dir: string, prefix: string): Promise<void> => {
+      for (const entry of await readdir(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) await walk(join(dir, entry.name), `${prefix}${entry.name}/`);
+        else if (entry.isFile() && (await readFile(join(dir, entry.name), 'utf8')) === proof.text) seeded.push(`${prefix}${entry.name}`);
+      }
+    };
+    await walk(tree, '');
+    if (seeded.length === 0) return report;
+    return JSON.stringify(seeded.map((file) => ({ RuleID: 'github-pat', File: file, StartLine: 1, Secret: proof.text.trim().split('=').at(-1) })));
   }
   destroy(h: SandboxHandle): Promise<Teardown> {
     return Promise.resolve({ meter: { kind: 'unmetered' }, egress: this.#images.get(h) === this.auditImage ? this.auditEgress : { kind: 'none' } });
@@ -334,11 +351,13 @@ const SCAN_DENY_ALL = runtime({
     await withNightly('r13a-deny-', { stdout: NPM_REPORT, exitCode: 1 }, async ({ vault, intake, policy, sandbox }) => {
       await intake.fire(policy, SECURITY, '2026-11-02');
       const scans = sandbox.provisioned.filter((p) => p.spec.image === SECRET_SCAN_IMAGE);
-      const [scan] = scans;
-      if (scans.length !== 1 || scan === undefined) throw new Error(`I4: ${String(scans.length)} secret scans were provisioned`);
-      if (scan.spec.egress.mode !== 'deny-all' || scan.spec.egress.allow.length !== 0) throw new Error(`I4: the scan's egress is ${JSON.stringify(scan.spec.egress)}`);
-      if (scan.spec.mounts.workspace.mode !== 'ro') throw new Error('I4: the scanned tree is writable');
-      if (!scan.listed.includes('index.js')) throw new Error("I4: the scan was not given the default branch's tree");
+      // The proof and the scan are a sandbox each (R85), and each is held to the same.
+      if (scans.length !== 2) throw new Error(`I4: ${String(scans.length)} secret scans were provisioned`);
+      for (const scan of scans) {
+        if (scan.spec.egress.mode !== 'deny-all' || scan.spec.egress.allow.length !== 0) throw new Error(`I4: the scan's egress is ${JSON.stringify(scan.spec.egress)}`);
+        if (scan.spec.mounts.workspace.mode !== 'ro') throw new Error('I4: the scanned tree is writable');
+      }
+      if (scans.at(-1)?.listed.includes('index.js') !== true) throw new Error("I4: the scan was not given the default branch's tree");
       if ((await recordOn(vault, 'security', '2026-11-02')).security?.ran.includes('secret-scan') !== true) throw new Error('I4: the scan is not recorded as run');
     });
   },

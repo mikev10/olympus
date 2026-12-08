@@ -69,12 +69,10 @@ describe('what init copies', () => {
 
 describe('the run files init writes', () => {
   test('the manifest parses beside drafted tests, and the graph is one build task and its review', () => {
-    for (const language of ['node', 'python'] as const) {
-      const parsed = parseManifest(stackManifest(language), { alone: false });
-      expect(parsed.ok, JSON.stringify(parsed)).toBe(true);
-    }
+    const parsed = parseManifest(stackManifest(), { alone: false });
+    expect(parsed.ok, JSON.stringify(parsed)).toBe(true);
     // Alone, it has nothing failing on the base: drafted tests supply that.
-    expect(parseManifest(stackManifest('node')).ok).toBe(false);
+    expect(parseManifest(stackManifest()).ok).toBe(false);
     expect(INIT_GRAPH.tasks.map((t) => t.station)).toEqual(['build', 'review']);
     const graph = parseGraph(JSON.parse(JSON.stringify(INIT_GRAPH)), { runId: 'r' as never, baseCommit: 'a'.repeat(40), workspace: '/w' });
     expect(graph.ok, JSON.stringify(graph)).toBe(true);
