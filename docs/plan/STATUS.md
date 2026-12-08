@@ -137,3 +137,4 @@ node scripts/unit-status.ts
 | R95 | A scan refuses with a reason where its copy cannot be changed | M2 | R85 | **open** |
 | R96 | A delivery refused before it is parsed is answered every time | M2 | — | **open** |
 | R97 | Admission reads a run's artifacts only from inside the workspace | M2 | R64 | **open** |
+| R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | **open** |
