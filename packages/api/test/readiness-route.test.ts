@@ -71,7 +71,7 @@ describe('GET /readiness', () => {
     const summary = /event: summary\ndata: (.+)\n/u.exec(text)?.[1];
     expect(summary).toBeDefined();
     expect(JSON.parse(summary ?? 'null')).toMatchObject({ commit: COMMIT, level: 0, heldBy: { kind: 'probe', probe: 'build.install' }, collectedBy: 'runtime' });
-    expect((JSON.parse(summary ?? 'null') as { gaps: unknown[] }).gaps[0]).toEqual({ probe: 'build.install', outcome: 'absent', detail: 'no lockfile', holdsBelow: 1 });
+    expect((JSON.parse(summary ?? 'null') as { gaps: Array<{ probe: string }> }).gaps.find((g) => g.probe === 'build.install')).toEqual({ probe: 'build.install', outcome: 'absent', detail: 'no lockfile', holdsBelow: 1 });
     expect(text.indexOf('event: summary')).toBeLessThan(text.indexOf('event: report'));
     expect(text).toContain(`event: report\ndata: ${JSON.stringify(held)}`);
   });
