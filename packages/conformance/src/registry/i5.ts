@@ -46,6 +46,7 @@ import { R40_I5 } from './admission-readiness.js';
 import { R37_I5 } from './gate-retry.js';
 import { R41_I5 } from './enforcement-record.js';
 import { R58_I5 } from './refusals.js';
+import { R67_I5 } from './committed-trees.js';
 import { R36B_I5 } from './init.js';
 import { R64_I5 } from './first-run-ready.js';
 import { R55_I5, R65_I5 } from './startup-key.js';
@@ -110,6 +111,8 @@ export const I5: InvariantEntry = {
     ...R41_SCANNER_I5,
     // R58: a call the relay refused for a spent budget parks its task without a retry.
     ...R58_I5,
+    // R67: a base that holds a directory named as a dependency tree is refused at admission.
+    ...R67_I5,
     ...R36B_I5,
     // R64: the security checks are run once before any run, and init offers a second family without seating it.
     ...R64_I5,

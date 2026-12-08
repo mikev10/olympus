@@ -563,6 +563,13 @@ bytes differ from the working copy's (on a `core.autocrlf=true` checkout its
 line endings do) is refused. A secret that is committed is in the tree; keep
 it out of every model's tree with the policy's `sensitivePaths`.
 
+A commit that holds a directory named `node_modules`, `.venv`,
+`site-packages`, or `__pycache__`, at any depth, is refused by `create`,
+which names each path. A run replaces every such directory with its own
+install before a check runs, so what the commit holds there would never be
+tested, scanned, or reviewed. Move, rename, or remove it. `readiness` does
+not refuse such a commit: it scans it without those directories.
+
 When a model or sandbox call fails, the run retries it, and the failure is
 recorded with the error's first 400 characters: `events` shows each one as it
 happens, and a run stopped by its retries shows the last under
