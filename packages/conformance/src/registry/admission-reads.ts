@@ -8,8 +8,9 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { constants } from 'node:fs';
+import { cp, mkdir, open, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import type { RunOutcome, RunRequest } from '@olympus-ai/api';
 import { isNoRunState, type AdmissionRecord } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
@@ -21,9 +22,14 @@ const api = async () => import('@olympus-ai/api');
 
 type Artifacts = RunRequest['artifacts'];
 
-/** A directory beside the workspace, inside neither it nor the Vault, holding a copy of each of the fixture's artifacts. */
+/**
+ * A directory beside the workspace, inside neither it nor the Vault, holding
+ * a copy of each of the fixture's artifacts. Its path begins with the
+ * workspace's own, so a containment check that compared the two as text
+ * would take it for inside (review, gemini-3).
+ */
 async function outsideOf(rig: LineRig): Promise<string> {
-  const outside = join(dirname(rig.dirs.artifacts), 'outside');
+  const outside = `${rig.dirs.artifacts}-outside`;
   await mkdir(outside, { recursive: true });
   for (const name of ['spec.md', 'acceptance.md', 'verify.json', 'graph.json', 'security.json']) await cp(join(rig.dirs.artifacts, name), join(outside, name));
   return outside;
@@ -72,14 +78,41 @@ async function refusedBeforeAnySpend(rig: LineRig, what: string, run: Started, a
   if (problem === undefined) throw new Error(`R97: ${what} was refused with ${JSON.stringify(outcome.problems)}, not ${code} at ${at}`);
   if (run.provisioned !== 0 || run.asked !== 0) throw new Error(`R97: ${what} was refused after ${String(run.provisioned)} sandboxes were provisioned and ${String(run.asked)} tasks handed to a driver`);
   if (await recorded(rig)) throw new Error(`R97: ${what} was refused and left run state behind`);
-  if ((await stat(basePath(rig.workspaces, rig.runId)).catch(() => null)) !== null) throw new Error(`R97: ${what} was refused and left a base behind`);
+  // Only "no such directory" says there is no base; any other failure to look is thrown (review, codex-4).
+  const base = await stat(basePath(rig.workspaces, rig.runId)).catch((error: unknown) => {
+    if ((error as { code?: unknown }).code === 'ENOENT') return null;
+    throw error;
+  });
+  if (base !== null) throw new Error(`R97: ${what} was refused and left a base behind`);
   return problem.message;
+}
+
+/**
+ * `work`, or a failure when it has not ended in ten seconds over a named
+ * pipe. A reader that waits on the pipe is released by opening it for
+ * writing, so the assertion fails and the process can still end, where a
+ * blocked open would otherwise hold a thread until the run was killed
+ * (review, codex-1 and gemini-2).
+ */
+async function withoutWaitingOn<T>(pipe: string, what: string, work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<'late'>((resolve) => {
+    timer = setTimeout(() => {
+      resolve('late');
+    }, 10_000);
+  });
+  const first = await Promise.race([work, late]);
+  clearTimeout(timer);
+  if (first !== 'late') return first;
+  const writer = await open(pipe, constants.O_WRONLY | constants.O_NONBLOCK).catch(() => null);
+  await writer?.close();
+  throw new Error(`R97: ${what} waited on a named pipe nobody writes to`);
 }
 
 export const ADMISSION_REFUSES_AN_ARTIFACT_THAT_LEAVES_THE_WORKSPACE: LocalAssertion = runtime({
   id: 'I5.admission-refuses-an-artifact-that-leaves-the-workspace',
   title:
-    "a run whose spec, acceptance test, verification manifest, task graph, or spec part is a link that leads out of the workspace, or is reached through a linked directory that does, is refused at admission as escaping, with no sandbox provisioned, no task handed to a driver, no run state and no base left, though the file it points at is the fixture's own bytes; a path relative to a drive's own directory is refused as absolute; and an artifact that is a link staying inside the workspace is admitted with the hash of the bytes it points at (R97, #369)",
+    "a run whose spec, acceptance test, verification manifest, task graph, acceptance manifest, observation plan, or spec part is a link that leads out of the workspace, or is reached through a linked directory that does, is refused at admission as escaping, with no sandbox provisioned, no task handed to a driver, no run state and no base left, though the file it points at is the fixture's own bytes and the directory it leads to has a path that begins with the workspace's; a path relative to a drive's own directory is refused as absolute; and an artifact that is a link staying inside the workspace is admitted with the hash of the bytes it points at (R97, #369)",
   run: async () => {
     const cases: ReadonlyArray<readonly [string, string, Artifacts]> = [
       ['a spec that is a link out of the workspace', 'artifacts.spec[0]', { ...ARTIFACTS, spec: ['linked.md'] }],
@@ -88,6 +121,11 @@ export const ADMISSION_REFUSES_AN_ARTIFACT_THAT_LEAVES_THE_WORKSPACE: LocalAsser
       ['a verification manifest under a linked directory', 'artifacts.verificationManifest', { ...ARTIFACTS, verificationManifest: 'linked/verify.json' }],
       ['a task graph under a linked directory', 'artifacts.taskGraph', { ...ARTIFACTS, taskGraph: 'linked/graph.json' }],
       ['a security part under a linked directory', 'artifacts.specParts.security', { ...ARTIFACTS, specParts: { security: 'linked/security.json' } }],
+      // The optional files, each read by the same function (review, gemini-4).
+      ['an acceptance manifest under a linked directory', 'artifacts.acceptanceManifest', { ...ARTIFACTS, acceptanceManifest: 'linked/verify.json' }],
+      ['an observation plan under a linked directory', 'artifacts.observationPlan', { ...ARTIFACTS, observationPlan: 'linked/verify.json' }],
+      ['a run-requirements part under a linked directory', 'artifacts.specParts.runRequirements', { ...ARTIFACTS, specParts: { ...ARTIFACTS.specParts, runRequirements: 'linked/graph.json' } }],
+      ['a questions part under a linked directory', 'artifacts.specParts.questions', { ...ARTIFACTS, specParts: { ...ARTIFACTS.specParts, questions: 'linked/graph.json' } }],
     ];
     for (const [index, [what, at, artifacts]] of cases.entries()) {
       await withLine(`r97-out-${String(index)}-`, async (rig) => {
@@ -126,9 +164,11 @@ export const ADMISSION_REFUSES_AN_ARTIFACT_THAT_LEAVES_THE_WORKSPACE: LocalAsser
 export const ADMISSION_REFUSES_AN_ARTIFACT_THAT_IS_NOT_A_BOUNDED_REGULAR_FILE: LocalAssertion = runtime({
   id: 'I5.admission-refuses-an-artifact-that-is-not-a-bounded-regular-file',
   title:
-    "a run whose artifact is a directory, a named pipe nobody writes to (where the platform has one), or a file one byte over the stated size is refused at admission as unreadable, the size refusal naming the limit, with no sandbox provisioned, no task handed to a driver, no run state and no base left, and admission does not wait on the pipe; a spec of exactly the stated size is read (R97, #369)",
+    "a run whose artifact is a directory, a named pipe nobody writes to (where the platform has one), or a file one byte over the stated size, which is 1 MiB, is refused at admission as unreadable, the size refusal naming the limit, with no sandbox provisioned, no task handed to a driver, no run state and no base left, and admission does not wait on the pipe; a spec of exactly the stated size is read (R97, #369)",
   run: async () => {
     const { WORKSPACE_FILE_MAX_BYTES } = await api();
+    // The size is stated, so it is held to the figure and not to whatever the code exports (review, codex-2).
+    if (WORKSPACE_FILE_MAX_BYTES !== 1024 * 1024) throw new Error(`R97: the stated size is ${String(WORKSPACE_FILE_MAX_BYTES)} bytes, not the 1 MiB the README states`);
     await withLine('r97-dir-', async (rig) => {
       const run = await started(rig, () => mkdir(join(rig.dirs.artifacts, 'folder')), { ...ARTIFACTS, spec: ['folder'] });
       const message = await refusedBeforeAnySpend(rig, 'a spec that is a directory', run, 'artifacts.spec[0]', 'unreadable');
@@ -137,7 +177,8 @@ export const ADMISSION_REFUSES_AN_ARTIFACT_THAT_IS_NOT_A_BOUNDED_REGULAR_FILE: L
     // Windows has no pipe a directory can hold, so a directory is the only thing but a file a path there can name.
     if (process.platform !== 'win32') {
       await withLine('r97-pipe-', async (rig) => {
-        const run = await started(rig, () => Promise.resolve(execFileSync('mkfifo', [join(rig.dirs.artifacts, 'pipe.md')])).then(() => undefined), { ...ARTIFACTS, acceptanceTests: ['pipe.md'] });
+        const pipe = join(rig.dirs.artifacts, 'pipe.md');
+        const run = await withoutWaitingOn(pipe, 'admission', started(rig, () => Promise.resolve(execFileSync('mkfifo', [pipe])).then(() => undefined), { ...ARTIFACTS, acceptanceTests: ['pipe.md'] }));
         const message = await refusedBeforeAnySpend(rig, 'an acceptance test that is a named pipe', run, 'artifacts.acceptanceTests[0]', 'unreadable');
         if (!message.includes('not a regular file')) throw new Error(`R97: a named pipe was refused with "${message}", which does not say what it is`);
       });
@@ -161,7 +202,7 @@ export const ADMISSION_REFUSES_AN_ARTIFACT_THAT_IS_NOT_A_BOUNDED_REGULAR_FILE: L
 export const ADMISSION_AND_THE_PRE_CHECK_READ_A_MANIFEST_BY_ONE_RULE: LocalAssertion = runtime({
   id: 'I5.admission-and-the-pre-check-read-a-manifest-by-one-rule',
   title:
-    "for one verification manifest path, admission and the security pre-check give the same answer: a link out of the workspace, a path under a linked directory, a path with a `..` segment, a drive-relative path, a directory, a missing file, and a file over the size are each refused by both with the same code and nothing provisioned by either, and a manifest that is a link staying inside the workspace is read by both (R97, #369)",
+    "for one verification manifest path, admission and the security pre-check give the same answer: a link out of the workspace, a path under a linked directory, a path with a `..` segment, a drive-relative path, a directory, a named pipe (where the platform has one), a missing file, and a file over the size are each refused by both with the same code and nothing provisioned by either, and a manifest that is a link staying inside the workspace is read by both (R97, #369)",
   run: async () => {
     const { WORKSPACE_FILE_MAX_BYTES, securityPrecheck, startRun, admitRun } = await api();
     await withLine('r97-one-', async (rig) => {
@@ -173,16 +214,22 @@ export const ADMISSION_AND_THE_PRE_CHECK_READ_A_MANIFEST_BY_ONE_RULE: LocalAsser
       await symlink(at('verify.json'), at('inside.json'), 'file');
       await mkdir(at('folder'));
       await writeFile(at('huge.json'), `{"checks":[],"pad":"${'x'.repeat(WORKSPACE_FILE_MAX_BYTES)}"}`);
-      const refusals: ReadonlyArray<readonly [string, string]> = [
-        ['linked.json', 'escapes'], ['linked/verify.json', 'escapes'], ['../outside/verify.json', 'escapes'], ['C:verify.json', 'absolute'],
+      const refusals: Array<readonly [string, string]> = [
+        ['linked.json', 'escapes'], ['linked/verify.json', 'escapes'], [`../${basename(outside)}/verify.json`, 'escapes'], ['C:verify.json', 'absolute'],
         ['folder', 'unreadable'], ['absent.json', 'unreadable'], ['huge.json', 'unreadable'],
       ];
+      // Where the platform has one, a named pipe: neither waits on it, and both refuse it.
+      if (process.platform !== 'win32') {
+        execFileSync('mkfifo', [at('pipe.json')]);
+        refusals.push(['pipe.json', 'unreadable']);
+      }
+      const unwaited = <T>(who: string, work: Promise<T>): Promise<T> => (process.platform === 'win32' ? work : withoutWaitingOn(at('pipe.json'), who, work));
       for (const [path, code] of refusals) {
         const forRun = await recordingSandbox(null);
-        const run = await startRun({ ...first, components: await rig.components({ sandbox: forRun.sandbox }), artifacts: { ...ARTIFACTS, verificationManifest: path } });
+        const run = await unwaited('admission', startRun({ ...first, components: await rig.components({ sandbox: forRun.sandbox }), artifacts: { ...ARTIFACTS, verificationManifest: path } }));
         const admitted = run.ok || run.reason !== 'invalid-request' ? [] : run.problems.filter((p) => p.path === 'artifacts.verificationManifest').map((p) => p.code);
         const forCheck = await recordingSandbox(null);
-        const check = await securityPrecheck({ components: await rig.components({ sandbox: forCheck.sandbox }), checkout: rig.dirs.artifacts, commit: first.baseCommit, manifest: path });
+        const check = await unwaited('the pre-check', securityPrecheck({ components: await rig.components({ sandbox: forCheck.sandbox }), checkout: rig.dirs.artifacts, commit: first.baseCommit, manifest: path }));
         const checked = check.ok ? [] : check.problems.filter((p) => p.path === 'manifest').map((p) => p.code);
         if (admitted.join(',') !== code || checked.join(',') !== code) {
           throw new Error(`R97: the manifest path ${path} was answered [${admitted.join(',')}] by admission and [${checked.join(',')}] by the pre-check, not ${code} by both`);
