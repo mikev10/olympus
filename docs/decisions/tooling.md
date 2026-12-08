@@ -307,7 +307,7 @@ Confirmed by the maintainer on 2026-12-07, in R64's session, as the fourth recom
 - **Limit:** an import is read as a quoted relative path after `from` or `import`; a path built at run time is not followed. A file that reaches a package chooses all its ids. `--reached` for most packages is nearly a registry run.
 - **Reverse:** to make the sound choice the default, pass `all` where `preflight` passes `direct`. To remove this change, restore `affectedIds` and `registrySources` from D-TOOLING-32 and remove `withReach`, `ownText`, `dependents`, `unplacedChanges`, `wholeRunEnv`, and `--reached`.
 
-### D-TOOLING-34: `/merge-unit` takes several ids
+### D-TOOLING-35: `/merge-unit` takes several ids
 
 Asked by the maintainer on 2026-12-07: the nightly jobs leave more units at the merge gate than a session per merge can clear. A pinned issue, rewritten each morning by a maintainer-local job, lists the units ready to merge and ends with one line to paste.
 
