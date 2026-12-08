@@ -113,6 +113,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R64.md](R64.md) | R64: `init` prepares the first run |
 | [R65.md](R65.md) | R65: Start-up checks every key the host holds |
 | [R66.md](R66.md) | R66 — The relay meters what it forwards, and starts on Windows |
+| [R67.md](R67.md) | R67: Committed directories named like dependency trees are judged or refused |
 | [R68.md](R68.md) | R68: Instruction files loaded during tool use are covered |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |

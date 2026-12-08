@@ -1,0 +1,60 @@
+{
+  "unit": "R90",
+  "family": "gemini",
+  "artifacts": {
+    "promptFile": "2026-12-07-R90-example-grants-planning-review-prompt.txt",
+    "bundleFile": "2026-12-07-R90-example-grants-planning-review-bundle.txt",
+    "matchingPairs": 1
+  },
+  "invocation": {
+    "kind": "api",
+    "method": "POST",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent",
+    "modelRequested": "gemini-4-neon",
+    "headerNames": [
+      "x-goog-api-key",
+      "content-type"
+    ],
+    "attempts": [
+      {
+        "serviceTier": "flex",
+        "httpStatus": 503,
+        "timedOut": false
+      },
+      {
+        "serviceTier": "flex",
+        "httpStatus": 200,
+        "timedOut": false
+      }
+    ]
+  },
+  "cleanRoom": null,
+  "exitCode": 0,
+  "timedOut": false,
+  "startedAt": "2026-12-08T02:48:33.666Z",
+  "endedAt": "2026-12-08T02:55:52.635Z",
+  "durationMs": 438969,
+  "cliVersion": "api:generativelanguage/v1beta",
+  "modelReported": "gemini-4-neon",
+  "tokenUsage": {
+    "promptTokenCount": 70701,
+    "candidatesTokenCount": 4591,
+    "totalTokenCount": 92594,
+    "thoughtsTokenCount": 17302
+  },
+  "payloadSha256": "6b7663ded28dd81f2525f1147313ad6d170dcec4befdd566a2e301a7f22bb059",
+  "payloadBytes": 249456,
+  "ingestion": {
+    "kind": "complete",
+    "inputTokens": 70701,
+    "floor": 49891
+  },
+  "postRunFileCount": null,
+  "recordedApprovalPolicy": null,
+  "bundleSha256": "c5084036ee47af125b0e298ae698ac160a683b8996aca1a8e42dbec591480b65",
+  "integrity": {
+    "kind": "verified"
+  },
+  "replySha256": "cf6d62e652f64f19fd2647dab4a162015d347e6eb8bbe2af8d5f84c195987109",
+  "outcome": "counted"
+}

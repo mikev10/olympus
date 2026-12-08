@@ -74,7 +74,7 @@ import type {
   VaultRef,
 } from '@olympus-ai/core';
 import { isRunTemplate, validateToolGrants } from '@olympus-ai/core';
-import { adapterAdmission, buildAdapterSet, missingControls, type AdapterSet, type DependencyInstaller } from '@olympus-ai/adapters';
+import { adapterAdmission, buildAdapterSet, dependencyTrees, isDependencyTree, missingControls, type AdapterSet, type DependencyInstaller } from '@olympus-ai/adapters';
 import { compileRoles, readRepoInstructions, type RepoInstructionRefusal, type RoleFileRefusal } from '@olympus-ai/compiler';
 import type { CheckSpec } from '@olympus-ai/integrity';
 import type { SandboxProvider } from '@olympus-ai/sandbox';
@@ -101,6 +101,16 @@ import { suiteBindingProblems } from './verification.js';
 import { propertyAdmissionProblems } from './property.js';
 import { planInstall } from './install.js';
 import { BaseExists, BaseRefusal, basePath, discardRun, existsIn, hashAt, snapshotBase, treeDigest, within, writeFiles, type WorkspaceStore } from './workspace.js';
+
+/** How many paths a refusal names before it counts the rest. */
+const NAMED_TREES = 20;
+
+/** Why a base holding `paths`, each a directory or link named as a dependency tree, is not admitted (R67). */
+function unjudgedTrees(paths: readonly string[]): string {
+  const named = paths.slice(0, NAMED_TREES).join('; ');
+  const more = paths.length > NAMED_TREES ? `; and ${String(paths.length - NAMED_TREES)} more` : '';
+  return `the base holds ${paths.length === 1 ? 'a directory' : 'directories'} named as a dependency tree: ${named}${more}. A run replaces every such directory with its own install before a check runs, so what the base holds there would never be tested, scanned, or reviewed; move, rename, or remove ${paths.length === 1 ? 'it' : 'them'}`;
+}
 
 export interface ComponentGraph {
   readonly vault: Vault;
@@ -1377,6 +1387,14 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   if (overlaid.length > 0) {
     await discardRun(workspaces, req.runId);
     return { ok: false, reason: 'invalid-request', problems: overlaid };
+  }
+  // A run's install replaces every directory named as a dependency tree with its own before a check runs
+  // (D-R34-04), so what the base holds under one would ship untested, unscanned, and unreviewed. Refused
+  // here, by path, after the overlay so an admitted artifact under such a name is refused too (R67, I5).
+  const unjudged = (await dependencyTrees(basePath(workspaces, req.runId), isDependencyTree)).sort();
+  if (unjudged.length > 0) {
+    await discardRun(workspaces, req.runId);
+    return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'dependency-tree', message: unjudgedTrees(unjudged) }] };
   }
   baseTreeSha256 = await treeDigest(basePath(workspaces, req.runId));
   // Where the drafters write, in trees copied from the base; a base that already holds it would mix them (R19).

@@ -68,6 +68,8 @@ export type RequestProblemCode =
   | 'unbound'
   /** The base declares dependencies the runtime cannot install: no registry granted, or a lockfile that is missing, unhashed, unsupported, or one of several (R34). */
   | 'not-installable'
+  /** The base holds a directory or link named as a dependency tree, which a run's install replaces before any check runs, so its content would never be judged (R67). */
+  | 'dependency-tree'
   /** `requestedLevel` is not one of 0, 1, 2, 3. */
   | 'not-a-level'
   /** `approvedCostUsd` is neither a finite number nor null. */
