@@ -306,3 +306,13 @@ Confirmed by the maintainer on 2026-12-07, in R64's session, as the fourth recom
 - **Checked:** with a file added under `packages/benchmark/src`, preflight printed `NONE CHOSEN` and passed; with a file added under `packages/conformance/test`, no id named, and `CONFORMANCE_SHARD` set, it failed naming the file.
 - **Limit:** an import is read as a quoted relative path after `from` or `import`; a path built at run time is not followed. A file that reaches a package chooses all its ids. `--reached` for most packages is nearly a registry run.
 - **Reverse:** to make the sound choice the default, pass `all` where `preflight` passes `direct`. To remove this change, restore `affectedIds` and `registrySources` from D-TOOLING-32 and remove `withReach`, `ownText`, `dependents`, `unplacedChanges`, `wholeRunEnv`, and `--reached`.
+
+### D-TOOLING-34: `/merge-unit` takes several ids
+
+Asked by the maintainer on 2026-12-07: the nightly jobs leave more units at the merge gate than a session per merge can clear. A pinned issue, rewritten each morning by a maintainer-local job, lists the units ready to merge and ends with one line to paste.
+
+- **Problem:** `/merge-unit` took one id, so clearing four ready units took four sessions, each re-reading the same skill.
+- **Chosen:** `/merge-unit <id> <id> ...` approves exactly the ids typed, in the order typed. Sections 1 to 5 run for each id in turn, each from a fresh fetch, since a merge moves `v2`. The first id that fails a condition, a check, or the paid-run cap stops the run, and the ids after it are left untouched. Section 6 reports every id once at the end.
+- **Why the approval holds:** it is still the maintainer's typed command, and it names each unit. The session can neither add an id nor reorder them. The paid-run cap and the ledger are unchanged: every merge counts against the same $5 rolling week.
+- **Rejected:** (a) approving from a comment on the queue issue: a comment is written with the maintainer's own token, which the session also holds, so it could forge one (section 0 of the skill). (b) `/merge-unit all`: the approval must name what it approves.
+- **Reverse:** restore the description's "Takes a unit id" and delete the "Several ids" paragraph and the added clause in "Never".
