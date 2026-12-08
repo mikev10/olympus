@@ -265,6 +265,8 @@ interface CostRefusal {
       readonly calls: number;
       readonly maxCostUsdPerCall: number;
       readonly usd: number;
+      /** The model the task's first call runs on. Absent from a service that predates R42, and null where no driver seats the task. */
+      readonly startingModel?: string | null;
     }>;
   };
   /** Absent from a service that predates R2; the line is then not printed. */
@@ -277,8 +279,14 @@ interface CostRefusal {
 function likelyLine(likely: CostRefusal['likely']): string | undefined {
   if (likely === undefined) return undefined;
   if (likely.kind === 'likely') return `past runs put its likely cost at $${String(Number(likely.usd.toFixed(6)))}; the worst case is what is approved`;
-  const cells = likely.short.map((c) => `${c.station} on ${c.model} (${String(c.sample)})`).join(', ');
-  return `no likely cost: fewer than ${String(likely.needed)} past tasks at ${cells}`;
+  const cells = likely.short.map((c) => `${String(c.sample)} at ${c.station} on ${c.model}`).join(', ');
+  return `no typical cost yet: that takes ${String(likely.needed)} finished tasks at each station and model, and past runs on this host have ${cells}`;
+}
+
+/** One task of the worst case: where it runs, the model its first call runs on where the host said, and its share. */
+function taskLine(task: NonNullable<CostRefusal['worstCase']['tasks']>[number]): string {
+  const model = typeof task.startingModel === 'string' ? `, starts on ${task.startingModel}` : '';
+  return `  ${task.task} (${task.station}/${task.role}${model}): ${String(task.calls)} call(s) × $${String(task.maxCostUsdPerCall)} = $${String(task.usd)}`;
 }
 
 function costRefusal(value: unknown): CostRefusal | undefined {
@@ -348,8 +356,9 @@ async function create(io: CliIo, t: Target, args: string[]): Promise<ExitCode> {
     const likely = likelyLine(unapproved.likely);
     if (likely !== undefined) io.err(likely);
     for (const task of unapproved.worstCase.tasks ?? []) {
-      io.err(`  ${task.task} (${task.station}/${task.role}): ${String(task.calls)} call(s) × $${String(task.maxCostUsdPerCall)} = $${String(task.usd)}`);
+      io.err(taskLine(task));
     }
+    io.err('this is a ceiling the runtime enforces, not an estimate: to lower it, lower a role\'s budget.maxCostUsd in the policy');
     io.err(body.approvedCostUsd === null
       ? `nothing was started; to approve it, run the same command with --approve-cost ${String(usd)}`
       : `nothing was started; --approve-cost ${String(body.approvedCostUsd)} is not that figure`);

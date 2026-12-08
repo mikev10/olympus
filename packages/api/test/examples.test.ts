@@ -78,6 +78,20 @@ describe('the shipped examples', () => {
     expect(created.status, JSON.stringify(created.body)).toBe(201);
   });
 
+  test('the refused create names, for every task of the worst case, the model its first call runs on (R42, #144)', async () => {
+    const refused = await create({
+      workspace, baseCommit: commitFixture(workspace), requestedLevel: 1, intent: 'Add hello.txt at the repository root, containing exactly the line hello.', approvedCostUsd: null,
+      artifacts: { spec: 'draft', acceptanceTests: ['acceptance.md'], verificationManifest: 'verify.json', taskGraph: 'graph.json' },
+    });
+    expect(refused.status, JSON.stringify(refused.body)).toBe(422);
+    const { worstCase } = refused.body.refusal as { worstCase: { usd: number; tasks: Array<{ station: string; usd: number; startingModel: string | null }> } };
+    const model = new StubDriver().resolveModel('standard');
+    expect(worstCase.tasks.map((t) => t.station)).toEqual(expect.arrayContaining(['spec', 'build', 'review']));
+    for (const task of worstCase.tasks) expect(task.startingModel, task.station).toBe(`${model.provider}/${model.family}/${model.model}`);
+    // The figure is the bound's own: naming a model changes no amount.
+    expect(worstCase.tasks.reduce((sum, t) => sum + t.usd, 0)).toBeCloseTo(worstCase.usd, 6);
+  });
+
   // The stub graph refuses every run above L1 for its own components, so an L2 create here would be refused
   // whatever the policy said (review: codex-7, gemini-3). The policy's cap is checked where it is enforced.
   test('cap every seated role at L1, refusing L2 for the policy\'s own cap', async () => {
