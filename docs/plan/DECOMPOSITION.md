@@ -5213,6 +5213,17 @@ is evidence that the advisory host was asked and found nothing. For pnpm,
 the stack this repository itself uses, one half of that is met by fetching
 the tool.
 
+**Done when:** on the real path, in the Docker sandbox, every auditor's
+audit whose advisory host is refused is recorded as `advisory-unreachable`
+with no connection to that host that was not refused and exactly the
+attempts its advisory request makes; the assertion fails when pnpm's
+download or npm's check for a newer npm returns to the audit's sandbox; an
+assertion holds what supplies pnpm to the install's version and to the
+binary the install's hashed package fetches, and fails when either pin
+moves alone; R84's real pnpm audit still finds its advisory; every package
+change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.
+
 ### The backlog after R43: what its merge left open
 
 Placed on 2026-12-07, after R43 merged (#362, `reviewed/R43`). R43 narrowed
