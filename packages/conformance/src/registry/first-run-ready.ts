@@ -34,7 +34,7 @@ async function standInManifest(): Promise<{ text: string; timeouts: Record<strin
 }
 
 /** A stub sandbox that records each spec it provisions, and refuses `exec` in a sandbox of `stopImage` as a provider does one past its wall clock. */
-async function recordingSandbox(stopImage: string | null): Promise<{ sandbox: SandboxProvider; specs: SandboxSpec[] }> {
+export async function recordingSandbox(stopImage: string | null): Promise<{ sandbox: SandboxProvider; specs: SandboxSpec[] }> {
   const { StubSandboxProvider } = await import('@olympus-ai/sandbox');
   const inner = new StubSandboxProvider();
   const specs: SandboxSpec[] = [];

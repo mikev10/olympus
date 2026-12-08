@@ -6,7 +6,7 @@
  * by field: a path and a code for a request problem, a payload for a transition.
  * And every one leaves nothing behind: no admission, no state, no lock.
  */
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hashedLockfile } from '@olympus-ai/adapters';
@@ -14,6 +14,7 @@ import type { RunId, TaskId } from '@olympus-ai/core';
 import type { EvidenceBundle, Vault } from '@olympus-ai/vault';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { startRun, type ComponentGraph, type RequestProblemCode, type RunOutcome } from '../src/index.js';
+import { WORKSPACE_FILE_MAX_BYTES } from '../src/workspace-file.js';
 import {
   ARTIFACTS,
   BUILDER,
@@ -199,6 +200,36 @@ describe('S1 finding 7: artifact paths', () => {
 
   test('an artifact that is not in the workspace is refused', async () => {
     await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['absent.md'] } }), 'artifacts.spec[0]', 'unreadable');
+  });
+
+  // R97 (#369): the path is held inside the workspace as the file system resolves it, not as it is spelled.
+  test('a drive-relative path is refused as absolute', async () => {
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['C:spec.md'] } }), 'artifacts.spec[0]', 'absolute');
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, verificationManifest: 'd:verify.json' } }), 'artifacts.verificationManifest', 'absolute');
+  });
+
+  test('an artifact that is a link out of the workspace, or lies under one, is refused, whichever artifact it is', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'r97-outside-'));
+    try {
+      for (const name of ['spec.md', 'acceptance.md', 'verify.json', 'graph.json', 'security.json']) await cp(join(workspace, name), join(outside, name));
+      await symlink(outside, join(workspace, 'linked'), 'junction');
+      await symlink(join(outside, 'spec.md'), join(workspace, 'linked.md'), 'file');
+      await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['linked.md'] } }), 'artifacts.spec[0]', 'escapes');
+      await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['linked/spec.md'] } }), 'artifacts.spec[0]', 'escapes');
+      await expectInvalid(await start({ artifacts: { ...ARTIFACTS, acceptanceTests: ['linked/acceptance.md'] } }), 'artifacts.acceptanceTests[0]', 'escapes');
+      await expectInvalid(await start({ artifacts: { ...ARTIFACTS, verificationManifest: 'linked/verify.json' } }), 'artifacts.verificationManifest', 'escapes');
+      await expectInvalid(await start({ artifacts: { ...ARTIFACTS, taskGraph: 'linked/graph.json' } }), 'artifacts.taskGraph', 'escapes');
+      await expectInvalid(await start({ artifacts: { ...ARTIFACTS, specParts: { security: 'linked/security.json' } } }), 'artifacts.specParts.security', 'escapes');
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  test('a directory in an artifact\'s place, and a file over the size, are refused', async () => {
+    await mkdir(join(workspace, 'folder'));
+    await writeFile(join(workspace, 'huge.md'), new Uint8Array(WORKSPACE_FILE_MAX_BYTES + 1));
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['folder'] } }), 'artifacts.spec[0]', 'unreadable');
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, acceptanceTests: ['huge.md'] } }), 'artifacts.acceptanceTests[0]', 'unreadable');
   });
 });
 

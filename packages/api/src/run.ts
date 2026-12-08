@@ -94,7 +94,8 @@ import type { BuiltGraph } from './graph.js';
 import { reachesRemote, type Integrator } from './integrate.js';
 import { unsafeComponents, type UnsafeDeclaration } from './safety.js';
 import { parseSecurityPart, type SecurityPart, type SecurityScanners } from './security.js';
-import { mergedCheckProblems, parseGraph, parseManifest, reproductionProblems, requestProblems, securityProblems, type RequestProblem } from './validate.js';
+import { mergedCheckProblems, parseGraph, parseManifest, reproductionProblems, requestProblems, securityProblems, unreadProblem, type RequestProblem } from './validate.js';
+import { readWorkspaceFile } from './workspace-file.js';
 import { boundGraph, parseDraftedGraph, seatedRolesOf, type GraphBound, type SeatedRoles } from './planning.js';
 import { suiteBindingProblems } from './verification.js';
 import { propertyAdmissionProblems } from './property.js';
@@ -477,9 +478,10 @@ interface ReadArtifact {
   readonly bytes: Uint8Array;
 }
 
-async function readArtifact(workspace: string, path: string): Promise<ReadArtifact | undefined> {
+/** An artifact of the run's base, which the runtime wrote: admission put each one there as a regular file with the bytes it hashed. */
+async function readArtifact(base: string, path: string): Promise<ReadArtifact | undefined> {
   try {
-    const bytes = await readFile(resolve(workspace, path));
+    const bytes = await readFile(resolve(base, path));
     return { admitted: { path, sha256: sha256(bytes) }, bytes };
   } catch {
     return undefined;
@@ -537,9 +539,11 @@ async function admitArtifacts(req: RunRequest, planning: Policy['planning']): Pr
   const graphBound = graphDrafted && planning !== null ? { maxBuildTasks: planning.maxBuildTasks, roles: [...planning.roles] } : null;
   const problems: RequestProblem[] = [];
   const read = async (at: string, path: string): Promise<ReadArtifact | undefined> => {
-    const artifact = await readArtifact(req.workspace, path);
-    if (artifact === undefined) problems.push({ path: at, code: 'unreadable', message: `${at}: '${path}' cannot be read from the workspace` });
-    return artifact;
+    // Held inside the workspace as the file system resolves the path, to a regular file, and to a size (R97).
+    const file = await readWorkspaceFile(req.workspace, path);
+    if (file.ok) return { admitted: { path, sha256: sha256(file.bytes) }, bytes: file.bytes };
+    problems.push(unreadProblem(at, path, file));
+    return undefined;
   };
   const readSet = async (list: 'spec' | 'acceptanceTests'): Promise<ReadArtifact[] | 'drafted'> => {
     const paths = req.artifacts[list];
@@ -1023,7 +1027,9 @@ async function overlayArtifacts(base: string, workspace: string, artifacts: unkn
   const problems: RequestProblem[] = [];
   const files: Array<{ path: string; bytes: Uint8Array }> = [];
   for (const artifact of admittedEntries(artifacts)) {
-    const bytes = await readFile(resolve(workspace, artifact.path)).catch(() => null);
+    // By the reader admission hashed it through: a file that is now a link out of the workspace has changed (R97).
+    const read = await readWorkspaceFile(workspace, artifact.path);
+    const bytes = read.ok ? read.bytes : null;
     if (bytes === null || sha256(bytes) !== artifact.sha256) {
       problems.push({ path: 'artifacts', code: 'changed', message: `${artifact.path} changed in the workspace while the run was being admitted` });
       continue;

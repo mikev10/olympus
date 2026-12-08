@@ -1,0 +1,141 @@
+The code under review is in the file
+`2026-12-08-R97-admission-reads-inside-workspace-review-bundle.txt` (SHA-256 14b2505fec1753349e8dd4f6fc4c63916035be0acfb9a62237a1455989d00fd2) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing how a service reads files named by a request from a person's
+working copy of a repository, in a TypeScript project. You have the source and
+nothing else — no design documents, no author reasoning, no prior version, no
+conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project runs coding agents over a repository and judges their work by
+files a person supplies with the request: a spec, acceptance tests, a
+verification manifest, a task graph, and some optional parts. "Admission" is
+the step that reads those files from the working copy (the "workspace"),
+hashes them, and copies their bytes into a tree the runtime owns (the "base"),
+from which every later tree is built; the spec and the tests are also handed
+to the models as text. A separate "pre-check" reads one of those files, the
+verification manifest, before any run. This change makes both read through one
+function, `readWorkspaceFile`, which resolves the path through the file
+system and refuses a file that lies outside the workspace, anything that is
+not a regular file, and a file over a fixed size, and one spelled rule,
+`workspacePathProblems`, which refuses absolute paths, paths relative to a
+Windows drive's own directory (`C:name`), and `..` segments. The host runs on
+Linux, macOS, and Windows.
+
+It must hold against a capable, motivated party trying to have the service
+read a file from outside the workspace as one of a run's files, or tie the
+service up reading something that is not an ordinary bounded file. Assume no
+deceptive intent — only that the easiest path gets taken.
+
+That party controls the artifact paths in a request, and the contents of the
+repository the workspace is a checkout of, including links committed as files
+and linked directories, before the request is made. It does not control the
+workspace path itself, which the host's operator sets; it cannot change the
+working copy while a request is being handled; and it does not control the
+components the runtime is wired with — the Vault, the sandbox provider, and
+the drivers are runtime-selected and trusted, even where a function takes one
+as an argument — and it does not control code running inside the runtime's
+own process.
+
+The invariants at stake:
+
+Fail closed. A missing required check, an absent capability, an unsupported
+stack, or a shrunken suite is a refusal, never a silent degrade and never a
+warning that lets the run continue. Here: a file the service cannot hold to
+the workspace, to a regular file, and to the size is refused before anything
+is provisioned, any model is called, or anything is recorded.
+
+An agent may not be judged by an artifact it can write. Specs and acceptance
+tests are hashed before any build and re-verified later. Here: the run is
+judged by the bytes admission read, so where they are read from is part of
+the gate.
+
+Every capability claim maps to an executable assertion that fails when the
+capability is deleted. Here: each refusal is meant to have an assertion in
+`packages/conformance/src/registry/admission-reads.ts` that fails when its
+check is removed.
+
+The mechanisms that matter most:
+
+- `readWorkspaceFile` in `packages/api/src/workspace-file.ts`: the resolved
+  path compared against the resolved workspace, then an open, a stat of the
+  open handle, and a read from that handle.
+- `workspacePathProblems` in `packages/api/src/validate.ts`: the rule on the
+  path as spelled, applied before any read.
+- The two places admission reads through it in `packages/api/src/run.ts`
+  (the first read in `admitArtifacts`, the second in `overlayArtifacts`), and
+  the pre-check's read in `packages/api/src/security-precheck.ts`.
+- The three assertions in `admission-reads.ts`, and what each would still
+  pass over.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+"a file replaced between the check and the read by a party that can write
+the working copy while the request runs, which is the operator; the content
+rules for each artifact, which are unchanged; links inside the commit's own
+tree, which `materialize` already holds to the copy."
+
+`materialize` is the function that copies a commit's tree into the base; it
+is not in the bundle. Absent work listed here is not a defect.
+
+THE QUESTION
+
+How would you get the service to read, hash, and admit bytes that are not a
+regular, bounded file inside the workspace, or get admission and the
+pre-check to answer differently about the same path, or make the service wait
+or hold more than the stated size in memory? And for the assertions: which
+realistic change to the reader or to its callers leaves all three passing
+while one of those properties is broken, and which harmless change makes one
+hang or fail?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

@@ -5374,6 +5374,16 @@ caller and the link from a repository.
 **Gate paths:** `packages/api/src/run.ts`, `packages/api/src/validate.ts`,
 and `packages/conformance/`.
 
+**Done when:** on the real path, a run whose artifact is a link out of the
+workspace, is reached through a linked directory, is a directory or a named
+pipe, or is over the stated size is refused at admission with nothing
+provisioned, no model called and no run state left; a link that stays
+inside the workspace is read; a drive-relative path is refused as absolute;
+admission and the pre-check give one manifest the same answer; deleting any
+of these checks fails an assertion; R64's assertion passes unloosened; and
+`pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass
+(D-R97-01).
+
 ### R92 — The host can name the identity its commits carry
 
 Issue [#370](https://github.com/mikev10/olympus/issues/370). Every commit the runtime makes is authored by

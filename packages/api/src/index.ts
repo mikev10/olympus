@@ -77,6 +77,7 @@ export {
 } from './observation-plan.js';
 export { GitHubCheckReader, type GitHubCheckReaderOptions } from './checks.js';
 export { GitHubBranchProtection, readinessScanner, type ReadinessScanner, type ReadinessScannerOptions } from './readiness-scan.js';
+export { WORKSPACE_FILE_MAX_BYTES } from './workspace-file.js';
 export { precheckPassed, securityPrecheck, type SecurityPrecheck, type SecurityPrecheckOptions, type SecurityPrecheckResult } from './security-precheck.js';
 export { classifyReversal, parseHunkRanges, type ChangeInverse, type CommitDiff, type HunkRange, type Reversal } from './history.js';
 export {

@@ -619,6 +619,10 @@ set for one small change: a spec, the acceptance tests, a verification
 manifest with a check that fails on the base, the spec's security part, and
 the task graph. Copy it into the working copy and name its files to `create`
 with `--spec`, `--tests`, `--security-part`, `--manifest`, and `--graph`.
+Each is a path inside the working copy and is read only from there: a file
+that is a link out of it, or lies under one, is refused, as is anything but
+a regular file and a file over 1 MiB. A link that stays inside the working
+copy is read.
 
 ### Readiness
 
