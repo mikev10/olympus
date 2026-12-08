@@ -130,7 +130,7 @@ against.
 
 ## Repository layout
 
-```
+```text
 packages/
   core/         runs, tasks, the driver contract, policy, stations
   vault/        locked artifacts, evidence bundles, run state
@@ -167,7 +167,7 @@ exact version), and a Docker daemon. Without Docker the suites fail rather
 than skip: the Vault boundary is enforced where the sandbox is mounted, and
 there is no way to observe that without a container.
 
-```
+```sh
 pnpm install
 pnpm typecheck     # every package, strict
 pnpm lint          # one ESLint configuration for the whole workspace
@@ -207,7 +207,7 @@ line is a client of that API and nothing more.
 Neither package is published to npm yet. From a checkout, build, pack, and
 install both executables into an empty directory:
 
-```
+```bash
 pnpm install
 node scripts/local-release.ts ~/olympus
 export PATH="$HOME/olympus/node_modules/.bin:$PATH"
@@ -215,7 +215,7 @@ export PATH="$HOME/olympus/node_modules/.bin:$PATH"
 
 In PowerShell:
 
-```
+```powershell
 pnpm install
 node scripts/local-release.ts $HOME\olympus
 $env:Path = "$HOME\olympus\node_modules\.bin;$env:Path"
@@ -337,6 +337,21 @@ from its cache: a model reading the repository spends most of its tokens
 there. The example gives the builder, the reviewer, and each drafter
 1000000, and each critic 200000.
 
+A role's `tier` asks for a size of model, and the driver that fills the seat
+decides which model that is:
+
+| Tier | Claude Code driver | Codex driver |
+|---|---|---|
+| `fast` | `claude-haiku-4-5` | `gpt-5.6-luna` |
+| `standard` | `claude-sonnet-5` | `gpt-5.6-terra` |
+| `deep` | `claude-opus-5-5` | `gpt-5.6-sol` |
+
+In the example the reviewer asks for `deep` and every other role for
+`standard`. A role whose `escalation` is not `none` starts on its tier and
+moves up after the failed gates the grant names, no higher than the grant's
+ceiling. An OpenAI-compatible endpoint's file names the model each tier
+sends.
+
 A run can draft its task graph too: `create --draft-plan` in place of
 `--graph`. A planner then reads the locked spec and the repository at `plan`
 and proposes the build tasks and their order; the runtime adds the review
@@ -422,7 +437,7 @@ A finding the change adds fails the run; one the base already had does not.
 by hand. Run it in your repository's working copy, naming the branch a passed
 run merges into (it is never guessed):
 
-```
+```sh
 factory-host init --base-branch <branch>
 ```
 
@@ -457,14 +472,14 @@ account, within the same per-task budgets the policy sets.
 It ends by printing the next three commands. Start the host with the model key
 and the git token set in its environment. In bash:
 
-```
+```bash
 export ANTHROPIC_API_KEY=<key> FACTORY_GIT_TOKEN=<token>
 factory-host --env-file ~/.factory/host.env
 ```
 
 In PowerShell:
 
-```
+```powershell
 $env:ANTHROPIC_API_KEY = "<key>"; $env:FACTORY_GIT_TOKEN = "<token>"
 factory-host --env-file $HOME\.factory\host.env
 ```
@@ -487,15 +502,21 @@ A file that names none is accepted, and the host prints that
 `FACTORY_ENDPOINT_KEY` is unchecked.
 Once it listens it prints one line, and stays in the foreground until Ctrl+C:
 
-```
+```text
 factory-host: listening on http://127.0.0.1:7300, admitting runs from /path/to/repo; stop with Ctrl+C
 ```
 
 In another terminal, from the repository, check the setup before the first
 run. This calls no model and spends no API credit:
 
-```
+```bash
 olympus-ai --env-file ~/.factory/host.env readiness --manifest .factory/verify.json
+```
+
+In PowerShell:
+
+```powershell
+olympus-ai --env-file $HOME\.factory\host.env readiness --manifest .factory/verify.json
 ```
 
 It runs the readiness scan (see Readiness), and first runs each security
@@ -507,12 +528,28 @@ command exits 1. A run with such a check is refused at `test-design`, after
 its spec and tests have been drafted and paid for, so raise that check's
 `timeoutMs` in `verify.json` and run the command again first.
 
+By this point, and before anything is paid for, the setup has shown that the
+install works, the host's configuration is complete, each model key is one
+its provider accepts, Docker runs a sandbox, the repository installs and its
+suite runs there, and each security check finishes. Two things are first
+exercised by a paid run. One is a model call itself, through the driver in
+its sandbox. The other is `FACTORY_GIT_TOKEN`: it is read at `integrate`,
+after every model call has been paid for, so check the token's repository and
+permissions against Configure the host before the first run.
+
 Then start the run with the `create`
 command `init` printed, which has your workspace filled in, with your intent
 in place of `<what to change>`. Its shape:
 
-```
+```bash
 olympus-ai --env-file ~/.factory/host.env create --workspace /path/to/repo --base-commit <full sha of HEAD> \
+  --level 1 --draft-spec --draft-tests --intent "<what to change>" --manifest .factory/verify.json --graph .factory/graph.json
+```
+
+In PowerShell:
+
+```powershell
+olympus-ai --env-file $HOME\.factory\host.env create --workspace C:\path\to\repo --base-commit <full sha of HEAD> `
   --level 1 --draft-spec --draft-tests --intent "<what to change>" --manifest .factory/verify.json --graph .factory/graph.json
 ```
 
@@ -523,8 +560,26 @@ olympus-ai --env-file ~/.factory/host.env create --workspace /path/to/repo --bas
 The first `create` starts nothing. It checks everything it can refuse a run
 for, the manifest and the tool grants included, and then prints the run's
 worst-case cost: the most it could spend, in US dollars, if every task used
-every call and every retry its role's `budget` allows. Approve that exact
-figure by running the same command again with `--approve-cost <usd>`.
+every call and every retry its role's `budget` allows. Under the total it
+prints one line for each task: its station and role, the model its first
+call runs on, the most calls it can make, and the ceiling of each call.
+Approve that exact figure by running the same command again with
+`--approve-cost <usd>`.
+
+The figure is a ceiling the runtime enforces, not an estimate: a call is
+stopped at its role's `maxCostUsd`. The run this project built its own first
+feature with was approved at $42 and spent $1.23
+([docs/proof/r36/my-recipes.md](docs/proof/r36/my-recipes.md)); that is one
+run, not a typical cost. Once five tasks have finished at each station and
+model, `create` prints a typical cost from them beside the ceiling, and
+until then it says there is none yet. To lower the ceiling:
+
+- lower a role's `budget.maxCostUsd` in the policy, which lowers every call
+  that role makes;
+- supply the spec or the tests (`--spec`, `--tests`) instead of drafting
+  them, which removes that station's drafter and critic calls;
+- keep `concurrency.maxConflictRetries` at 0, as the example does: each
+  retry it allows adds a rebuild of every build task.
 
 Then follow it with `olympus-ai status <run id>` or `events <run id>`. When
 `status` shows the run awaiting approval, pass the gate with
@@ -551,7 +606,7 @@ The other commands:
 | `findings` | Every located review, critic, and nightly finding, and whether it is open, addressed, or dismissed. |
 | `dismiss-finding <finding id> --cause <cause>` | Records that a finding will not be worked, with a cause and no text. |
 | `telemetry <run id>...` | A finished run as OTLP/JSON traces and metrics, printed or sent to a collector. |
-| `readiness [--revision <rev>] [--manifest <path>]` | The autonomy ceiling the repository supports at a commit, and with `--manifest`, whether each security check finishes inside its timeout (see Readiness). |
+| `readiness [--revision <rev>] [--manifest <path>] [--json]` | The autonomy ceiling the repository supports at a commit and what to fix to raise it, and with `--manifest`, whether each security check finishes inside its timeout (see Readiness). |
 
 A run is built over the tree of `--base-commit` as git stores it, never over
 the working copy: nothing uncommitted, untracked, or ignored there (a `.env`,
@@ -579,8 +634,14 @@ with `--spec`, `--tests`, `--security-part`, `--manifest`, and `--graph`.
 
 `olympus-ai readiness [--revision <rev>]` asks the host to scan
 `FACTORY_REPOSITORY` at a revision (default `HEAD`) and prints the highest
-autonomy level the repository can support, with every probe's outcome and
-the probe that holds the ceiling. The scan installs and runs the repository's
+autonomy level the repository can support, the probe that holds the ceiling
+there, and what to fix to reach each level above it: every probe the ceiling
+reads that is not supported, with the reason the scan recorded. Probes the
+ceiling does not read, such as the linter, are listed apart. `--json` prints
+the whole report instead, every probe with the command it ran and what was
+observed. The reasons hold output of the repository's own tools, so the
+summary removes terminal control sequences from them; the JSON holds them as
+recorded. The scan installs and runs the repository's
 checks in sandboxes and takes minutes. A scan calls no model and spends no
 API credit: every probe's outcome is computed from what the runtime observes.
 It writes nothing.
@@ -616,7 +677,8 @@ the level as before; the lower of the two binds.
 
 With `--manifest <path>`, naming a verification manifest in the working copy
 as `create` does, the host first runs each security check the manifest pins
-once over the commit's tree and prints what each did under `securityChecks`:
+once over the commit's tree and prints what each did, a line for each in the
+summary and under `securityChecks` with `--json`:
 `finished` with how long it took and how many findings the commit already
 holds, `unreadable` for a report the runtime could not read, or `no-result`
 with the reason for a scan that was stopped at its timeout or could not run.
