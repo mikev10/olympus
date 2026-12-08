@@ -16,9 +16,9 @@
  * declared for its kind (I4). A scan that did not finish, or whose report
  * could not be read, is said to be that, never clean (I5).
  */
-import { mkdtemp, open, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, posix, relative, resolve, sep, win32 } from 'node:path';
+import { join } from 'node:path';
 import type { SecurityCheckKind } from '@olympus-ai/integrity';
 import { materialize } from '@olympus-ai/readiness';
 import type { BuiltGraph } from './graph.js';
@@ -26,7 +26,8 @@ import { removeDependencyTrees } from '@olympus-ai/adapters';
 import { adapterSetOf } from './run.js';
 import { scanTree } from './scan.js';
 import { isSecurityCheck, scannerFor } from './security.js';
-import { parseManifest, securityProblems, type RequestProblem } from './validate.js';
+import { parseManifest, securityProblems, unreadProblem, workspacePathProblems, type RequestProblem } from './validate.js';
+import { readWorkspaceFile } from './workspace-file.js';
 
 /** What one security check did, as the runtime observed it. No field is a model's or a scanner's own account (I2). */
 export type SecurityPrecheckResult = {
@@ -78,54 +79,14 @@ export function precheckPassed(precheck: Extract<SecurityPrecheck, { ok: true }>
 function pathProblems(path: string): RequestProblem[] {
   const at = 'manifest';
   if (path.trim() === '') return [{ path: at, code: 'empty', message: `${at} must be a non-empty workspace-relative path` }];
-  const problems: RequestProblem[] = [];
-  if (posix.isAbsolute(path) || win32.isAbsolute(path)) problems.push({ path: at, code: 'absolute', message: `${at}: '${path}' is absolute; the manifest's path is workspace-relative` });
-  // `C:verify.json` is relative to a drive's own directory, never to the workspace.
-  else if (/^[A-Za-z]:/u.test(path)) problems.push({ path: at, code: 'absolute', message: `${at}: '${path}' names a drive; the manifest's path is workspace-relative` });
-  if (path.split(/[\\/]/).includes('..')) problems.push({ path: at, code: 'escapes', message: `${at}: '${path}' contains a '..' segment and could leave the workspace` });
-  return problems;
+  // Admission's own function for an artifact's path, so the two spell one rule (R97).
+  return workspacePathProblems(at, path, "the manifest's path is workspace-relative");
 }
 
-/** More than any manifest: a file past it is refused unread, so a request cannot have the host hold an arbitrary file in memory. */
-export const MANIFEST_MAX_BYTES = 1024 * 1024;
-
-/**
- * The manifest's text, read from inside the workspace as the file system
- * resolves the path, not as it is spelled: a link, the file's own or a
- * directory's on the way, that leads out of the workspace is refused, and so
- * is anything but a regular file of at most `MANIFEST_MAX_BYTES`. The size is
- * read from the handle the bytes are then read from.
- */
+/** The manifest's text, read as admission reads a run's artifacts and refused where admission refuses one (R97). */
 async function readManifest(checkout: string, path: string): Promise<{ ok: true; text: string } | { ok: false; problem: RequestProblem }> {
-  const unreadable = (why: string): { ok: false; problem: RequestProblem } =>
-    ({ ok: false, problem: { path: 'manifest', code: 'unreadable', message: `manifest: '${path}' cannot be read from the workspace${why}` } });
-  let root: string;
-  let file: string;
-  try {
-    root = await realpath(checkout);
-    file = await realpath(resolve(checkout, path));
-  } catch {
-    return unreadable('');
-  }
-  const inside = relative(root, file);
-  if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
-    return { ok: false, problem: { path: 'manifest', code: 'escapes', message: `manifest: '${path}' is a link, or lies under one, that leads out of the workspace` } };
-  }
-  try {
-    const handle = await open(file, 'r');
-    try {
-      const stat = await handle.stat();
-      if (!stat.isFile()) return unreadable(': it is not a regular file');
-      if (stat.size > MANIFEST_MAX_BYTES) return unreadable(`: it is ${String(stat.size)} bytes, and a manifest is at most ${String(MANIFEST_MAX_BYTES)}`);
-      const bytes = Buffer.alloc(stat.size);
-      const { bytesRead } = await handle.read(bytes, 0, stat.size, 0);
-      return { ok: true, text: new TextDecoder().decode(bytes.subarray(0, bytesRead)) };
-    } finally {
-      await handle.close();
-    }
-  } catch {
-    return unreadable('');
-  }
+  const read = await readWorkspaceFile(checkout, path);
+  return read.ok ? { ok: true, text: new TextDecoder().decode(read.bytes) } : { ok: false, problem: unreadProblem('manifest', path, read) };
 }
 
 export async function securityPrecheck(options: SecurityPrecheckOptions): Promise<SecurityPrecheck> {

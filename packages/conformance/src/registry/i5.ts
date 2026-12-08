@@ -48,6 +48,7 @@ import { R41_I5 } from './enforcement-record.js';
 import { R58_I5 } from './refusals.js';
 import { R36B_I5 } from './init.js';
 import { R64_I5 } from './first-run-ready.js';
+import { R97_I5 } from './admission-reads.js';
 import { R55_I5, R65_I5 } from './startup-key.js';
 import { R29_I5 } from './stacks.js';
 import { R25_ASSERTIONS } from './property.js';
@@ -114,6 +115,8 @@ export const I5: InvariantEntry = {
     ...R36B_I5,
     // R64: the security checks are run once before any run, and init offers a second family without seating it.
     ...R64_I5,
+    // R97: admission reads a run's artifacts only from inside the workspace.
+    ...R97_I5,
     ...R55_I5,
     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
     ...R65_I5,

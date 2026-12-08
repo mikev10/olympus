@@ -13,6 +13,7 @@
  * the graph `build` schedules are the ones validated here.
  */
 import { isAbsolute, posix, win32 } from 'node:path';
+import type { WorkspaceFileRead } from './workspace-file.js';
 import { isAutonomyLevel, REVIEWING_ROLES, SEAT_TASK_IDS, SECURITY_SEAT_SUFFIX, securitySeatId } from '@olympus-ai/core';
 import type { RoleId, RunId, Task, TaskGraph, TaskId } from '@olympus-ai/core';
 import type { SecurityScanner } from '@olympus-ai/adapters';
@@ -211,6 +212,30 @@ export function requestProblems(req: RequestFields): RequestProblem[] {
  * tests need the spec's run-requirements part, admitted with a supplied spec,
  * and carry their own acceptance manifest, so a supplied one is not named.
  */
+/**
+ * Why a path is not one inside the workspace, as it is spelled: absolute,
+ * relative to a drive's own directory (`C:name`), or holding a `..`
+ * segment. One rule for a run's artifacts and the pre-check's manifest
+ * (R97). What the file system makes of a path that passes is
+ * `readWorkspaceFile`'s to hold.
+ */
+export function workspacePathProblems(at: string, path: string, rule: string): RequestProblem[] {
+  const problems: RequestProblem[] = [];
+  if (posix.isAbsolute(path) || win32.isAbsolute(path)) problems.push({ path: at, code: 'absolute', message: `${at}: '${path}' is absolute; ${rule}` });
+  // `C:spec.md` resolves against that drive's current directory, never against the workspace.
+  else if (/^[A-Za-z]:/u.test(path)) problems.push({ path: at, code: 'absolute', message: `${at}: '${path}' names a drive; ${rule}` });
+  if (path.split(/[\\/]/).includes('..')) problems.push({ path: at, code: 'escapes', message: `${at}: '${path}' contains a '..' segment and could leave the workspace` });
+  return problems;
+}
+
+/** A refusal to read a file of the workspace, in the words admission and the pre-check both give it (R97). */
+export function unreadProblem(at: string, path: string, refused: Extract<WorkspaceFileRead, { ok: false }>): RequestProblem {
+  const message = refused.code === 'escapes'
+    ? `${at}: '${path}' is a link, or lies under one, that leads out of the workspace`
+    : `${at}: '${path}' cannot be read from the workspace${refused.why === '' ? '' : `: ${refused.why}`}`;
+  return { path: at, code: refused.code, message };
+}
+
 function artifactProblems(artifacts: unknown, report: Report): void {
   if (typeof artifacts !== 'object' || artifacts === null) {
     report('artifacts', 'missing', 'artifacts must name the spec, the acceptance tests, the verification manifest, and the task graph');
@@ -223,8 +248,7 @@ function artifactProblems(artifacts: unknown, report: Report): void {
       report(at, 'empty', `${at} must be a non-empty workspace-relative path`);
       return;
     }
-    if (posix.isAbsolute(path) || win32.isAbsolute(path)) report(at, 'absolute', `${at}: '${path}' is absolute; artifact paths are workspace-relative`);
-    if (path.split(/[\\/]/).includes('..')) report(at, 'escapes', `${at}: '${path}' contains a '..' segment and could leave the workspace`);
+    for (const problem of workspacePathProblems(at, path, 'artifact paths are workspace-relative')) report(problem.path, problem.code, problem.message);
     if (seen.has(path)) report(at, 'duplicate', `${at}: '${path}' is listed twice`);
     seen.add(path);
   };
