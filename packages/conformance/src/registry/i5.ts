@@ -37,6 +37,7 @@ import { ADAPTER_REFUSAL_ENFORCED_AT_ADMISSION, CHECK_COMMAND_HAS_A_GRAMMAR, MIS
 import { INDETERMINATE_PROBE_LOWERS, UNSUPPORTED_STACK_REFUSES, REFUSAL_NAMES_THE_BOUNDING_TERM } from './readiness.js';
 import { R20_I5 } from './roles.js';
 import { R13A_I5, R84_NIGHTLY_I5 } from './nightly.js';
+import { R87_I5 } from './audit-egress.js';
 import { R34_I5 } from './install.js';
 import { R62_I5 } from './install-reuse.js';
 import { R43_I5 } from './readiness-install.js';
@@ -147,6 +148,8 @@ export const I5: InvariantEntry = {
     // R84: pnpm 12's install is frozen and asks a failing registry once; its audit's failed request is read from standard error.
     ...R84_I5,
     ...R84_NIGHTLY_I5,
+    // R87: an audit's sandbox asks its advisory host for the advisories and for nothing else.
+    ...R87_I5,
     ...R40_I5,
     ...R8A_I5,
     ...R8B_I5,

@@ -191,7 +191,7 @@ function round(result: Awaited<ReturnType<typeof probe>>, index: number): Round 
  * the one step with a network, and nothing of a workspace exists yet. The
  * fetch is corepack's, checked against the hash the declaration carries.
  */
-async function withPnpm<T>(body: (installer: Installer, volume: string) => Promise<T>): Promise<T> {
+export async function withPnpm<T>(body: (installer: Installer, volume: string) => Promise<T>): Promise<T> {
   const { PNPM_INSTALLER } = await adapters();
   const [corepack, pnpm] = PNPM_INSTALLER.steps[0];
   if (corepack !== 'corepack' || pnpm === undefined) throw new Error(`R84: pnpm's install does not start through corepack: ${PNPM_INSTALLER.steps[0].join(' ')}`);
