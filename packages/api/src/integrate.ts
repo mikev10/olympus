@@ -187,8 +187,8 @@ const WORKFLOWS_DIR = '.github/workflows/';
  * neither the permission nor the files (measured for R42,
  * `docs/proof/r42/github-answers.md`). So a 403 for a change that writes a
  * workflow file names the permission to check and the files, and keeps
- * GitHub's answer whole: a 403 has other causes, and the answer is what
- * tells them apart. Removing a workflow file was accepted without the
+ * GitHub's answer as `#call` recorded it, its first 300 characters: a 403
+ * has other causes, and the answer is what tells them apart. Removing a workflow file was accepted without the
  * permission, so a change that only removes one is left as it was, as is
  * every other failure.
  */
