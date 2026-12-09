@@ -623,9 +623,10 @@ async function admitArtifacts(req: RunRequest, planning: Policy['planning']): Pr
   if (!graphDrafted) parsed('artifacts.taskGraph', req.artifacts.taskGraph);
   parsed('artifacts.acceptanceManifest', req.artifacts.acceptanceManifest);
   if (req.artifacts.observationPlan !== 'draft') parsed('artifacts.observationPlan', req.artifacts.observationPlan);
-  parsed('artifacts.specParts.security', parts.security);
-  parsed('artifacts.specParts.runRequirements', parts.runRequirements);
-  parsed('artifacts.specParts.questions', parts.questions);
+  // The request's own fields only: what validation checked and the count counted (review, gemini-5).
+  for (const key of ['security', 'runRequirements', 'questions'] as const) {
+    if (Object.hasOwn(parts, key)) parsed(`artifacts.specParts.${key}`, parts[key]);
+  }
   const read = await readArtifacts(req.workspace, named);
   if (!read.ok) return { ok: false, problems: read.problems };
   const file = (at: string): ReadArtifact | undefined => {

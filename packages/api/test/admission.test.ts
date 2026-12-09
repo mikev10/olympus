@@ -313,6 +313,13 @@ describe('R103: a request is bounded as a whole', () => {
     await expectInvalid(await start({ artifacts: { ...ARTIFACTS, specParts: { ...ARTIFACTS.specParts, questions: 'draft' } } }), 'artifacts.specParts.questions', 'unreadable');
   });
 
+  // Review fix, gemini-5: what is read is what was validated and counted, the request's own fields, as JSON can only give.
+  test('a spec part the request does not hold as its own field is neither read nor counted', async () => {
+    const inherited = Object.assign(Object.create({ questions: 'absent.md' }) as Record<string, string>, { security: 'security.json' });
+    const outcome = await start({ artifacts: { ...ARTIFACTS, specParts: inherited } });
+    if (!outcome.ok && outcome.reason === 'invalid-request') expect(outcome.problems.map((p) => p.path)).not.toContain('artifacts.specParts.questions');
+  });
+
   test('two files with the same bytes are two files', async () => {
     await writeFile(join(workspace, 'copy.md'), await readFile(join(workspace, 'spec.md')));
     await expect(admit({ artifacts: { ...ARTIFACTS, spec: ['spec.md', 'copy.md'] } })).resolves.toMatchObject({ ok: true });
