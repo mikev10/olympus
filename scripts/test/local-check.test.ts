@@ -417,6 +417,16 @@ describe('the entries a changed package can affect (#289)', () => {
       expect(chooseEntries({ ...given, named: [VAULT], reachOf: { [VAULT]: [VAULT] }, own: ['src/kit/unused.ts'], reached: true })).toEqual(refused);
     });
 
+    test('a changed package given no list of the packages built on it is refused, since what the change reaches is not known', () => {
+      const refused = { ok: false, affected: [], note: `the packages built on ${BENCHMARK} were not given, so what the change reaches is not known` };
+      expect(chooseEntries({ ...given, named: [VAULT, BENCHMARK], reachOf: { [VAULT]: [VAULT] } })).toEqual(refused);
+      expect(chooseEntries({ ...given, named: [VAULT, BENCHMARK], reachOf: { [VAULT]: [VAULT] }, reached: true })).toEqual(refused);
+    });
+
+    test('a changed package is reached by its own change even when the list of packages built on it leaves it out', () => {
+      expect(chooseEntries({ ...given, named: [VAULT], reachOf: { [VAULT]: [] }, reached: true })).toEqual({ ok: true, affected: ['I1.far'], note: '1 of 4 chosen' });
+    });
+
     test('a changed file of the registry chooses the entries that reach it when the reached entries are asked for too', () => {
       expect(chooseEntries({ ...given, named: [], reachOf: {}, own: ['src/kit/assert.ts'], reached: true })).toEqual({ ok: true, affected: ['I4.plain'], note: '1 of 4 chosen' });
     });

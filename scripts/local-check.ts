@@ -423,7 +423,7 @@ export interface ChoiceInputs {
   readonly sources: Readonly<Record<string, RegistrySource>>;
   /** The changed packages, the conformance package left out. */
   readonly named: readonly string[];
-  /** Each of `named` with every package built on it (`dependents`), the conformance package left out. */
+  /** Each of `named` with every package built on it (`dependents`), the conformance package left out; a package of `named` with no key here is refused. */
   readonly reachOf: Readonly<Record<string, readonly string[]>>;
   /** The changed files of the conformance package, relative to it, with forward slashes. */
   readonly own: readonly string[];
@@ -449,13 +449,19 @@ export function chooseEntries(inputs: ChoiceInputs): { ok: boolean; affected: st
   if (unplaced.length > 0 && ids.length === 0) {
     return { ok: false, affected: [], note: `no entry is known to reach ${unplaced.join(', ')}, and no registry id was named; name the entries the change touches` };
   }
-  const reach = [...new Set(named.flatMap((pkg) => reachOf[pkg] ?? [pkg]))];
+  // A changed package with no list of what is built on it is refused, not read as reaching itself alone (fail closed).
+  const unknown = named.filter((pkg) => !Object.hasOwn(reachOf, pkg));
+  if (unknown.length > 0) {
+    return { ok: false, affected: [], note: `the packages built on ${unknown.join(', ')} were not given, so what the change reaches is not known` };
+  }
+  const reachFrom = (pkg: string): string[] => [...new Set([pkg, ...(reachOf[pkg] ?? [])])];
+  const reach = [...new Set(named.flatMap(reachFrom))];
   const all = affectedIds(listed, sources, reach, ownSources);
   const direct = [...new Set([...affectedIds(listed, ownText(sources), named), ...affectedIds(listed, sources, [], ownSources)])];
   const affected = reached ? all : direct;
   // Per package, over the ids some file holds: an id no file holds is chosen for every change, and so for no package.
   const held = listed.filter((id) => Object.values(sources).some((source) => holds(source.text, id)));
-  const unchosen = named.filter((pkg) => (reached ? affectedIds(held, sources, reachOf[pkg] ?? [pkg]) : affectedIds(held, ownText(sources), [pkg])).length === 0);
+  const unchosen = named.filter((pkg) => (reached ? affectedIds(held, sources, reachFrom(pkg)) : affectedIds(held, ownText(sources), [pkg])).length === 0);
   const left = notRunHere(all, affected, ids).length;
   return { ok: true, affected, note: choiceNote({ chosen: affected.length, listed: listed.length, left, named, unchosen, unplaced }) };
 }
