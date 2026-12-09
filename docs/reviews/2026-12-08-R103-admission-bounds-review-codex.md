@@ -1,3 +1,19 @@
+# External review of R103, codex, 2026-12-08
+
+The Codex family's review of R103 (admission bounds how many artifacts a request names and how many bytes it reads). Its findings are triaged, with the Gemini review's, in `2026-12-08-R103-admission-bounds-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-3 (a path named `draft` skipped for fields that cannot be drafted) is gemini-1; codex-5 (no assertion on concurrency, retention, early stop, or the overlay) is gemini-2; codex-7 (the `'spec'` substring check) is gemini-3; codex-1 (the zero-file-id fallback misses hard links) pairs with gemini-7 (the same fallback misses case). codex-2, codex-4 and codex-6 were raised by Codex alone.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-R103-admission-bounds-review-bundle.txt`, SHA-256 `ee0350e29c00707bea63db03e687417b3df6e6472679255ab6acf5c8959ee5e3` (the manifest's `bundleSha256`), base `a776f30` (`reviewed/R97`), head `6c42765` (the unit branch's tip when R103 was shipped as #405). It held every changed file under `packages/`, the changeset and `README.md`, each new file in full and each modified one as a function-context diff; `docs/decisions/`, `docs/reviews/` and `docs/plan/` were excluded by construction. Prompt: `2026-12-08-R103-admission-bounds-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated it had no prior project context and performed no lookups or test execution. This is a self-report and cannot be verified independently.
+- **Coverage, and any gap:** items 1, 3 (sparse arrays, the case probe), 4 (sparse arrays as the language-level issue), 5 (the resource assertions), 6 and 7 were answered. Item 2 was answered in the negative ("not wholly tautological").
+- **Citations:** line numbers refer to positions in the bundle's diffs, not the repository; the triage located each cited construct by name.
+
+---
+
 BASE: a776f30
 HEAD: 6c42765
 packages/conformance/src/registry/i5.ts

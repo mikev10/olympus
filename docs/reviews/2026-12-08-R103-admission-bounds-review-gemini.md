@@ -1,3 +1,19 @@
+# External review of R103, gemini, 2026-12-08
+
+The Gemini family's review of R103 (admission bounds how many artifacts a request names and how many bytes it reads). Its findings are triaged, with the Codex review's, in `2026-12-08-R103-admission-bounds-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition; the pre-run listing is the manifest's `cleanRoom`. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, and not a name Google's API service reported.
+- **Cross-family agreement:** gemini-1 (a path named `draft` skipped for fields that cannot be drafted) is codex-3; gemini-2 (resource properties and several count and duplicate regressions unasserted) is codex-5; gemini-3 (the `'spec'` substring check) is codex-7; gemini-7 (the zero-file-id fallback misses case) pairs with codex-1 (the same fallback misses hard links). gemini-4, gemini-5 and gemini-6 were raised by Gemini alone.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-R103-admission-bounds-review-bundle.txt`, SHA-256 `ee0350e29c00707bea63db03e687417b3df6e6472679255ab6acf5c8959ee5e3` (the manifest's `bundleSha256`), base `a776f30` (`reviewed/R97`), head `6c42765` (the unit branch's tip when R103 was shipped as #405). It held every changed file under `packages/`, the changeset and `README.md`, each new file in full and each modified one as a function-context diff; `docs/decisions/`, `docs/reviews/` and `docs/plan/` were excluded by construction. Prompt: `2026-12-08-R103-admission-bounds-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated none of either. This is a self-report and cannot be verified independently.
+- **Coverage, and any gap:** items 1, 2 (the message check), 3 (the `draft` refusal with an empty problem list), 6 and 7 were answered. Item 4 (language escape hatches) was answered only through gemini-5 (prototype-inherited properties). Item 5 was not addressed separately.
+- **Citations:** line numbers refer to positions in the bundle's diffs, not the repository; the triage located each cited construct by name.
+
+---
+
 a776f30
 6c42765
 packages/conformance/src/registry/i5.ts
