@@ -78,7 +78,7 @@ export interface GitHubIntegratorOptions {
   /** `owner/name`. */
   readonly repository: string;
   readonly baseBranch: string;
-  /** A fine-grained token scoped to `repository`: contents and pull requests, read and write (D-I1b-06). */
+  /** A fine-grained token scoped to `repository`: contents and pull requests, read and write (D-I1b-06), and workflows where a run may add or edit a workflow file (D-R42-04). */
   readonly token: string;
   /** Defaults to `https://api.github.com`. */
   readonly apiBase?: string;

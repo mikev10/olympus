@@ -262,8 +262,31 @@ For GitHub, use a fine-grained token restricted to `FACTORY_GIT_REPOSITORY` with
 does not push commits directly to the base branch. It creates a `factory/<run-id>`
 branch through the Git Data API, opens a pull request against
 `FACTORY_GIT_BASE_BRANCH`, and merges that pull request after the required human
-approval. The base branch must already exist on GitHub, and its protection rules must allow
-the token to create the run branch and merge the pull request. The repository must allow merge
+approval. The base branch must already exist on GitHub, and its protection rules
+must allow the token to merge the pull request. Creating the run branch is governed
+by the rules whose pattern matches `factory/<run-id>`, and by no other: a rule on
+the base branch alone does not stop it, and a rule that restricts creating
+`factory/**` branches does. The
+repository must allow merge commits, and the base branch must not require linear
+history, because integration uses a two-parent merge commit.
+
+That token reaches the whole repository, not one branch. It can write to every
+branch no rule protects, `main` included, whichever branch the runtime is pointed
+at. For a first trial, create a throwaway `olympus-trial` branch, push it to
+GitHub, and use it as the base instead of an important `main` branch. That keeps
+the runtime's merges off `main`; it does not keep the token off it, so protect
+`main` with a rule first, or run the trial in a scratch repository. Check out the
+base branch before taking the `--base-commit` SHA, and do not push to it while a
+run is in flight: integration checks that its GitHub head is still the commit the
+run started from, both when opening and when merging the pull request.
+
+A run whose accepted change adds or edits a file under `.github/workflows/` needs
+**Workflows: Read and write** on the token as well. Without it GitHub refuses the
+change when `integrate` writes it, with `403 Resource not accessible by personal
+access token`, and by then every gate has passed and the run's models are paid
+for. Removing a workflow file, and changing any other file under `.github/`, need
+no more than Contents. Grant Workflows only where runs are meant to change
+workflow files: a token that holds it can rewrite the repository's CI. The repository must allow merge
 commits, and the base branch must not require linear history, because integration uses a
 two-parent merge commit. For a first trial, create a throwaway `olympus-trial` branch, push it to
 GitHub, and use it as the base instead of an important `main` branch. Check out that branch before

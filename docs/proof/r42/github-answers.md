@@ -1,0 +1,42 @@
+# R42 proof: what GitHub answers a token with Contents and Pull requests
+
+Two questions the token text rested on were measured against GitHub on
+2026-12-09 (UTC), with `github-probe.mjs` in this directory. The run is
+evidence beside the unit's assertions, never in place of them.
+
+| | |
+|---|---|
+| Repository | a private scratch repository, default branch `main`, on a plan that enforces rulesets |
+| Token | fine-grained, restricted to that repository: Contents read and write, Pull requests read and write, Metadata read. No Workflows |
+| Ruleset on `main` | restricts creation, update, and deletion of the default branch |
+| Ruleset on `blocked/**` | restricts creation |
+| Calls | the ones `integrate` makes: `POST /git/blobs`, `/git/trees`, `/git/commits`, `/git/refs` |
+
+Each attempt builds one commit over `main`'s head and creates a branch at it.
+
+| Attempt | Where it stopped | GitHub's answer |
+|---|---|---|
+| An ordinary file, branch `factory/probe-…` (no rule matches the name) | nowhere | `201` at every call |
+| An ordinary file, branch `blocked/probe-…` (the creation rule matches) | `POST /git/refs` | `422 Reference update failed` |
+| Add `.github/workflows/olympus-probe.yml` | `POST /git/trees` | `403 Resource not accessible by personal access token` |
+| Edit `.github/workflows/existing.yml` | `POST /git/trees` | `403 Resource not accessible by personal access token` |
+| Remove `.github/workflows/existing.yml` | nowhere | `201` at every call |
+| Add `.github/olympus-probe.txt` | nowhere | `201` at every call |
+
+What follows from it:
+
+- A workflow file added or edited needs the Workflows permission through the
+  Git Data API, as it does on a push. GitHub refuses when the tree is
+  created, before any branch exists. Removing one does not need it, and
+  neither does another file under `.github/`.
+- The rule on the base branch does not govern creating the run branch. Only
+  a rule whose pattern matches the new branch's name does.
+
+Not measured: a classic branch protection rule in place of a ruleset, a
+ruleset bypass list, a repository owned by an organization, and merging the
+pull request under a rule on the base branch.
+
+To run it again, set `PROBE_TOKEN` and `PROBE_REPO` (`owner/name`) and run
+`node docs/proof/r42/github-probe.mjs`. The edit and remove attempts need a
+file at `.github/workflows/existing.yml` on the default branch. It deletes
+every branch it creates and never writes to the default branch.
