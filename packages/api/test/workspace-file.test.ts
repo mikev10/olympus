@@ -81,6 +81,7 @@ describe('readWorkspaceFile', () => {
     const identity = async (path: string): Promise<string> => {
       const read = await readWorkspaceFile(workspace, path);
       if (!read.ok) throw new Error(`${path} was refused: ${read.why}`);
+      if (read.identity === null) throw new Error(`${path} has no file id on this file system`);
       return read.identity;
     };
     const one = await identity('real/spec.md');

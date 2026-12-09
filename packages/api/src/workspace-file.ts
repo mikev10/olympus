@@ -20,10 +20,12 @@ export type WorkspaceFileRead =
   /**
    * `identity`: the file read, by the device and file id of the handle the
    * bytes were read from, so two names for one file, however spelled or
-   * linked, give one identity (R103, D-R103-03). Where the file system gives
-   * no file id, it is the resolved path.
+   * linked, give one identity (R103, D-R103-03). `null` where the file system
+   * gives no file id: a resolved path would tell a hard link, or another case
+   * of the name, from the file, so the reader claims no identity at all
+   * (review, codex-1 and gemini-7).
    */
-  | { readonly ok: true; readonly bytes: Uint8Array; readonly identity: string }
+  | { readonly ok: true; readonly bytes: Uint8Array; readonly identity: string | null }
   /** `escapes`: a link, the file's own or a directory's on the way, leads out of the workspace. `unreadable`: anything else, with the reason where there is one to give. */
   | { readonly ok: false; readonly code: 'escapes' | 'unreadable'; readonly why: string };
 
@@ -72,7 +74,7 @@ export async function readWorkspaceFile(workspace: string, path: string): Promis
         if (bytesRead === 0) break;
         read += bytesRead;
       }
-      const identity = facts.ino === 0n ? `path:${file}` : `file:${String(facts.dev)}:${String(facts.ino)}`;
+      const identity = facts.ino === 0n ? null : `file:${String(facts.dev)}:${String(facts.ino)}`;
       return { ok: true, bytes: bytes.subarray(0, read), identity };
     } finally {
       await handle.close();

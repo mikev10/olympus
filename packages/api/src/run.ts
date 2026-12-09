@@ -552,7 +552,7 @@ const ARTIFACT_READS_AT_ONCE = 4;
  * are spelled or linked, is refused at its second name (R103, #395).
  */
 async function readArtifacts(workspace: string, named: readonly NamedArtifact[]): Promise<{ ok: true; files: ReadonlyMap<string, HashedArtifact> } | { ok: false; problems: RequestProblem[] }> {
-  const outcomes: Array<{ readonly ok: true; readonly identity: string } | Extract<WorkspaceFileRead, { ok: false }> | undefined> = [];
+  const outcomes: Array<{ readonly ok: true; readonly identity: string | null } | Extract<WorkspaceFileRead, { ok: false }> | undefined> = [];
   const hashed: Array<HashedArtifact | undefined> = [];
   let next = 0;
   let total = 0;
@@ -586,6 +586,11 @@ async function readArtifacts(workspace: string, named: readonly NamedArtifact[])
     if (outcome === undefined) return;
     if (!outcome.ok) {
       problems.push(unreadProblem(entry.at, entry.path, outcome));
+      return;
+    }
+    // A file with no identity could be another name for one already read, and nothing here could tell (review, codex-1 and gemini-7).
+    if (outcome.identity === null) {
+      problems.push(unreadProblem(entry.at, entry.path, { ok: false, code: 'unreadable', why: 'its file system gives it no file id, so another name for the same file could not be found' }));
       return;
     }
     const earlier = first.get(outcome.identity);
