@@ -3549,6 +3549,20 @@ not the publish.
 
 - Claim the scope before anything depends on it, set `5.0.0`, and publish from CI
   with provenance.
+- **One version for everything published** (A-R46-01). `olympus-ai` and every
+  `@olympus-ai/*` package release at the same version, starting at `5.0.0`,
+  as one fixed group in `.changeset/config.json`. Left as it is, the release
+  tool computes `olympus-ai@5.0.0` beside `@olympus-ai/*@0.1.0`, and a
+  person installs the CLI and the host as a pair.
+- **The pending changesets are made releasable first.** On `v2` at 0bfec26
+  `changeset status` refuses them, so no version can be computed: a
+  changeset names a private package beside a public one, and four name
+  `@olympus-ai/cli`, which is not a package.
+- **A rehearsal before `5.0.0`.** `5.0.0-rc.0` is published first, under the
+  `rc` tag, installed from the registry into an empty directory, and driven
+  the way R35's test drives the packed tarballs. `5.0.0` follows only when
+  that passes. A published version can never be replaced, and `latest` for
+  `olympus-ai` stays on v1's `4.5.16` until `5.0.0` itself.
 
 **Out of scope:** a release cadence.
 
