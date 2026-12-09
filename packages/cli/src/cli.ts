@@ -545,14 +545,14 @@ function summaryLines(value: unknown): SummaryLines | null {
  * below stays the host's (I9).
  */
 function summaryIsOf(summary: SummaryLines, report: Record<string, unknown>): boolean {
-  if (summary.commit !== report['commit']) return false;
-  const ceiling = report['ceiling'];
+  if (summary.commit !== report.commit) return false;
+  const ceiling = report.ceiling;
   if (typeof ceiling !== 'object' || ceiling === null) return false;
   const { level, heldBy } = ceiling as { level?: unknown; heldBy?: unknown };
   if (level !== summary.level || typeof heldBy !== 'object' || heldBy === null) return false;
   const held = heldBy as { kind?: unknown; probe?: unknown };
   if (summary.heldBy === null ? held.kind !== 'scan-limit' : !(held.kind === 'probe' && held.probe === summary.heldBy)) return false;
-  const probes = report['probes'];
+  const probes = report.probes;
   if (!Array.isArray(probes)) return false;
   const results: Array<{ probe: string; outcome: string; detail: string; ceilingBearing: boolean }> = [];
   for (const entry of probes as readonly unknown[]) {
