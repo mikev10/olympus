@@ -210,7 +210,8 @@ export async function withNightly<T>(prefix: string, audit: { stdout: string; ex
   const { Intake: IntakeClass, NightlyJobs: Jobs, SCANNERS } = await api();
   const { AUDITORS, DEPENDENCY_AUDIT_IMAGE } = await adapters();
   // The image the scripted audit answers for is the one the tree's own auditor declares.
-  const declared = AUDITORS.find((a) => Object.hasOwn(options.tree ?? NPM_TREE, a.lockfile))?.image ?? DEPENDENCY_AUDIT_IMAGE;
+  const held = { ...(options.tree ?? NPM_TREE), ...options.files };
+  const declared = AUDITORS.find((a) => Object.hasOwn(held, a.lockfile))?.image ?? DEPENDENCY_AUDIT_IMAGE;
   const { LocalVault } = await import('@olympus-ai/vault');
   return withVaultDirs(prefix, async (dirs, base) => {
     const vault = new LocalVault(dirs);
