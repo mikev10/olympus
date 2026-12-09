@@ -1,3 +1,41 @@
+# External review of R106, gemini, 2026-12-09
+
+The Gemini family's review of R106 (a task's id and role are held to an
+alphabet at admission), from the bundle named below. What was done with each
+finding is in `2026-12-09-R106-task-id-alphabet-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI,
+  signed in to the maintainer's subscription, running gemini-4-neon-medium as
+  an agent with no tools and every action denied, in a scratch home that was
+  empty and a scratch work folder holding only the agent definition. The
+  pre-run listing is the manifest's `cleanRoom`; `invocation.toolSteps` is 0
+  and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's
+  own stream gave, checked against the model asked for, not a name Google's API
+  service reported.
+- **Cross-family agreement:** gemini-3 (a device-name refusal quotes the id)
+  was raised by codex-3 too, and gemini-2 (the planner text check) by codex-4.
+  gemini-1, gemini-4, gemini-5 and gemini-6 were raised by this family alone.
+- **Date:** 2026-12-09
+- **Bundle:** `2026-12-09-R106-task-id-alphabet-review-bundle.txt`, SHA-256
+  `256c7eab8e84fb5ff677ce2249737d01b3f45c5de872dc486d9da9c8648eaed7`, base
+  `993e979` (`reviewed/R42`), head `8af7f92` (the unit branch with R106 marked
+  done). Every new file in full and every modified file as a function-context
+  diff; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml`
+  excluded. The range also carried the merge-unit skill's cap change. Prompt:
+  `2026-12-09-R106-task-id-alphabet-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context and
+  made no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 (gemini-1), 2, 3 and 4 (in "Mechanisms
+  Assessed as Sound": none found), 6 and 7 were answered; item 5 was not
+  addressed on its own. The echo's first two values were given without their
+  `BASE:` and `HEAD:` labels.
+- **Citations:** line numbers are positions in the bundle's new-side diff
+  hunks, not the repository, and were treated as hints.
+
+---
+
 reviewed/R42
 8af7f92
 packages/conformance/src/registry/task-ids.ts

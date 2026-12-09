@@ -1,3 +1,40 @@
+# External review of R106, codex, 2026-12-09
+
+The Codex family's review of R106 (a task's id and role are held to an
+alphabet at admission), from the bundle named below. What was done with each
+finding is in `2026-12-09-R106-task-id-alphabet-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a
+  read-only sandbox, with recorded approval policy `never`, in an empty scratch
+  working directory and a scratch config home holding only `auth.json`, with an
+  environment of `CODEX_HOME` alone. The pre-run listing of both is the
+  manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-3 (a device-name refusal quotes the id) was
+  raised by gemini-3 too, and codex-4 (the planner text check is held to exact
+  wording) by gemini-2. codex-1 and codex-2 were raised by this family alone.
+- **Date:** 2026-12-09
+- **Bundle:** `2026-12-09-R106-task-id-alphabet-review-bundle.txt`, SHA-256
+  `256c7eab8e84fb5ff677ce2249737d01b3f45c5de872dc486d9da9c8648eaed7`, base
+  `993e979` (`reviewed/R42`), head `8af7f92` (the unit branch with R106 marked
+  done). Every new file in full and every modified file as a function-context
+  diff; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml`
+  excluded. The range also carried the merge-unit skill's cap change. Prompt:
+  `2026-12-09-R106-task-id-alphabet-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context and
+  made no external lookups, and that it evaluated the alphabet expression
+  against trailing line terminators. A self-report, not independently
+  verifiable.
+- **Coverage, and any gap:** items 1 (codex-1, codex-2), 3 and 4 (answered in
+  prose: none found), 6 (sound mechanisms named) and 7 (the framing fits) were
+  answered; item 2 was answered as no tautology found; item 5 was not addressed
+  on its own.
+- **Citations:** line numbers are positions in the bundle's new-side diff
+  hunks, not the repository, and were treated as hints.
+
+---
+
 BASE: reviewed/R42  
 HEAD: 8af7f92  
 packages/conformance/src/registry/task-ids.ts  
