@@ -58,7 +58,12 @@ describe('a task id (R106)', () => {
   });
 
   it('is refused naming a device native Windows keeps, in any case and before any dot', () => {
-    for (const id of ['nul', 'CON', 'Aux.part', 'com1', 'LPT9.x', 'prn']) expect(refusedId(id).map((p) => p.code), id).toEqual(['not-an-id']);
+    for (const id of ['nul', 'CON', 'Aux.part', 'com1', 'LPT9.x', 'prn']) {
+      const problems = refusedId(id);
+      expect(problems.map((p) => p.code), id).toEqual(['not-an-id']);
+      // Like every refusal of an id, it does not quote the id it refuses (review, codex-3 and gemini-3).
+      expect(problems[0]?.message.includes(id), id).toBe(false);
+    }
     for (const id of ['null', 'console', 'com10', 'my-nul', 'a.nul']) expect(isTaskId(id), id).toBe(true);
   });
 

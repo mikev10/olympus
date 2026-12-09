@@ -670,7 +670,7 @@ function taskIdFault(id: string): string | null {
     return `holds ${firstOutside(id, /[A-Za-z0-9._-]/)}, outside the letters, digits, '.', '_' and '-' a task id is made of`;
   }
   if (id.length > TASK_ID_MAX_LENGTH) return `is ${String(id.length)} characters, over the ${String(TASK_ID_MAX_LENGTH)} a task id may hold`;
-  if (DEVICE_NAME.test(id.split('.')[0] ?? '')) return `'${id}' begins with a name native Windows keeps for a device, so the directory its attempts run in could not be made there`;
+  if (DEVICE_NAME.test(id.split('.')[0] ?? '')) return 'begins, before its first dot, with a name native Windows keeps for a device, so the directory its attempts run in could not be made there';
   return null;
 }
 
