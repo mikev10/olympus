@@ -234,7 +234,8 @@ describe('S1 finding 7: artifact paths', () => {
 });
 
 describe('R103: a request is bounded as a whole', () => {
-  const fixture = ['spec.md', 'acceptance.md', 'verify.json', 'graph.json', 'security.json'];
+  // Read from the fixture, so a file added there moves these with it (review, gemini-6).
+  const fixture: readonly string[] = [...ARTIFACTS.spec, ...ARTIFACTS.acceptanceTests, ARTIFACTS.verificationManifest, ARTIFACTS.taskGraph, ...Object.values(ARTIFACTS.specParts)];
   /** Admits, and runs nothing: what a control shows is only that admission did not refuse. */
   const admit = (overrides: Parameters<typeof runRequest>[3] = {}): ReturnType<typeof admitRun> => admitRun(runRequest(runId, workspace, components, overrides));
 

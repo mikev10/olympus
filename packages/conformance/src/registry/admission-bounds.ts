@@ -22,8 +22,8 @@ type Artifacts = RunRequest['artifacts'];
 const STATED_COUNT = 256;
 const STATED_BYTES = 16 * 1024 * 1024;
 
-/** The line fixture's artifacts: one spec, one test, the manifest, the graph, the security part. */
-const FIXTURE_FILES = ['spec.md', 'acceptance.md', 'verify.json', 'graph.json', 'security.json'];
+/** Every file the line fixture's artifacts name, read from them so a file added there moves the bounds' fixtures with it (review, gemini-6). */
+const FIXTURE_FILES: readonly string[] = [...ARTIFACTS.spec, ...ARTIFACTS.acceptanceTests, ARTIFACTS.verificationManifest, ARTIFACTS.taskGraph, ...Object.values(ARTIFACTS.specParts)];
 
 async function statedFigures(): Promise<void> {
   // Read as numbers: the code's figures are held to the stated ones, whatever literal type the code gives them.
@@ -121,16 +121,19 @@ export const ADMISSION_BOUNDS_THE_BYTES_A_REQUEST_READS: LocalAssertion = runtim
 export const ADMISSION_REFUSES_ONE_FILE_NAMED_TWICE: LocalAssertion = runtime({
   id: 'I5.admission-refuses-one-file-named-twice',
   title:
-    "a run that names one file twice is refused at admission as a duplicate, at the second name, with no sandbox provisioned, no task handed to a driver, no run state and no base left, whether the two names are `spec.md` and `./spec.md` in one list or in two, a file and a link to it inside the workspace, one file reached through a linked directory and directly, a file and a hard link to it, or (where the file system ignores case) two spellings that differ only in case; two files with the same bytes are admitted (R103, #395)",
+    "a run that names one file twice is refused at admission as a duplicate, at the second name, with no sandbox provisioned, no task handed to a driver, no run state and no base left, whether the two names are `spec.md` and `./spec.md` in one list or in two, a file and a link to it inside the workspace, one file reached through a linked directory and directly, a file and a hard link to it, a single file named again in another slot, or (where the file system ignores case) two spellings that differ only in case; two files with the same bytes are admitted (R103, #395)",
   run: async () => {
-    const cases: Array<readonly [string, string, Artifacts]> = [
-      ['a spec and the same spec spelled with ./', 'artifacts.spec[1]', { ...ARTIFACTS, spec: ['spec.md', './spec.md'] }],
-      ['a spec named again as an acceptance test', 'artifacts.acceptanceTests[1]', { ...ARTIFACTS, acceptanceTests: ['acceptance.md', './spec.md'] }],
-      ['a spec and a file link to it', 'artifacts.spec[1]', { ...ARTIFACTS, spec: ['spec.md', 'alias.md'] }],
-      ['a file directly and through a linked directory', 'artifacts.spec[2]', { ...ARTIFACTS, spec: ['spec.md', 'real/part.md', 'linked/part.md'] }],
-      ['a spec and a hard link to it', 'artifacts.spec[1]', { ...ARTIFACTS, spec: ['spec.md', 'hard.md'] }],
+    // Each case names where the second name is and what the first name was, which the refusal must give (review, codex-7 and gemini-3).
+    const cases: Array<readonly [string, string, string, Artifacts]> = [
+      ['a spec and the same spec spelled with ./', 'artifacts.spec[1]', 'spec.md', { ...ARTIFACTS, spec: ['spec.md', './spec.md'] }],
+      ['a spec named again as an acceptance test', 'artifacts.acceptanceTests[1]', 'spec.md', { ...ARTIFACTS, acceptanceTests: ['acceptance.md', './spec.md'] }],
+      ['a spec and a file link to it', 'artifacts.spec[1]', 'spec.md', { ...ARTIFACTS, spec: ['spec.md', 'alias.md'] }],
+      ['a file directly and through a linked directory', 'artifacts.spec[2]', 'real/part.md', { ...ARTIFACTS, spec: ['spec.md', 'real/part.md', 'linked/part.md'] }],
+      ['a spec and a hard link to it', 'artifacts.spec[1]', 'spec.md', { ...ARTIFACTS, spec: ['spec.md', 'hard.md'] }],
+      // A single file named twice, not only a list's entry (review, gemini-2).
+      ['the verification manifest named again as the acceptance manifest', 'artifacts.acceptanceManifest', 'verify.json', { ...ARTIFACTS, acceptanceManifest: './verify.json' }],
     ];
-    for (const [index, [what, at, artifacts]] of cases.entries()) {
+    for (const [index, [what, at, firstName, artifacts]] of cases.entries()) {
       await withLine(`r103-twice-${String(index)}-`, async (rig) => {
         const dir = rig.dirs.artifacts;
         const run = await started(rig, async () => {
@@ -141,12 +144,16 @@ export const ADMISSION_REFUSES_ONE_FILE_NAMED_TWICE: LocalAssertion = runtime({
           await link(join(dir, 'spec.md'), join(dir, 'hard.md'));
         }, artifacts);
         const message = await refusedBeforeAnySpend(rig, what, run, at, 'duplicate', 'R103');
-        if (!message.includes('spec')) throw new Error(`R103: ${what} was refused with "${message}", which does not name the first name`);
+        if (!message.includes(`'${firstName}'`)) throw new Error(`R103: ${what} was refused with "${message}", which does not name the first name, '${firstName}'`);
       });
     }
     // Where the file system ignores case, a name that differs only in case is the same file.
     await withLine('r103-case-', async (rig) => {
-      const ignoresCase = await stat(join(rig.dirs.artifacts, 'SPEC.MD')).then(() => true, () => false);
+      // Only "no such file" says the file system keeps case; any other failure to look is thrown, never read as an answer (review, codex-6).
+      const ignoresCase = await stat(join(rig.dirs.artifacts, 'SPEC.MD')).then(() => true, (error: unknown) => {
+        if ((error as { code?: unknown }).code === 'ENOENT') return false;
+        throw error;
+      });
       if (!ignoresCase) return;
       const run = await started(rig, () => Promise.resolve(), { ...ARTIFACTS, spec: ['spec.md', 'SPEC.MD'] });
       await refusedBeforeAnySpend(rig, 'a spec and the same spec in capitals', run, 'artifacts.spec[1]', 'duplicate', 'R103');
