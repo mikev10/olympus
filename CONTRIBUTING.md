@@ -174,7 +174,12 @@ under `packages/conformance/test/registry/`, and writes a report of what
 ran. The second, `test/registry.test.ts`, runs no entry: it evaluates the
 registry once against that report and the other packages' reports, and
 prints the summary. An entry no report says ran and passed against the
-tree as it is now fails there, by name. CI gives the entry files to several
+tree as it is now fails there, by name. It runs under
+`vitest.config.registry.ts`, which loads no application code, so a report
+cannot be rewritten between its run and its reading: a registry module
+imports an application package's types only, and loads anything it runs
+inside its entry's `run` (`I8.registry-evaluation-loads-no-application-code`
+fails otherwise). CI gives the entry files to several
 runners and evaluates in one last job, so a new entry needs no workflow
 change, and a new file under `test/registry/` must be added to a runner's
 list in `.github/workflows/ci.yml` or the registry job refuses its entries.
