@@ -690,6 +690,8 @@ MIT - see [LICENSE](LICENSE)
 
 ## Credits
 
+Olympus began as a fork of [oh-my-claude-sisyphus](https://github.com/Yeachan-Heo/oh-my-claudecode) 2.6.1 (now oh-my-claudecode) by Yeachan Heo, MIT licensed. Its agent prompts, skills, and hooks include portions of that work. That project was inspired by [oh-my-opencode](https://github.com/code-yeongyu/oh-my-opencode). The workflow is inspired by [AWS AI-DLC](https://github.com/awslabs/aidlc-workflows).
+
 ---
 
 <div align="center">
