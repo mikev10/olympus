@@ -3308,8 +3308,16 @@ example's base branch (#135, by #329).
   unit's start chooses between documenting the permission and refusing
   such a run before any model spend; the second is a change to admission
   and is in scope here only if the start record says so.
+- Registry entries for the PowerShell variants, the model named in the
+  cost, and the readiness summary, each shown failing with its behaviour
+  removed. The registry is a gate path, and this unit changes it
+  (A-R42-01).
 
 **Out of scope:** new readiness probes, and changing the cap.
+
+**Done when:** `pnpm typecheck`, `pnpm lint`, `pnpm test`, and
+`pnpm conformance` pass, and the answers GitHub gave for #331 and #354 are
+recorded in `docs/decisions/R42.md`.
 
 **Why M2:** M2's claim is a real feature from a fresh clone, and these are
 what a first user reads before it.

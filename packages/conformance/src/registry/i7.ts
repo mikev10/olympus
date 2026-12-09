@@ -15,6 +15,7 @@ import { R16_ASSERTIONS } from './bug-fix.js';
 import { TELEMETRY_EXPORTS_NO_TEXT } from './telemetry.js';
 import { R24_I7 } from './repo-instructions.js';
 import { R37_I7 } from './gate-retry.js';
+import { R42_I7 } from './readable-first-run.js';
 
 /**
  * The typed lint rules I7 depends on. The type system stops UntrustedText
@@ -43,6 +44,8 @@ const CAST_ALLOWLIST: readonly string[] = ['packages/triggers/src/github.ts'];
 export const I7: InvariantEntry = {
   title: INVARIANTS.I7,
   assertions: [
+    // R42: a scanned repository's output reaches the terminal as words only.
+    ...R42_I7,
     // R24: the target repository's instructions as granted context.
     ...R24_I7,
     // R37: a build retry is told which check failed, never what it printed.

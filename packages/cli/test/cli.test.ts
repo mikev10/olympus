@@ -179,7 +179,7 @@ describe('the CLI is a client of a remote API URL', () => {
     expect(shown.code).toBe(1);
     expect(shown.err[0]).toBe('the worst-case cost of this run is $3.75, over at most 15 driver calls');
     // No past run has priced a task here, so the likely figure declines rather than guess (R2).
-    expect(shown.err[1]).toMatch(/^no likely cost: fewer than 5 past tasks at build on .+ \(0\), review on .+ \(0\)$/);
+    expect(shown.err[1]).toMatch(/^no typical cost yet: that takes 5 finished tasks at each station and model, and past runs on this host have 0 at build on .+, 0 at review on .+$/);
     expect(shown.err.at(-1)).toContain('--approve-cost 3.75');
 
     const wrong = await cli(remote(...createArgs('--approve-cost', '3.74')));
@@ -190,8 +190,13 @@ describe('the CLI is a client of a remote API URL', () => {
     expect(created.code).toBe(0);
     const run = JSON.parse(created.out.join('\n')) as CreatedRun;
     expect(run.worstCase).toMatchObject({ usd: 3.75, calls: 15 });
-    expect(shown.err.slice(2, -1)).toEqual(run.worstCase.tasks.map((task) =>
-      `  ${task.task} (${task.station}/${task.role}): ${String(task.calls)} call(s) × $${String(task.maxCostUsdPerCall)} = $${String(task.usd)}`));
+    // Each task names the model its first call runs on, as the driver that seats it resolves the role's tier (R42, #144).
+    const taskLines = shown.err.slice(2, -2);
+    expect(taskLines).toHaveLength(run.worstCase.tasks.length);
+    run.worstCase.tasks.forEach((task, i) => {
+      expect(taskLines[i]).toMatch(new RegExp(`^  ${task.task} \\(${task.station}/${task.role}, starts on [^/ ]+/[^/ ]+/[^/ )]+\\): ${String(task.calls)} call\\(s\\) × \\$${String(task.maxCostUsdPerCall)} = \\$${String(task.usd)}$`, 'u'));
+    });
+    expect(shown.err.at(-2)).toBe('this is a ceiling the runtime enforces, not an estimate: to lower it, lower a role\'s budget.maxCostUsd in the policy');
     expect(shown.err.some((line) => line.includes('(build/'))).toBe(true);
     expect(shown.err.some((line) => line.includes('(review/'))).toBe(true);
 

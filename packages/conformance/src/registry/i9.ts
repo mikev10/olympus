@@ -6,6 +6,7 @@ import { workspacePackages, workspaceRelative } from '../kit/workspace.js';
 import { assertApiRunsHeadless } from './headless.js';
 import { assertPackagedHostRuns } from './release.js';
 import { R55_I9 } from './draft-read.js';
+import { R42_I9 } from './readable-first-run.js';
 import { SANDBOX_OUTPUT_IS_BOUNDED } from './output.js';
 
 /**
@@ -153,6 +154,8 @@ export const I9: InvariantEntry = {
       timeoutMs: 1_200_000,
     }),
     ...R55_I9,
+    // R42: readiness as what to fix, and the model each task of a refused create starts on.
+    ...R42_I9,
     compileError({
       id: 'I9.no-dom-in-lib',
       title: 'the compiler lib has no DOM: document, window, navigator, localStorage, and addEventListener are unknown names',
