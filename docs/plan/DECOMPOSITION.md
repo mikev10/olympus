@@ -625,7 +625,7 @@ order between them is settled before any of them is picked up.
 | R26 | Driver: Codex | M2 | P5, P10, P12, P13, R23 | — |
 | R28 | Finding outcomes, derived by the runtime ([#109](https://github.com/mikev10/olympus/issues/109)) | M2 | P14, R2, R9, R13b, R19, R29 | — |
 | R29 | Adapter sets beyond TypeScript, Python first ([#113](https://github.com/mikev10/olympus/issues/113)) | M2 | P8, R1, R18, R34 | — |
-| R30 | Hosting-platform integration ([#111](https://github.com/mikev10/olympus/issues/111)) | M3 | R8a, R8b, R22, P10, P11 | — |
+| R30 | Hosting-platform integration ([#111](https://github.com/mikev10/olympus/issues/111)) | M3 | R8a, R8b, R22, P10, P11 | `docs/plan/R30-deploy-signals.md` |
 | R31 | Multi-seat review panel ([#112](https://github.com/mikev10/olympus/issues/112)) | M3 | R9, R14, R20 | — |
 | R32 | Policy-granted preview of a running sandbox ([#114](https://github.com/mikev10/olympus/issues/114)) | M3 | P2, P9, P10, P11, P14 | — |
 | R33 | Chat as a trigger source ([#110](https://github.com/mikev10/olympus/issues/110)) | M3 | R22 | — |
@@ -703,6 +703,9 @@ order between them is settled before any of them is picked up.
 | R103 | Admission bounds how many artifacts a request names and how many bytes it reads ([#395](https://github.com/mikev10/olympus/issues/395)) | M2 | R97 | — |
 | R104 | An error while admission reads the base is a refusal that leaves nothing behind ([#400](https://github.com/mikev10/olympus/issues/400)) | M2 | R67 | — |
 | R105 | Readiness reports a dependency tree in the commit that `create` will refuse ([#401](https://github.com/mikev10/olympus/issues/401)) | M2 | R67 | — |
+| R106 | A task's id and role are held to an alphabet at admission ([#410](https://github.com/mikev10/olympus/issues/410)) | M2 | R5a | — |
+| R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer ([#412](https://github.com/mikev10/olympus/issues/412)) | M2 | R87 | — |
+| R108 | A registry report is evidence that the change it judges did not write ([#413](https://github.com/mikev10/olympus/issues/413)) | M3 | R81 | — |
 
 ### R1 — Readiness
 
@@ -2669,6 +2672,17 @@ caching installs across runs; a dependency audit beyond R13a's.
 Issue [#111](https://github.com/mikev10/olympus/issues/111). Olympus does not
 deploy: the target's own pipeline ships, and `observe` reads what happened
 (D-A-LC-03). This unit keeps that boundary.
+
+**Spec:** `docs/plan/R30-deploy-signals.md` (A-R30-01, drafted on
+2026-12-09), which holds the unit's deliverables, its contract amendments,
+its out-of-scope list, its gate paths and its done-when. Checked against
+the code on that date, two statements below do not hold as written, and
+the spec sets out each. R22's signed-webhook path admits GitHub's
+deliveries alone, so a deploy that succeeded or failed is read from
+GitHub's deployment status, and a rollback or an error-rate alert, which
+are a platform's own events, are left to a decision. And no pull request
+exists while `verify` runs, so the preview step is not specified: it
+waits on R76 and on where in the line a preview can be read.
 
 - **Deploy signals in `observe`.** A trigger source for hosting-platform
   deploy events (succeeded, failed, rolled back, error-rate alert),
@@ -4888,7 +4902,9 @@ table says so.
    makes twenty), R85 (a scan's coverage held to what the tree holds; added
    on 2026-12-06, D-A-BL-11), R97 (admission reads a run's artifacts
    through a link that leaves the workspace; added on 2026-12-07,
-   D-A-BL-15).
+   D-A-BL-15), R106 (a task's id is text a workspace file or a planner's
+   draft supplies, and the runtime uses it as more than text it shows;
+   added on 2026-12-09, D-A-BL-24).
 3. **Repositories that are refused or slow today:** R45 (npm and pnpm
    workspaces), R43 (readiness installs, with granted hosts), R62 (the base
    install reused), R69 (a Python build runs its tests), R84 (the install runs
@@ -4940,8 +4956,11 @@ D-A-BL-22). R104 (an error while
 admission reads the base: nothing is admitted, and a directory is left
 behind) and R105 (a scan that does not say `create` will refuse the
 commit: the refusal itself names the paths; both added on 2026-12-08,
-D-A-BL-23). The M3 units follow as
-the dependency table orders them.
+D-A-BL-23). R107 (the nightly audit's request check, by path: a clean
+report still needs an advisory answer, and what the check cannot see is
+said in its own title; added on 2026-12-09, D-A-BL-24). The M3 units
+follow as the dependency table orders them; R108 (a registry report the
+change did not write) is one of them, added on the same day.
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
@@ -5973,3 +5992,214 @@ owns.
 
 **Why M2, and after the publish:** nothing unsafe follows. The refusal at
 `create` names every path and the README says `readiness` does not refuse.
+
+### The backlog after R42 and R87: five issues no unit named
+
+Placed on 2026-12-09 by the nightly amendment (D-A-BL-24). Five open issues
+named no unit. Three were filed by review triages for the next backlog
+amendment, R42's (#409), R87's (#407) and R81's (#411, not merged when this
+was written), and each has a unit below. Two need none.
+
+**New units:** R106 ([#410](https://github.com/mikev10/olympus/issues/410)), R107 ([#412](https://github.com/mikev10/olympus/issues/412)), R108 ([#413](https://github.com/mikev10/olympus/issues/413)).
+
+**Already placed outside these tables:** [#399](https://github.com/mikev10/olympus/issues/399) (preflight's note does not
+say that a changed package no registry file names chose no entry when
+another package did, and no test holds the choosing step's wiring) is
+maintainer tooling in `scripts/local-check.ts`, as #385 was. It goes
+through a tooling pull request of its own and no unit owns it.
+[#408](https://github.com/mikev10/olympus/issues/408) (`integrate` passes on GitHub's `403` for a workflow file without
+naming the Workflows permission) is a small fix to one file,
+`packages/api/src/integrate.ts`, of the kind CONTRIBUTING's "Small fixes"
+sends through a pull request of its own, and no unit owns it. Its second
+point, whether a run is told before `integrate` that its change touches a
+workflow file, is the maintainer's to decide and is placed nowhere until
+it is.
+
+### R106 — A task's id and role are held to an alphabet at admission
+
+Issue [#410](https://github.com/mikev10/olympus/issues/410), found by R42's external review (gemini-6; codex noted it).
+`parseGraph` holds a task's `id` to a non-empty string, two reserved forms
+and no duplicate, and its `role` to a non-empty string that is not a
+reviewing role on a build task (`packages/api/src/validate.ts`). Neither is
+held to any character or to any length. The same function reads a graph a
+person names, a graph a planner drafts (`parseDraftedGraph`,
+`packages/api/src/planning.ts`) and a graph read again on resume, and the
+planner is told only that an id is "a short name, unique in the graph"
+(`packages/compiler/roles/planner.md`). R42 made the CLI print a task's id
+and role as plain text on one line; a refusal's problems, which quote
+both, are printed as JSON (`packages/cli/src/cli.ts`), which escapes an
+escape character and a line break and leaves a direction override as it
+is. Reproduced at triage: a graph whose
+build task's id holds an escape sequence, a line break and a direction
+override is accepted, and the id is kept whole in the graph and as the
+start of its security seat's id.
+
+What the unit delivers:
+
+- A stated alphabet and a stated most length for a task's id, checked in
+  `parseGraph`, so one rule holds for a named graph, a drafted graph and a
+  resumed one. The issue proposes letters, digits, `.`, `_` and `-`. The
+  alphabet is chosen at start, admits every id the runtime makes itself (a
+  drafting seat's `<station>.<seat>`, the derived `review`, and an id with
+  the `.security` suffix) and every id in the repository's examples, and
+  admits no id made only of dots.
+- A task's role is held the same way before any message quotes it.
+  Admission already refuses a role the policy does not define and names it
+  in the refusal (`role-undefined`, `packages/api/src/run.ts`), and
+  `parseGraph` quotes a build task's role when it is a reviewing one.
+  Whether a graph's role is held to the id's alphabet, or the policy's own
+  role names are held to one where the policy is validated, is decided at
+  start.
+- The planner's role text states the alphabet and the length, and a
+  drafted graph that breaks either is sent back with a problem the retry
+  can read, as every other problem of a drafted graph is.
+- The unit's first check lists every place the runtime uses a task's id or
+  a role as anything but text it shows to a person, and each is held to the
+  alphabet or to a value the runtime derives itself. The list is in the
+  unit's decision record.
+- An assertion for each rule, failing when the rule is deleted, and one
+  that every id the runtime makes fits the alphabet.
+
+**Out of scope:** the ids of checks in the verification and acceptance
+manifests; the paths an artifact names, which R97 and R103 own; what the
+CLI filters when it prints, which R42 delivered; narrowing `TaskId` or
+`RoleId` in `core`, which is a contract amendment first.
+
+**Depends on:** R5a, whose drafted graph goes through the same rule.
+
+**Why M2, and before the publish:** "The order to daily use" keeps
+anything that guards the gate, the Vault, or a person's tree out of the
+units that wait for the publish. A task's id is supplied by a file in a
+workspace its operator may not have written, or by a planner's draft, and
+the runtime uses it as more than text it prints. The triage found one such
+use and sent its detail to the maintainer, not to the issue, as
+`SECURITY.md` asks; the first check above covers it.
+
+**Gate paths:** `packages/conformance/`, for the assertions. The planner's
+role text changes, so its hash does. A need for any other protected path
+stops the unit.
+
+**Done when:** on the real path, a request whose graph holds a task id
+outside the alphabet, over the length, or made only of dots is refused at
+admission with nothing provisioned, no model called and no run state left,
+and so is one whose task names a role outside its rule; a drafted graph
+with such an id is sent back to the planner and is never locked; every id
+the runtime makes and every id in `examples/` is admitted; deleting any of
+these checks fails an assertion; every package change has a changeset; and
+`pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### R107 — The nightly audit's request check sees every request a tool makes, by path, before and after its answer
+
+Issue [#412](https://github.com/mikev10/olympus/issues/412), named by both external reviews of R87 (codex-1, gemini-2)
+and recorded there as D-R87-04. R87 holds each auditor's sandbox to its
+advisory host and counts the connections each tool attempts with that host
+refused. That run cannot see two things. It sees only what a tool asks
+before it has an answer. And the proxy's record of a connection is a
+verdict, a host and a time (`EgressConnection`,
+`packages/sandbox/src/types.ts`), so two requests to one host are two
+lines that differ only in their time. The second cannot be closed in the
+proxy as it stands: a request over https reaches the proxy as a `CONNECT`,
+which it joins as a tunnel whose bytes it copies and never reads
+(`packages/sandbox/src/local/proxy.ts`). A path inside the tunnel is not
+the proxy's to record, and reading it would end the rule that a grant is
+by host and nothing is intercepted.
+
+What the unit delivers:
+
+- Each auditor's tool (npm, pnpm, and osv-scanner for the uv and pip
+  stacks, `packages/adapters/src/audit.ts`) is run for real in the Docker
+  sandbox against a stand-in advisory server the test owns, which answers
+  as the advisory host does and records the method and path of every
+  request. How a tool is pointed at it is decided at start by running each
+  one in its pinned image, and recorded tool by tool: the tool's own
+  setting for the address it asks, or a name the sandbox resolves to the
+  stand-in with a certificate the tool is given.
+- An assertion for each auditor: the requests the stand-in recorded are
+  exactly the advisory requests that auditor makes, before its answer and
+  after it. A seeded request for anything else, on either side of the
+  answer, fails it.
+- A tool that cannot be pointed at a stand-in without changing what it
+  would ask the real host is named as not covered, and its claim stays as
+  R87's assertion titles it. The unit never reports it as covered.
+
+**Out of scope:** recording request paths in the product's proxy, or
+reading inside a tunnel; any change to `EgressConnection`; what counts as
+a clean report; advisory sources other than the ones each auditor declares
+today; the install's own requests.
+
+**Depends on:** R87, whose refused-host assertion stays as it is.
+
+**Why M2, and after the publish:** neither limit lets a clean report
+count without an advisory answer: a report counts only where the tool
+printed a whole report and the proxy let a connection to the advisory host
+through. What this closes is the claim "asks nothing else", which R87's
+assertion already limits, in its own title, to what a tool asks before an
+answer.
+
+**Gate paths:** `packages/conformance/`, for the assertions and the
+stand-in. The pull request carries `gate-change`.
+
+**Done when:** on the real path, in the Docker sandbox, each auditor's
+audit against the stand-in records exactly its advisory requests and its
+report is read whole; a seeded extra request, before the answer and after
+it, fails the assertion for each auditor; an auditor the stand-in cannot
+serve is named as not covered where the registry reports; R87's assertions
+pass unloosened; every package change has a changeset; and
+`pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### R108 — A registry report is evidence that the change it judges did not write
+
+Issue [#413](https://github.com/mikev10/olympus/issues/413), raised by both external reviews of R81 and recorded in its
+decision record as D-R81-07 and D-R81-09 (#411). R81 moves the registry's
+evaluation to a job that loads no code of the change. Two gaps are outside
+its scope. Each job that produces a report runs the change's code and then
+uploads the report itself: a shard runs its entries and hands over
+`registry-shard-<name>`, and the driver, line and openai-compatible suites
+do the same with `registry-input-<name>` (`.github/workflows/ci.yml`). So a
+report is its producing job's word. And a job's processes can rewrite the
+actions the job runs later, so a job can upload an artifact under another
+job's name or save a cache under another key. Neither turns a red job
+green, and the gate needs every job green. What can be forged is the
+registry's summary of which entries ran and passed.
+
+What the unit delivers:
+
+- The registry counts an entry as run and passed only on evidence that no
+  process of a job running the change could have written or replaced. The
+  route is decided at start against what GitHub's runners allow, and at
+  least three are weighed: the tests run inside a container the job
+  starts, and a process outside it writes the report; a report is signed
+  by a step whose key no step that runs the change can read; the reports
+  come from a runner the change cannot reach, which R50 builds for the
+  product's own checks.
+- A pull request from a fork is given no secret. A route that rests on one
+  says what a fork's run proves and what it does not, as the paid suites
+  do.
+- An assertion that a report naming an entry its job did not run is
+  refused where the registry is evaluated, and one that an artifact
+  uploaded under another job's name is refused. Each fails when its check
+  is removed.
+- What cannot be closed on GitHub's own runners is recorded as a limit
+  with its reason, and the registry's summary says what each counted entry
+  rests on.
+
+**Out of scope:** what the registry asserts; the shard layout, which R78
+set; R81's hand-over and its merge artifacts; the benchmark's results
+(R71) and its workflow (R86); the product's runner (R50).
+
+**Depends on:** R81.
+
+**Why M3:** this is the repository's own CI, and no operator's run passes
+through it. Forging a summary needs deliberate tampering in a pull request
+the maintainer reads, with every job still green. It sits with R49 and
+R50, which give the store and the runner evidence a change cannot write.
+
+**Gate paths:** `.github/workflows/` and `packages/conformance/`. The pull
+request carries `gate-change`.
+
+**Done when:** a test shows a report that names an entry its job did not
+run is refused, and one shows an artifact under another job's name is
+refused, each failing when its check is deleted; the registry's summary
+states what each counted entry rests on; a fork's run and a
+same-repository run each end as the unit's record says they do; R81's
+assertions pass unloosened; and `node scripts/local-check.ts full` passes.
