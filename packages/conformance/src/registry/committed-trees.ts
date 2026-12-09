@@ -129,7 +129,7 @@ const FILE_CASES: readonly FileCase[] = [
 export const FILE_WHERE_A_TREE_BELONGS_REFUSES: LocalAssertion = runtime({
   id: 'I5.install-refuses-a-file-where-a-tree-belongs',
   title:
-    "a base that declares an install and holds a regular file named as its installer's dependency tree, at the root or nested and in any case, is refused at admission as not-installable naming each path, with the base discarded, where before it was admitted, and an install that placed a tree there threw on the file; the same base without one is admitted and reaches integrate (R89, #365)",
+    "a base that declares an install and holds a regular file named as its installer's dependency tree, at the root or nested and in any case, is refused at admission as not-installable naming each path (up to five), with the base discarded, where before it was admitted, and an install that placed a tree there threw on the file; the same base without one is admitted and reaches integrate (R89, #365)",
   run: async () => {
     for (const c of FILE_CASES) {
       await withLine(`r89-${c.name}-`, async (rig) => {
