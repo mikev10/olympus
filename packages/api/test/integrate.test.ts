@@ -267,22 +267,28 @@ describe('a workflow file GitHub refuses a token that lacks Workflows (#408)', (
   const MEASURED = 'Resource not accessible by personal access token';
 
   type TreeEntry = { readonly path: string; readonly sha: string | null };
+  /** Refusals beside the tree's: any request `other` gives a status for, a `message` other than the measured one, and a locked test to ship. */
+  type Refusals = { readonly other?: (method: string, url: string) => number | null; readonly message?: string; readonly locked?: boolean };
+  const LOCKED = 'checks/feature.check.cjs';
+  const LOCKED_BYTES = 'process.exit(0);';
 
   /**
    * The fake GitHub behind a server that answers `POST /git/trees` itself
-   * wherever `answer` gives a status for the tree's entries, with GitHub's
-   * measured message, and hands every other request on unchanged.
+   * wherever `answer` gives a status for the tree's entries, and any request
+   * `other` gives a status for, with `message` (GitHub's measured one unless
+   * given), and hands every other request on unchanged.
    */
-  async function behind<T>(github: FakeGitHub, answer: (entries: readonly TreeEntry[]) => number | null, body: (apiBase: string) => Promise<T>): Promise<T> {
+  async function behind<T>(github: FakeGitHub, answer: (entries: readonly TreeEntry[]) => number | null, body: (apiBase: string) => Promise<T>, over: Refusals = {}): Promise<T> {
     const server = createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
       req.on('end', () => {
         const sent = Buffer.concat(chunks);
         const url = req.url ?? '/';
-        const status = req.method === 'POST' && url.endsWith('/git/trees') ? answer((JSON.parse(sent.toString('utf8')) as { tree: TreeEntry[] }).tree) : null;
+        const method = req.method ?? 'GET';
+        const status = over.other?.(method, url) ?? (method === 'POST' && url.endsWith('/git/trees') ? answer((JSON.parse(sent.toString('utf8')) as { tree: TreeEntry[] }).tree) : null);
         if (status !== null) {
-          res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ message: MEASURED }));
+          res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ message: over.message ?? MEASURED }));
           return;
         }
         const headers: Record<string, string> = { authorization: req.headers.authorization ?? '' };
@@ -306,10 +312,11 @@ describe('a workflow file GitHub refuses a token that lacks Workflows (#408)', (
   /**
    * A base commit that holds one workflow file and one other file, a verified
    * tree that adds a workflow file, edits the existing one, adds a file
-   * elsewhere under `.github/` and adds `feature.txt`, and an `open` for any
-   * accepted diff over them.
+   * elsewhere under `.github/`, adds one under a sibling of the workflows
+   * directory and adds `feature.txt`, and an `open` for any accepted diff over
+   * them, which ships a locked test where `over.locked` says so.
    */
-  async function workflowRun<T>(answer: (entries: readonly TreeEntry[]) => number | null, body: (open: (diff: OpenRequest['diff']) => Promise<IntegrationOpened>, github: FakeGitHub) => Promise<T>): Promise<T> {
+  async function workflowRun<T>(answer: (entries: readonly TreeEntry[]) => number | null, body: (open: (diff: OpenRequest['diff']) => Promise<IntegrationOpened>, github: FakeGitHub) => Promise<T>, over: Refusals = {}): Promise<T> {
     const base = await mkdtemp(join(tmpdir(), 'integrate-base-'));
     const tree = await mkdtemp(join(tmpdir(), 'integrate-tree-'));
     try {
@@ -322,10 +329,20 @@ describe('a workflow file GitHub refuses a token that lacks Workflows (#408)', (
         await writeFile(join(tree, ...ADDED.split('/')), 'on: pull_request');
         await writeFile(join(tree, ...EDITED.split('/')), 'on: [push, pull_request]');
         await writeFile(join(tree, '.github', 'notes.txt'), 'notes');
+        await mkdir(join(tree, '.github', 'workflows-other'), { recursive: true });
+        await writeFile(join(tree, '.github', 'workflows-other', 'ci.yml'), 'not a workflow');
+        const lockedTests: LockedTest[] = [];
+        if (over.locked === true) {
+          for (const dir of [base, tree]) {
+            await mkdir(join(dir, 'checks'), { recursive: true });
+            await writeFile(join(dir, ...LOCKED.split('/')), LOCKED_BYTES);
+          }
+          lockedTests.push({ path: LOCKED, sha256: createHash('sha256').update(LOCKED_BYTES).digest('hex'), lockedBy: 'test-design' });
+        }
         return behind(github, answer, async (apiBase) => {
           const integrator = new GitHubIntegrator({ repository: github.repository, baseBranch: github.baseBranch, token, apiBase });
-          return body((diff) => integrator.open({ runId, baseCommit, base, tree, diff, admittedAt: new Date(0).toISOString(), lockedTests: [] }), github);
-        });
+          return body((diff) => integrator.open({ runId, baseCommit, base, tree, diff, admittedAt: new Date(0).toISOString(), lockedTests }), github);
+        }, over);
       });
     } finally {
       await rm(base, { recursive: true, force: true });
@@ -384,5 +401,54 @@ describe('a workflow file GitHub refuses a token that lacks Workflows (#408)', (
       const message = refused instanceof Error ? refused.message : '';
       expect(message).toBe(`integrate: GitHub answered POST /git/trees with 422: ${JSON.stringify({ message: MEASURED })}`);
     });
+  });
+
+  test('another refusal whose answer mentions 403 is still not put down to the permission: the status decides', async () => {
+    const message = 'Forbidden: 403 from an upstream check';
+    await workflowRun(() => 422, async (open) => {
+      const refused = await open([feature, { path: ADDED, change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
+      expect(refused instanceof Error ? refused.message : '').toBe(`integrate: GitHub answered POST /git/trees with 422: ${JSON.stringify({ message })}`);
+    }, { message });
+  });
+
+  test('a change of one workflow file alone, refused, names the permission and the file', async () => {
+    await workflowRun(withoutWorkflows, async (open) => {
+      const refused = await open([{ path: ADDED, change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
+      const message = refused instanceof Error ? refused.message : '';
+      expect(message).toContain('Workflows: Read and write');
+      expect(message).toContain(ADDED);
+    });
+  });
+
+  test('a refused change that adds one workflow file and removes another names only the one it adds', async () => {
+    await workflowRun(withoutWorkflows, async (open) => {
+      const refused = await open([feature, { path: ADDED, change: 'added', sha256: null }, { path: EDITED, change: 'removed', sha256: null }]).then(() => null, (error: unknown) => error);
+      const message = refused instanceof Error ? refused.message : '';
+      expect(message).toContain(`adds or edits a workflow file (${ADDED})`);
+      expect(message).not.toContain(EDITED);
+    });
+  });
+
+  test('a 403 for a file under a sibling of the workflows directory is GitHub\'s answer and nothing more', async () => {
+    await workflowRun(() => 403, async (open) => {
+      const refused = await open([feature, { path: '.github/workflows-other/ci.yml', change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
+      expect(refused instanceof Error ? refused.message : '').toBe(`integrate: GitHub answered POST /git/trees with 403: ${JSON.stringify({ message: MEASURED })}`);
+    });
+  });
+
+  test('a 403 after the change\'s tree, for the branch or the pull request, is GitHub\'s answer and nothing more', async () => {
+    for (const path of ['/git/refs', '/pulls']) {
+      await workflowRun(() => null, async (open) => {
+        const refused = await open([feature, { path: ADDED, change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
+        expect(refused instanceof Error ? refused.message : '').toBe(`integrate: GitHub answered POST ${path} with 403: ${JSON.stringify({ message: MEASURED })}`);
+      }, { other: (method, url) => (method === 'POST' && url.endsWith(path) ? 403 : null) });
+    }
+  });
+
+  test('a 403 for the tree of the locked tests, before the change\'s, is GitHub\'s answer and nothing more', async () => {
+    await workflowRun((entries) => (entries.some((e) => e.path === LOCKED) ? 403 : null), async (open) => {
+      const refused = await open([feature, { path: ADDED, change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
+      expect(refused instanceof Error ? refused.message : '').toBe(`integrate: GitHub answered POST /git/trees with 403: ${JSON.stringify({ message: MEASURED })}`);
+    }, { locked: true });
   });
 });
