@@ -1,3 +1,35 @@
+# External review of R42, gemini, 2026-12-08
+
+The review of R42, getting-started docs and readable readiness, by the Gemini family, as the runner wrote
+it. The header above the rule is the only text added. The verdict on each finding is in
+`2026-12-08-R42-getting-started-readable-readiness-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to `gemini-4-neon`,
+  offering no tools. `cleanRoom` is `null` because an API call loads no local configuration. One request
+  was sent, at the flex tier.
+- **Cross-family agreement:** codex raised the same mechanism as gemini-1 (codex-1), gemini-2 (codex-3),
+  gemini-3 (codex-4), gemini-4's claims beyond the record (codex-7), gemini-5 (codex-8 for the format
+  characters, codex-5 for the entry's coverage), and gemini-9 (codex-6). gemini-4's duplicated passage,
+  gemini-7, and gemini-8 were raised by gemini alone. gemini-6 is named in codex's closing paragraph, not
+  as a finding.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-R42-getting-started-readable-readiness-review-bundle.txt`, SHA-256 `827183a42851d1b91fd8816bea9309c3db1c7ef393254771ed49a1eeacd2e3f1` (the
+  manifest's `bundleSha256`), base `a776f30` (`reviewed/R97`), head `ba7fcc9` (the unit's tip when the
+  bundle was built, before the review files were committed). It held 20 files: every new file in full and
+  every modified file as a diff showing each changed function whole. `docs/decisions/`, `docs/reviews/`,
+  `docs/plan/`, and `pnpm-lock.yaml` were excluded. Prompt: `2026-12-08-R42-getting-started-readable-readiness-review-prompt.txt`.
+- **Prior context and lookups:** it stated "Prior context: none. Lookups performed: none." That is a
+  self-report and is not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3, 5, 6, and 7 were answered. Item 4, language escape hatches,
+  came back empty: nothing was reported and nothing was said to have been looked for. Item 2, tautological
+  checks, was answered only through the test-gap findings.
+- **Citations:** line numbers refer to positions in the bundle, not the repository. Each was treated as a
+  hint to the construct it describes, and the construct was read.
+
+---
+
 Prior context: none. Lookups performed: none.
 
 reviewed/R97

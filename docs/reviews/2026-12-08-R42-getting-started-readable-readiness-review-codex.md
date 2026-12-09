@@ -1,3 +1,35 @@
+# External review of R42, codex, 2026-12-08
+
+The review of R42, getting-started docs and readable readiness, by the Codex family, as the runner wrote
+it. The header above the rule is the only text added. The verdict on each finding is in
+`2026-12-08-R42-getting-started-readable-readiness-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with
+  recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding
+  only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the
+  manifest's `cleanRoom`.
+- **Cross-family agreement:** gemini raised the same mechanism as codex-1 (gemini-1), codex-3 (gemini-2),
+  codex-4 (gemini-3), codex-5 (part of gemini-5), codex-6 (gemini-9), codex-7 (part of gemini-4), and
+  codex-8 (part of gemini-5). codex-2 was raised by codex alone. Its closing paragraph names the
+  unsanitized task id that gemini-6 raises as a finding.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-R42-getting-started-readable-readiness-review-bundle.txt`, SHA-256 `827183a42851d1b91fd8816bea9309c3db1c7ef393254771ed49a1eeacd2e3f1` (the
+  manifest's `bundleSha256`), base `a776f30` (`reviewed/R97`), head `ba7fcc9` (the unit's tip when the
+  bundle was built, before the review files were committed). It held 20 files: every new file in full and
+  every modified file as a diff showing each changed function whole. `docs/decisions/`, `docs/reviews/`,
+  `docs/plan/`, and `pnpm-lock.yaml` were excluded. Prompt: `2026-12-08-R42-getting-started-readable-readiness-review-prompt.txt`.
+- **Prior context and lookups:** it stated it had no prior project context, performed no lookups, and
+  executed no tests. That is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3, 5, 6, and 7 were answered. Item 4, language escape hatches,
+  was answered in one line under the sound mechanisms, reporting none found. Item 2, tautological checks,
+  was answered only through the test-gap findings; no check was called tautological outright.
+- **Citations:** line numbers refer to positions in the bundle, not the repository. Each was treated as a
+  hint to the construct it describes, and the construct was read.
+
+---
+
 BASE: reviewed/R97  
 HEAD: ba7fcc9  
 packages/readiness/test/derive.test.ts  
