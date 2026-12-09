@@ -1,7 +1,8 @@
 /**
  * I8.registry-evaluation-loads-no-application-code against fixtures: it passes
  * the real repository and an isolated fixture, and refuses each way the
- * evaluation could come to load code a change wrote (R81, D-R81-02).
+ * evaluation could come to load code a change wrote (R81, D-R81-02), the
+ * constructions the external review gave included (D-R81-09).
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,7 +36,26 @@ const HELPER = `import ts from 'typescript';
 export const helper = ts;
 `;
 
-const steps = (extra = ''): string => `name: CI
+const SHARDS = `      - name: Shard reports
+        if: \${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-shard-*
+          path: packages/conformance/.conformance/registry
+`;
+
+const SUITE = `      - name: Claude Code driver report
+        if: \${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-input-claude-code
+          path: packages/drivers/claude-code/.conformance
+          merge-multiple: true
+`;
+
+const steps = (extra = '', downloads = SHARDS + SUITE): string => `name: CI
 jobs:
   static:
     runs-on: ubuntu-latest
@@ -44,7 +64,10 @@ jobs:
 
   registry:
     name: conformance registry
+    if: \${{ !cancelled() }}
+    needs: [static]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -52,14 +75,16 @@ jobs:
         with:
           node-version: 22
       - run: ${REGISTRY_INSTALL}
-      - name: Shard reports
-        uses: actions/download-artifact@v4
-${extra}      # The evaluation.
+${downloads}${extra}      # The evaluation.
       - name: Conformance registry
+        if: \${{ !cancelled() }}
         run: ${REGISTRY_EVALUATION}
 
   gate:
     runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo gate
 `;
 
 let dir: string | undefined;
@@ -84,6 +109,12 @@ function fixture(files: Record<string, string>, workflow = steps()): EvaluationI
   return { conformanceDir, workflowFile, workspaceNames: ['@olympus-ai/core', '@olympus-ai/vault', 'cli-app'] };
 }
 
+const problemsOf = (files: Record<string, string>, workflow?: string): string[] => evaluationProblems(fixture(files, workflow));
+const withConfig = (config: string): string[] => problemsOf({ 'vitest.config.registry.ts': config });
+const withHelper = (helper: string, more: Record<string, string> = {}): string[] => problemsOf({ 'src/kit/helper.ts': helper, ...more });
+const withJob = (workflow: string): string[] => problemsOf({}, workflow);
+const OUTSIDE = { '../sandbox/test/hook.ts': 'export const hook = 1;\n' };
+
 afterEach(() => {
   if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   dir = undefined;
@@ -94,58 +125,115 @@ describe('the registry evaluation loads no application code', () => {
     expect(evaluationProblems()).toEqual([]);
   });
 
-  test('an isolated fixture passes: type-only imports and an import() inside a function are not loads', () => {
+  test('an isolated fixture passes: type-only imports and a workspace import() inside a function are not loads', () => {
     expect(evaluationProblems(fixture({}))).toEqual([]);
   });
 
-  test('a setup file or an alias in the configuration is refused', () => {
-    const setup = CONFIG.replace("include:", "globalSetup: ['../sandbox/test/sweep-setup.ts'], include:");
-    expect(evaluationProblems(fixture({ 'vitest.config.registry.ts': setup }))).toEqual([expect.stringContaining('sets `globalSetup`')]);
-    const alias = CONFIG.replace('test: {', "resolve: { alias: { '@olympus-ai/vault': '../vault/src/index.ts' } }, test: {");
-    const problems = evaluationProblems(fixture({ 'vitest.config.registry.ts': alias }));
-    expect(problems).toContainEqual(expect.stringContaining('sets `alias`'));
+  describe('the configuration is read as an allow-list', () => {
+    test('a setup file, an alias, a reporter, or a runner is refused', () => {
+      for (const key of ["globalSetup: ['../sandbox/test/sweep-setup.ts']", "setupFiles: ['../sandbox/test/hook.ts']", "reporters: ['../sandbox/test/registry-reporter.ts']", "runner: '../sandbox/test/runner.ts'"]) {
+        expect(withConfig(CONFIG.replace('include:', `${key}, include:`)), key).toEqual([expect.stringContaining(`sets \`${key.split(':')[0] ?? ''}\``)]);
+      }
+      expect(withConfig(CONFIG.replace('test: {', "resolve: { alias: { '@olympus-ai/vault': '../vault/src/index.ts' } }, test: {"))).toEqual([
+        expect.stringContaining('sets `resolve`'),
+      ]);
+    });
+
+    test('a computed key, a getter, a spread, or a non-literal include is refused (codex-4, gemini-5)', () => {
+      expect(withConfig(CONFIG.replace('include:', "['setupFiles']: ['../sandbox/test/hook.ts'], include:"))).toContainEqual(expect.stringContaining('a property this check cannot read'));
+      expect(withConfig(CONFIG.replace('include:', "get globalSetup() { return []; }, include:"))).toContainEqual(expect.stringContaining('a property this check cannot read'));
+      expect(withConfig(CONFIG.replace('test: {', '...base, test: {'))).toContainEqual(expect.stringContaining('a property this check cannot read'));
+      expect(withConfig(CONFIG.replace("['test/registry.test.ts']", "['test/registry.test.ts', extra]"))).toContainEqual(expect.stringContaining('`include` holds an entry that is not a file name'));
+    });
+
+    test('a configuration built another way than one literal handed to defineConfig is refused', () => {
+      expect(withConfig("import { defineConfig, mergeConfig } from 'vitest/config';\nimport base from './vitest.config.ts';\nexport default mergeConfig(base, defineConfig({ test: { include: ['test/registry.test.ts'] } }));\n")).not.toEqual([]);
+    });
+
+    test('an include pattern is refused with a reason, not misread as a path (codex-6)', () => {
+      expect(withConfig(CONFIG.replace("'test/registry.test.ts'", "'test/registry*.test.ts'"))).toContainEqual(expect.stringContaining('`include` holds an entry that is not a file name'));
+    });
   });
 
-  test('a value import of a workspace package, at any depth, is refused', () => {
-    const helper = `import { isNoRunState } from '@olympus-ai/vault';\nexport const helper = isNoRunState;\n`;
-    expect(evaluationProblems(fixture({ 'src/kit/helper.ts': helper }))).toEqual([
-      'src/kit/helper.ts: imports @olympus-ai/vault as a value, and the evaluation would load application code',
-    ]);
-    const atLoad = `export const loaded = await import('cli-app/run');\n`;
-    expect(evaluationProblems(fixture({ 'src/kit/helper.ts': atLoad }))).toEqual([
-      'src/kit/helper.ts: imports cli-app/run as a value, and the evaluation would load application code',
-    ]);
+  describe('every module the evaluation loads is followed', () => {
+    test('a value import of a workspace package, at any depth, is refused', () => {
+      expect(withHelper(`import { isNoRunState } from '@olympus-ai/vault';\nexport const helper = isNoRunState;\n`)).toEqual([
+        'src/kit/helper.ts: imports @olympus-ai/vault as a value, and the evaluation would load application code',
+      ]);
+      expect(withHelper(`export const loaded = await import('cli-app/run');\n`)).toEqual([
+        'src/kit/helper.ts: imports cli-app/run as a value, and the evaluation would load application code',
+      ]);
+    });
+
+    test('an empty re-export runs its module and is refused (gemini-4c)', () => {
+      expect(withHelper(`export {} from '@olympus-ai/vault';\n`)).toEqual([
+        'src/kit/helper.ts: imports @olympus-ai/vault as a value, and the evaluation would load application code',
+      ]);
+    });
+
+    test('a module outside the conformance package is refused, statically or by import() inside a function (codex-3, gemini-4a)', () => {
+      const outside = ['../sandbox/test/hook.ts: outside the conformance package, and the evaluation loads it'];
+      expect(withHelper(`export { hook } from '../../../sandbox/test/hook.js';\n`, OUTSIDE)).toEqual(outside);
+      expect(withHelper(`const initialize = async () => import('../../../sandbox/test/hook.ts');\nawait initialize();\n`, OUTSIDE)).toEqual(outside);
+      expect(withHelper(`await (async () => { await import('../../../sandbox/test/hook.js'); })();\n`, OUTSIDE)).toEqual(outside);
+    });
+
+    test('createRequire, a require() call, and an import() at load with a computed specifier are refused (gemini-4b)', () => {
+      expect(withHelper(`import { createRequire } from 'node:module';\nexport const req = createRequire(import.meta.url);\n`)).toEqual([
+        expect.stringContaining('imports node:module, whose createRequire loads modules this check cannot follow'),
+      ]);
+      expect(withHelper(`export const load = () => require('../../../sandbox/test/hook.ts');\n`)).toContainEqual(expect.stringContaining('a require() call'));
+      expect(withHelper(`const name = '../../../sandbox/test/hook.ts';\nawait import(name);\n`)).toContainEqual(expect.stringContaining('whose specifier is not a string literal'));
+    });
+
+    test('an extensionless import of a directory is followed to its index (gemini-8)', () => {
+      expect(withHelper(`export { other } from './lib';\n`, { 'src/kit/lib/index.ts': 'export const other = 1;\n' })).toEqual([]);
+    });
   });
 
-  test('a module outside the conformance package is refused', () => {
-    const helper = `export { sweep } from '../../../sandbox/test/sweep-setup.js';\n`;
-    const problems = evaluationProblems(fixture({ 'src/kit/helper.ts': helper, '../sandbox/test/sweep-setup.ts': 'export const sweep = 1;\n' }));
-    expect(problems).toEqual(['../sandbox/test/sweep-setup.ts: outside the conformance package, and the evaluation loads it']);
-  });
-
-  test('a registry job that runs anything of the change before the evaluation, or restores a cache, is refused', () => {
-    const entries = `      - name: Registry entries that read the suites' reports
+  describe('the registry job is read as an allow-list', () => {
+    test('a step that runs anything of the change before the evaluation, a script, or a cache is refused', () => {
+      const entries = `      - name: Registry entries that read the suites' reports
         run: pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.entries.ts test/registry/I8.test.ts
 `;
-    expect(evaluationProblems(fixture({}, steps(entries)))).toEqual([
-      'the `registry` job runs `pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.entries.ts test/registry/I8.test.ts`, and only its install and its evaluation may run',
-    ]);
-    const script = `      - name: Docker
-        run: |
-          docker version
-`;
-    expect(evaluationProblems(fixture({}, steps(script)))).toEqual(['the `registry` job runs a script, and only its install and its evaluation may run']);
-    const cached = steps().replace('node-version: 22', 'node-version: 22\n          cache: pnpm');
-    expect(evaluationProblems(fixture({}, cached))).toEqual(['the `registry` job restores a dependency cache, which another job of the change could have saved']);
-    const unfiltered = steps().replace(REGISTRY_INSTALL, 'pnpm install --frozen-lockfile');
-    expect(evaluationProblems(fixture({}, unfiltered))).toEqual([
-      'the `registry` job runs `pnpm install --frozen-lockfile`, and only its install and its evaluation may run',
-      `the \`registry\` job does not install with \`${REGISTRY_INSTALL}\``,
-    ]);
-  });
+      expect(withJob(steps(entries))).toEqual([
+        'the `registry` job runs `pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.entries.ts test/registry/I8.test.ts`, and only its install and its evaluation may run',
+      ]);
+      expect(withJob(steps(`      - name: Docker\n        run: |\n          docker version\n`))).toContainEqual(expect.stringContaining('runs a script'));
+      expect(withJob(steps().replace('node-version: 22', 'node-version: 22\n          cache: pnpm'))).toContainEqual(expect.stringContaining('sets `cache` on actions/setup-node'));
+      expect(withJob(steps().replace(REGISTRY_INSTALL, 'pnpm install --frozen-lockfile'))).toEqual([
+        'the `registry` job runs `pnpm install --frozen-lockfile`, and only its install and its evaluation may run',
+        `the \`registry\` job does not install with \`${REGISTRY_INSTALL}\``,
+      ]);
+    });
 
-  test('a job is read up to the next job and no further', () => {
-    expect(jobLines(steps(), 'registry')?.some((line) => line.includes('pnpm lint'))).toBe(false);
-    expect(jobLines(steps(), 'absent')).toBeUndefined();
+    test('what runs a step is checked with the command: env, shell, run_install, continue-on-error, and if (codex-5, gemini-6a)', () => {
+      const evaluation = `        run: ${REGISTRY_EVALUATION}`;
+      expect(withJob(steps().replace(evaluation, `        env:\n          NODE_OPTIONS: --import=./packages/sandbox/test/hook.mjs\n${evaluation}`))).toContainEqual(expect.stringContaining('sets `env`'));
+      expect(withJob(steps().replace(evaluation, `        shell: node {0}\n${evaluation}`))).toContainEqual(expect.stringContaining('sets `shell`'));
+      expect(withJob(steps().replace('      - uses: pnpm/action-setup@v4\n', '      - uses: pnpm/action-setup@v4\n        with:\n          run_install: true\n'))).toEqual([
+        expect.stringContaining('sets `run_install` on pnpm/action-setup'),
+      ]);
+      expect(withJob(steps().replace(evaluation, `        continue-on-error: true\n${evaluation}`))).toContainEqual(expect.stringContaining('`continue-on-error` on a step that is not a download'));
+      expect(withJob(steps().replace(`        if: \${{ !cancelled() }}\n${evaluation}`, `        if: false\n${evaluation}`))).toContainEqual(expect.stringContaining('`if: false`'));
+      expect(withJob(steps().replace('  registry:\n', '  registry:\n    env:\n      NODE_OPTIONS: --require ./hook.cjs\n'))).toContainEqual(expect.stringContaining('sets `env`'));
+      expect(withJob(steps().replace('jobs:\n', 'env:\n  NODE_OPTIONS: --require ./hook.cjs\njobs:\n'))).toContainEqual(expect.stringContaining('the workflow sets `env`'));
+    });
+
+    test('a download outside a report directory, or the shard reports merged into one directory, is refused (gemini-2)', () => {
+      expect(withJob(steps().replace('path: packages/drivers/claude-code/.conformance', 'path: packages/conformance/src'))).toContainEqual(expect.stringContaining('downloads into packages/conformance/src'));
+      expect(withJob(steps().replace('path: packages/conformance/.conformance/registry\n', 'path: packages/conformance/.conformance/registry\n          merge-multiple: true\n'))).toEqual([
+        expect.stringContaining('merges the shard reports into one directory'),
+      ]);
+    });
+
+    test('a comment on a job key does not move where the job is read (gemini-6b)', () => {
+      expect(withJob(steps().replace('  registry:\n', '  registry: # the evaluation\n').replace('  gate:\n', '  gate: # the required check\n'))).toEqual([]);
+    });
+
+    test('a job is read up to the next job and no further', () => {
+      expect(jobLines(steps(), 'registry')?.some((line) => line.includes('pnpm lint'))).toBe(false);
+      expect(jobLines(steps(), 'absent')).toBeUndefined();
+    });
   });
 });

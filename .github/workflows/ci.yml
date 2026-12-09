@@ -308,6 +308,8 @@ jobs:
           include-hidden-files: true
           # A re-run replaces what an earlier attempt kept (R81).
           overwrite: true
+          # A labelled run that holds no report to keep fails here, not at the merge.
+          if-no-files-found: error
           retention-days: 30
 
       # To the registry job of this run, whichever way the report got here: a
@@ -455,6 +457,8 @@ jobs:
           include-hidden-files: true
           # A re-run replaces what an earlier attempt kept (R81).
           overwrite: true
+          # A labelled run that holds no report to keep fails here, not at the merge.
+          if-no-files-found: error
           retention-days: 30
 
       # To the registry job of this run, whichever way the report got here: a
@@ -575,6 +579,8 @@ jobs:
           include-hidden-files: true
           # A re-run replaces what an earlier attempt kept (R81).
           overwrite: true
+          # A labelled run that holds no report to keep fails here, not at the merge.
+          if-no-files-found: error
           retention-days: 30
 
       # To the registry job of this run, whichever way the report got here: a
@@ -870,8 +876,10 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: registry-shard-*
+          # Each artifact into a directory of its own, registry-shard-<name>/,
+          # which the evaluation reads only for <name>.json (R81): merged into
+          # one directory, one shard's artifact could replace another's report.
           path: packages/conformance/.conformance/registry
-          merge-multiple: true
 
       - name: Claude Code driver report
         if: ${{ !cancelled() }}

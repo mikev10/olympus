@@ -41,7 +41,7 @@ export const I8: InvariantEntry = {
     runtime({
       id: 'I8.registry-evaluation-loads-no-application-code',
       title:
-        'the registry is evaluated by a process that loads no code a change to an application package could write, in a CI job that runs nothing of the change before it, so no report is rewritten between its run and its reading',
+        'the registry is evaluated by a process that loads no code a change to an application package could write, in a CI job that runs nothing of the change before it, so no report is rewritten between its hand-over and its reading',
       run: () => {
         assertEvaluationLoadsNoApplicationCode();
       },
