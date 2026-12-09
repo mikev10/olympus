@@ -1,3 +1,19 @@
+# External review of issue-408, codex, 2026-12-09
+
+The nightly cross-family review of PR #419 (closes #408), which makes `integrate` name the Workflows permission and the files when GitHub refuses, with 403, a tree that adds or edits a workflow file. The triage of both reviews is `2026-12-09-issue-408-integrate-workflows-refusal-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-2 was raised by gemini too (gemini-1), codex-4 in part (gemini-2, the mixed added-and-removed case), codex-5 in part (gemini-4), and codex-3 in part (gemini-6, raw interpolation of paths). codex-1 was raised by codex alone; gemini-6 mentions the 300-character slice only in passing.
+- **Date:** 2026-12-09
+- **Bundle:** `2026-12-09-issue-408-integrate-workflows-refusal-review-bundle.txt`, SHA-256 `83da6b1f595ac7442871bcfade0627145d1a9032d9090d4dd7ed76d2b2717926` (the manifest's `bundleSha256`), base `993e979` (the merge base of PR #419 with `v2`; this work has no `reviewed/` tag of its own, since it is an issue fix with no unit), head `6b8a638` (the tip of `agent/issue-408` as the nightly issue agent opened it). It held `.changeset/issue-408-workflows-refusal.md` in full and `packages/api/src/integrate.ts` and `packages/api/test/integrate.test.ts` as function-context diffs; nothing under `docs/decisions/`, `docs/reviews/`, or `docs/plan/` changed in the range, so nothing was excluded. Prompt: `2026-12-09-issue-408-integrate-workflows-refusal-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated it had no prior project context and performed no lookups. This is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** items 1, 2 and 5 answered through the numbered findings and the closing paragraphs; item 3 answered ("no ... shown exception-to-pass path"); item 4 answered (casts and generic erasure judged no bypass); item 6 answered (the catch, the status field and the wording judged sound); item 7 answered (it narrows the framing to accurate self-description, evidence preservation and rejection kept distinct from success).
+- **Citations:** Line numbers are positions on the new side of the bundle's diffs, not located repository lines; each was resolved against the named construct during triage.
+
+---
+
 BASE: 993e979
 HEAD: 6b8a638
 packages/api/test/integrate.test.ts

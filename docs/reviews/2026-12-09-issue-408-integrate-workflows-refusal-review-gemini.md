@@ -1,3 +1,19 @@
+# External review of issue-408, gemini, 2026-12-09
+
+The nightly cross-family review of PR #419 (closes #408), which makes `integrate` name the Workflows permission and the files when GitHub refuses, with 403, a tree that adds or edits a workflow file. The triage of both reviews is `2026-12-09-issue-408-integrate-workflows-refusal-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition. The pre-run listing is the manifest's `cleanRoom`, `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, and not a name Google's API service reported.
+- **Cross-family agreement:** gemini-1 was raised by codex too (codex-2), gemini-2 by codex (codex-4, in part), gemini-4 in part by codex (codex-5), and gemini-6 in part by codex (codex-3, raw interpolation). gemini-3 and gemini-5 were raised by gemini alone.
+- **Date:** 2026-12-09
+- **Bundle:** `2026-12-09-issue-408-integrate-workflows-refusal-review-bundle.txt`, SHA-256 `83da6b1f595ac7442871bcfade0627145d1a9032d9090d4dd7ed76d2b2717926` (the manifest's `bundleSha256`), base `993e979` (the merge base of PR #419 with `v2`; this work has no `reviewed/` tag of its own, since it is an issue fix with no unit), head `6b8a638` (the tip of `agent/issue-408` as the nightly issue agent opened it). It held `.changeset/issue-408-workflows-refusal.md` in full and `packages/api/src/integrate.ts` and `packages/api/test/integrate.test.ts` as function-context diffs; nothing under `docs/decisions/`, `docs/reviews/`, or `docs/plan/` changed in the range, so nothing was excluded. Prompt: `2026-12-09-issue-408-integrate-workflows-refusal-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated none and none, reviewing from the bundle text alone. This is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** items 1, 2 and 5 answered through the numbered findings; item 3 answered ("None found"); item 4 answered (no unsafe casts in production code); item 6 answered (four mechanisms judged sound); item 7 answered (it calls the framing mostly a mismatch and proposes blast radius and test discrimination instead).
+- **Citations:** Line numbers are positions on the new side of the bundle's diffs, not located repository lines; each was resolved against the named construct during triage.
+
+---
+
 993e979
 6b8a638
 packages/api/test/integrate.test.ts
