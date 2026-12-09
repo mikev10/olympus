@@ -114,7 +114,7 @@ export const ADMISSION_REFUSES_A_TASK_ROLE_OUTSIDE_THE_ROLE_RULE: LocalAssertion
 export const DRAFTED_GRAPH_OUTSIDE_THE_RULES_GOES_BACK: LocalAssertion = runtime({
   id: 'I5.drafted-graph-outside-the-id-and-role-rules-goes-back',
   title:
-    "a drafted graph naming a task id outside the alphabet, the review the runtime adds in another case, or a role a role file could not be named for, is sent back by the runtime naming the code, each of the planner's retries is told the code and not the refused text, no task of it is created and no builder is seated; the planner's role text states the alphabet and the length (R106, #410)",
+    "a drafted graph naming a task id outside the alphabet, the review the runtime adds in another case, or a role a role file could not be named for, is sent back by the runtime naming the code, each of the planner's retries is told the code and not the refused text, no task of it is created and no builder is seated; the planner's role text states the alphabet and the rule's own length, and its three copies are byte for byte the same (R106, #410)",
   run: async () => {
     await withLine('r106-drafted-', async (rig) => {
       const builder = await stubDriver();
@@ -140,8 +140,16 @@ export const DRAFTED_GRAPH_OUTSIDE_THE_RULES_GOES_BACK: LocalAssertion = runtime
       if (quotesHostile(JSON.stringify(state.drafts.plan?.attempts[0]?.sentBack ?? null))) throw new Error('R106: run state quotes the refused id');
     });
     const { DEFAULT_ROLES_DIRECTORY } = await import('@olympus-ai/compiler');
-    const planner = (await readFile(join(DEFAULT_ROLES_DIRECTORY, 'planner.md'), 'utf8')).replace(/\s+/g, ' ');
-    for (const words of ['letters, digits', 'at most 64 characters']) {
+    const { TASK_ID_MAX_LENGTH } = await api();
+    const shipped = await readFile(join(DEFAULT_ROLES_DIRECTORY, 'planner.md'), 'utf8');
+    // The planner a run is given is any of three copies: the compiler's, the examples', and the one init writes.
+    // Each is held to the compiler's byte for byte, so none can drift from the text checked here (review, gemini-2).
+    for (const copy of [join('examples', 'roles', 'planner.md'), join('packages', 'api', 'setup', 'roles', 'planner.md')]) {
+      if ((await readFile(join(workspaceRoot(), copy), 'utf8')) !== shipped) throw new Error(`R106: ${copy} differs from the compiler's planner role text`);
+    }
+    // The length is read from the rule's own constant, so the text cannot state a length the rule does not hold (review, codex-4).
+    const planner = shipped.replace(/\s+/g, ' ');
+    for (const words of ['letters, digits', `at most ${String(TASK_ID_MAX_LENGTH)} characters`]) {
       if (!planner.includes(words)) throw new Error(`R106: the planner's role text does not state the id's rule ('${words}')`);
     }
   },
