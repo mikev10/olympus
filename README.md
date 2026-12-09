@@ -624,7 +624,8 @@ that is a link out of it, or lies under one, is refused, as is anything but
 a regular file and a file over 1 MiB. A link that stays inside the working
 copy is read. A run names at most 256 files across all of them, holding at
 most 16 MiB together, and names each file once: two names for one file,
-however spelled and whether through a link or a hard link, are refused.
+however spelled and whether through a link or a hard link, are refused, as
+is a file on a file system that gives it no file id to tell them apart by.
 
 ### Readiness
 
