@@ -1,3 +1,20 @@
+# External review of R87, codex, 2026-12-08
+
+The external review of R87 (the nightly audit's sandbox asks the advisory host and nothing else) by the Codex family, exactly as the runner wrote it beneath this header. Each finding is verified and decided in `2026-12-08-R87-audit-asks-only-the-advisory-host-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex.
+  A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 (a refused run cannot see what a tool asks after an answer) was raised by Gemini too, in gemini-2. codex-5 (the image check's tool list against what its title claimed) was raised by Gemini too, in gemini-5. codex-3 shares its remark on the overridden entrypoint with gemini-5 and is otherwise alone. codex-2 and codex-4 were raised by Codex alone.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-R87-audit-asks-only-the-advisory-host-review-bundle.txt`, SHA-256 `abbeaf1c5f491d6ab6e18c400401d8928a1b2c2c0a026ab94839b3f7f13dea9a` (the manifest's `bundleSha256`), base `a776f30` (`reviewed/R97`), head `07dd624` (the unit branch after `v2` was merged in and the unit marked done). It held the changeset and the ten changed files under `packages/`, new files in full and modified files as function-context diffs. `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were excluded. Prompt: `2026-12-08-R87-audit-asks-only-the-advisory-host-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated it had no prior project context and performed no external lookups, and that a workspace-listing attempt was blocked and no tests were run. This is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** items 1, 3, 4, 6 and 7 were answered. Item 2 (tautological checks) was answered only for the hash comparison, which it called not tautological. Item 5 (configuration satisfied without doing what it appears to do) was not answered under that heading. It also said the uv and pip auditor definitions and parsers were not in the bundle, so it reached no conclusion about them: they are unchanged files and the bundle carries changes only.
+- **Citations:** line numbers refer to positions in the bundle's diffs and files, not to the repository. Each was treated as a hint, and the construct it names was opened instead.
+
+---
+
 BASE: reviewed/R97  
 HEAD: 07dd624  
 packages/conformance/src/registry/scanning.ts  

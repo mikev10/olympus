@@ -1,3 +1,20 @@
+# External review of R87, gemini, 2026-12-08
+
+The external review of R87 (the nightly audit's sandbox asks the advisory host and nothing else) by the Gemini family, exactly as the runner wrote it beneath this header. Each finding is verified and decided in `2026-12-08-R87-audit-asks-only-the-advisory-host-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini.
+  Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition. The pre-run listing is the manifest's `cleanRoom`. The manifest records `invocation.toolSteps` 0 and `invocation.streamFaults` as an empty list. The model name is the one the CLI's own stream gave, checked by the runner against the model asked for; it is not a name Google's API service reported.
+- **Cross-family agreement:** gemini-2 (a count of refused connections cannot see what a tool asks after an answer, nor tell requests apart) was raised by Codex too, in codex-1. gemini-5 (the image check's tool list against what its title claimed) was raised by Codex too, in codex-5. gemini-1, gemini-3, gemini-4 and gemini-6 were raised by Gemini alone.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-R87-audit-asks-only-the-advisory-host-review-bundle.txt`, SHA-256 `abbeaf1c5f491d6ab6e18c400401d8928a1b2c2c0a026ab94839b3f7f13dea9a` (the manifest's `bundleSha256`), base `a776f30` (`reviewed/R97`), head `07dd624` (the unit branch after `v2` was merged in and the unit marked done). It held the changeset and the ten changed files under `packages/`, new files in full and modified files as function-context diffs. `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were excluded. Prompt: `2026-12-08-R87-audit-asks-only-the-advisory-host-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated "Prior context: none. Lookups performed: none." This is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** all seven items were answered, items 2 to 7 under their own headings. On item 7 it accepted the framing in the main and proposed a sharper question for the assertions: a stand-in advisory server that answers, with hostile manifests.
+- **Citations:** line numbers refer to positions in the bundle's diffs and files, not to the repository. Each was treated as a hint, and the construct it names was opened instead.
+
+---
+
 reviewed/R97
 07dd624
 packages/conformance/src/registry/scanning.ts
