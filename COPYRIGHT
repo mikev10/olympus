@@ -6,8 +6,10 @@ This software is licensed under the MIT License.
 See LICENSE file for full license text.
 
 OWNERSHIP NOTICE:
-This software was created by Michael Vidal as a personal project.
-The copyright and all intellectual property rights remain with Michael Vidal.
+This software is maintained by Michael Vidal as a personal project. It began
+as a fork of oh-my-claude-sisyphus 2.6.1 (now oh-my-claudecode), Copyright
+(c) 2025 Yeachan Heo, MIT License. Copyright in the changes and additions
+made since the fork remains with Michael Vidal. See NOTICE.
 
 Companies, organizations, and individuals may use this software under
 the terms of the MIT License, but such use does not constitute a
