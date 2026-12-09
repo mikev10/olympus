@@ -3565,28 +3565,48 @@ fresh-clone claim should not exclude them.
 
 Issue [#115](https://github.com/mikev10/olympus/issues/115), which absorbed
 #54. The CLI still carries v1's version, `4.5.16`, the other packages are
-`@olympus-ai/*` at `0.0.0`, and ownership of the `@olympus-ai` npm scope is
-unverified. R35 delivered the build and a CI-tested local install,
-not the publish.
+`@olympus-ai/*` at `0.0.0`, and the `@olympus-ai` npm scope belongs to
+someone else: an unrelated maintainer publishes `@olympus-ai/sdk` there, and
+no `@olympus-ai/*` name can be published by this project (A-R46-02). R35
+delivered the build and a CI-tested local install, not the publish.
 
-- Claim the scope before anything depends on it, set `5.0.0`, and publish from CI
-  with provenance.
-- **One version for everything published** (A-R46-01). `olympus-ai` and every
-  `@olympus-ai/*` package release at the same version, starting at `5.0.0`,
-  as one fixed group in `.changeset/config.json`. Left as it is, the release
-  tool computes `olympus-ai@5.0.0` beside `@olympus-ai/*@0.1.0`, and a
-  person installs the CLI and the host as a pair.
+- **One public package** (A-R46-02). `olympus-ai`, which this project owns
+  on npm, is the only package published. It ships both executables,
+  `olympus-ai` and `factory-host`, and carries every other released package
+  inside its tarball, each whole, so the files a package ships beside its
+  code are found where they are today. Every `@olympus-ai/*` package becomes
+  `private`. The published manifest names no `@olympus-ai/*` dependency, and
+  an assertion in CI fails when it does: a name in that scope would be
+  resolved from a registry scope a third party controls.
+- **One version for every package** (A-R46-01). `olympus-ai` and every
+  `@olympus-ai/*` package carry the same version, starting at `5.0.0`, as
+  one fixed group in `.changeset/config.json`. Left as it is, the release
+  tool computes `olympus-ai@5.0.0` beside `@olympus-ai/*@0.1.0`.
 - **The pending changesets are made releasable first.** On `v2` at 0bfec26
   `changeset status` refuses them, so no version can be computed: a
   changeset names a private package beside a public one, and four name
   `@olympus-ai/cli`, which is not a package.
+- **Published from CI, on a tag the maintainer creates, with provenance.**
+  Nothing publishes on a push or a merge.
 - **A rehearsal before `5.0.0`.** `5.0.0-rc.0` is published first, under the
   `rc` tag, installed from the registry into an empty directory, and driven
   the way R35's test drives the packed tarballs. `5.0.0` follows only when
   that passes. A published version can never be replaced, and `latest` for
   `olympus-ai` stays on v1's `4.5.16` until `5.0.0` itself.
+- **After `5.0.0`:** `olympus-ai@"<=4.5.16"` is deprecated on npm with a
+  message that matches v1's README banner, and the README, the release
+  notes and the getting-started documents call the product Olympus 5. `v2`
+  stays the branch and the planning name.
 
-**Out of scope:** a release cadence.
+**Done when:** the registry entry for the packed install passes against the
+one tarball, with both executables started from its installed `bin`; the
+manifest assertion fails when an `@olympus-ai/*` dependency is put back;
+`changeset status` exits 0; `olympus-ai@5.0.0-rc.0`, installed from the
+registry into an empty directory, passes the same drive; and
+`olympus-ai@5.0.0` is `latest`, published by the workflow with provenance.
+
+**Out of scope:** a release cadence; a scope of this project's own, and
+publishing any package for others to depend on.
 
 **Why M2:** a fresh clone is the only way to install v2 until this ships.
 
