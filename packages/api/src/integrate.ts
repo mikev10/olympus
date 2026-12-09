@@ -167,7 +167,43 @@ export function testsNote(tests: readonly LockedTest[], commit: string | null): 
   return `\n\nThe acceptance tests this change was verified against were locked before its build. ${where}\n\n${lines.join('\n')}`;
 }
 
-class GitHubError extends Error {}
+/** A request GitHub did not answer with success, with the status it gave. */
+class GitHubError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Where GitHub keeps workflow files: a tree that writes one needs the Workflows permission as well as Contents (D-R42-04). */
+const WORKFLOWS_DIR = '.github/workflows/';
+
+/**
+ * A refusal of the change's tree, with what the runtime knows beside it
+ * (#408). GitHub answers 403 to a tree that adds or edits a workflow file
+ * from a token that holds Contents and not Workflows, and its message names
+ * neither the permission nor the files (measured for R42,
+ * `docs/proof/r42/github-answers.md`). So a 403 for a change that writes a
+ * workflow file names the permission to check and the files, and keeps
+ * GitHub's answer whole: a 403 has other causes, and the answer is what
+ * tells them apart. Removing a workflow file was accepted without the
+ * permission, so a change that only removes one is left as it was, as is
+ * every other failure.
+ */
+function treeRefusal(error: unknown, diff: readonly DiffEntry[]): unknown {
+  if (!(error instanceof GitHubError) || error.status !== 403) return error;
+  const written = diff.filter((change) => change.change !== 'removed' && change.path.startsWith(WORKFLOWS_DIR)).map((change) => change.path).sort();
+  if (written.length === 0) return error;
+  const files = written.length === 1 ? 'a workflow file' : 'workflow files';
+  return new GitHubError(
+    `integrate: GitHub refused the change's tree with 403, and the accepted change adds or edits ${files} (${written.join(', ')}). `
+    + 'GitHub gives this answer to a token without "Workflows: Read and write" when a tree writes a workflow file, so check that permission first. '
+    + `This attempt created no branch and no pull request. ${error.message.replace(/^integrate: /u, '')}`,
+    error.status,
+  );
+}
 
 export class GitHubIntegrator implements Integrator {
   readonly repository: string;
@@ -261,7 +297,9 @@ export class GitHubIntegrator implements Integrator {
       parentTree = testsTree.sha;
     }
 
-    const tree = await this.#call<{ sha: string }>('POST', '/git/trees', { base_tree: parentTree, tree: entries });
+    const tree = await this.#call<{ sha: string }>('POST', '/git/trees', { base_tree: parentTree, tree: entries }).catch((error: unknown) => {
+      throw treeRefusal(error, req.diff);
+    });
     const commit = (await this.#call<{ sha: string }>('POST', '/git/commits', {
       message: `factory: run ${req.runId}\n\nBuilt over ${req.baseCommit}. Every check and review gate passed; merged by the runtime after a human approved integrate.`,
       tree: tree.sha,
@@ -361,7 +399,7 @@ export class GitHubIntegrator implements Integrator {
     });
     if (absentIsNull && response.status === 404) return null as T;
     const text = await response.text();
-    if (!response.ok) throw new GitHubError(`integrate: GitHub answered ${method} ${path} with ${String(response.status)}: ${text.slice(0, 300)}`);
+    if (!response.ok) throw new GitHubError(`integrate: GitHub answered ${method} ${path} with ${String(response.status)}: ${text.slice(0, 300)}`, response.status);
     return JSON.parse(text) as T;
   }
 }
