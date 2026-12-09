@@ -333,10 +333,12 @@ function artifactProblems(artifacts: unknown, report: Report): void {
 /** Every file the artifacts name: each entry of the two lists, whatever it holds, and each single file. A drafted artifact names none. */
 function artifactCount(a: Partial<Record<keyof RequestedArtifacts, unknown>>): number {
   const listed = (value: unknown): number => (Array.isArray(value) ? value.length : 0);
-  const single = (value: unknown): number => (value === undefined || value === 'draft' ? 0 : 1);
+  const single = (value: unknown): number => (value === undefined ? 0 : 1);
+  // Only the task graph and the observation plan are drafted; elsewhere 'draft' names a file (review, codex-3 and gemini-1).
+  const draftable = (value: unknown): number => (value === 'draft' ? 0 : single(value));
   const parts = a.specParts;
   const partCount = typeof parts === 'object' && parts !== null && !Array.isArray(parts) ? Object.values(parts as Record<string, unknown>).filter((v) => v !== undefined).length : 0;
-  return listed(a.spec) + listed(a.acceptanceTests) + single(a.verificationManifest) + single(a.taskGraph) + single(a.acceptanceManifest) + single(a.observationPlan) + partCount;
+  return listed(a.spec) + listed(a.acceptanceTests) + single(a.verificationManifest) + draftable(a.taskGraph) + single(a.acceptanceManifest) + draftable(a.observationPlan) + partCount;
 }
 
 /**

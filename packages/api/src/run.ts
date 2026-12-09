@@ -615,13 +615,14 @@ async function admitArtifacts(req: RunRequest, planning: Policy['planning']): Pr
     if (paths !== 'draft') paths.forEach((path, i) => named.push({ at: `artifacts.${list}[${String(i)}]`, path, parsed: false }));
   }
   const parsed = (at: string, path: string | undefined): void => {
-    if (path !== undefined && path !== 'draft') named.push({ at, path, parsed: true });
+    if (path !== undefined) named.push({ at, path, parsed: true });
   };
   const parts = req.artifacts.specParts ?? {};
   parsed('artifacts.verificationManifest', req.artifacts.verificationManifest);
-  parsed('artifacts.taskGraph', req.artifacts.taskGraph);
+  // Only these two are ever drafted; anywhere else 'draft' names a file, and is read as one (review, codex-3 and gemini-1).
+  if (!graphDrafted) parsed('artifacts.taskGraph', req.artifacts.taskGraph);
   parsed('artifacts.acceptanceManifest', req.artifacts.acceptanceManifest);
-  parsed('artifacts.observationPlan', req.artifacts.observationPlan);
+  if (req.artifacts.observationPlan !== 'draft') parsed('artifacts.observationPlan', req.artifacts.observationPlan);
   parsed('artifacts.specParts.security', parts.security);
   parsed('artifacts.specParts.runRequirements', parts.runRequirements);
   parsed('artifacts.specParts.questions', parts.questions);

@@ -304,6 +304,15 @@ describe('R103: a request is bounded as a whole', () => {
     await expectInvalid(await start({ artifacts: { ...ARTIFACTS, specParts: { security: './acceptance.md' } } }), 'artifacts.specParts.security', 'duplicate');
   });
 
+  // Review fix, codex-3 and gemini-1: only the task graph and the observation plan are drafted; elsewhere 'draft' names a file.
+  test("a file named 'draft' where nothing is drafted is read as a file, not skipped", async () => {
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, verificationManifest: 'draft' } }), 'artifacts.verificationManifest', 'unreadable');
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, acceptanceManifest: 'draft' } }), 'artifacts.acceptanceManifest', 'unreadable');
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, specParts: { security: 'draft' } } }), 'artifacts.specParts.security', 'unreadable');
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, specParts: { ...ARTIFACTS.specParts, runRequirements: 'draft' } } }), 'artifacts.specParts.runRequirements', 'unreadable');
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, specParts: { ...ARTIFACTS.specParts, questions: 'draft' } } }), 'artifacts.specParts.questions', 'unreadable');
+  });
+
   test('two files with the same bytes are two files', async () => {
     await writeFile(join(workspace, 'copy.md'), await readFile(join(workspace, 'spec.md')));
     await expect(admit({ artifacts: { ...ARTIFACTS, spec: ['spec.md', 'copy.md'] } })).resolves.toMatchObject({ ok: true });
