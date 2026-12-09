@@ -625,7 +625,7 @@ order between them is settled before any of them is picked up.
 | R26 | Driver: Codex | M2 | P5, P10, P12, P13, R23 | — |
 | R28 | Finding outcomes, derived by the runtime ([#109](https://github.com/mikev10/olympus/issues/109)) | M2 | P14, R2, R9, R13b, R19, R29 | — |
 | R29 | Adapter sets beyond TypeScript, Python first ([#113](https://github.com/mikev10/olympus/issues/113)) | M2 | P8, R1, R18, R34 | — |
-| R30 | Hosting-platform integration ([#111](https://github.com/mikev10/olympus/issues/111)) | M3 | R8a, R8b, R22, P10, P11 | — |
+| R30 | Hosting-platform integration ([#111](https://github.com/mikev10/olympus/issues/111)) | M3 | R8a, R8b, R22, P10, P11 | `docs/plan/R30-deploy-signals.md` |
 | R31 | Multi-seat review panel ([#112](https://github.com/mikev10/olympus/issues/112)) | M3 | R9, R14, R20 | — |
 | R32 | Policy-granted preview of a running sandbox ([#114](https://github.com/mikev10/olympus/issues/114)) | M3 | P2, P9, P10, P11, P14 | — |
 | R33 | Chat as a trigger source ([#110](https://github.com/mikev10/olympus/issues/110)) | M3 | R22 | — |
@@ -2669,6 +2669,17 @@ caching installs across runs; a dependency audit beyond R13a's.
 Issue [#111](https://github.com/mikev10/olympus/issues/111). Olympus does not
 deploy: the target's own pipeline ships, and `observe` reads what happened
 (D-A-LC-03). This unit keeps that boundary.
+
+**Spec:** `docs/plan/R30-deploy-signals.md` (A-R30-01, drafted on
+2026-12-09), which holds the unit's deliverables, its contract amendments,
+its out-of-scope list, its gate paths and its done-when. Checked against
+the code on that date, two statements below do not hold as written, and
+the spec sets out each. R22's signed-webhook path admits GitHub's
+deliveries alone, so a deploy that succeeded or failed is read from
+GitHub's deployment status, and a rollback or an error-rate alert, which
+are a platform's own events, are left to a decision. And no pull request
+exists while `verify` runs, so the preview step is not specified: it
+waits on R76 and on where in the line a preview can be read.
 
 - **Deploy signals in `observe`.** A trigger source for hosting-platform
   deploy events (succeeded, failed, rolled back, error-rate alert),

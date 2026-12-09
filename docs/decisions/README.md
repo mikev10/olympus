@@ -84,6 +84,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R26.md](R26.md) | Amendment: Codex driver (R26)<br>Amendment: the Responses API meter (R26)<br>R26: Driver: Codex |
 | [R28.md](R28.md) | R28: Finding outcomes, derived by the runtime<br>A-R28-02: a finding's outcome is named for what the runtime proves |
 | [R29.md](R29.md) | Amendment: Python installs as a list of steps (R29)<br>R29: Adapter sets beyond TypeScript, Python first |
+| [R30.md](R30.md) | A-R30-01: what R30 builds, and what proves it done |
 | [R34.md](R34.md) | R34: Dependencies installed by the runtime from the lockfile |
 | [R35.md](R35.md) | R35: Runnable release and first-run docs |
 | [R36a.md](R36a.md) | R36a: The shipped example runs on the real driver |
