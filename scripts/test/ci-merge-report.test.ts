@@ -34,13 +34,14 @@ const MERGE_STEPS = [
 
 describe('the merge artifact of each paid suite', () => {
   for (const [name, artifact] of MERGE_STEPS) {
-    test(`${name}: on every labelled pull request run, the cache hit included, replacing an earlier attempt's`, () => {
+    test(`${name}: on every labelled pull request run, the cache hit included, replacing an earlier attempt's, and failing with no report to keep`, () => {
       const lines = step(name);
       const condition = lines.find((line) => line.startsWith('if:'));
       expect(condition).toBe("if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-driver')");
       expect(lines).toContain('uses: actions/upload-artifact@v4');
       expect(lines.some((line) => line.startsWith(`name: ${artifact}`))).toBe(true);
       expect(lines).toContain('overwrite: true');
+      expect(lines).toContain('if-no-files-found: error');
     });
   }
 
