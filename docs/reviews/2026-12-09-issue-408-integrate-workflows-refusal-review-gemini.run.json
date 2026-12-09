@@ -1,0 +1,71 @@
+{
+  "unit": "issue-408",
+  "family": "gemini",
+  "artifacts": {
+    "promptFile": "2026-12-09-issue-408-integrate-workflows-refusal-review-prompt.txt",
+    "bundleFile": "2026-12-09-issue-408-integrate-workflows-refusal-review-bundle.txt",
+    "matchingPairs": 1
+  },
+  "invocation": {
+    "kind": "agent",
+    "command": "C:\\Users\\Mike\\AppData\\Local\\agy\\bin\\agy.exe",
+    "argv": [
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      "--model",
+      "gemini-4-neon-medium",
+      "--agent",
+      "reviewer",
+      "--settings",
+      "{\"toolPermission\":\"strict\",\"permissions\":{\"deny\":[\"command(*)\",\"read_file(*)\",\"write_file(*)\",\"read_url(*)\",\"execute_url(*)\",\"download_url(*)\",\"mcp(*)\"]}}",
+      "--print-timeout",
+      "15m"
+    ],
+    "envOverrides": {
+      "USERPROFILE": "C:\\Users\\Mike\\AppData\\Local\\Temp\\factory-agy-scratch-IQX1lT\\home",
+      "HOME": "C:\\Users\\Mike\\AppData\\Local\\Temp\\factory-agy-scratch-IQX1lT\\home",
+      "SYSTEMROOT": "<redacted>"
+    },
+    "modelRequested": "gemini-4-neon-medium",
+    "agentSha256": "6db54fa35ef43980750ef0369983c6d6335f7230ac7db26ce890403cd982f926",
+    "toolSteps": 0,
+    "streamFaults": []
+  },
+  "cleanRoom": {
+    "configHome": [],
+    "workDir": [
+      ".agents/agents/reviewer.md"
+    ]
+  },
+  "exitCode": 0,
+  "timedOut": false,
+  "startedAt": "2026-12-09T14:12:42.252Z",
+  "endedAt": "2026-12-09T14:15:27.451Z",
+  "durationMs": 165199,
+  "cliVersion": "agy 1.5.27",
+  "modelReported": "gemini-4-neon-medium",
+  "tokenUsage": {
+    "input_tokens": 11463,
+    "output_tokens": 20755,
+    "thinking_tokens": 18353,
+    "cache_read_tokens": 0,
+    "total_tokens": 32218
+  },
+  "payloadSha256": "1bd937bffdf92a59389908cebf9826536d7490cf4f60d813de70ffb04cacb92d",
+  "payloadBytes": 33125,
+  "ingestion": {
+    "kind": "complete",
+    "inputTokens": 11463,
+    "floor": 6625
+  },
+  "postRunFileCount": 76,
+  "recordedApprovalPolicy": null,
+  "bundleSha256": "83da6b1f595ac7442871bcfade0627145d1a9032d9090d4dd7ed76d2b2717926",
+  "integrity": {
+    "kind": "verified"
+  },
+  "replySha256": "808a0799cba0ae15be4355a316a3f6e4c245f607ff6c9e004902144f5e65faa9",
+  "outcome": "counted"
+}
