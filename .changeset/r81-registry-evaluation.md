@@ -1,5 +1,6 @@
 ---
 "@olympus-ai/conformance": minor
+"@olympus-ai/sandbox": patch
 ---
 
 R81: the registry is evaluated under `vitest.config.registry.ts`, which names
@@ -11,3 +12,5 @@ it inside the assertion that uses it, and the new entry
 the evaluation's import closure, and the CI job that runs it to that.
 `packageTreeHash` now hashes `pnpm-lock.yaml` as a root input, so a run report
 does not outlive a dependency change.
+The sandbox's sweep-wiring test exempts that one configuration, which starts
+no container and names no setup.

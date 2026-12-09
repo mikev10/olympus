@@ -17,6 +17,13 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGES = resolve(HERE, '..', '..');
 const SETUP = resolve(HERE, 'sweep-setup.ts');
 const SANDBOX = '@olympus-ai/sandbox';
+/**
+ * The registry's evaluation (R81): it runs one file that starts no container,
+ * and it must load no code outside the conformance package, this setup file
+ * included, so it names no setup. The conformance registry holds it to that
+ * (I8.registry-evaluation-loads-no-application-code).
+ */
+const STARTS_NO_CONTAINER = resolve(PACKAGES, 'conformance', 'vitest.config.registry.ts');
 
 interface Config {
   readonly file: string;
@@ -57,7 +64,10 @@ function setupsOf(config: Config): string[] {
 describe('every package whose tests can start containers sweeps first (#260)', () => {
   test('each of its vitest configs names the sweep as a global setup', async () => {
     const all = await configs();
-    const owed = all.filter((config) => config.startsContainers);
+    const owed = all.filter((config) => config.startsContainers && config.file !== STARTS_NO_CONTAINER);
+    // The one exemption is a config that exists and names no setup, so it cannot cover a config that does something else.
+    const exempt = all.find((config) => config.file === STARTS_NO_CONTAINER);
+    expect(exempt === undefined ? undefined : setupsOf(exempt)).toEqual([]);
     // The sandbox, the conformance package, and at least the packages built on the sandbox: a walk that found few found nothing.
     expect(owed.length).toBeGreaterThanOrEqual(12);
     expect(owed.filter((config) => !setupsOf(config).includes(SETUP)).map((config) => config.file)).toEqual([]);
