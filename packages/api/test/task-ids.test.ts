@@ -47,6 +47,17 @@ describe('a task id (R106)', () => {
     expect(problems[0]?.message).toContain('U+001B');
   });
 
+  it('is refused when a line break, a carriage return, an escape or a direction override is its only character outside the alphabet, at its start, middle or end', () => {
+    // Each line of such an id is otherwise valid, so a rule matched line by line would admit it (review, codex-2).
+    for (const bad of ['\n', '\r', '\r\n', '\u001b', '‮', ' ']) {
+      for (const id of [`safe${bad}next`, `safe${bad}`, `${bad}safe`]) {
+        expect(isTaskId(id), JSON.stringify(id)).toBe(false);
+        expect(refusedId(id).map((p) => p.code), JSON.stringify(id)).toEqual(['not-an-id']);
+        expect(refused([build('b'), review('r', ['b', id])]).map((p) => [p.path, p.code]), JSON.stringify(id)).toEqual([['graph.tasks[1].dependsOn[1]', 'not-an-id']]);
+      }
+    }
+  });
+
   it('is refused over the length, naming the length', () => {
     const problems = refusedId('x'.repeat(65));
     expect(problems.map((p) => p.code)).toEqual(['not-an-id']);

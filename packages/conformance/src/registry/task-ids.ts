@@ -75,6 +75,8 @@ export const ADMISSION_REFUSES_A_TASK_ID_OUTSIDE_ITS_ALPHABET: LocalAssertion = 
     const at0 = 'graph.tasks[0].id';
     await eachRefused('r106-ids-', [
       { what: 'an id holding control characters', tasks: [build(HOSTILE), review(HELLO_REVIEW, [HOSTILE])], at: at0, code: 'not-an-id' },
+      // A line break its only character outside the alphabet: each line alone is a valid id (review, codex-2).
+      { what: 'an id whose one character outside the alphabet is a line break', tasks: [build('hello\nnext'), review(HELLO_REVIEW, ['hello\nnext'])], at: at0, code: 'not-an-id' },
       { what: 'an id over 64 characters', tasks: [build('x'.repeat(65)), review(HELLO_REVIEW, ['x'.repeat(65)])], at: at0, code: 'not-an-id' },
       { what: 'an id made only of dots', tasks: [build('...'), review(HELLO_REVIEW, ['...'])], at: at0, code: 'not-an-id' },
       { what: 'an id naming a Windows device', tasks: [build('nul'), review(HELLO_REVIEW, ['nul'])], at: at0, code: 'not-an-id' },
