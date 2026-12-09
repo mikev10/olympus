@@ -18,6 +18,7 @@
 import { DERIVED_REVIEW_TASK_ID, REVIEWER_ROLE, StrictPolicyEngine } from '@olympus-ai/core';
 import type { Policy, RoleId, TaskGraph } from '@olympus-ai/core';
 import type { AdmittedGraph } from '@olympus-ai/vault';
+import { isRoleId } from '@olympus-ai/compiler';
 import { DRAFT_DIR } from './spec-parts.js';
 import { parseGraph, type GraphBinding } from './validate.js';
 
@@ -64,10 +65,12 @@ export function parseDraftedGraph(value: unknown, bind: GraphBinding, bound: Gra
       problems.push({ path: `${at}.station`, code: 'not-a-build-task', message: `${at} is a review task; a drafted graph holds build tasks only, and the runtime adds the review` });
       return;
     }
-    if (t.id === DERIVED_REVIEW_TASK_ID) {
+    // Without case, as `parseGraph` compares ids; its duplicate would name only the task the runtime added (D-R106-03).
+    if (typeof t.id === 'string' && t.id.toLowerCase() === DERIVED_REVIEW_TASK_ID) {
       problems.push({ path: `${at}.id`, code: 'reserved', message: `${at}.id '${DERIVED_REVIEW_TASK_ID}' is the review task the runtime adds; a drafted task may not use it` });
     }
-    if (typeof t.role === 'string' && t.role !== '' && !bound.roles.includes(t.role as RoleId)) {
+    // A role a role file could not be named for goes back from `parseGraph` as one, never quoted here (R106).
+    if (typeof t.role === 'string' && isRoleId(t.role) && !bound.roles.includes(t.role)) {
       problems.push({ path: `${at}.role`, code: 'role-not-granted', message: `${at}.role '${t.role}' is not a role policy lets a drafted graph seat; the roles are ${bound.roles.join(', ')}` });
     }
     if (t.objective === undefined || t.objective === null) {

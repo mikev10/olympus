@@ -35,7 +35,7 @@ async function outsideOf(rig: LineRig): Promise<string> {
   return outside;
 }
 
-interface Started {
+export interface Started {
   readonly outcome: RunOutcome;
   /** Sandboxes provisioned and tasks handed to a driver while the run was started. */
   readonly provisioned: number;
@@ -49,7 +49,7 @@ interface Started {
  * The fixture is committed before `arrange` adds anything, as a person's
  * uncommitted artifacts are.
  */
-async function started(rig: LineRig, arrange: () => Promise<void>, artifacts: Artifacts): Promise<Started> {
+export async function started(rig: LineRig, arrange: () => Promise<void>, artifacts: Artifacts): Promise<Started> {
   const { startRun } = await api();
   const recording = await recordingSandbox(null);
   const driver = await stubDriver();
@@ -70,20 +70,20 @@ async function recorded(rig: LineRig): Promise<boolean> {
 }
 
 /** Throws unless the run was refused as a request with `code` at `at`, with nothing provisioned, no driver asked, no state, and no base left. */
-async function refusedBeforeAnySpend(rig: LineRig, what: string, run: Started, at: string, code: string): Promise<string> {
+export async function refusedBeforeAnySpend(rig: LineRig, what: string, run: Started, at: string, code: string, unit = 'R97'): Promise<string> {
   const { basePath } = await api();
   const { outcome } = run;
-  if (outcome.ok || outcome.reason !== 'invalid-request') throw new Error(`R97: ${what} was ${outcome.ok ? 'admitted and run' : `refused as ${outcome.reason}`}, not refused as a request`);
+  if (outcome.ok || outcome.reason !== 'invalid-request') throw new Error(`${unit}: ${what} was ${outcome.ok ? 'admitted and run' : `refused as ${outcome.reason}`}, not refused as a request`);
   const problem = outcome.problems.find((p) => p.path === at && p.code === code);
-  if (problem === undefined) throw new Error(`R97: ${what} was refused with ${JSON.stringify(outcome.problems)}, not ${code} at ${at}`);
-  if (run.provisioned !== 0 || run.asked !== 0) throw new Error(`R97: ${what} was refused after ${String(run.provisioned)} sandboxes were provisioned and ${String(run.asked)} tasks handed to a driver`);
-  if (await recorded(rig)) throw new Error(`R97: ${what} was refused and left run state behind`);
+  if (problem === undefined) throw new Error(`${unit}: ${what} was refused with ${JSON.stringify(outcome.problems)}, not ${code} at ${at}`);
+  if (run.provisioned !== 0 || run.asked !== 0) throw new Error(`${unit}: ${what} was refused after ${String(run.provisioned)} sandboxes were provisioned and ${String(run.asked)} tasks handed to a driver`);
+  if (await recorded(rig)) throw new Error(`${unit}: ${what} was refused and left run state behind`);
   // Only "no such directory" says there is no base; any other failure to look is thrown (review, codex-4).
   const base = await stat(basePath(rig.workspaces, rig.runId)).catch((error: unknown) => {
     if ((error as { code?: unknown }).code === 'ENOENT') return null;
     throw error;
   });
-  if (base !== null) throw new Error(`R97: ${what} was refused and left a base behind`);
+  if (base !== null) throw new Error(`${unit}: ${what} was refused and left a base behind`);
   return problem.message;
 }
 
