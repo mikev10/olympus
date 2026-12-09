@@ -73,7 +73,7 @@ import type {
   TaskId,
   VaultRef,
 } from '@olympus-ai/core';
-import { isRunTemplate, validateToolGrants } from '@olympus-ai/core';
+import { isRunTemplate, validateToolGrants, type ModelIdentity } from '@olympus-ai/core';
 import { adapterAdmission, buildAdapterSet, dependencyTrees, isDependencyTree, missingControls, type AdapterSet, type DependencyInstaller } from '@olympus-ai/adapters';
 import { compileRoles, readRepoInstructions, type RepoInstructionRefusal, type RoleFileRefusal } from '@olympus-ai/compiler';
 import type { CheckSpec } from '@olympus-ai/integrity';
@@ -81,8 +81,8 @@ import type { SandboxProvider } from '@olympus-ai/sandbox';
 import type { BaseRunRecord, AdmissionRecord, AdmissionRefusal, AdmittedArtifact, RecordedHeldBy, RecordedReadiness, RecordedScanLevel, AdmittedGraph, AdmittedManifest, AdmittedPlan, AdmittedSet, AttemptFailure, CriticRecord, EnforcementDecision, DraftLockRecord, DraftRecord, EvidenceBundle, IntakeEntry, IntentRecord, ResumeRefusal, RubricRecord, RubricVersion, Vault } from '@olympus-ai/vault';
 import { criticFindingsOf, repoInstructionsProblem } from '@olympus-ai/vault';
 import { resolveCommit, type ReadinessCeiling } from '@olympus-ai/readiness';
-import { readUsage, unsettledCalls, worstCaseCost, type WorstCaseCost } from './cost.js';
-import { estimateCost, type CostEstimate, type EstimateCell } from './outcomes.js';
+import { readUsage, unsettledCalls, worstCaseCost, type WorstCaseCost, type WorstCaseTask } from './cost.js';
+import { estimateCost, modelKey, type CostEstimate, type EstimateCell } from './outcomes.js';
 import { problemCodes, recordDecision } from './decisions.js';
 import { decideStoredViolations, gateFailure, integrateEscalations, readIntegration, runLine, stepGraph, unreferencedEvidence, type GateFailure, type LineArtifacts, type LineContext } from './line.js';
 import { redactingVault } from './redaction.js';
@@ -337,8 +337,8 @@ export type RunOutcome =
       readonly ok: false;
       readonly reason: 'cost-unapproved';
       readonly requestedLevel: AutonomyLevel;
-      /** The figure to approve, and what makes it up. */
-      readonly worstCase: WorstCaseCost;
+      /** The figure to approve, and what makes it up, each task with the model its first call runs on (R42, #144). */
+      readonly worstCase: StartingWorstCase;
       /** What past runs say this one will likely cost, beside the bound and never in its place (R2). */
       readonly likely: CostEstimate;
       readonly approvedCostUsd: number | null;
@@ -988,15 +988,46 @@ function driverOfTask(task: { station: StationId; role: RoleId }, components: Co
 async function likelyCost(components: ComponentGraph, worstCase: WorstCaseCost, policy: Policy): Promise<CostEstimate> {
   const cells: EstimateCell[] = [];
   for (const task of worstCase.tasks) {
-    if (!isAgentStation(task.station)) continue;
-    const resolved = engine.resolveCapabilities(task.role, task.station, policy);
-    // `worstCaseCost` resolved every one of these scopes, and throws where one does not.
-    if (!resolved.ok) throw new Error(`likely cost: role ${task.role} has no scope at ${task.station}: ${resolved.detail}`);
-    const tier = tierFor(resolved.scope, task.station, { iterations: 0, retries: 0, starts: 0, conflicts: [] });
-    const driver = driverOfTask(task, components);
-    if (driver !== undefined) cells.push({ station: task.station, model: driver.resolveModel(tier) });
+    const model = startingModel(task, components, policy);
+    if (model !== null) cells.push({ station: task.station, model });
   }
   return estimateCost(components.vault, cells);
+}
+
+/**
+ * The model a task's first call runs on: its role's starting tier, as the
+ * driver that seats the task resolves it. Null where no driver seats it. A
+ * later call may run on a higher tier where the policy grants the role
+ * escalation, so this names where a task starts and not every model it may use.
+ */
+function startingModel(task: WorstCaseTask, components: ComponentGraph, policy: Policy): ModelIdentity | null {
+  if (!isAgentStation(task.station)) return null;
+  const resolved = engine.resolveCapabilities(task.role, task.station, policy);
+  // `worstCaseCost` resolved every one of these scopes, and throws where one does not.
+  if (!resolved.ok) throw new Error(`starting model: role ${task.role} has no scope at ${task.station}: ${resolved.detail}`);
+  const tier = tierFor(resolved.scope, task.station, { iterations: 0, retries: 0, starts: 0, conflicts: [] });
+  return driverOfTask(task, components)?.resolveModel(tier) ?? null;
+}
+
+/** One task of the worst case, with the model its first call runs on, spelled as the likely figure spells it. */
+export interface StartingTask extends WorstCaseTask {
+  readonly startingModel: string | null;
+}
+
+/** The worst case with each task's starting model: the bound's own figure and calls. */
+export interface StartingWorstCase extends Omit<WorstCaseCost, 'tasks'> {
+  readonly tasks: readonly StartingTask[];
+}
+
+/** The worst case as a refusal shows it (R42, #144): the same figure and tasks, each task naming its starting model. */
+function withStartingModels(worstCase: WorstCaseCost, components: ComponentGraph, policy: Policy): StartingWorstCase {
+  return {
+    ...worstCase,
+    tasks: worstCase.tasks.map((task) => {
+      const model = startingModel(task, components, policy);
+      return { ...task, startingModel: model === null ? null : modelKey(model) };
+    }),
+  };
 }
 
 /**
@@ -1601,7 +1632,7 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   if (req.requestedLevel > 0 && req.approvedCostUsd !== worstCase.usd) {
     await discardRun(workspaces, req.runId);
     const likely = await likelyCost(req.components, worstCase, policy.policy);
-    return { ok: false, reason: 'cost-unapproved', requestedLevel: req.requestedLevel, worstCase, likely, approvedCostUsd: req.approvedCostUsd };
+    return { ok: false, reason: 'cost-unapproved', requestedLevel: req.requestedLevel, worstCase: withStartingModels(worstCase, req.components, policy.policy), likely, approvedCostUsd: req.approvedCostUsd };
   }
   // Taken last, before the record: a candidate admits one run, and the exclusive mark is what makes it once (A-R22-04).
   // A record that then fails to write leaves the candidate spent, which refuses a second run rather than admitting one.

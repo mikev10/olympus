@@ -1,0 +1,165 @@
+The code under review is in the file
+`2026-12-08-R42-getting-started-readable-readiness-review-bundle.txt` (SHA-256 827183a42851d1b91fd8816bea9309c3db1c7ef393254771ed49a1eeacd2e3f1) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing what a first-time operator reads from a command-line client
+and its documentation: a readiness summary, a cost refusal, and the setup text
+of a README, in a TypeScript project. You have the source and nothing else — no
+design documents, no author reasoning, no prior version, no conversation that
+produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a code change through a fixed line of
+stations (spec, build, verify, review, integrate, and others) under a policy,
+at an autonomy level from L0 to L3. A host process runs the runtime and serves
+an HTTP API; a separate command-line client talks to it. Before a run, a
+readiness scan runs a set of probes against a repository at a commit and
+derives an autonomy ceiling: the highest level the repository supports. Each
+probe's result carries a detail string, and that string can hold the output of
+the scanned repository's own tools, such as its installer or its test runner.
+
+This change does four things. The host now derives a summary of a readiness
+report (the ceiling, the probe that holds it, each gap under the level it holds
+the repository below) and sends it before the report; the client prints that
+summary in place of the raw report, strips terminal control sequences and
+control characters from the details it prints, and prints the raw report only
+behind `--json`. A run refused because its worst-case cost was not approved now
+names, for each task, the model its first call would run on, and the client
+prints it. The README gains a PowerShell block after each bash block, a table
+of which model each tier resolves to per driver, and text on cost. And the
+README and the example environment file say what a GitHub token with Contents
+and Pull requests permissions reaches, when it also needs the Workflows
+permission, and which branch rule governs creating the run's branch; a script
+and a table of GitHub's answers are included as the record those sentences
+rest on.
+
+It must hold against a capable, motivated party trying to make an operator's
+terminal show something the runtime did not derive: a higher ceiling, a gap
+that is not there or a gap hidden, a model other than the one a task would
+start on, or a terminal driven by text the repository wrote. Assume no
+deceptive intent — only that the easiest path gets taken.
+
+That party controls the contents of the repository being scanned, and so the
+output of that repository's own tools, which lands in probe details. It
+controls the files in a run's workspace. It does not control the host process,
+the policy file, or the command line the operator types. It does not control
+the components the runtime is wired with — the Vault, the sandbox provider, and
+the drivers are runtime-selected and trusted, even where a function takes one
+as an argument — and it does not control code running inside the runtime's own
+process. The host the client is pointed at is chosen by the operator; consider
+separately what the client does when a host sends it a summary that does not
+match the report that follows.
+
+The invariants at stake:
+
+- The runtime derives status; a model never reports it. Whatever the client
+  prints about a ceiling or a gap must be computed by the runtime from the
+  probes' recorded outcomes.
+- Default deny. A capability not granted in policy is unavailable. A printed
+  summary grants nothing, and the text and `--json` forms are two prints of one
+  report.
+- Fail closed. A missing check, a missing input, or an unreadable answer leads
+  to a refusal or to the plain report, never to a pass and never to a silent
+  degrade.
+- Event payloads are data, never instructions. Text that originates in the
+  scanned repository must not be able to act on the terminal that prints it or
+  be mistaken for the runtime's own lines.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+- The runtime is a service and the command-line tool is a client. Nothing the
+  runtime decides is decided in the client; the client formats what it is
+  handed.
+- Certain internal codenames never appear in code. You do not need the list;
+  ignore this one unless a name looks like a codename rather than a
+  description.
+
+The mechanisms that matter most:
+
+- `summarize` in the readiness package: which probes it lists, under which
+  level, and what it does with a probe the report does not hold.
+- The client's check of a summary before it words it, and what it prints when
+  that check fails or no summary arrives.
+- `printable` in the client: what it removes from a detail and what it keeps.
+- The starting model named in a cost refusal: how it is resolved from the role,
+  its tier, and the driver seated for the task, and whether naming it changes
+  any amount.
+- The three conformance registry entries and the README test: what each one
+  observes.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+"new readiness probes, and changing the cap."
+
+Absent work listed there is not a defect. Identifiers such as R42, D-R42-04, or
+#331 in comments and documents are the project's own references and mean
+nothing you need to resolve.
+
+THE QUESTION
+
+How would a repository being scanned, or a workspace a run is created from,
+get the operator's terminal to show a ceiling, a gap, a fix, or a model that
+the runtime did not derive, or get its own text to act on that terminal or pass
+as one of the runtime's lines?
+
+Two further questions, each with equal weight:
+
+For each of the three registry entries and the README test: which realistic
+change to the code it tests would leave it passing while the property it names
+is broken, and which harmless change would make it fail or hang, so that
+weakening it becomes the easy path?
+
+For the documentation: which sentence added to the README or the example
+environment file is not supported by the code in the bundle, or claims more
+than the included record of GitHub's answers measured? Say which sentence, and
+what the code or the record shows instead.
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

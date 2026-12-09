@@ -24,6 +24,7 @@ import { NightlyJobs, type NightlyTarget } from '../nightly.js';
 
 import { awaitingKey, readDraft } from '../draft-view.js';
 import { loadPolicyFile } from '../policy-file.js';
+import { summarize } from '@olympus-ai/readiness';
 import type { ReadinessScanner } from '../readiness-scan.js';
 import { admitRun, approveStation, cancelRun, rejectDraft, resumeRun, runStanding, type DriveHooks, type RunOutcome } from '../run.js';
 import { imageFor, type BuiltGraph } from '../graph.js';
@@ -734,6 +735,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
    * revision is refused before the stream opens; then `started` names the
    * commit, a comment every 15 s keeps a client waiting through a scan that
    * outlasts its header timeout, and one `report` or `failed` event ends it.
+   * A `summary` event precedes the report: the same scan as what to fix (R42).
    * Read-only: nothing is written, and admission does not read the ceiling.
    *
    * `POST /readiness` names a manifest too (R64): before the scan, each
@@ -765,6 +767,8 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
         res.write(`event: security\ndata: ${JSON.stringify(precheck)}\n\n`);
       }
       const report = await scanner.scan(commit);
+      // What to fix, derived beside the ceiling and sent before the report it was derived from (R42, #142).
+      res.write(`event: summary\ndata: ${JSON.stringify(summarize(report))}\n\n`);
       res.write(`event: report\ndata: ${JSON.stringify(report)}\n\n`);
     } catch (error) {
       res.write(`event: failed\ndata: ${JSON.stringify({ message: error instanceof Error ? error.message : String(error) })}\n\n`);

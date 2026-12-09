@@ -3308,8 +3308,16 @@ example's base branch (#135, by #329).
   unit's start chooses between documenting the permission and refusing
   such a run before any model spend; the second is a change to admission
   and is in scope here only if the start record says so.
+- Registry entries for the PowerShell variants, the model named in the
+  cost, and the readiness summary, each shown failing with its behaviour
+  removed. The registry is a gate path, and this unit changes it
+  (A-R42-01).
 
 **Out of scope:** new readiness probes, and changing the cap.
+
+**Done when:** `pnpm typecheck`, `pnpm lint`, `pnpm test`, and
+`pnpm conformance` pass, and the answers GitHub gave for #331 and #354 are
+recorded in `docs/decisions/R42.md`.
 
 **Why M2:** M2's claim is a real feature from a fresh clone, and these are
 what a first user reads before it.
@@ -3549,6 +3557,20 @@ not the publish.
 
 - Claim the scope before anything depends on it, set `5.0.0`, and publish from CI
   with provenance.
+- **One version for everything published** (A-R46-01). `olympus-ai` and every
+  `@olympus-ai/*` package release at the same version, starting at `5.0.0`,
+  as one fixed group in `.changeset/config.json`. Left as it is, the release
+  tool computes `olympus-ai@5.0.0` beside `@olympus-ai/*@0.1.0`, and a
+  person installs the CLI and the host as a pair.
+- **The pending changesets are made releasable first.** On `v2` at 0bfec26
+  `changeset status` refuses them, so no version can be computed: a
+  changeset names a private package beside a public one, and four name
+  `@olympus-ai/cli`, which is not a package.
+- **A rehearsal before `5.0.0`.** `5.0.0-rc.0` is published first, under the
+  `rc` tag, installed from the registry into an empty directory, and driven
+  the way R35's test drives the packed tarballs. `5.0.0` follows only when
+  that passes. A published version can never be replaced, and `latest` for
+  `olympus-ai` stays on v1's `4.5.16` until `5.0.0` itself.
 
 **Out of scope:** a release cadence.
 
@@ -5212,6 +5234,17 @@ other than the ones each auditor declares today.
 is evidence that the advisory host was asked and found nothing. For pnpm,
 the stack this repository itself uses, one half of that is met by fetching
 the tool.
+
+**Done when:** on the real path, in the Docker sandbox, every auditor's
+audit whose advisory host is refused is recorded as `advisory-unreachable`
+with no connection to that host that was not refused and exactly the
+attempts its advisory request makes; the assertion fails when pnpm's
+download or npm's check for a newer npm returns to the audit's sandbox; an
+assertion holds what supplies pnpm to the install's version and to the
+binary the install's hashed package fetches, and fails when either pin
+moves alone; R84's real pnpm audit still finds its advisory; every package
+change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.
 
 ### The backlog after R43: what its merge left open
 

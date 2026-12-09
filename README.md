@@ -130,7 +130,7 @@ against.
 
 ## Repository layout
 
-```
+```text
 packages/
   core/         runs, tasks, the driver contract, policy, stations
   vault/        locked artifacts, evidence bundles, run state
@@ -167,7 +167,7 @@ exact version), and a Docker daemon. Without Docker the suites fail rather
 than skip: the Vault boundary is enforced where the sandbox is mounted, and
 there is no way to observe that without a container.
 
-```
+```sh
 pnpm install
 pnpm typecheck     # every package, strict
 pnpm lint          # one ESLint configuration for the whole workspace
@@ -207,7 +207,7 @@ line is a client of that API and nothing more.
 Neither package is published to npm yet. From a checkout, build, pack, and
 install both executables into an empty directory:
 
-```
+```bash
 pnpm install
 node scripts/local-release.ts ~/olympus
 export PATH="$HOME/olympus/node_modules/.bin:$PATH"
@@ -215,7 +215,7 @@ export PATH="$HOME/olympus/node_modules/.bin:$PATH"
 
 In PowerShell:
 
-```
+```powershell
 pnpm install
 node scripts/local-release.ts $HOME\olympus
 $env:Path = "$HOME\olympus\node_modules\.bin;$env:Path"
@@ -262,14 +262,36 @@ For GitHub, use a fine-grained token restricted to `FACTORY_GIT_REPOSITORY` with
 does not push commits directly to the base branch. It creates a `factory/<run-id>`
 branch through the Git Data API, opens a pull request against
 `FACTORY_GIT_BASE_BRANCH`, and merges that pull request after the required human
-approval. The base branch must already exist on GitHub, and its protection rules must allow
-the token to create the run branch and merge the pull request. The repository must allow merge
-commits, and the base branch must not require linear history, because integration uses a
-two-parent merge commit. For a first trial, create a throwaway `olympus-trial` branch, push it to
-GitHub, and use it as the base instead of an important `main` branch. Check out that branch before
-taking the `--base-commit` SHA, and do not push to it while a run is in flight: integration checks
-that its GitHub head is still the commit the run started from, both when opening and when merging
-the pull request.
+approval. The base branch must already exist on GitHub, and its protection rules
+must allow the token to merge the pull request. Creating the run branch is governed
+by the rulesets whose pattern matches `factory/<run-id>`: a ruleset on the base
+branch alone does not stop it, and one that restricts creating `factory/**`
+branches does. The
+repository must allow merge commits, and the base branch must not require linear
+history, because integration uses a two-parent merge commit.
+
+That token reaches the whole repository, not one branch: GitHub grants a
+fine-grained token its permissions for a repository and has none for a single
+branch. It created and deleted branches no rule matched, and nothing but a rule
+keeps it from `main`, whichever branch the runtime is pointed at. For a first trial, create a throwaway `olympus-trial` branch, push it to
+GitHub, and use it as the base instead of an important `main` branch. That keeps
+the runtime's merges off `main`; it does not keep the token off it, so protect
+`main` with a rule first, or run the trial in a scratch repository. Check out the
+base branch before taking the `--base-commit` SHA, and do not push to it while a
+run is in flight: integration checks that its GitHub head is still the commit the
+run started from, both when opening and when merging the pull request.
+
+A run whose accepted change adds or edits a file under `.github/workflows/` needs
+**Workflows: Read and write** on the token as well. Without it GitHub refuses the
+change when `integrate` writes it, with `403 Resource not accessible by personal
+access token`, and by then every gate has passed and the run's models are paid
+for. Removing a workflow file, and adding a file elsewhere under `.github/`, were
+accepted with Contents alone. Grant Workflows only where runs are meant to change
+workflow files: a token that holds it can rewrite the repository's CI.
+
+These answers were measured against GitHub with repository rulesets, on a
+repository owned by a user account; `docs/proof/r42/github-answers.md` holds
+each one and lists what was not measured.
 
 The command line needs only the API's address and token: `--url` and
 `--token`, `FACTORY_API_URL` and `FACTORY_API_TOKEN`, or `--env-file`
@@ -338,6 +360,21 @@ role's `budget` is per task, and `maxTokens` counts the tokens a model reads
 from its cache: a model reading the repository spends most of its tokens
 there. The example gives the builder, the reviewer, each drafter, and the
 planner 1000000, and each critic 200000.
+
+A role's `tier` asks for a size of model, and the driver that fills the seat
+decides which model that is:
+
+| Tier | Claude Code driver | Codex driver |
+|---|---|---|
+| `fast` | `claude-haiku-4-5` | `gpt-5.6-luna` |
+| `standard` | `claude-sonnet-5` | `gpt-5.6-terra` |
+| `deep` | `claude-opus-5-5` | `gpt-5.6-sol` |
+
+In the example the reviewer asks for `deep` and every other role for
+`standard`. A role whose `escalation` is not `none` starts on its tier and
+moves up after the failed gates the grant names, no higher than the grant's
+ceiling. An OpenAI-compatible endpoint's file names the model each tier
+sends.
 
 A run can draft its task graph too: `create --draft-plan` in place of
 `--graph`. A planner then reads the locked spec and the repository at `plan`
@@ -455,7 +492,7 @@ A finding the change adds fails the run; one the base already had does not.
 by hand. Run it in your repository's working copy, naming the branch a passed
 run merges into (it is never guessed):
 
-```
+```sh
 factory-host init --base-branch <branch>
 ```
 
@@ -490,14 +527,14 @@ account, within the same per-task budgets the policy sets.
 It ends by printing the next three commands. Start the host with the model key
 and the git token set in its environment. In bash:
 
-```
+```bash
 export ANTHROPIC_API_KEY=<key> FACTORY_GIT_TOKEN=<token>
 factory-host --env-file ~/.factory/host.env
 ```
 
 In PowerShell:
 
-```
+```powershell
 $env:ANTHROPIC_API_KEY = "<key>"; $env:FACTORY_GIT_TOKEN = "<token>"
 factory-host --env-file $HOME\.factory\host.env
 ```
@@ -520,15 +557,21 @@ A file that names none is accepted, and the host prints that
 `FACTORY_ENDPOINT_KEY` is unchecked.
 Once it listens it prints one line, and stays in the foreground until Ctrl+C:
 
-```
+```text
 factory-host: listening on http://127.0.0.1:7300, admitting runs from /path/to/repo; stop with Ctrl+C
 ```
 
 In another terminal, from the repository, check the setup before the first
 run. This calls no model and spends no API credit:
 
-```
+```bash
 olympus-ai --env-file ~/.factory/host.env readiness --manifest .factory/verify.json
+```
+
+In PowerShell:
+
+```powershell
+olympus-ai --env-file $HOME\.factory\host.env readiness --manifest .factory/verify.json
 ```
 
 It runs the readiness scan (see Readiness), and first runs each security
@@ -540,12 +583,33 @@ command exits 1. A run with such a check is refused at `test-design`, after
 its spec and tests have been drafted and paid for, so raise that check's
 `timeoutMs` in `verify.json` and run the command again first.
 
+By this point, and before anything is paid for, the setup has shown that the
+install works, the host's configuration is complete, each model key the host
+checked is one its provider accepts, and Docker runs a sandbox. Whether the
+repository installs and its suite runs there is what the command printed, not
+that it exited 0: it exits 0 with gaps, and lists each under the level it
+holds the repository below, so read the ceiling and fix what holds it before
+asking a run for more. It exits 1 where a security check did not finish. An
+endpoint key whose file names no `keyCheckPath` was not checked, and the host
+said so when it started. Two things are first
+exercised by a paid run. One is a model call itself, through the driver in
+its sandbox. The other is `FACTORY_GIT_TOKEN`: it is read at `integrate`,
+after every model call has been paid for, so check the token's repository and
+permissions against Configure the host before the first run.
+
 Then start the run with the `create`
 command `init` printed, which has your workspace filled in, with your intent
 in place of `<what to change>`. Its shape:
 
-```
+```bash
 olympus-ai --env-file ~/.factory/host.env create --workspace /path/to/repo --base-commit <full sha of HEAD> \
+  --level 1 --draft-spec --draft-tests --intent "<what to change>" --manifest .factory/verify.json --graph .factory/graph.json
+```
+
+In PowerShell:
+
+```powershell
+olympus-ai --env-file $HOME\.factory\host.env create --workspace C:\path\to\repo --base-commit <full sha of HEAD> `
   --level 1 --draft-spec --draft-tests --intent "<what to change>" --manifest .factory/verify.json --graph .factory/graph.json
 ```
 
@@ -561,8 +625,26 @@ approve is higher by the planner and its critic.
 The first `create` starts nothing. It checks everything it can refuse a run
 for, the manifest and the tool grants included, and then prints the run's
 worst-case cost: the most it could spend, in US dollars, if every task used
-every call and every retry its role's `budget` allows. Approve that exact
-figure by running the same command again with `--approve-cost <usd>`.
+every call and every retry its role's `budget` allows. Under the total it
+prints one line for each task: its station and role, the model its first
+call runs on, the most calls it can make, and the ceiling of each call.
+Approve that exact figure by running the same command again with
+`--approve-cost <usd>`.
+
+The figure is a ceiling the runtime enforces, not an estimate: a call is
+stopped at its role's `maxCostUsd`. The run this project built its own first
+feature with was approved at $42 and spent $1.23
+([docs/proof/r36/my-recipes.md](docs/proof/r36/my-recipes.md)); that is one
+run, not a typical cost. Once five tasks have finished at each station and
+model, `create` prints a typical cost from them beside the ceiling, and
+until then it says there is none yet. To lower the ceiling:
+
+- lower a role's `budget.maxCostUsd` in the policy, which lowers every call
+  that role makes;
+- supply the spec or the tests (`--spec`, `--tests`) instead of drafting
+  them, which removes that station's drafter and critic calls;
+- keep `concurrency.maxConflictRetries` at 0, as the example does: each
+  retry it allows adds a rebuild of every build task.
 
 Then follow it with `olympus-ai status <run id>` or `events <run id>`. When
 `status` shows the run awaiting approval, pass the gate with
@@ -589,7 +671,7 @@ The other commands:
 | `findings` | Every located review, critic, and nightly finding, and whether it is open, addressed, or dismissed. |
 | `dismiss-finding <finding id> --cause <cause>` | Records that a finding will not be worked, with a cause and no text. |
 | `telemetry <run id>...` | A finished run as OTLP/JSON traces and metrics, printed or sent to a collector. |
-| `readiness [--revision <rev>] [--manifest <path>]` | The autonomy ceiling the repository supports at a commit, and with `--manifest`, whether each security check finishes inside its timeout (see Readiness). |
+| `readiness [--revision <rev>] [--manifest <path>] [--json]` | The autonomy ceiling the repository supports at a commit and what to fix to raise it, and with `--manifest`, whether each security check finishes inside its timeout (see Readiness). |
 
 A run is built over the tree of `--base-commit` as git stores it, never over
 the working copy: nothing uncommitted, untracked, or ignored there (a `.env`,
@@ -631,8 +713,14 @@ is a file on a file system that gives it no file id to tell them apart by.
 
 `olympus-ai readiness [--revision <rev>]` asks the host to scan
 `FACTORY_REPOSITORY` at a revision (default `HEAD`) and prints the highest
-autonomy level the repository can support, with every probe's outcome and
-the probe that holds the ceiling. The scan installs and runs the repository's
+autonomy level the repository can support, the probe that holds the ceiling
+there, and what to fix to reach each level above it: every probe the ceiling
+reads that is not supported, with the reason the scan recorded. Probes the
+ceiling does not read, such as the linter, are listed apart. `--json` prints
+the whole report instead, every probe with the command it ran and what was
+observed. The reasons hold output of the repository's own tools, so the
+summary removes terminal control sequences from them; the JSON holds them as
+recorded. The scan installs and runs the repository's
 checks in sandboxes and takes minutes. A scan calls no model and spends no
 API credit: every probe's outcome is computed from what the runtime observes.
 It writes nothing.
@@ -668,10 +756,13 @@ the level as before; the lower of the two binds.
 
 With `--manifest <path>`, naming a verification manifest in the working copy
 as `create` does, the host first runs each security check the manifest pins
-once over the commit's tree and prints what each did under `securityChecks`:
-`finished` with how long it took and how many findings the commit already
-holds, `unreadable` for a report the runtime could not read, or `no-result`
-with the reason for a scan that was stopped at its timeout or could not run.
+once over the commit's tree and prints what each did. The summary has a line
+for each: `finished` with how long it took and how many findings the commit
+already holds, or that it did not finish with a readable report, and the
+reason for that one is printed on stderr. With `--json` each is under
+`securityChecks` with its outcome: `finished`, `unreadable` for a report the
+runtime could not read, or `no-result` with the reason for a scan that was
+stopped at its timeout or could not run.
 The tree is the one a run's base scan reads: the commit, less every
 directory named as a dependency tree, which a run's install removes. Only
 the scanner image declared for a check's kind is run, with no network

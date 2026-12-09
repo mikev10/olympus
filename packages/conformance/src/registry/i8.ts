@@ -11,6 +11,7 @@ import { CEILING_BEARING_PROBE_CHECK_IS_EXERCISED, CEILING_BEARING_PROBE_HAS_AN_
 import { R28_ASSERTIONS } from './findings.js';
 import { R3_ASSERTIONS } from './browser.js';
 import { R47_I8 } from './scanning.js';
+import { R87_I8 } from './audit-egress.js';
 
 const CONFORMANCE = '@olympus-ai/conformance';
 
@@ -24,6 +25,8 @@ export const I8: InvariantEntry = {
     ...R3_ASSERTIONS.I8,
     // R47: the Python audit and the empty-rules check, each against the pinned image.
     ...R47_I8,
+    // R87: the image the pnpm audit runs holds the pnpm the install is pinned to.
+    ...R87_I8,
     CEILING_BEARING_PROBE_HAS_AN_ASSERTION,
     CEILING_BEARING_PROBE_CHECK_IS_EXERCISED,
     runtime({

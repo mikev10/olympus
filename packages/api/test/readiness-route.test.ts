@@ -63,6 +63,19 @@ describe('GET /readiness', () => {
     expect(res.text).toContain(`event: report\ndata: ${JSON.stringify(REPORT)}`);
   });
 
+  test('sends what to fix before the report it was derived from (R42)', async () => {
+    const probe = { probe: 'build.install', pillar: 'build-system', ceilingBearing: true, outcome: 'absent', detail: 'no lockfile', evidence: { via: 'static', read: 'package.json' }, collectedBy: 'runtime' } as const;
+    const held: ReadinessReport = { ...REPORT, ceiling: { kind: 'scanned', level: 0, heldBy: { kind: 'probe', probe: 'build.install' }, commit: COMMIT }, probes: [probe] };
+    await serve({ ceilingAt: unusedCeiling, resolve: () => Promise.resolve(COMMIT), scan: () => Promise.resolve(held) });
+    const { text } = await get('/readiness');
+    const summary = /event: summary\ndata: (.+)\n/u.exec(text)?.[1];
+    expect(summary).toBeDefined();
+    expect(JSON.parse(summary ?? 'null')).toMatchObject({ commit: COMMIT, level: 0, heldBy: { kind: 'probe', probe: 'build.install' }, collectedBy: 'runtime' });
+    expect((JSON.parse(summary ?? 'null') as { gaps: Array<{ probe: string }> }).gaps.find((g) => g.probe === 'build.install')).toEqual({ probe: 'build.install', outcome: 'absent', detail: 'no lockfile', holdsBelow: 1 });
+    expect(text.indexOf('event: summary')).toBeLessThan(text.indexOf('event: report'));
+    expect(text).toContain(`event: report\ndata: ${JSON.stringify(held)}`);
+  });
+
   test('scans HEAD when no revision is named', async () => {
     const asked: string[] = [];
     await serve({ ceilingAt: unusedCeiling, resolve: (rev) => { asked.push(rev); return Promise.resolve(COMMIT); }, scan: () => Promise.resolve(REPORT) });
