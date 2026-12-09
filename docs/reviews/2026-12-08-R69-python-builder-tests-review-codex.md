@@ -1,3 +1,19 @@
+# External review of R69, codex, 2026-12-08
+
+The external review of R69 (a Python build runs its tests in its own sandbox) by the Codex family. The triage is `2026-12-08-R69-python-builder-tests-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 (gemini-1), codex-2 (gemini-3), codex-3 (gemini-4), and codex-4 (the brittleness half of gemini-3) were all raised by Gemini too. No finding was Codex's alone.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-R69-python-builder-tests-review-bundle.txt`, SHA-256 `7e469d23f0abbeccd00d070d607180e1962d82b9bcdb26f7ed03d431d9fc921c`, base `a776f30` (`reviewed/R97`), head `1992640` (the R69 branch after v2 was merged in and STATUS.md marked). It held the 13 changed files: the changeset, both builder roles, `line.ts`, the conformance registry files, and both drivers' Dockerfiles, `image.ts` and image tests. `docs/decisions/`, `docs/reviews/` and `docs/plan/` were excluded by construction. Prompt: `2026-12-08-R69-python-builder-tests-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context and made no lookups. That is its own report and cannot be checked from here.
+- **Coverage, and any gap:** items 1, 2 (no tautology found), 3, 4 (none in builder-reachable code), 5, 6 and 7 were all answered.
+- **Citations:** line numbers are positions in the bundle's new-side hunks, not the repository. They are hints, and each was located in the code before a verdict was given.
+
+---
+
 BASE: reviewed/R97  
 HEAD: 1992640  
 packages/drivers/codex/test/image.test.ts  

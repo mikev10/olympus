@@ -1,3 +1,19 @@
+# External review of R69, gemini, 2026-12-08
+
+The external review of R69 (a Python build runs its tests in its own sandbox) by the Gemini family. The triage is `2026-12-08-R69-python-builder-tests-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. It ran through Google's Antigravity CLI, signed in to the maintainer's subscription, with `gemini-4-neon-medium` as an agent with no tools and every action denied. The scratch home was empty, and the scratch work folder held only the agent definition. The pre-run listing is the manifest's `cleanRoom`. `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for. Google's API service did not report it.
+- **Cross-family agreement:** Codex also raised gemini-1 (codex-1), gemini-3 (codex-2, and codex-4 for its brittleness half) and gemini-4 (codex-3). Gemini alone raised gemini-2 and gemini-5.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-R69-python-builder-tests-review-bundle.txt`, SHA-256 `7e469d23f0abbeccd00d070d607180e1962d82b9bcdb26f7ed03d431d9fc921c`, base `a776f30` (`reviewed/R97`), head `1992640` (the R69 branch after v2 was merged in and STATUS.md marked). It held the 13 changed files: the changeset, both builder roles, `line.ts`, the conformance registry files, and both drivers' Dockerfiles, `image.ts` and image tests. `docs/decisions/`, `docs/reviews/` and `docs/plan/` were excluded by construction. Prompt: `2026-12-08-R69-python-builder-tests-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had none of either. That is its own report and cannot be checked from here.
+- **Coverage, and any gap:** items 1, 3, 4, 5, 6 and 7 were answered. Item 2 (tautological checks) got no section of its own.
+- **Citations:** line numbers are positions in the bundle's new-side hunks, not the repository. They are hints, and each was located in the code before a verdict was given.
+
+---
+
 reviewed/R97
 1992640
 packages/drivers/codex/test/image.test.ts
