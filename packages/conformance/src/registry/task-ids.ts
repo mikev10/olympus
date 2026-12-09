@@ -26,11 +26,11 @@ const api = async () => import('@olympus-ai/api');
 const core = async () => import('@olympus-ai/core');
 
 /** An escape sequence, a line break and a direction override, as #410 reproduced them. */
-const HOSTILE = 't1\u001b[2J\nevil‮';
+const HOSTILE = 't1\u001b[2J\nevil\u202e';
 
 /** Whether `said` carries any part of the hostile text, as itself or JSON-escaped. */
 function quotesHostile(said: string): boolean {
-  return ['\u001b', '\n', '‮', '\\u001b', '\\n', '\\u202e', 'evil'].some((part) => said.includes(part));
+  return ['\u001b', '\n', '\u202e', '\\u001b', '\\n', '\\u202e', 'evil'].some((part) => said.includes(part));
 }
 
 function build(id: string, extra: Record<string, unknown> = {}): Record<string, unknown> {

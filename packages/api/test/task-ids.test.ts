@@ -30,7 +30,7 @@ function refusedId(id: unknown): Array<{ path: string; code: string; message: st
   return refused([build(id), review('r', [id])]).filter((p) => p.path.startsWith('graph.tasks[0]'));
 }
 
-const HOSTILE = 't1\u001b[2J\nevil‮';
+const HOSTILE = 't1\u001b[2J\nevil\u202e';
 
 describe('a task id (R106)', () => {
   it('is letters, digits, ".", "_" and "-", beginning with a letter or a digit, at most 64 characters', () => {
@@ -43,7 +43,7 @@ describe('a task id (R106)', () => {
     const problems = refusedId(HOSTILE);
     expect(problems.map((p) => [p.path, p.code])).toEqual([['graph.tasks[0].id', 'not-an-id']]);
     const said = JSON.stringify(refused([build(HOSTILE), review('r', [HOSTILE])]));
-    for (const c of ['\u001b', '\n', '‮', 'evil']) expect(said.includes(JSON.stringify(c).slice(1, -1)) || said.includes(c), JSON.stringify(c)).toBe(false);
+    for (const c of ['\u001b', '\n', '\u202e', 'evil']) expect(said.includes(JSON.stringify(c).slice(1, -1)) || said.includes(c), JSON.stringify(c)).toBe(false);
     expect(problems[0]?.message).toContain('U+001B');
   });
 
@@ -117,7 +117,7 @@ describe('a drafted graph (R106)', () => {
   });
 
   it('goes back holding a role outside the rule, not quoted as a role outside the grant', () => {
-    expect(sentBack([build('a', { objective: 'o', role: 'evil‮builder' })])).toEqual(['graph.tasks[0].role: not-a-role-id']);
+    expect(sentBack([build('a', { objective: 'o', role: 'evil\u202ebuilder' })])).toEqual(['graph.tasks[0].role: not-a-role-id']);
   });
 
   it('goes back using the derived review\'s id in any case', () => {
