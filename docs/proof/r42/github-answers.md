@@ -1,7 +1,7 @@
 # R42 proof: what GitHub answers a token with Contents and Pull requests
 
 Two questions the token text rested on were measured against GitHub on
-2026-12-09 (UTC), with `github-probe.mjs` in this directory. The run is
+2026-12-09 (UTC), with `github-probe.mjs.txt` in this directory. The run is
 evidence beside the unit's assertions, never in place of them.
 
 | | |
@@ -36,7 +36,11 @@ Not measured: a classic branch protection rule in place of a ruleset, a
 ruleset bypass list, a repository owned by an organization, and merging the
 pull request under a rule on the base branch.
 
-To run it again, set `PROBE_TOKEN` and `PROBE_REPO` (`owner/name`) and run
-`node docs/proof/r42/github-probe.mjs`. The edit and remove attempts need a
-file at `.github/workflows/existing.yml` on the default branch. It deletes
-every branch it creates and never writes to the default branch.
+To run it again, set `PROBE_TOKEN` and `PROBE_REPO` (`owner/name`) and pipe
+the script to node as a module:
+`node --input-type=module < docs/proof/r42/github-probe.mjs.txt`, or in
+PowerShell `Get-Content docs/proof/r42/github-probe.mjs.txt | node --input-type=module`.
+The edit and remove attempts need a file at `.github/workflows/existing.yml`
+on the default branch. It deletes every branch it creates and never writes
+to the default branch. The script is kept as text because it is a record of
+what was run, not code the workspace builds or lints.
