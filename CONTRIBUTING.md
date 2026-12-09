@@ -245,7 +245,7 @@ type, so omitting one is a compile error.
   registry fails on any. If you need the rule off, the answer is a
   configuration change behind the `gate-change` label, not a comment.
 - The manifests and the test and compiler configuration CI reads (root and
-  per-package `package.json`, `pnpm-workspace.yaml`, per-package
+  per-package `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, per-package
   `tsconfig.json`, any `vitest.config.*`) are protected paths: a change to
   them needs the `gate-change` label, like a change to the workflows or the
   conformance package.
