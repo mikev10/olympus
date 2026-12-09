@@ -613,7 +613,12 @@ olympus-ai --env-file $HOME\.factory\host.env create --workspace C:\path\to\repo
   --level 1 --draft-spec --draft-tests --intent "<what to change>" --manifest .factory/verify.json --graph .factory/graph.json
 ```
 
-That run is given its task graph, the file `init` wrote. To have a planner
+That run is given its task graph, the file `init` wrote. If you edit it, a
+task's id is letters, digits, `.`, `_` and `-`, begins with a letter or a
+digit, and is at most 64 characters; two ids that differ only in case are
+the same id, and a name Windows keeps for a device (`con`, `nul`, `com1`)
+is refused. A task's role is named as its role file is: lowercase words
+joined by hyphens. To have a planner
 draft it instead, put `--draft-plan` in place of `--graph` and its file: the
 policy `init` wrote allows a drafted graph one build task, and the cost to
 approve is higher by the planner and its critic.
