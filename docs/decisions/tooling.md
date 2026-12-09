@@ -366,3 +366,12 @@ Nine findings from R90's two external reviews were about the review and merge to
 - **The skills' sentences (gemini-8, and the triage skill):** `run-review` no longer says Gemini runs no local tool; it says the subscription route runs one, checked on Windows 11 alone. `triage-review` says what the runner now enforces about `modelReported` and `streamFaults`.
 - **Not verified:** whether the CLI's stream carries events beyond the three measured on agy 1.5.25, or a finish reason; no run of the real CLI was made for this change, so the first subscription review after it is the test of `KNOWN_EVENTS`. Whether 65,536 is the CLI's own output limit: it is the API's for the same model. The subscription's input line, 180,000 bytes, still rests on one measurement; a cut input is caught by the ingestion floor and the echoed end marker, not by this change.
 - **Reverse:** in `outcomeOf`, delete the two `agent` conditions added here; in `subscriptionRoute`, catch the error and return a skip; delete the `unanswered` block in `finish`; restore the three skills' paragraphs.
+
+### D-TOOLING-37: the weekly cap on paid runs is $8
+
+- **Problem:** the cap was $5 per rolling 7 days, 12 runs at 40 cents (D-TOOLING-18). On 2026-12-08 and 2026-12-09 seven paid runs were started over it, each after the merge stopped and the maintainer approved it: R90, R67, R97, R69, R87 twice, and R42. The ledger's rolling week reached $8.00. R87 needed its second run because R69 merged into `v2` while its first was running, the case D-TOOLING-18 already names.
+- **Chosen:** $8 per rolling 7 days, set by the maintainer on 2026-12-09. At 40 cents a run that is 20 runs.
+- **What does not change:** the count of 40 cents per run, the ledger and where it lives, the rule that the line is written before the run starts, the stop when one more run would pass the cap, and that a `run-benchmark` labelling is asked for each time (D-TOOLING-30).
+- **Rejected:** removing the cap, for D-TOOLING-18's reason. A higher number than the busiest week on record: the maintainer wants the spend to fall, and the cap should stop a week that is busier than this one.
+- **Not done here:** lowering what a week costs. The second run a unit needs when `v2` moves under its first is the spend this ledger shows most plainly, and nothing in this change removes it.
+- **Reverse:** restore `$5` and `12 runs` in `merge-unit` and `$5` in `docs/plan/WORKFLOW.md`, step 7.
