@@ -119,7 +119,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
 | [R80.md](R80.md) | A-R80-01: what R80 builds, and what proves it done |
-| [R81.md](R81.md) | D-R81-01: what R81 builds, and what proves it done<br>D-R81-02 to D-R81-06: the choices the entry left to the start<br>D-R81-07: what stays open<br>D-R81-08: the sweep's wiring test exempts the evaluation |
+| [R81.md](R81.md) | D-R81-01: what R81 builds, and what proves it done<br>D-R81-02 to D-R81-06: the choices the entry left to the start<br>D-R81-07: what stays open<br>D-R81-08: the sweep's wiring test exempts the evaluation<br>D-R81-09: the review's fixes, and the limits they leave |
 | [R82.md](R82.md) | R82: The Codex driver's instruction files loaded during tool use are covered |
 | [R83.md](R83.md) | A-R83-01: what R83 builds, and what proves it done<br>D-R83-01 to D-R83-08: the choices the entry left open<br>D-R83-09, D-R83-10: review fixes, and what the review left with an issue |
 | [R84.md](R84.md) | A-R84-01: what R84 builds, and the contract changes it opens with |

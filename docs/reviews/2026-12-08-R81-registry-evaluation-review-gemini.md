@@ -1,3 +1,42 @@
+# External review of R81, gemini, 2026-12-08
+
+An adversarial review of R81, the registry evaluated where no code of the
+change runs, by a second model family working from the bundle alone.
+The findings are weighed in `2026-12-08-R81-registry-evaluation-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. The manifest's
+  `invocation.kind` is `agent`: the review ran through the Antigravity CLI
+  on the Google subscription, the model as an agent with no tools (zero
+  tool steps), in a scratch home and work folder listed in the manifest's
+  `cleanRoom`. The model reported is the model requested. Nothing was
+  billed.
+- **Cross-family agreement:** gemini-1 (the lockfile) is codex-1; gemini-3
+  (producer integrity) is codex-2; gemini-4's first part (an `import()`
+  inside a function) is codex-3; gemini-5 (the configuration denylist) is
+  codex-4; gemini-6's first part (the job reader) is codex-5. gemini-2,
+  gemini-7, gemini-8, and the rest of gemini-4 and gemini-6 were raised by
+  this family alone.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-R81-registry-evaluation-review-bundle.txt`, SHA-256
+  `688ffc97867e9be0b86ea005ffeeb32b887694b11dcf7b3f56c3dfcacbf701c3`, base
+  `a776f30` (`reviewed/R97`), head `9ae72ac` (the unit's tip when the
+  bundle was built). Seventeen changed files: each new file in full, each
+  modified file as a diff showing every changed function whole. Excluded:
+  `docs/decisions/`, `docs/reviews/`, `docs/plan/`. Prompt:
+  `2026-12-08-R81-registry-evaluation-review-prompt.txt`.
+- **Prior context and lookups:** it reported none of either. This is its own
+  account and cannot be checked independently.
+- **Coverage, and any gap:** items 1, 3, 5 and 6 are answered. Items 2
+  (tautological checks), 4 (escape hatches of the language) and 7 (whether
+  the framing is right) have no answer of their own.
+- **Citations:** line numbers are positions in the bundle's diffs, not in the
+  repository. Each was treated as a hint and the construct it describes was
+  read in the code.
+
+---
+
 a776f30
 9ae72ac
 scripts/test/ci-merge-report.test.ts

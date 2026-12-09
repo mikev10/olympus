@@ -1,3 +1,41 @@
+# External review of R81, codex, 2026-12-08
+
+An adversarial review of R81, the registry evaluated where no code of the
+change runs, by a second model family working from the bundle alone.
+The findings are weighed in `2026-12-08-R81-registry-evaluation-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under
+  a read-only sandbox, with recorded approval policy `never`, in an empty
+  scratch working directory and a scratch config home holding only
+  `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run
+  listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 (the lockfile the install trusts) is
+  gemini-1; codex-2 (report integrity claimed past the producing jobs) is
+  gemini-3; codex-3 (an `import()` inside a function) is gemini-4's first
+  part; codex-4 (the configuration denylist) is gemini-5; codex-5 (the
+  job's commands do not fix what runs) is gemini-6's first part. codex-6
+  was raised by this family alone.
+- **Date:** 2026-12-08
+- **Bundle:** `2026-12-08-R81-registry-evaluation-review-bundle.txt`, SHA-256
+  `688ffc97867e9be0b86ea005ffeeb32b887694b11dcf7b3f56c3dfcacbf701c3`, base
+  `a776f30` (`reviewed/R97`), head `9ae72ac` (the unit's tip when the
+  bundle was built). Seventeen changed files: each new file in full, each
+  modified file as a diff showing every changed function whole. Excluded:
+  `docs/decisions/`, `docs/reviews/`, `docs/plan/`. Prompt:
+  `2026-12-08-R81-registry-evaluation-review-prompt.txt`.
+- **Prior context and lookups:** it reported no prior context and no
+  lookups, and that its shell was denied, so its findings are reasoning
+  from the source, not runs. This is its own account and cannot be checked
+  independently.
+- **Coverage, and any gap:** items 1 to 7 are answered.
+- **Citations:** line numbers are positions in the bundle's diffs, not in the
+  repository. Each was treated as a hint and the construct it describes was
+  read in the code.
+
+---
+
 BASE: a776f30
 HEAD: 9ae72ac
 scripts/test/ci-merge-report.test.ts
