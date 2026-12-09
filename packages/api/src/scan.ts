@@ -359,12 +359,14 @@ function resultOf(check: SecurityCheckSpec, ran: ReadonlyArray<Extract<Ran, { ok
 
 /**
  * Why static-analysis reports leave source of the tree uncovered, or
- * undefined where every source file was read by a rule that could (R80, R83,
- * R85, I5). `language` is what the language rules scanned and `text` what
- * the text rules did; `readable` says whether a language rule can read a
- * file, and is asked only of a file the text rules alone read.
+ * undefined where a language rule read every source file (R80, R83, R85,
+ * R93, I5). `language` is what the language rules scanned, by each file's
+ * own path, and `text` what the text rules did. A file the text rules alone
+ * read is refused: each source file is given a name a language rule parses
+ * before the language rules run (`nameForLanguage`), so none is left that
+ * only a text rule can read (D-R93-05).
  */
-async function uncovered(scanner: SecurityScanner, source: readonly string[], language: ReadonlySet<string>, text: ReadonlySet<string>, readable: () => Promise<ReadonlySet<string> | string>): Promise<string | undefined> {
+function uncovered(scanner: SecurityScanner, source: readonly string[], language: ReadonlySet<string>, text: ReadonlySet<string>): string | undefined {
   const unparsed = source.filter((file) => !language.has(file));
   const unread = unparsed.filter((file) => !text.has(file));
   if (unread.length > 0 && unread.length === source.length) {
@@ -374,11 +376,63 @@ async function uncovered(scanner: SecurityScanner, source: readonly string[], la
     return `${named(scanner)} did not scan ${String(unread.length)} of the ${String(source.length)} source files the tree holds, ${unread[0] ?? ''} among them; its rules leave that source unread, and a scan that read part of the tree cannot show the rest holds nothing`;
   }
   if (unparsed.length === 0) return undefined;
-  const can = await readable();
-  if (typeof can === 'string') return can;
-  const held = unparsed.filter((file) => can.has(file));
-  if (held.length === 0) return undefined;
-  return `${named(scanner)} ran no rule of its own language over ${String(held.length)} of the ${String(source.length)} source files the tree holds, ${held[0] ?? ''} among them; a rule that reads every file as text read each, which does not stand in for a rule that parses it, and a scan that read part of the tree cannot show the rest holds nothing`;
+  return `${named(scanner)} ran no rule of its own language over ${String(unparsed.length)} of the ${String(source.length)} source files the tree holds, ${unparsed[0] ?? ''} among them; a rule that reads every file as text read each, which does not stand in for a rule that parses it, and a scan that read part of the tree cannot show the rest holds nothing`;
+}
+
+/** The names `nameForLanguage` gave, each keyed by the name the file has in the copy now and holding its own. */
+type Given = ReadonlyMap<string, string>;
+
+/**
+ * Gives each file of `source` whose own name the scanner's language rules
+ * do not parse the name `parsedAs` says they do, in the copy at `tree`
+ * (R93, D-R93-02 to D-R93-04). A name the file's directory already holds,
+ * by lower case, or one two files would both be given, is refused naming
+ * the file before anything is renamed: there is no safe name to guess, and
+ * a container over a host that folds case reads two such names as one
+ * (gemini-5). A rename the file system refuses is refused naming the file,
+ * never thrown: a copy that could not be changed was not scanned as it
+ * must be (I5).
+ */
+async function nameForLanguage(scanner: SecurityScanner, tree: string, source: readonly string[], parsedAs: (path: string, firstLine: string) => string | undefined): Promise<{ readonly refused: string } | { readonly given: Given }> {
+  const known = new Set(SOURCE_EXTENSIONS);
+  const given = new Map<string, string>();
+  // Each directory's names by lower case: the name, and the file given it where the runtime gave it.
+  const held = new Map<string, Map<string, { readonly name: string; readonly to?: string }>>();
+  const heldIn = async (dir: string): Promise<Map<string, { readonly name: string; readonly to?: string }>> => {
+    const names = held.get(dir) ?? new Map((await readdir(join(tree, ...dir.split('/')))).map((name) => [name.toLowerCase(), { name }] as const));
+    held.set(dir, names);
+    return names;
+  };
+  for (const path of source) {
+    // A file named as source by its extension is named for it, and its first line is not read: it may be a link.
+    const line = known.has(extname(path).toLowerCase()) ? '' : await firstLine(join(tree, ...path.split('/')));
+    const name = parsedAs(path, line);
+    if (name === undefined) continue;
+    const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    const base = name.slice(name.lastIndexOf('/') + 1);
+    const names = await heldIn(dir);
+    const clash = names.get(base.toLowerCase());
+    if (clash !== undefined) {
+      const where = dir === '' ? clash.name : `${dir}/${clash.name}`;
+      const why = clash.to === undefined ? `the tree already holds ${where}` : `${clash.to} would be given ${where} too`;
+      return { refused: `${named(scanner)}'s copy of the tree could not give ${path} the name ${name} its language rules parse: ${why}` };
+    }
+    names.set(base.toLowerCase(), { name: base, to: path });
+    given.set(name, path);
+  }
+  return (await renamed(scanner, tree, [...given].map(([name, own]) => [own, name] as const))) ?? { given };
+}
+
+/** Renames each `[from, to]` in the copy at `tree`, or returns the refusal for the first the file system refused. */
+async function renamed(scanner: SecurityScanner, tree: string, moves: ReadonlyArray<readonly [string, string]>): Promise<{ readonly refused: string } | undefined> {
+  for (const [from, to] of moves) {
+    try {
+      await rename(join(tree, ...from.split('/')), join(tree, ...to.split('/')));
+    } catch (error) {
+      return { refused: `${named(scanner)}'s copy of the tree could not name ${from} ${to} for its language rules: ${describe(error)}` };
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -398,9 +452,11 @@ async function uncovered(scanner: SecurityScanner, source: readonly string[], la
  * the copy is scanned (`proveEveryPath`), and a finding at a file it moved
  * aside is reported at the file's own path. A static-analysis scanner that
  * declares `coverage` runs its language rules and its text rules as two
- * scans: every source file must be in the first one's account of what it
- * scanned, or be one no language rule can read, such as `.mts`, in the
- * second's. Source is named by the file (`sourceIn`).
+ * scans, and every source file must be in the first one's account of what
+ * it scanned. For that scan each source file whose own name the language
+ * rules do not parse, such as `.mts`, is given one they do, and what they
+ * report is read at the file's own path (R93). Source is named by the file
+ * (`sourceIn`).
  */
 export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
   const { scratch, check, scanner } = options;
@@ -438,32 +494,38 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
     let findings: Finding[] | null = [];
     // Rules of neither kind go to the scanner as they are: what it does with none is its own to say (R47).
     const each = parts.language === null && parts.text === null ? [rules, null] : [parts.language, parts.text];
-    for (const part of each) {
+    for (const [index, part] of each.entries()) {
       if (part === null) {
         lists.push(new Set());
         continue;
       }
+      // The language rules read each source file under a name they parse, and the text rules under its own (D-R93-02).
+      let given: Given = new Map();
+      if (index === 0 && scanner.coverage !== null && scanner.scanned !== null) {
+        const naming = await nameForLanguage(scanner, scratch.tree, source, scanner.coverage.parsedAs);
+        if ('refused' in naming) return runs.refuse(naming.refused);
+        ({ given } = naming);
+      }
       const pass = await runs.run(scratch.tree, part);
       if (!pass.ok) return runs.refuse(pass.reason);
       ran.push(pass);
+      // After the language rules' scan the copy's names are the tree's again, for the text rules and for every report.
+      if (given.size > 0) {
+        const back = await renamed(scanner, scratch.tree, [...given]);
+        if (back !== undefined) return runs.refuse(back.refused);
+      }
+      const mapped = (path: string): string => given.get(path) ?? path;
       const found = reported(scanner, pass.exec);
       // A part with no whole report leaves the scan with none.
       if (found === null) return { ok: true, result: resultOf(check, ran, null), egress: runs.egress };
-      findings = [...findings, ...found];
+      findings = [...findings, ...found.map((f) => (mapped(f.location.path) === f.location.path ? f : { ...f, location: { ...f.location, path: mapped(f.location.path) } }))];
       if (scanner.scanned === null) continue;
       const scanned = scanner.scanned(pass.exec.stdout);
       if (scanned === undefined) return runs.refuse(`${named(scanner)} wrote a report that does not say which files it scanned`);
-      lists.push(new Set(scanned));
+      lists.push(new Set(scanned.map(mapped)));
     }
     if (scanner.scanned !== null) {
-      const { coverage, scanned } = scanner;
-      const unable = await uncovered(scanner, source, lists[0] ?? new Set(), lists[1] ?? new Set(), async () => {
-        // A scanner with one account has no rule set to ask, and its account is every rule's.
-        if (coverage === null) return new Set();
-        const pass = await runs.run(scratch.tree, coverage.every);
-        const list = pass.ok && reported(scanner, pass.exec) !== null ? scanned(pass.exec.stdout) : undefined;
-        return list === undefined ? `${named(scanner)} did not say which files a rule of each language reads, so nothing shows the source its text rules read was parsed` : new Set(list);
-      });
+      const unable = uncovered(scanner, source, lists[0] ?? new Set(), lists[1] ?? new Set());
       if (unable !== undefined) return runs.refuse(unable);
     }
     const mapped = findings.map((f) => {

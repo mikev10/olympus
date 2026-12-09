@@ -101,14 +101,17 @@ export interface SecurityScanner {
    * scanner whose one report is its account (R85, D-R85-02). `split` gives
    * the rules as two rule sets, the rules that parse a language and the
    * rules that read any file as text, each null where the rules hold none
-   * of that kind, or undefined where they cannot be read. `every` is a rule
-   * set of the runtime's own with one rule for every language the runtime
-   * calls source: what it lists as scanned is what a language rule can
-   * read, asked of the scanner and never kept as a table.
+   * of that kind, or undefined where they cannot be read. `parsedAs` gives
+   * the name under which a language rule parses a source file at `path`,
+   * whose first line is `firstLine`, or undefined where its own name is one
+   * (R93): the runtime gives the file that name in its copy for the
+   * language rules' scan, and reports what they find at the file's own
+   * path. A source file a language rule did not list as scanned is refused,
+   * whatever a text rule read.
    */
   readonly coverage: {
     readonly split: (config: string) => { readonly language: string | null; readonly text: string | null } | undefined;
-    readonly every: string;
+    readonly parsedAs: (path: string, firstLine: string) => string | undefined;
   } | null;
   /** The base name the rules are written under in the sandbox: each scanner reads its configuration's format from the extension. */
   readonly configFile: string;
@@ -359,9 +362,6 @@ export function semgrepParts(config: string): { readonly language: string | null
   return { language: part(language), text: part(text) };
 }
 
-/** One rule for every language the runtime calls source. It is run for what it lists as scanned, and what it matches is never read. */
-const EVERY_SOURCE_LANGUAGE = 'rules:\n  - id: runtime-language-probe\n    languages: [javascript, typescript, python]\n    severity: INFO\n    message: probe\n    pattern: runtime_scan_language_probe(...)\n';
-
 /** The extensions that are Node.js source, and Python's: what a static-analysis scan must have read of a tree that holds a file of one (D-R80-01, D-R85-05). */
 export const NODE_SOURCE: readonly string[] = Object.freeze(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 export const PYTHON_SOURCE: readonly string[] = Object.freeze(['.py']);
@@ -378,17 +378,55 @@ const SOURCE_INTERPRETER = /^(?:node|nodejs|deno|bun|ts-node|tsx|(?:python|pypy)
  * with no extension is source by this line alone (R85, D-R85-05).
  */
 export function namesSourceInterpreter(firstLine: string): boolean {
-  if (!firstLine.startsWith('#!')) return false;
+  return sourceInterpreter(firstLine) !== undefined;
+}
+
+/**
+ * The interpreter `firstLine` names, by its base name, as
+ * `namesSourceInterpreter` reads it, or undefined where it names none. Under
+ * `env` it is the first word that names one.
+ */
+export function sourceInterpreter(firstLine: string): string | undefined {
+  if (!firstLine.startsWith('#!')) return undefined;
   const words = firstLine.slice(2).trim().split(/\s+/);
   const [first = ''] = words;
-  if (posix.basename(first) !== 'env') return SOURCE_INTERPRETER.test(posix.basename(first));
+  if (posix.basename(first) !== 'env') return SOURCE_INTERPRETER.test(posix.basename(first)) ? posix.basename(first) : undefined;
   // `env` takes options, some with a word of their own (`-u NAME`, `-C DIR`), assignments, and a `-S` string, quoted or
   // joined to it, before the command it runs. Which word is the command is not worked out: the line is source where any
   // word but an assignment names an interpreter, so `env -u node sh` is read as source too (R85 review, codex-2, gemini-4).
-  return words.slice(1).some((word) => {
+  for (const word of words.slice(1)) {
     const bare = word.replace(/^-S/, '').replace(/["']/g, '');
-    return !bare.includes('=') && SOURCE_INTERPRETER.test(posix.basename(bare));
-  });
+    if (!bare.includes('=') && SOURCE_INTERPRETER.test(posix.basename(bare))) return posix.basename(bare);
+  }
+  return undefined;
+}
+
+/** The extensions the pinned Semgrep parses a file by, in lower case and no other (measured for R93, D-R93-03). */
+const SEMGREP_PARSES: ReadonlySet<string> = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py']);
+
+/**
+ * The name under which the pinned Semgrep's language rules parse the source
+ * file at `path`, or undefined where its own name is one (R93, D-R93-03).
+ * The extension is appended and nothing is replaced, so the name clashes
+ * with a file beside it only where the tree already holds that very name:
+ * `mod.mts` is `mod.mts.ts`, `UP.TS` is `UP.TS.ts`. Semgrep parses `.mts`,
+ * `.cts` and an extension in another case under no language. A script named
+ * by its first line is named for its interpreter, executable or not:
+ * Semgrep reads one naming `node` or `python` only when it is executable,
+ * and one naming `deno`, `bun` or `tsx` never, and whether the bit reaches
+ * the container turns on the host.
+ */
+export function semgrepParsedAs(path: string, firstLine: string): string | undefined {
+  const extension = posix.extname(path);
+  const lower = extension.toLowerCase();
+  if (SOURCE_EXTENSIONS.includes(lower)) {
+    if (extension === lower && SEMGREP_PARSES.has(lower)) return undefined;
+    return `${path}${lower === '.mts' || lower === '.cts' ? '.ts' : lower}`;
+  }
+  const interpreter = sourceInterpreter(firstLine);
+  if (interpreter === undefined) return undefined;
+  if (/^(?:python|pypy)/.test(interpreter)) return `${path}.py`;
+  return `${path}${interpreter === 'node' || interpreter === 'nodejs' ? '.js' : '.ts'}`;
 }
 
 /** The directory a file the default rules' own path allowlist hides is moved under in the copy, by number, so its bytes are scanned (R85, D-R85-04). A tree whose root holds the name is refused. */
@@ -477,7 +515,7 @@ export const STATIC_ANALYSIS_SCANNER: SecurityScanner = {
   ownInTree: [{ name: '.semgrepignore', text: '' }],
   proof: null,
   scanned: semgrepScanned,
-  coverage: { split: semgrepParts, every: EVERY_SOURCE_LANGUAGE },
+  coverage: { split: semgrepParts, parsedAs: semgrepParsedAs },
   configFile: 'rules.yaml',
   invocation: (config) => [
     'semgrep', 'scan', '--config', config, '--json', '--metrics=off', '--disable-version-check',
