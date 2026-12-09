@@ -373,27 +373,31 @@ export interface Choice {
   readonly left: number;
   /** The changed packages, the conformance package left out. */
   readonly named: readonly string[];
+  /** Those of `named` for which no entry was chosen (#399). */
+  readonly unchosen: readonly string[];
   /** The changed files of the conformance package no entry is known to reach (`unplacedChanges`). */
   readonly unplaced: readonly string[];
 }
 
 /**
  * The note of the step that chooses entries, when it passes (#364, #385).
- * It says what the pass does not cover: the entries left to a full run, and
- * each changed file of the conformance package that no entry is known to
- * reach, for which the step passes because ids were named and not because
- * one of them was found to reach it.
+ * It says what the pass does not cover: each changed package for which no
+ * entry was chosen while another package chose some (#399), the entries
+ * left to a full run, and each changed file of the conformance package that
+ * no entry is known to reach, for which the step passes because ids were
+ * named and not because one of them was found to reach it.
  */
 export function choiceNote(choice: Choice): string {
   const rest = choice.left === 0 ? '' : `; ${String(choice.left)} more reach the change through another file or package and were NOT RUN HERE (--reached runs them, and full always does)`;
   const unreached = choice.unplaced.length === 0 ? '' : `; no entry is known to reach ${choice.unplaced.join(', ')}, and the step passes for ${choice.unplaced.length === 1 ? 'it' : 'them'} only because ids were named`;
-  if (choice.chosen > 0) return `${String(choice.chosen)} of ${String(choice.listed)} chosen${rest}${unreached}`;
+  const none = choice.unchosen.length === 0 ? '' : `; NONE CHOSEN for ${choice.unchosen.join(', ')}`;
+  if (choice.chosen > 0) return `${String(choice.chosen)} of ${String(choice.listed)} chosen${none}${rest}${unreached}`;
   // Nothing chosen means only what `runIds` adds besides the chosen is run.
   const ran = 'only the ids named and those always run are run';
   // With no workspace package but the conformance package changed there is no package to name.
   const why = choice.named.length === 0
     ? `no workspace package but ${CONFORMANCE} changed, and no entry was chosen for it here; ${ran}`
-    : `no registry file names ${choice.named.join(', ')}, so no entry was chosen for this change here; ${ran}`;
+    : `no entry's own file names ${choice.named.join(', ')}, so no entry was chosen for this change here; ${ran}`;
   return `NONE CHOSEN: ${why}${rest}${unreached}`;
 }
 
@@ -410,6 +414,56 @@ export function runIds(chosen: readonly string[], named: readonly string[]): str
 export function notRunHere(all: readonly string[], chosen: readonly string[], named: readonly string[]): string[] {
   const run = runIds(chosen, named);
   return all.filter((id) => !run.includes(id));
+}
+
+/** What the step that chooses entries is given. */
+export interface ChoiceInputs {
+  /** Every local entry id, as the registry lists them. */
+  readonly listed: readonly string[];
+  readonly sources: Readonly<Record<string, RegistrySource>>;
+  /** The changed packages, the conformance package left out. */
+  readonly named: readonly string[];
+  /** Each of `named` with every package built on it (`dependents`), the conformance package left out; a package of `named` with no key here is refused. */
+  readonly reachOf: Readonly<Record<string, readonly string[]>>;
+  /** The changed files of the conformance package, relative to it, with forward slashes. */
+  readonly own: readonly string[];
+  /** The registry ids named on the command line. */
+  readonly ids: readonly string[];
+  /** Whether the entries that reach the change through another file or package are run too (`--reached`). */
+  readonly reached: boolean;
+}
+
+/**
+ * The step that chooses entries, as a decision over what it is given, so
+ * its refusal and its note are held by tests and not by `preflight` alone
+ * (#399). Run: the entries whose own file names a changed package, and
+ * those that reach a changed file of the registry's own. Counted, and run
+ * only when asked: those that reach a changed package through another file
+ * or another package. A changed file of the conformance package that no
+ * entry is known to reach refuses the step unless ids were named (#364).
+ */
+export function chooseEntries(inputs: ChoiceInputs): { ok: boolean; affected: string[]; note: string } {
+  const { listed, sources, named, reachOf, own, ids, reached } = inputs;
+  const ownSources = own.filter((p) => p.startsWith('src/')).map((p) => p.slice('src/'.length));
+  const unplaced = unplacedChanges(own, listed, sources);
+  if (unplaced.length > 0 && ids.length === 0) {
+    return { ok: false, affected: [], note: `no entry is known to reach ${unplaced.join(', ')}, and no registry id was named; name the entries the change touches` };
+  }
+  // A changed package with no list of what is built on it is refused, not read as reaching itself alone (fail closed).
+  const unknown = named.filter((pkg) => !Object.hasOwn(reachOf, pkg));
+  if (unknown.length > 0) {
+    return { ok: false, affected: [], note: `the packages built on ${unknown.join(', ')} were not given, so what the change reaches is not known` };
+  }
+  const reachFrom = (pkg: string): string[] => [...new Set([pkg, ...(reachOf[pkg] ?? [])])];
+  const reach = [...new Set(named.flatMap(reachFrom))];
+  const all = affectedIds(listed, sources, reach, ownSources);
+  const direct = [...new Set([...affectedIds(listed, ownText(sources), named), ...affectedIds(listed, sources, [], ownSources)])];
+  const affected = reached ? all : direct;
+  // Per package, over the ids some file holds: an id no file holds is chosen for every change, and so for no package.
+  const held = listed.filter((id) => Object.values(sources).some((source) => holds(source.text, id)));
+  const unchosen = named.filter((pkg) => (reached ? affectedIds(held, sources, reachFrom(pkg)) : affectedIds(held, ownText(sources), [pkg])).length === 0);
+  const left = notRunHere(all, affected, ids).length;
+  return { ok: true, affected, note: choiceNote({ chosen: affected.length, listed: listed.length, left, named, unchosen, unplaced }) };
 }
 
 /**
@@ -638,23 +692,14 @@ async function preflight(base: string, ids: readonly string[], reached: boolean,
   // Counted, and run only when asked: those that reach a changed package through another file or another package.
   const affected: string[] = [];
   const named = changed.filter((pkg) => pkg.name !== CONFORMANCE).map((pkg) => pkg.name);
-  const reach = dependents(named, workspace).filter((name) => name !== CONFORMANCE);
+  const reachOf = Object.fromEntries(named.map((pkg) => [pkg, dependents([pkg], workspace).filter((name) => name !== CONFORMANCE)]));
   const own = paths.map((p) => p.replaceAll('\\', '/')).filter((p) => p.startsWith(`${CONFORMANCE_DIR}/`)).map((p) => p.slice(CONFORMANCE_DIR.length + 1));
   if (named.length > 0 || gate) {
     const what = [...named, ...(gate ? [`${String(own.length)} changed file(s) of ${CONFORMANCE}`] : [])].join(', ');
     const chosen = await step(steps, `registry entries a change to ${what} can affect`, async () => {
-      const listed = await registryIds();
-      const sources = conformanceSources();
-      const ownSources = own.filter((p) => p.startsWith('src/')).map((p) => p.slice('src/'.length));
-      const unplaced = unplacedChanges(own, listed, sources);
-      if (unplaced.length > 0 && ids.length === 0) {
-        return { ok: false, note: `no entry is known to reach ${unplaced.join(', ')}, and no registry id was named; name the entries the change touches` };
-      }
-      const all = affectedIds(listed, sources, reach, ownSources);
-      const direct = [...new Set([...affectedIds(listed, ownText(sources), named), ...affectedIds(listed, sources, [], ownSources)])];
-      affected.push(...(reached ? all : direct));
-      const left = notRunHere(all, affected, ids).length;
-      return { ok: true, note: choiceNote({ chosen: affected.length, listed: listed.length, left, named, unplaced }) };
+      const decided = chooseEntries({ listed: await registryIds(), sources: conformanceSources(), named, reachOf, own, ids, reached });
+      affected.push(...decided.affected);
+      return { ok: decided.ok, note: decided.note };
     });
     if (!chosen) return;
   }
