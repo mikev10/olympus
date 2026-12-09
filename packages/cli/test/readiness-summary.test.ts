@@ -10,15 +10,28 @@ const ESC = String.fromCharCode(27);
 const BEL = String.fromCharCode(7);
 const ARGS = ['--url', 'http://127.0.0.1:1', '--token', 't'];
 
-const REPORT = { commit: 'c0ffee', ceiling: { kind: 'scanned', level: 0 }, probes: [{ probe: 'build.install', evidence: { argv: ['npm', 'ci'] } }] };
+const INSTALL_DETAIL = `the install exited 1\n${ESC}[31mnpm ERR!${ESC}[0m missing lockfile`;
+const result = (probe: string, outcome: string, detail: string, ceilingBearing: boolean): Record<string, unknown> => ({ probe, outcome, detail, ceilingBearing, evidence: { via: 'static' } });
+const REPORT = {
+  commit: 'c0ffee', ceiling: { kind: 'scanned', level: 0, heldBy: { kind: 'probe', probe: 'build.install' }, commit: 'c0ffee' },
+  probes: [
+    result('build.install', 'absent', INSTALL_DETAIL, true),
+    result('testing.coverage', 'indeterminate', 'not run: build.install', true),
+    result('testing.enumerate', 'supported', 'enumerated', true),
+    result('style.lint', 'absent', 'no linter is configured', false),
+  ],
+};
 const SUMMARY = {
   commit: 'c0ffee', level: 0, heldBy: { kind: 'probe', probe: 'build.install' }, collectedBy: 'runtime',
   gaps: [
-    { probe: 'build.install', outcome: 'absent', detail: `the install exited 1\n${ESC}[31mnpm ERR!${ESC}[0m missing lockfile`, holdsBelow: 1 },
+    { probe: 'build.install', outcome: 'absent', detail: INSTALL_DETAIL, holdsBelow: 1 },
     { probe: 'testing.coverage', outcome: 'indeterminate', detail: 'not run: build.install', holdsBelow: 2 },
   ],
   advisory: [{ probe: 'style.lint', outcome: 'absent', detail: 'no linter is configured' }],
 };
+/** The same repository with every probe supported: L2, held by the scan's own limit. */
+const TOP_REPORT = { commit: 'c0ffee', ceiling: { kind: 'scanned', level: 2, heldBy: { kind: 'scan-limit' }, commit: 'c0ffee' }, probes: REPORT.probes.map((p) => ({ ...p, outcome: 'supported' })) };
+const TOP_SUMMARY = { commit: 'c0ffee', level: 2, heldBy: { kind: 'scan-limit' }, gaps: [], advisory: [] };
 
 function io(sse: string): CliIo & { readonly lines: string[]; readonly errors: string[] } {
   const lines: string[] = [];
@@ -63,8 +76,7 @@ describe('readiness prints what to fix (R42)', () => {
   });
 
   test('a repository at L2 is told nothing holds it, and that no scan grants L3', async () => {
-    const summary = { commit: 'c0ffee', level: 2, heldBy: { kind: 'scan-limit' }, gaps: [], advisory: [] };
-    const out = io(events(['started', { commit: 'c0ffee' }], ['summary', summary], ['report', REPORT]));
+    const out = io(events(['started', { commit: 'c0ffee' }], ['summary', TOP_SUMMARY], ['report', TOP_REPORT]));
     expect(await runCli(['readiness', ...ARGS], out)).toBe(0);
     expect(out.lines[0]).toBe('readiness of c0ffee: ceiling L2, every probe the ceiling reads is supported, and no scan grants L3');
     expect(out.lines.join('\n')).not.toMatch(/to reach/u);
@@ -88,12 +100,38 @@ describe('readiness prints what to fix (R42)', () => {
     ['a gap with no level', { ...SUMMARY, gaps: [{ probe: 'build.install', outcome: 'absent', detail: 'd' }] }],
     ['gaps that are not a list', { ...SUMMARY, gaps: 'none' }],
     ['null', null],
+    // A summary that reads well and is not of the report beside it (codex-1, gemini-1).
+    ['a higher ceiling than the report holds', TOP_SUMMARY],
+    ['L2 held by a probe', { ...TOP_SUMMARY, heldBy: { kind: 'probe', probe: 'build.install' } }],
+    ['a ceiling below L2 held by the scan limit', { ...SUMMARY, heldBy: { kind: 'scan-limit' } }],
+    ['a holder that is not among its gaps', { ...SUMMARY, heldBy: { kind: 'probe', probe: 'testing.enumerate' } }],
+    ['a gap the report holds as supported', { ...SUMMARY, gaps: [...SUMMARY.gaps, { probe: 'testing.enumerate', outcome: 'absent', detail: 'invented', holdsBelow: 2 }] }],
+    ['a gap whose detail is not the report\'s', { ...SUMMARY, gaps: [{ ...SUMMARY.gaps[0], detail: 'run this command to fix it' }, SUMMARY.gaps[1]] }],
+    ['a gap left out', { ...SUMMARY, gaps: [SUMMARY.gaps[0]] }],
+    ['an advisory gap left out', { ...SUMMARY, advisory: [] }],
+    ['a ceiling-bearing gap listed as advisory', { ...SUMMARY, gaps: [SUMMARY.gaps[0]], advisory: [...SUMMARY.advisory, { probe: 'testing.coverage', outcome: 'indeterminate', detail: 'not run: build.install' }] }],
+    ['a missing probe the report does hold', { ...SUMMARY, gaps: [...SUMMARY.gaps, { probe: 'testing.enumerate', outcome: 'missing', detail: 'the report holds no result for this probe', holdsBelow: 2 }] }],
   ])('a host that sends %s has the report printed in full, and is said to have sent no summary', async (_name, summary) => {
     const blocks: Array<[string, unknown]> = [['started', { commit: 'c0ffee' }], ...(summary === undefined ? [] : [['summary', summary] as [string, unknown]]), ['report', REPORT]];
     const out = io(events(...blocks));
     expect(await runCli(['readiness', ...ARGS], out)).toBe(0);
     expect(JSON.parse(out.lines.join('\n'))).toEqual(REPORT);
-    expect(out.errors).toContain('the host sent no summary of this report that could be read, so the report is printed in full');
+    expect(out.errors).toContain('the host sent no summary that could be read and that matches this report, so the report is printed in full');
+  });
+
+  test('a summary that is not JSON is one that cannot be read: the report is printed in full, and the command does not fail (gemini-8)', async () => {
+    const sse = ['event: started', 'data: {"commit":"c0ffee"}', '', 'event: summary', 'data: {not json', '', 'event: report', `data: ${JSON.stringify(REPORT)}`, '', ''].join('\n');
+    const out = io(sse);
+    expect(await runCli(['readiness', ...ARGS], out)).toBe(0);
+    expect(JSON.parse(out.lines.join('\n'))).toEqual(REPORT);
+    expect(out.errors).toContain('the host sent no summary that could be read and that matches this report, so the report is printed in full');
+  });
+
+  test('a probe the report holds no result for is listed as missing, and only then', async () => {
+    const missing = { probe: 'testing.unit', outcome: 'missing', detail: 'the report holds no result for this probe', holdsBelow: 2 };
+    const out = io(events(['started', { commit: 'c0ffee' }], ['summary', { ...SUMMARY, gaps: [...SUMMARY.gaps, missing] }], ['report', REPORT]));
+    expect(await runCli(['readiness', ...ARGS], out)).toBe(0);
+    expect(out.lines).toContain('  testing.unit (missing): the report holds no result for this probe');
   });
 });
 

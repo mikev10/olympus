@@ -517,10 +517,45 @@ function summaryLines(value: unknown): SummaryLines | null {
   const bearing = gapLines(gaps, true);
   const other = gapLines(advisory, false);
   if (bearing === null || other === null) return null;
-  // A ceiling below L2 is held by a gap; a summary that names none, or one above its own ceiling only, contradicts itself.
-  if (level < 2 && !bearing.some((g) => g.holdsBelow === level + 1)) return null;
+  // L2 is held by the scan's own limit and nothing below it is; a summary that says otherwise contradicts itself.
+  if ((level === 2) !== (held.kind === 'scan-limit')) return null;
+  // A ceiling below L2 is held by a gap at the next level, and that gap is the probe named; none sits at or below the ceiling.
+  if (held.kind === 'probe' && !bearing.some((g) => g.probe === held.probe && g.holdsBelow === level + 1)) return null;
   if (bearing.some((g) => (g.holdsBelow ?? 0) <= level)) return null;
   return { commit, level, heldBy: held.kind === 'probe' ? (held.probe as string) : null, gaps: bearing, advisory: other };
+}
+
+/**
+ * Whether a summary is of this report: the same commit, ceiling, and holder,
+ * every gap it lists a result the report holds as not supported, with that
+ * outcome and detail, and every such result listed, on the side the report
+ * puts it. A summary that is not is not worded (I5): the first line would
+ * state a ceiling, or the list a gap, that the report beside it does not
+ * hold. Nothing is derived here: which level a gap holds the repository
+ * below stays the host's (I9).
+ */
+function summaryIsOf(summary: SummaryLines, report: Record<string, unknown>): boolean {
+  if (summary.commit !== report['commit']) return false;
+  const ceiling = report['ceiling'];
+  if (typeof ceiling !== 'object' || ceiling === null) return false;
+  const { level, heldBy } = ceiling as { level?: unknown; heldBy?: unknown };
+  if (level !== summary.level || typeof heldBy !== 'object' || heldBy === null) return false;
+  const held = heldBy as { kind?: unknown; probe?: unknown };
+  if (summary.heldBy === null ? held.kind !== 'scan-limit' : !(held.kind === 'probe' && held.probe === summary.heldBy)) return false;
+  const probes = report['probes'];
+  if (!Array.isArray(probes)) return false;
+  const results: Array<{ probe: string; outcome: string; detail: string; ceilingBearing: boolean }> = [];
+  for (const entry of probes as readonly unknown[]) {
+    if (typeof entry !== 'object' || entry === null) return false;
+    const { probe, outcome, detail, ceilingBearing } = entry as { probe?: unknown; outcome?: unknown; detail?: unknown; ceilingBearing?: unknown };
+    if (typeof probe !== 'string' || typeof outcome !== 'string' || typeof detail !== 'string' || typeof ceilingBearing !== 'boolean') return false;
+    results.push({ probe, outcome, detail, ceilingBearing });
+  }
+  const listed = (gaps: readonly GapLine[], bearing: boolean): boolean => gaps.every((g) => g.outcome === 'missing'
+    ? !results.some((r) => r.probe === g.probe)
+    : g.outcome !== 'supported' && results.some((r) => r.probe === g.probe && r.outcome === g.outcome && r.detail === g.detail && r.ceilingBearing === bearing));
+  if (!listed(summary.gaps, true) || !listed(summary.advisory, false)) return false;
+  return results.every((r) => r.outcome === 'supported' || (r.ceilingBearing ? summary.gaps : summary.advisory).some((g) => g.probe === r.probe));
 }
 
 function gapText(gap: GapLine): string[] {
@@ -605,17 +640,22 @@ async function readiness(io: CliIo, t: Target, revision: string | undefined, man
         io.err(`  ${typeof problem.path === 'string' ? problem.path : '?'}: ${typeof problem.message === 'string' ? problem.message : JSON.stringify(problem)}`);
       }
     } else if (name === 'summary') {
-      seen.summary = JSON.parse(data) as unknown;
+      // A summary that is not JSON is one that cannot be read: the report that follows is printed in full.
+      try {
+        seen.summary = JSON.parse(data) as unknown;
+      } catch {
+        seen.summary = undefined;
+      }
     } else if (name === 'report') {
       const scanned = JSON.parse(data) as unknown;
       const fields = typeof scanned === 'object' && scanned !== null && !Array.isArray(scanned) ? (scanned as Record<string, unknown>) : { report: scanned };
       const summary = asJson ? null : summaryLines(seen.summary);
       // The summary is of the report it precedes, or it is not printed as that report's.
-      const mine = summary !== null && summary.commit === fields.commit ? summary : null;
+      const mine = summary !== null && summaryIsOf(summary, fields) ? summary : null;
       if (mine !== null) {
         io.out(summaryText(mine, manifest === undefined ? null : precheckLines(seen.security)).join('\n'));
       } else {
-        if (!asJson) io.err('the host sent no summary of this report that could be read, so the report is printed in full');
+        if (!asJson) io.err('the host sent no summary that could be read and that matches this report, so the report is printed in full');
         io.out(json(manifest === undefined ? scanned : { ...fields, securityChecks: seen.security }));
       }
       seen.report = true;
