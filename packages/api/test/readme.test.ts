@@ -82,9 +82,9 @@ describe('the README, held to the code (R42)', () => {
   });
 
   test('the block reader refuses a fence that is never closed, reads an indented one, and tells a variant from a block of the same tag', () => {
-    expect(() => fencedBlocks('text\n```bash\nolympus-ai init\n')).toThrow(/never closed/u);
-    expect(fencedBlocks('- item\n\n  ```bash\n  olympus-ai init\n  ```\n').map((b) => b.tag)).toEqual(['bash']);
-    const [bash, same, other] = fencedBlocks('```bash\nolympus-ai readiness --manifest a\n```\n```powershell\nolympus-ai readiness --manifest a\n```\n```powershell\nWrite-Output "ready"\n```\n');
+    expect(() => fencedBlocks('text\n```bash\nfactory-host init\n')).toThrow(/never closed/u);
+    expect(fencedBlocks('- item\n\n  ```bash\n  factory-host init\n  ```\n').map((b) => b.tag)).toEqual(['bash']);
+    const [bash, same, other] = fencedBlocks('```bash\nfactory-host readiness --manifest a\n```\n```powershell\nfactory-host readiness --manifest a\n```\n```powershell\nWrite-Output "ready"\n```\n');
     if (bash === undefined || same === undefined || other === undefined) throw new Error('the fixture did not parse as three blocks');
     expect(commandWords(same)).toEqual(commandWords(bash));
     expect(commandWords(other)).not.toEqual(commandWords(bash));
