@@ -465,8 +465,8 @@ export class NightlyJobs {
     let outcome: { ok: true; auditor: DependencyAuditor; findings: readonly AuditFinding[] } | { ok: false; cause: NightlyRefusal['cause']; detail: string };
     let egress: EgressLog;
     try {
-      // pnpm's wrapper downloads its binary with Node's fetch, which reads the sandbox's proxy variables only when told to (A-R84-01).
-      const exec = await this.#options.sandbox.exec(handle, [...auditor.invocation], { env: { HOME: '/tmp', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', NODE_USE_ENV_PROXY: '1' } });
+      // No audit fetches its tool here (R87). pnpm asks once, as npm is told to: a refused host is then one refused connection, not a retry policy.
+      const exec = await this.#options.sandbox.exec(handle, [...auditor.invocation], { env: { HOME: '/tmp', PNPM_CONFIG_FETCH_RETRIES: '0' } });
       const parsed = auditor.parse(exec.stdout, exec.exitCode, lockfileText, exec.stderr);
       if (parsed.ok) outcome = { ok: true, auditor, findings: parsed.findings };
       else {

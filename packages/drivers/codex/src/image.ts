@@ -29,6 +29,14 @@ import { refuse } from './refusal.js';
 /** The base, by digest. `node:22-bookworm-slim` at the time it was pinned. */
 export const BASE_IMAGE = 'node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5';
 
+/**
+ * The image every Python check runs in, by digest, whose interpreter this
+ * image copies so the builder can run a Python install's tests (R69). It is
+ * `PYTHON_IMAGE` in `@olympus-ai/adapters`, which this package does not
+ * depend on; a conformance entry fails when the two differ.
+ */
+export const PYTHON_INTERPRETER_IMAGE = 'ghcr.io/astral-sh/uv@sha256:c5db46150ecdfa1dcb35f2c666cb027624ebaad1781d0d7740ccccbdb53b2460';
+
 /** The CLI's package. */
 export const CLI_PACKAGE = '@openai/codex';
 
@@ -61,7 +69,7 @@ export const IMAGE_RECORDS = join(homedir(), '.factory', 'images');
  * leaving an old one running under a report that hashes the new source.
  */
 export function imageTag(): string {
-  const hash = createHash('sha256').update(`${BASE_IMAGE}\n${CLI_VERSION}\n`);
+  const hash = createHash('sha256').update(`${BASE_IMAGE}\n${PYTHON_INTERPRETER_IMAGE}\n${CLI_VERSION}\n`);
   for (const file of CONTEXT_FILES) hash.update(`${file}\n`).update(readFileSync(join(imageContext(), file)));
   return `factory-codex:${CLI_VERSION}-${hash.digest('hex').slice(0, 16)}`;
 }
@@ -105,7 +113,7 @@ export async function ensureImage(options: EnsureImageOptions = {}): Promise<str
     return await recordedImage({
       tag: imageTag(),
       context: imageContext(),
-      buildArgs: { BASE: BASE_IMAGE },
+      buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE },
       records: options.records ?? IMAGE_RECORDS,
       ...(options.executable === undefined ? {} : { executable: options.executable }),
       ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),

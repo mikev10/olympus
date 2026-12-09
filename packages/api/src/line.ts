@@ -1713,10 +1713,10 @@ async function build(ctx: LineContext, task: Task): Promise<StationRefusal | und
  * own sandbox, offline (R57). It goes in both copies, so a package the task
  * changes is still in its own diff and recorded (D-R15-05). It is a tool the
  * builder uses, never evidence: `verify` replaces every dependency tree with
- * its own install before any check (I3). Made only where the stack's checks
- * run in the profile's image, the one the driver's is built on; an install for
- * an image of its own would not run in the builder's container (D-R57-01).
- * Its inputs are ones the run already installed, at the base run or an
+ * its own install before any check (I3). Made for every stack: Python's runs
+ * in an image of its own, and each driver's image holds that image's
+ * interpreter, copied by digest, so the virtualenv it makes runs in the
+ * builder's container too (R69, D-R69-04). Its inputs are ones the run already installed, at the base run or an
  * accepted `verify`, so it is that install, reused. Where it fails anyway, the
  * attempt is spent and the builder is not asked (R57 review, codex-2,
  * gemini-1).
@@ -1724,9 +1724,7 @@ async function build(ctx: LineContext, task: Task): Promise<StationRefusal | und
 async function installForBuild(
   ctx: LineContext, task: Task, start: string,
 ): Promise<{ readonly ok: true } | { readonly ok: false; readonly outcome: StationRefusal | undefined }> {
-  const base = basePath(ctx.components.workspaces, ctx.run.id);
-  if ((await checkImageOf(base)) !== null) return { ok: true };
-  const installed = await installInto(ctx, start, base, task.id, ctx.state.station);
+  const installed = await installInto(ctx, start, basePath(ctx.components.workspaces, ctx.run.id), task.id, ctx.state.station);
   if (installed.ok) return { ok: true };
   // Any failure spends the attempt, and the builder is not asked to build over a tree missing its install (I5).
   // `spendRetry`'s undefined is a retry still to come, which ends this attempt as surely as a park does.

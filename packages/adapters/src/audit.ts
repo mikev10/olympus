@@ -26,11 +26,19 @@ export const PYTHON_AUDIT_IMAGE = 'ghcr.io/google/osv-scanner@sha256:fd62daecbaa
 /** The host osv-scanner asks, and the only one: it resolves nothing (`--no-resolve`). */
 export const OSV_ADVISORY_HOST = 'api.osv.dev';
 
+/**
+ * pnpm 12.3.4 as pnpm publishes it, pinned by digest: the image the pnpm audit runs. It holds pnpm and no Node,
+ * so the audit's sandbox fetches no tool, and its one request to the advisory host is the audit's (R87, D-R87-02).
+ * It moves with `PNPM_AUDIT_VERSION`: the binary it holds is the one the install's hashed package fetches, and an
+ * assertion fails when either moves alone.
+ */
+export const PNPM_AUDIT_IMAGE = 'ghcr.io/pnpm/pnpm@sha256:b81d53184f670fe19d1a33f9d5041907d314b31d596838e8133cbd83d45be043';
+
 /** The pnpm an audit and an install run, by exact version: corepack would otherwise fetch the newest. */
 export const PNPM_AUDIT_VERSION = '12.3.4';
 
 /**
- * That pnpm as corepack is asked for it, with the hash of the package
+ * That pnpm as corepack is asked for it by the install, with the hash of the package
  * corepack fetches: one that hashes otherwise is not run (A-R84-01). The
  * package is pnpm's wrapper, which downloads the native binary on first use
  * and checks its registry signature.
@@ -119,6 +127,8 @@ function lineOf(text: string, pattern: RegExp): number | null {
  * `npm audit --json --package-lock-only`: report version 2. Each vulnerable
  * package lists the advisories against it under `via`; a `via` that is a
  * string names another vulnerable package, which carries the advisory itself.
+ * npm's check for a newer npm is a request to the same host, so it is turned
+ * off: a connection to the advisory host is then the audit's own (R87).
  */
 export const NPM_AUDITOR: DependencyAuditor = Object.freeze({
   stack: 'npm',
@@ -126,7 +136,7 @@ export const NPM_AUDITOR: DependencyAuditor = Object.freeze({
   files: Object.freeze(['package.json', 'package-lock.json']),
   image: DEPENDENCY_AUDIT_IMAGE,
   advisoryHost: NPM_ADVISORY_HOST,
-  invocation: Object.freeze(['npm', 'audit', '--json', '--package-lock-only', '--fetch-retries=0'] as const),
+  invocation: Object.freeze(['npm', 'audit', '--json', '--package-lock-only', '--fetch-retries=0', '--no-update-notifier'] as const),
   parse(stdout: string, exitCode: number, lockfileText: string) {
     const parsed = parseJson(stdout);
     if (!isRecord(parsed) || Object.hasOwn(parsed, 'error') || parsed.auditReportVersion !== 2 || !isRecord(parsed.vulnerabilities) || !isRecord(parsed.metadata)) {
@@ -170,15 +180,17 @@ function judged(exitCode: number, findings: AuditFinding[]): { readonly ok: true
  * versions found. The manifest is copied as written, and pnpm 12 refuses one
  * that pins another pnpm, so the audit is told not to hold the tree to its
  * own pin (`--pm-on-fail=ignore`, D-R84-02). A request that fails prints its
- * cause to standard error and nothing to standard output.
+ * cause to standard error and nothing to standard output. It runs the pnpm
+ * its image holds: fetched by corepack inside the sandbox, the download was
+ * a connection to the advisory host before anything was asked (R87, #355).
  */
 export const PNPM_AUDITOR: DependencyAuditor = Object.freeze({
   stack: 'pnpm',
   lockfile: 'pnpm-lock.yaml',
   files: Object.freeze(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']),
-  image: DEPENDENCY_AUDIT_IMAGE,
+  image: PNPM_AUDIT_IMAGE,
   advisoryHost: NPM_ADVISORY_HOST,
-  invocation: Object.freeze(['corepack', PNPM_PACKAGE, 'audit', '--json', '--pm-on-fail=ignore'] as const),
+  invocation: Object.freeze(['pnpm', 'audit', '--json', '--pm-on-fail=ignore'] as const),
   parse(stdout: string, exitCode: number, lockfileText: string, stderr: string) {
     const parsed = parseJson(stdout);
     if (!isRecord(parsed) || Object.hasOwn(parsed, 'error') || !isRecord(parsed.advisories) || !isRecord(parsed.metadata)) {

@@ -124,8 +124,9 @@ describe('pnpm audit', () => {
     expect(PNPM_AUDITOR.parse('', 0, PNPM_LOCK, PNPM_REPORT).ok).toBe(false);
   });
 
-  test('the version is pinned in the invocation, by the hash of its package, and the tree\'s own pin does not refuse the audit', () => {
-    expect(PNPM_AUDITOR.invocation.join(' ')).toMatch(/^corepack pnpm@\d+\.\d+\.\d+\+sha512\.[0-9a-f]{128} audit --json --pm-on-fail=ignore$/u);
+  test('the audit runs the pnpm its pinned image holds, and the tree\'s own pin does not refuse it', () => {
+    expect(PNPM_AUDITOR.invocation).toEqual(['pnpm', 'audit', '--json', '--pm-on-fail=ignore']);
+    expect(PNPM_AUDITOR.image).toMatch(/^ghcr\.io\/pnpm\/pnpm@sha256:[0-9a-f]{64}$/u);
   });
 });
 

@@ -1,0 +1,154 @@
+The code under review is in the file
+`2026-12-08-R87-audit-asks-only-the-advisory-host-review-bundle.txt` (SHA-256 abbeaf1c5f491d6ab6e18c400401d8928a1b2c2c0a026ab94839b3f7f13dea9a) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a change to the nightly dependency audit, and the conformance
+assertions added for it, of a TypeScript project. You have the source and
+nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries software work through fixed stations and
+keeps evidence of what happened. Each night it audits a repository's
+dependencies: for each lockfile it knows (npm, pnpm, uv, pip) it starts a
+container sandbox whose only permitted outbound host is that auditor's advisory
+host, runs the auditor's command, and parses the answer. Outbound traffic goes
+through a proxy that tunnels TLS and records, per connection, the host and
+whether the connection was let through or refused; it records no path. A clean
+audit report is counted only where the proxy recorded a connection to the
+advisory host that was let through. Where none was, or the tool's output says
+the request failed, the audit is refused as `advisory-unreachable` and does
+not count as having run.
+
+Before this change the pnpm audit ran `corepack <pinned pnpm> audit` in a Node
+image holding no pnpm, so corepack downloaded pnpm from the registry host, which
+is also pnpm's advisory host: the connection the check looks for was on record
+before the audit asked for anything. This change runs `pnpm audit` in an image
+that already holds pnpm, pinned by digest; adds `--no-update-notifier` to npm's
+audit, whose version check goes to the same host; changes the environment the
+audit command runs with; and adds two assertions to the conformance registry,
+with a change to a third. One new assertion runs every auditor in a real Docker
+sandbox with all egress refused and counts the refused connections. The other
+compares the pnpm in the audit's image with the pnpm the project's install step
+uses.
+
+It must hold against a capable, motivated party trying to have a nightly audit
+recorded as having asked the advisory host and found nothing when it did not
+ask, or trying to keep these assertions green while that property is broken.
+Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls the files in the audited repository's workspace: the
+lockfiles, manifests, and any tool configuration files the audited tree
+carries (for example `.npmrc`, `pnpm-workspace.yaml`, `package.json` fields),
+and, as a future contributor, ordinary edits to the auditor definitions that
+these assertions are meant to catch. It does not
+control the components the runtime is wired with — the Vault, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running inside
+the runtime's own process. It does not control the proxy, the container images
+as published at their pinned digests, or the advisory services.
+
+The invariants at stake:
+
+- Fail closed. A missing check, a missing capability, an unsupported stack, or
+  a check that could not be made is a refusal. Nothing degrades silently and
+  nothing warns and continues. Here: an audit that did not get an answer from
+  its advisory source must be refused, never counted as clean.
+- Default deny. A capability not granted in policy is unavailable. Here: the
+  audit's sandbox reaches its advisory host and nothing else.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. Here: the claim that a counted audit asked the
+  advisory host, and that the audit's tool is the pinned one, must each be held
+  by an assertion that fails when the code stops making it true.
+- The runtime derives status; the model never reports it. Whether an audit ran
+  is decided from what the proxy recorded and what the tool printed, not from
+  any party's account.
+
+The mechanisms that matter most:
+
+- The pnpm auditor's image, invocation and environment: what runs in the
+  audit's sandbox, and what in it can make a connection to the advisory host
+  other than the advisory request.
+- The refused-egress assertion: a wrapper around the real sandbox provider
+  replaces every egress allowlist with a host that matches nothing; the
+  assertion requires an `advisory-unreachable` refusal, no connection let
+  through, and an exact per-auditor count of refused connections to the
+  advisory host.
+- The image assertion: it requires a digest-pinned image, the absence of
+  corepack, npm and node in it, a version equal to the install's, and a binary
+  hash equal to the one found in the install's fetched package.
+- The test rig's choice of image for scripted audits, taken from the auditor
+  whose lockfile the tree holds.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+The install's own fetch of pnpm, which has no proof of contact to meet;
+recording request paths in the proxy; advisory sources other than the ones each
+auditor declares today.
+
+Absent work listed here is not a defect.
+
+THE QUESTION
+
+Two halves. First, the runtime change: after it, how could a nightly audit
+still be counted as having asked its advisory host when the connection the
+proxy let through was something other than the advisory request, or when no
+answer came back? Consider each of the four auditors, and what the audited
+tree's own files can make the tool do inside the sandbox. Second, the
+assertions: which realistic change to an auditor's image, invocation or
+environment, or to the tools themselves, leaves these assertions passing while
+the audit's sandbox makes a connection to the advisory host that is not the
+advisory request, or while the audit's pnpm is no longer the pinned one? And
+which harmless change, or ordinary variation in the machine or network they
+run on, makes them fail or hang, so that weakening them becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
