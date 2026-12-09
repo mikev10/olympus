@@ -1,3 +1,19 @@
+# External review of issue-399, codex, 2026-12-09
+
+The nightly cross-family review of PR #418 (closes #399), which moves preflight's entry-choosing decision into the exported function `chooseEntries` and names in its note each changed package for which no entry was chosen. The triage of both reviews is `2026-12-09-issue-399-preflight-unchosen-package-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 was raised by gemini too (gemini-1), codex-2 by gemini in part (gemini-6, its second point), and codex-5 by gemini (gemini-5). codex-3 and codex-4 were raised by codex alone.
+- **Date:** 2026-12-09
+- **Bundle:** `2026-12-09-issue-399-preflight-unchosen-package-review-bundle.txt`, SHA-256 `d74799d34b18121a95e5e1ba385e695b7d028740df692a149cfd19fe42af5220` (the manifest's `bundleSha256`), base `993e979` (the merge base of PR #418 with `v2`; this work has no `reviewed/` tag of its own, since it is a tooling fix with no unit), head `aeab7d1` (the tip of `agent/issue-399` as the nightly issue agent opened it). It held `scripts/local-check.ts` and `scripts/test/local-check.test.ts`, each as a function-context diff; nothing under `docs/decisions/`, `docs/reviews/`, or `docs/plan/` changed in the range, so nothing was excluded. Prompt: `2026-12-09-issue-399-preflight-unchosen-package-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated it had no prior project context and performed no external lookups. This is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** items 1, 3 and 5 answered through the numbered findings; item 2 answered ("no tautological assertion"); item 4 answered (the `as string[]` casts judged harmless); item 6 answered in its closing paragraph; item 7 answered (it qualifies the framing: the check is selective by design, so the question is equivalence and accurate disclosure).
+- **Citations:** Line numbers are positions on the new side of the bundle's diffs, not located repository lines; each was resolved against the named construct during triage.
+
+---
+
 BASE: 993e979  
 HEAD: aeab7d1  
 scripts/test/local-check.test.ts  

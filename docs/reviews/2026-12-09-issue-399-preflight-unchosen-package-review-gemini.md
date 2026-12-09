@@ -1,3 +1,19 @@
+# External review of issue-399, gemini, 2026-12-09
+
+The nightly cross-family review of PR #418 (closes #399), which moves preflight's entry-choosing decision into the exported function `chooseEntries` and names in its note each changed package for which no entry was chosen. The triage of both reviews is `2026-12-09-issue-399-preflight-unchosen-package-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition. The pre-run listing is the manifest's `cleanRoom`, `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, and not a name Google's API service reported.
+- **Cross-family agreement:** gemini-1 was raised by codex too (codex-1), gemini-5 by codex (codex-5), and the second point of gemini-6 by codex (codex-2). gemini-2, gemini-3, gemini-4, the first point of gemini-6, and gemini-7 were raised by gemini alone.
+- **Date:** 2026-12-09
+- **Bundle:** `2026-12-09-issue-399-preflight-unchosen-package-review-bundle.txt`, SHA-256 `d74799d34b18121a95e5e1ba385e695b7d028740df692a149cfd19fe42af5220` (the manifest's `bundleSha256`), base `993e979` (the merge base of PR #418 with `v2`; this work has no `reviewed/` tag of its own, since it is a tooling fix with no unit), head `aeab7d1` (the tip of `agent/issue-399` as the nightly issue agent opened it). It held `scripts/local-check.ts` and `scripts/test/local-check.test.ts`, each as a function-context diff; nothing under `docs/decisions/`, `docs/reviews/`, or `docs/plan/` changed in the range, so nothing was excluded. Prompt: `2026-12-09-issue-399-preflight-unchosen-package-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated none and none. This is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** items 1, 3 and 5 answered through the numbered findings; item 2 answered ("None found in the new tests"); item 4 answered ("Clean"); item 6 answered (three mechanisms judged sound); item 7 answered (it calls the framing a poor fit and proposes three narrower questions).
+- **Citations:** Line numbers are positions on the new side of the bundle's diffs, not located repository lines; each was resolved against the named construct during triage.
+
+---
+
 993e979
 aeab7d1
 scripts/test/local-check.test.ts
