@@ -99,7 +99,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R44a.md](R44a.md) | R44a: What a drafted check may be judged by |
 | [R44b.md](R44b.md) | R44b: What the critic and the test drafter are told |
 | [R45.md](R45.md) | A-R45-01: what R45 builds, and the contract changes it opens with<br>D-R45-02: this repository's own lockfile is not R45's to install<br>D-R45-03: what was decided while building |
-| [R46.md](R46.md) | A-R46-01: one version for everything published, and a rehearsal before `5.0.0` |
+| [R46.md](R46.md) | A-R46-01: one version for everything published, and a rehearsal before `5.0.0`<br>A-R46-02: one public package, because the scope belongs to someone else |
 | [R47.md](R47.md) | A-R47-01: what R47 builds, and the contract changes it opens with |
 | [R52.md](R52.md) | R52: The driver's CLI is current, and Code Mode is off |
 | [R53.md](R53.md) | R53: Harness integrity: the agent CLI by content, the image in evidence<br>A-R53-02: one build of a tag at a time (#231) |
