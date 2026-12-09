@@ -22,9 +22,9 @@ R104, which owns it, and 2 parts were rejected with reasons.
 | codex-3, gemini-1 | A path named `draft` is skipped for slots that are never drafted | both | holds, introduced by R103 | fixed, 053cd54 |
 | codex-1, gemini-7 | With a zero file id the identity falls back to the path, which misses a hard link or a case variant | both | holds, depends on the file system | fixed, 6c07b8a |
 | codex-5, gemini-2 | Concurrency, early stop, retention, the overlay, each counted slot, the early return, and a single-file duplicate are unasserted | both | holds in part (one sub-claim does not hold) | fixed, 3b2bc5e and b27d1a6; retention stays unasserted |
-| codex-7, gemini-3 | `message.includes('spec')` cannot fail | both | holds | fixed, conformance commit |
+| codex-7, gemini-3 | `message.includes('spec')` cannot fail | both | holds | fixed, b27d1a6 |
 | codex-4 | A sparse list (`new Array(1)`) passes as a list of names and admits no file | codex | holds, older than R103, direct call only | fixed, 903c38f |
-| codex-6 | The case probe reads any error as "keeps case" | codex | holds | fixed, conformance commit |
+| codex-6 | The case probe reads any error as "keeps case" | codex | holds | fixed, b27d1a6 |
 | codex-2 | The count allocates in proportion to the input, and unknown part keys each produce a problem | codex | holds in part | rejected in part: the allocation is linear in input the caller already holds; the per-key problems are cut off by the early return |
 | gemini-5 | Spec parts inherited through the prototype are read but not counted or validated | gemini | holds in part: they are read and held to the workspace, and not counted | fixed, 72e157d |
 | gemini-4 | A throw from `writeFiles` mid-overlay leaves the base | gemini | holds, older than R103 | known limit, owned by R104 |
