@@ -70,7 +70,7 @@ async function eachRefused(prefix: string, cases: readonly Case[]): Promise<void
 export const ADMISSION_REFUSES_A_TASK_ID_OUTSIDE_ITS_ALPHABET: LocalAssertion = runtime({
   id: 'I5.admission-refuses-a-task-id-outside-its-alphabet',
   title:
-    "a run whose task graph names a task id holding an escape sequence, a line break or a direction override, one over 64 characters, one made only of dots, one naming a device native Windows keeps, one differing from another only in case, one ending '.security' or naming a drafting seat in another case, or a dependency outside the alphabet, is refused at admission as a request with the problem at that id, with no sandbox provisioned, no task handed to a driver, no run state and no base left, and no problem quotes the refused text; a graph whose ids are 64 characters long and in capitals is admitted (R106, #410)",
+    "a run whose task graph names a task id holding an escape sequence, a line break or a direction override, one over 64 characters, one made only of dots, one holding a path separator or beginning with a dot or a hyphen, one naming a device native Windows keeps in either case and before a dot, one differing from another only in case, one ending '.security' or naming a drafting seat in another case, or a dependency outside the alphabet, is refused at admission as a request with the problem at that id, with no sandbox provisioned, no task handed to a driver, no run state and no base left, and no problem quotes the refused text; a graph whose ids are 64 characters long and in capitals is admitted (R106, #410)",
   run: async () => {
     const at0 = 'graph.tasks[0].id';
     await eachRefused('r106-ids-', [
@@ -80,6 +80,8 @@ export const ADMISSION_REFUSES_A_TASK_ID_OUTSIDE_ITS_ALPHABET: LocalAssertion = 
       { what: 'an id over 64 characters', tasks: [build('x'.repeat(65)), review(HELLO_REVIEW, ['x'.repeat(65)])], at: at0, code: 'not-an-id' },
       { what: 'an id made only of dots', tasks: [build('...'), review(HELLO_REVIEW, ['...'])], at: at0, code: 'not-an-id' },
       { what: 'an id naming a Windows device', tasks: [build('nul'), review(HELLO_REVIEW, ['nul'])], at: at0, code: 'not-an-id' },
+      // Each realistic widening of the rule fails one of these (review, gemini-1).
+      ...['hello/../x', 'hello\\x', '.hidden', '-flag', 'CON', 'nul.part'].map((id) => ({ what: `the id ${JSON.stringify(id)}`, tasks: [build(id), review(HELLO_REVIEW, [id])], at: at0, code: 'not-an-id' })),
       { what: 'two ids differing only in case', tasks: [build('hello'), build('Hello'), review(HELLO_REVIEW, ['hello', 'Hello'])], at: 'graph.tasks[1].id', code: 'duplicate' },
       { what: "an id ending '.SECURITY'", tasks: [build(HELLO_TASK), review(HELLO_REVIEW, [HELLO_TASK]), review(`${HELLO_REVIEW}.SECURITY`, [HELLO_TASK])], at: 'graph.tasks[2].id', code: 'reserved' },
       { what: "a drafting seat's id in another case", tasks: [build('Spec.Drafter'), review(HELLO_REVIEW, ['Spec.Drafter'])], at: at0, code: 'reserved' },
@@ -112,17 +114,24 @@ export const ADMISSION_REFUSES_A_TASK_ROLE_OUTSIDE_THE_ROLE_RULE: LocalAssertion
 export const DRAFTED_GRAPH_OUTSIDE_THE_RULES_GOES_BACK: LocalAssertion = runtime({
   id: 'I5.drafted-graph-outside-the-id-and-role-rules-goes-back',
   title:
-    "a drafted graph naming a task id outside the alphabet, or a role a role file could not be named for, is sent back by the runtime naming the code, the planner's retry is told the code and not the refused text, no task of it is created and no builder is seated; the planner's role text states the alphabet and the length (R106, #410)",
+    "a drafted graph naming a task id outside the alphabet, the review the runtime adds in another case, or a role a role file could not be named for, is sent back by the runtime naming the code, each of the planner's retries is told the code and not the refused text, no task of it is created and no builder is seated; the planner's role text states the alphabet and the length (R106, #410)",
   run: async () => {
     await withLine('r106-drafted-', async (rig) => {
       const builder = await stubDriver();
       const { r } = await toPlanGate(rig, {
         builder,
-        graph: (attempt, id) => ({ [`.drafts/${id}/graph.json`]: JSON.stringify({ tasks: [attempt === 1 ? task(HOSTILE) : attempt === 2 ? task('hello', { role: 'Builder' }) : task('hello')] }) }),
+        // The first attempt also names the review the runtime adds, in another case; the second a role holding the hostile text (review, gemini-1).
+        graph: (attempt, id) => ({
+          [`.drafts/${id}/graph.json`]: JSON.stringify({ tasks: attempt === 1 ? [task(HOSTILE), task('Review')] : attempt === 2 ? [task('hello', { role: HOSTILE })] : [task('hello')] }),
+        }),
       });
       const state = await rig.state();
       if (!sentBackCodes(state, 1).includes('not-an-id')) throw new Error(`R106: a drafted id outside the alphabet went back as ${JSON.stringify(sentBackCodes(state, 1))}`);
+      if (!sentBackCodes(state, 1).includes('reserved')) throw new Error(`R106: a drafted 'Review' went back as ${JSON.stringify(sentBackCodes(state, 1))}`);
       if (!sentBackCodes(state, 2).includes('not-a-role-id')) throw new Error(`R106: a drafted role outside the rule went back as ${JSON.stringify(sentBackCodes(state, 2))}`);
+      const roleRetry = r.drivers.planner.requests[2]?.variableSuffix ?? '';
+      if (!roleRetry.includes('not-a-role-id')) throw new Error(`R106: the planner's second retry was not told why its draft went back: ${roleRetry}`);
+      if (quotesHostile(roleRetry.replace(/\n/g, ' '))) throw new Error(`R106: the planner's second retry quotes the refused role: ${JSON.stringify(roleRetry)}`);
       if (graphTasks(state).length > 0) throw new Error(`R106: tasks exist before any graph was approved: ${JSON.stringify(graphTasks(state))}`);
       if (builder.requests.length > 0) throw new Error('R106: a builder was seated before any graph was approved');
       const retry = r.drivers.planner.requests[1]?.variableSuffix ?? '';
