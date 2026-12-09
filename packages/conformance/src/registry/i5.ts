@@ -52,7 +52,7 @@ import { R36B_I5 } from './init.js';
 import { R64_I5 } from './first-run-ready.js';
 import { R97_I5 } from './admission-reads.js';
 import { R55_I5, R65_I5 } from './startup-key.js';
-import { R29_I5 } from './stacks.js';
+import { R29_I5, R69_I5 } from './stacks.js';
 import { R25_ASSERTIONS } from './property.js';
 import { R28_ASSERTIONS } from './findings.js';
 import { R8A_I5 } from './observe.js';
@@ -135,6 +135,7 @@ export const I5: InvariantEntry = {
     ...R13A_I5,
     // R29: every supported stack carries every control the TypeScript set does.
     ...R29_I5,
+    ...R69_I5,
     ...R25_ASSERTIONS.I5,
     // R28: an unreadable or unlocated finding is never a clean one, and an unknown outcome is open.
     ...R28_ASSERTIONS.I5,

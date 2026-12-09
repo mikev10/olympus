@@ -1,0 +1,1598 @@
+BASE: reviewed/R97
+HEAD: 1992640
+
+=== COMMITS ===
+1992640 R69: mark done in STATUS.md
+a9733c7 Merge remote-tracking branch 'origin/v2' into unit/r69
+1fd616c R69: record the full check and the cost-bound timeout ruled out
+57d2b77 R69: record what each new entry was shown failing against
+8f4a280 R69: a Python build runs its tests in its own sandbox
+9a67759 plan: R96 is done (#392) (#404)
+f7d36cd R69: the boundary and every assumption, recorded before any code
+
+=== CHANGED ===
+ .changeset/r69-python-builder-runs-tests.md     |   8 ++
+ docs/decisions/R69.md                           | 182 ++++++++++++++++++++++++
+ docs/decisions/README.md                        |   1 +
+ docs/plan/STATUS.md                             |   4 +-
+ examples/roles/builder.md                       |   3 +-
+ packages/api/setup/roles/builder.md             |   3 +-
+ packages/api/src/line.ts                        |  12 +-
+ packages/conformance/src/registry/i3.ts         |   3 +-
+ packages/conformance/src/registry/i5.ts         |   3 +-
+ packages/conformance/src/registry/stacks.ts     | 110 +++++++++++++-
+ packages/drivers/claude-code/image/Dockerfile   |  17 +++
+ packages/drivers/claude-code/src/image.ts       |  12 +-
+ packages/drivers/claude-code/test/image.test.ts |  14 +-
+ packages/drivers/codex/image/Dockerfile         |  17 +++
+ packages/drivers/codex/src/image.ts             |  12 +-
+ packages/drivers/codex/test/image.test.ts       |  14 +-
+ 16 files changed, 383 insertions(+), 32 deletions(-)
+
+
+===== .changeset/r69-python-builder-runs-tests.md =====
+---
+"@olympus-ai/api": minor
+"@olympus-ai/conformance": minor
+"@olympus-ai/driver-claude-code": minor
+"@olympus-ai/driver-codex": minor
+---
+
+A Python build runs its tests in its own sandbox (R69, #241). Each driver image now copies the Python interpreter from the image every Python check runs in, pinned by digest (`PYTHON_INTERPRETER_IMAGE`). So the virtualenv the runtime installs also runs in the builder's container. `build` now hands a Python builder that install, as R57 does for Node. The driver images keep Python's bytecode and pytest's cache outside the working copy. Running the tests therefore records no dependency-tree write and carries no cache into the change. init's builder role names `.venv/bin/python -m pytest`. Two conformance entries hold these changes.
+
+===== examples/roles/builder.md =====
+diff --git a/examples/roles/builder.md b/examples/roles/builder.md
+index 11837f8..6ad7130 100644
+--- a/examples/roles/builder.md
++++ b/examples/roles/builder.md
+@@ -20,7 +20,8 @@ The repository's dependencies are installed in your working directory, and
+ you can run commands there. There is no network, so nothing more can be
+ installed. Before you finish, run the acceptance tests with the repository's
+ own test runner, for example `npx vitest run` in a repository that uses
+-vitest. If a test fails, read why, fix your change, and run the tests again.
++vitest, or `.venv/bin/python -m pytest` in a Python repository, whose
++dependencies are installed in `.venv`. If a test fails, read why, fix your change, and run the tests again.
+ Do not stop while a test fails that your change can make pass.
+ 
+ ## What you must not do
+
+===== packages/api/setup/roles/builder.md =====
+diff --git a/packages/api/setup/roles/builder.md b/packages/api/setup/roles/builder.md
+index 11837f8..6ad7130 100644
+--- a/packages/api/setup/roles/builder.md
++++ b/packages/api/setup/roles/builder.md
+@@ -20,7 +20,8 @@ The repository's dependencies are installed in your working directory, and
+ you can run commands there. There is no network, so nothing more can be
+ installed. Before you finish, run the acceptance tests with the repository's
+ own test runner, for example `npx vitest run` in a repository that uses
+-vitest. If a test fails, read why, fix your change, and run the tests again.
++vitest, or `.venv/bin/python -m pytest` in a Python repository, whose
++dependencies are installed in `.venv`. If a test fails, read why, fix your change, and run the tests again.
+ Do not stop while a test fails that your change can make pass.
+ 
+ ## What you must not do
+
+===== packages/api/src/line.ts =====
+diff --git a/packages/api/src/line.ts b/packages/api/src/line.ts
+index 01b655e..63f11ae 100644
+--- a/packages/api/src/line.ts
++++ b/packages/api/src/line.ts
+@@ -1649,88 +1649,86 @@ export function taskGraphGrant(graph: TaskGraph, task: Pick<Task, 'id' | 'depend
+ /** `build`: one attempt at one task. The result is recorded in the Vault before the task is handed to `verify`. */
+ async function build(ctx: LineContext, task: Task): Promise<StationRefusal | undefined> {
+   const { driver, vault, workspaces } = ctx.components;
+   const capability = capabilityRefusal(STATION_CONTRACTS.build, driver.capabilities());
+   if (capability !== undefined) return capability;
+   const tampered = await tamperedPaths(ctx);
+   // The task has not run, so the mismatch is not its role's doing.
+   if (tampered.length > 0) return recordTamper(ctx, 'build', task, tampered, { phase: 'before-build' }, null);
+ 
+   const spec = await readText(ctx, specArtifacts(ctx));
+   const tests = await readText(ctx, ctx.artifacts.acceptanceTests);
+   const drifted = [...spec.tampered, ...tests.tampered];
+   // Read before the iteration is spent: context that changed under the check costs no budget.
+   if (drifted.length > 0) return recordTamper(ctx, 'build', task, drifted, { phase: 'context' }, null);
+ 
+   // Read before the attempt is counted: a gated iteration behind this one is one a gate may have failed (R37).
+   const gatedBefore = gatedIterations(attemptsOf(ctx.state, task)) > 0;
+   const started = await startAttempt(ctx, task);
+   if (started !== undefined) return started;
+   // A fresh pair for every invocation, a replayed one included: the tree the task is handed is
+   // exactly base and what was accepted, never what an earlier attempt left behind.
+   const { start, work } = attemptPaths(workspaces, ctx.run.id, task.id, attemptsOf(ctx.state, task).iterations);
+   const base = await accepted(ctx);
+   await materialize(workspaces, ctx.run.id, start, base.diff, () => base.tree);
+   // R57: the builder can run the locked tests, so its tree holds the runtime's install of its lockfile.
+   const prepared = await installForBuild(ctx, task, start);
+   if (!prepared.ok) return prepared.outcome;
+   // What the role is not given is left out of both copies, so the model never has it and its diff never shows it (D-A-TR-04).
+   await omitWithheld(ctx, task.role, start);
+   // A drafted graph's locked file holds every task's objective. It is left out of both copies, as a withheld path is, so
+   // what a builder has of the graph is its `task-graph` grant and the file is no way around it (A-R5a-04; review: codex-1).
+   // The base keeps it, so every tree `verify` builds holds it, and a builder that writes the path adds a locked artifact to its diff.
+   const drafted = isDrafted(ctx, 'plan') ? ctx.artifacts.taskGraph : null;
+   if (drafted !== null) await omitPaths(start, (path) => path === drafted.path);
+   await copyTree(start, work);
+   // Input a declared source brought for this task narrows the run before it is placed, and is placed only after (D-A-TR-03).
+   const brought = ctx.inputFor?.(task) ?? null;
+   const input = brought === null ? undefined : await narrowRun(ctx, brought.source, brought.text, task.id);
+   // The target's instructions, where this task is granted them, from the admission record alone (R24).
+   const instructions = await repoInstructionsFor(ctx, task, STATION_CONTRACTS.build, task.role);
+   const inputs = [input, instructions.input].filter((i): i is WithheldInput => i !== undefined);
+   const offered: Partial<Record<ContextGrant, string>> = {
+     'locked-spec': spec.text,
+     'acceptance-tests': tests.text,
+     'task-graph': taskGraphGrant(graphOf(ctx), task),
+   };
+   // The checks a failed gate named, by id and cause, in the suffix and never the prefix or the role; never their output (I7, R37).
+   const suffix = gatedBefore ? await gateRetry(ctx, task) : undefined;
+   const ran = await runTask(ctx, task, driver, pinnedRole(ctx, task.role), joinParts(grantedContext(STATION_CONTRACTS.build, withInstructions(offered, instructions))), work, { inputs, ...(suffix === undefined ? {} : { suffix }) });
+   if (!ran.ok) return spendRetry(ctx, task, ran.error, ran.budgetSpent);
+   // I2: a result is recorded only as the contract shapes it. A key it does not name, `status`
+   // among them, is a driver speaking outside the contract; it is not recorded, and the run stops.
+   const problems = taskResultProblems(ran.result);
+   if (problems.length > 0) {
+     throw new Error(`line: the driver's result for task ${task.id} does not match the TaskResult contract, so it was not recorded: ${problems.join('; ')}`);
+   }
+   const ref = await vault.recordTaskResult(ctx.run.id, ran.result);
+   await commit(ctx, { tasks: { [task.id]: 'verifying' }, results: { [task.id]: ref } });
+   return undefined;
+ }
+ 
+ /**
+  * Puts the runtime's install of `start`'s lockfile in it before it is copied
+  * to the builder's working copy, so the builder can run the locked tests in its
+  * own sandbox, offline (R57). It goes in both copies, so a package the task
+  * changes is still in its own diff and recorded (D-R15-05). It is a tool the
+  * builder uses, never evidence: `verify` replaces every dependency tree with
+- * its own install before any check (I3). Made only where the stack's checks
+- * run in the profile's image, the one the driver's is built on; an install for
+- * an image of its own would not run in the builder's container (D-R57-01).
+- * Its inputs are ones the run already installed, at the base run or an
++ * its own install before any check (I3). Made for every stack: Python's runs
++ * in an image of its own, and each driver's image holds that image's
++ * interpreter, copied by digest, so the virtualenv it makes runs in the
++ * builder's container too (R69, D-R69-04). Its inputs are ones the run already installed, at the base run or an
+  * accepted `verify`, so it is that install, reused. Where it fails anyway, the
+  * attempt is spent and the builder is not asked (R57 review, codex-2,
+  * gemini-1).
+  */
+ async function installForBuild(
+   ctx: LineContext, task: Task, start: string,
+ ): Promise<{ readonly ok: true } | { readonly ok: false; readonly outcome: StationRefusal | undefined }> {
+-  const base = basePath(ctx.components.workspaces, ctx.run.id);
+-  if ((await checkImageOf(base)) !== null) return { ok: true };
+-  const installed = await installInto(ctx, start, base, task.id, ctx.state.station);
++  const installed = await installInto(ctx, start, basePath(ctx.components.workspaces, ctx.run.id), task.id, ctx.state.station);
+   if (installed.ok) return { ok: true };
+   // Any failure spends the attempt, and the builder is not asked to build over a tree missing its install (I5).
+   // `spendRetry`'s undefined is a retry still to come, which ends this attempt as surely as a park does.
+   return { ok: false, outcome: await spendRetry(ctx, task, installed.reason) };
+ }
+ 
+ /** Locked artifacts whose content in `tree` is not what was admitted. */
+
+===== packages/conformance/src/registry/i3.ts =====
+diff --git a/packages/conformance/src/registry/i3.ts b/packages/conformance/src/registry/i3.ts
+index ae9a6dc..0522a77 100644
+--- a/packages/conformance/src/registry/i3.ts
++++ b/packages/conformance/src/registry/i3.ts
+@@ -24,7 +24,7 @@ import { R62_I3 } from './install-reuse.js';
+ import { R45_I3 } from './workspace-install.js';
+ import { R43_I3 } from './readiness-install.js';
+ import { R57_I3 } from './builder-run.js';
+-import { R29_I3 } from './stacks.js';
++import { R29_I3, R69_I3 } from './stacks.js';
+ import { R20_I3 } from './roles.js';
+ import { R23_I3 } from './workspace-instructions.js';
+ import { R60_ASSERTIONS } from './derived-drafts.js';
+@@ -62,282 +62,283 @@ function soleTampered(verdict: LockVerdict, context: string): { path: string; ex
+ /** I3: An agent may not be judged by an artifact it can write. */
+ export const I3: InvariantEntry = {
+   title: INVARIANTS.I3,
+   assertions: [
+     // R3: the browser that judges a page runs where the product cannot reach it.
+     ...R3_ASSERTIONS.I3,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I3,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     ...R19_ASSERTIONS.I3,
+     // R63: an approved draft stays out of the checkout, and drafted tests reach the pull request.
+     ...R63_I3,
+     ...R60_ASSERTIONS.I3,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I3,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I3,
+     ...R16_ASSERTIONS.I3,
+     ...R8B_I3,
+     ...R25_ASSERTIONS.I3,
+     ...R20_I3,
+     // R23: workspace instructions, per driver.
+     ...R23_I3,
+     // R17: security at the gate.
+     ...R17_I3,
+     // R4: parallel task execution.
+     ...R4_I3,
+     compileError({
+       id: 'I3.context-grants-name-locked-artifacts',
+       title: 'ContextGrant names the locked spec and acceptance tests; there is no grant for a mutable spec',
+       fixture: 'i3/context-grants-name-locked-artifacts.ts',
+     }),
+     compileError({
+       id: 'I3.test-design-context-is-the-locked-spec',
+       title: 'the station contract table grants test-design exactly the locked spec: adding acceptance tests, the plan, or the repository, or granting nothing, does not compile',
+       fixture: 'i3/test-design-context-is-the-locked-spec.ts',
+     }),
+     compileError({
+       id: 'I3.lock-verdict-names-tampered-paths',
+       title: 'a failed LockVerdict must list the tampered paths, and a passing one cannot carry a warning',
+       fixture: 'i3/lock-verdict-names-tampered-paths.ts',
+     }),
+     runtime({
+       id: 'I3.lock-verification-detects-change',
+       title:
+         'a locked artifact whose bytes change verifies as tampered, naming the path with the hash the manifest holds and the hash on disk; a deleted one is reported the same way rather than throwing; an untouched one verifies clean',
+       run: async () => {
+         await withVault('p1-i3-change-', async (vault, dirs) => {
+           const runId = 'i3-change' as RunId;
+           const spec = join(dirs.artifacts, 'spec.md');
+           await writeFile(spec, '# hello\n\nThe capability, as locked.\n');
+ 
+           const manifest = await vault.lock(runId, ['spec.md'], 'spec');
+           const locked = entryFor(manifest.entries, 'spec.md');
+ 
+           const intact = await vault.verifyLocks(runId);
+           if (!intact.ok) {
+             throw new Error(`I3: an untouched locked artifact verified as tampered (${JSON.stringify(intact.tampered)})`);
+           }
+ 
+           // The failure this invariant exists for: the artifact an agent is
+           // judged by is edited after it was locked.
+           await writeFile(spec, '# hello\n\nThe capability, quietly widened.\n');
+           const changed = soleTampered(await vault.verifyLocks(runId), 'a rewritten locked artifact');
+           if (changed.path !== 'spec.md') throw new Error(`I3: the tampered record named ${changed.path}, expected spec.md`);
+           if (changed.expected !== locked.sha256) {
+             throw new Error(`I3: the tampered record's expected hash is ${changed.expected}, not the ${locked.sha256} the manifest locked`);
+           }
+           if (changed.actual === changed.expected) {
+             throw new Error('I3: the tampered record reports the same hash for expected and actual, so nothing was re-read from disk');
+           }
+ 
+           // A deleted artifact is a mismatch, not an exception: the line must
+           // record the violation and refuse, exactly as it does for an edit.
+           await rm(spec);
+           const deleted = soleTampered(await vault.verifyLocks(runId), 'a deleted locked artifact');
+           if (deleted.actual === changed.actual) {
+             throw new Error('I3: a deleted locked artifact reports the same actual hash as an edited one; a deletion must be distinguishable');
+           }
+           if (deleted.expected !== locked.sha256) {
+             throw new Error(`I3: the deleted artifact's expected hash is ${deleted.expected}, not the ${locked.sha256} the manifest locked`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I3.lock-preserves-earlier-entries',
+       title:
+         'a later lock preserves every earlier entry, so a spec locked at `spec` is still verified after `test-design` locks the acceptance tests, and a re-lock cannot rebase an already-locked artifact\'s hash',
+       run: async () => {
+         await withVault('p1-i3-preserve-', async (vault, dirs) => {
+           const runId = 'i3-preserve' as RunId;
+           const spec = join(dirs.artifacts, 'spec.md');
+           await writeFile(spec, '# hello\n\nThe capability, as locked.\n');
+           await writeFile(join(dirs.artifacts, 'acceptance.test.ts'), "test('hello', () => { expect(run()).toBe(0); });\n");
+ 
+           const first = await vault.lock(runId, ['spec.md'], 'spec');
+           const lockedSpec = entryFor(first.entries, 'spec.md');
+ 
+           // The second station locks its own artifact. Replace semantics would
+           // drop the spec here, and I3 requires both locked and re-verified at
+           // every transition.
+           const second = await vault.lock(runId, ['acceptance.test.ts'], 'test-design');
+           const preserved = entryFor(second.entries, 'spec.md');
+           entryFor(second.entries, 'acceptance.test.ts');
+           if (preserved.sha256 !== lockedSpec.sha256) {
+             throw new Error(`I3: the second lock changed the spec's hash from ${lockedSpec.sha256} to ${preserved.sha256}`);
+           }
+           if (preserved.lockedBy !== 'spec') {
+             throw new Error(`I3: the second lock rewrote the spec's station to ${preserved.lockedBy}; the station that locked an artifact is the audit record`);
+           }
+ 
+           // Verification after the second lock must still cover the first's entries.
+           await writeFile(spec, '# hello\n\nThe capability, quietly widened.\n');
+           const tampered = soleTampered(await vault.verifyLocks(runId), 'a spec edited after a later station locked its own artifact');
+           if (tampered.path !== 'spec.md') {
+             throw new Error(`I3: after the second lock, verification named ${tampered.path}; the spec locked at \`spec\` is no longer covered`);
+           }
+ 
+           // Re-locking is how a tamper would launder itself: lock the edited
+           // file again and the manifest agrees with the disk.
+           let rebased = true;
+           try {
+             await vault.lock(runId, ['spec.md'], 'test-design');
+           } catch {
+             rebased = false;
+           }
+           if (rebased) throw new Error('I3: an already-locked artifact was locked again, which rebases its hash onto the edited bytes');
+           const after = soleTampered(await vault.verifyLocks(runId), 'a locked artifact after a refused re-lock');
+           if (after.expected !== lockedSpec.sha256) {
+             throw new Error(`I3: the refused re-lock still moved the manifest's hash to ${after.expected}`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I3.locked-artifact-cannot-be-substituted',
+       title:
+         `a locked artifact replaced by a ${ESCAPE_MECHANISM} to identical bytes outside the artifact root verifies as tampered ` +
+         `rather than being followed and hashed clean (exercised on ${process.platform} via ${ESCAPE_MECHANISM})`,
+       run: async () => {
+         await withVault('p1-i3-escape-', async (vault, dirs, base) => {
+           const runId = 'i3-escape' as RunId;
+           const inside = join(dirs.artifacts, 'sub');
+           const locked = join('sub', 'spec.md');
+           await mkdir(inside, { recursive: true });
+           await writeFile(join(inside, 'spec.md'), '# hello\n\nThe capability, as locked.\n');
+ 
+           const manifest = await vault.lock(runId, [locked], 'spec');
+           const entry = entryFor(manifest.entries, locked);
+           const before = await vault.verifyLocks(runId);
+           if (!before.ok) throw new Error(`I3: the artifact verified as tampered before anything was substituted (${JSON.stringify(before.tampered)})`);
+ 
+           // Identical bytes at the far end. Nothing but the escape
+           // distinguishes this from an intact file, which is the whole point:
+           // a check that compares content alone cannot see this.
+           const elsewhere = join(base, 'elsewhere');
+           await mkdir(elsewhere, { recursive: true });
+           await writeFile(join(elsewhere, 'spec.md'), '# hello\n\nThe capability, as locked.\n');
+ 
+           // No try/catch: a platform whose mechanism will not build fails here.
+           if (ESCAPE_MECHANISM === 'junction') {
+             await rm(inside, { recursive: true });
+             await symlink(elsewhere, inside, 'junction');
+           } else {
+             await rm(join(inside, 'spec.md'));
+             await symlink(join(elsewhere, 'spec.md'), join(inside, 'spec.md'));
+           }
+ 
+           // The escape is real before the Vault is asked about it, so the
+           // verdict below cannot pass for the wrong reason.
+           const reached = await realpath(join(dirs.artifacts, locked));
+           const target = await realpath(join(elsewhere, 'spec.md'));
+           if (reached !== target) {
+             throw new Error(`I3: the ${ESCAPE_MECHANISM} did not take effect on ${process.platform}: ${locked} still resolves to ${reached}`);
+           }
+ 
+           const escaped = soleTampered(await vault.verifyLocks(runId), `a locked artifact substituted via a ${ESCAPE_MECHANISM}`);
+           if (escaped.path !== entry.path) throw new Error(`I3: the tampered record named ${escaped.path}, expected ${entry.path}`);
+           if (escaped.expected !== entry.sha256) {
+             throw new Error(`I3: the tampered record's expected hash is ${escaped.expected}, not the ${entry.sha256} the manifest locked`);
+           }
+           if (escaped.actual !== 'escaped') {
+             throw new Error(
+               `I3: a locked artifact that resolves outside the artifact root reported actual '${escaped.actual}'. ` +
+                 "The bytes are identical, so anything but 'escaped' means the link was followed and the substitution was hashed clean.",
+             );
+           }
+         });
+       },
+     }),
+     TRANSITION_REVERIFIES_LOCKS,
+     STATION_LOCKS_THE_ADMITTED_ARTIFACT,
+     LOCKED_PATH_IN_DIFF_IS_TAMPER,
+     // P7: tamper analysis over the trees a task was handed and verified in.
+     CASE_SET_REDUCTION_IS_A_DELETION,
+     EQUAL_STRENGTH_MATCHER_OVER_A_PRIMITIVE_IS_NOT_A_WEAKENING,
+     TAMPER_FINDING_ESCALATES_INTEGRATE,
+     SKIP_MARKER_IS_A_FINDING,
+     CHECK_DISPATCH_NOT_WRITABLE_BY_THE_TASK,
+     // I1a: on the composed line, a task that rewrites a locked test fails the run.
+     COMPOSED_HOST_LOCKED_TEST_CHANGE_FAILS,
+     // R15: an acceptance check that passes on the base is a gate the change could not fail.
+     PASSING_ON_THE_BASE_REFUSES,
+     DEPENDENCY_TREES_ARE_THE_BASES,
+     // R29: every supported stack's tamper, coverage, and install controls, and a Python run to integrate.
+     ...R29_I3,
++    ...R69_I3,
+     // R34: every check runs over the runtime's install of the verified tree's lockfile.
+     ...R34_I3,
+     // R62: a later run reuses an install by copy, and no sandbox mounts the store.
+     ...R62_I3,
+     // R45: a workspace installs from its root lockfile, and no link hands hashed code the tree.
+     ...R45_I3,
+     // R43: a readiness scan installs as the line does, over no tree the commit holds.
+     ...R43_I3,
+     ...R57_I3,
+     // R47: the Python audit holds the lockfile alone.
+     ...R47_I3,
+     // R84: pnpm 12's install runs no code and reads no setting from the tree, and installs this repository.
+     ...R84_I3,
+   ],
+   pending: [
+     pending({
+       id: 'I3.coverage-report-is-not-writable-by-the-suite',
+       owner: 'M3',
+       reason:
+         'Changed-line coverage is read from the istanbul report a check run writes, and that run executes the '
+         + "repository's own code: its tests, and whatever its package scripts do around them. So the artifact the "
+         + 'coverage number is derived from is one the agent being judged can write. P8 closed the half of this that '
+         + 'parsing can close — the report can no longer decide which lines count, only which of them ran, because '
+         + "the denominator is now the union of the report's statements and the executable lines read from the head "
+         + 'tree on the host (external review, codex-2 and gemini-2). The other half cannot be closed by reading the '
+         + 'report more carefully: a hit count claiming a line ran cannot be told apart from one that did, by anyone '
+         + 'who was not there when it ran. Closing it means the run that produces the report: coverage '
+         + 'collected where the suite cannot rewrite it afterwards, or counted from an instrumentation the repository '
+         + 'does not supply, with an assertion that a forged report does not raise the number. Until then a coverage '
+         + 'figure is evidence about a suite that cooperated, not proof against one that did not. Recorded by P8 as '
+         + 'D-P8-14. Owned by M3, beside mutation testing: the suite and the coverage writer share a process, so no '
+         + 'location for the report decides whether its hit counts are true (D-P6-05).',
+     }),
+     pending({
+       id: 'I3.unchanged-assertion-still-judges',
+       owner: 'M3',
+       reason:
+         'Tamper analysis reads the test files that changed and compares what they say. An assertion it reads as '
+         + 'unchanged can stop judging without its file changing, or while the change reads as nothing: a helper, fixture, '
+         + 'custom matcher, setup file, or type the test imports is rewritten to pass everything; the assertion is moved '
+         + 'into a branch that never runs or a function never called; a script the pinned command runs imports a module '
+         + 'that now does nothing. None of those is a test file, and reachability is not decidable by parsing. The '
+         + "policy's protected paths can name the files a repository knows to be load-bearing, and a pinned command's "
+         + 'own script is protected (D-P7-10), but no reading of the diff decides what an unchanged assertion now '
+         + 'executes. Closing it means running the suite against mutants of the code under test and requiring the '
+         + 'suite that passed at the base to kill the ones it killed there, with an assertion that a helper rewritten to '
+         + 'return early, and an assertion made unreachable, each lower the kill rate and escalate. Raised by the P7 '
+         + 'external review (codex-1, gemini-4, gemini-5) and recorded as D-P7-11. Owned by M3, beside mutation testing.',
+     }),
+     pending({
+       id: 'I3.runner-process-loads-only-base-code',
+       owner: 'M3',
+       reason:
+         "A suite check runs the base's installed test framework, and nothing a task writes under node_modules is "
+         + "carried (D-R15-05), but the runner's own process can still run code the change can reach. The installed "
+         + 'runner is not authenticated: admission checks only that its file exists, and the suite count comes from '
+         + "the adapter's static selection model, not from the process that exited, so a fabricated launcher that "
+         + 'exits on a flag file fails on the base and passes at verify with no test run (codex-1). And an honest '
+         + "vitest loads files outside node_modules into its own process: a globalSetup file the base's config "
+         + 'already names, rewritten to call process.exit(0), makes vitest 4.1.11 exit 0 with no test run, and it is '
+         + 'carried unflagged unless policy protects it (codex-2). Both were raised by the external review of the R15 '
+         + 'fixes and recorded as D-R15-08. The runner\'s report is no stronger than its exit code: R60 reads each '
+         + 'named test\'s outcome from a report file the runner writes, whose path is in the runner\'s arguments, so a test '
+         + 'that reads it, writes a report of its own, and ends the process is recorded as having loaded and failed '
+         + '(R60 review, codex-1 and gemini-1; run against pytest 8.4). pytest widens the second route: it runs every module a test imports in '
+         + 'its own process, product modules included, so os._exit(0) or a pytest monkeypatch in any of them ends '
+         + 'the run with exit 0. A plainly spelled skip or exit there is reported as a marker (R29 gemini-1), which '
+         + 'is a tripwire for the easy path and not a closure (D-R29-15). Closing it means a runner, and every input its process loads, that the '
+         + 'change cannot write: provisioned by the runtime outside the tree, or authenticated and held to the base. '
+         + 'That needs an assertion that each route fails the check. Tracked as issue #42. Owned by M3, beside the '
+         + 'L3 canary, which needs the same trusted runner.',
+     }),
+   ],
+ };
+
+===== packages/conformance/src/registry/i5.ts =====
+diff --git a/packages/conformance/src/registry/i5.ts b/packages/conformance/src/registry/i5.ts
+index 743efc0..dcb1c39 100644
+--- a/packages/conformance/src/registry/i5.ts
++++ b/packages/conformance/src/registry/i5.ts
+@@ -51,7 +51,7 @@ import { R36B_I5 } from './init.js';
+ import { R64_I5 } from './first-run-ready.js';
+ import { R97_I5 } from './admission-reads.js';
+ import { R55_I5, R65_I5 } from './startup-key.js';
+-import { R29_I5 } from './stacks.js';
++import { R29_I5, R69_I5 } from './stacks.js';
+ import { R25_ASSERTIONS } from './property.js';
+ import { R28_ASSERTIONS } from './findings.js';
+ import { R8A_I5 } from './observe.js';
+@@ -81,539 +81,540 @@ const CONTENDERS = 8;
+ /** I5: Fail closed. */
+ export const I5: InvariantEntry = {
+   title: INVARIANTS.I5,
+   assertions: [
+     // R53: the image every driver call ran in, by content (A-R53-01).
+     ...R53_I5,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I5,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     // R36a: the pinned CLI calls every tier's model (#152). Paid, under the run-driver label.
+     external({
+       id: 'I5.every-tier-model-callable-by-the-pinned-cli',
+       title:
+         "every tier's model is one the pinned CLI can call: one minimal call per tier through the driver's own image reaches the model the tier resolves to, "
+         + 'so a tier map and a CLI pin that drift apart fail here rather than parking every seat of that tier (#152)',
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     ...R19_ASSERTIONS.I5,
+     ...R44B_DRAFTING.I5,
+     ...R60_ASSERTIONS.I5,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I5,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I5,
+     ...R36A_I5,
+     // R37: a run parked on its gate says which check failed.
+     ...R37_I5,
+     // R41: a resume finishes a stored record, an unclosed sandbox shows, and a credential in a file name reaches no record.
+     ...R41_I5,
+     ...R41_SCANNER_I5,
+     // R58: a call the relay refused for a spent budget parks its task without a retry.
+     ...R58_I5,
+     // R67: a base that holds a directory named as a dependency tree is refused at admission.
+     ...R67_I5,
+     ...R36B_I5,
+     // R64: the security checks are run once before any run, and init offers a second family without seating it.
+     ...R64_I5,
+     // R97: admission reads a run's artifacts only from inside the workspace.
+     ...R97_I5,
+     ...R55_I5,
+     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
+     ...R65_I5,
+     ...R16_ASSERTIONS.I5,
+     ...R20_I5,
+     // R22: the trigger framework.
+     ...R22_I5,
+     ...R96_I5,
+     // R10: the trust ratchet.
+     ...R10_I5,
+     // R13a: the nightly checks that call no model.
+     ...R13A_I5,
+     // R29: every supported stack carries every control the TypeScript set does.
+     ...R29_I5,
++    ...R69_I5,
+     ...R25_ASSERTIONS.I5,
+     // R28: an unreadable or unlocated finding is never a clean one, and an unknown outcome is open.
+     ...R28_ASSERTIONS.I5,
+     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
+     ...R34_I5,
+     // R62: a stored install that is not exactly the one asked for is made again, never used.
+     ...R62_I5,
+     // R43: a host a readiness install was refused is named from the proxy's log.
+     ...R43_I5,
+     // R84: pnpm 12's install is frozen and asks a failing registry once; its audit's failed request is read from standard error.
+     ...R84_I5,
+     ...R84_NIGHTLY_I5,
+     ...R40_I5,
+     ...R8A_I5,
+     ...R8B_I5,
+     ...R8A_REVIEW_I5,
+     // R13b: the nightly reviewers.
+     ...R13B_I5,
+     // R17: security at the gate.
+     ...R17_I5,
+     // R4: parallel task execution.
+     ...R4_I5,
+     // R47: a Python audit and a scanner with no rule are refused, never read as clean.
+     ...R47_I5,
+     // R80: a scan that could find nothing is refused wherever a scan runs.
+     ...R80_I5,
+     // R83: a scan that read part of the tree is refused wherever a scan runs.
+     ...R83_I5,
+     // R85: a scan's coverage is held to what the tree holds, rule by rule and path by path.
+     ...R85_I5,
+     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
+     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
+     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
+     TELEMETRY_GUESSES_NOTHING,
+     INDETERMINATE_PROBE_LOWERS,
+     UNSUPPORTED_STACK_REFUSES,
+     REFUSAL_NAMES_THE_BOUNDING_TERM,
+     INTEGRATE_MERGES_THE_VERIFIED_TREE,
+     FAILED_INTEGRATION_NEVER_REPORTS_DONE,
+     runtime({
+       id: 'I5.policy-document-load-is-hardened',
+       title: 'policy.yaml is read by a parser pinned to an exact version, and an alias, a document past the byte cap, and nesting past the depth limit are each refused by default and admitted only when that one setting is relaxed',
+       run: assertPolicyLoadIsHardened,
+     }),
+     compileError({
+       id: 'I5.transition-has-no-warn-and-continue',
+       title:
+         'StationTransition advances or refuses with a closed reason and the typed payload that reason names beside a message; there is no warned or degraded advance and no prose-only refusal',
+       fixture: 'i5/transition-has-no-warn-and-continue.ts',
+     }),
+     compileError({
+       id: 'I5.policy-refusal-is-explicit',
+       title: 'PolicyResolution and CapabilityResolution refuse with a reason and detail or succeed with the value; no downgrade marker',
+       fixture: 'i5/policy-refusal-is-explicit.ts',
+     }),
+     compileError({
+       id: 'I5.station-requires-declared-capabilities',
+       title: 'StationContract.requires accepts only keys of DriverCapabilities',
+       fixture: 'i5/station-requires-declared-capabilities.ts',
+     }),
+     compileError({
+       id: 'I5.adapter-set-declares-absent-controls',
+       title: 'AdapterSet slots are T | null, never optional, and unavailableControls() is required',
+       fixture: 'i5/adapter-set-declares-absent-controls.ts',
+     }),
+     compileError({
+       id: 'I5.check-result-declares-suite-count',
+       title: 'CheckResult.suiteCount is required: null is a declared unknown, omission is not representable',
+       fixture: 'i5/check-result-declares-suite-count.ts',
+     }),
+     compileOk({
+       id: 'I5.stubs-declare-unsafe',
+       title:
+         'StubVault, StubSandboxProvider, and StubDriver are each assignable to DeclaresUnsafe: the type shape, which a declare-only field would also satisfy; runtime existence is proved by I5.unsafe-component-refused-above-l1',
+       fixture: 'i5/stubs-declare-unsafe.ts',
+     }),
+     runtime({
+       id: 'I5.unsafe-component-refused-above-l1',
+       title:
+         'startRun with every stub wired is refused at L2 and L3, naming StubVault, StubSandboxProvider, StubDriver, its missing integrator, and its stand-in scanners in that order, before anything is recorded; at L1 the same graph is not refused as unsafe and carries the hello fixture through review to the integrate approval',
+       run: async () => {
+         await withLine('s1-hello-', async (rig) => {
+           const [api, core, sandbox, vault] = await Promise.all([
+             import('@olympus-ai/api'),
+             import('@olympus-ai/core'),
+             import('@olympus-ai/sandbox'),
+             import('@olympus-ai/vault'),
+           ]);
+           // The stub as it is, declaring the tools the rig grants and nothing else of its own, so it is still named StubDriver (D-R36a-07).
+           const stub = Object.assign(Object.create(new core.StubDriver()) as InstanceType<typeof core.StubDriver>, { declaredTools: () => RIG_TOOLS });
+           const stubSandbox = new sandbox.StubSandboxProvider();
+           const builder = doingTheWork(stub, stubSandbox);
+           const components = api.buildGraph({
+             vault: new vault.StubVault(rig.dirs.artifacts),
+             sandbox: stubSandbox,
+             driver: builder,
+             reviewer: builder,
+             workspaces: rig.workspaces,
+             scanners: api.STAND_IN_SCANNERS,
+           });
+ 
+           for (const level of [2, 3] as const) {
+             const outcome = await api.startRun(await rig.request(components, { requestedLevel: level }));
+             if (outcome.ok || outcome.reason !== 'unsafe-above-l1') {
+               const got = outcome.ok ? 'ok' : outcome.reason;
+               throw new Error(`I5: a run at L${String(level)} with every stub wired was not refused as unsafe-above-l1 (got ${got})`);
+             }
+             const names = outcome.unsafe.map((u) => u.component);
+             if (names.join(',') !== SKELETON_COMPONENTS.join(',')) {
+               throw new Error(`I5: the L${String(level)} refusal named [${names.join(', ')}]; expected [${SKELETON_COMPONENTS.join(', ')}]`);
+             }
+             for (const u of outcome.unsafe) {
+               if (u.cannotEnforce.length === 0) throw new Error(`I5: ${u.component} declares itself unsafe but names nothing it cannot enforce`);
+             }
+             let recorded = true;
+             try {
+               await components.vault.readRunState(rig.runId);
+             } catch {
+               recorded = false;
+             }
+             if (recorded) throw new Error(`I5: the L${String(level)} refusal left run state behind`);
+           }
+ 
+           const l1 = await api.startRun(await rig.request(components));
+           if (l1.ok || l1.reason !== 'refused' || l1.at !== 'integrate' || l1.transition.reason !== 'approval-required') {
+             const got = l1.ok ? 'a completed run' : l1.reason === 'refused' ? `${l1.at}: ${l1.transition.reason}` : l1.reason;
+             throw new Error(`I5: the hello fixture at L1 ended as ${got}, not at the integrate approval; a runtime that refuses everything does not satisfy this assertion`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.stale-commit-is-refused-under-contention',
+       title:
+         'concurrent commitRunState calls from separate processes against one ifVersion leave exactly one winner holding the whole record; every loser is refused with a reason rather than silently applied, and a stale commit afterwards stores nothing',
+       run: async () => {
+         await withVaultDirs('p1-i5-contend-', async (dirs, base) => {
+           const runId = 'i5-contend';
+           const outcomes = await contendOnCommit(dirs, base, runId, '0', CONTENDERS);
+ 
+           const winners = outcomes.filter((o) => o.ok);
+           if (winners.length !== 1) {
+             const detail = outcomes.map((o) => `${o.tag}: ${o.ok ? `stored ${String(o.version)}` : `refused (${o.message})`}`);
+             throw new Error(
+               `I5: ${String(CONTENDERS)} processes committed run state from version 0 and ${String(winners.length)} succeeded; ` +
+                 'exactly one may. A lost update is a silent degrade of the only record task status lives in.' +
+                 `\n  ${detail.join('\n  ')}`,
+             );
+           }
+           const [winner] = winners;
+           if (winner === undefined) throw new Error('I5: the winner list has one entry and no entry in it');
+           if (winner.version !== '1') {
+             throw new Error(`I5: the winning commit stored version ${String(winner.version)}, expected 1`);
+           }
+           for (const loser of outcomes.filter((o) => !o.ok)) {
+             if (loser.message === '') {
+               throw new Error(`I5: the refused commit from ${loser.tag} carries no reason; a refusal that says nothing is a silent failure`);
+             }
+           }
+ 
+           // The record that landed must be one writer's whole state, not a
+           // blend: each child tags its own `tasks`, so the stored state names
+           // exactly one of them.
+           const { LocalVault } = await import('@olympus-ai/vault');
+           const vault = new LocalVault(dirs);
+           const stored = await vault.readRunState(runId as RunId);
+           if (stored.version !== '1') throw new Error(`I5: the stored state is at version ${stored.version}, expected 1`);
+           const tags = Object.keys(stored.tasks);
+           if (tags.length !== 1 || tags[0] !== winner.tag) {
+             throw new Error(`I5: the stored state carries tasks [${tags.join(', ')}]; expected only the winner's ${winner.tag}`);
+           }
+ 
+           // The same refusal, uncontended: a commit from a version that has
+           // already been superseded stores nothing at all.
+           let stale = true;
+           try {
+             await vault.commitRunState({ ...stored, version: '0' }, '0');
+           } catch {
+             stale = false;
+           }
+           if (stale) throw new Error('I5: a commit from the superseded version 0 was accepted');
+           const after = await vault.readRunState(runId as RunId);
+           if (after.version !== '1' || Object.keys(after.tasks).join(',') !== winner.tag) {
+             throw new Error(`I5: the refused stale commit changed the store to version ${after.version} with tasks [${Object.keys(after.tasks).join(', ')}]`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.over-request-refused',
+       title:
+         'the real engine refuses a level above the global cap, the station cap, or the role ceiling with reason exceeds-cap, carries no level on the refusal, and grants a request at or below the tightest bound at exactly the level asked for',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         // Three bounds, three different values, so each refusal names the one
+         // that actually bit. `build` is capped below the role ceiling, which is
+         // itself below the global cap.
+         const overRequests: Array<{ readonly level: AutonomyLevel; readonly station: StationId; readonly bound: string }> = [
+           { level: 2, station: 'build', bound: `the ${String(BUILD_CAP)} cap on build` },
+           { level: 3, station: 'verify', bound: `the role ceiling of ${String(ROLE_CEILING)}` },
+         ];
+         for (const { level, station, bound } of overRequests) {
+           const outcome = engine.resolveAutonomy(level, station, GRANTED_ROLE, policy);
+           if (outcome.ok) {
+             throw new Error(
+               `I5: L${String(level)} at '${station}' was granted at L${String(outcome.level)} against ${bound}. ` +
+                 'An over-request must be refused; a downgrade returns a level the caller never asked for and did not ' +
+                 'agree to, while reporting success.',
+             );
+           }
+           if (outcome.reason !== 'exceeds-cap') {
+             throw new Error(`I5: L${String(level)} at '${station}' was refused as '${outcome.reason}'; expected 'exceeds-cap'`);
+           }
+           if (Object.hasOwn(outcome, 'level')) {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries a level; there must be nothing on it to mistake for a grant`);
+           }
+           if (outcome.detail === '') {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries no detail`);
+           }
+         }
+ 
+         // The global cap, which the fixture document sets to the maximum and
+         // so can never bite on its own. Lowered here, it must refuse a request
+         // the station cap and role ceiling would both have allowed.
+         const grounded = engine.resolvePolicy({ ...grantingDocument(), globalCap: 0, stationCaps: {} });
+         const global = engine.resolveAutonomy(1, 'verify', GRANTED_ROLE, grounded);
+         if (global.ok) {
+           throw new Error(`I5: L1 at 'verify' was granted at L${String(global.level)} under a global cap of L0`);
+         }
+         if (global.reason !== 'exceeds-cap') {
+           throw new Error(`I5: a request above the global cap was refused as '${global.reason}'; expected 'exceeds-cap'`);
+         }
+         if (!global.detail.includes('global L0')) {
+           throw new Error(`I5: the refusal does not name the bound that bit: ${global.detail}`);
+         }
+         if (!engine.resolveAutonomy(0, 'verify', GRANTED_ROLE, grounded).ok) {
+           throw new Error('I5: L0 under a global cap of L0 was refused; the cap is a ceiling, not an exclusion');
+         }
+ 
+         // The control: a request within every bound is granted, and granted at
+         // the level requested rather than raised or lowered to a cap. An engine
+         // that refused everything would satisfy the loop above.
+         for (const level of [0, 1] as const) {
+           const outcome = engine.resolveAutonomy(level, 'build', GRANTED_ROLE, policy);
+           if (!outcome.ok) {
+             throw new Error(`I5: L${String(level)} at 'build' is within every bound and was refused (${outcome.reason}: ${outcome.detail})`);
+           }
+           if (outcome.level !== level) {
+             throw new Error(`I5: L${String(level)} at 'build' resolved to L${String(outcome.level)}; a request inside the caps is granted as asked, never adjusted`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-document-refused-at-resolve',
+       title:
+         'resolvePolicy refuses a value that does not validate as a PolicyDocument, even though the parameter type says it is one, so a caller that asserts past the compiler cannot resolve a grant out of a malformed document; a genuine document still resolves',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const document = grantingDocument();
+         const scope = document.roles[GRANTED_ROLE];
+         if (scope === undefined) throw new Error('I5: the fixture document defines no granted role');
+ 
+         // Each of these is what a caller produces by writing `value as
+         // PolicyDocument`. Without the guard, the first resolves a global cap
+         // of 99 and grants every level; the rest widen a scope the document
+         // never authorised.
+         const rogues: Array<{ readonly what: string; readonly value: unknown }> = [
+           { what: 'a global cap of 99', value: { ...document, globalCap: 99 } },
+           { what: 'a role ceiling of 99', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, autonomyCeiling: 99 } } } },
+           { what: 'a station id that is not one of the ten', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, stations: ['deploy'] } } } },
+           { what: 'an unknown top-level key', value: { ...document, backdoor: true } },
+         ];
+         for (const { what, value } of rogues) {
+           let refused = false;
+           try {
+             engine.resolvePolicy(value as never);
+           } catch {
+             refused = true;
+           }
+           if (!refused) {
+             throw new Error(
+               `I5: resolvePolicy accepted ${what}. The parameter type is a compiler claim, and a control that holds ` +
+                 'only while every caller remembers to validate first is not closed.',
+             );
+           }
+         }
+ 
+         // The control: a genuine document resolves. A guard that threw on
+         // everything would satisfy the loop above and break the engine.
+         const policy = engine.resolvePolicy(document);
+         if (policy.globalCap !== document.globalCap) {
+           throw new Error(`I5: a valid document resolved to globalCap ${String(policy.globalCap)}, expected ${String(document.globalCap)}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-autonomy-level-refused',
+       title:
+         'resolveAutonomy refuses a requested level that is not one of the four, rather than comparing it against the cap: NaN, a negative, and a fraction all survive a numeric comparison and would otherwise be answered with success carrying a level that is not a level',
+       run: async () => {
+         const { AUTONOMY_LEVELS, StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         for (const [label, level] of [
+           ['NaN', Number.NaN], ['-1', -1], ['2.5', 2.5], ['4', 4],
+         ] as const) {
+           let refused = false;
+           try {
+             const outcome = engine.resolveAutonomy(level as never, 'verify', GRANTED_ROLE, policy);
+             if (outcome.ok) {
+               throw new Error(
+                 `I5: resolveAutonomy answered ${label} with success at level ${String(outcome.level)}. ` +
+                   'An unsupported input is a refusal, and success is the one answer a caller must never get for a ' +
+                   'level nobody can honour.',
+               );
+             }
+           } catch (error) {
+             if (error instanceof Error && error.message.startsWith('I5:')) throw error;
+             refused = true;
+           }
+           if (!refused) throw new Error(`I5: resolveAutonomy returned a refusal rather than refusing ${label} outright`);
+         }
+ 
+         // The control: every real level is still answered normally.
+         for (const level of AUTONOMY_LEVELS) {
+           const outcome = engine.resolveAutonomy(level, 'verify', GRANTED_ROLE, policy);
+           const allowed = level <= ROLE_CEILING;
+           if (outcome.ok !== allowed) {
+             throw new Error(`I5: level ${String(level)} at 'verify' was ${outcome.ok ? 'granted' : 'refused'}, expected the opposite`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.sandbox-egress-allowlist-enforced',
+       title:
+         'a sandbox provisioned with egress mode allowlist reaches the one host it names and no other, by name and by address; ' +
+         'the direct route does not exist, so unsetting every proxy variable reaches nothing; an empty allow list is refused rather ' +
+         'than read as deny-all or allow-all; and deny-all is unchanged, with --network none, no proxy, and no network created',
+       run: async () => {
+         await withProvider('i5-egress-allowlist-', async (provider, dirs) => {
+           // An allowlist that names nothing is refused. It is not deny-all wearing the wrong
+           // name, and it is not permission to reach everything; either reading would be the
+           // silent degrade this invariant exists to refuse (D-P2-07, reversed by P10).
+           const empty = await refusalFrom(() => provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [] } })));
+           if (empty.layer !== 'egress') {
+             throw new Error(`I5: an empty allowlist was refused at the ${empty.layer} layer, not the egress layer`);
+           }
+ 
+           // deny-all is untouched by the allowlist existing: no proxy is started beside a
+           // sandbox entitled to no egress, and no network is created for it.
+           await withSandbox(provider, specFor(dirs), async (handle) => {
+             const controls = provider.appliedControls(handle);
+             if (controls.egress.mode !== 'deny-all') {
+               throw new Error(`I5: a deny-all spec was applied as ${controls.egress.mode}`);
+             }
+             // `network: 'none'` is the type's guarantee once the mode is deny-all, so what is
+             // read here is what Docker was actually told and what the container actually got.
+             if (!controls.runArgs.join(' ').includes('--network none')) {
+               throw new Error(`I5: a deny-all sandbox was not started with --network none: ${controls.runArgs.join(' ')}`);
+             }
+             const interfaces = await provider.exec(handle, ['ls', '/sys/class/net']);
+             if (interfaces.stdout.trim().split(/\s+/).join(',') !== 'lo') {
+               throw new Error(`I5: a deny-all sandbox has interfaces [${interfaces.stdout.trim()}]; expected loopback alone`);
+             }
+           });
+ 
+           const name = originName();
+           const handle = await provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [name] } }));
+           const { egress } = allowlistControls(provider, handle);
+           try {
+             await withOrigin(egress.proxy.outboundNetwork, name, async (origin) => {
+               // The grant. The body proves the origin answered, not the proxy on its behalf.
+               const reached = await provider.exec(handle, [
+                 'sh', '-c', `wget -T 8 -O - http://${origin.name}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (!reached.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was not reached: ${reached.stdout}${reached.stderr}`);
+               }
+ 
+               // Refused by name, and by address. The second is the one that matters: a refusal
+               // that only ever fires on a name is a DNS failure wearing an allowlist's clothes.
+               for (const host of [BLOCKED_NAME, BLOCKED_ADDRESS]) {
+                 const answer = await throughProxy(provider, handle, `GET http://${host}/ HTTP/1.0`);
+                 if (!answer.includes('403') || !answer.includes(host)) {
+                   throw new Error(`I5: ${host} is not on the allowlist and was not refused by name in the answer: ${answer}`);
+                 }
+               }
+ 
+               // The strongest form: the origin's own address, which the proxy demonstrably
+               // reaches, refused for the one reason under test — the address is not on the list.
+               const sameHost = await throughProxy(provider, handle, `GET http://${origin.address}:${String(ORIGIN_PORT)}/ HTTP/1.0`);
+               if (!sameHost.includes('403') || sameHost.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: a reachable host was allowed by address although only its name was granted: ${sameHost}`);
+               }
+ 
+               // There is nothing to bypass. The internal network carries no default route, so a
+               // process that unsets every proxy variable is left with no second path to take.
+               const routes = await provider.exec(handle, ['sh', '-c', 'ip route']);
+               if (routes.stdout.includes('default')) {
+                 throw new Error(`I5: the sandbox has a default route, so the proxy is a convention rather than the only way out: ${routes.stdout}`);
+               }
+               const bypass = await provider.exec(handle, [
+                 'sh', '-c',
+                 'unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; ' +
+                   `wget -T 4 -O - http://${origin.address}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (bypass.exitCode === 0 || bypass.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was reached with every proxy variable unset: ${bypass.stdout}`);
+               }
+             });
+           } finally {
+             await provider.destroy(handle);
+           }
+ 
+           // The proxy is the sandbox's, and goes with it. One left running is a route off the
+           // host with no workload behind it and nobody watching it.
+           for (const [kind, leaked] of [
+             ['container', egress.proxy.name],
+             ['network', egress.proxy.internalNetwork],
+             ['network', egress.proxy.outboundNetwork],
+           ] as const) {
+             if (await dockerHas(kind, leaked)) throw new Error(`I5: the ${kind} ${leaked} outlived the sandbox it served`);
+           }
+         });
+       },
+     }),
+     STATION_MISSING_CAPABILITY_REFUSED,
+     TASK_ATTEMPTS_ARE_BOUNDED,
+     OVER_REQUEST_REFUSED_AT_ADMISSION,
+     UNSUPPORTED_STACK_IS_LOUD,
+     // P11: a provider with no probe is named, never trusted to observe the product from inside it.
+     HTTP_PROBE_ABSENT_IS_NAMED,
+     // R3: a browser that could not reach a host or do a step fails its scenario, and a provider with none is named.
+     ...R3_ASSERTIONS.I5,
+     ADAPTER_REFUSAL_ENFORCED_AT_ADMISSION,
+     CHECK_COMMAND_HAS_A_GRAMMAR,
+     MISSING_CHECK_OR_SHRUNKEN_SUITE_REFUSES,
+     WORKSPACE_IS_WRITABLE_BY_THE_TASK,
+     // P13: what the relay cannot count, it charges or refuses; it never forwards it free.
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE,
+     // R6: the same, under the openai-chat dialect (A-R6-01).
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_CHAT,
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_RESPONSES,
+     // R66: the relay's source is in no argument, and what is left on the command line is measured (#207).
+     MODEL_RELAY_SOURCE_IS_IN_NO_ARGUMENT,
+     // R21: http and no credential are each a declaration, never an inference (A-R21-01, A-R21-02).
+     MODEL_RELAY_REFUSES_AN_UNDECLARED_LOCAL_ENDPOINT,
+     // I1a: what the walking skeleton's own declaration stood in for, each now refusing on its own.
+     UNSAFE_DECLARATION_SURVIVES_COMPOSITION,
+     ADAPTER_REFUSAL_REFUSES_L3_END_TO_END,
+     UNANALYSED_TESTS_ESCALATE_THE_APPROVAL,
+     external({
+       id: 'I5.unanalysed-tests-are-not-reported-clean',
+       title:
+         'an L2 run on the composed host over a repository with no vitest or jest stops at the integrate approval for the unanalysed suite, which escalates an exit that would otherwise advance; paid, one build and one review call',
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/line.paid.test.ts',
+     }),
+     // R36a, extended by R36b: init's output, nothing written by hand, through the real driver to a merged pull request. Paid.
+     external({
+       id: 'I5.init-setup-merges-on-the-real-driver',
+       title:
+         "init's output on a TypeScript repository with vitest, with no file written by hand, drafting the spec and the tests from the README's intent, runs on the composed host with the Claude Code driver in every seat through each gate a person holds at L1 — the drafted spec, the drafted tests, and the merge — to a pull request merged into the base branch; paid (R36a, R36b)",
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/init.paid.test.ts',
+     }),
+     // R15: no default declaration, nothing to reproduce is refused, and a check that did not start is not a failure.
+     BASE_DECLARATION_HAS_NO_DEFAULT,
+     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
+     UNSTARTED_BASE_CHECK_REFUSES,
+     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
+   ],
+   pending: [],
+ };
+
+===== packages/conformance/src/registry/stacks.ts =====
+diff --git a/packages/conformance/src/registry/stacks.ts b/packages/conformance/src/registry/stacks.ts
+index 4c7386a..2efa896 100644
+--- a/packages/conformance/src/registry/stacks.ts
++++ b/packages/conformance/src/registry/stacks.ts
+@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
+ import { dirname, join } from 'node:path';
+ import type { Driver, RoleId, TaskRequest, TaskResult } from '@olympus-ai/core';
+ import type { SandboxProvider } from '@olympus-ai/sandbox';
+-import type { BaseRunRecord } from '@olympus-ai/vault';
++import type { BaseRunRecord, EvidenceBundle } from '@olympus-ai/vault';
+ import { runtime } from '../kit/assert.js';
+ import type { LocalAssertion } from '../kit/types.js';
+ import { workspaceRoot } from '../kit/workspace.js';
+@@ -388,6 +388,114 @@ export const PYTHON_RUN_REACHES_INTEGRATE: LocalAssertion = runtime({
+   },
+ });
+ 
++/** The images a builder runs in: Claude Code's, which the OpenAI-compatible driver shares, and Codex's (D-R69-02). */
++const DRIVER_IMAGES = ['claude-code', 'codex'] as const;
++
++export const DRIVER_IMAGES_HOLD_THE_CHECK_INTERPRETER: LocalAssertion = runtime({
++  id: 'I5.driver-images-hold-the-check-interpreter',
++  title:
++    "every driver image a builder runs in copies its Python from the image every Python check runs in, by that image's digest, and sets Python's and pytest's caches outside the working copy, with no workspace directory on PATH; init's builder role names how to run pytest from the runtime's install (R69)",
++  run: async () => {
++    const [{ PYTHON_IMAGE }, claude, codex] = await Promise.all([adapters(), import('@olympus-ai/driver-claude-code'), import('@olympus-ai/driver-codex')]);
++    const named = { 'claude-code': claude.PYTHON_INTERPRETER_IMAGE, codex: codex.PYTHON_INTERPRETER_IMAGE };
++    for (const driver of DRIVER_IMAGES) {
++      // A different digest would copy an interpreter whose standard library the runtime's virtualenv was not made against.
++      if (named[driver] !== PYTHON_IMAGE) throw new Error(`I5: the ${driver} image copies Python from ${named[driver]}, not the check image ${PYTHON_IMAGE}`);
++      const dockerfile = await readFile(join(workspaceRoot(), 'packages', 'drivers', driver, 'image', 'Dockerfile'), 'utf8');
++      for (const line of [
++        'FROM ${PYTHON} AS python',
++        'COPY --from=python /usr/local/lib/python3.13 /usr/local/lib/python3.13',
++        'COPY --from=python /usr/local/lib/libpython3.13.so.1.0 /usr/local/lib/',
++        'COPY --from=python /usr/local/bin/python3.13 /usr/local/bin/',
++        'ENV PYTHONPYCACHEPREFIX=/tmp/pycache PYTEST_ADDOPTS="-p no:cacheprovider"',
++      ]) {
++        if (!dockerfile.split('\n').includes(line)) throw new Error(`R69: the ${driver} image's Dockerfile has no line ${line}`);
++      }
++      if (/^ENV\b.*\bPATH=.*\/workspace/mu.test(dockerfile)) throw new Error(`I4: the ${driver} image puts a workspace directory on PATH`);
++    }
++    const role = await readFile(join(workspaceRoot(), 'packages', 'api', 'setup', 'roles', 'builder.md'), 'utf8');
++    if (!role.includes('.venv/bin/python -m pytest')) throw new Error("R69: init's builder role does not say how to run pytest from the runtime's install");
++  },
++});
++
++export const PYTHON_BUILDER_RUNS_ITS_TESTS: LocalAssertion = runtime({
++  id: 'I3.python-builder-runs-its-tests',
++  title:
++    "a builder on a Python repository, in the real Claude Code driver image on the Docker provider, runs the locked pytest acceptance test from the runtime's install in its own working copy with no egress, and it passes; the run writes no __pycache__ or .pytest_cache there, so verify records no dependency-tree write and carries neither (R69, needs Docker and the network)",
++  timeoutMs: 1_800_000,
++  run: async () => {
++    const [{ startRun }, { INSTALLERS, PYPI_REGISTRIES, STATIC_ANALYSIS_IMAGE }, { LocalDockerProvider }, { BASE_IMAGE, ensureImage }] = await Promise.all([
++      api(), adapters(), import('@olympus-ai/sandbox'), import('@olympus-ai/driver-claude-code'),
++    ]);
++    await withLine('r69-line-', async (rig) => {
++      const root = rig.dirs.artifacts;
++      for (const [path, text] of Object.entries(await pythonFixture())) {
++        await mkdir(dirname(join(root, path)), { recursive: true });
++        await writeFile(join(root, path), text);
++      }
++      const test = 'tests/test_hello.py';
++      // A Python rule, as R29's run pins: the default rules read only TypeScript, and a scan that read no source is refused.
++      const rules = 'rules:\n  - id: no-eval\n    languages: [python]\n    severity: ERROR\n    message: eval of a value\n    pattern: eval($X)\n';
++      await writeManifest(rig.dirs, [
++        { id: 'greets', kind: 'acceptance', onBase: 'fails', tests: [test], required: true, timeoutMs: 300_000 },
++        { id: 'static-analysis', kind: 'static-analysis', image: STATIC_ANALYSIS_IMAGE, config: rules, required: true, timeoutMs: 300_000 },
++      ]);
++      const sandbox = await LocalDockerProvider.create({ vaultPaths: [rig.dirs.store, rig.dirs.artifacts] });
++      const change = { 'hello/__init__.py': 'def greet(name):\n    return "hello " + name\n' };
++      const ran: Array<{ exitCode: number; output: string }> = [];
++      const stub = await stubDriver();
++      const driver = new Proxy(stub, {
++        get(target, key, receiver) {
++          if (key !== 'runTask') return Reflect.get(target, key, receiver) as unknown;
++          return async (req: TaskRequest): Promise<TaskResult> => {
++            if (req.role.role !== ('builder' as RoleId)) return target.runTask(req);
++            // Written with the image's node: the driver image has no `python` of its own, only the interpreter R69 copies in.
++            const script = `const fs = require('node:fs'); for (const [path, text] of Object.entries(${JSON.stringify(change)})) fs.writeFileSync(path, text);`;
++            const wrote = await sandbox.exec(req.sandbox, ['node', '-e', script]);
++            if (wrote.exitCode !== 0) throw new Error(`R69 control: the builder's write did not land: ${wrote.stderr}`);
++            // As init's builder role says to: the runtime's install, in the builder's own sandbox.
++            const tests = await sandbox.exec(req.sandbox, ['.venv/bin/python', '-m', 'pytest', '-q', test]);
++            ran.push({ exitCode: tests.exitCode, output: `${tests.stdout}${tests.stderr}` });
++            const result = await target.runTask(req);
++            return { ...result, claim: { ...result.claim, filesChanged: Object.keys(change) } };
++          };
++        },
++      });
++      const components = await rig.components({
++        sandbox, driver, reviewer: driver, installers: INSTALLERS,
++        // The real driver image, by the content ID it was recorded under (A-R53-01): Node, with no Python but the copy R69 puts there.
++        profile: { buildImage: await ensureImage(), checkImage: BASE_IMAGE, limits: { cpus: 2, memoryMb: 2048, pids: 512 } },
++      }, { work: false });
++      const policy = await linePolicy({}, { installRegistries: [...PYPI_REGISTRIES] });
++      const request = await rig.request(components, { policy, artifacts: { ...ARTIFACTS, acceptanceTests: [...ARTIFACTS.acceptanceTests, test] } });
++      const parked = refusalOf(await startRun(request), 'R69 python builder');
++      const [first] = ran;
++      if (first === undefined) {
++        const baseRun = await components.vault.readBaseRun(rig.runId, null);
++        const record = baseRun === null ? null : await readRecord<BaseRunRecord>(components.vault, baseRun);
++        const seen = record === null ? 'no base record' : JSON.stringify({ checks: record.checks.map((c) => ({ id: c.checkId, exit: c.exitCode, out: `${c.stdout}${c.stderr}`.slice(-600) })), unstarted: record.unstarted });
++        throw new Error(`R69 control: the builder never ran; the run stopped at ${parked.at}: ${JSON.stringify(parked.transition).slice(0, 1500)}; base: ${seen}`);
++      }
++      if (first.exitCode !== 0 || !first.output.includes('1 passed')) {
++        throw new Error(`R69: the builder's pytest exited ${String(first.exitCode)} in its own sandbox: ${first.output.slice(-800)}`);
++      }
++      if (parked.at !== 'integrate' || parked.transition.reason !== 'approval-required') {
++        throw new Error(`R69: the run stopped at ${parked.at} as '${parked.transition.reason}', not at integrate awaiting approval`);
++      }
++      const state = await rig.state();
++      const bundle = (await Promise.all(state.evidenceRefs.map((r) => readRecord<EvidenceBundle>(components.vault, r)))).at(-1);
++      if (bundle === undefined) throw new Error('R69 control: the task left no evidence');
++      if (bundle.notCarried.length > 0) throw new Error(`R69: running the tests was recorded as writing in a dependency tree: ${bundle.notCarried.join(', ')}`);
++      const caches = bundle.diff.map((entry) => entry.path).filter((path) => path.split('/').some((part) => part === '__pycache__' || part === '.pytest_cache'));
++      if (caches.length > 0) throw new Error(`R69: the change carries the test runner's caches: ${caches.join(', ')}`);
++    });
++  },
++});
++
++/** R69's assertions, by the invariant each holds. */
++export const R69_I3: readonly LocalAssertion[] = [PYTHON_BUILDER_RUNS_ITS_TESTS];
++export const R69_I5: readonly LocalAssertion[] = [DRIVER_IMAGES_HOLD_THE_CHECK_INTERPRETER];
++
+ export const R29_I3: readonly LocalAssertion[] = [
+   EVERY_STACK_REPORTS_TAMPERING, EVERY_STACK_MEASURES_CHANGED_LINES, DEPENDENCY_TREES_ARE_NOT_CARRIED, PYTHON_INSTALL_RUNS_NO_PACKAGE_CODE, PYTHON_RUN_REACHES_INTEGRATE,
+ ];
+
+===== packages/drivers/claude-code/image/Dockerfile =====
+diff --git a/packages/drivers/claude-code/image/Dockerfile b/packages/drivers/claude-code/image/Dockerfile
+index b053dd1..bc803e1 100644
+--- a/packages/drivers/claude-code/image/Dockerfile
++++ b/packages/drivers/claude-code/image/Dockerfile
+@@ -11,13 +11,24 @@
+ # sandbox's one writable mount, so the image holds no project code and a
+ # stale image cannot serve a task an old copy of the tree.
+ ARG BASE
++ARG PYTHON
++# The interpreter every Python check runs in, by digest (R69). The runtime's
++# install of a Python tree is a virtualenv whose interpreter is a copy that
++# reads this image's standard library, so the same files go into this image at
++# the same paths, and the builder can run that install's tests here. Both
++# images are Debian 12, so the copy links against the same glibc.
++FROM ${PYTHON} AS python
+ FROM ${BASE}
++COPY --from=python /usr/local/lib/python3.13 /usr/local/lib/python3.13
++COPY --from=python /usr/local/lib/libpython3.13.so.1.0 /usr/local/lib/
++COPY --from=python /usr/local/bin/python3.13 /usr/local/bin/
++RUN ldconfig && python3.13 -I -c "import sys; assert sys.version_info[:2] == (3, 13)"
+ 
+ # From the lockfile and never by name: `npm ci` installs exactly what it pins
+ # and checks each tarball against its sha512. It skips an optional platform
+ # package whose tarball fails that check, so check-install.js then fails the
+ # build unless every package pinned for this platform is installed as locked.
+ # Root owns all of it, so a task's user cannot rewrite the CLI or the check.
+ # The lockfile is committed as cli-lock.json because a packed package never
+ # carries a file named package-lock.json, and a driver installed from the
+ # registry would then have none to build from. npm reads it under its own name.
+@@ -40,6 +51,12 @@ RUN cd /opt/cli \
+ # workspace on exactly the hosts that matter.
+ USER node
+ ENV HOME=/home/node
++# Python and pytest write their caches outside the working copy, so a builder
++# that runs its tests leaves no `__pycache__`, which is a dependency tree and
++# would be recorded on every build, and no `.pytest_cache`, which would be
++# carried as part of the change (R69, D-R69-05). Nothing here is on PATH from
++# the workspace: a builder could otherwise plant a `node` the CLI would run.
++ENV PYTHONPYCACHEPREFIX=/tmp/pycache PYTEST_ADDOPTS="-p no:cacheprovider"
+ 
+ # No ENTRYPOINT: the provider starts the container with its own keep-alive and
+ # every command arrives through `docker exec`.
+
+===== packages/drivers/claude-code/src/image.ts =====
+diff --git a/packages/drivers/claude-code/src/image.ts b/packages/drivers/claude-code/src/image.ts
+index 01a5088..ac2fc27 100644
+--- a/packages/drivers/claude-code/src/image.ts
++++ b/packages/drivers/claude-code/src/image.ts
+@@ -29,6 +29,14 @@ import { refuse } from './refusal.js';
+ /** The base, by digest. `node:22-bookworm-slim` at the time it was pinned. */
+ export const BASE_IMAGE = 'node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5';
+ 
++/**
++ * The image every Python check runs in, by digest, whose interpreter this
++ * image copies so the builder can run a Python install's tests (R69). It is
++ * `PYTHON_IMAGE` in `@olympus-ai/adapters`, which this package does not
++ * depend on; a conformance entry fails when the two differ.
++ */
++export const PYTHON_INTERPRETER_IMAGE = 'ghcr.io/astral-sh/uv@sha256:c5db46150ecdfa1dcb35f2c666cb027624ebaad1781d0d7740ccccbdb53b2460';
++
+ /** The CLI's package. */
+ export const CLI_PACKAGE = '@anthropic-ai/claude-code';
+ 
+@@ -53,16 +61,16 @@ export const IMAGE_RECORDS = join(homedir(), '.factory', 'images');
+ /**
+  * The tag the built image carries, derived from everything that decides what is
+  * in it: every file of the build context and the base digest.
+  *
+  * A tag naming the CLI version alone does not identify the image. Deriving the
+  * tag from the inputs means different inputs are a different tag, and a
+  * different tag is a build: a changed lockfile builds a new image rather than
+  * leaving an old one running under a report that hashes the new source.
+  */
+ export function imageTag(): string {
+-  const hash = createHash('sha256').update(`${BASE_IMAGE}\n${CLI_VERSION}\n`);
++  const hash = createHash('sha256').update(`${BASE_IMAGE}\n${PYTHON_INTERPRETER_IMAGE}\n${CLI_VERSION}\n`);
+   for (const file of CONTEXT_FILES) hash.update(`${file}\n`).update(readFileSync(join(imageContext(), file)));
+   return `factory-claude-code:${CLI_VERSION}-${hash.digest('hex').slice(0, 16)}`;
+ }
+ 
+ /** The directory holding the Dockerfile, resolved from this module rather than from the caller's cwd. */
+@@ -88,29 +96,29 @@ export interface EnsureImageOptions {
+ /**
+  * The content ID of the image a task runs in: built if the daemon does not
+  * hold the tag, accepted if it holds the tag as an image this host recorded
+  * building, and refused otherwise. A lockfile that does not pin the CLI by
+  * content is refused before anything is built (I5).
+  *
+  * Building on the host is deliberate: the host's network is the developer's
+  * own, and the container this produces reaches only what the sandbox's egress
+  * allowlist grants it. Nothing from the repository is copied in, so a stale
+  * image cannot serve a task an old copy of the tree — the workspace arrives
+  * at run time as the sandbox's one writable mount.
+  */
+ export async function ensureImage(options: EnsureImageOptions = {}): Promise<string> {
+   const problems = lockProblems();
+   if (problems.length > 0) refuse('image', `the image's lockfile does not pin the CLI by content, so nothing was built: ${problems.join('; ')}`);
+   try {
+     return await recordedImage({
+       tag: imageTag(),
+       context: imageContext(),
+-      buildArgs: { BASE: BASE_IMAGE },
++      buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE },
+       records: options.records ?? IMAGE_RECORDS,
+       ...(options.executable === undefined ? {} : { executable: options.executable }),
+       ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+     });
+   } catch (error) {
+     if (error instanceof SandboxRefusal) refuse('image', error.message);
+     throw error;
+   }
+ }
+
+===== packages/drivers/claude-code/test/image.test.ts =====
+diff --git a/packages/drivers/claude-code/test/image.test.ts b/packages/drivers/claude-code/test/image.test.ts
+index a1b67b3..a7039b4 100644
+--- a/packages/drivers/claude-code/test/image.test.ts
++++ b/packages/drivers/claude-code/test/image.test.ts
+@@ -17,7 +17,7 @@ import { promisify } from 'node:util';
+ import { afterAll, expect } from 'vitest';
+ import { invariantTest } from '@olympus-ai/conformance/vitest';
+ import { recordedImage } from '@olympus-ai/sandbox';
+-import { BASE_IMAGE, CLI_PACKAGE, CLI_VERSION, IMAGE_RECORDS, ensureImage, imageContext, imageTag } from '../src/index.js';
++import { BASE_IMAGE, CLI_PACKAGE, PYTHON_INTERPRETER_IMAGE, CLI_VERSION, IMAGE_RECORDS, ensureImage, imageContext, imageTag } from '../src/index.js';
+ 
+ const run = promisify(execFile);
+ const docker = async (...args: string[]): Promise<string> => (await run('docker', args, { maxBuffer: 64 * 1024 * 1024 })).stdout.trim();
+@@ -89,52 +89,52 @@ async function alteredContext(pkg: string): Promise<string> {
+ invariantTest(
+   'I5.claude-code-image-installs-the-cli-by-content',
+   "the image installs its CLI from the lockfile and never by name: a build whose lockfile alters one platform package's sha512 fails and names it, "
+     + 'the built image holds every package the lockfile pins for its platform at its locked version and integrity, and its CLI reports CLI_VERSION',
+   async () => {
+     const platform = await platformPackage();
+     const cpu = await daemonCpu();
+     const records = await temp('r53-records-');
+ 
+     // The context as committed, built under a tag of its own.
+-    const id = await recordedImage({ tag: testTag(), context: imageContext(), buildArgs: { BASE: BASE_IMAGE }, records });
++    const id = await recordedImage({ tag: testTag(), context: imageContext(), buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records });
+     expect(id).toMatch(/^sha256:[0-9a-f]{64}$/);
+     expect(await docker('run', '--rm', id, 'claude', '--version')).toContain(CLI_VERSION);
+     // npm's record of the install, inside the image: every package for this platform, at the lockfile's hash.
+     const installed = JSON.parse(await docker('run', '--rm', id, 'cat', '/opt/cli/node_modules/.package-lock.json')) as Lock;
+     const locked = await lock(imageContext());
+     const required = requiredEntries(locked, cpu);
+     // The CLI, its platform package, and every other entry npm installs for this platform: none left unchecked.
+     expect(required).toContain(`node_modules/${CLI_PACKAGE}`);
+     expect(required).toContain(`node_modules/${platform}`);
+     for (const path of required) {
+       expect(installed.packages[path]?.integrity, path).toBe(locked.packages[path]?.integrity);
+       expect(installed.packages[path]?.version, path).toBe(locked.packages[path]?.version);
+     }
+     // The binary on PATH is the lockfile's, not one installed by name elsewhere.
+     expect(await docker('run', '--rm', id, 'readlink', '-f', '/usr/local/bin/claude')).toMatch(/^\/opt\/cli\/node_modules\/@anthropic-ai\/claude-code\//);
+     // And the bytes it runs are the platform package's binary, from the tarball the lockfile pins: the CLI's postinstall
+     // links that binary over its placeholder and fetches nothing, so the executable carries no bytes the lockfile does not.
+     const sums = (await docker('run', '--rm', '--entrypoint', 'sh', id, '-c', `sha256sum "$(readlink -f /usr/local/bin/claude)" /opt/cli/node_modules/${platform}/claude`))
+       .split('\n')
+       .map((line) => line.split(/\s+/)[0]);
+     expect(sums).toHaveLength(2);
+     expect(sums[0]).toBe(sums[1]);
+ 
+     // npm skips an optional package whose tarball fails its hash; the build must not, for every one it must hold (D-R53-02).
+     for (const path of required.filter((p) => locked.packages[p]?.optional === true)) {
+-      const altered = await recordedImage({ tag: testTag(), context: await alteredContext(path.slice('node_modules/'.length)), buildArgs: { BASE: BASE_IMAGE }, records }).then(
++      const altered = await recordedImage({ tag: testTag(), context: await alteredContext(path.slice('node_modules/'.length)), buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records }).then(
+         () => null,
+         (error: unknown) => error,
+       );
+       expect(altered, path).toBeInstanceOf(Error);
+       expect((altered as Error).message, path).toContain(path);
+     }
+     // And the CLI's own package, which npm refuses itself.
+-    const top = await recordedImage({ tag: testTag(), context: await alteredContext(CLI_PACKAGE), buildArgs: { BASE: BASE_IMAGE }, records }).then(
++    const top = await recordedImage({ tag: testTag(), context: await alteredContext(CLI_PACKAGE), buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records }).then(
+       () => null,
+       (error: unknown) => error,
+     );
+     expect(top).toBeInstanceOf(Error);
+     expect((top as Error).message).toMatch(/integrity|EINTEGRITY|check-install/);
+   },
+ );
+@@ -142,33 +142,33 @@ invariantTest(
+ invariantTest(
+   'I5.claude-code-image-replaced-is-refused',
+   'ensureImage returns the content ID of an image this host recorded building under the tag, and refuses, without rebuilding, a tag the daemon holds '
+     + 'as an image with no record or another record',
+   async () => {
+     // The real tag, through the host's own path: built and recorded, or accepted as recorded.
+     const id = await ensureImage();
+     expect(id).toMatch(/^sha256:[0-9a-f]{64}$/);
+     expect(await docker('image', 'inspect', '--format', '{{.Id}}', imageTag())).toBe(id);
+     const recordedHere = await readdir(join(IMAGE_RECORDS, imageTag().replace(/[^A-Za-z0-9._-]/g, '_')));
+     expect(recordedHere).toContain(id.slice('sha256:'.length));
+ 
+     // The same tag and image, read against a record that never saw it built, or saw another image built.
+     const none = await temp('r53-records-');
+     await expect(ensureImage({ records: none })).rejects.toThrow(/no record of building/);
+     const other = await temp('r53-records-');
+     await mkdir(join(other, imageTag().replace(/[^A-Za-z0-9._-]/g, '_')), { recursive: true });
+     await writeFile(join(other, imageTag().replace(/[^A-Za-z0-9._-]/g, '_'), 'f'.repeat(64)), '{}\n');
+     await expect(ensureImage({ records: other })).rejects.toThrow(/no record of building/);
+     expect(await docker('image', 'inspect', '--format', '{{.Id}}', imageTag())).toBe(id);
+ 
+     // A retag, on a tag of its own: built and recorded, then moved to another image, is refused and not rebuilt over.
+     const records = await temp('r53-records-');
+     const context = await temp('r53-retag-');
+     await writeFile(join(context, 'Dockerfile'), 'ARG BASE\nFROM ${BASE}\nLABEL r53=retag\n');
+     const tag = testTag();
+-    const built = await recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE }, records });
+-    expect(await recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE }, records })).toBe(built);
++    const built = await recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records });
++    expect(await recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records })).toBe(built);
+     await docker('tag', id, tag);
+-    await expect(recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE }, records })).rejects.toThrow(/no record of building/);
++    await expect(recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records })).rejects.toThrow(/no record of building/);
+     expect(await docker('image', 'inspect', '--format', '{{.Id}}', tag)).toBe(id);
+   },
+ );
+
+===== packages/drivers/codex/image/Dockerfile =====
+diff --git a/packages/drivers/codex/image/Dockerfile b/packages/drivers/codex/image/Dockerfile
+index fb4d3bc..4b56fb4 100644
+--- a/packages/drivers/codex/image/Dockerfile
++++ b/packages/drivers/codex/image/Dockerfile
+@@ -11,13 +11,24 @@
+ # lockfile, install check, and catalog generator. The workspace arrives at run
+ # time as the sandbox's one writable mount.
+ ARG BASE
++ARG PYTHON
++# The interpreter every Python check runs in, by digest (R69). The runtime's
++# install of a Python tree is a virtualenv whose interpreter is a copy that
++# reads this image's standard library, so the same files go into this image at
++# the same paths, and the builder can run that install's tests here. Both
++# images are Debian 12, so the copy links against the same glibc.
++FROM ${PYTHON} AS python
+ FROM ${BASE}
++COPY --from=python /usr/local/lib/python3.13 /usr/local/lib/python3.13
++COPY --from=python /usr/local/lib/libpython3.13.so.1.0 /usr/local/lib/
++COPY --from=python /usr/local/bin/python3.13 /usr/local/bin/
++RUN ldconfig && python3.13 -I -c "import sys; assert sys.version_info[:2] == (3, 13)"
+ 
+ # From the lockfile and never by name: `npm ci` installs exactly what it pins
+ # and checks each tarball against its sha512. It skips an optional platform
+ # package whose tarball fails that check, so check-install.js then fails the
+ # build unless every package pinned for this platform is installed as locked.
+ # Root owns all of it, so a task's user cannot rewrite the CLI or the check.
+ # The lockfile is committed as cli-lock.json because a packed package never
+ # carries a file named package-lock.json, and a driver installed from the
+ # registry would then have none to build from. npm reads it under its own name.
+@@ -53,6 +64,12 @@ RUN mkdir -m 1777 /codex-homes
+ # Code driver's image gives.
+ USER node
+ ENV HOME=/home/node
++# Python and pytest write their caches outside the working copy, so a builder
++# that runs its tests leaves no `__pycache__`, which is a dependency tree and
++# would be recorded on every build, and no `.pytest_cache`, which would be
++# carried as part of the change (R69, D-R69-05). Nothing here is on PATH from
++# the workspace: a builder could otherwise plant a `node` the CLI would run.
++ENV PYTHONPYCACHEPREFIX=/tmp/pycache PYTEST_ADDOPTS="-p no:cacheprovider"
+ 
+ # No ENTRYPOINT: the provider starts the container with its own keep-alive and
+ # every command arrives through `docker exec`.
+
+===== packages/drivers/codex/src/image.ts =====
+diff --git a/packages/drivers/codex/src/image.ts b/packages/drivers/codex/src/image.ts
+index b51c0d1..5760380 100644
+--- a/packages/drivers/codex/src/image.ts
++++ b/packages/drivers/codex/src/image.ts
+@@ -29,6 +29,14 @@ import { refuse } from './refusal.js';
+ /** The base, by digest. `node:22-bookworm-slim` at the time it was pinned. */
+ export const BASE_IMAGE = 'node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5';
+ 
++/**
++ * The image every Python check runs in, by digest, whose interpreter this
++ * image copies so the builder can run a Python install's tests (R69). It is
++ * `PYTHON_IMAGE` in `@olympus-ai/adapters`, which this package does not
++ * depend on; a conformance entry fails when the two differ.
++ */
++export const PYTHON_INTERPRETER_IMAGE = 'ghcr.io/astral-sh/uv@sha256:c5db46150ecdfa1dcb35f2c666cb027624ebaad1781d0d7740ccccbdb53b2460';
++
+ /** The CLI's package. */
+ export const CLI_PACKAGE = '@openai/codex';
+ 
+@@ -53,17 +61,17 @@ export const IMAGE_RECORDS = join(homedir(), '.factory', 'images');
+ /**
+  * The tag the built image carries, derived from everything that decides what is
+  * in it: every file of the build context, the catalog generator among them,
+  * and the base digest.
+  *
+  * A tag naming the CLI version alone does not identify the image. Deriving the
+  * tag from the inputs means different inputs are a different tag, and a
+  * different tag is a build: a changed lockfile builds a new image rather than
+  * leaving an old one running under a report that hashes the new source.
+  */
+ export function imageTag(): string {
+-  const hash = createHash('sha256').update(`${BASE_IMAGE}\n${CLI_VERSION}\n`);
++  const hash = createHash('sha256').update(`${BASE_IMAGE}\n${PYTHON_INTERPRETER_IMAGE}\n${CLI_VERSION}\n`);
+   for (const file of CONTEXT_FILES) hash.update(`${file}\n`).update(readFileSync(join(imageContext(), file)));
+   return `factory-codex:${CLI_VERSION}-${hash.digest('hex').slice(0, 16)}`;
+ }
+ 
+ /** The directory holding the Dockerfile, resolved from this module rather than from the caller's cwd. */
+@@ -89,29 +97,29 @@ export interface EnsureImageOptions {
+ /**
+  * The content ID of the image a task runs in: built if the daemon does not
+  * hold the tag, accepted if it holds the tag as an image this host recorded
+  * building, and refused otherwise. A lockfile that does not pin the CLI by
+  * content is refused before anything is built (I5).
+  *
+  * Building on the host is deliberate: the host's network is the developer's
+  * own, and the container this produces reaches only what the sandbox's egress
+  * allowlist grants it. Nothing from the repository is copied in, so a stale
+  * image cannot serve a task an old copy of the tree — the workspace arrives
+  * at run time as the sandbox's one writable mount.
+  */
+ export async function ensureImage(options: EnsureImageOptions = {}): Promise<string> {
+   const problems = lockProblems();
+   if (problems.length > 0) refuse('image', `the image's lockfile does not pin the CLI by content, so nothing was built: ${problems.join('; ')}`);
+   try {
+     return await recordedImage({
+       tag: imageTag(),
+       context: imageContext(),
+-      buildArgs: { BASE: BASE_IMAGE },
++      buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE },
+       records: options.records ?? IMAGE_RECORDS,
+       ...(options.executable === undefined ? {} : { executable: options.executable }),
+       ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+     });
+   } catch (error) {
+     if (error instanceof SandboxRefusal) refuse('image', error.message);
+     throw error;
+   }
+ }
+
+===== packages/drivers/codex/test/image.test.ts =====
+diff --git a/packages/drivers/codex/test/image.test.ts b/packages/drivers/codex/test/image.test.ts
+index bc1d14c..f181ec4 100644
+--- a/packages/drivers/codex/test/image.test.ts
++++ b/packages/drivers/codex/test/image.test.ts
+@@ -17,7 +17,7 @@ import { promisify } from 'node:util';
+ import { afterAll, expect } from 'vitest';
+ import { invariantTest } from '@olympus-ai/conformance/vitest';
+ import { recordedImage } from '@olympus-ai/sandbox';
+-import { BASE_IMAGE, CLI_PACKAGE, CLI_VERSION, IMAGE_RECORDS, ensureImage, imageContext, imageTag } from '../src/index.js';
++import { BASE_IMAGE, CLI_PACKAGE, PYTHON_INTERPRETER_IMAGE, CLI_VERSION, IMAGE_RECORDS, ensureImage, imageContext, imageTag } from '../src/index.js';
+ 
+ const run = promisify(execFile);
+ const docker = async (...args: string[]): Promise<string> => (await run('docker', args, { maxBuffer: 64 * 1024 * 1024 })).stdout.trim();
+@@ -89,45 +89,45 @@ async function alteredContext(pkg: string): Promise<string> {
+ invariantTest(
+   'I5.codex-image-installs-the-cli-by-content',
+   "the image installs its CLI from the lockfile and never by name: a build whose lockfile alters one platform package's sha512 fails and names it, "
+     + 'the built image holds every package the lockfile pins for its platform at its locked version and integrity, and its CLI reports CLI_VERSION',
+   async () => {
+     const platform = await platformPackage();
+     const cpu = await daemonCpu();
+     const records = await temp('r53-records-');
+ 
+     // The context as committed, built under a tag of its own.
+-    const id = await recordedImage({ tag: testTag(), context: imageContext(), buildArgs: { BASE: BASE_IMAGE }, records });
++    const id = await recordedImage({ tag: testTag(), context: imageContext(), buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records });
+     expect(id).toMatch(/^sha256:[0-9a-f]{64}$/);
+     expect(await docker('run', '--rm', id, 'codex', '--version')).toContain(CLI_VERSION);
+     // npm's record of the install, inside the image: every package for this platform, at the lockfile's hash.
+     const installed = JSON.parse(await docker('run', '--rm', id, 'cat', '/opt/cli/node_modules/.package-lock.json')) as Lock;
+     const locked = await lock(imageContext());
+     const required = requiredEntries(locked, cpu);
+     // The CLI, its platform package, and every other entry npm installs for this platform: none left unchecked.
+     expect(required).toContain(`node_modules/${CLI_PACKAGE}`);
+     expect(required).toContain(`node_modules/${platform}`);
+     for (const path of required) {
+       expect(installed.packages[path]?.integrity, path).toBe(locked.packages[path]?.integrity);
+       expect(installed.packages[path]?.version, path).toBe(locked.packages[path]?.version);
+     }
+     // The binary on PATH is the lockfile's, not one installed by name elsewhere.
+     expect(await docker('run', '--rm', id, 'readlink', '-f', '/usr/local/bin/codex')).toMatch(/^\/opt\/cli\/node_modules\/@openai\/codex\//);
+ 
+     // npm skips an optional package whose tarball fails its hash; the build must not, for every one it must hold (D-R53-02).
+     for (const path of required.filter((p) => locked.packages[p]?.optional === true)) {
+-      const altered = await recordedImage({ tag: testTag(), context: await alteredContext(path.slice('node_modules/'.length)), buildArgs: { BASE: BASE_IMAGE }, records }).then(
++      const altered = await recordedImage({ tag: testTag(), context: await alteredContext(path.slice('node_modules/'.length)), buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records }).then(
+         () => null,
+         (error: unknown) => error,
+       );
+       expect(altered, path).toBeInstanceOf(Error);
+       expect((altered as Error).message, path).toContain(path);
+     }
+     // And the CLI's own package, which npm refuses itself.
+-    const top = await recordedImage({ tag: testTag(), context: await alteredContext(CLI_PACKAGE), buildArgs: { BASE: BASE_IMAGE }, records }).then(
++    const top = await recordedImage({ tag: testTag(), context: await alteredContext(CLI_PACKAGE), buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records }).then(
+       () => null,
+       (error: unknown) => error,
+     );
+     expect(top).toBeInstanceOf(Error);
+     expect((top as Error).message).toMatch(/integrity|EINTEGRITY|check-install/);
+   },
+ );
+@@ -135,33 +135,33 @@ invariantTest(
+ invariantTest(
+   'I5.codex-image-replaced-is-refused',
+   'ensureImage returns the content ID of an image this host recorded building under the tag, and refuses, without rebuilding, a tag the daemon holds '
+     + 'as an image with no record or another record',
+   async () => {
+     // The real tag, through the host's own path: built and recorded, or accepted as recorded.
+     const id = await ensureImage();
+     expect(id).toMatch(/^sha256:[0-9a-f]{64}$/);
+     expect(await docker('image', 'inspect', '--format', '{{.Id}}', imageTag())).toBe(id);
+     const recordedHere = await readdir(join(IMAGE_RECORDS, imageTag().replace(/[^A-Za-z0-9._-]/g, '_')));
+     expect(recordedHere).toContain(id.slice('sha256:'.length));
+ 
+     // The same tag and image, read against a record that never saw it built, or saw another image built.
+     const none = await temp('r53-records-');
+     await expect(ensureImage({ records: none })).rejects.toThrow(/no record of building/);
+     const other = await temp('r53-records-');
+     await mkdir(join(other, imageTag().replace(/[^A-Za-z0-9._-]/g, '_')), { recursive: true });
+     await writeFile(join(other, imageTag().replace(/[^A-Za-z0-9._-]/g, '_'), 'f'.repeat(64)), '{}\n');
+     await expect(ensureImage({ records: other })).rejects.toThrow(/no record of building/);
+     expect(await docker('image', 'inspect', '--format', '{{.Id}}', imageTag())).toBe(id);
+ 
+     // A retag, on a tag of its own: built and recorded, then moved to another image, is refused and not rebuilt over.
+     const records = await temp('r53-records-');
+     const context = await temp('r53-retag-');
+     await writeFile(join(context, 'Dockerfile'), 'ARG BASE\nFROM ${BASE}\nLABEL r53=retag\n');
+     const tag = testTag();
+-    const built = await recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE }, records });
+-    expect(await recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE }, records })).toBe(built);
++    const built = await recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records });
++    expect(await recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records })).toBe(built);
+     await docker('tag', id, tag);
+-    await expect(recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE }, records })).rejects.toThrow(/no record of building/);
++    await expect(recordedImage({ tag, context, buildArgs: { BASE: BASE_IMAGE, PYTHON: PYTHON_INTERPRETER_IMAGE }, records })).rejects.toThrow(/no record of building/);
+     expect(await docker('image', 'inspect', '--format', '{{.Id}}', tag)).toBe(id);
+   },
+ );
+
+=== BUNDLE END === 8edac1edac5652c124bd05f8f2218b30
