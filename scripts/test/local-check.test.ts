@@ -383,6 +383,11 @@ describe('the entries a changed package can affect (#289)', () => {
       expect(decided).toEqual({ ok: true, affected: ['I1.far'], note: `1 of 4 chosen; NONE CHOSEN for ${BENCHMARK}` });
     });
 
+    test('an id no file holds is chosen for every change, and so counts as chosen for no package', () => {
+      const decided = chooseEntries({ ...given, listed: [...LISTED, 'I3.computed'], named: [VAULT, BENCHMARK], reachOf: { [VAULT]: [VAULT], [BENCHMARK]: [BENCHMARK] } });
+      expect(decided).toEqual({ ok: true, affected: ['I1.far', 'I3.computed'], note: `2 of 5 chosen; NONE CHOSEN for ${BENCHMARK}` });
+    });
+
     test('a package only a helper names chose none by its own text, and is chosen for once the reached entries are asked for', () => {
       const reachOf = { [API]: [API], [VAULT]: [VAULT] };
       expect(chooseEntries({ ...given, named: [API, VAULT], reachOf })).toEqual({ ok: true, affected: ['I1.far'], note: `1 of 4 chosen; NONE CHOSEN for ${API}${ONE_LEFT}` });
