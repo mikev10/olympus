@@ -30,7 +30,8 @@ export function fencedBlocks(markdown: string): Block[] {
   let open: { tag: string; line: number; body: string[] } | null = null;
   let between: string[] = [];
   lines.forEach((text, i) => {
-    const fence = /^```(.*)$/u.exec(text);
+    // Indented too: a block inside a list item is a block, and is held to the same rules.
+    const fence = /^\s*```(.*)$/u.exec(text);
     if (fence === null) {
       (open === null ? between : open.body).push(text);
     } else if (open === null) {
@@ -41,7 +42,15 @@ export function fencedBlocks(markdown: string): Block[] {
       between = [];
     }
   });
+  // A fence left open would take the rest of the document out of every check below.
+  const unclosed = open as { line: number } | null;
+  if (unclosed !== null) throw new Error(`the block opened on line ${String(unclosed.line)} is never closed`);
   return blocks;
+}
+
+/** What a command block runs, whatever the shell: each program this project documents and each flag, in order. */
+export function commandWords(block: Block): string[] {
+  return block.lines.join('\n').match(/(?<![\w-])(?:--[a-z][a-z-]+|olympus-ai|factory-host|pnpm|npm|npx|git|docker|node)(?![\w-])/gu) ?? [];
 }
 
 /** The shells a block may be tagged for: one shell's own syntax, or `sh` for a block that runs unchanged in both. */
@@ -66,7 +75,19 @@ describe('the README, held to the code (R42)', () => {
       expect(next?.tag, `README.md:${String(block.line)} is a bash block with no PowerShell block after it`).toBe('powershell');
       const prose = (next?.before ?? []).filter((line) => line.trim() !== '');
       expect(prose.length, `README.md:${String(block.line)}: its PowerShell variant is not directly after it`).toBeLessThanOrEqual(1);
+      // A variant runs the same programs with the same flags: a block of the right tag that does something else is not one.
+      expect(next === undefined ? [] : commandWords(next), `README.md:${String(block.line)}: its PowerShell variant does not run what it runs`).toEqual(commandWords(block));
+      expect(commandWords(block).length, `README.md:${String(block.line)} names no program or flag this test knows, so its variant cannot be compared`).toBeGreaterThan(0);
     });
+  });
+
+  test('the block reader refuses a fence that is never closed, reads an indented one, and tells a variant from a block of the same tag', () => {
+    expect(() => fencedBlocks('text\n```bash\nolympus-ai init\n')).toThrow(/never closed/u);
+    expect(fencedBlocks('- item\n\n  ```bash\n  olympus-ai init\n  ```\n').map((b) => b.tag)).toEqual(['bash']);
+    const [bash, same, other] = fencedBlocks('```bash\nolympus-ai readiness --manifest a\n```\n```powershell\nolympus-ai readiness --manifest a\n```\n```powershell\nWrite-Output "ready"\n```\n');
+    if (bash === undefined || same === undefined || other === undefined) throw new Error('the fixture did not parse as three blocks');
+    expect(commandWords(same)).toEqual(commandWords(bash));
+    expect(commandWords(other)).not.toEqual(commandWords(bash));
   });
 
   test('a block that runs in either shell uses nothing only one of them reads', async () => {
@@ -91,6 +112,10 @@ describe('the README, held to the code (R42)', () => {
 
   test('the table of tiers names the model each driver resolves the tier to', async () => {
     const readme = await readFile(join(ROOT, 'README.md'), 'utf8');
+    // The columns are in the order the cells are compared in below: a header that swapped them would make every cell false.
+    const all = readme.split(/\r?\n/u);
+    const first = all.findIndex((line) => line.startsWith('| `fast` |'));
+    expect(all.slice(first - 2, first), 'the tier table\'s header and rule').toEqual(['| Tier | Claude Code driver | Codex driver |', '|---|---|---|']);
     const rows = readme.split(/\r?\n/u).filter((line) => line.startsWith('| `')).map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim()));
     const provider = new StubSandboxProvider();
     const claude = new ClaudeCodeDriver({ provider });
