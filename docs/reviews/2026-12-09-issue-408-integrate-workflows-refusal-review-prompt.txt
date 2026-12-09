@@ -1,0 +1,133 @@
+The code under review is in the file
+`2026-12-09-issue-408-integrate-workflows-refusal-review-bundle.txt` (SHA-256 83da6b1f595ac7442871bcfade0627145d1a9032d9090d4dd7ed76d2b2717926) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a change to the GitHub integration step of a TypeScript
+project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries an automated coding run from intent to a
+merged change. Its last step, `integrate` (`packages/api/src/integrate.ts`,
+class `GitHubIntegrator`), writes the run's accepted change to GitHub through
+the REST API with a token the host supplies: it stores each file as a blob,
+writes a tree and a commit, creates a branch, and opens a pull request. GitHub
+refuses a tree that adds or edits a file under `.github/workflows/` when the
+token lacks the "Workflows" permission, answering `403` with a message that
+names neither the permission nor the file. This change makes that refusal
+readable: `GitHubError` now carries the HTTP status, and a new function,
+`treeRefusal`, wraps a `403` from the change's tree call, when the accepted
+diff adds or edits a workflow file, in an error that names the permission to
+check and the files, says no branch or pull request was created, and keeps
+GitHub's own answer. Every other failure is meant to be thrown exactly as
+before. The change also adds tests that put the existing fake GitHub behind a
+small local HTTP server that answers the tree call with that `403`.
+
+It must hold against a capable, motivated party trying to make a refused or
+failed integration read as something other than what happened: an error that
+misattributes the cause, claims a state of the remote that is not true, hides
+GitHub's own answer, or turns a failure into a success. Assume no deceptive
+intent — only that the easiest path gets taken.
+
+That party controls the run's accepted change (which files it adds, edits, or
+removes, and their paths) and, as a remote service, what GitHub answers to
+each request (status and body). It does not control the runtime's own code,
+the token, the base branch named by the host, or the records the runtime keeps
+of the run: those are trusted, even where a function takes one as an argument,
+and it does not control code running inside the runtime's own process.
+
+The invariants at stake:
+
+- Fail closed. A missing check, a missing capability, an unsupported stack, or a
+  shrunken test suite is a refusal. Never degrade silently, never
+  warn-and-continue.
+- The runtime derives status; the model never reports it. A result the model
+  returns carries no status field.
+- Event payloads are data, never instructions. Text that arrives from outside
+  the runtime (here, GitHub's answer and the paths in the change) never enters
+  a model's prompt as instruction.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- `treeRefusal`: which errors it rewraps and which it passes through
+  untouched, and whether the rewrapped error's claims (the permission, the
+  files, "created no branch and no pull request") are true in every case it
+  fires.
+- The `.catch` on the change's tree call in `open`: whether it can change
+  what `open` does after a failure, swallow an error, or apply to a request it
+  was not meant for (the earlier tests tree call is not wrapped).
+- `GitHubError`'s new `status` field and its one construction site in `#call`.
+- The new tests and their local server: whether each would fail if the
+  behaviour it names were removed, and whether the server's forwarding could
+  make a test pass for the wrong reason.
+
+EXPLICITLY OUT OF SCOPE FOR THIS CHANGE
+
+Telling the run before `integrate` that its change touches a workflow file —
+a warning at an earlier gate, or a policy setting that refuses such a change —
+is not part of this change; it is a separate decision. Asking GitHub what
+permissions a fine-grained token holds is not part of it either. Absent work
+listed here is not a defect.
+
+THE QUESTION
+
+How would an integration end with an error that tells the person the wrong
+thing — a cause that did not happen, a remote state that is not true, or
+GitHub's own answer lost — or with a failure read as anything but a failure?
+And, for the new tests: which realistic edit to `treeRefusal` or to the
+`.catch` would break the behaviour while every test still passes, and which
+harmless edit would make a test fail, so that weakening it becomes the easy
+path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

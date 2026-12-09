@@ -1,0 +1,423 @@
+BASE: 993e979
+HEAD: 6b8a638
+
+=== COMMITS ===
+6b8a638 integrate names the Workflows permission and the files when GitHub refuses a workflow file
+
+=== CHANGED ===
+ .changeset/issue-408-workflows-refusal.md |  11 +++
+ packages/api/src/integrate.ts             |  44 +++++++++-
+ packages/api/test/integrate.test.ts       | 131 ++++++++++++++++++++++++++++++
+ 3 files changed, 183 insertions(+), 3 deletions(-)
+
+
+===== .changeset/issue-408-workflows-refusal.md =====
+---
+"@olympus-ai/api": patch
+---
+
+`integrate` says which permission to check when GitHub refuses a workflow
+file (#408). When GitHub answers 403 to the change's tree and the accepted
+change adds or edits a file under `.github/workflows/`, the refusal now
+names "Workflows: Read and write" and each such file, and still carries
+GitHub's own answer. Before, it was GitHub's 403 alone, which names neither.
+A 403 for a change that writes no workflow file, and every other failure,
+read as they did.
+
+===== packages/api/src/integrate.ts =====
+diff --git a/packages/api/src/integrate.ts b/packages/api/src/integrate.ts
+index 0a0944c..0621028 100644
+--- a/packages/api/src/integrate.ts
++++ b/packages/api/src/integrate.ts
+@@ -167,201 +167,239 @@ export function testsNote(tests: readonly LockedTest[], commit: string | null):
+   return `\n\nThe acceptance tests this change was verified against were locked before its build. ${where}\n\n${lines.join('\n')}`;
+ }
+ 
+-class GitHubError extends Error {}
++/** A request GitHub did not answer with success, with the status it gave. */
++class GitHubError extends Error {
++  readonly status: number;
++
++  constructor(message: string, status: number) {
++    super(message);
++    this.status = status;
++  }
++}
++
++/** Where GitHub keeps workflow files: a tree that writes one needs the Workflows permission as well as Contents (D-R42-04). */
++const WORKFLOWS_DIR = '.github/workflows/';
++
++/**
++ * A refusal of the change's tree, with what the runtime knows beside it
++ * (#408). GitHub answers 403 to a tree that adds or edits a workflow file
++ * from a token that holds Contents and not Workflows, and its message names
++ * neither the permission nor the files (measured for R42,
++ * `docs/proof/r42/github-answers.md`). So a 403 for a change that writes a
++ * workflow file names the permission to check and the files, and keeps
++ * GitHub's answer whole: a 403 has other causes, and the answer is what
++ * tells them apart. Removing a workflow file was accepted without the
++ * permission, so a change that only removes one is left as it was, as is
++ * every other failure.
++ */
++function treeRefusal(error: unknown, diff: readonly DiffEntry[]): unknown {
++  if (!(error instanceof GitHubError) || error.status !== 403) return error;
++  const written = diff.filter((change) => change.change !== 'removed' && change.path.startsWith(WORKFLOWS_DIR)).map((change) => change.path).sort();
++  if (written.length === 0) return error;
++  const files = written.length === 1 ? 'a workflow file' : 'workflow files';
++  return new GitHubError(
++    `integrate: GitHub refused the change's tree with 403, and the accepted change adds or edits ${files} (${written.join(', ')}). `
++    + 'GitHub gives this answer to a token without "Workflows: Read and write" when a tree writes a workflow file, so check that permission first. '
++    + `This attempt created no branch and no pull request. ${error.message.replace(/^integrate: /u, '')}`,
++    error.status,
++  );
++}
+ 
+ export class GitHubIntegrator implements Integrator {
+   readonly repository: string;
+   readonly baseBranch: string;
+   readonly remoteDomains: readonly string[];
+   readonly #token: string;
+   readonly #api: string;
+   readonly #timeoutMs: number;
+ 
+   constructor(options: GitHubIntegratorOptions) {
+     if (!REPOSITORY.test(options.repository)) throw new Error(`integrate: ${options.repository} is not owner/name`);
+     if (options.baseBranch === '' || options.baseBranch.includes('..')) throw new Error('integrate: the base branch is not a branch name');
+     if (options.token === '') throw new Error('integrate: no token');
+     this.repository = options.repository;
+     this.baseBranch = options.baseBranch;
+     this.#token = options.token;
+     this.#api = (options.apiBase ?? 'https://api.github.com').replace(/\/+$/u, '');
+     this.#timeoutMs = options.timeoutMs ?? 30_000;
+     const apiHost = new URL(this.#api).hostname.toLowerCase();
+     this.remoteDomains = Object.freeze([...new Set(['github.com', 'githubusercontent.com', apiHost])]);
+   }
+ 
+   async open(req: OpenRequest): Promise<IntegrationOpened> {
+     const branch = branchFor(req.runId);
+     if (req.diff.length === 0) throw new Error(`integrate: run ${req.runId} accepted no change, so there is nothing to merge`);
+     await this.#baseUnmoved(req.baseCommit);
+ 
+     const baseTree = (await this.#call<{ tree: { sha: string } }>('GET', `/git/commits/${req.baseCommit}`)).tree.sha;
+     const listing = await this.#call<{ tree: TreeEntry[]; truncated: boolean }>('GET', `/git/trees/${baseTree}?recursive=1`);
+     if (listing.truncated) throw new Error(`integrate: the tree of ${req.baseCommit} is too large to list whole, so the base cannot be compared`);
+     const mismatches = await baseMismatches(req.base, listing.tree);
+     if (mismatches.length > 0) {
+       throw new Error(`integrate: the base commit is not the base the run was verified over (D-I1b-03): ${mismatches.slice(0, 10).join('; ')}`);
+     }
+ 
+     // The locked tests, held to the manifest before anything is written to the remote (R63, I3, I5).
+     const shipped: Array<{ path: string; bytes: Uint8Array }> = [];
+     for (const test of [...req.lockedTests].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+       if (req.diff.some((change) => change.path === test.path)) {
+         throw new Error(`integrate: ${test.path} is an acceptance test the run locked and the accepted diff changes it; refused rather than merged (R63)`);
+       }
+       const verified = await blobOf(req.tree, test.path);
+       if (verified === null) throw new Error(`integrate: ${test.path} is an acceptance test the run locked and is not in the tree the change was verified over`);
+       if (verified.symlink) throw new Error(`integrate: ${test.path} is an acceptance test the run locked and is a symlink in the tree the change was verified over`);
+       const actual = createHash('sha256').update(verified.bytes).digest('hex');
+       if (actual !== test.sha256) {
+         throw new Error(`integrate: ${test.path} is ${actual} in the tree the change was verified over, not the ${test.sha256} the run locked; refused rather than merged (R63)`);
+       }
+       // One the base commit already holds with these bytes is not pushed again.
+       if (listing.tree.some((e) => e.path === test.path && e.type === 'blob' && e.sha === gitBlobSha(verified.bytes))) continue;
+       shipped.push({ path: test.path, bytes: verified.bytes });
+     }
+ 
+     const modes = new Map(listing.tree.map((e) => [e.path, e.mode]));
+     const entries: Array<{ path: string; mode: string; type: 'blob'; sha: string | null }> = [];
+     for (const change of [...req.diff].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+       if (change.change === 'removed') {
+         entries.push({ path: change.path, mode: modes.get(change.path) ?? '100644', type: 'blob', sha: null });
+         continue;
+       }
+       const verified = await blobOf(req.tree, change.path);
+       if (verified === null) throw new Error(`integrate: ${change.path} is in the accepted diff and not in the tree it was verified over`);
+       const blob = await this.#call<{ sha: string }>('POST', '/git/blobs', { content: Buffer.from(verified.bytes).toString('base64'), encoding: 'base64' });
+       if (blob.sha !== gitBlobSha(verified.bytes)) throw new Error(`integrate: the remote stored ${change.path} as other bytes than were sent`);
+       // The kind is the verified tree's; a regular file keeps the base's executable bit, which is not compared (D-I1b-03).
+       const mode = verified.symlink ? SYMLINK : modes.get(change.path) === '100755' ? '100755' : '100644';
+       entries.push({ path: change.path, mode, type: 'blob', sha: blob.sha });
+     }
+     const who = { name: 'Factory runtime', email: 'runtime@factory.invalid', date: req.admittedAt };
+ 
+     // The tests commit: the runtime's files, beneath the change and apart from it (R63).
+     const tests: Array<{ path: string; mode: string; type: 'blob'; sha: string }> = [];
+     for (const test of shipped) {
+       const blob = await this.#call<{ sha: string }>('POST', '/git/blobs', { content: Buffer.from(test.bytes).toString('base64'), encoding: 'base64' });
+       if (blob.sha !== gitBlobSha(test.bytes)) throw new Error(`integrate: the remote stored ${test.path} as other bytes than were sent`);
+       tests.push({ path: test.path, mode: '100644', type: 'blob', sha: blob.sha });
+     }
+     let parent = req.baseCommit;
+     let parentTree = baseTree;
+     let testsCommit: string | null = null;
+     if (tests.length > 0) {
+       const testsTree = await this.#call<{ sha: string }>('POST', '/git/trees', { base_tree: baseTree, tree: tests });
+       testsCommit = (await this.#call<{ sha: string }>('POST', '/git/commits', {
+         message: `factory: run ${req.runId}, acceptance tests\n\nThe tests the run locked before its build, byte for byte as recorded. Written by the runtime; no builder could write them.`,
+         tree: testsTree.sha,
+         parents: [req.baseCommit],
+         author: who,
+         committer: who,
+       })).sha;
+       parent = testsCommit;
+       parentTree = testsTree.sha;
+     }
+ 
+-    const tree = await this.#call<{ sha: string }>('POST', '/git/trees', { base_tree: parentTree, tree: entries });
++    const tree = await this.#call<{ sha: string }>('POST', '/git/trees', { base_tree: parentTree, tree: entries }).catch((error: unknown) => {
++      throw treeRefusal(error, req.diff);
++    });
+     const commit = (await this.#call<{ sha: string }>('POST', '/git/commits', {
+       message: `factory: run ${req.runId}\n\nBuilt over ${req.baseCommit}. Every check and review gate passed; merged by the runtime after a human approved integrate.`,
+       tree: tree.sha,
+       parents: [parent],
+       author: who,
+       committer: who,
+     })).sha;
+ 
+     const existing = await this.#call<{ object: { sha: string } } | null>('GET', `/git/ref/heads/${branch}`, undefined, true);
+     if (existing === null) await this.#call('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: commit });
+     else if (existing.object.sha !== commit) {
+       throw new Error(`integrate: ${branch} already exists at ${existing.object.sha}, not at the commit this run built (${commit}); refused rather than forced`);
+     }
+ 
+     const owner = this.repository.split('/')[0] ?? '';
+     const found = await this.#call<PullRequest[]>('GET', `/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}`);
+     const pull = found.find((p) => p.head.ref === branch) ?? await this.#call<PullRequest>('POST', '/pulls', {
+       title: `factory: run ${req.runId}`,
+       head: branch,
+       base: this.baseBranch,
+       body: `Opened by the factory runtime for run \`${req.runId}\`, built over \`${req.baseCommit}\`. It merges after a human approves the run's integrate gate.${testsNote(req.lockedTests, testsCommit)}`,
+     });
+     this.#targetsBase(pull);
+     if (pull.state === 'closed' && pull.merged_at === null) throw new Error(`integrate: pull request #${String(pull.number)} was closed without merging`);
+     if (pull.head.sha !== commit) throw new Error(`integrate: pull request #${String(pull.number)} is at ${pull.head.sha}, not at ${commit}`);
+     return {
+       runId: req.runId,
+       kind: 'opened',
+       repository: this.repository,
+       baseBranch: this.baseBranch,
+       baseCommit: req.baseCommit,
+       branch,
+       commit,
+       pullRequest: pull.number,
+       url: pull.html_url,
+       collectedBy: 'runtime',
+     };
+   }
+ 
+   async merge(opened: IntegrationOpened): Promise<IntegrationMerged> {
+     if (opened.repository !== this.repository) throw new Error(`integrate: the run opened its pull request on ${opened.repository}, not ${this.repository}`);
+     const pull = await this.#call<PullRequest>('GET', `/pulls/${String(opened.pullRequest)}`);
+     this.#targetsBase(pull);
+     if (pull.head.sha !== opened.commit) throw new Error(`integrate: pull request #${String(pull.number)} moved to ${pull.head.sha} from ${opened.commit}`);
+     let mergeCommit: string;
+     let mergedAt: string | null;
+     if (pull.merged_at !== null) {
+       // Merged by an earlier drive whose record was lost to a stop: the same act, recorded now.
+       if (pull.merge_commit_sha === null) throw new Error(`integrate: pull request #${String(pull.number)} is merged and names no merge commit`);
+       mergeCommit = pull.merge_commit_sha;
+       mergedAt = pull.merged_at;
+     } else {
+       if (pull.state !== 'open') throw new Error(`integrate: pull request #${String(pull.number)} is closed`);
+       await this.#baseUnmoved(opened.baseCommit);
+       const merged = await this.#call<{ merged: boolean; sha: string }>('PUT', `/pulls/${String(opened.pullRequest)}/merge`, { sha: opened.commit, merge_method: 'merge' });
+       if (!merged.merged) throw new Error(`integrate: GitHub did not merge pull request #${String(opened.pullRequest)}`);
+       mergeCommit = merged.sha;
+       // The merge answer carries no time; GitHub's, read back, is what a resume would read too (A-R2-01).
+       mergedAt = (await this.#call<PullRequest>('GET', `/pulls/${String(opened.pullRequest)}`)).merged_at;
+     }
+     if (mergedAt === null) throw new Error(`integrate: GitHub reports pull request #${String(pull.number)} merged with no merge time`);
+     // Either way, the merge must be over the commit the run was verified over. GitHub's merge pins the
+     // head and not the base, so a push between `#baseUnmoved` and the merge is merged in; this refuses
+     // to record it, and the run halts (D-I1b-04). The merge itself is not undone (D-I1b-13).
+     const parents = (await this.#call<{ parents: Array<{ sha: string }> }>('GET', `/git/commits/${mergeCommit}`)).parents.map((p) => p.sha);
+     if (parents.length !== 2 || parents[0] !== opened.baseCommit || parents[1] !== opened.commit) {
+       throw new Error(`integrate: pull request #${String(pull.number)} merged as ${mergeCommit} over ${parents.join(', ')}, not over ${opened.baseCommit}, the commit the run was verified over (D-I1b-03)`);
+     }
+     return { ...opened, kind: 'merged', mergeCommit, mergedAt };
+   }
+ 
+   /** The pull request merges into the base branch, not another a collaborator retargeted it to. */
+   #targetsBase(pull: PullRequest): void {
+     if (pull.base.ref !== this.baseBranch) throw new Error(`integrate: pull request #${String(pull.number)} targets ${pull.base.ref}, not ${this.baseBranch}`);
+   }
+ 
+   /** The base branch still points at the commit the run was built over ("evidence is void if the base moves"). */
+   async #baseUnmoved(baseCommit: string): Promise<void> {
+     const head = await this.#call<{ object: { sha: string } }>('GET', `/git/ref/heads/${this.baseBranch}`);
+     if (head.object.sha !== baseCommit) {
+       throw new Error(`integrate: ${this.baseBranch} moved to ${head.object.sha} from ${baseCommit}, the commit the run was verified over (D-I1b-03)`);
+     }
+   }
+ 
+   /** One request. A 404 is null only where `absentIsNull`; any other failure throws, without the token. */
+   async #call<T>(method: string, path: string, body?: unknown, absentIsNull = false): Promise<T> {
+     const response = await fetch(`${this.#api}/repos/${this.repository}${path}`, {
+       method,
+       headers: {
+         authorization: `Bearer ${this.#token}`,
+         accept: 'application/vnd.github+json',
+         'x-github-api-version': '2022-11-28',
+         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+       },
+       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+       signal: AbortSignal.timeout(this.#timeoutMs),
+     });
+     if (absentIsNull && response.status === 404) return null as T;
+     const text = await response.text();
+-    if (!response.ok) throw new GitHubError(`integrate: GitHub answered ${method} ${path} with ${String(response.status)}: ${text.slice(0, 300)}`);
++    if (!response.ok) throw new GitHubError(`integrate: GitHub answered ${method} ${path} with ${String(response.status)}: ${text.slice(0, 300)}`, response.status);
+     return JSON.parse(text) as T;
+   }
+ }
+
+===== packages/api/test/integrate.test.ts =====
+diff --git a/packages/api/test/integrate.test.ts b/packages/api/test/integrate.test.ts
+index 1c9d352..7dbbfd3 100644
+--- a/packages/api/test/integrate.test.ts
++++ b/packages/api/test/integrate.test.ts
+@@ -1,5 +1,7 @@
+ import { createHash } from 'node:crypto';
+ import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
++import { createServer } from 'node:http';
++import type { AddressInfo } from 'node:net';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import type { RunId } from '@olympus-ai/core';
+@@ -255,3 +257,132 @@ describe('the acceptance tests a run locked ship with its change (R63)', () => {
+     });
+   });
+ });
++
++describe('a workflow file GitHub refuses a token that lacks Workflows (#408)', () => {
++  const token = 'integrate-workflows-token';
++  const runId = 'run-workflow-file' as RunId;
++  const ADDED = '.github/workflows/ci.yml';
++  const EDITED = '.github/workflows/existing.yml';
++  /** GitHub's answer to such a tree from a token with Contents and Pull requests alone, as R42 measured it (`docs/proof/r42/github-answers.md`). */
++  const MEASURED = 'Resource not accessible by personal access token';
++
++  type TreeEntry = { readonly path: string; readonly sha: string | null };
++
++  /**
++   * The fake GitHub behind a server that answers `POST /git/trees` itself
++   * wherever `answer` gives a status for the tree's entries, with GitHub's
++   * measured message, and hands every other request on unchanged.
++   */
++  async function behind<T>(github: FakeGitHub, answer: (entries: readonly TreeEntry[]) => number | null, body: (apiBase: string) => Promise<T>): Promise<T> {
++    const server = createServer((req, res) => {
++      const chunks: Buffer[] = [];
++      req.on('data', (chunk: Buffer) => chunks.push(chunk));
++      req.on('end', () => {
++        const sent = Buffer.concat(chunks);
++        const url = req.url ?? '/';
++        const status = req.method === 'POST' && url.endsWith('/git/trees') ? answer((JSON.parse(sent.toString('utf8')) as { tree: TreeEntry[] }).tree) : null;
++        if (status !== null) {
++          res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ message: MEASURED }));
++          return;
++        }
++        const headers: Record<string, string> = { authorization: req.headers.authorization ?? '' };
++        if (sent.length > 0) headers['content-type'] = 'application/json';
++        fetch(`${github.apiBase}${url}`, { method: req.method ?? 'GET', headers, ...(sent.length > 0 ? { body: sent } : {}) })
++          .then(async (answered) => { res.writeHead(answered.status, { 'content-type': 'application/json' }).end(await answered.text()); })
++          .catch((error: unknown) => { res.writeHead(502).end(error instanceof Error ? error.message : 'error'); });
++      });
++    });
++    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
++    try {
++      return await body(`http://127.0.0.1:${String((server.address() as AddressInfo).port)}`);
++    } finally {
++      await new Promise<void>((resolve) => { server.close(() => { resolve(); }); });
++    }
++  }
++
++  /** As GitHub does without Workflows: a tree that writes a file under `.github/workflows/` is refused, and one that removes it is not. */
++  const withoutWorkflows = (entries: readonly TreeEntry[]): number | null => (entries.some((e) => e.sha !== null && e.path.startsWith('.github/workflows/')) ? 403 : null);
++
++  /**
++   * A base commit that holds one workflow file and one other file, a verified
++   * tree that adds a workflow file, edits the existing one, adds a file
++   * elsewhere under `.github/` and adds `feature.txt`, and an `open` for any
++   * accepted diff over them.
++   */
++  async function workflowRun<T>(answer: (entries: readonly TreeEntry[]) => number | null, body: (open: (diff: OpenRequest['diff']) => Promise<IntegrationOpened>, github: FakeGitHub) => Promise<T>): Promise<T> {
++    const base = await mkdtemp(join(tmpdir(), 'integrate-base-'));
++    const tree = await mkdtemp(join(tmpdir(), 'integrate-tree-'));
++    try {
++      await mkdir(join(base, '.github', 'workflows'), { recursive: true });
++      await writeFile(join(base, 'hello.txt'), 'hello');
++      await writeFile(join(base, ...EDITED.split('/')), 'on: push');
++      return await withFakeGitHub(base, { token }, async (github, baseCommit) => {
++        await cp(base, tree, { recursive: true });
++        await writeFile(join(tree, 'feature.txt'), 'feature');
++        await writeFile(join(tree, ...ADDED.split('/')), 'on: pull_request');
++        await writeFile(join(tree, ...EDITED.split('/')), 'on: [push, pull_request]');
++        await writeFile(join(tree, '.github', 'notes.txt'), 'notes');
++        return behind(github, answer, async (apiBase) => {
++          const integrator = new GitHubIntegrator({ repository: github.repository, baseBranch: github.baseBranch, token, apiBase });
++          return body((diff) => integrator.open({ runId, baseCommit, base, tree, diff, admittedAt: new Date(0).toISOString(), lockedTests: [] }), github);
++        });
++      });
++    } finally {
++      await rm(base, { recursive: true, force: true });
++      await rm(tree, { recursive: true, force: true });
++    }
++  }
++
++  const feature = { path: 'feature.txt', change: 'added', sha256: null } as const;
++
++  test('a refused tree that adds a workflow file names the Workflows permission and the file, and keeps GitHub\'s own answer', async () => {
++    await workflowRun(withoutWorkflows, async (open, github) => {
++      const refused = await open([feature, { path: ADDED, change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
++      expect(refused).toBeInstanceOf(Error);
++      const message = refused instanceof Error ? refused.message : '';
++      expect(message).toContain('Workflows: Read and write');
++      expect(message).toContain(ADDED);
++      expect(message).toContain(`GitHub answered POST /git/trees with 403`);
++      expect(message).toContain(MEASURED);
++      expect(message).toContain('created no branch and no pull request');
++      expect(github.requests.filter((r) => r.method === 'POST' && (r.path.endsWith('/git/refs') || r.path.endsWith('/pulls')))).toEqual([]);
++      expect(github.pulls()).toHaveLength(0);
++    });
++  });
++
++  test('every workflow file the change adds or edits is named, and no other file is', async () => {
++    await workflowRun(withoutWorkflows, async (open) => {
++      const diff = [feature, { path: EDITED, change: 'modified', sha256: null }, { path: ADDED, change: 'added', sha256: null }, { path: '.github/notes.txt', change: 'added', sha256: null }] as const;
++      const refused = await open(diff).then(() => null, (error: unknown) => error);
++      const message = refused instanceof Error ? refused.message : '';
++      expect(message).toContain(`${ADDED}, ${EDITED}`);
++      expect(message).not.toContain('notes.txt');
++      expect(message).not.toContain('feature.txt');
++    });
++  });
++
++  test('removing a workflow file, and adding another file under .github/, are accepted without it, as measured', async () => {
++    await workflowRun(withoutWorkflows, async (open, github) => {
++      const record = await open([feature, { path: EDITED, change: 'removed', sha256: null }, { path: '.github/notes.txt', change: 'added', sha256: null }]);
++      expect([...github.files(record.commit).keys()].sort()).toEqual(['.github/notes.txt', 'feature.txt', 'hello.txt']);
++    });
++  });
++
++  test('a 403 for a change that writes no workflow file is GitHub\'s answer and nothing more', async () => {
++    await workflowRun(() => 403, async (open) => {
++      for (const diff of [[feature], [feature, { path: EDITED, change: 'removed', sha256: null }]] as const) {
++        const refused = await open(diff).then(() => null, (error: unknown) => error);
++        const message = refused instanceof Error ? refused.message : '';
++        expect(message).toBe(`integrate: GitHub answered POST /git/trees with 403: ${JSON.stringify({ message: MEASURED })}`);
++      }
++    });
++  });
++
++  test('another refusal of a tree that adds a workflow file is not put down to the permission', async () => {
++    await workflowRun(() => 422, async (open) => {
++      const refused = await open([feature, { path: ADDED, change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
++      const message = refused instanceof Error ? refused.message : '';
++      expect(message).toBe(`integrate: GitHub answered POST /git/trees with 422: ${JSON.stringify({ message: MEASURED })}`);
++    });
++  });
++});
+
+=== BUNDLE END === 10d111d29fbb593657b87262b756d298
