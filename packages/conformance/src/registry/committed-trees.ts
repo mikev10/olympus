@@ -4,6 +4,9 @@
  * with its own before a check runs, so what a commit held there was never
  * tested, scanned, or reviewed, and it is what shipped. One free assertion,
  * failing with the refusal removed (I8).
+ *
+ * R89: a base that installs and holds a regular file where a tree belongs is
+ * refused at admission, naming the path (#365), where its install threw.
  */
 import { lstat, mkdir, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -106,3 +109,61 @@ export const COMMITTED_DEPENDENCY_TREE_REFUSES: LocalAssertion = runtime({
 });
 
 export const R67_I5: readonly LocalAssertion[] = [COMMITTED_DEPENDENCY_TREE_REFUSES];
+
+interface FileCase {
+  readonly name: string;
+  /** Regular files the commit holds beside a manifest the fixture's lockfile is written for. */
+  readonly files: readonly string[];
+  /** Every path the refusal names, in order; empty where the base is admitted. */
+  readonly named: readonly string[];
+}
+
+const FILE_CASES: readonly FileCase[] = [
+  // The control: the same installing fixture, with nothing in the way, reaches the line's own gate.
+  { name: 'control', files: [], named: [] },
+  { name: 'root', files: ['node_modules'], named: ['node_modules'] },
+  // At any depth and in any case: each is a place an installed tree can land. The rig's one installer names node_modules alone.
+  { name: 'nested', files: ['src/Node_Modules', 'tools/deep/node_modules'], named: ['src/Node_Modules', 'tools/deep/node_modules'] },
+];
+
+export const FILE_WHERE_A_TREE_BELONGS_REFUSES: LocalAssertion = runtime({
+  id: 'I5.install-refuses-a-file-where-a-tree-belongs',
+  title:
+    "a base that declares an install and holds a regular file named as its installer's dependency tree, at the root or nested and in any case, is refused at admission as not-installable naming each path, with the base discarded, where before it was admitted, and an install that placed a tree there threw on the file; the same base without one is admitted and reaches integrate (R89, #365)",
+  run: async () => {
+    for (const c of FILE_CASES) {
+      await withLine(`r89-${c.name}-`, async (rig) => {
+        // A manifest and its lockfile, written here so the rig does not read the root's node_modules: the plan installs (D-R89-03).
+        const { hashedLockfile } = await import('@olympus-ai/adapters');
+        await writeFile(join(rig.dirs.artifacts, 'package.json'), JSON.stringify({ name: 'hello', private: true }));
+        await writeFile(join(rig.dirs.artifacts, 'package-lock.json'), hashedLockfile('hello', []));
+        for (const path of c.files) {
+          const target = join(rig.dirs.artifacts, ...path.split('/'));
+          await mkdir(dirname(target), { recursive: true });
+          await writeFile(target, 'a file, not a tree\n');
+        }
+        const { startRun } = await api();
+        const outcome = await startRun(await rig.request(await rig.components()));
+        if (c.named.length === 0) {
+          if (outcome.ok || outcome.reason !== 'refused' || outcome.at !== 'integrate') {
+            throw new Error(`R89 control: an installing base with nothing in its trees' way did not reach integrate: ${JSON.stringify(outcome).slice(0, 400)}`);
+          }
+          await rig.state();
+          return;
+        }
+        if (outcome.ok || outcome.reason !== 'invalid-request') {
+          throw new Error(`I5: a base holding ${c.named.join(', ')} as a file was admitted, where an install that placed a tree there would throw: ${JSON.stringify(outcome).slice(0, 400)}`);
+        }
+        const [problem] = outcome.problems;
+        if (outcome.problems.length !== 1 || problem?.code !== 'not-installable' || problem.path !== 'workspace') {
+          throw new Error(`I5: the refusal was ${JSON.stringify(outcome.problems)}, not one not-installable problem at workspace`);
+        }
+        const listed = /the tree holds (.*?) under a dependency tree's name/u.exec(problem.message)?.[1];
+        if (listed !== c.named.join('; ')) throw new Error(`I5: the refusal names "${String(listed)}", not "${c.named.join('; ')}": ${problem.message}`);
+        if (!(await gone(await baseOf(rig)))) throw new Error('I5: the refused run kept its base');
+      });
+    }
+  },
+});
+
+export const R89_I5: readonly LocalAssertion[] = [FILE_WHERE_A_TREE_BELONGS_REFUSES];

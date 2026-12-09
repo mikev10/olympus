@@ -70,6 +70,27 @@ describe('planInstall (D-R34-04)', () => {
   });
 });
 
+describe('a file where a dependency tree belongs (R89, #365)', () => {
+  const LOCKED = { 'package.json': '{}', 'package-lock.json': hashedLockfile('x', []) };
+
+  test('is refused where the plan installs, at any depth, in any case, naming every path', async () => {
+    await files({ ...LOCKED, node_modules: 'a file', 'src/Node_Modules': 'a file', 'tools/.venv': 'a file', 'lib/__pycache__': 'a file', 'docs/readme.md': '' });
+    const reason = await refusal();
+    expect(reason).toMatch(/lib\/__pycache__; node_modules; src\/Node_Modules; tools\/\.venv/u);
+    expect(reason).toMatch(/not a directory or a link/u);
+  });
+
+  test('a directory or a link of that name is the removal’s, and not refused here', async () => {
+    await files({ ...LOCKED, 'node_modules/a/index.js': '', 'src/.venv/pyvenv.cfg': '' });
+    expect((await planInstall(root, INSTALLERS, GRANTED)).kind).toBe('install');
+  });
+
+  test('a tree that installs nothing is not refused for one: nothing is placed over it', async () => {
+    await files({ 'hello.txt': 'x', node_modules: 'a file' });
+    expect(await planInstall(root, INSTALLERS, GRANTED)).toEqual({ kind: 'none' });
+  });
+});
+
 describe('the installers read their lockfiles (D-R34-06)', () => {
   test('npm: a file or git dependency cannot be verified; a link to a directory the lockfile does not declare is refused (codex-1); a bundled package arrives inside its parent, whose tarball is hashed', () => {
     const read = lockedPackages(NPM_INSTALLER, JSON.stringify({

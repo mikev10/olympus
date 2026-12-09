@@ -690,6 +690,11 @@ install before a check runs, so what the commit holds there would never be
 tested, scanned, or reviewed. Move, rename, or remove it. `readiness` does
 not refuse such a commit: it scans it without those directories.
 
+A commit with a lockfile to install that holds a regular file under one of
+those names, at any depth, is refused by `create` too, naming each path: the
+install cannot place its tree where the file is. `readiness` reports
+`build.install` as absent for the same reason, and installs nothing.
+
 When a model or sandbox call fails, the run retries it, and the failure is
 recorded with the error's first 400 characters: `events` shows each one as it
 happens, and a run stopped by its retries shows the last under

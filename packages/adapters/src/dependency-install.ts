@@ -167,6 +167,13 @@ export async function planInstall(tree: string, installers: readonly DependencyI
     const more = unverifiable.length > NAMED ? `; and ${String(unverifiable.length - NAMED)} more` : '';
     return { kind: 'refused', reason: `${lockfile} does not pin every package by a hash an install can verify: ${named}${more}` };
   }
+  // Placing an installed tree over a file of its name throws, and the removal leaves files where they are: the operator's tree is not edited to fit (R89, #365).
+  const blocking = (await notTrees(tree, treeNamer(installers))).sort();
+  if (blocking.length > 0) {
+    const named = blocking.slice(0, NAMED).join('; ');
+    const more = blocking.length > NAMED ? `; and ${String(blocking.length - NAMED)} more` : '';
+    return { kind: 'refused', reason: `the tree holds ${named}${more} under a dependency tree's name, and not a directory or a link, so the install from ${lockfile} cannot place its tree there` };
+  }
   return { kind: 'install', installer, lockfileText, packages: read.packages };
 }
 
@@ -189,6 +196,23 @@ export async function dependencyTrees(root: string, isTree: (name: string) => bo
     const path = at === '' ? entry.name : `${at}/${entry.name}`;
     if (isTree(entry.name) && (entry.isDirectory() || entry.isSymbolicLink())) out.push(path);
     else if (entry.isDirectory()) out.push(...(await dependencyTrees(root, isTree, path)));
+  }
+  return out;
+}
+
+/**
+ * Every entry under `root` named as a dependency tree that is neither a
+ * directory nor a link, by its path relative to it, walked as
+ * `dependencyTrees` walks: every place an installed tree can be placed.
+ */
+async function notTrees(root: string, isTree: (name: string) => boolean, at = ''): Promise<string[]> {
+  const out: string[] = [];
+  for (const entry of await readdir(join(root, ...at.split('/').filter(Boolean)), { withFileTypes: true })) {
+    if (VCS_DIRECTORIES.has(entry.name)) continue;
+    const path = at === '' ? entry.name : `${at}/${entry.name}`;
+    if (isTree(entry.name)) {
+      if (!entry.isDirectory() && !entry.isSymbolicLink()) out.push(path);
+    } else if (entry.isDirectory()) out.push(...(await notTrees(root, isTree, path)));
   }
   return out;
 }

@@ -87,18 +87,18 @@ describe('a sandbox whose teardown fails', () => {
 });
 
 describe('a commit holding a regular file named as a dependency tree', () => {
-  it('is not installed over: build.install is absent, and the scan still reports', async () => {
+  it('is refused by the install plan, naming the path, before any install runs, and the scan still reports (R89)', async () => {
+    let installs = 0;
     const report = await scanned({ ...REPOSITORY, node_modules: 'a file, not a tree\n' }, {
-      exec: async (spec) => {
-        if (!isInstall(spec)) return;
-        const tree = join(spec.mounts.workspace.source, 'node_modules', 'installed');
-        await mkdir(tree, { recursive: true });
-        await writeFile(join(tree, 'index.js'), '');
+      provision: (spec) => {
+        if (isInstall(spec)) installs += 1;
+        return Promise.resolve();
       },
     });
     const install = probe(report, 'build.install');
     expect(install.outcome, install.detail).toBe('absent');
-    expect(install.detail).toMatch(/could not be placed/u);
+    expect(install.detail).toMatch(/nothing was installed: the tree holds node_modules under a dependency tree's name, and not a directory or a link/u);
+    expect(installs).toBe(0);
   });
 });
 
