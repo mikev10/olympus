@@ -99,7 +99,11 @@ describe('a task id (R106)', () => {
     const longest = 'r'.repeat(TASK_ID_MAX_LENGTH);
     const parsed = parseGraph({ tasks: [build('b'), review(longest, ['b'])] }, BIND);
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.problems));
-    expect(parsed.graph.tasks.map((t) => t.id)).toContain(securitySeatId(longest as TaskId));
+    // Spelled out, not read from the helper, and every id distinct without case (review, codex-1).
+    const made = parsed.graph.tasks.map((t) => t.id as string);
+    expect(made).toEqual(['b', longest, `${longest}.security`]);
+    expect(new Set(made.map((id) => id.toLowerCase())).size).toBe(made.length);
+    expect(securitySeatId(longest as TaskId)).toBe(`${longest}.security`);
   });
 });
 

@@ -158,7 +158,13 @@ export const EVERY_ID_THE_RUNTIME_MAKES_FITS_THE_ALPHABET: LocalAssertion = runt
     const bind = { runId: 'r106' as RunId, baseCommit: 'c', workspace: '/w' };
     const longest = 'r'.repeat(TASK_ID_MAX_LENGTH);
     const seated = parseGraph({ tasks: [build('b'), review(longest, ['b'])] }, bind);
-    if (!seated.ok || !seated.graph.tasks.some((t) => t.id === securitySeatId(longest as TaskId))) throw new Error(`R106: no security seat beside a review of the longest id: ${JSON.stringify(seated)}`);
+    // The seat's id is spelled out, not read from the helper that makes it, and no two tasks share an id
+    // without case, since each names an attempt directory (review, codex-1).
+    if (!seated.ok) throw new Error(`R106: a graph whose review has the longest id was refused: ${JSON.stringify(seated.problems)}`);
+    const made = seated.graph.tasks.map((t) => t.id as string);
+    if (!made.includes(`${longest}.security`)) throw new Error(`R106: no security seat '${longest}.security' beside a review of the longest id: ${JSON.stringify(made)}`);
+    if (new Set(made.map((id) => id.toLowerCase())).size !== made.length) throw new Error(`R106: two tasks the runtime made share an id without case: ${JSON.stringify(made)}`);
+    if (securitySeatId(longest as TaskId) !== `${longest}.security`) throw new Error('R106: the security seat helper names a seat other than the review id with .security after it');
     // `boundGraph` throws when its own graph does not parse, so a rule that refused its ids fails here.
     const worst = boundGraph(RIG_PLANNING, await draftingPolicy({}, {}, { planning: RIG_PLANNING }), bind);
     if (worst.tasks.filter((t) => t.station === 'build').length !== RIG_PLANNING.maxBuildTasks) throw new Error(`R106: the bound's worst case is ${JSON.stringify(worst.tasks.map((t) => t.id))}`);
