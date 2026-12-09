@@ -21,9 +21,11 @@ const TOKEN = 'conformance-readable-first-run-token-0123';
 const COMMIT = 'c'.repeat(40);
 const ESC = String.fromCharCode(27);
 const BEL = String.fromCharCode(7);
+const BACKSPACE = String.fromCharCode(8);
+const TAB = String.fromCharCode(9);
 
-/** What a repository's own tool could print into a probe's detail: a colour, a line erase, a window title, and a carriage return. */
-const HOSTILE_DETAIL = `the install exited 1\n${ESC}[31mnpm ERR!${ESC}[0m no lockfile${ESC}[2K${ESC}]0;owned${BEL}\rready at L2`;
+/** What a repository's own tool could print into a probe's detail: a colour, a line erase, a window title, a carriage return, a tab, and a bell and backspaces outside any sequence. */
+const HOSTILE_DETAIL = `the install exited 1\n${ESC}[31mnpm${TAB}ERR!${ESC}[0m no lockfile${ESC}[2K${ESC}]0;owned${BEL}\rready at L2${BEL}${BACKSPACE}${BACKSPACE}`;
 
 /** A report over the whole probe set, with the outcomes named and every other probe supported, its ceiling the derivation's own. */
 async function reportWith(gaps: Partial<Record<ProbeId, { outcome: ProbeOutcome; detail: string }>>): Promise<ReadinessReport> {
