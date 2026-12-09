@@ -287,9 +287,8 @@ function artifactProblems(artifacts: unknown, report: Report): void {
       continue;
     }
     const entries: readonly unknown[] = paths;
-    entries.forEach((path, i) => {
-      one(`artifacts.${list}[${String(i)}]`, path);
-    });
+    // By index, not forEach: a hole is a name that is not a path, and forEach would skip it (review, codex-4).
+    for (let i = 0; i < entries.length; i += 1) one(`artifacts.${list}[${String(i)}]`, entries[i]);
   }
   one('artifacts.verificationManifest', a.verificationManifest);
   one('artifacts.taskGraph', a.taskGraph);

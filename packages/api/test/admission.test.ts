@@ -320,6 +320,14 @@ describe('R103: a request is bounded as a whole', () => {
     if (!outcome.ok && outcome.reason === 'invalid-request') expect(outcome.problems.map((p) => p.path)).not.toContain('artifacts.specParts.questions');
   });
 
+  // Review fix, codex-4: a hole in a list is a name that is not a path, counted like any other, never skipped.
+  test('a list with a hole in it is refused at the hole', async () => {
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: new Array<string>(1) } }), 'artifacts.spec[0]', 'empty');
+    const holed = ['acceptance.md'];
+    holed[2] = 'spec.md';
+    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['other.md'], acceptanceTests: holed } }), 'artifacts.acceptanceTests[1]', 'empty');
+  });
+
   test('two files with the same bytes are two files', async () => {
     await writeFile(join(workspace, 'copy.md'), await readFile(join(workspace, 'spec.md')));
     await expect(admit({ artifacts: { ...ARTIFACTS, spec: ['spec.md', 'copy.md'] } })).resolves.toMatchObject({ ok: true });
