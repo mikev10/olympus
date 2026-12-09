@@ -1,3 +1,19 @@
+# External review of R93, gemini, 2026-12-09
+
+The external review of R93 (static analysis reads each source file under a name its language rule parses) by the Google family. The companion triage is `2026-12-09-R93-static-analysis-names-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition. The pre-run listing is the manifest's `cleanRoom`. `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, not a name Google's API service reported.
+- **Cross-family agreement:** gemini-1 is codex-1; gemini-3 is codex-2; gemini-4 holds codex-5 and codex-6 in its first and third parts, and its second part (no two-file clash case) is its own; gemini-5 holds codex-3 and codex-4, and its stale-`v2` re-trigger and malformed-ledger parts are its own. Raised by Gemini alone: gemini-2 (`--split-string=` and clustered `-S`), gemini-6 (`local-check` and root-level changes, quoted paths), gemini-7 (the clash check's directory).
+- **Date:** 2026-12-09
+- **Bundle:** `2026-12-09-R93-static-analysis-names-review-bundle.txt`, SHA-256 `60fcbcf6be9c7c9dca47cbb2d72f4074b37743083321d53c41bf011ac3b93a60` (the manifest's `bundleSha256`), base `993e979` (`reviewed/R42`), head `583842b` (the R93 branch after `v2` was merged in). It held every changed file outside `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml`: R93's code, tests, assertions, README and changeset, plus the two changes that rode in the range, the `merge-unit` skill's weekly cap (#420) and `scripts/local-check.ts`'s preflight note (#418). Prompt: `2026-12-09-R93-static-analysis-names-review-prompt.txt`.
+- **Prior context and lookups:** it said "Prior context: none. Lookups performed: none." A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3 and 5 are in its numbered findings; item 4 in "Language Escape Hatches"; item 6 in "Mechanisms Assessed as Sound"; item 7 in "Framing Assessment". None was left empty. Its four echo lines carry the values without the `BASE:`/`HEAD:` labels.
+- **Citations:** line numbers are positions in the bundle's new-side diffs, treated as hints and located by construct in the triage.
+
+---
+
 reviewed/R42
 583842b
 scripts/test/local-check.test.ts

@@ -1,3 +1,19 @@
+# External review of R93, codex, 2026-12-09
+
+The external review of R93 (static analysis reads each source file under a name its language rule parses) by the OpenAI family. The companion triage is `2026-12-09-R93-static-analysis-names-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 (an `env` operand picks the wrong language) is gemini-1; codex-2 (an extension and a first line of different languages) is gemini-3; codex-3 and codex-4 (the weekly cap's race and the label left on after a failure) are parts of gemini-5; codex-5 (the Python fixture parses as JavaScript) is the first part of gemini-4; codex-6 (refusal wording) is the third part of gemini-4. Codex raised nothing alone.
+- **Date:** 2026-12-09
+- **Bundle:** `2026-12-09-R93-static-analysis-names-review-bundle.txt`, SHA-256 `60fcbcf6be9c7c9dca47cbb2d72f4074b37743083321d53c41bf011ac3b93a60` (the manifest's `bundleSha256`), base `993e979` (`reviewed/R42`), head `583842b` (the R93 branch after `v2` was merged in). It held every changed file outside `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml`: R93's code, tests, assertions, README and changeset, plus the two changes that rode in the range, the `merge-unit` skill's weekly cap (#420) and `scripts/local-check.ts`'s preflight note (#418). Prompt: `2026-12-09-R93-static-analysis-names-review-prompt.txt`.
+- **Prior context and lookups:** it said it had no prior project context and made no external lookups, and that local command execution was blocked. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3 and 5 are answered in its numbered findings; item 4 (language escape hatches) and item 6 (sound mechanisms) in its closing paragraphs; item 7 (framing) in its last paragraph. It said it could not judge `scripts/local-check.ts`'s choosing step, because the bundle did not hold the functions it calls.
+- **Citations:** line numbers are positions in the bundle's new-side diffs, treated as hints and located by construct in the triage.
+
+---
+
 BASE: reviewed/R42
 HEAD: 583842b
 scripts/test/local-check.test.ts
