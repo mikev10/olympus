@@ -279,14 +279,15 @@ interface CostRefusal {
 function likelyLine(likely: CostRefusal['likely']): string | undefined {
   if (likely === undefined) return undefined;
   if (likely.kind === 'likely') return `past runs put its likely cost at $${String(Number(likely.usd.toFixed(6)))}; the worst case is what is approved`;
-  const cells = likely.short.map((c) => `${String(c.sample)} at ${c.station} on ${c.model}`).join(', ');
+  const cells = likely.short.map((c) => `${String(c.sample)} at ${oneLine(c.station)} on ${oneLine(c.model)}`).join(', ');
   return `no typical cost yet: that takes ${String(likely.needed)} finished tasks at each station and model, and past runs on this host have ${cells}`;
 }
 
 /** One task of the worst case: where it runs, the model its first call runs on where the host said, and its share. */
 function taskLine(task: NonNullable<CostRefusal['worstCase']['tasks']>[number]): string {
-  const model = typeof task.startingModel === 'string' ? `, starts on ${task.startingModel}` : '';
-  return `  ${task.task} (${task.station}/${task.role}${model}): ${String(task.calls)} call(s) × $${String(task.maxCostUsdPerCall)} = $${String(task.usd)}`;
+  // The task's id and role are the task graph's own words, a file of the workspace: printed as text, on this line (I7).
+  const model = typeof task.startingModel === 'string' ? `, starts on ${oneLine(task.startingModel)}` : '';
+  return `  ${oneLine(task.task)} (${oneLine(task.station)}/${oneLine(task.role)}${model}): ${String(task.calls)} call(s) × $${String(task.maxCostUsdPerCall)} = $${String(task.usd)}`;
 }
 
 function costRefusal(value: unknown): CostRefusal | undefined {
@@ -421,9 +422,10 @@ interface PrecheckLine {
 /** A security check that did not finish with a readable report, in one line; null for one that did. */
 function precheckProblem(check: PrecheckLine): string | null {
   if (check.outcome === 'finished') return null;
-  const id = typeof check.checkId === 'string' ? check.checkId : 'a security check';
+  // The reason can quote the scanner's own output over the repository: printed as text, on this line (I7).
+  const id = typeof check.checkId === 'string' ? oneLine(check.checkId) : 'a security check';
   const budget = typeof check.timeoutMs === 'number' ? `${String(check.timeoutMs)}ms` : 'its timeout';
-  const detail = typeof check.detail === 'string' ? check.detail : 'no reason was given';
+  const detail = typeof check.detail === 'string' ? oneLine(check.detail) : 'no reason was given';
   if (check.outcome === 'unreadable') return `security check ${id} wrote no report the runtime could read: ${detail}`;
   // Only a scan that ran is said against its timeout, and the timeout is named, not blamed: the reason given is the host's own.
   return check.at === 'provision'
@@ -452,16 +454,24 @@ function precheckLines(security: unknown): readonly PrecheckLine[] | null {
  * Text from the repository being scanned, made safe to print: a probe's
  * detail holds the output of the repository's own tools, and a terminal obeys
  * what it is sent. Escape sequences go whole, then every other control
- * character but the line break (I7).
+ * character but the line break. The Unicode line and paragraph separators
+ * become line breaks, so a line they start is indented as any other, and
+ * format characters go: a direction override reorders what the terminal
+ * shows without changing what was sent (I7).
  */
 export function printable(text: string): string {
   return text
     .replace(OSC_SEQUENCE, '')
     .replace(CSI_SEQUENCE, '')
     .replace(OTHER_ESCAPE, '')
-    .replace(/\r\n?/gu, '\n')
+    .replace(/\r\n?|[\u2028\u2029]/gu, '\n')
     .replace(/\t/gu, ' ')
-    .replace(/[^\P{Cc}\n]/gu, '');
+    .replace(/[^\P{Cc}\n]|\p{Cf}/gu, '');
+}
+
+/** The same, for text printed inside a line of the CLI's own: a line break in it is a space, so it starts no line. */
+export function oneLine(text: string): string {
+  return printable(text).replace(/\n+/gu, ' ');
 }
 
 // Built from the character, not written into a pattern, so no pattern here holds a control character.
@@ -560,14 +570,14 @@ function summaryIsOf(summary: SummaryLines, report: Record<string, unknown>): bo
 
 function gapText(gap: GapLine): string[] {
   const [first = '', ...rest] = printable(gap.detail).split('\n').filter((line) => line.trim() !== '');
-  return [`  ${printable(gap.probe)} (${printable(gap.outcome)}): ${first}`, ...rest.map((line) => `    ${line}`)];
+  return [`  ${oneLine(gap.probe)} (${oneLine(gap.outcome)}): ${first}`, ...rest.map((line) => `    ${line}`)];
 }
 
 /** The summary in words: the ceiling, what holds it, what to fix for each level above it, and what admission does with it. */
 export function summaryText(summary: SummaryLines, security: readonly PrecheckLine[] | null): string[] {
   const lines: string[] = [];
-  const held = summary.heldBy === null ? 'every probe the ceiling reads is supported, and no scan grants L3' : `held by ${printable(summary.heldBy)}`;
-  lines.push(`readiness of ${printable(summary.commit)}: ceiling L${String(summary.level)}, ${held}`);
+  const held = summary.heldBy === null ? 'every probe the ceiling reads is supported, and no scan grants L3' : `held by ${oneLine(summary.heldBy)}`;
+  lines.push(`readiness of ${oneLine(summary.commit)}: ceiling L${String(summary.level)}, ${held}`);
   lines.push(`a run on this commit that asks for a level above L${String(summary.level)} is refused at admission; the policy may cap it lower`);
   for (const target of [1, 2]) {
     const gaps = summary.gaps.filter((g) => g.holdsBelow === target);
@@ -582,7 +592,7 @@ export function summaryText(summary: SummaryLines, security: readonly PrecheckLi
   if (security !== null) {
     lines.push('', 'security checks, each run once over the commit:');
     for (const check of security) {
-      const id = typeof check.checkId === 'string' ? printable(check.checkId) : 'a security check';
+      const id = typeof check.checkId === 'string' ? oneLine(check.checkId) : 'a security check';
       const took = typeof check.durationMs === 'number' ? ` in ${String(Math.round(check.durationMs))}ms` : '';
       const found = typeof check.findings === 'number' ? `, ${String(check.findings)} finding(s) already in the commit` : '';
       lines.push(check.outcome === 'finished' ? `  ${id}: finished${took}${found}` : `  ${id}: did not finish with a readable report`);

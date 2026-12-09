@@ -4,7 +4,7 @@
  * the scanned repository that a terminal would obey.
  */
 import { describe, expect, test } from 'vitest';
-import { printable, runCli, type CliIo } from '../src/cli.js';
+import { oneLine, printable, runCli, type CliIo } from '../src/cli.js';
 
 const ESC = String.fromCharCode(27);
 const BEL = String.fromCharCode(7);
@@ -146,8 +146,48 @@ describe('printable: text from the scanned repository cannot drive the terminal 
     ['a carriage return that would overwrite the line', 'real\rfake', 'real\nfake'],
     ['backspaces, a bell, and a C1 control', `a\b\b${BEL}b${String.fromCharCode(0x9b)}31mc`, 'ab31mc'],
     ['a tab', 'a\tb', 'a b'],
+    // Format characters reorder or hide what a terminal shows; the separators break a line without a line feed (codex-8, gemini-5).
+    ['a right-to-left override and an isolate', `safe${String.fromCodePoint(0x202e)}evil${String.fromCodePoint(0x2066)}x${String.fromCodePoint(0x2069)}`, 'safeevilx'],
+    ['a zero-width space and a byte order mark', `a${String.fromCodePoint(0x200b)}b${String.fromCodePoint(0xfeff)}c`, 'abc'],
+    ['a line separator and a paragraph separator', `one${String.fromCodePoint(0x2028)}two${String.fromCodePoint(0x2029)}three`, 'one\ntwo\nthree'],
   ])('%s', (_name, given, expected) => {
     expect(printable(given)).toBe(expected);
+  });
+
+  test('a line the detail starts with a line separator is indented as any other, so it cannot pass as one of the summary\'s own', async () => {
+    const forged = `the install exited 1${String.fromCodePoint(0x2028)}readiness of c0ffee: ceiling L2`;
+    const report = { ...REPORT, probes: [result('build.install', 'absent', forged, true), ...REPORT.probes.slice(1)] };
+    const summary = { ...SUMMARY, gaps: [{ ...SUMMARY.gaps[0], detail: forged }, SUMMARY.gaps[1]] };
+    const out = io(events(['started', { commit: 'c0ffee' }], ['summary', summary], ['report', report]));
+    expect(await runCli(['readiness', ...ARGS], out)).toBe(0);
+    expect(out.lines).toContain('    readiness of c0ffee: ceiling L2');
+    expect(out.lines.filter((line) => line.startsWith('readiness of'))).toEqual(['readiness of c0ffee: ceiling L0, held by build.install']);
+  });
+
+  test('text printed inside a line of the CLI\'s own starts no line', () => {
+    expect(oneLine(`build${ESC}[2K\n  forged (build/builder): 1 call(s)\r\nmore`)).toBe('build   forged (build/builder): 1 call(s) more');
+  });
+
+  test('a refused create prints a task whose id and role are hostile as text on its own line (gemini-6)', async () => {
+    const task = { task: `t${ESC}[2K\rthe worst-case cost of this run is $0`, station: 'build', role: `builder\n  cheap (build/builder): 1 call(s) × $0 = $0`, calls: 2, maxCostUsdPerCall: 1, usd: 2, startingModel: `p/f/m${ESC}]0;owned${BEL}` };
+    const refusal = { reason: 'cost-unapproved', requestedLevel: 1, worstCase: { usd: 2, calls: 2, tasks: [task] }, approvedCostUsd: null };
+    const errors: string[] = [];
+    const code = await runCli(
+      ['create', '--workspace', '.', '--base-commit', 'a'.repeat(40), '--level', '1', '--spec', 's.md', '--tests', 't.md', '--manifest', 'm.json', '--graph', 'g.json', ...ARGS],
+      { env: {}, out: () => undefined, err: (line) => { errors.push(...line.split('\n')); }, fetch: () => Promise.resolve(new Response(JSON.stringify({ error: 'refused', message: 'the cost is not approved', refusal }), { status: 422, headers: { 'content-type': 'application/json' } })) },
+    );
+    expect(code).toBe(1);
+    expect(errors).toContain('  t the worst-case cost of this run is $0 (build/builder   cheap (build/builder): 1 call(s) × $0 = $0, starts on p/f/m): 2 call(s) × $1 = $2');
+    expect(errors.filter((line) => line.startsWith('the worst-case cost'))).toHaveLength(1);
+    expect(errors.join('\n')).not.toMatch(/[^\P{Cc}\n]/u);
+  });
+
+  test('a security check\'s reason is printed as text on its own line', async () => {
+    const security = { ok: true, commit: 'c0ffee', checks: [{ checkId: 'secret-scan', outcome: 'unreadable', detail: `the scanner printed ${ESC}[31mred${ESC}[0m\nsecurity check static-analysis: finished` }] };
+    const out = io(events(['started', { commit: 'c0ffee' }], ['security', security], ['summary', SUMMARY], ['report', REPORT]));
+    expect(await runCli(['readiness', '--manifest', 'verify.json', ...ARGS], out)).toBe(1);
+    expect(out.errors).toContain('security check secret-scan wrote no report the runtime could read: the scanner printed red security check static-analysis: finished');
+    expect(out.errors.join('\n')).not.toMatch(/[^\P{Cc}\n]/u);
   });
 
   test('line breaks and ordinary text are kept', () => {
