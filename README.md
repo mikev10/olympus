@@ -264,15 +264,16 @@ branch through the Git Data API, opens a pull request against
 `FACTORY_GIT_BASE_BRANCH`, and merges that pull request after the required human
 approval. The base branch must already exist on GitHub, and its protection rules
 must allow the token to merge the pull request. Creating the run branch is governed
-by the rules whose pattern matches `factory/<run-id>`, and by no other: a rule on
-the base branch alone does not stop it, and a rule that restricts creating
-`factory/**` branches does. The
+by the rulesets whose pattern matches `factory/<run-id>`: a ruleset on the base
+branch alone does not stop it, and one that restricts creating `factory/**`
+branches does. The
 repository must allow merge commits, and the base branch must not require linear
 history, because integration uses a two-parent merge commit.
 
-That token reaches the whole repository, not one branch. It can write to every
-branch no rule protects, `main` included, whichever branch the runtime is pointed
-at. For a first trial, create a throwaway `olympus-trial` branch, push it to
+That token reaches the whole repository, not one branch: GitHub grants a
+fine-grained token its permissions for a repository and has none for a single
+branch. It created and deleted branches no rule matched, and nothing but a rule
+keeps it from `main`, whichever branch the runtime is pointed at. For a first trial, create a throwaway `olympus-trial` branch, push it to
 GitHub, and use it as the base instead of an important `main` branch. That keeps
 the runtime's merges off `main`; it does not keep the token off it, so protect
 `main` with a rule first, or run the trial in a scratch repository. Check out the
@@ -284,15 +285,13 @@ A run whose accepted change adds or edits a file under `.github/workflows/` need
 **Workflows: Read and write** on the token as well. Without it GitHub refuses the
 change when `integrate` writes it, with `403 Resource not accessible by personal
 access token`, and by then every gate has passed and the run's models are paid
-for. Removing a workflow file, and changing any other file under `.github/`, need
-no more than Contents. Grant Workflows only where runs are meant to change
-workflow files: a token that holds it can rewrite the repository's CI. The repository must allow merge
-commits, and the base branch must not require linear history, because integration uses a
-two-parent merge commit. For a first trial, create a throwaway `olympus-trial` branch, push it to
-GitHub, and use it as the base instead of an important `main` branch. Check out that branch before
-taking the `--base-commit` SHA, and do not push to it while a run is in flight: integration checks
-that its GitHub head is still the commit the run started from, both when opening and when merging
-the pull request.
+for. Removing a workflow file, and adding a file elsewhere under `.github/`, were
+accepted with Contents alone. Grant Workflows only where runs are meant to change
+workflow files: a token that holds it can rewrite the repository's CI.
+
+These answers were measured against GitHub with repository rulesets, on a
+repository owned by a user account; `docs/proof/r42/github-answers.md` holds
+each one and lists what was not measured.
 
 The command line needs only the API's address and token: `--url` and
 `--token`, `FACTORY_API_URL` and `FACTORY_API_TOKEN`, or `--env-file`
@@ -585,9 +584,14 @@ its spec and tests have been drafted and paid for, so raise that check's
 `timeoutMs` in `verify.json` and run the command again first.
 
 By this point, and before anything is paid for, the setup has shown that the
-install works, the host's configuration is complete, each model key is one
-its provider accepts, Docker runs a sandbox, the repository installs and its
-suite runs there, and each security check finishes. Two things are first
+install works, the host's configuration is complete, each model key the host
+checked is one its provider accepts, and Docker runs a sandbox. Whether the
+repository installs and its suite runs there is what the command printed, not
+that it exited 0: it exits 0 with gaps, and lists each under the level it
+holds the repository below, so read the ceiling and fix what holds it before
+asking a run for more. It exits 1 where a security check did not finish. An
+endpoint key whose file names no `keyCheckPath` was not checked, and the host
+said so when it started. Two things are first
 exercised by a paid run. One is a model call itself, through the driver in
 its sandbox. The other is `FACTORY_GIT_TOKEN`: it is read at `integrate`,
 after every model call has been paid for, so check the token's repository and
@@ -749,11 +753,13 @@ the level as before; the lower of the two binds.
 
 With `--manifest <path>`, naming a verification manifest in the working copy
 as `create` does, the host first runs each security check the manifest pins
-once over the commit's tree and prints what each did, a line for each in the
-summary and under `securityChecks` with `--json`:
-`finished` with how long it took and how many findings the commit already
-holds, `unreadable` for a report the runtime could not read, or `no-result`
-with the reason for a scan that was stopped at its timeout or could not run.
+once over the commit's tree and prints what each did. The summary has a line
+for each: `finished` with how long it took and how many findings the commit
+already holds, or that it did not finish with a readable report, and the
+reason for that one is printed on stderr. With `--json` each is under
+`securityChecks` with its outcome: `finished`, `unreadable` for a report the
+runtime could not read, or `no-result` with the reason for a scan that was
+stopped at its timeout or could not run.
 The tree is the one a run's base scan reads: the commit, less every
 directory named as a dependency tree, which a run's install removes. Only
 the scanner image declared for a check's kind is run, with no network

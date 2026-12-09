@@ -32,9 +32,21 @@ What follows from it:
 - The rule on the base branch does not govern creating the run branch. Only
   a rule whose pattern matches the new branch's name does.
 
-Not measured: a classic branch protection rule in place of a ruleset, a
-ruleset bypass list, a repository owned by an organization, and merging the
-pull request under a rule on the base branch.
+Not measured:
+
+- a classic branch protection rule in place of a ruleset, a ruleset bypass
+  list, and a repository owned by an organization;
+- opening the pull request, and merging it under a rule on the base branch:
+  the probe stops once the branch exists;
+- a write to the default branch. The probe never makes one. That the token
+  can is GitHub's own model, in which a fine-grained token's permissions are
+  granted for a repository and none is granted for a branch;
+- that a token which also holds Workflows is accepted. The refusal without
+  it was measured; `POST /git/refs` names `contents=write,workflows=write`
+  in its `x-accepted-github-permissions` header, and GitHub's permissions
+  page lists the calls under Workflows;
+- editing or removing a file under `.github/` outside `workflows/`. Adding
+  one was measured.
 
 To run it again, set `PROBE_TOKEN` and `PROBE_REPO` (`owner/name`) and pipe
 the script to node as a module:
