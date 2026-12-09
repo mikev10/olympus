@@ -410,6 +410,27 @@ describe('the entries a changed package can affect (#289)', () => {
       expect(decided).toEqual({ ok: false, affected: [], note: 'no entry is known to reach src/kit/unused.ts, and no registry id was named; name the entries the change touches' });
     });
 
+    test('the refusal holds for a change to the conformance package alone, and when the reached entries are asked for', () => {
+      const refused = { ok: false, affected: [], note: 'no entry is known to reach src/kit/unused.ts, and no registry id was named; name the entries the change touches' };
+      expect(chooseEntries({ ...given, named: [], reachOf: {}, own: ['src/kit/unused.ts'] })).toEqual(refused);
+      expect(chooseEntries({ ...given, named: [], reachOf: {}, own: ['src/kit/unused.ts'], reached: true })).toEqual(refused);
+      expect(chooseEntries({ ...given, named: [VAULT], reachOf: { [VAULT]: [VAULT] }, own: ['src/kit/unused.ts'], reached: true })).toEqual(refused);
+    });
+
+    test('a changed file of the registry chooses the entries that reach it when the reached entries are asked for too', () => {
+      expect(chooseEntries({ ...given, named: [], reachOf: {}, own: ['src/kit/assert.ts'], reached: true })).toEqual({ ok: true, affected: ['I4.plain'], note: '1 of 4 chosen' });
+    });
+
+    test('without the reached entries, a package is chosen for by its own name alone, not by a package built on it', () => {
+      const decided = chooseEntries({ ...given, named: [ADAPTERS], reachOf: { [ADAPTERS]: [ADAPTERS, VAULT] }, own: ['src/kit/assert.ts'] });
+      expect(decided).toEqual({ ok: true, affected: ['I4.plain'], note: `1 of 4 chosen; NONE CHOSEN for ${ADAPTERS}${ONE_LEFT}` });
+    });
+
+    test('with the reached entries asked for, an id no file holds still counts as chosen for no package', () => {
+      const decided = chooseEntries({ ...given, listed: [...LISTED, 'I3.computed'], named: [VAULT, BENCHMARK], reachOf: { [VAULT]: [VAULT], [BENCHMARK]: [BENCHMARK] }, reached: true });
+      expect(decided).toEqual({ ok: true, affected: ['I1.far', 'I3.computed'], note: `2 of 5 chosen; NONE CHOSEN for ${BENCHMARK}` });
+    });
+
     test('the same file passes once an id is named, and the note still names it', () => {
       const decided = chooseEntries({ ...given, named: [], reachOf: {}, own: ['src/kit/unused.ts', 'src/kit/assert.ts'], ids: ['I1.far'] });
       expect(decided.ok).toBe(true);
