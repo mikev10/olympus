@@ -1,0 +1,71 @@
+{
+  "unit": "issue-399",
+  "family": "gemini",
+  "artifacts": {
+    "promptFile": "2026-12-09-issue-399-preflight-unchosen-package-review-prompt.txt",
+    "bundleFile": "2026-12-09-issue-399-preflight-unchosen-package-review-bundle.txt",
+    "matchingPairs": 1
+  },
+  "invocation": {
+    "kind": "agent",
+    "command": "C:\\Users\\Mike\\AppData\\Local\\agy\\bin\\agy.exe",
+    "argv": [
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      "--model",
+      "gemini-4-neon-medium",
+      "--agent",
+      "reviewer",
+      "--settings",
+      "{\"toolPermission\":\"strict\",\"permissions\":{\"deny\":[\"command(*)\",\"read_file(*)\",\"write_file(*)\",\"read_url(*)\",\"execute_url(*)\",\"download_url(*)\",\"mcp(*)\"]}}",
+      "--print-timeout",
+      "15m"
+    ],
+    "envOverrides": {
+      "USERPROFILE": "C:\\Users\\Mike\\AppData\\Local\\Temp\\factory-agy-scratch-Tab3HT\\home",
+      "HOME": "C:\\Users\\Mike\\AppData\\Local\\Temp\\factory-agy-scratch-Tab3HT\\home",
+      "SYSTEMROOT": "<redacted>"
+    },
+    "modelRequested": "gemini-4-neon-medium",
+    "agentSha256": "6db54fa35ef43980750ef0369983c6d6335f7230ac7db26ce890403cd982f926",
+    "toolSteps": 0,
+    "streamFaults": []
+  },
+  "cleanRoom": {
+    "configHome": [],
+    "workDir": [
+      ".agents/agents/reviewer.md"
+    ]
+  },
+  "exitCode": 0,
+  "timedOut": false,
+  "startedAt": "2026-12-09T14:11:34.415Z",
+  "endedAt": "2026-12-09T14:14:27.014Z",
+  "durationMs": 172599,
+  "cliVersion": "agy 1.5.27",
+  "modelReported": "gemini-4-neon-medium",
+  "tokenUsage": {
+    "input_tokens": 13229,
+    "output_tokens": 26160,
+    "thinking_tokens": 23780,
+    "cache_read_tokens": 0,
+    "total_tokens": 39389
+  },
+  "payloadSha256": "07144ca50eeff60a3164cf21d79aa88511b86e9c6f2fc7c4ce30c261efe9bfd2",
+  "payloadBytes": 38658,
+  "ingestion": {
+    "kind": "complete",
+    "inputTokens": 13229,
+    "floor": 7731
+  },
+  "postRunFileCount": 76,
+  "recordedApprovalPolicy": null,
+  "bundleSha256": "d74799d34b18121a95e5e1ba385e695b7d028740df692a149cfd19fe42af5220",
+  "integrity": {
+    "kind": "verified"
+  },
+  "replySha256": "bd2900016c3ed75c37586062ad768ce21328ab114ad86e9c8d0d438448a6698a",
+  "outcome": "counted"
+}

@@ -4,7 +4,7 @@
  * including anything it cannot read, stays a failure.
  */
 import { describe, expect, test } from 'vitest';
-import { affectedIds, ALWAYS_IDS, changedPackages, choiceNote, dependents, notRunHere, ownText, unplacedChanges, wholeRunEnv, withReach, classify, listedIds, idPattern, isPaid, isRegistryId, outcomesOf, problemLines, RECONCILIATION_ID, runnerProblems, unexecuted, unproven, type TestOutcome } from '../local-check.ts';
+import { affectedIds, ALWAYS_IDS, changedPackages, choiceNote, chooseEntries, dependents, notRunHere, ownText, unplacedChanges, wholeRunEnv, withReach, classify, listedIds, idPattern, isPaid, isRegistryId, outcomesOf, problemLines, RECONCILIATION_ID, runnerProblems, unexecuted, unproven, type TestOutcome } from '../local-check.ts';
 
 const REGISTRY = 'test/registry.test.ts';
 const AGGREGATE = 'no entry is missing, no record is malformed, and no pending count exceeds its baseline';
@@ -307,16 +307,16 @@ describe('the entries a changed package can affect (#289)', () => {
     });
 
     test('entries chosen for a changed package are counted, with what was left to a full run', () => {
-      expect(choiceNote({ chosen: 11, listed: 431, left: 0, named: ['@olympus-ai/readiness'], unplaced: [] })).toBe('11 of 431 chosen');
-      expect(choiceNote({ chosen: 11, listed: 431, left: 3, named: ['@olympus-ai/readiness'], unplaced: [] })).toBe(`11 of 431 chosen${NOT_RUN}`);
+      expect(choiceNote({ chosen: 11, listed: 431, left: 0, named: ['@olympus-ai/readiness'], unchosen: [], unplaced: [] })).toBe('11 of 431 chosen');
+      expect(choiceNote({ chosen: 11, listed: 431, left: 3, named: ['@olympus-ai/readiness'], unchosen: [], unplaced: [] })).toBe(`11 of 431 chosen${NOT_RUN}`);
     });
 
-    test('a changed package no registry file names is said by name, with what is run for it', () => {
-      expect(choiceNote({ chosen: 0, listed: 431, left: 3, named: ['@olympus-ai/benchmark'], unplaced: [] })).toBe(`NONE CHOSEN: no registry file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}${NOT_RUN}`);
+    test('a changed package that no entry names in its own file is said by name, with what is run for it', () => {
+      expect(choiceNote({ chosen: 0, listed: 431, left: 3, named: ['@olympus-ai/benchmark'], unchosen: ['@olympus-ai/benchmark'], unplaced: [] })).toBe(`NONE CHOSEN: no entry's own file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}${NOT_RUN}`);
     });
 
     test('a change to the conformance package alone names that package, never an empty list of packages', () => {
-      const note = choiceNote({ chosen: 0, listed: 431, left: 0, named: [], unplaced: ['test/registry/entries.ts'] });
+      const note = choiceNote({ chosen: 0, listed: 431, left: 0, named: [], unchosen: [], unplaced: ['test/registry/entries.ts'] });
       expect(note).not.toContain('names ,');
       expect(note).toBe(`NONE CHOSEN: no workspace package but @olympus-ai/conformance changed, and no entry was chosen for it here; ${RAN}; no entry is known to reach test/registry/entries.ts, and the step passes for it only because ids were named`);
     });
@@ -324,8 +324,8 @@ describe('the entries a changed package can affect (#289)', () => {
     test('a changed file no entry reaches is named wherever ids let it pass, beside whatever was chosen', () => {
       const unplaced = ['test/registry/entries.ts', 'pending-baseline.json'];
       const reached = '; no entry is known to reach test/registry/entries.ts, pending-baseline.json, and the step passes for them only because ids were named';
-      expect(choiceNote({ chosen: 4, listed: 431, left: 3, named: ['@olympus-ai/readiness'], unplaced })).toBe(`4 of 431 chosen${NOT_RUN}${reached}`);
-      expect(choiceNote({ chosen: 0, listed: 431, left: 0, named: ['@olympus-ai/benchmark'], unplaced })).toBe(`NONE CHOSEN: no registry file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}${reached}`);
+      expect(choiceNote({ chosen: 4, listed: 431, left: 3, named: ['@olympus-ai/readiness'], unchosen: [], unplaced })).toBe(`4 of 431 chosen${NOT_RUN}${reached}`);
+      expect(choiceNote({ chosen: 0, listed: 431, left: 0, named: ['@olympus-ai/benchmark'], unchosen: ['@olympus-ai/benchmark'], unplaced })).toBe(`NONE CHOSEN: no entry's own file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}${reached}`);
     });
 
     test('with only the conformance package changed, nothing chosen means a file was unplaced: every placed file chooses an entry', () => {
@@ -338,6 +338,123 @@ describe('the entries a changed package can affect (#289)', () => {
       // One no entry reaches is unplaced, and chooses none: the case the note above is written for.
       expect(unplacedChanges(['src/kit/unused.ts'], listed, reach)).toEqual(['src/kit/unused.ts']);
       expect(affectedIds(listed, reach, [], ['kit/unused.ts'])).toEqual([]);
+    });
+  });
+
+  describe('a changed package that chose no entry, beside one that did (#399)', () => {
+    const NOT_RUN = '; 3 more reach the change through another file or package and were NOT RUN HERE (--reached runs them, and full always does)';
+    const BOTH = ['@olympus-ai/readiness', '@olympus-ai/benchmark'];
+
+    test('is named beside the count, never left out because another package chose entries', () => {
+      expect(choiceNote({ chosen: 4, listed: 431, left: 0, named: BOTH, unchosen: ['@olympus-ai/benchmark'], unplaced: [] })).toBe('4 of 431 chosen; NONE CHOSEN for @olympus-ai/benchmark');
+      expect(choiceNote({ chosen: 4, listed: 431, left: 0, named: [...BOTH, '@olympus-ai/learning'], unchosen: ['@olympus-ai/benchmark', '@olympus-ai/learning'], unplaced: [] })).toBe('4 of 431 chosen; NONE CHOSEN for @olympus-ai/benchmark, @olympus-ai/learning');
+    });
+
+    test('is named before what was left to a full run and before a file no entry reaches', () => {
+      const reached = '; no entry is known to reach test/registry/entries.ts, and the step passes for it only because ids were named';
+      expect(choiceNote({ chosen: 4, listed: 431, left: 3, named: BOTH, unchosen: ['@olympus-ai/benchmark'], unplaced: ['test/registry/entries.ts'] })).toBe(`4 of 431 chosen; NONE CHOSEN for @olympus-ai/benchmark${NOT_RUN}${reached}`);
+    });
+
+    test('a change whose every package chose an entry says nothing more than its count', () => {
+      expect(choiceNote({ chosen: 4, listed: 431, left: 0, named: BOTH, unchosen: [], unplaced: [] })).toBe('4 of 431 chosen');
+    });
+  });
+
+  describe('the choosing step, from what it is given to what it decides (#399)', () => {
+    const SOURCES = withReach({
+      'registry/install.ts': "import { fixture } from './helpers/line.js';\nconst A = runtime({ id: 'I5.install' });",
+      'registry/helpers/line.ts': "export { x } from './deeper.js';",
+      'registry/helpers/deeper.ts': "const { api } = await import('@olympus-ai/api');",
+      'registry/plain.ts': "import { rule } from '../kit/assert.js';\nconst B = runtime({ id: 'I4.plain' });",
+      'registry/nested/far.ts': "import '@olympus-ai/vault';\nconst C = runtime({ id: 'I1.far' });",
+      'kit/assert.ts': 'export const rule = 1;',
+      'kit/unused.ts': 'export const nothing = 1;',
+    });
+    const LISTED = ['I5.install', 'I4.plain', 'I1.far', 'I8.registry-complete'];
+    const API = '@olympus-ai/api';
+    const VAULT = '@olympus-ai/vault';
+    const BENCHMARK = '@olympus-ai/benchmark';
+    const ADAPTERS = '@olympus-ai/adapters';
+    const ONE_LEFT = '; 1 more reach the change through another file or package and were NOT RUN HERE (--reached runs them, and full always does)';
+    const given = { listed: LISTED, sources: SOURCES, own: [] as string[], ids: [] as string[], reached: false };
+
+    test('a mixed change runs the entries one package chose and names the package that chose none', () => {
+      const decided = chooseEntries({ ...given, named: [VAULT, BENCHMARK], reachOf: { [VAULT]: [VAULT], [BENCHMARK]: [BENCHMARK] } });
+      expect(decided).toEqual({ ok: true, affected: ['I1.far'], note: `1 of 4 chosen; NONE CHOSEN for ${BENCHMARK}` });
+    });
+
+    test('an id no file holds is chosen for every change, and so counts as chosen for no package', () => {
+      const decided = chooseEntries({ ...given, listed: [...LISTED, 'I3.computed'], named: [VAULT, BENCHMARK], reachOf: { [VAULT]: [VAULT], [BENCHMARK]: [BENCHMARK] } });
+      expect(decided).toEqual({ ok: true, affected: ['I1.far', 'I3.computed'], note: `2 of 5 chosen; NONE CHOSEN for ${BENCHMARK}` });
+    });
+
+    test('a package only a helper names chose none by its own text, and is chosen for once the reached entries are asked for', () => {
+      const reachOf = { [API]: [API], [VAULT]: [VAULT] };
+      expect(chooseEntries({ ...given, named: [API, VAULT], reachOf })).toEqual({ ok: true, affected: ['I1.far'], note: `1 of 4 chosen; NONE CHOSEN for ${API}${ONE_LEFT}` });
+      expect(chooseEntries({ ...given, named: [API, VAULT], reachOf, reached: true })).toEqual({ ok: true, affected: ['I5.install', 'I1.far'], note: '2 of 4 chosen' });
+    });
+
+    test('a package reached only through a package built on it is chosen for when the reached entries are asked for, and not before', () => {
+      const reachOf = { [ADAPTERS]: [ADAPTERS, API], [VAULT]: [VAULT] };
+      expect(chooseEntries({ ...given, named: [ADAPTERS, VAULT], reachOf })).toEqual({ ok: true, affected: ['I1.far'], note: `1 of 4 chosen; NONE CHOSEN for ${ADAPTERS}${ONE_LEFT}` });
+      expect(chooseEntries({ ...given, named: [ADAPTERS, VAULT], reachOf, reached: true })).toEqual({ ok: true, affected: ['I5.install', 'I1.far'], note: '2 of 4 chosen' });
+    });
+
+    test('a change that chose nothing at all keeps the note that names every package', () => {
+      const decided = chooseEntries({ ...given, named: [BENCHMARK], reachOf: { [BENCHMARK]: [BENCHMARK] } });
+      expect(decided).toEqual({ ok: true, affected: [], note: `NONE CHOSEN: no entry's own file names ${BENCHMARK}, so no entry was chosen for this change here; only the ids named and those always run are run` });
+    });
+
+    test('a changed file no entry reaches is refused when no id was named, and nothing is chosen', () => {
+      const decided = chooseEntries({ ...given, named: [VAULT], reachOf: { [VAULT]: [VAULT] }, own: ['src/kit/unused.ts'] });
+      expect(decided).toEqual({ ok: false, affected: [], note: 'no entry is known to reach src/kit/unused.ts, and no registry id was named; name the entries the change touches' });
+    });
+
+    test('the refusal holds for a change to the conformance package alone, and when the reached entries are asked for', () => {
+      const refused = { ok: false, affected: [], note: 'no entry is known to reach src/kit/unused.ts, and no registry id was named; name the entries the change touches' };
+      expect(chooseEntries({ ...given, named: [], reachOf: {}, own: ['src/kit/unused.ts'] })).toEqual(refused);
+      expect(chooseEntries({ ...given, named: [], reachOf: {}, own: ['src/kit/unused.ts'], reached: true })).toEqual(refused);
+      expect(chooseEntries({ ...given, named: [VAULT], reachOf: { [VAULT]: [VAULT] }, own: ['src/kit/unused.ts'], reached: true })).toEqual(refused);
+    });
+
+    test('a changed package given no list of the packages built on it is refused, since what the change reaches is not known', () => {
+      const refused = { ok: false, affected: [], note: `the packages built on ${BENCHMARK} were not given, so what the change reaches is not known` };
+      expect(chooseEntries({ ...given, named: [VAULT, BENCHMARK], reachOf: { [VAULT]: [VAULT] } })).toEqual(refused);
+      expect(chooseEntries({ ...given, named: [VAULT, BENCHMARK], reachOf: { [VAULT]: [VAULT] }, reached: true })).toEqual(refused);
+    });
+
+    test('a changed package is reached by its own change even when the list of packages built on it leaves it out', () => {
+      expect(chooseEntries({ ...given, named: [VAULT], reachOf: { [VAULT]: [] }, reached: true })).toEqual({ ok: true, affected: ['I1.far'], note: '1 of 4 chosen' });
+    });
+
+    test('a package only a helper names, and nothing else, is said to be named by no entry of its own, not by no file', () => {
+      expect(chooseEntries({ ...given, named: [API], reachOf: { [API]: [API] } })).toEqual({ ok: true, affected: [], note: `NONE CHOSEN: no entry's own file names ${API}, so no entry was chosen for this change here; only the ids named and those always run are run${ONE_LEFT}` });
+    });
+
+    test('a changed file of the registry chooses the entries that reach it when the reached entries are asked for too', () => {
+      expect(chooseEntries({ ...given, named: [], reachOf: {}, own: ['src/kit/assert.ts'], reached: true })).toEqual({ ok: true, affected: ['I4.plain'], note: '1 of 4 chosen' });
+    });
+
+    test('without the reached entries, a package is chosen for by its own name alone, not by a package built on it', () => {
+      const decided = chooseEntries({ ...given, named: [ADAPTERS], reachOf: { [ADAPTERS]: [ADAPTERS, VAULT] }, own: ['src/kit/assert.ts'] });
+      expect(decided).toEqual({ ok: true, affected: ['I4.plain'], note: `1 of 4 chosen; NONE CHOSEN for ${ADAPTERS}${ONE_LEFT}` });
+    });
+
+    test('with the reached entries asked for, an id no file holds still counts as chosen for no package', () => {
+      const decided = chooseEntries({ ...given, listed: [...LISTED, 'I3.computed'], named: [VAULT, BENCHMARK], reachOf: { [VAULT]: [VAULT], [BENCHMARK]: [BENCHMARK] }, reached: true });
+      expect(decided).toEqual({ ok: true, affected: ['I1.far', 'I3.computed'], note: `2 of 5 chosen; NONE CHOSEN for ${BENCHMARK}` });
+    });
+
+    test('the same file passes once an id is named, and the note still names it', () => {
+      const decided = chooseEntries({ ...given, named: [], reachOf: {}, own: ['src/kit/unused.ts', 'src/kit/assert.ts'], ids: ['I1.far'] });
+      expect(decided.ok).toBe(true);
+      expect(decided.affected).toEqual(['I4.plain']);
+      expect(decided.note).toBe('1 of 4 chosen; no entry is known to reach src/kit/unused.ts, and the step passes for it only because ids were named');
+    });
+
+    test('a reached entry that was named is run, so it is not counted as left', () => {
+      const reachOf = { [API]: [API], [VAULT]: [VAULT] };
+      expect(chooseEntries({ ...given, named: [API, VAULT], reachOf, ids: ['I5.install'] }).note).toBe(`1 of 4 chosen; NONE CHOSEN for ${API}`);
     });
   });
 
