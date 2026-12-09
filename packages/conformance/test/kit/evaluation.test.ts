@@ -81,7 +81,7 @@ function fixture(files: Record<string, string>, workflow = steps()): EvaluationI
   }
   const workflowFile = join(dir, 'ci.yml');
   writeFileSync(workflowFile, workflow);
-  return { conformanceDir, workflowFile, workspaceNames: ['@olympus-ai/core', '@olympus-ai/vault', 'olympus-ai'] };
+  return { conformanceDir, workflowFile, workspaceNames: ['@olympus-ai/core', '@olympus-ai/vault', 'cli-app'] };
 }
 
 afterEach(() => {
@@ -111,9 +111,9 @@ describe('the registry evaluation loads no application code', () => {
     expect(evaluationProblems(fixture({ 'src/kit/helper.ts': helper }))).toEqual([
       'src/kit/helper.ts: imports @olympus-ai/vault as a value, and the evaluation would load application code',
     ]);
-    const atLoad = `export const loaded = await import('olympus-ai/cli');\n`;
+    const atLoad = `export const loaded = await import('cli-app/run');\n`;
     expect(evaluationProblems(fixture({ 'src/kit/helper.ts': atLoad }))).toEqual([
-      'src/kit/helper.ts: imports olympus-ai/cli as a value, and the evaluation would load application code',
+      'src/kit/helper.ts: imports cli-app/run as a value, and the evaluation would load application code',
     ]);
   });
 
