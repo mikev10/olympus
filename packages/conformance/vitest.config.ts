@@ -14,8 +14,9 @@ export default defineConfig({
     globalSetup: ['../sandbox/test/sweep-setup.ts'],
     include: ['test/**/*.test.ts'],
     // The registry's own entries run under vitest.config.entries.ts, which writes
-    // the shard report test/registry.test.ts reads (R78).
-    exclude: [...configDefaults.exclude, 'test/registry/**'],
+    // the shard report test/registry.test.ts reads (R78), and that file runs
+    // under vitest.config.registry.ts, which loads no application code (R81).
+    exclude: [...configDefaults.exclude, 'test/registry/**', 'test/registry.test.ts'],
     // Fixture compilation loads @types/node once per worker; allow for it.
     testTimeout: 60_000,
     hookTimeout: 60_000,

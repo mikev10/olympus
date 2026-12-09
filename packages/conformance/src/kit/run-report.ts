@@ -109,8 +109,25 @@ function isInput(path: string): boolean {
  * two different trees produce one byte stream (the `ab` + `c` / `a` + `bc`
  * collision). Sorted, so directory-read order never changes the answer.
  */
-export function packageTreeHash(dir: string): string {
-  return hashRoots(executionInputs(dir));
+export function packageTreeHash(dir: string, root: string = workspaceRoot()): string {
+  return hashRoots([...executionInputs(dir, root), lockfileRoot(root)]);
+}
+
+/** The lockfile that pins every versioned dependency of a workspace. */
+export const LOCKFILE = 'pnpm-lock.yaml';
+
+/**
+ * The workspace's lockfile, as a root input of every package's hash (R81,
+ * D-R81-06). A versioned dependency is not in any package directory, and the
+ * lockfile is what decides which version runs, so a report survives a
+ * dependency change only if this is hashed. The whole file, not the package's
+ * share of it: a change to another package's dependencies moves the hash too,
+ * which costs a re-run and never accepts a report about other bytes. A
+ * workspace with no lockfile hashes that absence under the same name.
+ */
+function lockfileRoot(root: string): HashRoot {
+  const file = join(root, LOCKFILE);
+  return { name: `root:${LOCKFILE}`, dir: root, files: existsSync(file) ? [file] : [] };
 }
 
 /**
@@ -192,12 +209,13 @@ function hashRoots(roots: readonly HashRoot[]): string {
  * mount layer.
  *
  * A workspace dependency is one resolved through the workspace rather than the
- * registry; a versioned dependency is pinned by the lockfile, which is hashed
- * separately as a root input.
+ * registry; a versioned dependency is pinned by the lockfile, which
+ * `packageTreeHash` hashes beside these as a root input (`lockfileRoot`).
  */
-function executionInputs(dir: string): Array<{ name: string; dir: string }> {
-  const byName = new Map(workspacePackages().map((pkg) => [pkg.name, pkg]));
-  const owner = workspacePackages().find((pkg) => toPosix(resolve(pkg.dir)) === toPosix(resolve(dir)));
+function executionInputs(dir: string, root: string): Array<{ name: string; dir: string }> {
+  const packages = workspacePackages(root);
+  const byName = new Map(packages.map((pkg) => [pkg.name, pkg]));
+  const owner = packages.find((pkg) => toPosix(resolve(pkg.dir)) === toPosix(resolve(dir)));
   const roots: Array<{ name: string; dir: string }> = [];
   const seen = new Set<string>();
 

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { ConformanceRunReporter } from '../../src/kit/reporter.js';
 import {
+  LOCKFILE,
   RUN_REPORT_DIR,
   RUN_REPORT_VERSION,
   assertionIdInName,
@@ -86,6 +87,25 @@ describe('packageTreeHash', () => {
     writeFileSync(join(dir, 'dist', 'index.js'), 'export const value = 1;\n');
     writeFileSync(join(dir, 'tsconfig.tsbuildinfo'), '{}');
     expect(packageTreeHash(dir)).toBe(before);
+  });
+
+  test("changes when the workspace's lockfile does, so a report does not outlive the dependency versions it ran on (#299)", () => {
+    const root = mkdtempSync(join(tmpdir(), 'tree-hash-root-'));
+    try {
+      writeFileSync(join(root, 'pnpm-workspace.yaml'), "packages:\n  - 'packages/*'\n");
+      const pkg = join(root, 'packages', 'a');
+      mkdirSync(join(pkg, 'src'), { recursive: true });
+      writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: '@olympus-ai/a', dependencies: { 'left-pad': '^1.0.0' } }));
+      writeFileSync(join(pkg, 'src', 'index.ts'), 'export const value = 1;\n');
+      const absent = packageTreeHash(pkg, root);
+      writeFileSync(join(root, LOCKFILE), "lockfileVersion: '9.0'\npackages:\n  left-pad@1.3.0: {}\n");
+      const pinned = packageTreeHash(pkg, root);
+      expect(pinned).not.toBe(absent);
+      writeFileSync(join(root, LOCKFILE), "lockfileVersion: '9.0'\npackages:\n  left-pad@1.4.0: {}\n");
+      expect(packageTreeHash(pkg, root)).not.toBe(pinned);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
