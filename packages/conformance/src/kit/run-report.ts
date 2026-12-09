@@ -355,18 +355,45 @@ export function writeShardReport(conformanceDir: string, name: string, report: C
   writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
 }
 
+/** The name CI gives the artifact that carries one shard's report. */
+export const SHARD_ARTIFACT_PREFIX = 'registry-shard-';
+
 /**
  * Every shard report under the conformance package, in name order. No
  * directory is no reports. A file that is not a report throws, as it does for
  * a package's own: nothing here is skipped for being unreadable.
+ *
+ * Two layouts. A run on one machine writes `<name>.json` here. CI downloads
+ * each shard's artifact into a directory of its own, `registry-shard-<name>/`,
+ * and that directory must hold exactly `<name>.json`, a regular file (R81,
+ * gemini-2): an artifact is whatever its job uploaded, so one that carried
+ * another shard's report, or several, would otherwise stand in for that
+ * shard's own. A directory under any other name throws.
  */
 export function readShardReports(conformanceDir: string): ShardReport[] {
   const dir = join(conformanceDir, SHARD_REPORT_DIR);
   if (!existsSync(dir)) return [];
   const out: ShardReport[] = [];
   for (const entry of readdirSync(dir).sort()) {
-    if (!entry.endsWith('.json')) throw new Error(`conformance: ${toPosix(join(dir, entry))} is not a shard report`);
-    out.push({ name: entry.slice(0, -'.json'.length), report: parseRunReport(join(dir, entry)) });
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) {
+      out.push(artifactShard(path, entry));
+      continue;
+    }
+    if (!entry.endsWith('.json')) throw new Error(`conformance: ${toPosix(path)} is not a shard report`);
+    out.push({ name: entry.slice(0, -'.json'.length), report: parseRunReport(path) });
   }
   return out;
+}
+
+/** The one report a shard's downloaded artifact may hold. */
+function artifactShard(path: string, entry: string): ShardReport {
+  const name = entry.startsWith(SHARD_ARTIFACT_PREFIX) ? entry.slice(SHARD_ARTIFACT_PREFIX.length) : '';
+  if (!isShardName(name)) throw new Error(`conformance: ${toPosix(path)} is a directory and not a shard's artifact (${SHARD_ARTIFACT_PREFIX}<name>)`);
+  const held = readdirSync(path);
+  const file = join(path, `${name}.json`);
+  if (held.length !== 1 || held[0] !== `${name}.json` || !statSync(file).isFile()) {
+    throw new Error(`conformance: the artifact of shard ${name} holds ${held.length === 0 ? 'nothing' : held.join(', ')}, where it may hold only ${name}.json`);
+  }
+  return { name, report: parseRunReport(file) };
 }
