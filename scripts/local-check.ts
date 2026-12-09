@@ -397,7 +397,7 @@ export function choiceNote(choice: Choice): string {
   // With no workspace package but the conformance package changed there is no package to name.
   const why = choice.named.length === 0
     ? `no workspace package but ${CONFORMANCE} changed, and no entry was chosen for it here; ${ran}`
-    : `no registry file names ${choice.named.join(', ')}, so no entry was chosen for this change here; ${ran}`;
+    : `no entry's own file names ${choice.named.join(', ')}, so no entry was chosen for this change here; ${ran}`;
   return `NONE CHOSEN: ${why}${rest}${unreached}`;
 }
 

@@ -311,8 +311,8 @@ describe('the entries a changed package can affect (#289)', () => {
       expect(choiceNote({ chosen: 11, listed: 431, left: 3, named: ['@olympus-ai/readiness'], unchosen: [], unplaced: [] })).toBe(`11 of 431 chosen${NOT_RUN}`);
     });
 
-    test('a changed package no registry file names is said by name, with what is run for it', () => {
-      expect(choiceNote({ chosen: 0, listed: 431, left: 3, named: ['@olympus-ai/benchmark'], unchosen: ['@olympus-ai/benchmark'], unplaced: [] })).toBe(`NONE CHOSEN: no registry file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}${NOT_RUN}`);
+    test('a changed package that no entry names in its own file is said by name, with what is run for it', () => {
+      expect(choiceNote({ chosen: 0, listed: 431, left: 3, named: ['@olympus-ai/benchmark'], unchosen: ['@olympus-ai/benchmark'], unplaced: [] })).toBe(`NONE CHOSEN: no entry's own file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}${NOT_RUN}`);
     });
 
     test('a change to the conformance package alone names that package, never an empty list of packages', () => {
@@ -325,7 +325,7 @@ describe('the entries a changed package can affect (#289)', () => {
       const unplaced = ['test/registry/entries.ts', 'pending-baseline.json'];
       const reached = '; no entry is known to reach test/registry/entries.ts, pending-baseline.json, and the step passes for them only because ids were named';
       expect(choiceNote({ chosen: 4, listed: 431, left: 3, named: ['@olympus-ai/readiness'], unchosen: [], unplaced })).toBe(`4 of 431 chosen${NOT_RUN}${reached}`);
-      expect(choiceNote({ chosen: 0, listed: 431, left: 0, named: ['@olympus-ai/benchmark'], unchosen: ['@olympus-ai/benchmark'], unplaced })).toBe(`NONE CHOSEN: no registry file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}${reached}`);
+      expect(choiceNote({ chosen: 0, listed: 431, left: 0, named: ['@olympus-ai/benchmark'], unchosen: ['@olympus-ai/benchmark'], unplaced })).toBe(`NONE CHOSEN: no entry's own file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}${reached}`);
     });
 
     test('with only the conformance package changed, nothing chosen means a file was unplaced: every placed file chooses an entry', () => {
@@ -402,7 +402,7 @@ describe('the entries a changed package can affect (#289)', () => {
 
     test('a change that chose nothing at all keeps the note that names every package', () => {
       const decided = chooseEntries({ ...given, named: [BENCHMARK], reachOf: { [BENCHMARK]: [BENCHMARK] } });
-      expect(decided).toEqual({ ok: true, affected: [], note: `NONE CHOSEN: no registry file names ${BENCHMARK}, so no entry was chosen for this change here; only the ids named and those always run are run` });
+      expect(decided).toEqual({ ok: true, affected: [], note: `NONE CHOSEN: no entry's own file names ${BENCHMARK}, so no entry was chosen for this change here; only the ids named and those always run are run` });
     });
 
     test('a changed file no entry reaches is refused when no id was named, and nothing is chosen', () => {
@@ -425,6 +425,10 @@ describe('the entries a changed package can affect (#289)', () => {
 
     test('a changed package is reached by its own change even when the list of packages built on it leaves it out', () => {
       expect(chooseEntries({ ...given, named: [VAULT], reachOf: { [VAULT]: [] }, reached: true })).toEqual({ ok: true, affected: ['I1.far'], note: '1 of 4 chosen' });
+    });
+
+    test('a package only a helper names, and nothing else, is said to be named by no entry of its own, not by no file', () => {
+      expect(chooseEntries({ ...given, named: [API], reachOf: { [API]: [API] } })).toEqual({ ok: true, affected: [], note: `NONE CHOSEN: no entry's own file names ${API}, so no entry was chosen for this change here; only the ids named and those always run are run${ONE_LEFT}` });
     });
 
     test('a changed file of the registry chooses the entries that reach it when the reached entries are asked for too', () => {
