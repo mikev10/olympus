@@ -64,6 +64,7 @@ export {
   semgrepParts,
   SOURCE_EXTENSIONS,
   sourceInterpreter,
+  sourceInterpreters,
   SECRET_SCAN_IMAGE,
   SECRET_SCANNER,
   secretFingerprint,

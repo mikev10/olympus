@@ -81,7 +81,7 @@ test('a source file Semgrep parses under its own name keeps it, and any other is
   for (const [path, name] of [
     ['src/mod.mts', 'src/mod.mts.ts'], ['legacy.cts', 'legacy.cts.ts'], ['src/UP.TS', 'src/UP.TS.ts'], ['b.Js', 'b.Js.js'], ['m.MJS', 'm.MJS.mjs'],
     ['x.CJS', 'x.CJS.cjs'], ['v.TSX', 'v.TSX.tsx'], ['w.JSX', 'w.JSX.jsx'], ['T.PY', 'T.PY.py'], ['M.MTS', 'M.MTS.ts'], ['c.CTS', 'c.CTS.ts'],
-  ] as const) expect(semgrepParsedAs(path, '#!/usr/bin/env python3'), path).toBe(name);
+  ] as const) expect(semgrepParsedAs(path, ''), path).toBe(name);
 });
 
 test('a script named by its first line is given the extension of its interpreter, whatever extension it has', () => {
@@ -94,6 +94,33 @@ test('a script named by its first line is given the extension of its interpreter
   }
   // A file that names no interpreter is not source by its first line, and is not renamed.
   expect(semgrepParsedAs('bin/run', '#!/bin/sh')).toBeUndefined();
+});
+
+// R93 review, codex-1 and gemini-1: a word under env may be an option's operand, so a line that names interpreters of two languages names none.
+test('a first line that names interpreters of two languages, or a name and a first line of different languages, has no name to give', () => {
+  for (const line of ['#!/usr/bin/env -S -u node python3', '#!/usr/bin/env -S -u python3 node', '#!/usr/bin/env -u pypy3 deno']) {
+    expect(semgrepParsedAs('bin/tool', line), line).toBeNull();
+  }
+  // R93 review, codex-2 and gemini-3: run directly, the file runs as its first line says, whatever its extension.
+  expect(semgrepParsedAs('bin/tool.js', '#!/usr/bin/env python3')).toBeNull();
+  expect(semgrepParsedAs('bin/tool.py', '#!/usr/bin/env node')).toBeNull();
+  expect(semgrepParsedAs('bin/tool.MTS', '#!/usr/bin/python3')).toBeNull();
+  // Two runners of one language: a TypeScript runner names it .ts, which parses JavaScript too.
+  expect(semgrepParsedAs('bin/tool', '#!/usr/bin/env -S -u node tsx')).toBe('bin/tool.ts');
+  expect(semgrepParsedAs('bin/tool.ts', '#!/usr/bin/env node')).toBeUndefined();
+  expect(semgrepParsedAs('bin/tool.mts', '#!/usr/bin/env -S deno run')).toBe('bin/tool.mts.ts');
+  expect(semgrepParsedAs('tool.py', '#!/usr/bin/env python3')).toBeUndefined();
+});
+
+// R93 review, gemini-2: env's long form of -S, and -S at the end of a cluster of short options.
+test('a first line names source through --split-string= and -S joined to other short options', () => {
+  for (const [line, interpreter] of [
+    ['#!/usr/bin/env --split-string=python3', 'python3'], ['#!/usr/bin/env -iSnode', 'node'], ['#!/usr/bin/env -vSpython3', 'python3'],
+    ['#!/usr/bin/env -iS node', 'node'], ['#!/usr/bin/env "--split-string=deno run"', 'deno'],
+  ] as const) {
+    expect(sourceInterpreter(line), line).toBe(interpreter);
+    expect(namesSourceInterpreter(line), line).toBe(true);
+  }
 });
 
 test('the interpreter a first line names is the first word that names one, under env as namesSourceInterpreter reads it', () => {

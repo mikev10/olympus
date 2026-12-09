@@ -389,10 +389,31 @@ test('a name the copy already holds, in any case, or that two files would both b
 });
 
 test('a name the file system will not give is refused naming the file, never thrown', async () => {
-  const under = { ...SPLIT, parsedAs: (path: string) => (path.endsWith('.mts') ? `${path}/inside.ts` : undefined) };
-  const { outcome } = await scanWith({ 'src/c.mts': 'x\n' }, staged(under, [], []), RULES);
+  // Longer than any file system takes for one name.
+  const long = { ...SPLIT, parsedAs: (path: string) => (path.endsWith('.mts') ? `${path}${'x'.repeat(300)}.ts` : undefined) };
+  const { outcome } = await scanWith({ 'src/c.mts': 'x\n' }, staged(long, [], []), RULES);
   expect(outcome).toMatchObject({ ok: false, at: 'provision' });
-  if (!outcome.ok) expect(outcome.reason).toContain('could not name src/c.mts src/c.mts/inside.ts for its language rules');
+  if (!outcome.ok) expect(outcome.reason).toContain('could not name src/c.mts src/c.mts');
+});
+
+// R93 review, codex-1, codex-2, gemini-1, gemini-3: a file whose language the runtime cannot name is refused.
+test('a source file the scanner can give no name is refused naming the file, and each is asked with its first line', async () => {
+  const asked: Array<readonly [string, string]> = [];
+  const none = { ...SPLIT, parsedAs: (path: string, line: string) => { asked.push([path, line]); return path.endsWith('.js') ? null : undefined; } };
+  const { outcome, trees } = await scanWith({ 'src/a.ts': 'export {};\n', 'tool.js': '#!/usr/bin/env python3\neval(input())\n' }, staged(none, [], []), RULES);
+  expect(outcome).toMatchObject({ ok: false, at: 'provision' });
+  if (!outcome.ok) expect(outcome.reason).toContain('could not give tool.js a name its language rules parse as the language it runs as');
+  expect(trees).toEqual([]);
+  // A file named as source by its extension is asked with its first line too, and the refusal is at the first it cannot name.
+  expect(asked).toEqual([['src/a.ts', 'export {};'], ['tool.js', '#!/usr/bin/env python3']]);
+});
+
+// R93 review, gemini-7: the clash check is of the file's own directory, so a name in another is refused.
+test("a name outside the file's own directory is refused naming the file", async () => {
+  const elsewhere = { ...SPLIT, parsedAs: (path: string) => (path.endsWith('.mts') ? `other/${path}.ts` : undefined) };
+  const { outcome } = await scanWith({ 'src/c.mts': 'x\n' }, staged(elsewhere, [], []), RULES);
+  expect(outcome).toMatchObject({ ok: false, at: 'provision' });
+  if (!outcome.ok) expect(outcome.reason).toContain('could not give src/c.mts the name other/src/c.mts.ts: it is not in the directory that holds the file');
 });
 
 test('the findings of both scans are joined', async () => {

@@ -4,7 +4,7 @@
  * The line runs every security check through it, at the base and at
  * `verify`, and records the egress it returns.
  */
-import { cp, mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, relative, sep } from 'node:path';
 import { namesSourceInterpreter, SCAN_SET_ASIDE_DIR, SOURCE_EXTENSIONS, type ScannedSecret, type SecurityScanner } from '@olympus-ai/adapters';
 import type { CheckResult, Finding, SecurityCheckSpec } from '@olympus-ai/integrity';
@@ -392,9 +392,15 @@ type Given = ReadonlyMap<string, string>;
  * (gemini-5). A rename the file system refuses is refused naming the file,
  * never thrown: a copy that could not be changed was not scanned as it
  * must be (I5).
+ *
+ * `parsedAs` is asked with each file's first line, whatever its name: run
+ * directly, a file runs as that line says (R93 review, codex-2, gemini-3). A
+ * link is asked with none, since the line would be its target's. A file it
+ * can give no name, and a name outside the file's own directory, which the
+ * clash check does not see, are refused naming the file (R93 review,
+ * gemini-7).
  */
-async function nameForLanguage(scanner: SecurityScanner, tree: string, source: readonly string[], parsedAs: (path: string, firstLine: string) => string | undefined): Promise<{ readonly refused: string } | { readonly given: Given }> {
-  const known = new Set(SOURCE_EXTENSIONS);
+async function nameForLanguage(scanner: SecurityScanner, tree: string, source: readonly string[], parsedAs: (path: string, firstLine: string) => string | null | undefined): Promise<{ readonly refused: string } | { readonly given: Given }> {
   const given = new Map<string, string>();
   // Each directory's names by lower case: the name, and the file given it where the runtime gave it.
   const held = new Map<string, Map<string, { readonly name: string; readonly to?: string }>>();
@@ -404,11 +410,22 @@ async function nameForLanguage(scanner: SecurityScanner, tree: string, source: r
     return names;
   };
   for (const path of source) {
-    // A file named as source by its extension is named for it, and its first line is not read: it may be a link.
-    const line = known.has(extname(path).toLowerCase()) ? '' : await firstLine(join(tree, ...path.split('/')));
+    const at = join(tree, ...path.split('/'));
+    let line: string;
+    try {
+      line = (await lstat(at)).isSymbolicLink() ? '' : await firstLine(at);
+    } catch (error) {
+      return { refused: `${named(scanner)}'s copy of the tree could not read the first line of ${path}: ${describe(error)}` };
+    }
     const name = parsedAs(path, line);
     if (name === undefined) continue;
+    if (name === null) {
+      return { refused: `${named(scanner)} could not give ${path} a name its language rules parse as the language it runs as: its name and its first line name different languages, or its first line names interpreters of more than one` };
+    }
     const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    if ((name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : '') !== dir) {
+      return { refused: `${named(scanner)}'s copy of the tree could not give ${path} the name ${name}: it is not in the directory that holds the file` };
+    }
     const base = name.slice(name.lastIndexOf('/') + 1);
     const names = await heldIn(dir);
     const clash = names.get(base.toLowerCase());
