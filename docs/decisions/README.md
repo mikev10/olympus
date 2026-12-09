@@ -93,11 +93,13 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R39.md](R39.md) | R39: Tests that cannot pass by accident |
 | [R40.md](R40.md) | R40: Admission enforces the readiness ceiling |
 | [R41.md](R41.md) | A-R41-01: what R41 builds, and the contract changes it opens with<br>D-R41-01: the boundary, and every assumption, before any code<br>D-R41-02: an unreferenced bundle is unjudged, not failed<br>D-R41-03: what was decided while building<br>D-R41-04: what the external review changed<br>D-R41-05: the name scan is held to R80's proof<br>D-R41-06: the deterministic benchmark's committed result gains the two causes |
+| [R42.md](R42.md) | A-R42-01: what R42 builds, and what proves it done<br>D-R42-01: the boundary, and every assumption, before any code<br>D-R42-02: the choices the entry left open<br>D-R42-03: what was decided while building<br>D-R42-04: what GitHub answered, and what the unit does with it<br>D-R42-05: each registry entry, shown failing with its behaviour removed<br>D-R42-06: what the external review changed |
 | [R43.md](R43.md) | A-R43-01: what R43 builds, and what proves it done<br>D-R43-01: the boundary, and every assumption, before any code<br>D-R43-02: the choices the entry left open<br>D-R43-03: what was decided while building |
 | [R44.md](R44.md) | A-R44-01: R44 splits, and what R44a opens with |
 | [R44a.md](R44a.md) | R44a: What a drafted check may be judged by |
 | [R44b.md](R44b.md) | R44b: What the critic and the test drafter are told |
 | [R45.md](R45.md) | A-R45-01: what R45 builds, and the contract changes it opens with<br>D-R45-02: this repository's own lockfile is not R45's to install<br>D-R45-03: what was decided while building |
+| [R46.md](R46.md) | A-R46-01: one version for everything published, and a rehearsal before `5.0.0` |
 | [R47.md](R47.md) | A-R47-01: what R47 builds, and the contract changes it opens with |
 | [R52.md](R52.md) | R52: The driver's CLI is current, and Code Mode is off |
 | [R53.md](R53.md) | R53: Harness integrity: the agent CLI by content, the image in evidence<br>A-R53-02: one build of a tag at a time (#231) |
@@ -115,6 +117,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R66.md](R66.md) | R66 — The relay meters what it forwards, and starts on Windows |
 | [R67.md](R67.md) | R67: Committed directories named like dependency trees are judged or refused |
 | [R68.md](R68.md) | R68: Instruction files loaded during tool use are covered |
+| [R69.md](R69.md) | D-R69-01: what R69 builds, and what proves it done<br>D-R69-02: assumptions, each verified<br>D-R69-04, D-R69-05: the choices the entry left open<br>D-R69-06: what was shown failing<br>D-R69-07: the libraries the copied interpreter links against |
 | [R70.md](R70.md) | A-R70-01: what R70 builds, and what proves it done |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |

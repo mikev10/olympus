@@ -20,7 +20,8 @@ The repository's dependencies are installed in your working directory, and
 you can run commands there. There is no network, so nothing more can be
 installed. Before you finish, run the acceptance tests with the repository's
 own test runner, for example `npx vitest run` in a repository that uses
-vitest. If a test fails, read why, fix your change, and run the tests again.
+vitest, or `.venv/bin/python -m pytest` in a Python repository, whose
+dependencies are installed in `.venv`. If a test fails, read why, fix your change, and run the tests again.
 Do not stop while a test fails that your change can make pass.
 
 ## What you must not do

@@ -80,7 +80,7 @@ node scripts/unit-status.ts
 | R39 | Tests that cannot pass by accident | M2 | P10, P11, R1, I1b | done |
 | R40 | Admission enforces the readiness ceiling | M2 | R1, P4, P14, R36b | done |
 | R41 | The enforcement record: order, completeness, and what it may hold | M2 | P1, P14, R2, R37 | done |
-| R42 | Getting-started docs and readable readiness | M2 | R35, R36b | **open** |
+| R42 | Getting-started docs and readable readiness | M2 | R35, R36b | done |
 | R43 | Readiness installs from manifests, with granted hosts | M2 | R1, R29, R34, R40 | done |
 | R44a | What a drafted check may be judged by | M2 | P7, R19, R60 | done |
 | R44b | What the critic and the test drafter are told | M2 | R7, R8b, R19 | done |
@@ -108,7 +108,7 @@ node scripts/unit-status.ts
 | R66 | The relay meters what it forwards, and starts on Windows | M2 | P13, R6, R26, R38, R56 | done |
 | R67 | Committed directories named like dependency trees are judged or refused | M2 | R17, R34 | done |
 | R68 | Instruction files loaded during tool use are covered | M2 | R24, R38, R52 | done |
-| R69 | A Python build runs its tests in its own sandbox | M2 | R29, R57 | **open** |
+| R69 | A Python build runs its tests in its own sandbox | M2 | R29, R57 | done |
 | R70 | The benchmark can tell two critics apart, and a real model builds | M2 | R7, R19, R54 | **open** |
 | R71 | A committed benchmark result is bound to the run that produced it | M2 | R7, R38, R54 | **open** |
 | R72 | The Codex driver's tiers, chosen by the benchmark | M2 | P13, R7, R14, R26, R70 | **open** |
@@ -126,7 +126,7 @@ node scripts/unit-status.ts
 | R84 | The install runs pnpm 12, and the line runs on this repository | M2 | R45 | done |
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path | M2 | R83 | done |
 | R86 | The paid benchmark run takes its harness and its cap from the base branch | M2 | R78 | **open** |
-| R87 | The nightly audit's sandbox asks the advisory host and nothing else | M2 | R84 | **open** |
+| R87 | The nightly audit's sandbox asks the advisory host and nothing else | M2 | R84 | done |
 | R88 | Hosts a build or a generation step may reach, granted by policy | M2 | R43, R34 | **open** |
 | R89 | The install refuses a file where a dependency tree belongs | M2 | R43 | **open** |
 | R90 | The example run grants planning, so `--draft-plan` works on a first run | M2 | R5a, R64 | done |
