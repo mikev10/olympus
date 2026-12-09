@@ -1,3 +1,19 @@
+# External review of R89, codex, 2026-12-09
+
+The codex family's review of R89 (the install's plan refuses a file where a dependency tree belongs), as the runner wrote it. The triage is `2026-12-09-R89-file-where-a-tree-belongs-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 (the merge-unit ledger read without a lock) paired with gemini-5; codex-2 (`site-packages` uncovered) with gemini-4.2; codex-3 (five paths named) with gemini-6 and gemini-4.3. Codex's closing note on the framing (a `docs/.venv` file in an npm repository refused) is gemini-1's finding, which codex labelled a tradeoff rather than numbering.
+- **Date:** 2026-12-09
+- **Bundle:** `2026-12-09-R89-file-where-a-tree-belongs-review-bundle.txt`, SHA-256 `e0e59620ea3882f95e79bff3fc91f50a12135c64dc0fc7e189184ef3ee9f4fec`, base `993e979` (`reviewed/R42`), head `ce82cf8` (the R89 branch as shipped, with v2 merged in). It held the changeset, the merge-unit skill, the README, and five source and test files; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and the lockfile were excluded. Prompt: `2026-12-09-R89-file-where-a-tree-belongs-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated it had no prior project context and performed no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2 (by mutation), 6 and 7 answered; items 3, 4 and 5 not answered as separate findings (item 4 dismissed in one line under sound mechanisms).
+- **Citations:** line numbers are positions in the bundle's new side, not in the repository, and were treated as hints.
+
+---
+
 BASE: reviewed/R42
 HEAD: ce82cf8
 packages/readiness/test/faults.test.ts

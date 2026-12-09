@@ -1,3 +1,19 @@
+# External review of R89, gemini, 2026-12-09
+
+The gemini family's review of R89 (the install's plan refuses a file where a dependency tree belongs), as the runner wrote it. The triage is `2026-12-09-R89-file-where-a-tree-belongs-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition. The pre-run listing is the manifest's `cleanRoom`. `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, and not a name Google's API service reported.
+- **Cross-family agreement:** gemini-5 (the merge-unit skill; its third point is codex-1), gemini-4.2 (codex-2), gemini-4.3 and gemini-6 (codex-3) were raised by both; gemini-1 matches codex's closing note on the framing. gemini-2, gemini-3, gemini-4.1, and gemini-5's first two points were raised by gemini alone.
+- **Date:** 2026-12-09
+- **Bundle:** `2026-12-09-R89-file-where-a-tree-belongs-review-bundle.txt`, SHA-256 `e0e59620ea3882f95e79bff3fc91f50a12135c64dc0fc7e189184ef3ee9f4fec`, base `993e979` (`reviewed/R42`), head `ce82cf8` (the R89 branch as shipped, with v2 merged in). It held the changeset, the merge-unit skill, the README, and five source and test files; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and the lockfile were excluded. Prompt: `2026-12-09-R89-file-where-a-tree-belongs-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated it had no prior context and performed no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 4, 6 and 7 answered; items 3 and 5 not answered as separate findings. The four echo lines were given without their `BASE:` and `HEAD:` labels; the runner verified them.
+- **Citations:** line numbers are positions in the bundle's new side, not in the repository, and were treated as hints.
+
+---
+
 reviewed/R42
 ce82cf8
 packages/readiness/test/faults.test.ts
