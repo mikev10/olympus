@@ -382,13 +382,13 @@ export interface Choice {
   /** The changed files of the conformance package no entry is known to reach (`unplacedChanges`). */
   readonly unplaced: readonly string[];
   /**
-   * How many files of the conformance package changed (#426). Absent where
-   * the caller did not count them, and the note then reads as it did when
-   * that package was the only change that reached it with no package named.
+   * How many files of the conformance package changed (#426). Required, so a
+   * caller cannot leave it out and have the note say that package changed
+   * when it did not (review of #426, gemini-4).
    */
-  readonly own?: number;
-  /** The changed files no workspace package holds (`outsidePackages`); absent, none (#426). */
-  readonly outside?: readonly string[];
+  readonly own: number;
+  /** The changed files no workspace package holds (`outsidePackages`), #426. Required, so none is left out of the note by omission. */
+  readonly outside: readonly string[];
 }
 
 /**
@@ -414,7 +414,7 @@ const NAMED_OUTSIDE = 5;
  * files outside every workspace package, for which no entry is chosen (#426).
  */
 export function choiceNote(choice: Choice): string {
-  const outside = choice.outside ?? [];
+  const { outside } = choice;
   const more = outside.length > NAMED_OUTSIDE ? ` and ${String(outside.length - NAMED_OUTSIDE)} more` : '';
   const stray = outside.length === 0 ? '' : `; ${String(outside.length)} changed file(s) outside every workspace package chose no entry: ${outside.slice(0, NAMED_OUTSIDE).map(shown).join(', ')}${more}`;
   const rest = choice.left === 0 ? '' : `; ${String(choice.left)} more reach the change through another file or package and were NOT RUN HERE (--reached runs them, and full always does)`;
@@ -463,8 +463,8 @@ export interface ChoiceInputs {
   readonly ids: readonly string[];
   /** Whether the entries that reach the change through another file or package are run too (`--reached`). */
   readonly reached: boolean;
-  /** The changed files no workspace package holds (`outsidePackages`); absent, none (#426). */
-  readonly outside?: readonly string[];
+  /** The changed files no workspace package holds (`outsidePackages`), #426. Required, so none is left out of the note by omission. */
+  readonly outside: readonly string[];
 }
 
 /**
@@ -477,8 +477,7 @@ export interface ChoiceInputs {
  * entry is known to reach refuses the step unless ids were named (#364).
  */
 export function chooseEntries(inputs: ChoiceInputs): { ok: boolean; affected: string[]; note: string } {
-  const { listed, sources, named, reachOf, own, ids, reached } = inputs;
-  const outside = inputs.outside ?? [];
+  const { listed, sources, named, reachOf, own, ids, reached, outside } = inputs;
   const ownSources = own.filter((p) => p.startsWith('src/')).map((p) => p.slice('src/'.length));
   const unplaced = unplacedChanges(own, listed, sources);
   if (unplaced.length > 0 && ids.length === 0) {

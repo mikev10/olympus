@@ -489,16 +489,16 @@ describe('the entries a changed package can affect (#289)', () => {
     });
 
     test('entries chosen for a changed package are counted, with what was left to a full run', () => {
-      expect(choiceNote({ chosen: 11, listed: 431, left: 0, named: ['@olympus-ai/readiness'], unchosen: [], unplaced: [] })).toBe('11 of 431 chosen');
-      expect(choiceNote({ chosen: 11, listed: 431, left: 3, named: ['@olympus-ai/readiness'], unchosen: [], unplaced: [] })).toBe(`11 of 431 chosen${NOT_RUN}`);
+      expect(choiceNote({ chosen: 11, listed: 431, left: 0, named: ['@olympus-ai/readiness'], unchosen: [], unplaced: [], own: 0, outside: [] })).toBe('11 of 431 chosen');
+      expect(choiceNote({ chosen: 11, listed: 431, left: 3, named: ['@olympus-ai/readiness'], unchosen: [], unplaced: [], own: 0, outside: [] })).toBe(`11 of 431 chosen${NOT_RUN}`);
     });
 
     test('a changed package that no entry names in its own file is said by name, with what is run for it', () => {
-      expect(choiceNote({ chosen: 0, listed: 431, left: 3, named: ['@olympus-ai/benchmark'], unchosen: ['@olympus-ai/benchmark'], unplaced: [] })).toBe(`NONE CHOSEN: no entry's own file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}${NOT_RUN}`);
+      expect(choiceNote({ chosen: 0, listed: 431, left: 3, named: ['@olympus-ai/benchmark'], unchosen: ['@olympus-ai/benchmark'], unplaced: [], own: 0, outside: [] })).toBe(`NONE CHOSEN: no entry's own file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}${NOT_RUN}`);
     });
 
     test('a change to the conformance package alone names that package, never an empty list of packages', () => {
-      const note = choiceNote({ chosen: 0, listed: 431, left: 0, named: [], unchosen: [], unplaced: ['test/registry/entries.ts'] });
+      const note = choiceNote({ chosen: 0, listed: 431, left: 0, named: [], unchosen: [], unplaced: ['test/registry/entries.ts'], own: 1, outside: [] });
       expect(note).not.toContain('names ,');
       expect(note).toBe(`NONE CHOSEN: no workspace package but @olympus-ai/conformance changed, and no entry was chosen for it here; ${RAN}; no entry is known to reach test/registry/entries.ts, and the step passes for it only because ids were named`);
     });
@@ -506,8 +506,8 @@ describe('the entries a changed package can affect (#289)', () => {
     test('a changed file no entry reaches is named wherever ids let it pass, beside whatever was chosen', () => {
       const unplaced = ['test/registry/entries.ts', 'pending-baseline.json'];
       const reached = '; no entry is known to reach test/registry/entries.ts, pending-baseline.json, and the step passes for them only because ids were named';
-      expect(choiceNote({ chosen: 4, listed: 431, left: 3, named: ['@olympus-ai/readiness'], unchosen: [], unplaced })).toBe(`4 of 431 chosen${NOT_RUN}${reached}`);
-      expect(choiceNote({ chosen: 0, listed: 431, left: 0, named: ['@olympus-ai/benchmark'], unchosen: ['@olympus-ai/benchmark'], unplaced })).toBe(`NONE CHOSEN: no entry's own file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}${reached}`);
+      expect(choiceNote({ chosen: 4, listed: 431, left: 3, named: ['@olympus-ai/readiness'], unchosen: [], unplaced, own: 1, outside: [] })).toBe(`4 of 431 chosen${NOT_RUN}${reached}`);
+      expect(choiceNote({ chosen: 0, listed: 431, left: 0, named: ['@olympus-ai/benchmark'], unchosen: ['@olympus-ai/benchmark'], unplaced, own: 1, outside: [] })).toBe(`NONE CHOSEN: no entry's own file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}${reached}`);
     });
 
     test('with only the conformance package changed, nothing chosen means a file was unplaced: every placed file chooses an entry', () => {
@@ -528,17 +528,17 @@ describe('the entries a changed package can affect (#289)', () => {
     const BOTH = ['@olympus-ai/readiness', '@olympus-ai/benchmark'];
 
     test('is named beside the count, never left out because another package chose entries', () => {
-      expect(choiceNote({ chosen: 4, listed: 431, left: 0, named: BOTH, unchosen: ['@olympus-ai/benchmark'], unplaced: [] })).toBe('4 of 431 chosen; NONE CHOSEN for @olympus-ai/benchmark');
-      expect(choiceNote({ chosen: 4, listed: 431, left: 0, named: [...BOTH, '@olympus-ai/learning'], unchosen: ['@olympus-ai/benchmark', '@olympus-ai/learning'], unplaced: [] })).toBe('4 of 431 chosen; NONE CHOSEN for @olympus-ai/benchmark, @olympus-ai/learning');
+      expect(choiceNote({ chosen: 4, listed: 431, left: 0, named: BOTH, unchosen: ['@olympus-ai/benchmark'], unplaced: [], own: 0, outside: [] })).toBe('4 of 431 chosen; NONE CHOSEN for @olympus-ai/benchmark');
+      expect(choiceNote({ chosen: 4, listed: 431, left: 0, named: [...BOTH, '@olympus-ai/learning'], unchosen: ['@olympus-ai/benchmark', '@olympus-ai/learning'], unplaced: [], own: 0, outside: [] })).toBe('4 of 431 chosen; NONE CHOSEN for @olympus-ai/benchmark, @olympus-ai/learning');
     });
 
     test('is named before what was left to a full run and before a file no entry reaches', () => {
       const reached = '; no entry is known to reach test/registry/entries.ts, and the step passes for it only because ids were named';
-      expect(choiceNote({ chosen: 4, listed: 431, left: 3, named: BOTH, unchosen: ['@olympus-ai/benchmark'], unplaced: ['test/registry/entries.ts'] })).toBe(`4 of 431 chosen; NONE CHOSEN for @olympus-ai/benchmark${NOT_RUN}${reached}`);
+      expect(choiceNote({ chosen: 4, listed: 431, left: 3, named: BOTH, unchosen: ['@olympus-ai/benchmark'], unplaced: ['test/registry/entries.ts'], own: 1, outside: [] })).toBe(`4 of 431 chosen; NONE CHOSEN for @olympus-ai/benchmark${NOT_RUN}${reached}`);
     });
 
     test('a change whose every package chose an entry says nothing more than its count', () => {
-      expect(choiceNote({ chosen: 4, listed: 431, left: 0, named: BOTH, unchosen: [], unplaced: [] })).toBe('4 of 431 chosen');
+      expect(choiceNote({ chosen: 4, listed: 431, left: 0, named: BOTH, unchosen: [], unplaced: [], own: 0, outside: [] })).toBe('4 of 431 chosen');
     });
   });
 
@@ -558,7 +558,7 @@ describe('the entries a changed package can affect (#289)', () => {
     const BENCHMARK = '@olympus-ai/benchmark';
     const ADAPTERS = '@olympus-ai/adapters';
     const ONE_LEFT = '; 1 more reach the change through another file or package and were NOT RUN HERE (--reached runs them, and full always does)';
-    const given = { listed: LISTED, sources: SOURCES, own: [] as string[], ids: [] as string[], reached: false };
+    const given = { listed: LISTED, sources: SOURCES, own: [] as string[], ids: [] as string[], reached: false, outside: [] as string[] };
 
     test('a mixed change runs the entries one package chose and names the package that chose none', () => {
       const decided = chooseEntries({ ...given, named: [VAULT, BENCHMARK], reachOf: { [VAULT]: [VAULT], [BENCHMARK]: [BENCHMARK] } });
