@@ -1,0 +1,132 @@
+The code under review is in the file
+`2026-12-10-R104-admission-base-reads-review-bundle.txt` (SHA-256 6cfdb7e84a46bf770f628c71f4a5a6b8f43cf4638363199ea121abf00a9d33cc) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing how a run's admission handles an error while it reads the
+base tree it has just written, in a TypeScript project. You have the source and
+nothing else — no design documents, no author reasoning, no prior version, no
+conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that takes a request to change a repository and
+carries it through a fixed line of stations to merged code. Admission
+(`admitRun` in packages/api/src/run.ts) is the first step: it writes the tree
+of the requested base commit to disk as the run's "base", copies the run's
+admitted artifact files over it, and then reads the base several times (a walk
+for dependency-tree directories, a digest, an install plan, the binding of
+suite and property checks to the base's test framework, stack detection, and
+reading repository instruction files) before anything is recorded or spent.
+Each read that finds a problem discards the run's directories and returns a
+refusal. This change makes each of those reads, when it throws instead,
+discard the run and return a refusal naming the read, through one helper
+(`readBase`), where before the error left admission with no reason and the
+base stayed on disk. It also adds one runtime conformance assertion and one
+package test that injects a fault into each read.
+
+It must hold against a capable, motivated party trying to get a run admitted
+over a base the runtime could not fully read, or to leave the runtime's
+workspace store holding a base that no admitted run owns. Assume no deceptive
+intent — only that the easiest path gets taken.
+
+That party controls the request (which files it names as artifacts, the base
+commit it names), the contents of that commit's tree, and the files in the
+working folder the artifacts are read from. It does not control the host's
+file system faults, the components the runtime is wired with — the Vault, the
+workspace store, the sandbox provider, the drivers, and the installers and
+scanners are runtime-selected and trusted, even where a function takes one as
+an argument — and it does not control code running inside the runtime's own
+process.
+
+The invariants at stake:
+
+- Fail closed. A missing check, an absent capability, an unsupported stack, or
+  a shrunken suite is a refusal — never a silent degrade, never a warning that
+  lets the run continue.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. Documentation asserting a subsystem is wired is not
+  evidence that it is.
+
+The mechanisms that matter most:
+
+- `readBase` and the `fromBase` closure in `admitRun`: what is caught, the
+  order of discarding and returning, and what the refusal carries.
+- Which reads of the base between the snapshot and the admission record go
+  through it, and which do not (the check for an existing drafts directory is
+  left unwrapped on the claim that it cannot throw).
+- The overlay's `named` wrapper in `overlayArtifacts`, which prefixes a thrown
+  error with the artifact's path.
+- The two tests: the registry assertion in
+  packages/conformance/src/registry/base-reads.ts, which builds commits that
+  make the overlay throw, and packages/api/test/admission-base-reads.test.ts,
+  which replaces modules with `vi.mock` to throw from each read in turn.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+> a throw after admission, which the line's own stations handle; what R97 and
+> R103 change about how artifacts are read; removing directories an earlier
+> crash left behind.
+
+R97 and R103 are earlier changes to how admission reads the artifact files
+from the working folder (containment, size, and count bounds); "R" ids here
+name pieces of work and mean nothing further to you. Absent work listed here
+is not a defect.
+
+THE QUESTION
+
+How would that party get a run admitted, or a base left on disk, by making a
+read of the base fail, partly fail, or throw at a point this change does not
+cover? And for the two tests: which realistic change to admission would leave
+each passing while a read's error again escapes or a base is again left
+behind, and which harmless change would make either fail or hang, so that
+weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

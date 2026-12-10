@@ -1,0 +1,1291 @@
+BASE: reviewed/R81
+HEAD: fe38b9c
+
+=== COMMITS ===
+fe38b9c R104: mark the unit done
+4c163da R104: an error while admission reads the base is a refusal that leaves nothing behind
+449067b R104: record the boundary and every assumption
+
+=== CHANGED ===
+ .changeset/r104-admission-base-reads.md         |   6 +
+ docs/decisions/R104.md                          | 165 ++++++++++++++++++++++++
+ docs/decisions/README.md                        |   1 +
+ docs/plan/DECOMPOSITION.md                      |   6 +-
+ docs/plan/STATUS.md                             |   2 +-
+ packages/api/src/run.ts                         |  69 ++++++++--
+ packages/api/test/admission-base-reads.test.ts  | 153 ++++++++++++++++++++++
+ packages/conformance/src/registry/base-reads.ts | 114 ++++++++++++++++
+ packages/conformance/src/registry/i5.ts         |   3 +
+ 9 files changed, 507 insertions(+), 12 deletions(-)
+
+
+===== .changeset/r104-admission-base-reads.md =====
+---
+"@olympus-ai/api": patch
+"@olympus-ai/conformance": patch
+---
+
+An error while admission reads the base is a refusal that leaves nothing behind (R104, #400). Each read admission makes of the base before the record (writing the run's artifacts over it, looking for dependency trees, digesting it, planning its install, binding the suite and property checks, detecting its stack, and reading its repository instructions) discards the run when it throws and is refused as `invalid-request`, one `unreadable` problem at `baseCommit` naming the read and the error, where before the error left admission with no reason and the base on disk. A base commit holding a directory at an artifact's path, or a file where an artifact's directory would be, is the case a base the runtime wrote can meet, and the refusal names the artifact.
+
+===== packages/api/src/run.ts =====
+diff --git a/packages/api/src/run.ts b/packages/api/src/run.ts
+index 7d63e09..2e163bb 100644
+--- a/packages/api/src/run.ts
++++ b/packages/api/src/run.ts
+@@ -1143,36 +1143,44 @@ function admittedEntries(artifacts: unknown): AdmittedArtifact[] {
+ /**
+  * Writes each admitted artifact into the base with the bytes admission hashed
+  * (D-R36a-10). The base is the commit's tree, and a run's artifacts are
+  * usually files the person wrote and did not commit; the line reads every one
+  * of them in every tree it builds. One the commit holds must be the bytes
+  * admitted, or what merges would be another tree than the one verified: a
+  * checkout whose line endings differ from its commit's is refused here,
+  * before any spend, and never at `integrate` after it (#154).
+  *
+  * Each file is written as it is read, so one file's bytes are held at a
+  * time, and the bytes written are the bytes checked. After the first problem
+  * nothing more is written; admission discards the base on any problem this
+  * returns, so a refused request leaves no base behind (R103, D-R103-06).
+  */
+ async function overlayArtifacts(base: string, workspace: string, artifacts: unknown): Promise<RequestProblem[]> {
+   const problems: RequestProblem[] = [];
+   for (const artifact of admittedEntries(artifacts)) {
+     // By the reader admission hashed it through: a file that is now a link out of the workspace has changed (R97).
+     const read = await readWorkspaceFile(workspace, artifact.path);
+     const bytes = read.ok ? read.bytes : null;
+     if (bytes === null || sha256(bytes) !== artifact.sha256) {
+       problems.push({ path: 'artifacts', code: 'changed', message: `${artifact.path} changed in the workspace while the run was being admitted` });
+       continue;
+     }
+-    const committed = await hashAt(base, artifact.path);
++    // A throw names the artifact it was on, so admission's refusal can say which one the base could not take (R104).
++    const named = async <T>(step: () => Promise<T>): Promise<T> => {
++      try {
++        return await step();
++      } catch (error) {
++        throw new Error(`${artifact.path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
++      }
++    };
++    const committed = await named(() => hashAt(base, artifact.path));
+     if (committed !== null && committed !== artifact.sha256) {
+       problems.push({
+         path: 'artifacts', code: 'differs-from-commit',
+         message: `${artifact.path} is committed at the base commit with other bytes than the workspace holds; commit it as it stands, or leave it out of the commit (a checkout with core.autocrlf=true writes other line endings than the commit holds)`,
+       });
+       continue;
+     }
+-    if (problems.length === 0) await writeFiles(base, [{ path: artifact.path, bytes }]);
++    if (problems.length === 0) await named(() => writeFiles(base, [{ path: artifact.path, bytes }]));
+   }
+   return problems;
+ }
+@@ -1235,13 +1243,33 @@ async function hasState(vault: Vault, runId: RunId): Promise<boolean> {
+ /**
+  * Admits a run and drives it. Every refusal before the admission record is
+  * written leaves nothing behind: no record, no state, no lock, no sandbox.
+  */
+ /**
+  * The readiness term for the run's base commit (D-R40-03): the ceiling the
+  * request's port derives, or not scanned, and why. The port is asked for the
+  * commit admission resolved, and an answer for any other commit is refused
+  * rather than recorded (I5).
+  */
++/** What one read of the base gave admission, or the refusal admission returns because it threw. */
++type BaseRead<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly refusal: Extract<AdmissionOutcome, { reason: 'invalid-request' }> };
++
++/**
++ * One read admission makes of the base it took, before the record (R104,
++ * #400). One that throws discards the run first, so the base is not left on
++ * disk, and is refused at `baseCommit` naming the read and the error: a run
++ * whose base cannot be read is not admitted, and the caller is told why
++ * rather than handed the error (I5).
++ */
++async function readBase<T>(workspaces: WorkspaceStore, runId: RunId, what: string, read: () => Promise<T>): Promise<BaseRead<T>> {
++  try {
++    return { ok: true, value: await read() };
++  } catch (error) {
++    await discardRun(workspaces, runId);
++    const why = error instanceof Error ? error.message : String(error);
++    return { ok: false, refusal: { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'unreadable', message: `the base could not be read to ${what}: ${why}` }] } };
++  }
++}
++
+ async function readinessAt(req: RunRequest): Promise<RecordedReadiness> {
+   const port = req.readiness ?? null;
+   // ScanLevel stops at L2, so no ceiling is below L0 and an L0 run spends no scan.
+@@ -1397,312 +1425,333 @@ function planProblems(req: RunRequest, policy: Policy): RequestProblem[] {
+ /** Every check admission makes, in order; `admitRun` records whichever refuses. */
+ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
+   const problems = [...requestProblems(req), ...storeProblems(req)];
+   if (problems.length > 0) return { ok: false, reason: 'invalid-request', problems };
+ 
+   const unsafe = unsafeComponents(req.components);
+   if (unsafe.length > 0 && req.requestedLevel > 1) {
+     return { ok: false, reason: 'unsafe-above-l1', requestedLevel: req.requestedLevel, unsafe };
+   }
+   const policy = checkedPolicy(req.policy);
+   if (!policy.ok) return { ok: false, reason: 'invalid-request', problems: [{ path: 'policy', code: 'invalid-policy', message: policy.message }] };
+   // Policy grants planning or the run is refused: the roles a planner may seat and how many tasks are a person's edit (R5a, I4, I5).
+   if (req.artifacts.taskGraph === 'draft' && policy.policy.planning === null) {
+     return {
+       ok: false, reason: 'policy-refused', station: 'plan', role: null,
+       refusal: { ok: false, reason: 'capability-missing', detail: 'the run drafts its task graph and the policy grants no planning: it names neither how many build tasks a drafted graph may hold nor the roles it may seat them under' },
+     };
+   }
+   const admitted = await admitArtifacts(req, policy.policy.planning);
+   if (!admitted.ok) return { ok: false, reason: 'invalid-request', problems: admitted.problems };
+   // What every read of the graph is made over: the graph, or the bound of one not drafted yet (D-A-GD-02).
+   const named = seatedRolesOf(admitted.admitted.graph, admitted.admitted.bound);
+   const unplanned = planProblems(req, policy.policy);
+   if (unplanned.length > 0) return { ok: false, reason: 'invalid-request', problems: unplanned };
+   // A locked artifact reaches every seat as text, whatever its tree omits, so none may be sensitive (codex-1, D-R10-09).
+   const sensitive = sensitiveArtifacts(admitted.admitted.artifacts, policy.policy);
+   if (sensitive.length > 0) return { ok: false, reason: 'invalid-request', problems: sensitive };
+   const drafted = draftedStations(admitted.admitted.drafted);
+   const templated = await templateOf(req, policy.policy);
+   if (!templated.ok) return { ok: false, reason: 'invalid-request', problems: templated.problems };
+   const { template } = templated;
+   const drafting = draftingProblems(req, admitted.admitted.drafted, policy.policy, template);
+   if (drafting.length > 0) return { ok: false, reason: 'invalid-request', problems: drafting };
+   // A supplied check is written by whoever wrote the request, so it never stands as a reproduction: a bug fix's is drafted
+   // from the locked spec, and any other run has no defect to reproduce (A-R16-04).
+   const declared = reproductionProblems(admitted.admitted.checks, template === 'bug-fix', 'artifacts', true);
+   if (declared.length > 0) return { ok: false, reason: 'invalid-request', problems: declared };
+   // The directory this run's drafts are named under. Nothing is written into the working copy (R63); one that already
+   // holds the directory holds another run's files under this run's name, which a person would take for this run's.
+   if (drafted.length > 0 && (await existsIn(req.workspace, `${DRAFT_DIR}/${req.runId}`))) {
+     return { ok: false, reason: 'invalid-request', problems: [{ path: 'workspace', code: 'exists', message: `the workspace already holds ${DRAFT_DIR}/${req.runId}, the directory this run's drafts are named under` }] };
+   }
+   const capability = capabilityRefusalFor(req.components, drafted);
+   if (capability !== undefined) return { ok: false, reason: 'refused', at: capability.at, transition: capability.refusal, state: null };
+   const remote = remoteEgress(policy.policy, req.components.integrator ?? null);
+   if (remote.length > 0) return { ok: false, reason: 'invalid-request', problems: remote };
+   const refused = policyRefusal(req.requestedLevel, named, policy.policy, drafted);
+   if (refused !== undefined) return refused;
+   // The trigger policy binds every run, a person's own included (D-A-TF-02): a person's run is `human`, by
+   // the owner, at depth 0; a candidate's is its kind, its author's trust, and its lineage.
+   const admittedAt = Date.now();
+   let candidate: (IntakeEntry & { candidate: NonNullable<IntakeEntry['candidate']> }) | null = null;
+   if (req.candidate != null) {
+     const read = await candidateFor(req.components.vault, req.candidate, policy.policy, admittedAt);
+     if (!read.ok) return read;
+     candidate = read.entry;
+   }
+   const trigger: AdmittedTrigger = candidate === null
+     ? { kind: 'human', authorTrust: 'owner', depth: 0 }
+     : { kind: candidate.candidate.kind, authorTrust: candidate.candidate.authorTrust, depth: candidate.candidate.lineage.depth };
+   const triggerVerdict = admitTrigger(trigger, req.requestedLevel, seatedScopes(named, policy.policy, drafted), policy.policy.triggers);
+   if (!triggerVerdict.ok) {
+     if (triggerVerdict.reason === 'trigger-refused') return { ok: false, reason: 'trigger-refused', cause: triggerVerdict.cause, detail: triggerVerdict.detail };
+     return { ok: false, reason: 'policy-refused', station: 'intake', role: triggerVerdict.role, refusal: triggerVerdict.refusal };
+   }
+   // An admitted author below the kind's `narrowBelow`, or a seated role granted a sensitive class, narrows the
+   // run before anything runs; a role with no narrowed scope, or a level above a narrowed ceiling, is refused (A-R10-01, D-R10-02).
+   const narrowing = narrowAtAdmission(trigger, req.requestedLevel, seatedScopes(named, policy.policy, drafted), policy.policy.triggers);
+   if (!narrowing.ok) return { ok: false, reason: 'policy-refused', station: 'intake', role: narrowing.role, refusal: narrowing.refusal };
+   const rolesAt = await rolesProblems(req);
+   if (rolesAt.length > 0) return { ok: false, reason: 'invalid-request', problems: rolesAt };
+   const roles = await admitRoles(req.roles, [...named.build, ...named.review], drafted);
+   if (!roles.ok) return roles;
+   let rubrics: Partial<Record<DraftStation, ReadRubric>> = {};
+   if (drafted.length > 0) {
+     const directory = req.rubrics ?? null;
+     const at = await rubricsProblems(directory, [['workspace', req.workspace], ['workspace store', req.components.workspaces.root]]);
+     if (at.length > 0 || directory === null) return { ok: false, reason: 'invalid-request', problems: at };
+     const read = await readRubrics(directory, drafted);
+     if (!read.ok) return { ok: false, reason: 'invalid-request', problems: read.problems };
+     rubrics = read.rubrics;
+   }
+   // A drafted graph's figure is its bound's: the most build tasks under the costliest allowed role, one review, and
+   // its security seat. It is what the person approves, and no graph the bound admits costs more (R5a, D-A-GD-02).
+   const costed = admitted.admitted.graph
+     ?? boundGraph(admitted.admitted.bound ?? noBound(), policy.policy, { runId: req.runId, baseCommit: req.baseCommit, workspace: req.workspace });
+   const worstCase = worstCaseCost(costed, policy.policy, drafted);
+   // A tool a seat is granted and its driver does not declare would refuse that seat's every call, after the
+   // spend was approved; it is refused here, before the estimate (I4, I5, #150).
+   const ungranted = toolGrantRefusal(worstCase, policy.policy, req.components, admitted.admitted.bound?.roles ?? []);
+   if (ungranted !== undefined) return ungranted;
+ 
+   const { vault } = req.components;
+   if (await hasState(vault, req.runId)) {
+     return {
+       ok: false,
+       reason: 'invalid-request',
+       problems: [{ path: 'runId', code: 'already-admitted', message: `run ${req.runId} was admitted before; resume it, do not start it again` }],
+     };
+   }
+ 
+   // The base is what every workspace is built from: the tree of the base commit, never the working
+   // folder (D-R36a-04). It is taken before anything is recorded and before the cost estimate, so every
+   // refusal that reads it comes before the spend is approved (#145), and it is discarded if admission
+   // refuses after it: a refusal leaves nothing behind.
+   const { workspaces } = req.components;
+   let baseTreeSha256: string;
+   try {
+     baseTreeSha256 = await snapshotBase(workspaces, req.runId, req.workspace, req.baseCommit);
+   } catch (error) {
+     // A base this admission did not make is left as it stands (gemini-3).
+     if (error instanceof BaseExists) return { ok: false, reason: 'invalid-request', problems: [{ path: 'runId', code: 'exists', message: error.message }] };
+     await discardRun(workspaces, req.runId);
+     if (!(error instanceof BaseRefusal)) throw error;
+     return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'unreadable', message: error.message }] };
+   }
++  // Each read of the base below that throws discards the run and refuses it, naming the read (R104, #400).
++  const fromBase = async <T>(what: string, read: () => Promise<T>): Promise<BaseRead<T>> => readBase(workspaces, req.runId, what, read);
+   // The admitted artifacts join the base with the bytes admission hashed: the run is judged by them, and a check
+   // runs the acceptance tests over trees built from the base. A committed one must be those bytes (D-R36a-10).
+-  const overlaid = await overlayArtifacts(basePath(workspaces, req.runId), req.workspace, admitted.admitted.artifacts);
++  const overlay = await fromBase("write the run's artifacts over it", () => overlayArtifacts(basePath(workspaces, req.runId), req.workspace, admitted.admitted.artifacts));
++  if (!overlay.ok) return overlay.refusal;
++  const overlaid = overlay.value;
+   if (overlaid.length > 0) {
+     await discardRun(workspaces, req.runId);
+     return { ok: false, reason: 'invalid-request', problems: overlaid };
+   }
+   // A run's install replaces every directory named as a dependency tree with its own before a check runs
+   // (D-R34-04), so what the base holds under one would ship untested, unscanned, and unreviewed. Refused
+   // here, by path, after the overlay so an admitted artifact under such a name is refused too (R67, I5).
+-  const unjudged = (await dependencyTrees(basePath(workspaces, req.runId), isDependencyTree)).sort();
++  const trees = await fromBase('look for directories named as a dependency tree', () => dependencyTrees(basePath(workspaces, req.runId), isDependencyTree));
++  if (!trees.ok) return trees.refusal;
++  const unjudged = [...trees.value].sort();
+   if (unjudged.length > 0) {
+     await discardRun(workspaces, req.runId);
+     return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'dependency-tree', message: unjudgedTrees(unjudged) }] };
+   }
+-  baseTreeSha256 = await treeDigest(basePath(workspaces, req.runId));
++  const digest = await fromBase('digest it', () => treeDigest(basePath(workspaces, req.runId)));
++  if (!digest.ok) return digest.refusal;
++  baseTreeSha256 = digest.value;
+   // Where the drafters write, in trees copied from the base; a base that already holds it would mix them (R19).
++  // Unwrapped: `existsIn` answers false for any path it cannot look at, so it cannot throw (D-R104-02).
+   if (drafted.length > 0 && (await existsIn(basePath(workspaces, req.runId), `${DRAFT_DIR}/${req.runId}`))) {
+     await discardRun(workspaces, req.runId);
+     return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'exists', message: `the base commit already holds ${DRAFT_DIR}/${req.runId}, where this run's drafts are written` }] };
+   }
+   // Drafted tests are bound at `test-design`, over the base with the draft in it (R19).
+   const supplied = req.artifacts.acceptanceTests === 'draft' ? [] : req.artifacts.acceptanceTests;
+   // What the base declares to install is read from its root before anything runs: a lockfile the runtime
+   // cannot install, or none granted a registry, is refused here rather than at the base run (R34, D-R34-05).
+-  const installable = await planInstall(basePath(workspaces, req.runId), req.components.installers, policy.policy.installRegistries);
++  const installPlan = await fromBase('plan its install', () => planInstall(basePath(workspaces, req.runId), req.components.installers, policy.policy.installRegistries));
++  if (!installPlan.ok) return installPlan.refusal;
++  const installable = installPlan.value;
+   if (installable.kind === 'refused') {
+     await discardRun(workspaces, req.runId);
+     return { ok: false, reason: 'invalid-request', problems: [{ path: 'workspace', code: 'not-installable', message: `workspace: ${installable.reason}` }] };
+   }
+-  const unbound = await suiteBindingProblems(admitted.admitted.checks, basePath(workspaces, req.runId), supplied, installable.kind === 'install');
++  const bound = await fromBase('bind the suite checks to its test framework', () => suiteBindingProblems(admitted.admitted.checks, basePath(workspaces, req.runId), supplied, installable.kind === 'install'));
++  if (!bound.ok) return bound.refusal;
++  const unbound = [...bound.value];
+   // A property check needs the base's property framework, and each of its locked files must register a property (R25, I5).
+-  if (unbound.length === 0) unbound.push(...(await propertyAdmissionProblems(admitted.admitted.checks, basePath(workspaces, req.runId))));
++  if (unbound.length === 0) {
++    const properties = await fromBase("read the property checks' registrations", () => propertyAdmissionProblems(admitted.admitted.checks, basePath(workspaces, req.runId)));
++    if (!properties.ok) return properties.refusal;
++    unbound.push(...properties.value);
++  }
+   if (unbound.length > 0) {
+     await discardRun(workspaces, req.runId);
+     return { ok: false, reason: 'invalid-request', problems: unbound };
+   }
+   // The security checks the base's stack must be scanned with, read from the base like the suite bindings (R17).
+-  const set = await adapterSetOf(basePath(workspaces, req.runId), req.components);
++  const detected = await fromBase('detect its stack', () => adapterSetOf(basePath(workspaces, req.runId), req.components));
++  if (!detected.ok) return detected.refusal;
++  const set = detected.value;
+   const unscanned = securityProblems(admitted.admitted.checks, { secretScan: req.components.scanners.secretScan, staticAnalysis: set.staticAnalysis });
+   if (unscanned.length > 0) {
+     await discardRun(workspaces, req.runId);
+     return { ok: false, reason: 'invalid-request', problems: unscanned };
+   }
+   const controls = unavailableControls(set, req.requestedLevel);
+   // The target's own instructions, read from the base just taken and never from a workspace, and pinned in the
+   // record before anything runs: a later commit changes later runs, never this one (I3, A-R24-03).
+-  const instructions = await readRepoInstructions(basePath(workspaces, req.runId));
++  const repoRead = await fromBase('read its repository instructions', () => readRepoInstructions(basePath(workspaces, req.runId)));
++  if (!repoRead.ok) return repoRead.refusal;
++  const instructions = repoRead.value;
+   if (!instructions.ok) {
+     await discardRun(workspaces, req.runId);
+     return { ok: false, reason: 'instructions-refused', refused: instructions.refused };
+   }
+   // The readiness term, read once every cheaper refusal has passed and before the cost check, so a person
+   // approves a figure only for a run the ceiling admits (D-R40-05). A scan that fails refuses admission (I5).
+   let readiness: RecordedReadiness;
+   try {
+     readiness = await readinessAt(req);
+   } catch (error) {
+     await discardRun(workspaces, req.runId);
+     throw error;
+   }
+   const now = new Date().toISOString();
+   const run: Run = {
+     id: req.runId,
+     repo: req.workspace,
+     baseCommit: req.baseCommit,
+     trigger: candidate === null
+       ? { kind: 'human', eventId: req.runId, lineage: { depth: 0, chain: [], windowStart: now } }
+       : ({ kind: candidate.candidate.kind, eventId: candidate.candidate.id, lineage: candidate.candidate.lineage } satisfies TriggerRef),
+     requestedLevel: req.requestedLevel,
+     station: 'intake',
+     graph: null,
+     createdAt: now,
+   };
+   // The intent and each rubric are recorded before the admission record that names them (R19).
+   // `draftingProblems` refused a drafted spec with no intent, so a drafted spec has one here, of its template's arm.
+   const given = req.intent ?? null;
+   const intentRecord: IntentRecord | null = !admitted.admitted.drafted.spec || given === null
+     ? null
+     : 'template' in given
+       ? { runId: req.runId, template: 'bug-fix', steps: given.steps, actual: given.actual, expected: given.expected, from: 'principal', collectedBy: 'runtime' }
+       : { runId: req.runId, text: given.text, from: 'principal', collectedBy: 'runtime' };
+   const draftingIntent = intentOf(intentRecord);
+   const draftingRecords = async (): Promise<{ intent: AdmissionRecord['intent']; rubrics: RubricVersion[] }> => {
+     const intent = intentRecord === null ? null : await vault.recordIntent(intentRecord);
+     const versions: RubricVersion[] = [];
+     for (const station of drafted) {
+       const rubric = rubrics[station];
+       if (rubric === undefined) continue;
+       const ref = await vault.recordRubric({ runId: req.runId, station, text: rubric.text, sha256: rubric.sha256, collectedBy: 'runtime' } satisfies RubricRecord);
+       versions.push({ station, sha256: rubric.sha256, ref });
+     }
+     return { intent, rubrics: versions };
+   };
+   const unrecorded: AdmissionRecord = {
+     run,
+     policy: policy.policy,
+     roles: roles.roles,
+     artifacts: admitted.admitted.artifacts,
+     intent: null,
+     rubrics: [],
+     baseTreeSha256,
+     unavailableControls: controls,
+     // The same detection the controls and the security checks were read from (R18).
+     stack: set.stack,
+     // The delivery the run came from, by the stored decision's hash (D-R22-03).
+     candidate: candidate === null ? null : { id: candidate.candidate.id, decisionSha256: candidate.sha256 },
+     repoInstructions: instructions.files,
+     template,
+     readiness,
+   };
+   const refusedControls = admissionRefusal(unrecorded);
+   if (refusedControls !== undefined) {
+     await discardRun(workspaces, req.runId);
+     return refusedControls;
+   }
+   // Last of the refusals, so a person approves a figure only for a run nothing else refuses (#145, codex-1). The
+   // candidate checks after it repeat ones made at the start, at the moment the candidate is spent, so they refuse
+   // only a run whose candidate changed while it was admitted.
+   if (req.requestedLevel > 0 && req.approvedCostUsd !== worstCase.usd) {
+     await discardRun(workspaces, req.runId);
+     const likely = await likelyCost(req.components, worstCase, policy.policy);
+     return { ok: false, reason: 'cost-unapproved', requestedLevel: req.requestedLevel, worstCase: withStartingModels(worstCase, req.components, policy.policy), likely, approvedCostUsd: req.approvedCostUsd };
+   }
+   // Taken last, before the record: a candidate admits one run, and the exclusive mark is what makes it once (A-R22-04).
+   // A record that then fails to write leaves the candidate spent, which refuses a second run rather than admitting one.
+   // The window is read again on a fresh clock at the moment the candidate is spent: admission's own work can outlast it (codex-3).
+   const spentAt = Date.now();
+   if (candidate !== null && pastWindow(candidate.candidate, policy.policy, spentAt)) {
+     await vault.markCandidateExpired(candidate.candidate.id, new Date(spentAt).toISOString());
+     await discardRun(workspaces, req.runId);
+     return { ok: false, reason: 'candidate-expired', candidate: candidate.candidate.id };
+   }
+   if (candidate !== null && !(await vault.markCandidateAdmitted(candidate.candidate.id, req.runId))) {
+     await discardRun(workspaces, req.runId);
+     return { ok: false, reason: 'invalid-request', problems: [{ path: 'candidate', code: 'already-admitted', message: `candidate ${candidate.candidate.id} admitted another run, or was dismissed, first` }] };
+   }
+   // Recorded before the state that carries it, so no narrowed run exists that the record cannot count (D-R10-03).
+   if (narrowing.narrowing !== null) {
+     await recordDecision(
+       { vault, runId: req.runId, taskId: null, station: 'intake' },
+       { cause: 'capability-narrowed', decidedBy: 'admission', narrowing: narrowing.narrowing.cause, scopes: narrowing.narrowing.plan.scopes, level: narrowing.narrowing.plan.level },
+     );
+   }
+   const record: AdmissionRecord = { ...unrecorded, ...(await draftingRecords()) };
+   const admission = await vault.recordAdmission(record);
+   const state = await vault.commitRunState(
+     {
+       runId: req.runId,
+       admission,
+       station: 'intake',
+       // The run enters its first station when it is admitted (A-R12-02).
+       stations: [{ station: 'intake', enteredAt: now }],
+       phase: 'working',
+       tasks: {},
+       attempts: {},
+       results: {},
+       evidenceRefs: [],
+       violations: [],
+       approvals: [],
+       reviews: [],
+       usage: [],
+       cancelled: null,
+       halted: null,
+       drafts: {},
+       // Narrowed in the first state, so no task ever runs at the admitted scope (A-R10-02).
+       narrowed: narrowing.narrowing === null ? null : { cause: narrowing.narrowing.cause, at: now, level: narrowing.narrowing.plan.level },
+       version: '0',
+     },
+     '0',
+   );
+   return {
+     ok: true,
+     admitted: {
+       state,
+       worstCase,
+       drive: (hooks: DriveHooks = {}) => runLine({
+         run,
+         policy: policy.policy,
+         roles: record.roles,
+         repoInstructions: instructions.files,
+         artifacts: lineArtifactsOf(record.artifacts),
+         graph: admitted.admitted.graph,
+         checks: admitted.admitted.checks,
+         securityPart: admitted.admitted.securityPart,
+         requirements: admitted.admitted.requirements,
+         drafting: { drafted: admitted.admitted.drafted, ...draftingIntent, template, rubrics, graphBound: admitted.admitted.bound },
+         // The line writes through a Vault that keeps a secret a path names out of its records (R41).
+         components: { ...req.components, vault: redactingVault(req.components.vault) },
+         baseTreeSha256,
+         state,
+         ...hooks,
+       }),
+     },
+   };
+ }
+
+===== packages/api/test/admission-base-reads.test.ts =====
+/**
+ * R104 (#400): every read admission makes of the base before the record,
+ * when it throws, discards the run and is refused at `baseCommit` naming the
+ * read. Only the overlay throws on a base the runtime wrote itself, and the
+ * registry shows that on the real path; the others throw on a host fault,
+ * which is injected here one read at a time by replacing the module each is
+ * imported from. Each case fails with its read's handling removed: the
+ * fault then leaves `admitRun` as an error.
+ */
+import { stat } from 'node:fs/promises';
+import type * as Adapters from '@olympus-ai/adapters';
+import type * as Compiler from '@olympus-ai/compiler';
+import type { RunId } from '@olympus-ai/core';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { admitRun, basePath, type BuiltGraph } from '../src/index.js';
+import type * as Property from '../src/property.js';
+import type * as Verification from '../src/verification.js';
+import type * as Workspace from '../src/workspace.js';
+import { makeWorkspace, removeWorkspace, runRequest, stubComponents } from './harness.js';
+
+/** The read that throws in the case running, or null for none. */
+const fault = vi.hoisted(() => ({ at: null as string | null, reached: new Set<string>() }));
+
+function reach(read: string): void {
+  fault.reached.add(read);
+  if (fault.at === read) throw new Error(`injected fault in ${read}`);
+}
+
+vi.mock('@olympus-ai/adapters', async (importOriginal) => {
+  const actual = await importOriginal<typeof Adapters>();
+  return {
+    ...actual,
+    dependencyTrees: async (...args: Parameters<typeof actual.dependencyTrees>) => {
+      reach('dependencyTrees');
+      return actual.dependencyTrees(...args);
+    },
+    planInstall: async (...args: Parameters<typeof actual.planInstall>) => {
+      reach('planInstall');
+      return actual.planInstall(...args);
+    },
+    // Admission's stack detection is the one call that names a static-analysis scanner; the suite and property
+    // reads ask without one, and answer null on a throw of their own.
+    buildAdapterSet: async (...args: Parameters<typeof actual.buildAdapterSet>) => {
+      if ('staticAnalysis' in args[1]) reach('buildAdapterSet');
+      return actual.buildAdapterSet(...args);
+    },
+  };
+});
+
+vi.mock('@olympus-ai/compiler', async (importOriginal) => {
+  const actual = await importOriginal<typeof Compiler>();
+  return {
+    ...actual,
+    readRepoInstructions: async (...args: Parameters<typeof actual.readRepoInstructions>) => {
+      reach('readRepoInstructions');
+      return actual.readRepoInstructions(...args);
+    },
+  };
+});
+
+vi.mock('../src/workspace.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof Workspace>();
+  return {
+    ...actual,
+    hashAt: async (...args: Parameters<typeof actual.hashAt>) => {
+      reach('hashAt');
+      return actual.hashAt(...args);
+    },
+    treeDigest: async (...args: Parameters<typeof actual.treeDigest>) => {
+      reach('treeDigest');
+      return actual.treeDigest(...args);
+    },
+  };
+});
+
+vi.mock('../src/verification.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof Verification>();
+  return {
+    ...actual,
+    suiteBindingProblems: async (...args: Parameters<typeof actual.suiteBindingProblems>) => {
+      reach('suiteBindingProblems');
+      return actual.suiteBindingProblems(...args);
+    },
+  };
+});
+
+vi.mock('../src/property.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof Property>();
+  return {
+    ...actual,
+    propertyAdmissionProblems: async (...args: Parameters<typeof actual.propertyAdmissionProblems>) => {
+      reach('propertyAdmissionProblems');
+      return actual.propertyAdmissionProblems(...args);
+    },
+  };
+});
+
+/** Each read, by the function that makes it, and how the refusal names it. */
+const READS: ReadonlyArray<readonly [read: string, named: string]> = [
+  ['hashAt', "write the run's artifacts over it"],
+  ['dependencyTrees', 'look for directories named as a dependency tree'],
+  ['treeDigest', 'digest it'],
+  ['planInstall', 'plan its install'],
+  ['suiteBindingProblems', 'bind the suite checks to its test framework'],
+  ['propertyAdmissionProblems', "read the property checks' registrations"],
+  ['buildAdapterSet', 'detect its stack'],
+  ['readRepoInstructions', 'read its repository instructions'],
+];
+
+const runId = 'r104-reads' as RunId;
+let workspace: string;
+let components: BuiltGraph;
+
+beforeEach(async () => {
+  workspace = await makeWorkspace('r104-reads-');
+  components = stubComponents(workspace);
+  fault.at = null;
+  fault.reached.clear();
+});
+
+afterEach(async () => {
+  await removeWorkspace(workspace);
+});
+
+async function baseLeft(): Promise<boolean> {
+  try {
+    await stat(basePath(components.workspaces, runId));
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+describe('a read of the base that throws', () => {
+  test('the control: with no fault the run is admitted, and every read is made', { timeout: 60_000 }, async () => {
+    const outcome = await admitRun(runRequest(runId, workspace, components));
+    expect(outcome).toMatchObject({ ok: true });
+    expect([...fault.reached].sort()).toEqual(READS.map(([read]) => read).sort());
+  });
+
+  test.each(READS)('a fault in %s is a refusal naming the read, and no base is left', { timeout: 60_000 }, async (read, named) => {
+    fault.at = read;
+    const outcome = await admitRun(runRequest(runId, workspace, components));
+    expect(outcome).toEqual({
+      ok: false,
+      reason: 'invalid-request',
+      problems: [{ path: 'baseCommit', code: 'unreadable', message: expect.stringContaining(`the base could not be read to ${named}: `) as unknown }],
+    });
+    expect(JSON.stringify(outcome)).toContain(`injected fault in ${read}`);
+    expect(await baseLeft()).toBe(false);
+  });
+});
+
+===== packages/conformance/src/registry/base-reads.ts =====
+/**
+ * R104 (#400): an error while admission reads the base is a refusal that
+ * leaves nothing behind. Admission writes the base from the commit and then
+ * reads it before anything is spent; a read that threw left the error with
+ * no reason and the base on disk. The read that throws on a base the runtime
+ * wrote itself is the overlay of the run's artifacts, where the commit holds
+ * a directory at an artifact's path or a file where its parent directory
+ * would be. One free assertion, failing with the overlay's handling removed
+ * (I8). The other reads throw only on a host fault, and are shown handled by
+ * the api package's own tests, which inject one.
+ */
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { runtime } from '../kit/assert.js';
+import { commitFixture } from '../kit/git.js';
+import type { LocalAssertion } from '../kit/types.js';
+import { refusedBeforeAnySpend } from './admission-reads.js';
+import { recordingSandbox } from './first-run-ready.js';
+import { ARTIFACTS, stubDriver, withLine, type LineRig } from './line.js';
+
+const api = async () => import('@olympus-ai/api');
+
+interface Case {
+  readonly name: string;
+  /** The working tree as the commit holds it, laid out before the commit. */
+  readonly committed: (dir: string, spec: string) => Promise<void>;
+  /** The working tree as the person holds it, laid out after the commit. */
+  readonly working: (dir: string, spec: string) => Promise<void>;
+  /** The path the run names as its spec. */
+  readonly spec: string;
+  readonly refused: boolean;
+}
+
+const CASES: readonly Case[] = [
+  // The control: the spec is uncommitted under a directory the commit does not hold, and the overlay writes it.
+  {
+    name: 'control',
+    committed: () => Promise.resolve(),
+    working: async (dir, spec) => {
+      await mkdir(join(dir, 'notes'), { recursive: true });
+      await writeFile(join(dir, 'notes', 'spec.md'), spec);
+    },
+    spec: 'notes/spec.md',
+    refused: false,
+  },
+  // The commit holds a directory where the spec is a file: the overlay cannot hash what the commit holds there.
+  {
+    name: 'directory',
+    committed: async (dir) => {
+      await rm(join(dir, 'spec.md'));
+      await mkdir(join(dir, 'spec.md'));
+      await writeFile(join(dir, 'spec.md', 'part.md'), 'a part\n');
+    },
+    working: async (dir, spec) => {
+      await rm(join(dir, 'spec.md'), { recursive: true });
+      await writeFile(join(dir, 'spec.md'), spec);
+    },
+    spec: 'spec.md',
+    refused: true,
+  },
+  // The commit holds a file where the spec's directory is: the overlay cannot make the directory to write the spec in.
+  {
+    name: 'parent',
+    committed: async (dir) => {
+      await writeFile(join(dir, 'notes'), 'a file\n');
+    },
+    working: async (dir, spec) => {
+      await rm(join(dir, 'notes'));
+      await mkdir(join(dir, 'notes'));
+      await writeFile(join(dir, 'notes', 'spec.md'), spec);
+    },
+    spec: 'notes/spec.md',
+    refused: true,
+  },
+];
+
+async function attempt(rig: LineRig, c: Case): Promise<void> {
+  const { startRun, admitRun } = await api();
+  const { DEPENDENCY_TREES } = await import('@olympus-ai/adapters');
+  const recording = await recordingSandbox(null);
+  const driver = await stubDriver();
+  const components = await rig.components({ sandbox: recording.sandbox, driver });
+  const spec = await readFile(join(rig.dirs.artifacts, 'spec.md'), 'utf8');
+  await c.committed(rig.dirs.artifacts, spec);
+  const baseCommit = commitFixture(rig.dirs.artifacts, { without: DEPENDENCY_TREES });
+  await c.working(rig.dirs.artifacts, spec);
+  const req = await rig.request(components, { baseCommit, artifacts: { ...ARTIFACTS, spec: [c.spec] } });
+  if (!c.refused) {
+    const outcome = await admitRun(req);
+    if (!outcome.ok) throw new Error(`R104 control: a spec the commit does not hold was refused: ${JSON.stringify(outcome).slice(0, 600)}`);
+    return;
+  }
+  let outcome;
+  try {
+    outcome = await startRun(req);
+  } catch (error) {
+    throw new Error(`I5: admission threw while it read the base (${c.name}), with no refusal and no reason: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
+  const message = await refusedBeforeAnySpend(rig, `a base the overlay cannot write (${c.name})`, { outcome, provisioned: recording.specs.length, asked: driver.requests.length }, 'baseCommit', 'unreadable', 'R104');
+  if (!message.includes("write the run's artifacts") || !message.includes(c.spec)) {
+    throw new Error(`R104: the refusal "${message}" does not name the read that failed and the artifact it failed on`);
+  }
+}
+
+export const ADMISSION_REFUSES_A_BASE_IT_CANNOT_READ: LocalAssertion = runtime({
+  id: 'I5.admission-refuses-a-base-it-cannot-read',
+  title:
+    "a run whose base commit holds a directory at an artifact's path, or a file where an artifact's directory would be, is refused at admission as unreadable at baseCommit, the refusal naming the overlay of the run's artifacts and the artifact, with no sandbox provisioned, no task handed to a driver, no run state and no base left, where before the error left admission with no reason and the base on disk; the same spec uncommitted under a directory the commit does not hold is admitted (R104, #400)",
+  run: async () => {
+    for (const c of CASES) await withLine(`r104-${c.name}-`, (rig) => attempt(rig, c));
+  },
+});
+
+export const R104_I5: readonly LocalAssertion[] = [ADMISSION_REFUSES_A_BASE_IT_CANNOT_READ];
+
+===== packages/conformance/src/registry/i5.ts =====
+diff --git a/packages/conformance/src/registry/i5.ts b/packages/conformance/src/registry/i5.ts
+index b2f5f6d..59381a2 100644
+--- a/packages/conformance/src/registry/i5.ts
++++ b/packages/conformance/src/registry/i5.ts
+@@ -52,6 +52,7 @@ import { R36B_I5 } from './init.js';
+ import { R64_I5 } from './first-run-ready.js';
+ import { R97_I5 } from './admission-reads.js';
+ import { R103_I5 } from './admission-bounds.js';
++import { R104_I5 } from './base-reads.js';
+ import { R55_I5, R65_I5 } from './startup-key.js';
+ import { R29_I5, R69_I5 } from './stacks.js';
+ import { R25_ASSERTIONS } from './property.js';
+@@ -83,544 +84,546 @@ const CONTENDERS = 8;
+ /** I5: Fail closed. */
+ export const I5: InvariantEntry = {
+   title: INVARIANTS.I5,
+   assertions: [
+     // R53: the image every driver call ran in, by content (A-R53-01).
+     ...R53_I5,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I5,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     // R36a: the pinned CLI calls every tier's model (#152). Paid, under the run-driver label.
+     external({
+       id: 'I5.every-tier-model-callable-by-the-pinned-cli',
+       title:
+         "every tier's model is one the pinned CLI can call: one minimal call per tier through the driver's own image reaches the model the tier resolves to, "
+         + 'so a tier map and a CLI pin that drift apart fail here rather than parking every seat of that tier (#152)',
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     ...R19_ASSERTIONS.I5,
+     ...R44B_DRAFTING.I5,
+     ...R60_ASSERTIONS.I5,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I5,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I5,
+     ...R36A_I5,
+     // R37: a run parked on its gate says which check failed.
+     ...R37_I5,
+     // R41: a resume finishes a stored record, an unclosed sandbox shows, and a credential in a file name reaches no record.
+     ...R41_I5,
+     ...R41_SCANNER_I5,
+     // R58: a call the relay refused for a spent budget parks its task without a retry.
+     ...R58_I5,
+     // R67: a base that holds a directory named as a dependency tree is refused at admission.
+     ...R67_I5,
+     ...R36B_I5,
+     // R64: the security checks are run once before any run, and init offers a second family without seating it.
+     ...R64_I5,
+     // R97: admission reads a run's artifacts only from inside the workspace.
+     ...R97_I5,
+     // R103: admission bounds how many artifacts a request names and how many bytes it reads.
+     ...R103_I5,
++    // R104: an error while admission reads the base is a refusal that leaves nothing behind.
++    ...R104_I5,
+     ...R55_I5,
+     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
+     ...R65_I5,
+     ...R16_ASSERTIONS.I5,
+     ...R20_I5,
+     // R22: the trigger framework.
+     ...R22_I5,
+     ...R96_I5,
+     // R10: the trust ratchet.
+     ...R10_I5,
+     // R13a: the nightly checks that call no model.
+     ...R13A_I5,
+     // R29: every supported stack carries every control the TypeScript set does.
+     ...R29_I5,
+     ...R69_I5,
+     ...R25_ASSERTIONS.I5,
+     // R28: an unreadable or unlocated finding is never a clean one, and an unknown outcome is open.
+     ...R28_ASSERTIONS.I5,
+     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
+     ...R34_I5,
+     // R62: a stored install that is not exactly the one asked for is made again, never used.
+     ...R62_I5,
+     // R43: a host a readiness install was refused is named from the proxy's log.
+     ...R43_I5,
+     // R84: pnpm 12's install is frozen and asks a failing registry once; its audit's failed request is read from standard error.
+     ...R84_I5,
+     ...R84_NIGHTLY_I5,
+     // R87: an audit's sandbox asks its advisory host for the advisories and for nothing else.
+     ...R87_I5,
+     ...R40_I5,
+     ...R8A_I5,
+     ...R8B_I5,
+     ...R8A_REVIEW_I5,
+     // R13b: the nightly reviewers.
+     ...R13B_I5,
+     // R17: security at the gate.
+     ...R17_I5,
+     // R4: parallel task execution.
+     ...R4_I5,
+     // R47: a Python audit and a scanner with no rule are refused, never read as clean.
+     ...R47_I5,
+     // R80: a scan that could find nothing is refused wherever a scan runs.
+     ...R80_I5,
+     // R83: a scan that read part of the tree is refused wherever a scan runs.
+     ...R83_I5,
+     // R85: a scan's coverage is held to what the tree holds, rule by rule and path by path.
+     ...R85_I5,
+     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
+     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
+     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
+     TELEMETRY_GUESSES_NOTHING,
+     INDETERMINATE_PROBE_LOWERS,
+     UNSUPPORTED_STACK_REFUSES,
+     REFUSAL_NAMES_THE_BOUNDING_TERM,
+     INTEGRATE_MERGES_THE_VERIFIED_TREE,
+     FAILED_INTEGRATION_NEVER_REPORTS_DONE,
+     runtime({
+       id: 'I5.policy-document-load-is-hardened',
+       title: 'policy.yaml is read by a parser pinned to an exact version, and an alias, a document past the byte cap, and nesting past the depth limit are each refused by default and admitted only when that one setting is relaxed',
+       run: assertPolicyLoadIsHardened,
+     }),
+     compileError({
+       id: 'I5.transition-has-no-warn-and-continue',
+       title:
+         'StationTransition advances or refuses with a closed reason and the typed payload that reason names beside a message; there is no warned or degraded advance and no prose-only refusal',
+       fixture: 'i5/transition-has-no-warn-and-continue.ts',
+     }),
+     compileError({
+       id: 'I5.policy-refusal-is-explicit',
+       title: 'PolicyResolution and CapabilityResolution refuse with a reason and detail or succeed with the value; no downgrade marker',
+       fixture: 'i5/policy-refusal-is-explicit.ts',
+     }),
+     compileError({
+       id: 'I5.station-requires-declared-capabilities',
+       title: 'StationContract.requires accepts only keys of DriverCapabilities',
+       fixture: 'i5/station-requires-declared-capabilities.ts',
+     }),
+     compileError({
+       id: 'I5.adapter-set-declares-absent-controls',
+       title: 'AdapterSet slots are T | null, never optional, and unavailableControls() is required',
+       fixture: 'i5/adapter-set-declares-absent-controls.ts',
+     }),
+     compileError({
+       id: 'I5.check-result-declares-suite-count',
+       title: 'CheckResult.suiteCount is required: null is a declared unknown, omission is not representable',
+       fixture: 'i5/check-result-declares-suite-count.ts',
+     }),
+     compileOk({
+       id: 'I5.stubs-declare-unsafe',
+       title:
+         'StubVault, StubSandboxProvider, and StubDriver are each assignable to DeclaresUnsafe: the type shape, which a declare-only field would also satisfy; runtime existence is proved by I5.unsafe-component-refused-above-l1',
+       fixture: 'i5/stubs-declare-unsafe.ts',
+     }),
+     runtime({
+       id: 'I5.unsafe-component-refused-above-l1',
+       title:
+         'startRun with every stub wired is refused at L2 and L3, naming StubVault, StubSandboxProvider, StubDriver, its missing integrator, and its stand-in scanners in that order, before anything is recorded; at L1 the same graph is not refused as unsafe and carries the hello fixture through review to the integrate approval',
+       run: async () => {
+         await withLine('s1-hello-', async (rig) => {
+           const [api, core, sandbox, vault] = await Promise.all([
+             import('@olympus-ai/api'),
+             import('@olympus-ai/core'),
+             import('@olympus-ai/sandbox'),
+             import('@olympus-ai/vault'),
+           ]);
+           // The stub as it is, declaring the tools the rig grants and nothing else of its own, so it is still named StubDriver (D-R36a-07).
+           const stub = Object.assign(Object.create(new core.StubDriver()) as InstanceType<typeof core.StubDriver>, { declaredTools: () => RIG_TOOLS });
+           const stubSandbox = new sandbox.StubSandboxProvider();
+           const builder = doingTheWork(stub, stubSandbox);
+           const components = api.buildGraph({
+             vault: new vault.StubVault(rig.dirs.artifacts),
+             sandbox: stubSandbox,
+             driver: builder,
+             reviewer: builder,
+             workspaces: rig.workspaces,
+             scanners: api.STAND_IN_SCANNERS,
+           });
+ 
+           for (const level of [2, 3] as const) {
+             const outcome = await api.startRun(await rig.request(components, { requestedLevel: level }));
+             if (outcome.ok || outcome.reason !== 'unsafe-above-l1') {
+               const got = outcome.ok ? 'ok' : outcome.reason;
+               throw new Error(`I5: a run at L${String(level)} with every stub wired was not refused as unsafe-above-l1 (got ${got})`);
+             }
+             const names = outcome.unsafe.map((u) => u.component);
+             if (names.join(',') !== SKELETON_COMPONENTS.join(',')) {
+               throw new Error(`I5: the L${String(level)} refusal named [${names.join(', ')}]; expected [${SKELETON_COMPONENTS.join(', ')}]`);
+             }
+             for (const u of outcome.unsafe) {
+               if (u.cannotEnforce.length === 0) throw new Error(`I5: ${u.component} declares itself unsafe but names nothing it cannot enforce`);
+             }
+             let recorded = true;
+             try {
+               await components.vault.readRunState(rig.runId);
+             } catch {
+               recorded = false;
+             }
+             if (recorded) throw new Error(`I5: the L${String(level)} refusal left run state behind`);
+           }
+ 
+           const l1 = await api.startRun(await rig.request(components));
+           if (l1.ok || l1.reason !== 'refused' || l1.at !== 'integrate' || l1.transition.reason !== 'approval-required') {
+             const got = l1.ok ? 'a completed run' : l1.reason === 'refused' ? `${l1.at}: ${l1.transition.reason}` : l1.reason;
+             throw new Error(`I5: the hello fixture at L1 ended as ${got}, not at the integrate approval; a runtime that refuses everything does not satisfy this assertion`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.stale-commit-is-refused-under-contention',
+       title:
+         'concurrent commitRunState calls from separate processes against one ifVersion leave exactly one winner holding the whole record; every loser is refused with a reason rather than silently applied, and a stale commit afterwards stores nothing',
+       run: async () => {
+         await withVaultDirs('p1-i5-contend-', async (dirs, base) => {
+           const runId = 'i5-contend';
+           const outcomes = await contendOnCommit(dirs, base, runId, '0', CONTENDERS);
+ 
+           const winners = outcomes.filter((o) => o.ok);
+           if (winners.length !== 1) {
+             const detail = outcomes.map((o) => `${o.tag}: ${o.ok ? `stored ${String(o.version)}` : `refused (${o.message})`}`);
+             throw new Error(
+               `I5: ${String(CONTENDERS)} processes committed run state from version 0 and ${String(winners.length)} succeeded; ` +
+                 'exactly one may. A lost update is a silent degrade of the only record task status lives in.' +
+                 `\n  ${detail.join('\n  ')}`,
+             );
+           }
+           const [winner] = winners;
+           if (winner === undefined) throw new Error('I5: the winner list has one entry and no entry in it');
+           if (winner.version !== '1') {
+             throw new Error(`I5: the winning commit stored version ${String(winner.version)}, expected 1`);
+           }
+           for (const loser of outcomes.filter((o) => !o.ok)) {
+             if (loser.message === '') {
+               throw new Error(`I5: the refused commit from ${loser.tag} carries no reason; a refusal that says nothing is a silent failure`);
+             }
+           }
+ 
+           // The record that landed must be one writer's whole state, not a
+           // blend: each child tags its own `tasks`, so the stored state names
+           // exactly one of them.
+           const { LocalVault } = await import('@olympus-ai/vault');
+           const vault = new LocalVault(dirs);
+           const stored = await vault.readRunState(runId as RunId);
+           if (stored.version !== '1') throw new Error(`I5: the stored state is at version ${stored.version}, expected 1`);
+           const tags = Object.keys(stored.tasks);
+           if (tags.length !== 1 || tags[0] !== winner.tag) {
+             throw new Error(`I5: the stored state carries tasks [${tags.join(', ')}]; expected only the winner's ${winner.tag}`);
+           }
+ 
+           // The same refusal, uncontended: a commit from a version that has
+           // already been superseded stores nothing at all.
+           let stale = true;
+           try {
+             await vault.commitRunState({ ...stored, version: '0' }, '0');
+           } catch {
+             stale = false;
+           }
+           if (stale) throw new Error('I5: a commit from the superseded version 0 was accepted');
+           const after = await vault.readRunState(runId as RunId);
+           if (after.version !== '1' || Object.keys(after.tasks).join(',') !== winner.tag) {
+             throw new Error(`I5: the refused stale commit changed the store to version ${after.version} with tasks [${Object.keys(after.tasks).join(', ')}]`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.over-request-refused',
+       title:
+         'the real engine refuses a level above the global cap, the station cap, or the role ceiling with reason exceeds-cap, carries no level on the refusal, and grants a request at or below the tightest bound at exactly the level asked for',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         // Three bounds, three different values, so each refusal names the one
+         // that actually bit. `build` is capped below the role ceiling, which is
+         // itself below the global cap.
+         const overRequests: Array<{ readonly level: AutonomyLevel; readonly station: StationId; readonly bound: string }> = [
+           { level: 2, station: 'build', bound: `the ${String(BUILD_CAP)} cap on build` },
+           { level: 3, station: 'verify', bound: `the role ceiling of ${String(ROLE_CEILING)}` },
+         ];
+         for (const { level, station, bound } of overRequests) {
+           const outcome = engine.resolveAutonomy(level, station, GRANTED_ROLE, policy);
+           if (outcome.ok) {
+             throw new Error(
+               `I5: L${String(level)} at '${station}' was granted at L${String(outcome.level)} against ${bound}. ` +
+                 'An over-request must be refused; a downgrade returns a level the caller never asked for and did not ' +
+                 'agree to, while reporting success.',
+             );
+           }
+           if (outcome.reason !== 'exceeds-cap') {
+             throw new Error(`I5: L${String(level)} at '${station}' was refused as '${outcome.reason}'; expected 'exceeds-cap'`);
+           }
+           if (Object.hasOwn(outcome, 'level')) {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries a level; there must be nothing on it to mistake for a grant`);
+           }
+           if (outcome.detail === '') {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries no detail`);
+           }
+         }
+ 
+         // The global cap, which the fixture document sets to the maximum and
+         // so can never bite on its own. Lowered here, it must refuse a request
+         // the station cap and role ceiling would both have allowed.
+         const grounded = engine.resolvePolicy({ ...grantingDocument(), globalCap: 0, stationCaps: {} });
+         const global = engine.resolveAutonomy(1, 'verify', GRANTED_ROLE, grounded);
+         if (global.ok) {
+           throw new Error(`I5: L1 at 'verify' was granted at L${String(global.level)} under a global cap of L0`);
+         }
+         if (global.reason !== 'exceeds-cap') {
+           throw new Error(`I5: a request above the global cap was refused as '${global.reason}'; expected 'exceeds-cap'`);
+         }
+         if (!global.detail.includes('global L0')) {
+           throw new Error(`I5: the refusal does not name the bound that bit: ${global.detail}`);
+         }
+         if (!engine.resolveAutonomy(0, 'verify', GRANTED_ROLE, grounded).ok) {
+           throw new Error('I5: L0 under a global cap of L0 was refused; the cap is a ceiling, not an exclusion');
+         }
+ 
+         // The control: a request within every bound is granted, and granted at
+         // the level requested rather than raised or lowered to a cap. An engine
+         // that refused everything would satisfy the loop above.
+         for (const level of [0, 1] as const) {
+           const outcome = engine.resolveAutonomy(level, 'build', GRANTED_ROLE, policy);
+           if (!outcome.ok) {
+             throw new Error(`I5: L${String(level)} at 'build' is within every bound and was refused (${outcome.reason}: ${outcome.detail})`);
+           }
+           if (outcome.level !== level) {
+             throw new Error(`I5: L${String(level)} at 'build' resolved to L${String(outcome.level)}; a request inside the caps is granted as asked, never adjusted`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-document-refused-at-resolve',
+       title:
+         'resolvePolicy refuses a value that does not validate as a PolicyDocument, even though the parameter type says it is one, so a caller that asserts past the compiler cannot resolve a grant out of a malformed document; a genuine document still resolves',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const document = grantingDocument();
+         const scope = document.roles[GRANTED_ROLE];
+         if (scope === undefined) throw new Error('I5: the fixture document defines no granted role');
+ 
+         // Each of these is what a caller produces by writing `value as
+         // PolicyDocument`. Without the guard, the first resolves a global cap
+         // of 99 and grants every level; the rest widen a scope the document
+         // never authorised.
+         const rogues: Array<{ readonly what: string; readonly value: unknown }> = [
+           { what: 'a global cap of 99', value: { ...document, globalCap: 99 } },
+           { what: 'a role ceiling of 99', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, autonomyCeiling: 99 } } } },
+           { what: 'a station id that is not one of the ten', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, stations: ['deploy'] } } } },
+           { what: 'an unknown top-level key', value: { ...document, backdoor: true } },
+         ];
+         for (const { what, value } of rogues) {
+           let refused = false;
+           try {
+             engine.resolvePolicy(value as never);
+           } catch {
+             refused = true;
+           }
+           if (!refused) {
+             throw new Error(
+               `I5: resolvePolicy accepted ${what}. The parameter type is a compiler claim, and a control that holds ` +
+                 'only while every caller remembers to validate first is not closed.',
+             );
+           }
+         }
+ 
+         // The control: a genuine document resolves. A guard that threw on
+         // everything would satisfy the loop above and break the engine.
+         const policy = engine.resolvePolicy(document);
+         if (policy.globalCap !== document.globalCap) {
+           throw new Error(`I5: a valid document resolved to globalCap ${String(policy.globalCap)}, expected ${String(document.globalCap)}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-autonomy-level-refused',
+       title:
+         'resolveAutonomy refuses a requested level that is not one of the four, rather than comparing it against the cap: NaN, a negative, and a fraction all survive a numeric comparison and would otherwise be answered with success carrying a level that is not a level',
+       run: async () => {
+         const { AUTONOMY_LEVELS, StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         for (const [label, level] of [
+           ['NaN', Number.NaN], ['-1', -1], ['2.5', 2.5], ['4', 4],
+         ] as const) {
+           let refused = false;
+           try {
+             const outcome = engine.resolveAutonomy(level as never, 'verify', GRANTED_ROLE, policy);
+             if (outcome.ok) {
+               throw new Error(
+                 `I5: resolveAutonomy answered ${label} with success at level ${String(outcome.level)}. ` +
+                   'An unsupported input is a refusal, and success is the one answer a caller must never get for a ' +
+                   'level nobody can honour.',
+               );
+             }
+           } catch (error) {
+             if (error instanceof Error && error.message.startsWith('I5:')) throw error;
+             refused = true;
+           }
+           if (!refused) throw new Error(`I5: resolveAutonomy returned a refusal rather than refusing ${label} outright`);
+         }
+ 
+         // The control: every real level is still answered normally.
+         for (const level of AUTONOMY_LEVELS) {
+           const outcome = engine.resolveAutonomy(level, 'verify', GRANTED_ROLE, policy);
+           const allowed = level <= ROLE_CEILING;
+           if (outcome.ok !== allowed) {
+             throw new Error(`I5: level ${String(level)} at 'verify' was ${outcome.ok ? 'granted' : 'refused'}, expected the opposite`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.sandbox-egress-allowlist-enforced',
+       title:
+         'a sandbox provisioned with egress mode allowlist reaches the one host it names and no other, by name and by address; ' +
+         'the direct route does not exist, so unsetting every proxy variable reaches nothing; an empty allow list is refused rather ' +
+         'than read as deny-all or allow-all; and deny-all is unchanged, with --network none, no proxy, and no network created',
+       run: async () => {
+         await withProvider('i5-egress-allowlist-', async (provider, dirs) => {
+           // An allowlist that names nothing is refused. It is not deny-all wearing the wrong
+           // name, and it is not permission to reach everything; either reading would be the
+           // silent degrade this invariant exists to refuse (D-P2-07, reversed by P10).
+           const empty = await refusalFrom(() => provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [] } })));
+           if (empty.layer !== 'egress') {
+             throw new Error(`I5: an empty allowlist was refused at the ${empty.layer} layer, not the egress layer`);
+           }
+ 
+           // deny-all is untouched by the allowlist existing: no proxy is started beside a
+           // sandbox entitled to no egress, and no network is created for it.
+           await withSandbox(provider, specFor(dirs), async (handle) => {
+             const controls = provider.appliedControls(handle);
+             if (controls.egress.mode !== 'deny-all') {
+               throw new Error(`I5: a deny-all spec was applied as ${controls.egress.mode}`);
+             }
+             // `network: 'none'` is the type's guarantee once the mode is deny-all, so what is
+             // read here is what Docker was actually told and what the container actually got.
+             if (!controls.runArgs.join(' ').includes('--network none')) {
+               throw new Error(`I5: a deny-all sandbox was not started with --network none: ${controls.runArgs.join(' ')}`);
+             }
+             const interfaces = await provider.exec(handle, ['ls', '/sys/class/net']);
+             if (interfaces.stdout.trim().split(/\s+/).join(',') !== 'lo') {
+               throw new Error(`I5: a deny-all sandbox has interfaces [${interfaces.stdout.trim()}]; expected loopback alone`);
+             }
+           });
+ 
+           const name = originName();
+           const handle = await provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [name] } }));
+           const { egress } = allowlistControls(provider, handle);
+           try {
+             await withOrigin(egress.proxy.outboundNetwork, name, async (origin) => {
+               // The grant. The body proves the origin answered, not the proxy on its behalf.
+               const reached = await provider.exec(handle, [
+                 'sh', '-c', `wget -T 8 -O - http://${origin.name}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (!reached.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was not reached: ${reached.stdout}${reached.stderr}`);
+               }
+ 
+               // Refused by name, and by address. The second is the one that matters: a refusal
+               // that only ever fires on a name is a DNS failure wearing an allowlist's clothes.
+               for (const host of [BLOCKED_NAME, BLOCKED_ADDRESS]) {
+                 const answer = await throughProxy(provider, handle, `GET http://${host}/ HTTP/1.0`);
+                 if (!answer.includes('403') || !answer.includes(host)) {
+                   throw new Error(`I5: ${host} is not on the allowlist and was not refused by name in the answer: ${answer}`);
+                 }
+               }
+ 
+               // The strongest form: the origin's own address, which the proxy demonstrably
+               // reaches, refused for the one reason under test — the address is not on the list.
+               const sameHost = await throughProxy(provider, handle, `GET http://${origin.address}:${String(ORIGIN_PORT)}/ HTTP/1.0`);
+               if (!sameHost.includes('403') || sameHost.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: a reachable host was allowed by address although only its name was granted: ${sameHost}`);
+               }
+ 
+               // There is nothing to bypass. The internal network carries no default route, so a
+               // process that unsets every proxy variable is left with no second path to take.
+               const routes = await provider.exec(handle, ['sh', '-c', 'ip route']);
+               if (routes.stdout.includes('default')) {
+                 throw new Error(`I5: the sandbox has a default route, so the proxy is a convention rather than the only way out: ${routes.stdout}`);
+               }
+               const bypass = await provider.exec(handle, [
+                 'sh', '-c',
+                 'unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; ' +
+                   `wget -T 4 -O - http://${origin.address}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (bypass.exitCode === 0 || bypass.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was reached with every proxy variable unset: ${bypass.stdout}`);
+               }
+             });
+           } finally {
+             await provider.destroy(handle);
+           }
+ 
+           // The proxy is the sandbox's, and goes with it. One left running is a route off the
+           // host with no workload behind it and nobody watching it.
+           for (const [kind, leaked] of [
+             ['container', egress.proxy.name],
+             ['network', egress.proxy.internalNetwork],
+             ['network', egress.proxy.outboundNetwork],
+           ] as const) {
+             if (await dockerHas(kind, leaked)) throw new Error(`I5: the ${kind} ${leaked} outlived the sandbox it served`);
+           }
+         });
+       },
+     }),
+     STATION_MISSING_CAPABILITY_REFUSED,
+     TASK_ATTEMPTS_ARE_BOUNDED,
+     OVER_REQUEST_REFUSED_AT_ADMISSION,
+     UNSUPPORTED_STACK_IS_LOUD,
+     // P11: a provider with no probe is named, never trusted to observe the product from inside it.
+     HTTP_PROBE_ABSENT_IS_NAMED,
+     // R3: a browser that could not reach a host or do a step fails its scenario, and a provider with none is named.
+     ...R3_ASSERTIONS.I5,
+     ADAPTER_REFUSAL_ENFORCED_AT_ADMISSION,
+     CHECK_COMMAND_HAS_A_GRAMMAR,
+     MISSING_CHECK_OR_SHRUNKEN_SUITE_REFUSES,
+     WORKSPACE_IS_WRITABLE_BY_THE_TASK,
+     // P13: what the relay cannot count, it charges or refuses; it never forwards it free.
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE,
+     // R6: the same, under the openai-chat dialect (A-R6-01).
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_CHAT,
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_RESPONSES,
+     // R66: the relay's source is in no argument, and what is left on the command line is measured (#207).
+     MODEL_RELAY_SOURCE_IS_IN_NO_ARGUMENT,
+     // R21: http and no credential are each a declaration, never an inference (A-R21-01, A-R21-02).
+     MODEL_RELAY_REFUSES_AN_UNDECLARED_LOCAL_ENDPOINT,
+     // I1a: what the walking skeleton's own declaration stood in for, each now refusing on its own.
+     UNSAFE_DECLARATION_SURVIVES_COMPOSITION,
+     ADAPTER_REFUSAL_REFUSES_L3_END_TO_END,
+     UNANALYSED_TESTS_ESCALATE_THE_APPROVAL,
+     external({
+       id: 'I5.unanalysed-tests-are-not-reported-clean',
+       title:
+         'an L2 run on the composed host over a repository with no vitest or jest stops at the integrate approval for the unanalysed suite, which escalates an exit that would otherwise advance; paid, one build and one review call',
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/line.paid.test.ts',
+     }),
+     // R36a, extended by R36b: init's output, nothing written by hand, through the real driver to a merged pull request. Paid.
+     external({
+       id: 'I5.init-setup-merges-on-the-real-driver',
+       title:
+         "init's output on a TypeScript repository with vitest, with no file written by hand, drafting the spec and the tests from the README's intent, runs on the composed host with the Claude Code driver in every seat through each gate a person holds at L1 — the drafted spec, the drafted tests, and the merge — to a pull request merged into the base branch; paid (R36a, R36b)",
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/init.paid.test.ts',
+     }),
+     // R15: no default declaration, nothing to reproduce is refused, and a check that did not start is not a failure.
+     BASE_DECLARATION_HAS_NO_DEFAULT,
+     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
+     UNSTARTED_BASE_CHECK_REFUSES,
+     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
+   ],
+   pending: [],
+ };
+
+=== BUNDLE END === 9f8e5c1892acd6639bd9547b62916499
