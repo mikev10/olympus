@@ -85,6 +85,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R28.md](R28.md) | R28: Finding outcomes, derived by the runtime<br>A-R28-02: a finding's outcome is named for what the runtime proves |
 | [R29.md](R29.md) | Amendment: Python installs as a list of steps (R29)<br>R29: Adapter sets beyond TypeScript, Python first |
 | [R30.md](R30.md) | A-R30-01: what R30 builds, and what proves it done |
+| [R31.md](R31.md) | A-R31-01: what R31 builds, and what proves it done |
 | [R34.md](R34.md) | R34: Dependencies installed by the runtime from the lockfile |
 | [R35.md](R35.md) | R35: Runnable release and first-run docs |
 | [R36a.md](R36a.md) | R36a: The shipped example runs on the real driver |
@@ -128,6 +129,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R83.md](R83.md) | A-R83-01: what R83 builds, and what proves it done<br>D-R83-01 to D-R83-08: the choices the entry left open<br>D-R83-09, D-R83-10: review fixes, and what the review left with an issue |
 | [R84.md](R84.md) | A-R84-01: what R84 builds, and the contract changes it opens with |
 | [R85.md](R85.md) | D-R85-01: what R85 builds, and what proves it done<br>D-R85-02 to D-R85-07: the choices the entry left to the start |
+| [R93.md](R93.md) | D-R93-01: what R93 builds, and what proves it done<br>D-R93-02 to D-R93-05: the choices the entry left open<br>D-R93-06: what was shown failing<br>D-R93-07: review fixes |
 | [R97.md](R97.md) | D-R97-01: what R97 builds, and what proves it done<br>D-R97-02: how far an admitted file's bytes travel<br>D-R97-03 to D-R97-07: the choices the entry left open<br>D-R97-08: what was shown failing, and the one read no assertion reaches<br>D-R97-09: review fixes, and what the review left with an issue |
 | [R103.md](R103.md) | D-R103-01: what R103 builds, and what proves it done<br>D-R103-02 to D-R103-06: the choices the entry left open<br>D-R103-07: R97's control names two files, not one<br>D-R103-08: what was shown failing, and what no assertion reaches<br>D-R103-09: review fixes, and what the review left with an owner |
 | [tooling.md](tooling.md) | Tooling: external review automation |
@@ -144,6 +146,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-backlog-after-r67.md](amendment-backlog-after-r67.md) | Amendment: the backlog after R67 |
 | [amendment-nightly-placement-2026-12-08.md](amendment-nightly-placement-2026-12-08.md) | Amendment: the backlog after R97 |
 | [amendment-nightly-placement-2026-12-09.md](amendment-nightly-placement-2026-12-09.md) | Amendment: the backlog after R42 and R87 |
+| [amendment-nightly-placement-2026-12-10.md](amendment-nightly-placement-2026-12-10.md) | Amendment: the backlog after R89 and R93 |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |

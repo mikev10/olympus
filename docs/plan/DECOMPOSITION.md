@@ -626,7 +626,7 @@ order between them is settled before any of them is picked up.
 | R28 | Finding outcomes, derived by the runtime ([#109](https://github.com/mikev10/olympus/issues/109)) | M2 | P14, R2, R9, R13b, R19, R29 | — |
 | R29 | Adapter sets beyond TypeScript, Python first ([#113](https://github.com/mikev10/olympus/issues/113)) | M2 | P8, R1, R18, R34 | — |
 | R30 | Hosting-platform integration ([#111](https://github.com/mikev10/olympus/issues/111)) | M3 | R8a, R8b, R22, P10, P11 | `docs/plan/R30-deploy-signals.md` |
-| R31 | Multi-seat review panel ([#112](https://github.com/mikev10/olympus/issues/112)) | M3 | R9, R14, R20 | — |
+| R31 | Multi-seat review panel ([#112](https://github.com/mikev10/olympus/issues/112)) | M3 | R9, R14, R20 | `docs/plan/R31-review-panel.md` |
 | R32 | Policy-granted preview of a running sandbox ([#114](https://github.com/mikev10/olympus/issues/114)) | M3 | P2, P9, P10, P11, P14 | — |
 | R33 | Chat as a trigger source ([#110](https://github.com/mikev10/olympus/issues/110)) | M3 | R22 | — |
 | R34 | Dependencies installed by the runtime from the lockfile ([#40](https://github.com/mikev10/olympus/issues/40)) | M2 | P3, P6, P10, P14, R1, R15 | — |
@@ -2702,6 +2702,18 @@ triggering deploys from Olympus. The target's pipeline owns both.
 Issue [#112](https://github.com/mikev10/olympus/issues/112). The spine names
 the review panel as M3, and P4 refuses a contract with `requiresPanel: true`
 rather than seating one reviewer. No unit delivered it until this one.
+
+**Spec:** `docs/plan/R31-review-panel.md` (A-R31-01, drafted on
+2026-12-10), which holds the unit's deliverables, its contract amendments,
+its out-of-scope list, its gate paths and its done-when. Nothing in the
+three bullets below is contradicted by the code as read on that date. The
+spec settles what they leave open: the panel is of the review seat and the
+security seat stays one; a policy names each seat's family and the host
+names its driver; each seat is a task of its own, as the security seat
+is; and the combining step is the runtime's own code, which calls no
+model. One thing earlier units leave to "the M3 panel" is not in this
+entry and is not in the spec: a review whose findings gate the line
+(D-P4-07; R9, "Not in this unit"). It waits on a decision.
 
 - `review` seats N reviewers, each graded for independence against every
   author as one seat is today. Composition is declared in policy; families
@@ -6203,3 +6215,26 @@ refused, each failing when its check is deleted; the registry's summary
 states what each counted entry rests on; a fork's run and a
 same-repository run each end as the unit's record says they do; R81's
 assertions pass unloosened; and `node scripts/local-check.ts full` passes.
+
+### The backlog after R89 and R93: two findings in the session's own tooling
+
+Placed on 2026-12-10 by the nightly amendment (D-A-BL-25). Two open issues
+named no unit. Both were filed on 2026-12-09 by review triages, R89's (#423)
+and R93's (#425), neither merged when this was written, and both are about
+the tooling a session runs and not about the runtime. Neither needs a unit,
+so no row is added to the tables.
+
+**Already placed outside these tables:** [#426](https://github.com/mikev10/olympus/issues/426) (preflight prints no note
+when a branch changes only files outside every workspace package, and a
+changed path outside plain ASCII is attributed to no package, because git
+prints it quoted) is maintainer tooling in `scripts/local-check.ts`, as
+#385 and #399 were. It goes through a tooling pull request of its own and
+no unit owns it.
+[#424](https://github.com/mikev10/olympus/issues/424) (the weekly cap on paid runs is held by the `/merge-unit`
+skill's text alone: two sessions can read the ledger at once, the
+`run-driver` label stays on after a failed paid run, the step that adds the
+label again comes before the cap check, a ledger line that cannot be read
+is not a refusal, and a second clone has a ledger of its own) is the
+skill's own file under `.claude/`, which is the maintainer's. It goes
+through a tooling change with its own `D-TOOLING` decision, as the cap
+itself did (D-TOOLING-37), and no unit owns it.
