@@ -262,9 +262,12 @@ export interface Judged {
 /**
  * The deploy signal that decides an environment on a change's merge commit:
  * the last one the store holds, by the status's own signed time, then the
- * deployment's id, then when it was recorded; where all are equal a failure
- * is taken over a success (D-R30-01). Read from records alone: nothing is
- * fetched, so a delivery that never came decides nothing (I3, I5).
+ * deployment's id; where both are equal a failure is taken over a success
+ * (D-R30-01, D-R30-03). When a record arrived decides nothing: GitHub signs
+ * no order of delivery, so two statuses of one deployment in one signed
+ * second are told apart by nothing GitHub said, and the failure stands. Read
+ * from records alone: nothing is fetched, so a delivery that never came
+ * decides nothing (I3, I5).
  */
 export function decidingDeploy(records: readonly ObservationRecord[], mergeCommit: string, environment: string): JudgedDeploy['signal'] {
   type Deploy = ObservationRecord & { readonly signal: { readonly kind: 'deploy' } };
@@ -276,10 +279,12 @@ export function decidingDeploy(records: readonly ObservationRecord[], mergeCommi
       best = candidate;
       continue;
     }
-    const order = candidate.signal.at.at.localeCompare(best.signal.at.at)
-      || Number(BigInt(candidate.signal.deployment) - BigInt(best.signal.deployment) > 0n) - Number(BigInt(candidate.signal.deployment) - BigInt(best.signal.deployment) < 0n)
-      || candidate.recordedAt.localeCompare(best.recordedAt);
-    if (order > 0 || (order === 0 && best.signal.state === 'success' && candidate.signal.state !== 'success')) best = candidate;
+    // Times are compared as times: the store admits more than one spelling of an instant.
+    const order = Math.sign(Date.parse(candidate.signal.at.at) - Date.parse(best.signal.at.at))
+      || Number(BigInt(candidate.signal.deployment) > BigInt(best.signal.deployment)) - Number(BigInt(candidate.signal.deployment) < BigInt(best.signal.deployment));
+    // A full tie takes the failure, and of two failures the same one whichever is read first.
+    const worse = best.signal.state === 'success' ? candidate.signal.state !== 'success' : candidate.signal.state !== 'success' && candidate.signal.state < best.signal.state;
+    if (order > 0 || (order === 0 && worse)) best = candidate;
   }
   return best === null ? null : { deployment: best.signal.deployment, state: best.signal.state, at: best.signal.at.at };
 }

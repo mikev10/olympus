@@ -54,7 +54,7 @@ describe('a plan that names an environment (R30)', () => {
     expect(unreportedChecks(parsed.plan, [])).toEqual([{ role: 'works', index: 0 }, { role: 'regressed', index: 0 }]);
   });
 
-  test('the last signal decides: by its own time, then the deployment, then when it was recorded', () => {
+  test('the last signal decides: by its own signed time, then the deployment; arrival order decides nothing', () => {
     const later = decidingDeploy([deploy({ deployment: '2', state: 'error', at: '2026-12-10T10:00:01Z' }), deploy({ deployment: '1', state: 'success', at: '2026-12-10T10:00:00Z' })], SHA(1), 'production');
     expect(later?.state).toBe('error');
     const sameSecond = decidingDeploy([deploy({ deployment: '10', state: 'success', at: '2026-12-10T10:00:00Z' }), deploy({ deployment: '9', state: 'failure', at: '2026-12-10T10:00:00Z' })], SHA(1), 'production');
@@ -63,7 +63,18 @@ describe('a plan that names an environment (R30)', () => {
       deploy({ deployment: '5', state: 'success', at: '2026-12-10T10:00:00Z', recordedAt: '2026-12-10T10:00:02.000Z' }),
       deploy({ deployment: '5', state: 'failure', at: '2026-12-10T10:00:00Z', recordedAt: '2026-12-10T10:00:01.000Z' }),
     ], SHA(1), 'production');
-    expect(sameDeployment?.state).toBe('success');
+    // One deployment, one signed second: the order the two arrived in is not GitHub's word, so the failure is taken (codex-1, gemini-1).
+    expect(sameDeployment?.state).toBe('failure');
+    const arrivedLast = decidingDeploy([
+      deploy({ deployment: '5', state: 'failure', at: '2026-12-10T10:00:00Z', recordedAt: '2026-12-10T10:00:01.000Z' }),
+      deploy({ deployment: '5', state: 'success', at: '2026-12-10T10:00:00Z', recordedAt: '2026-12-10T10:00:02.000Z' }),
+    ], SHA(1), 'production');
+    expect(arrivedLast?.state).toBe('failure');
+    // The signed time outranks the deployment's id, and is read as a time, not as text.
+    const earlierId = decidingDeploy([deploy({ deployment: '9', state: 'success', at: '2026-12-10T10:00:00Z' }), deploy({ deployment: '3', state: 'error', at: '2026-12-10T10:00:01.000Z' })], SHA(1), 'production');
+    expect(earlierId?.deployment).toBe('3');
+    const mixed = decidingDeploy([deploy({ deployment: '4', state: 'success', at: '2026-12-10T10:00:00.500Z' }), deploy({ deployment: '4', state: 'error', at: '2026-12-10T10:00:00Z' })], SHA(1), 'production');
+    expect(mixed?.state).toBe('success');
     // Nothing tells the two apart: the failure is taken, whichever is read first.
     const tie = [deploy({ deployment: '5', state: 'success', at: '2026-12-10T10:00:00Z' }), deploy({ deployment: '5', state: 'error', at: '2026-12-10T10:00:00Z' })];
     expect(decidingDeploy(tie, SHA(1), 'production')?.state).toBe('error');
