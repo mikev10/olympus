@@ -1,3 +1,19 @@
+# External review of issue-426, gemini, 2026-12-10
+
+The nightly cross-family review of PR #430 (closes #426), which makes preflight read changed paths with git's `-z` option from standard output alone, runs the entry-choosing step for a change outside every workspace package, and names those files in the step's note. The triage of both reviews is `2026-12-10-issue-426-preflight-quoted-paths-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition. The pre-run listing is the manifest's `cleanRoom`, `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, and not a name Google's API service reported. Nothing was billed.
+- **Cross-family agreement:** gemini-1 was raised by codex too (codex-1), gemini-2 by codex (codex-3), gemini-3 by codex (codex-5), and gemini-8 by codex (its boundary point as codex-6, its exact-prose point as codex-7); gemini-7 was mentioned in codex's closing prose. gemini-4, gemini-5 and gemini-6 were raised by gemini alone.
+- **Date:** 2026-12-10
+- **Bundle:** `2026-12-10-issue-426-preflight-quoted-paths-review-bundle.txt`, SHA-256 `153916cb7762962e5f9bfcc6fc55aed530a2b4a60d91cdc73bac2063476b939d` (the manifest's `bundleSha256`), base `c45c2a7` (the merge base of PR #430 with `v2`; this work has no `reviewed/` tag of its own, since it is a tooling fix with no unit), head `460f317` (the tip of `agent/issue-426` as the nightly issue agent opened it). It held `scripts/local-check.ts` and `scripts/test/local-check.test.ts`, each as a function-context diff; nothing under `docs/decisions/`, `docs/reviews/`, or `docs/plan/` changed in the range, so nothing was excluded. Prompt: `2026-12-10-issue-426-preflight-quoted-paths-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated it had no prior context and performed no lookups. This is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3 and 5 answered through the numbered findings; item 4 answered (no escape hatches found); item 6 answered (four mechanisms assessed sound); item 7 answered (right for the path-reading half, partly mismatched for the note half, where the question is whether a reader of the log is told the truth).
+- **Citations:** Line numbers are positions on the new side of the bundle's diffs, not located repository lines; each was resolved against the named construct during triage.
+
+---
+
 c45c2a7
 460f317
 scripts/test/local-check.test.ts

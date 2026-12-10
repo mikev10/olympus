@@ -1,3 +1,19 @@
+# External review of issue-426, codex, 2026-12-10
+
+The nightly cross-family review of PR #430 (closes #426), which makes preflight read changed paths with git's `-z` option from standard output alone, runs the entry-choosing step for a change outside every workspace package, and names those files in the step's note. The triage of both reviews is `2026-12-10-issue-426-preflight-quoted-paths-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 was raised by gemini too (gemini-1), codex-3 by gemini (gemini-2), codex-5 by gemini (gemini-3), codex-6 in part (gemini-8, its boundary point), and codex-7 by gemini (gemini-8, its exact-prose point); the `@olympus-ai` scope, mentioned in codex's closing prose, is gemini-7. codex-2 and codex-4 were raised by codex alone.
+- **Date:** 2026-12-10
+- **Bundle:** `2026-12-10-issue-426-preflight-quoted-paths-review-bundle.txt`, SHA-256 `153916cb7762962e5f9bfcc6fc55aed530a2b4a60d91cdc73bac2063476b939d` (the manifest's `bundleSha256`), base `c45c2a7` (the merge base of PR #430 with `v2`; this work has no `reviewed/` tag of its own, since it is a tooling fix with no unit), head `460f317` (the tip of `agent/issue-426` as the nightly issue agent opened it). It held `scripts/local-check.ts` and `scripts/test/local-check.test.ts`, each as a function-context diff; nothing under `docs/decisions/`, `docs/reviews/`, or `docs/plan/` changed in the range, so nothing was excluded. Prompt: `2026-12-10-issue-426-preflight-quoted-paths-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated it had no prior project context and performed no external lookups. This is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** items 1, 3 and 5 answered through the numbered findings; item 2 answered ("the new assertions are not tautological"); item 4 answered (the shown casts judged not to bypass runtime checks); item 6 answered in its closing paragraphs; item 7 answered (the framing is right for path fidelity and disclosure, too strong if read as requiring every check to run).
+- **Citations:** Line numbers are positions on the new side of the bundle's diffs, not located repository lines; each was resolved against the named construct during triage.
+
+---
+
 BASE: c45c2a7
 HEAD: 460f317
 scripts/test/local-check.test.ts
