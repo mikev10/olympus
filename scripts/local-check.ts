@@ -391,6 +391,16 @@ export interface Choice {
   readonly outside?: readonly string[];
 }
 
+/**
+ * A changed file's path as a note shows it: each control or bidirectional
+ * character as a `\uXXXX` escape. Paths are read under `-z`, which leaves
+ * them unquoted, and a name holding ESC, CR, LF or U+202E could otherwise
+ * erase, reorder or forge the lines it is printed among (review of #426).
+ */
+function shown(path: string): string {
+  return path.replace(/[\p{Cc}\p{Bidi_Control}]/gu, (c) => `\\u${(c.codePointAt(0) ?? 0).toString(16).padStart(4, '0')}`);
+}
+
 /** How many of the files outside every workspace package a note names before it counts the rest. */
 const NAMED_OUTSIDE = 5;
 
@@ -406,9 +416,9 @@ const NAMED_OUTSIDE = 5;
 export function choiceNote(choice: Choice): string {
   const outside = choice.outside ?? [];
   const more = outside.length > NAMED_OUTSIDE ? ` and ${String(outside.length - NAMED_OUTSIDE)} more` : '';
-  const stray = outside.length === 0 ? '' : `; ${String(outside.length)} changed file(s) outside every workspace package chose no entry: ${outside.slice(0, NAMED_OUTSIDE).join(', ')}${more}`;
+  const stray = outside.length === 0 ? '' : `; ${String(outside.length)} changed file(s) outside every workspace package chose no entry: ${outside.slice(0, NAMED_OUTSIDE).map(shown).join(', ')}${more}`;
   const rest = choice.left === 0 ? '' : `; ${String(choice.left)} more reach the change through another file or package and were NOT RUN HERE (--reached runs them, and full always does)`;
-  const unreached = choice.unplaced.length === 0 ? '' : `; no entry is known to reach ${choice.unplaced.join(', ')}, and the step passes for ${choice.unplaced.length === 1 ? 'it' : 'them'} only because ids were named`;
+  const unreached = choice.unplaced.length === 0 ? '' : `; no entry is known to reach ${choice.unplaced.map(shown).join(', ')}, and the step passes for ${choice.unplaced.length === 1 ? 'it' : 'them'} only because ids were named`;
   const none = choice.unchosen.length === 0 ? '' : `; NONE CHOSEN for ${choice.unchosen.join(', ')}`;
   if (choice.chosen > 0) return `${String(choice.chosen)} of ${String(choice.listed)} chosen${none}${rest}${unreached}${stray}`;
   // Nothing chosen means only what `runIds` adds besides the chosen is run.
@@ -472,7 +482,7 @@ export function chooseEntries(inputs: ChoiceInputs): { ok: boolean; affected: st
   const ownSources = own.filter((p) => p.startsWith('src/')).map((p) => p.slice('src/'.length));
   const unplaced = unplacedChanges(own, listed, sources);
   if (unplaced.length > 0 && ids.length === 0) {
-    return { ok: false, affected: [], note: `no entry is known to reach ${unplaced.join(', ')}, and no registry id was named; name the entries the change touches` };
+    return { ok: false, affected: [], note: `no entry is known to reach ${unplaced.map(shown).join(', ')}, and no registry id was named; name the entries the change touches` };
   }
   // A changed package with no list of what is built on it is refused, not read as reaching itself alone (fail closed).
   const unknown = named.filter((pkg) => !Object.hasOwn(reachOf, pkg));

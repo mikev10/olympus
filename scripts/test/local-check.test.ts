@@ -297,6 +297,12 @@ describe('a changed file outside every workspace package (#426)', () => {
       .toBe(`NONE CHOSEN: no workspace package but @olympus-ai/conformance changed, and no entry was chosen for it here; ${RAN}; no entry is known to reach test/registry/entries.ts, and the step passes for it only because ids were named; 1 changed file(s) outside every workspace package chose no entry: package.json`);
   });
 
+  test('a name holding a control or bidirectional character is shown escaped, so it cannot rewrite the note on a terminal (review of #426, codex-3, gemini-2)', () => {
+    const note = choiceNote({ chosen: 0, listed: 431, left: 0, named: [], unchosen: [], unplaced: ['test/a\nok   registry: all.ts'], own: 1, outside: ['x\u001b[2K\rok.json', 'y\u202egnp.ts'] });
+    expect(note).toBe(`NONE CHOSEN: no workspace package but @olympus-ai/conformance changed, and no entry was chosen for it here; ${RAN}; no entry is known to reach test/a\\u000aok   registry: all.ts, and the step passes for it only because ids were named; 2 changed file(s) outside every workspace package chose no entry: x\\u001b[2K\\u000dok.json, y\\u202egnp.ts`);
+    expect(note).not.toMatch(/[\p{Cc}\p{Bidi_Control}]/u);
+  });
+
   test('more than five are counted, and the first five named', () => {
     const many = ['a.json', 'b.json', 'c.json', 'd.json', 'e.json', 'f.json', 'g.json'];
     expect(choiceNote({ chosen: 4, listed: 431, left: 0, named: ['@olympus-ai/api'], unchosen: [], unplaced: [], own: 0, outside: many }))
