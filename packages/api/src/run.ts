@@ -100,7 +100,7 @@ import { boundGraph, parseDraftedGraph, seatedRolesOf, type GraphBound, type Sea
 import { suiteBindingProblems } from './verification.js';
 import { propertyAdmissionProblems } from './property.js';
 import { planInstall } from './install.js';
-import { BaseExists, BaseRefusal, basePath, discardRun, existsIn, hashAt, snapshotBase, treeDigest, within, writeFiles, type WorkspaceStore } from './workspace.js';
+import { BaseExists, BaseRefusal, basePath, discardRun, entryIn, existsIn, hashAt, snapshotBase, treeDigest, within, writeFiles, type WorkspaceStore } from './workspace.js';
 
 /** How many paths a refusal names before it counts the rest. */
 const NAMED_TREES = 20;
@@ -1563,8 +1563,10 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   if (!digest.ok) return digest.refusal;
   baseTreeSha256 = digest.value;
   // Where the drafters write, in trees copied from the base; a base that already holds it would mix them (R19).
-  // Unwrapped: `existsIn` answers false for any path it cannot look at, so it cannot throw (D-R104-02).
-  if (drafted.length > 0 && (await existsIn(basePath(workspaces, req.runId), `${DRAFT_DIR}/${req.runId}`))) {
+  // Read strictly: a base holding a file or a link where the directory would be is refused, not read as clear (R104, gemini-1).
+  const drafts = drafted.length === 0 ? null : await fromBase('look for the directory its drafts are written in', () => entryIn(basePath(workspaces, req.runId), `${DRAFT_DIR}/${req.runId}`));
+  if (drafts !== null && !drafts.ok) return drafts.refusal;
+  if (drafts?.ok === true && drafts.value) {
     await discardRun(workspaces, req.runId);
     return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'exists', message: `the base commit already holds ${DRAFT_DIR}/${req.runId}, where this run's drafts are written` }] };
   }
