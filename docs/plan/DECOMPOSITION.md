@@ -626,7 +626,7 @@ order between them is settled before any of them is picked up.
 | R28 | Finding outcomes, derived by the runtime ([#109](https://github.com/mikev10/olympus/issues/109)) | M2 | P14, R2, R9, R13b, R19, R29 | — |
 | R29 | Adapter sets beyond TypeScript, Python first ([#113](https://github.com/mikev10/olympus/issues/113)) | M2 | P8, R1, R18, R34 | — |
 | R30 | Hosting-platform integration ([#111](https://github.com/mikev10/olympus/issues/111)) | M3 | R8a, R8b, R22, P10, P11 | `docs/plan/R30-deploy-signals.md` |
-| R31 | Multi-seat review panel ([#112](https://github.com/mikev10/olympus/issues/112)) | M3 | R9, R14, R20 | — |
+| R31 | Multi-seat review panel ([#112](https://github.com/mikev10/olympus/issues/112)) | M3 | R9, R14, R20 | `docs/plan/R31-review-panel.md` |
 | R32 | Policy-granted preview of a running sandbox ([#114](https://github.com/mikev10/olympus/issues/114)) | M3 | P2, P9, P10, P11, P14 | — |
 | R33 | Chat as a trigger source ([#110](https://github.com/mikev10/olympus/issues/110)) | M3 | R22 | — |
 | R34 | Dependencies installed by the runtime from the lockfile ([#40](https://github.com/mikev10/olympus/issues/40)) | M2 | P3, P6, P10, P14, R1, R15 | — |
@@ -2702,6 +2702,18 @@ triggering deploys from Olympus. The target's pipeline owns both.
 Issue [#112](https://github.com/mikev10/olympus/issues/112). The spine names
 the review panel as M3, and P4 refuses a contract with `requiresPanel: true`
 rather than seating one reviewer. No unit delivered it until this one.
+
+**Spec:** `docs/plan/R31-review-panel.md` (A-R31-01, drafted on
+2026-12-10), which holds the unit's deliverables, its contract amendments,
+its out-of-scope list, its gate paths and its done-when. Nothing in the
+three bullets below is contradicted by the code as read on that date. The
+spec settles what they leave open: the panel is of the review seat and the
+security seat stays one; a policy names each seat's family and the host
+names its driver; each seat is a task of its own, as the security seat
+is; and the combining step is the runtime's own code, which calls no
+model. One thing earlier units leave to "the M3 panel" is not in this
+entry and is not in the spec: a review whose findings gate the line
+(D-P4-07; R9, "Not in this unit"). It waits on a decision.
 
 - `review` seats N reviewers, each graded for independence against every
   author as one seat is today. Composition is declared in policy; families
