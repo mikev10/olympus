@@ -1,0 +1,172 @@
+# Publishes the one package (R46). It runs on a pushed tag and on nothing
+# else: no push to a branch, no merge, and no manual run publishes.
+#
+# A published version can never be replaced, so everything that can be
+# checked is checked before `npm publish`, and each check refuses:
+#
+# - the tagged commit is on v2, so what is published was reviewed and merged;
+# - CI's gate passed on that commit;
+# - the tag is `v` plus the version every released manifest already carries,
+#   so a version is written by a pull request and never by a tag's name;
+# - the tarball's manifest names no package in the workspace's npm scope,
+#   which belongs to someone else (A-R46-02). `scripts/release-pack.ts` reads
+#   the manifest back out of the tarball it made and refuses there.
+#
+# It holds no npm token. npm trusts this repository, this file's name, and
+# the `npm` environment (trusted publishing), and the registry records where
+# the tarball was built (provenance). The `npm` environment is where the
+# maintainer requires their own approval, so a tag pushed by anyone else
+# waits there.
+#
+# A prerelease is published under its own name (`v5.0.0-rc.0` under `rc`),
+# so `latest` moves only for a version with no prerelease part.
+#
+# The second job installs what was published, from the registry, into an
+# empty directory, and drives it as `I9.packaged-host-runs` drives the
+# packed tarball. A failure there is a published version that does not
+# work: the fix is a new version, since this one cannot be withdrawn.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+# Two tags are published one after the other, never side by side, and a
+# release that has started is never cancelled halfway.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: publish the one package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: npm
+    permissions:
+      contents: read
+      # To read the gate's result for the tagged commit.
+      checks: read
+      # To ask GitHub for the identity npm trusts in place of a token.
+      id-token: write
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      dist-tag: ${{ steps.tag.outputs.dist-tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: The tagged commit is on v2
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin v2
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/v2; then
+            echo "::error::${GITHUB_REF_NAME} names ${GITHUB_SHA}, which is not on v2. A release is published from merged code."
+            exit 1
+          fi
+
+      - name: CI's gate passed on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          conclusion="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?per_page=100" --paginate \
+            --jq '.check_runs[] | select(.name == "typecheck, lint, test, conformance" and .app.slug == "github-actions") | .conclusion // "pending"' | sort -u | tr '\n' ' ')"
+          if [ "$conclusion" != "success " ]; then
+            echo "::error::CI's gate on ${GITHUB_SHA} is '${conclusion}', not 'success'. Publish the commit CI passed, or run this again when it has."
+            exit 1
+          fi
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+          # A release is built from the lockfile and the registry, never from a cache an earlier run wrote.
+          package-manager-cache: false
+
+      # Trusted publishing needs npm 11.5.1 or later. Pinned, so the client that publishes is a known one.
+      - name: The npm that publishes
+        run: |
+          set -euo pipefail
+          npm install --global npm@11.21.3
+          test "$(npm --version)" = "11.21.3"
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: The tag is the version the manifests carry
+        id: tag
+        run: node scripts/release-pack.ts --check-tag "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Build and pack the one package
+        id: pack
+        run: |
+          set -euo pipefail
+          tarball="$(node scripts/release-pack.ts "$RUNNER_TEMP/release" --repository "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" | tail -n 1)"
+          test -f "$tarball"
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+
+      # The tarball's own manifest, once more, by the command the conformance registry holds to its refusals
+      # (I5.release-refuses-a-workspace-dependency): the last thing read before the publish.
+      - name: The tarball's manifest names no workspace package
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/read-back"
+          tar -xzf "$TARBALL" -C "$RUNNER_TEMP/read-back" package/package.json
+          node scripts/release-pack.ts --check-manifest "$RUNNER_TEMP/read-back/package/package.json"
+
+      # No token: npm exchanges the workflow's identity for the right to publish this one package.
+      # --provenance is asked for by name so that a publish that could not record its origin fails.
+      - name: Publish
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+          DIST_TAG: ${{ steps.tag.outputs.dist-tag }}
+        run: npm publish "$TARBALL" --tag "$DIST_TAG" --access public --provenance
+
+  installed:
+    name: the published version, installed from the registry, runs
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - run: pnpm install --frozen-lockfile
+
+      # The configured host composes its sandbox, which needs a daemon; one that is missing fails here, by name.
+      - name: Docker daemon
+        run: docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+
+      - name: Install from the registry into an empty directory and drive both commands
+        env:
+          RELEASE_VERSION: ${{ needs.publish.outputs.version }}
+        run: pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.published.ts
+
+      - name: The registry's tags are what this release meant them to be
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+          DIST_TAG: ${{ needs.publish.outputs.dist-tag }}
+        run: |
+          set -euo pipefail
+          tags="$(npm view olympus-ai dist-tags --json)"
+          echo "$tags"
+          test "$(echo "$tags" | jq -r --arg tag "$DIST_TAG" '.[$tag]')" = "$VERSION"
+          if [ "$DIST_TAG" != "latest" ] && [ "$(echo "$tags" | jq -r '.latest')" = "$VERSION" ]; then
+            echo "::error::${VERSION} is a prerelease and the registry serves it as latest"
+            exit 1
+          fi

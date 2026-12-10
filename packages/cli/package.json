@@ -1,7 +1,7 @@
 {
   "name": "olympus-ai",
   "version": "4.5.16",
-  "description": "The command line: a client of the runtime's HTTP API, and nothing more. Version 4.5.16 is v1's last release; v2 releases as 5.0.0 (a pending major changeset), so nothing here is 4.x",
+  "description": "Olympus: the command line, and the runtime host it talks to. Published as one package that carries both executables; version 4.5.16 is v1's last release, and v2 releases as 5.0.0",
   "license": "MIT",
   "type": "module",
   "main": "./src/cli.ts",
@@ -21,11 +21,15 @@
     "olympus-ai": "./src/main.ts"
   },
   "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepublishOnly": "node -e \"console.error('this directory is never published: the release workflow publishes the one tarball scripts/release-pack.ts makes');process.exit(1)\""
   },
   "devDependencies": {
     "@olympus-ai/api": "workspace:*",

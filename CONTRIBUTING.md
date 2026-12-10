@@ -249,7 +249,11 @@ type, so omitting one is a compile error.
   `tsconfig.json`, any `vitest.config.*`) are protected paths: a change to
   them needs the `gate-change` label, like a change to the workflows or the
   conformance package.
-- Every package change gets a changeset (`pnpm changeset`).
+- Every package change gets a changeset (`pnpm changeset`). Every package
+  carries one version, and only `olympus-ai` is published: a release is the
+  tarball `scripts/release-pack.ts` makes, published by
+  `.github/workflows/release.yml` when the maintainer pushes a tag. Never
+  run `npm publish` or `changeset publish` in a package directory.
 
 ## Pull requests
 

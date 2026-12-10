@@ -16,7 +16,9 @@ export default defineConfig({
     // The registry's own entries run under vitest.config.entries.ts, which writes
     // the shard report test/registry.test.ts reads (R78), and that file runs
     // under vitest.config.registry.ts, which loads no application code (R81).
-    exclude: [...configDefaults.exclude, 'test/registry/**', 'test/registry.test.ts'],
+    // The drive over a published version installs from the registry and runs under
+    // vitest.config.published.ts, from the release workflow alone (R46).
+    exclude: [...configDefaults.exclude, 'test/registry/**', 'test/registry.test.ts', 'test/published/**'],
     // Fixture compilation loads @types/node once per worker; allow for it.
     testTimeout: 60_000,
     hookTimeout: 60_000,

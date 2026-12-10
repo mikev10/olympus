@@ -1,10 +1,14 @@
 /**
  * `I9.packaged-host-runs` (R35, #55): the one supported way to run, tested as
  * a user runs it. `scripts/local-release.ts` builds every released package,
- * packs each as npm would publish it, and installs the tarballs into an empty
- * directory. Then, from that install and nothing in the checkout:
+ * packs the one package the release publishes, which carries the others
+ * (R46), and installs that tarball into an empty directory. Then, from that
+ * install and nothing in the checkout:
  *
- * - every installed `bin` names JavaScript the tarball holds;
+ * - the install holds no package in the workspace's scope beside the one
+ *   package, and the manifest it installed names none (R46);
+ * - both commands are the one package's own `bin`, and each names JavaScript
+ *   the tarball holds;
  * - `factory-host`, started from its `bin` with nothing set, refuses with
  *   every required variable in one list, no stack frame, and a non-zero exit,
  *   before it listens (I5);
@@ -23,6 +27,9 @@
  * A `bin` pointing at TypeScript, a missing shebang, a file the tarball does
  * not ship, an install that reaches back into the checkout, or a refusal that
  * prints a stack fails here.
+ *
+ * `assertPublishedInstallRuns` is the same drive over what the registry
+ * serves for one version, which the release workflow runs after it publishes.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -32,6 +39,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { runtime } from '../kit/assert.js';
 import { workspaceRoot } from '../kit/workspace.js';
 
 const BUILD_MS = 600_000;
@@ -139,16 +147,85 @@ async function git(cwd: string, ...args: string[]): Promise<void> {
   if (ran.code !== 0) throw new Error(`I9: git ${args.join(' ')} exited ${String(ran.code)}: ${ran.stderr}`);
 }
 
+/** The one package the release publishes, and the command it is named for. */
+const ONE_PACKAGE = 'olympus-ai';
+
+/** The directory an install would hold a package of the workspace's scope in, were one fetched by name. */
+const SCOPE_DIRECTORY = '@olympus-ai/'.slice(0, -1);
+
+/** npm, which on Windows is a `.cmd` shim only a shell starts. No argument here carries a shell character. */
+function npm(args: readonly string[], cwd: string, timeoutMs: number): Promise<Ran> {
+  return process.platform === 'win32'
+    ? run(['npm', ...args].map((a) => `"${a}"`).join(' '), [], { cwd, timeoutMs, shell: true })
+    : run('npm', args, { cwd, timeoutMs });
+}
+
 export async function assertPackagedHostRuns(): Promise<void> {
   const root = workspaceRoot();
   const dir = await mkdtemp(join(tmpdir(), 'r35-release-'));
-  let host: ChildProcess | undefined;
   try {
     const install = join(dir, 'install');
     const released = await run(process.execPath, [join(root, 'scripts', 'local-release.ts'), install], { cwd: root, env: { ...baseEnv() }, timeoutMs: BUILD_MS });
     if (released.code !== 0) throw new Error(`I9: the local release failed\n${released.stderr}`);
-    const hostBin = installedBin(install, '@olympus-ai/api', 'factory-host');
-    const cliBin = installedBin(install, 'olympus-ai', 'olympus-ai');
+    await drivePackagedInstall(root, dir, install);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+const VERSION = /^\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?$/u;
+/** A version published a moment ago may not be served yet: this many tries, this far apart. */
+const REGISTRY_TRIES = 10;
+const REGISTRY_WAIT_MS = 30_000;
+
+/**
+ * The drive over a published version (R46): the one package, installed by
+ * name and exact version from the registry into an empty directory, with
+ * nothing from the checkout in it. It must be the version asked for, and
+ * the registry must hold a provenance statement for it.
+ */
+export async function assertPublishedInstallRuns(version: string): Promise<void> {
+  if (!VERSION.test(version)) throw new Error(`I9: ${JSON.stringify(version)} is not a version this drive can install`);
+  const root = workspaceRoot();
+  const dir = await mkdtemp(join(tmpdir(), 'r46-published-'));
+  try {
+    const install = join(dir, 'install');
+    await mkdir(install);
+    await writeFile(join(install, 'package.json'), `${JSON.stringify({ name: 'factory-published-release', private: true, dependencies: { [ONE_PACKAGE]: version } }, null, 2)}\n`);
+    for (let attempt = 1; ; attempt += 1) {
+      const installed = await npm(['install', '--no-audit', '--no-fund', '--loglevel=error'], install, BUILD_MS);
+      if (installed.code === 0) break;
+      if (attempt === REGISTRY_TRIES) throw new Error(`I9: ${ONE_PACKAGE}@${version} did not install from the registry in ${String(REGISTRY_TRIES)} tries\n${installed.stderr}`);
+      await new Promise((r) => setTimeout(r, REGISTRY_WAIT_MS));
+    }
+    const held = (JSON.parse(readFileSync(join(install, 'node_modules', ONE_PACKAGE, 'package.json'), 'utf8')) as { version?: unknown }).version;
+    if (held !== version) throw new Error(`I9: the registry install holds ${JSON.stringify(held)}, not ${version}`);
+    const statement = await npm(['view', `${ONE_PACKAGE}@${version}`, 'dist.attestations.provenance.predicateType'], install, 120_000);
+    if (statement.code !== 0 || !statement.stdout.includes('slsa.dev/provenance')) {
+      throw new Error(`I9: the registry holds no provenance statement for ${ONE_PACKAGE}@${version}\n${statement.stdout}${statement.stderr}`);
+    }
+    // The signatures and the statement, verified by npm against what was installed.
+    const audited = await npm(['audit', 'signatures'], install, 300_000);
+    if (audited.code !== 0) throw new Error(`I9: npm could not verify the signatures of the registry install\n${audited.stdout}${audited.stderr}`);
+    await drivePackagedInstall(root, dir, install);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * What both drives share: `install` holds the one package, however it got
+ * there, and `dir` is a scratch directory beside it that the caller removes.
+ */
+async function drivePackagedInstall(root: string, dir: string, install: string): Promise<void> {
+  let host: ChildProcess | undefined;
+  try {
+    // Fetched by name, a workspace package would come from a scope a third party controls (A-R46-02).
+    if (existsSync(join(install, 'node_modules', SCOPE_DIRECTORY))) throw new Error(`I9: the install holds node_modules/${SCOPE_DIRECTORY}, so a workspace package was installed beside the one package`);
+    const checked = await run(process.execPath, [join(root, 'scripts', 'release-pack.ts'), '--check-manifest', join(install, 'node_modules', ONE_PACKAGE, 'package.json')], { cwd: root, timeoutMs: 60_000 });
+    if (checked.code !== 0) throw new Error(`I9: the installed manifest is not one the release may publish\n${checked.stderr}`);
+    const hostBin = installedBin(install, ONE_PACKAGE, 'factory-host');
+    const cliBin = installedBin(install, ONE_PACKAGE, ONE_PACKAGE);
     if (hostBin.startsWith(root) || cliBin.startsWith(root)) throw new Error('I9: an installed bin resolves into the checkout');
     // Each command is then run as the README says to, from node_modules/.bin, never as node <file> (review: codex-2, gemini-4).
     const hostCmd = linkedBin(install, 'factory-host');
@@ -253,6 +330,62 @@ ${rejected.stderr}`);
       stop(host);
       await exited;
     }
+  }
+}
+
+/** A manifest the release may publish, as `scripts/release-pack.ts` writes one. */
+function publishable(): Record<string, unknown> {
+  return { name: ONE_PACKAGE, version: '5.0.0', type: 'module', bin: { [ONE_PACKAGE]: './dist/main.js' }, files: ['dist'], dependencies: { yaml: '2.9.1' } };
+}
+
+/** The ways a workspace package, or anything else an install would fetch or run unasked, gets back into a manifest. */
+const UNPUBLISHABLE: ReadonlyArray<{ readonly what: string; readonly change: Record<string, unknown>; readonly says: string }> = [
+  { what: 'a workspace package under dependencies', change: { dependencies: { yaml: '2.9.1', '@olympus-ai/api': '5.0.0' } }, says: '@olympus-ai/api' },
+  { what: 'a workspace package behind an alias', change: { dependencies: { api: 'npm:@olympus-ai/api@5.0.0' } }, says: 'not one exact version' },
+  { what: 'a workspace package under devDependencies', change: { devDependencies: { '@olympus-ai/core': '5.0.0' } }, says: 'devDependencies' },
+  { what: 'a workspace package under peerDependencies', change: { peerDependencies: { '@olympus-ai/core': '5.0.0' } }, says: 'peerDependencies' },
+  { what: 'a workspace package under optionalDependencies', change: { optionalDependencies: { '@olympus-ai/core': '5.0.0' } }, says: 'optionalDependencies' },
+  { what: 'a bundled workspace package', change: { bundleDependencies: ['@olympus-ai/core'] }, says: 'bundleDependencies' },
+  { what: 'a bundled workspace package, in the other spelling', change: { bundledDependencies: ['@olympus-ai/core'] }, says: 'bundledDependencies' },
+  { what: 'an override', change: { overrides: { yaml: 'npm:@olympus-ai/core@5.0.0' } }, says: 'overrides' },
+  { what: 'a range', change: { dependencies: { yaml: '^2.9.1' } }, says: 'not one exact version' },
+  { what: 'a path', change: { dependencies: { yaml: 'file:../yaml' } }, says: 'not one exact version' },
+  { what: 'a scoped name for the package itself', change: { name: '@olympus-ai/api' }, says: 'only an unscoped name' },
+  { what: 'an install script', change: { scripts: { postinstall: 'node x.js' } }, says: 'scripts' },
+];
+
+/**
+ * The check the release runs on the manifest it read back out of its tarball,
+ * driven as the workflow and `I9.packaged-host-runs` drive it: by its command.
+ * A manifest as the release writes one passes; each way of putting a workspace
+ * package back is refused, with a non-zero exit and what was found.
+ */
+export async function assertManifestCheckRefuses(): Promise<void> {
+  const root = workspaceRoot();
+  const dir = await mkdtemp(join(tmpdir(), 'r46-manifest-'));
+  try {
+    const check = async (manifest: Record<string, unknown>): Promise<Ran> => {
+      const file = join(dir, 'package.json');
+      await writeFile(file, JSON.stringify(manifest));
+      return run(process.execPath, [join(root, 'scripts', 'release-pack.ts'), '--check-manifest', file], { cwd: root, timeoutMs: 60_000 });
+    };
+    const passed = await check(publishable());
+    if (passed.code !== 0) throw new Error(`I5: the release's manifest check refused a manifest with one exact third-party dependency\n${passed.stderr}`);
+    for (const { what, change, says } of UNPUBLISHABLE) {
+      const refused = await check({ ...publishable(), ...change });
+      if (refused.code === 0) throw new Error(`I5: the release's manifest check passed a manifest with ${what}`);
+      if (!refused.stderr.includes(says)) throw new Error(`I5: the release's manifest check refused ${what} without naming it\n${refused.stderr}`);
+    }
+  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+/** R46: nothing in the workspace's scope reaches a published manifest. */
+export const R46_I5 = [
+  runtime({
+    id: 'I5.release-refuses-a-workspace-dependency',
+    title: "the release's manifest check, run by its command as the workflow runs it on the manifest read back out of the tarball, passes a manifest with exact third-party dependencies and refuses one that names a package in the workspace's scope under any dependency field or behind an alias, a range or a path, a scoped name of its own, or an install script; the npm scope is a third party's, so a name in it would be fetched from them (R46, A-R46-02)",
+    run: assertManifestCheckRefuses,
+  }),
+];

@@ -1,6 +1,7 @@
 {
   "name": "@olympus-ai/adapters",
   "version": "0.0.0",
+  "private": true,
   "description": "Stack adapter contracts: test framework, coverage, mutation, behavioral, manifest",
   "license": "MIT",
   "type": "module",

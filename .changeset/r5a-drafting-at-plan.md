@@ -2,7 +2,7 @@
 "@olympus-ai/core": minor
 "@olympus-ai/vault": minor
 "@olympus-ai/api": minor
-"@olympus-ai/cli": minor
+"olympus-ai": minor
 "@olympus-ai/compiler": minor
 "@olympus-ai/benchmark": patch
 "@olympus-ai/conformance": minor

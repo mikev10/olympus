@@ -1,6 +1,7 @@
 {
   "name": "@olympus-ai/readiness",
   "version": "0.0.0",
+  "private": true,
   "description": "Readiness: derives the autonomy ceiling a repository can support from probes that executed",
   "license": "MIT",
   "type": "module",

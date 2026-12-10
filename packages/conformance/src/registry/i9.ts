@@ -148,7 +148,7 @@ export const I9: InvariantEntry = {
     }),
     runtime({
       id: 'I9.packaged-host-runs',
-      title: 'the packed packages install into an empty directory; factory-host, started from its installed bin, refuses an empty environment with every required variable in one list and no stack frame, and configured from the shipped examples refuses a model key the provider rejects (R55) and otherwise listens headless, having first said on stderr that an endpoint key with no declared check is unchecked (R65); the CLI, from its own installed bin, reaches it over HTTP (R35)',
+      title: 'the one package the release publishes, which carries every other released package, installs from its tarball into an empty directory with no package of the workspace\'s scope beside it and none named in its manifest (R46); both commands are its own bin; factory-host, started from its installed bin, refuses an empty environment with every required variable in one list and no stack frame, and configured from the shipped examples refuses a model key the provider rejects (R55) and otherwise listens headless, having first said on stderr that an endpoint key with no declared check is unchecked (R65); the CLI, from its own installed bin, reaches it over HTTP (R35)',
       run: assertPackagedHostRuns,
       // Builds, packs, installs, and composes the host, which builds the driver image on a cold Docker cache.
       timeoutMs: 1_200_000,

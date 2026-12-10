@@ -42,6 +42,7 @@ import { R34_I5 } from './install.js';
 import { R62_I5 } from './install-reuse.js';
 import { R43_I5 } from './readiness-install.js';
 import { R84_I5 } from './pnpm-install.js';
+import { R46_I5 } from './release.js';
 import { R36A_I5 } from './first-run.js';
 import { R40_I5 } from './admission-readiness.js';
 import { R37_I5 } from './gate-retry.js';
@@ -621,6 +622,8 @@ export const I5: InvariantEntry = {
     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
     UNSTARTED_BASE_CHECK_REFUSES,
     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
+    // R46: the one published manifest names no workspace package, and the check that holds it there refuses.
+    ...R46_I5,
   ],
   pending: [],
 };

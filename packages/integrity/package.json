@@ -1,6 +1,7 @@
 {
   "name": "@olympus-ai/integrity",
   "version": "0.0.0",
+  "private": true,
   "description": "Integrity contract: verification manifests, check results, tamper reports, gate results",
   "license": "MIT",
   "type": "module",

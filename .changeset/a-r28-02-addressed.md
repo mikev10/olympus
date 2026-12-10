@@ -1,7 +1,7 @@
 ---
 "@olympus-ai/vault": minor
 "@olympus-ai/api": minor
-"@olympus-ai/cli": patch
+"olympus-ai": patch
 "@olympus-ai/conformance": minor
 ---
 

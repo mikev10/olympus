@@ -1,6 +1,7 @@
 {
   "name": "@olympus-ai/driver-codex",
   "version": "0.0.0",
+  "private": true,
   "description": "Driver: the Codex CLI, run inside a provisioned sandbox",
   "license": "MIT",
   "type": "module",
