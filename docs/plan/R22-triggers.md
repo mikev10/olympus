@@ -57,7 +57,8 @@ kind, as a template from a closed set in code (D-A-TF-01):
   autonomy cap and trust floor bind it. This is the template R16 uses, and
   the only one this unit ships.
 - **A job template** a later unit adds: R13's nightly jobs on `scheduled`,
-  R8's signal recorded against a run on `post-merge` and `ci-failure`. A job
+  R8's signal recorded against a run on `post-merge` and `ci-failure`, and
+  since R30 on `deploy-status`, which takes that template and no other. A job
   template takes extracted fields as its only input, seats no drafter, and
   never enters the line's build. This unit defines the registry and its
   rules; it adds no job.
@@ -95,7 +96,10 @@ must say what supplies the spec when no person wrote an intent.
   `post-merge` and `ci-failure` (repository, ref, commit, and for a failure the
   check name and conclusion), and the new `issue` kind (repository, the issue's
   number, labels drawn from an allowlist the policy names, author trust).
-  `review-feedback` gets none, so it cannot be enabled.
+  `review-feedback` gets none, so it cannot be enabled. R30 added
+  `deploy-status` (repository, commit, the deployment's id, its final state,
+  and its environment, drawn from an allowlist the subscription names;
+  `docs/plan/R30-deploy-signals.md`).
 - **The `issue` kind** (A-R22-01). `TriggerKind` gains `'issue'`, the tracker
   trigger R16 names.
 - **Subscriptions are granted in policy** (D-A-TF-05). `TriggerPolicy` gains
@@ -118,7 +122,8 @@ must say what supplies the spec when no person wrote an intent.
 - **One source, GitHub** (D-A-TF-07). Extractors from GitHub's webhook shapes
   for `post-merge` (a push to the default branch), `ci-failure` (a completed
   check run whose conclusion is a failure), and `issue` (an issue opened or
-  labelled). Author trust comes from the delivery's `author_association`,
+  labelled). R30 added `deploy-status` (a deployment status whose state is
+  final, for an environment the subscription lists). Author trust comes from the delivery's `author_association`,
   capped by a ceiling the subscription declares; absent or unknown is
   `anonymous`. Each extractor is the only code that reads `raw`, through the
   one cast the cast scan allows.
