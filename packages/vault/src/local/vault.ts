@@ -141,6 +141,12 @@ function isCount(value: unknown, min: number): boolean {
 
 const DEPLOY_STATES: ReadonlySet<unknown> = new Set(['success', 'failure', 'error']);
 const DEPLOYMENT_ID = /^[1-9][0-9]{0,18}$/;
+/**
+ * An environment's name as the kind's schema admits one: the store holds no other (R30; gemini-6). Core's `ENVIRONMENT_CLASS`,
+ * written out: this file imports types alone, so a process can load it from source, and a test holds the two equal.
+ */
+export const STORED_ENVIRONMENT = /^[A-Za-z0-9._:/-]{1,100}$/u;
+const isEnvironment = (value: unknown): boolean => typeof value === 'string' && STORED_ENVIRONMENT.test(value);
 
 /** A plan's environment entry: `{ deploy }` and nothing else. */
 function isDeployRef(value: unknown): boolean {
@@ -165,7 +171,7 @@ function signalProblem(signal: Record<string, unknown>): string | undefined {
     case 'pushed':
       return undefined;
     case 'deploy':
-      return typeof signal.deployment === 'string' && DEPLOYMENT_ID.test(signal.deployment) && DEPLOY_STATES.has(signal.state) && hasString(signal, 'environment')
+      return typeof signal.deployment === 'string' && DEPLOYMENT_ID.test(signal.deployment) && DEPLOY_STATES.has(signal.state) && isEnvironment(signal.environment)
         ? undefined : 'a deploy signal names its deployment, its state and its environment';
     case 'plan-signal': {
       const status = signal.status;
@@ -175,7 +181,7 @@ function signalProblem(signal: Record<string, unknown>): string | undefined {
       const ofDeploy = Object.hasOwn(signal, 'environment');
       if (ofCheck === ofDeploy) return "a plan signal names the plan's check or its environment, and not both";
       if (ofCheck && !isCheckRef(signal.check)) return "a plan signal names the plan's check";
-      if (ofDeploy && (typeof signal.environment !== 'string' || signal.environment === '')) return "a plan signal names the plan's environment";
+      if (ofDeploy && !isEnvironment(signal.environment)) return "a plan signal names the plan's environment";
       const coverage = signal.coverage;
       if (!isRecord(coverage) || !isCount(coverage.commits, 1) || !isCount(coverage.decided, 0) || (coverage.decided as number) > (coverage.commits as number)) {
         return 'a plan signal carries how many commits it was read and decided on';
@@ -185,6 +191,8 @@ function signalProblem(signal: Record<string, unknown>): string | undefined {
         ? typeof signal.checkRun === 'string' && signal.checkRun !== '' && typeof signal.conclusion === 'string' && signal.conclusion !== ''
         : typeof signal.deployment === 'string' && DEPLOYMENT_ID.test(signal.deployment) && DEPLOY_STATES.has(signal.state);
       const unseen = ofCheck ? signal.checkRun === null && signal.conclusion === null : signal.deployment === null && signal.state === null;
+      // An environment's verdict is its deployment's state and nothing else: working is a success, regressed is not one.
+      if (ofDeploy && seen && status !== 'missing' && (status === 'working') !== (signal.state === 'success')) return "a plan signal's verdict on an environment is its deployment's state";
       return (status === 'missing' ? unseen : seen) ? undefined : 'a plan signal carries the run that decided it, or none when the check is missing';
     }
     case 'rollback-condition-met': {
