@@ -604,14 +604,27 @@ export interface CheckRef {
 }
 
 /**
- * The observation plan (R8b, D-A-OB-11): the checks that show a change
- * working once merged, the checks that show it regressed, and the condition
- * that calls for a rollback, which is recorded and never acted on
+ * An environment a plan names (R30, A-R30-06): the change is seen working
+ * there when the last deploy signal recorded for its merge commit in that
+ * environment is a success. The name is compared byte for byte with the one
+ * a `deploy-status` subscription lists.
+ */
+export interface DeployRef {
+  readonly deploy: string;
+}
+
+/** One entry of a plan: a check, or an environment. */
+export type PlanEntry = CheckRef | DeployRef;
+
+/**
+ * The observation plan (R8b, D-A-OB-11): the checks and environments that
+ * show a change working once merged, those that show it regressed, and the
+ * condition that calls for a rollback, which is recorded and never acted on
  * (D-A-LC-03). `rollback.regressed` indexes `regressed`.
  */
 export interface ObservationPlan {
-  readonly works: readonly CheckRef[];
-  readonly regressed: readonly CheckRef[];
+  readonly works: readonly PlanEntry[];
+  readonly regressed: readonly PlanEntry[];
   readonly rollback: { readonly regressed: readonly number[]; readonly consecutive: number };
 }
 
@@ -1181,6 +1194,9 @@ export type LeadTime =
   | { readonly kind: 'measured'; readonly ms: number; readonly source: 'committer-claimed' }
   | { readonly kind: 'not-measurable'; readonly why: 'one-parent' };
 
+/** How a deployment ended: the three final states GitHub relays (R30). */
+export type DeployState = 'success' | 'failure' | 'error';
+
 /**
  * What one signal showed about one change (R8a). `rollback`: a later
  * first-parent commit whose patch id is the change's inverse.
@@ -1188,7 +1204,9 @@ export type LeadTime =
  * all, never counted as a rollback (D-A-OB-04). `check-failure`: a failed
  * check on the change's merge commit, known by its run id alone (D-A-OB-05).
  * `pushed`: the commit landed on the default branch at a provider-reported
- * time (D-R8a-08). `window-closed`: the runtime closed the change's window.
+ * time (D-R8a-08). `deploy`: how a deployment of the commit to one
+ * environment ended, as the platform told GitHub and GitHub signed it; the
+ * deployment is known by its id alone (R30, A-R30-05). `window-closed`: the runtime closed the change's window.
  */
 export type ObservationSignal =
   /**
@@ -1200,6 +1218,7 @@ export type ObservationSignal =
   | { readonly kind: 'partial-reversal'; readonly commit: string; readonly at: SourcedTime; readonly hunks: number; readonly of: number }
   | { readonly kind: 'check-failure'; readonly commit: string; readonly at: SourcedTime; readonly checkRun: string; readonly conclusion: string }
   | { readonly kind: 'pushed'; readonly commit: string; readonly at: SourcedTime }
+  | { readonly kind: 'deploy'; readonly commit: string; readonly at: SourcedTime; readonly deployment: string; readonly state: DeployState; readonly environment: string }
   /**
    * One check the run's plan named, as the runtime judged it when the window
    * closed (R8b, D-A-OB-11). `check` is the plan's locked name, never the
@@ -1220,8 +1239,26 @@ export type ObservationSignal =
       /** How many first-parent commits the check was read on, and on how many a success or failure was reported (triage D). */
       readonly coverage: { readonly commits: number; readonly decided: number };
     }
-  /** The plan's rollback condition held: every check it names failed on each of `commits`, consecutive first parents. Never acted on (D-A-LC-03). */
-  | { readonly kind: 'rollback-condition-met'; readonly commit: string; readonly at: SourcedTime; readonly checks: readonly CheckRef[]; readonly commits: readonly string[] }
+  /**
+   * One environment the run's plan named, judged when the window closed from
+   * the `deploy` signals the store held for the merge commit and from nothing
+   * fetched (R30, A-R30-05). `environment` is the plan's locked name.
+   * `deployment`, `state`, and a `provider-reported` `at` come from the last
+   * signal; for `missing` they are null and `at` is the runtime's.
+   */
+  | {
+      readonly kind: 'plan-signal';
+      readonly role: 'works' | 'regressed';
+      readonly environment: string;
+      readonly status: 'working' | 'regressed' | 'missing';
+      readonly commit: string;
+      readonly deployment: string | null;
+      readonly state: DeployState | null;
+      readonly at: SourcedTime;
+      readonly coverage: { readonly commits: number; readonly decided: number };
+    }
+  /** The plan's rollback condition held: every entry it names failed on each of `commits`, consecutive first parents. Never acted on (D-A-LC-03). */
+  | { readonly kind: 'rollback-condition-met'; readonly commit: string; readonly at: SourcedTime; readonly checks: readonly PlanEntry[]; readonly commits: readonly string[] }
   | {
       readonly kind: 'window-closed';
       readonly at: SourcedTime;

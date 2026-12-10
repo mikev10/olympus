@@ -65,6 +65,8 @@ export type RequestProblemCode =
   /** `CheckSpec.kind` is not one of the kinds a check can be. */
   | 'not-a-kind'
   /** A field the check's kind does not take: a command on a suite check, tests on any other, a count an acceptance check's tests already fix (D-R15-04). */
+  /** A plan names an environment no enabled `deploy-status` subscription lists (R30). */
+  | 'not-subscribed'
   | 'not-applicable'
   /** A named test the runner would not read as one file: a `:` vitest takes for a line filter. */
   | 'not-runnable'

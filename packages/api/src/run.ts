@@ -88,7 +88,7 @@ import { decideStoredViolations, gateFailure, integrateEscalations, readIntegrat
 import { redactingVault } from './redaction.js';
 import { criticNote, draftBaseParts, draftFloorOf, lockedArtifacts, NOT_DRAFTING, seatDriver, settleBase, type DraftingContext, type DraftingDrivers } from './drafting.js';
 import { readRubrics, rubricsProblems, type ReadRubric } from './rubrics.js';
-import { parsePlan } from './observation-plan.js';
+import { parsePlan, ungrantedEnvironments } from './observation-plan.js';
 import { DRAFT_DIR, defectIntentText, parseQuestions, parseRunRequirements, type DefectPart, type RunRequirements } from './spec-parts.js';
 import type { BuiltGraph } from './graph.js';
 import { reachesRemote, type Integrator } from './integrate.js';
@@ -689,7 +689,15 @@ async function admitArtifacts(req: RunRequest, planning: Policy['planning']): Pr
     const parsed = json === undefined ? undefined : parsePlan(json, 'observationPlan');
     if (parsed === undefined) problems.push({ path: 'artifacts.observationPlan', code: 'not-json', message: 'the observation plan is not JSON' });
     else if (!parsed.ok) problems.push(...parsed.problems);
-    else observationPlan = { source: 'supplied', file: planFile.admitted, plan: parsed.plan };
+    else {
+      // An environment no enabled subscription lists could never be seen: refused here, by name, never left to read `missing` (R30, I5).
+      const ungranted = ungrantedEnvironments(parsed.plan, req.policy.triggers);
+      for (const u of ungranted) {
+        const path = `observationPlan.${u.role}[${String(u.index)}]`;
+        problems.push({ path, code: 'not-subscribed', message: `${path}: no enabled deploy-status subscription lists the environment '${u.environment}'` });
+      }
+      if (ungranted.length === 0) observationPlan = { source: 'supplied', file: planFile.admitted, plan: parsed.plan };
+    }
   }
   if (problems.length > 0 || !manifest.ok || (graph !== null && !graph.ok)) return { ok: false, problems };
   // Neither a file nor a bound: `admission` refuses a drafted graph under a policy that grants no planning before this is called.

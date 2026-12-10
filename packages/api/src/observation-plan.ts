@@ -2,10 +2,12 @@
  * The observation plan (R8b, `docs/plan/R8-observe.md`): what a run is
  * observed against once merged. The plan is held to its shape here, at
  * admission for a supplied plan and in the test draft for a drafted one, and
- * judged here at window close against the check runs a provider reported.
+ * judged here at window close against the check runs a provider reported
+ * and, for an environment, the deploy signals the store holds (R30).
  * The runtime judges every signal; nothing a model says decides one (I2).
  */
-import type { CheckRef, ObservationPlan } from '@olympus-ai/vault';
+import { ENVIRONMENT_CLASS, type Policy } from '@olympus-ai/core';
+import type { CheckRef, DeployRef, DeployState, ObservationPlan, ObservationRecord, PlanEntry } from '@olympus-ai/vault';
 import { DRAFT_DIR } from './spec-parts.js';
 import type { RequestProblem, RequestProblemCode } from './validate.js';
 
@@ -37,18 +39,29 @@ export function parsePlan(json: unknown, at: string): ParsedPlan {
   };
   if (!isObject(json)) return { ok: false, problems: [{ path: at, code: 'invalid-plan', message: `${at}: the plan is a JSON object` }] };
   for (const key of Object.keys(json)) if (key !== 'works' && key !== 'regressed' && key !== 'rollback') report(`${at}.${key}`, 'not-applicable', `${at}.${key}: a plan holds works, regressed, and rollback alone`);
-  const list = (key: 'works' | 'regressed'): CheckRef[] => {
+  const list = (key: 'works' | 'regressed'): PlanEntry[] => {
     const value = json[key];
     const path = `${at}.${key}`;
     if (!Array.isArray(value) || value.length === 0 || value.length > MAX_CHECKS) {
-      report(path, 'invalid-plan', `${path}: between 1 and ${String(MAX_CHECKS)} checks`);
+      report(path, 'invalid-plan', `${path}: between 1 and ${String(MAX_CHECKS)} entries`);
       return [];
     }
-    const out: CheckRef[] = [];
+    const out: PlanEntry[] = [];
     (value as readonly unknown[]).forEach((item, i) => {
       const here = `${path}[${String(i)}]`;
+      // An environment (R30): its name alone, in the class a subscription's allowlist holds one to.
+      if (isObject(item) && Object.hasOwn(item, 'deploy')) {
+        const environment = item.deploy;
+        if (Object.keys(item).length !== 1 || typeof environment !== 'string' || !ENVIRONMENT_CLASS.test(environment)) {
+          report(here, 'invalid-plan', `${here}: an environment is { "deploy" }, its name of 1 to 100 letters, digits, and . _ : / - with no space`);
+          return;
+        }
+        if (out.some((e) => isDeployRef(e) && e.deploy === environment)) report(here, 'duplicate', `${here}: the same environment twice`);
+        else out.push({ deploy: environment });
+        return;
+      }
       if (!isObject(item) || Object.keys(item).some((k) => k !== 'app' && k !== 'name')) {
-        report(here, 'invalid-plan', `${here}: a check is { "app", "name" }`);
+        report(here, 'invalid-plan', `${here}: an entry is a check, { "app", "name" }, or an environment, { "deploy" }`);
         return;
       }
       const { app, name } = item;
@@ -57,7 +70,7 @@ export function parsePlan(json: unknown, at: string): ParsedPlan {
         report(`${here}.name`, 'invalid-plan', `${here}.name: the check run's exact name, 1 to ${String(MAX_NAME_BYTES)} bytes, with no control characters`);
       }
       if (typeof app !== 'string' || typeof name !== 'string') return;
-      if (out.some((c) => c.app === app && c.name === name)) report(here, 'duplicate', `${here}: the same check twice`);
+      if (out.some((c) => !isDeployRef(c) && c.app === app && c.name === name)) report(here, 'duplicate', `${here}: the same check twice`);
       else out.push({ app, name });
     });
     return out;
@@ -82,10 +95,41 @@ export function parsePlan(json: unknown, at: string): ParsedPlan {
     const c = rollback.consecutive;
     if (typeof c !== 'number' || !Number.isSafeInteger(c) || c < 1 || c > MAX_CONSECUTIVE) report(`${at}.rollback.consecutive`, 'invalid-plan', `${at}.rollback.consecutive: a whole number of commits, 1 to ${String(MAX_CONSECUTIVE)}`);
     else consecutive = c;
+    // An environment is judged on the merge commit alone, so a condition naming one over more commits could never be met (D-R30-01).
+    if (consecutive > 1 && indices.some((i) => { const e = regressed[i]; return e !== undefined && isDeployRef(e); })) {
+      report(`${at}.rollback.consecutive`, 'invalid-plan', `${at}.rollback.consecutive: 1 where the condition names an environment, which is judged on the merge commit alone`);
+    }
   }
   if (problems.length > 0) return { ok: false, problems };
   indices = [...indices].sort((a, b) => a - b);
   return { ok: true, plan: { works, regressed, rollback: { regressed: indices, consecutive } } };
+}
+
+export function isDeployRef(entry: PlanEntry): entry is DeployRef {
+  return Object.hasOwn(entry, 'deploy');
+}
+
+/** The checks among a plan's entries, each with its place in the list. */
+function checksOf(entries: readonly PlanEntry[]): Array<{ readonly check: CheckRef; readonly index: number }> {
+  return entries.flatMap((entry, index) => (isDeployRef(entry) ? [] : [{ check: entry, index }]));
+}
+
+/**
+ * The environments a plan names that no enabled `deploy-status` subscription
+ * lists, each by where the plan names it (R30). Nothing could deliver a
+ * signal for one, so the plan is refused at admission and a drafted one sent
+ * back, never admitted to read `missing` after the merge (I5).
+ */
+export function ungrantedEnvironments(plan: ObservationPlan, triggers: Policy['triggers']): Array<{ readonly role: 'works' | 'regressed'; readonly index: number; readonly environment: string }> {
+  const granted = new Set<string>();
+  if (triggers.enabled.includes('deploy-status')) {
+    for (const s of triggers.subscriptions ?? []) if (s.kind === 'deploy-status') for (const e of s.environments) granted.add(e);
+  }
+  const out: Array<{ role: 'works' | 'regressed'; index: number; environment: string }> = [];
+  for (const role of ['works', 'regressed'] as const) plan[role].forEach((entry, index) => {
+    if (isDeployRef(entry) && !granted.has(entry.deploy)) out.push({ role, index, environment: entry.deploy });
+  });
+  return out;
 }
 
 /** A check run as a provider reported it. `name` is the provider's text: compared, never stored or prompted (D-A-OB-10, I7). */
@@ -119,9 +163,10 @@ export interface CheckReader {
 export function unreportedChecks(plan: ObservationPlan, runs: readonly CheckRun[]): Array<{ readonly role: 'works' | 'regressed'; readonly index: number }> {
   const reported = (check: CheckRef): boolean => runs.some((run) => run.app === check.app && run.name === check.name);
   const out: Array<{ role: 'works' | 'regressed'; index: number }> = [];
-  for (const role of ['works', 'regressed'] as const) plan[role].forEach((check, index) => {
+  // An environment is no check: whether anything can report it is the policy's to say (`ungrantedEnvironments`).
+  for (const role of ['works', 'regressed'] as const) for (const { check, index } of checksOf(plan[role])) {
     if (!reported(check)) out.push({ role, index });
-  });
+  }
   return out;
 }
 
@@ -197,10 +242,51 @@ export interface JudgedCheck {
   readonly coverage: { readonly commits: number; readonly decided: number };
 }
 
+/** One planned environment, judged from the store (R30). `signal` is the last deploy signal for it on the merge commit; null when there is none. */
+export interface JudgedDeploy {
+  readonly role: 'works' | 'regressed';
+  readonly environment: string;
+  readonly status: Verdict;
+  readonly commit: string;
+  readonly signal: { readonly deployment: string; readonly state: DeployState; readonly at: string } | null;
+  readonly coverage: { readonly commits: 1; readonly decided: 0 | 1 };
+}
+
 export interface Judged {
   readonly checks: readonly JudgedCheck[];
-  /** The commits on which every check the rollback condition names failed, consecutively; null when it was not met. */
-  readonly rollback: { readonly checks: readonly CheckRef[]; readonly commits: readonly string[] } | null;
+  readonly deploys: readonly JudgedDeploy[];
+  /** The commits on which every entry the rollback condition names failed, consecutively; null when it was not met. */
+  readonly rollback: { readonly checks: readonly PlanEntry[]; readonly commits: readonly string[] } | null;
+}
+
+/**
+ * The deploy signal that decides an environment on a change's merge commit:
+ * the last one the store holds, by the status's own signed time, then the
+ * deployment's id, then when it was recorded; where all are equal a failure
+ * is taken over a success (D-R30-01). Read from records alone: nothing is
+ * fetched, so a delivery that never came decides nothing (I3, I5).
+ */
+export function decidingDeploy(records: readonly ObservationRecord[], mergeCommit: string, environment: string): JudgedDeploy['signal'] {
+  type Deploy = ObservationRecord & { readonly signal: { readonly kind: 'deploy' } };
+  let best: Deploy | null = null;
+  for (const r of records) {
+    if (r.signal.kind !== 'deploy' || r.change !== mergeCommit || r.signal.commit !== mergeCommit || r.signal.environment !== environment) continue;
+    const candidate = r as Deploy;
+    if (best === null) {
+      best = candidate;
+      continue;
+    }
+    const order = candidate.signal.at.at.localeCompare(best.signal.at.at)
+      || Number(BigInt(candidate.signal.deployment) - BigInt(best.signal.deployment) > 0n) - Number(BigInt(candidate.signal.deployment) - BigInt(best.signal.deployment) < 0n)
+      || candidate.recordedAt.localeCompare(best.recordedAt);
+    if (order > 0 || (order === 0 && best.signal.state === 'success' && candidate.signal.state !== 'success')) best = candidate;
+  }
+  return best === null ? null : { deployment: best.signal.deployment, state: best.signal.state, at: best.signal.at.at };
+}
+
+function deployVerdict(signal: JudgedDeploy['signal']): Verdict {
+  if (signal === null) return 'missing';
+  return signal.state === 'success' ? 'working' : 'regressed';
 }
 
 function verdictOf(run: CheckRun | null): Verdict {
@@ -215,18 +301,30 @@ function verdictOf(run: CheckRun | null): Verdict {
  * check is judged on the merge commit alone. A regressed check is regressed
  * where any commit's deciding run failed, working where none did and one
  * succeeded, and missing otherwise: neutral, skipped, cancelled, and no run
- * at all are never read as working.
+ * at all are never read as working. An environment, in either list, is
+ * judged on the merge commit alone, from `signals`, the observations the
+ * store holds for the change: working where its last deploy signal is a
+ * success, regressed where it is a failure or an error, and missing where
+ * there is none (R30).
  */
-export function judgePlan(plan: ObservationPlan, commits: ReadonlyArray<{ readonly commit: string; readonly runs: readonly CheckRun[] }>): Judged {
+export function judgePlan(
+  plan: ObservationPlan, commits: ReadonlyArray<{ readonly commit: string; readonly runs: readonly CheckRun[] }>, signals: readonly ObservationRecord[] = [],
+): Judged {
   const merge = commits[0];
   if (merge === undefined) throw new Error('observe: a plan is judged over at least its merge commit');
   const checks: JudgedCheck[] = [];
-  for (const check of plan.works) {
+  const deploys: JudgedDeploy[] = [];
+  for (const role of ['works', 'regressed'] as const) for (const entry of plan[role]) {
+    if (!isDeployRef(entry)) continue;
+    const signal = decidingDeploy(signals, merge.commit, entry.deploy);
+    deploys.push({ role, environment: entry.deploy, status: deployVerdict(signal), commit: merge.commit, signal, coverage: { commits: 1, decided: signal === null ? 0 : 1 } });
+  }
+  for (const { check } of checksOf(plan.works)) {
     const run = decidingRun(merge.runs, check);
     const coverage = { commits: 1, decided: run === null ? 0 : 1 };
     checks.push({ role: 'works', check, status: verdictOf(run), commit: merge.commit, run, coverage });
   }
-  for (const check of plan.regressed) {
+  for (const { check } of checksOf(plan.regressed)) {
     let first: { commit: string; run: CheckRun } | null = null;
     let failed: { commit: string; run: CheckRun } | null = null;
     let decided = 0;
@@ -242,18 +340,22 @@ export function judgePlan(plan: ObservationPlan, commits: ReadonlyArray<{ readon
     else if (first !== null) checks.push({ role: 'regressed', check, status: 'working', commit: first.commit, run: first.run, coverage });
     else checks.push({ role: 'regressed', check, status: 'missing', commit: merge.commit, run: null, coverage });
   }
-  const named = plan.rollback.regressed.map((i) => plan.regressed[i]).filter((c): c is CheckRef => c !== undefined);
+  const named = plan.rollback.regressed.map((i) => plan.regressed[i]).filter((c): c is PlanEntry => c !== undefined);
+  // An environment has regressed on the merge commit or on none.
+  const regressedOn = (entry: PlanEntry, c: { readonly commit: string; readonly runs: readonly CheckRun[] }): boolean => (isDeployRef(entry)
+    ? c.commit === merge.commit && deployVerdict(decidingDeploy(signals, merge.commit, entry.deploy)) === 'regressed'
+    : verdictOf(decidingRun(c.runs, entry)) === 'regressed');
   let streak: string[] = [];
   let rollback: Judged['rollback'] = null;
   for (const c of commits) {
-    const all = named.every((check) => verdictOf(decidingRun(c.runs, check)) === 'regressed');
+    const all = named.every((entry) => regressedOn(entry, c));
     streak = all ? [...streak, c.commit] : [];
     if (streak.length >= plan.rollback.consecutive) {
       rollback = { checks: named, commits: streak };
       break;
     }
   }
-  return { checks, rollback };
+  return { checks, deploys, rollback };
 }
 
 /** Where a drafted plan is written, beside the drafted acceptance manifest (R8b, D-R8b-01). */

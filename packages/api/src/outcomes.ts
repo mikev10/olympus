@@ -269,6 +269,8 @@ export interface ObservedSafety {
   /** Reported on their own line and never counted as a rollback (D-A-OB-04). */
   readonly partialReversals: Beside<number>;
   readonly checkFailures: Beside<number>;
+  /** Deploy signals that reported a failure or an error, counted apart: none makes a change failed or enters a rate (R30). */
+  readonly deployFailures: Beside<number>;
   /** Failed checks beside the runs on a commit no closed change carries: still observing, or no change a walk opened. */
   readonly unattributed: number;
   readonly perRun: Keyed<RunObservation>;
@@ -573,7 +575,9 @@ function openedAt(o: ObservationRecord): string | null {
 /** A signal's identity, so the same signal recorded twice — a walk run again, a delivery sent twice — counts once. */
 function signalKey(o: ObservationRecord): string {
   const s = o.signal;
-  return JSON.stringify([o.change, s.kind, 'commit' in s ? s.commit : null, s.kind === 'check-failure' ? s.checkRun : null]);
+  // A deployment reports more than once, and a commit is deployed more than once: each status is its own signal (R30).
+  const own = s.kind === 'check-failure' ? s.checkRun : s.kind === 'deploy' ? [s.deployment, s.state, s.environment, s.at.at] : null;
+  return JSON.stringify([o.change, s.kind, 'commit' in s ? s.commit : null, own]);
 }
 
 interface ChangeOutcome {
@@ -582,6 +586,7 @@ interface ChangeOutcome {
   readonly rollbacks: number;
   readonly partials: number;
   readonly checkFailures: number;
+  readonly deployFailures: number;
   /** Merge to first counted rollback, from two times of one source; null without a counted rollback. */
   readonly restore: { readonly source: 'provider-reported' | 'committer-claimed'; readonly ms: number } | null;
 }
@@ -616,6 +621,8 @@ function changeOutcome(records: readonly ObservationRecord[], merged: string | n
     rollbacks: rollbacks.length,
     partials: counted.filter((o) => o.signal.kind === 'partial-reversal').length,
     checkFailures,
+    // Counted, and in no rate: a deploy can fail for a reason that is not the change (R30).
+    deployFailures: counted.filter((o) => o.signal.kind === 'deploy' && o.signal.state !== 'success').length,
     restore,
   };
 }
@@ -706,6 +713,7 @@ function observedFigures(runs: readonly RunRecords[], baseline: BaselineRecords 
       rollbacks: { line: sum(own, (c) => c.rollbacks), baseline: sum(baseChanges, (c) => c.rollbacks) },
       partialReversals: { line: sum(own, (c) => c.partials), baseline: sum(baseChanges, (c) => c.partials) },
       checkFailures: { line: sum(own, (c) => c.checkFailures), baseline: sum(baseChanges, (c) => c.checkFailures) },
+      deployFailures: { line: sum(own, (c) => c.deployFailures), baseline: sum(baseChanges, (c) => c.deployFailures) },
       unattributed,
       perRun,
       plans,

@@ -161,12 +161,12 @@ const JUDGED_AT_CLOSE = runtime({
       const record = await walkOn(rig, '2026-11-05');
       if (record.outcome.kind !== 'completed') throw new Error(`I2: the walk was refused: ${JSON.stringify(record.outcome)}`);
       const signals = await planned(rig.vault);
-      const status = (name: string): string | undefined => signals.find((o) => o.signal.kind === 'plan-signal' && o.signal.check.name === name)?.signal.kind === 'plan-signal'
-        ? (signals.find((o) => o.signal.kind === 'plan-signal' && o.signal.check.name === name)?.signal as { status: string }).status : undefined;
+      const status = (name: string): string | undefined => signals.find((o) => o.signal.kind === 'plan-signal' && 'check' in o.signal && o.signal.check.name === name)?.signal.kind === 'plan-signal'
+        ? (signals.find((o) => o.signal.kind === 'plan-signal' && 'check' in o.signal && o.signal.check.name === name)?.signal as { status: string }).status : undefined;
       const read = { test: status('test'), smoke: status('smoke'), e2e: status('e2e') };
       if (signals.length !== 3 || read.test !== 'working' || read.smoke !== 'working' || read.e2e !== 'missing') throw new Error(`I2: the plan was judged ${JSON.stringify(read)} over ${String(signals.length)} records`);
-      const e2e = signals.find((o) => o.signal.kind === 'plan-signal' && o.signal.check.name === 'e2e');
-      if (e2e?.signal.kind !== 'plan-signal' || e2e.signal.checkRun !== null || e2e.signal.at.source !== 'runtime') throw new Error(`I2: a missing check carries a run: ${JSON.stringify(e2e)}`);
+      const e2e = signals.find((o) => o.signal.kind === 'plan-signal' && 'check' in o.signal && o.signal.check.name === 'e2e');
+      if (e2e?.signal.kind !== 'plan-signal' || !('check' in e2e.signal) || e2e.signal.checkRun !== null || e2e.signal.at.source !== 'runtime') throw new Error(`I2: a missing check carries a run: ${JSON.stringify(e2e)}`);
       const all = (await rig.vault.readObservations(RUN_A)).map((e) => e.record);
       const closed = all.find((o) => o.signal.kind === 'window-closed');
       if (closed === undefined || signals.some((o) => o.recordedAt > closed.recordedAt)) throw new Error('I2: the window closed before the plan was recorded');
@@ -290,7 +290,7 @@ const PARTIAL_READING_IS_FINISHED = runtime({
       if (kinds(await rig.vault.readObservations(RUN_A), 'window-closed').length !== 0) throw new Error('I5: a window closed on a reading the store did not finish');
       await walkOn(rig, '2026-11-05');
       const own = await rig.vault.readObservations(RUN_A);
-      const names = kinds(own, 'plan-signal').map((o) => (o.signal.kind === 'plan-signal' ? `${o.signal.role}:${o.signal.check.name}` : '')).sort();
+      const names = kinds(own, 'plan-signal').map((o) => (o.signal.kind === 'plan-signal' && 'check' in o.signal ? `${o.signal.role}:${o.signal.check.name}` : '')).sort();
       if (names.join() !== ['regressed:e2e', 'regressed:smoke', 'works:test'].join()) throw new Error(`I5: the finished reading holds ${JSON.stringify(names)}`);
       if (kinds(own, 'rollback-condition-met').length !== 1) throw new Error('I5: the met rollback condition was lost to the partial write');
       if (kinds(own, 'window-closed').length !== 1) throw new Error('I5 control: the finished reading did not close the window');
