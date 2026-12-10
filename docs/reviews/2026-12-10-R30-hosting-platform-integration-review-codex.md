@@ -1,3 +1,19 @@
+# External review of R30, codex, 2026-12-10
+
+The external review of R30, hosting-platform integration: a deploy's result recorded as an observation, and a plan that may name an environment. Each finding is checked against the code in `2026-12-10-R30-hosting-platform-integration-triage.md`. Everything under the rule below is the reviewer's text as the runner wrote it.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** Gemini raised codex-1 too (gemini-1), the store's record check this reply notes without a number (gemini-6), and three of the assertion gaps in codex-4 (gemini-4). Codex alone raised codex-2, codex-3, codex-5 and codex-6.
+- **Date:** 2026-12-10
+- **Bundle:** `2026-12-10-R30-hosting-platform-integration-review-bundle.txt`, SHA-256 `7859e2d46005684bd9513ce2dc8e169ce008da4dd6bf182c047cf22e6dcad61f` (the manifest's `bundleSha256`), base `reviewed/R81`, head `b16baf4` (the unit as shipped, before any review fix). It held every new file in full and every modified file as a function-context diff, 33 sections. `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were left out. Prompt: `2026-12-10-R30-hosting-platform-integration-review-prompt.txt`.
+- **Prior context and lookups:** it stated none of either, and that it could run nothing. A self-report; not independently verifiable.
+- **Coverage, and any gap:** all seven items answered. Item 2 is answered with one vacuous check (codex-5) and no tautological assertion; item 7 says the framing is right, with one qualification.
+- **Citations:** line numbers are positions in the bundle's diffs, not the repository. Each was treated as a hint to the function it names.
+
+---
+
 Prior context: none. External lookups: none. I reviewed the complete inline bundle. Shell access was blocked, so I did not run tests or independently verify the file’s SHA-256.
 
 BASE: reviewed/R81  

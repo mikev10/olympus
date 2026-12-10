@@ -1,3 +1,19 @@
+# External review of R30, gemini, 2026-12-10
+
+The external review of R30, hosting-platform integration: a deploy's result recorded as an observation, and a plan that may name an environment. Each finding is checked against the code in `2026-12-10-R30-hosting-platform-integration-triage.md`. Everything under the rule below is the reviewer's text as the runner wrote it.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to `gemini-4-neon`, offering no tools, answered at the flex tier. `cleanRoom` is `null` because an API call loads no local configuration. The subscription route was not tried: the payload was over the size it takes whole.
+- **Cross-family agreement:** Codex raised gemini-1 too (codex-1), gemini-6 (in an unnumbered note), and three of the assertion gaps in gemini-4 (codex-4). Gemini alone raised gemini-2, gemini-3 and gemini-5.
+- **Date:** 2026-12-10
+- **Bundle:** `2026-12-10-R30-hosting-platform-integration-review-bundle.txt`, SHA-256 `7859e2d46005684bd9513ce2dc8e169ce008da4dd6bf182c047cf22e6dcad61f` (the manifest's `bundleSha256`), base `reviewed/R81`, head `b16baf4` (the unit as shipped, before any review fix). It held every new file in full and every modified file as a function-context diff, 33 sections. `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were left out. Prompt: `2026-12-10-R30-hosting-platform-integration-review-prompt.txt`.
+- **Prior context and lookups:** it stated none of either. A self-report; not independently verifiable.
+- **Coverage, and any gap:** all seven items answered. Item 2: no tautological assertion found. Item 7 proposes a sharper question, which is gemini-2 and gemini-1.
+- **Citations:** line numbers are positions in the bundle's diffs, not the repository. Each was treated as a hint to the function it names.
+
+---
+
 reviewed/R81
 b16baf4
 packages/vault/src/types.ts
