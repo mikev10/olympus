@@ -3,8 +3,12 @@
  * run a checkout may report as "not run here", and that everything else,
  * including anything it cannot read, stays a failure.
  */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { affectedIds, ALWAYS_IDS, changedPackages, choiceNote, chooseEntries, dependents, notRunHere, ownText, unplacedChanges, wholeRunEnv, withReach, classify, listedIds, idPattern, isPaid, isRegistryId, outcomesOf, problemLines, RECONCILIATION_ID, runnerProblems, unexecuted, unproven, type TestOutcome } from '../local-check.ts';
+import { affectedIds, ALWAYS_IDS, changedPackages, changedPaths, choiceNote, chooseEntries, choosingFor, dependents, outsidePackages, notRunHere, ownText, unplacedChanges, wholeRunEnv, withReach, classify, listedIds, idPattern, isPaid, isRegistryId, outcomesOf, problemLines, RECONCILIATION_ID, runnerProblems, unexecuted, unproven, type TestOutcome } from '../local-check.ts';
 
 const REGISTRY = 'test/registry.test.ts';
 const AGGREGATE = 'no entry is missing, no record is malformed, and no pending count exceeds its baseline';
@@ -181,6 +185,93 @@ describe('which packages a change touches', () => {
   test('a path belongs to the package whose directory holds it, and to none otherwise', () => {
     expect(changedPackages(['packages/api/src/x.ts', 'packages\\drivers\\codex\\test\\y.ts', 'docs/decisions/R3.md', 'packages/apix/z.ts', 'scripts/a.ts'], packages).map((p) => p.name)).toEqual(['api', 'codex']);
     expect(changedPackages([], packages)).toEqual([]);
+  });
+});
+
+describe('a changed path that is not plain ASCII (#426)', () => {
+  const packages = [{ name: 'api', dir: 'packages/api' }, { name: 'core', dir: 'packages/core' }];
+
+  test('is read as git holds it, tracked or not, and belongs to its package', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'local-check-paths-'));
+    try {
+      const git = (...args: string[]): void => { execFileSync('git', args, { cwd: repo, stdio: 'ignore' }); };
+      mkdirSync(join(repo, 'packages', 'api', 'src'), { recursive: true });
+      mkdirSync(join(repo, 'packages', 'core', 'src'), { recursive: true });
+      writeFileSync(join(repo, 'packages', 'api', 'src', 'größe.ts'), 'export const a = 1;\n');
+      git('init', '--quiet');
+      git('add', '--all');
+      git('-c', 'user.name=local-check', '-c', 'user.email=local-check@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--message', 'base');
+      // One tracked file changed since the base, and one file git does not track yet.
+      writeFileSync(join(repo, 'packages', 'api', 'src', 'größe.ts'), 'export const a = 2;\n');
+      writeFileSync(join(repo, 'packages', 'core', 'src', 'é.ts'), 'export const b = 1;\n');
+      const paths = await changedPaths('HEAD', repo);
+      expect(paths).toEqual(['packages/api/src/größe.ts', 'packages/core/src/é.ts']);
+      expect(changedPackages(paths, packages).map((p) => p.name)).toEqual(['api', 'core']);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a changed file outside every workspace package (#426)', () => {
+  const packages = [{ name: 'api', dir: 'packages/api' }, { name: 'codex', dir: 'packages/drivers/codex' }];
+  const ROOT_FILES = ['package.json', 'pnpm-lock.yaml', 'tsconfig.base.json'];
+  const RAN = 'only the ids named and those always run are run';
+
+  test('is every path no package directory holds, with forward slashes', () => {
+    expect(outsidePackages(['packages/api/src/x.ts', 'package.json', 'docs\\plan\\STATUS.md', 'packages/apix/z.ts', 'packages\\drivers\\codex\\y.ts', 'scripts/a.ts'], packages))
+      .toEqual(['package.json', 'docs/plan/STATUS.md', 'packages/apix/z.ts', 'scripts/a.ts']);
+    expect(outsidePackages(['packages/api/src/x.ts'], packages)).toEqual([]);
+  });
+
+  test('alone, still runs the step that chooses entries, which is named for it', () => {
+    expect(choosingFor({ named: [], gate: false, own: 0, outside: ROOT_FILES })).toBe('3 changed file(s) outside every workspace package');
+    expect(choosingFor({ named: ['@olympus-ai/api'], gate: true, own: 2, outside: ['package.json'] }))
+      .toBe('@olympus-ai/api, 2 changed file(s) of @olympus-ai/conformance, 1 changed file(s) outside every workspace package');
+  });
+
+  test('a change to nothing the step reads runs no step, and a change inside packages alone is named as before', () => {
+    expect(choosingFor({ named: [], gate: false, own: 0, outside: [] })).toBeNull();
+    expect(choosingFor({ named: ['@olympus-ai/api'], gate: false, own: 0, outside: [] })).toBe('@olympus-ai/api');
+    expect(choosingFor({ named: [], gate: true, own: 1, outside: [] })).toBe('1 changed file(s) of @olympus-ai/conformance');
+  });
+
+  test('alone, the note says no package changed and names the files that chose no entry', () => {
+    const note = choiceNote({ chosen: 0, listed: 431, left: 0, named: [], unchosen: [], unplaced: [], own: 0, outside: ROOT_FILES });
+    expect(note).toBe(`NONE CHOSEN: no workspace package changed, so no entry was chosen for this change here; ${RAN}; 3 changed file(s) outside every workspace package chose no entry: package.json, pnpm-lock.yaml, tsconfig.base.json`);
+    expect(note).not.toContain('@olympus-ai/conformance');
+  });
+
+  test('beside a package that chose entries, the files are still named', () => {
+    expect(choiceNote({ chosen: 4, listed: 431, left: 0, named: ['@olympus-ai/api'], unchosen: [], unplaced: [], own: 0, outside: ['package.json'] }))
+      .toBe('4 of 431 chosen; 1 changed file(s) outside every workspace package chose no entry: package.json');
+  });
+
+  test('beside the conformance package alone, the note names that package and the files', () => {
+    expect(choiceNote({ chosen: 0, listed: 431, left: 0, named: [], unchosen: [], unplaced: ['test/registry/entries.ts'], own: 1, outside: ['package.json'] }))
+      .toBe(`NONE CHOSEN: no workspace package but @olympus-ai/conformance changed, and no entry was chosen for it here; ${RAN}; no entry is known to reach test/registry/entries.ts, and the step passes for it only because ids were named; 1 changed file(s) outside every workspace package chose no entry: package.json`);
+  });
+
+  test('more than five are counted, and the first five named', () => {
+    const many = ['a.json', 'b.json', 'c.json', 'd.json', 'e.json', 'f.json', 'g.json'];
+    expect(choiceNote({ chosen: 4, listed: 431, left: 0, named: ['@olympus-ai/api'], unchosen: [], unplaced: [], own: 0, outside: many }))
+      .toBe('4 of 431 chosen; 7 changed file(s) outside every workspace package chose no entry: a.json, b.json, c.json, d.json, e.json and 2 more');
+  });
+
+  test('the choosing step passes for them, chooses what any change chooses, and says so', () => {
+    const sources = withReach({ 'registry/far.ts': "import '@olympus-ai/vault';\nconst C = runtime({ id: 'I1.far' });" });
+    const given = { sources, named: [] as string[], reachOf: {}, own: [] as string[], ids: [] as string[], reached: false, outside: ROOT_FILES };
+    expect(chooseEntries({ ...given, listed: ['I1.far'] })).toEqual({
+      ok: true,
+      affected: [],
+      note: `NONE CHOSEN: no workspace package changed, so no entry was chosen for this change here; ${RAN}; 3 changed file(s) outside every workspace package chose no entry: package.json, pnpm-lock.yaml, tsconfig.base.json`,
+    });
+    // An id no file holds is chosen for every change, this one too.
+    expect(chooseEntries({ ...given, listed: ['I1.far', 'I3.computed'] })).toEqual({
+      ok: true,
+      affected: ['I3.computed'],
+      note: '1 of 2 chosen; 3 changed file(s) outside every workspace package chose no entry: package.json, pnpm-lock.yaml, tsconfig.base.json',
+    });
   });
 });
 
