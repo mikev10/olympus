@@ -128,6 +128,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R84.md](R84.md) | A-R84-01: what R84 builds, and the contract changes it opens with |
 | [R85.md](R85.md) | D-R85-01: what R85 builds, and what proves it done<br>D-R85-02 to D-R85-07: the choices the entry left to the start |
 | [R97.md](R97.md) | D-R97-01: what R97 builds, and what proves it done<br>D-R97-02: how far an admitted file's bytes travel<br>D-R97-03 to D-R97-07: the choices the entry left open<br>D-R97-08: what was shown failing, and the one read no assertion reaches<br>D-R97-09: review fixes, and what the review left with an issue |
+| [R103.md](R103.md) | D-R103-01: what R103 builds, and what proves it done<br>D-R103-02 to D-R103-06: the choices the entry left open<br>D-R103-07: R97's control names two files, not one<br>D-R103-08: what was shown failing, and what no assertion reaches<br>D-R103-09: review fixes, and what the review left with an owner |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r45.md](amendment-backlog-after-r45.md) | Amendment: the backlog after R45 |

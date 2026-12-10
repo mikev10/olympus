@@ -1,0 +1,1758 @@
+BASE: a776f30
+HEAD: 6c42765
+
+=== COMMITS ===
+6c42765 R103: Admission bounds how many artifacts a request names and how many bytes it reads
+f049f56 Merge remote-tracking branch 'origin/v2' into unit/r103
+6a421f2 R103: what was shown failing, and what no assertion reaches (D-R103-08)
+1e2e8f6 R103: admission bounds how many artifacts a request names and how many bytes it reads, and finds a file named twice by the file
+a919f88 R103: the boundary and every assumption, recorded before any code
+9a67759 plan: R96 is done (#392) (#404)
+
+=== CHANGED ===
+ .changeset/r103-admission-bounds-a-request.md      |   6 +
+ README.md                                          |   4 +-
+ docs/decisions/R103.md                             | 274 +++++++++++++++++++++
+ docs/decisions/README.md                           |   1 +
+ docs/plan/STATUS.md                                |   4 +-
+ packages/api/src/run.ts                            | 147 ++++++++---
+ packages/api/src/validate.ts                       |  36 ++-
+ packages/api/src/workspace-file.ts                 |  23 +-
+ packages/api/test/admission.test.ts                |  81 +++++-
+ packages/api/test/workspace-file.test.ts           |  20 +-
+ .../conformance/src/registry/admission-bounds.ts   | 167 +++++++++++++
+ .../conformance/src/registry/admission-reads.ts    |  27 +-
+ packages/conformance/src/registry/i5.ts            |   3 +
+ 13 files changed, 739 insertions(+), 54 deletions(-)
+
+
+===== .changeset/r103-admission-bounds-a-request.md =====
+---
+"@olympus-ai/api": patch
+"@olympus-ai/conformance": patch
+---
+
+Admission bounds a request as a whole (R103, #395). A run's artifacts may name at most 256 files (`ARTIFACTS_MAX_COUNT`) and hold at most 16 MiB together (`ARTIFACTS_MAX_BYTES`); a request over either is refused before its base is taken, as `too-many` or `too-large`, naming the bound. A file named twice is found by the file itself, not its spelling: `a.md` beside `./a.md`, a link or a hard link to a named file, and a file reached through a linked directory and directly are refused as `duplicate`. The workspace reader returns the identity of the file it read. Admission reads the files four at a time and keeps only the bytes it parses, and the overlay writes each file into the base as it reads it.
+
+===== README.md =====
+diff --git a/README.md b/README.md
+index 03f3187..9b3756b 100644
+--- a/README.md
++++ b/README.md
+@@ -622,9 +622,11 @@ with `--spec`, `--tests`, `--security-part`, `--manifest`, and `--graph`.
+ Each is a path inside the working copy and is read only from there: a file
+ that is a link out of it, or lies under one, is refused, as is anything but
+ a regular file and a file over 1 MiB. A link that stays inside the working
+-copy is read.
++copy is read. A run names at most 256 files across all of them, holding at
++most 16 MiB together, and names each file once: two names for one file,
++however spelled and whether through a link or a hard link, are refused.
+ 
+ ### Readiness
+ 
+ `olympus-ai readiness [--revision <rev>]` asks the host to scan
+ `FACTORY_REPOSITORY` at a revision (default `HEAD`) and prints the highest
+
+===== packages/api/src/run.ts =====
+diff --git a/packages/api/src/run.ts b/packages/api/src/run.ts
+index 4a7b699..7dbe557 100644
+--- a/packages/api/src/run.ts
++++ b/packages/api/src/run.ts
+@@ -94,8 +94,8 @@ import type { BuiltGraph } from './graph.js';
+ import { reachesRemote, type Integrator } from './integrate.js';
+ import { unsafeComponents, type UnsafeDeclaration } from './safety.js';
+ import { parseSecurityPart, type SecurityPart, type SecurityScanners } from './security.js';
+-import { mergedCheckProblems, parseGraph, parseManifest, reproductionProblems, requestProblems, securityProblems, unreadProblem, type RequestProblem } from './validate.js';
+-import { readWorkspaceFile } from './workspace-file.js';
++import { ARTIFACTS_MAX_BYTES, mergedCheckProblems, parseGraph, parseManifest, reproductionProblems, requestProblems, securityProblems, unreadProblem, type RequestProblem } from './validate.js';
++import { readWorkspaceFile, type WorkspaceFileRead } from './workspace-file.js';
+ import { boundGraph, parseDraftedGraph, seatedRolesOf, type GraphBound, type SeatedRoles } from './planning.js';
+ import { suiteBindingProblems } from './verification.js';
+ import { propertyAdmissionProblems } from './property.js';
+@@ -513,120 +513,208 @@ interface Admitted {
+ /** The parsed value of a JSON part, or the problems that keep it from being one. */
+ function parsedPart<T>(
+   file: ReadArtifact | undefined, at: string, label: string, parse: (value: unknown) => { ok: true; part: T } | { ok: false; problems: RequestProblem[] }, problems: RequestProblem[],
+ ): T | null {
+   if (file === undefined) return null;
+   const json = parseJson(file.bytes);
+   if (json === undefined) {
+     problems.push({ path: at, code: 'not-json', message: `the ${label} is not JSON` });
+     return null;
+   }
+   const parsed = parse(json);
+   if (!parsed.ok) {
+     problems.push(...parsed.problems);
+     return null;
+   }
+   return parsed.part;
+ }
+ 
++/** A file a request's artifacts name: where the request names it, its path, and whether admission parses its bytes. */
++interface NamedArtifact {
++  readonly at: string;
++  readonly path: string;
++  readonly parsed: boolean;
++}
++
++/** A file admission read: its path and hash, and its bytes where admission parses them. */
++interface HashedArtifact {
++  readonly admitted: AdmittedArtifact;
++  readonly bytes: Uint8Array | null;
++}
++
++/** How many of a request's files are read at once (R103, D-R103-05). */
++const ARTIFACT_READS_AT_ONCE = 4;
++
++/**
++ * Reads every named file through the workspace's reader, a few at a time.
++ * Bytes no one parses are hashed and let go. Once the files read hold more
++ * than `ARTIFACTS_MAX_BYTES` together no further read starts, and the request
++ * is refused by that bound alone. A file named twice, however the two names
++ * are spelled or linked, is refused at its second name (R103, #395).
++ */
++async function readArtifacts(workspace: string, named: readonly NamedArtifact[]): Promise<{ ok: true; files: ReadonlyMap<string, HashedArtifact> } | { ok: false; problems: RequestProblem[] }> {
++  const outcomes: Array<{ readonly ok: true; readonly identity: string } | Extract<WorkspaceFileRead, { ok: false }> | undefined> = [];
++  const hashed: Array<HashedArtifact | undefined> = [];
++  let next = 0;
++  let total = 0;
++  const reader = async (): Promise<void> => {
++    while (total <= ARTIFACTS_MAX_BYTES && next < named.length) {
++      const index = next;
++      next += 1;
++      const entry = named[index];
++      if (entry === undefined) return;
++      const result = await readWorkspaceFile(workspace, entry.path);
++      if (result.ok) {
++        total += result.bytes.byteLength;
++        // The bytes of a file admission does not parse are let go here, hashed.
++        hashed[index] = { admitted: { path: entry.path, sha256: sha256(result.bytes) }, bytes: entry.parsed ? result.bytes : null };
++        outcomes[index] = { ok: true, identity: result.identity };
++      } else {
++        outcomes[index] = result;
++      }
++    }
++  };
++  await Promise.all(Array.from({ length: Math.min(ARTIFACT_READS_AT_ONCE, named.length) }, reader));
++  if (total > ARTIFACTS_MAX_BYTES) {
++    return { ok: false, problems: [{ path: 'artifacts', code: 'too-large', message: `the artifacts hold more than ${String(ARTIFACTS_MAX_BYTES)} bytes together, the most a request may hold` }] };
++  }
++  const problems: RequestProblem[] = [];
++  const files = new Map<string, HashedArtifact>();
++  const first = new Map<string, NamedArtifact>();
++  named.forEach((entry, index) => {
++    const outcome = outcomes[index];
++    const file = hashed[index];
++    if (outcome === undefined) return;
++    if (!outcome.ok) {
++      problems.push(unreadProblem(entry.at, entry.path, outcome));
++      return;
++    }
++    const earlier = first.get(outcome.identity);
++    if (earlier !== undefined) {
++      problems.push({ path: entry.at, code: 'duplicate', message: `${entry.at}: '${entry.path}' is the file ${earlier.at} names as '${earlier.path}'` });
++      return;
++    }
++    first.set(outcome.identity, entry);
++    if (file !== undefined) files.set(entry.at, file);
++  });
++  return problems.length > 0 ? { ok: false, problems } : { ok: true, files };
++}
++
+ /**
+  * Reads and hashes every supplied artifact, and parses the ones the line
+  * reads, from the same bytes. A drafted artifact is recorded as drafted and
+  * read nothing (R19).
+  */
+ async function admitArtifacts(req: RunRequest, planning: Policy['planning']): Promise<{ ok: true; admitted: Admitted } | { ok: false; problems: RequestProblem[] }> {
+   // A drafted graph is read nothing here: it does not exist yet, and what admission checks instead is its bound (A-R5a-01).
+   const graphDrafted = req.artifacts.taskGraph === 'draft';
+   const graphBound = graphDrafted && planning !== null ? { maxBuildTasks: planning.maxBuildTasks, roles: [...planning.roles] } : null;
+-  const problems: RequestProblem[] = [];
+-  const read = async (at: string, path: string): Promise<ReadArtifact | undefined> => {
+-    // Held inside the workspace as the file system resolves the path, to a regular file, and to a size (R97).
+-    const file = await readWorkspaceFile(req.workspace, path);
+-    if (file.ok) return { admitted: { path, sha256: sha256(file.bytes) }, bytes: file.bytes };
+-    problems.push(unreadProblem(at, path, file));
+-    return undefined;
++  // Every file the request names, in the order it names them; only the files admission parses keep their bytes (R103).
++  const named: NamedArtifact[] = [];
++  for (const list of ['spec', 'acceptanceTests'] as const) {
++    const paths = req.artifacts[list];
++    if (paths !== 'draft') paths.forEach((path, i) => named.push({ at: `artifacts.${list}[${String(i)}]`, path, parsed: false }));
++  }
++  const parsed = (at: string, path: string | undefined): void => {
++    if (path !== undefined && path !== 'draft') named.push({ at, path, parsed: true });
++  };
++  const parts = req.artifacts.specParts ?? {};
++  parsed('artifacts.verificationManifest', req.artifacts.verificationManifest);
++  parsed('artifacts.taskGraph', req.artifacts.taskGraph);
++  parsed('artifacts.acceptanceManifest', req.artifacts.acceptanceManifest);
++  parsed('artifacts.observationPlan', req.artifacts.observationPlan);
++  parsed('artifacts.specParts.security', parts.security);
++  parsed('artifacts.specParts.runRequirements', parts.runRequirements);
++  parsed('artifacts.specParts.questions', parts.questions);
++  const read = await readArtifacts(req.workspace, named);
++  if (!read.ok) return { ok: false, problems: read.problems };
++  const file = (at: string): ReadArtifact | undefined => {
++    const entry = read.files.get(at);
++    const bytes = entry?.bytes ?? null;
++    return entry === undefined || bytes === null ? undefined : { admitted: entry.admitted, bytes };
+   };
+-  const readSet = async (list: 'spec' | 'acceptanceTests'): Promise<ReadArtifact[] | 'drafted'> => {
++  const setOf = (list: 'spec' | 'acceptanceTests'): AdmittedArtifact[] | 'drafted' => {
+     const paths = req.artifacts[list];
+     if (paths === 'draft') return 'drafted';
+-    const files = await Promise.all(paths.map((path, i) => read(`artifacts.${list}[${String(i)}]`, path)));
+-    return files.flatMap((file) => (file === undefined ? [] : [file]));
++    return paths.flatMap((_, i) => {
++      const entry = read.files.get(`artifacts.${list}[${String(i)}]`);
++      return entry === undefined ? [] : [entry.admitted];
++    });
+   };
+-  const spec = await readSet('spec');
+-  const tests = await readSet('acceptanceTests');
+-  const manifestFile = await read('artifacts.verificationManifest', req.artifacts.verificationManifest);
+-  const graphFile = graphDrafted ? undefined : await read('artifacts.taskGraph', req.artifacts.taskGraph);
+-  const acceptancePath = req.artifacts.acceptanceManifest;
+-  const acceptanceFile = acceptancePath === undefined ? undefined : await read('artifacts.acceptanceManifest', acceptancePath);
++  const problems: RequestProblem[] = [];
++  const spec = setOf('spec');
++  const tests = setOf('acceptanceTests');
++  const manifestFile = file('artifacts.verificationManifest');
++  const graphFile = file('artifacts.taskGraph');
++  const acceptanceFile = file('artifacts.acceptanceManifest');
+   const planPath = req.artifacts.observationPlan;
+-  const planFile = planPath === undefined || planPath === 'draft' ? undefined : await read('artifacts.observationPlan', planPath);
+-  const parts = req.artifacts.specParts ?? {};
+-  const securityFile = parts.security === undefined ? undefined : await read('artifacts.specParts.security', parts.security);
+-  const requirementsFile = parts.runRequirements === undefined ? undefined : await read('artifacts.specParts.runRequirements', parts.runRequirements);
+-  const questionsFile = parts.questions === undefined ? undefined : await read('artifacts.specParts.questions', parts.questions);
+-  if (problems.length > 0 || manifestFile === undefined || (graphFile === undefined && !graphDrafted)) return { ok: false, problems };
++  const planFile = file('artifacts.observationPlan');
++  const securityFile = file('artifacts.specParts.security');
++  const requirementsFile = file('artifacts.specParts.runRequirements');
++  const questionsFile = file('artifacts.specParts.questions');
++  if (manifestFile === undefined || (graphFile === undefined && !graphDrafted)) return { ok: false, problems };
+ 
+   const securityPart = parsedPart(securityFile, 'artifacts.specParts.security', 'security part', parseSecurityPart, problems);
+   const requirements = parsedPart(requirementsFile, 'artifacts.specParts.runRequirements', 'run-requirements part', (v) => parseRunRequirements(v, 'artifacts.specParts.runRequirements'), problems);
+   parsedPart(questionsFile, 'artifacts.specParts.questions', 'questions part', (v) => parseQuestions(v, 'artifacts.specParts.questions'), problems);
+ 
+   const manifestJson = parseJson(manifestFile.bytes);
+   const graphJson = graphFile === undefined ? undefined : parseJson(graphFile.bytes);
+   if (manifestJson === undefined) problems.push({ path: 'artifacts.verificationManifest', code: 'not-json', message: 'the verification manifest is not JSON' });
+   if (graphFile !== undefined && graphJson === undefined) problems.push({ path: 'artifacts.taskGraph', code: 'not-json', message: 'the task graph is not JSON' });
+   // Beside an acceptance manifest, supplied or drafted, the two are held to a reproduction together (R19).
+   const alone = acceptanceFile === undefined && tests !== 'drafted';
+   const manifest = parseManifest(manifestJson, { alone });
+   const graph = graphFile === undefined ? null : parseGraph(graphJson, { runId: req.runId, baseCommit: req.baseCommit, workspace: req.workspace });
+   if (manifestJson !== undefined && !manifest.ok) problems.push(...manifest.problems);
+   if (graphJson !== undefined && graph !== null && !graph.ok) problems.push(...graph.problems);
+   let acceptanceChecks: CheckSpec[] = [];
+   if (acceptanceFile !== undefined) {
+     const json = parseJson(acceptanceFile.bytes);
+     const parsed = parseManifest(json, { alone: false });
+     if (json === undefined) problems.push({ path: 'artifacts.acceptanceManifest', code: 'not-json', message: 'the acceptance manifest is not JSON' });
+     else if (!parsed.ok) problems.push(...parsed.problems.map((p) => ({ ...p, path: p.path.replace(/^manifest/, 'acceptanceManifest') })));
+     else acceptanceChecks = parsed.checks;
+   }
+   // A supplied plan is held to its shape here and recorded parsed, so `observe` reads it from the store alone (D-R8b-01).
+   let observationPlan: AdmittedPlan = planPath === 'draft' ? { source: 'drafted' } : { source: 'none' };
+   if (planFile !== undefined) {
+     const json = parseJson(planFile.bytes);
+     const parsed = json === undefined ? undefined : parsePlan(json, 'observationPlan');
+     if (parsed === undefined) problems.push({ path: 'artifacts.observationPlan', code: 'not-json', message: 'the observation plan is not JSON' });
+     else if (!parsed.ok) problems.push(...parsed.problems);
+     else observationPlan = { source: 'supplied', file: planFile.admitted, plan: parsed.plan };
+   }
+   if (problems.length > 0 || !manifest.ok || (graph !== null && !graph.ok)) return { ok: false, problems };
+   // Neither a file nor a bound: `admission` refuses a drafted graph under a policy that grants no planning before this is called.
+   const taskGraph: AdmittedGraph | null = graphFile !== undefined ? { source: 'supplied', file: graphFile.admitted } : graphBound === null ? null : { source: 'drafted', bound: graphBound };
+   if (taskGraph === null) return { ok: false, problems: [{ path: 'artifacts.taskGraph', code: 'not-applicable', message: 'the policy grants no planning, so no run drafts its task graph' }] };
+   if (acceptanceFile !== undefined) {
+     const merged = mergedCheckProblems(manifest.checks, acceptanceChecks);
+     if (merged.length > 0) return { ok: false, problems: merged };
+   }
+ 
+-  const set = (files: ReadArtifact[] | 'drafted'): AdmittedSet => (files === 'drafted' ? { source: 'drafted' } : { source: 'supplied', files: files.map((f) => f.admitted) });
++  const set = (files: AdmittedArtifact[] | 'drafted'): AdmittedSet => (files === 'drafted' ? { source: 'drafted' } : { source: 'supplied', files });
+   const acceptanceManifest: AdmittedManifest = tests === 'drafted' ? { source: 'drafted' } : acceptanceFile === undefined ? { source: 'none' } : { source: 'supplied', file: acceptanceFile.admitted };
+   return {
+     ok: true,
+     admitted: {
+       artifacts: {
+         spec: set(spec),
+         acceptanceTests: set(tests),
+         acceptanceManifest,
+         verificationManifest: manifestFile.admitted,
+         taskGraph,
+         observationPlan,
+         specParts: { security: securityFile?.admitted ?? null, runRequirements: requirementsFile?.admitted ?? null, questions: questionsFile?.admitted ?? null },
+       },
+       graph: graph === null ? null : graph.graph,
+       bound: graphBound,
+       checks: [...manifest.checks, ...acceptanceChecks],
+       securityPart,
+       requirements,
+       drafted: { spec: spec === 'drafted', 'test-design': tests === 'drafted', plan: graphDrafted },
+     },
+   };
+ }
+ 
+ /** The stations a run drafts at, in line order. */
+@@ -997,54 +1085,57 @@ function policyRefusal(level: AutonomyLevel, named: SeatedRoles, policy: Policy,
+ /**
+  * Every admitted artifact whose path a sensitive class matches (D-R10-09). A
+  * locked artifact is offered to seats as text in their context, which tree
+  * omission cannot reach, so classifying one sensitive would withhold nothing.
+  */
+ /** Every artifact a request admitted, by path and hash, once each. */
+ function admittedEntries(artifacts: unknown): AdmittedArtifact[] {
+   const found = new Map<string, string>();
+   const walk = (value: unknown): void => {
+     if (Array.isArray(value)) value.forEach(walk);
+     else if (typeof value === 'object' && value !== null) {
+       const record = value as Record<string, unknown>;
+       if (typeof record.path === 'string' && typeof record.sha256 === 'string') found.set(record.path, record.sha256);
+       else Object.values(record).forEach(walk);
+     }
+   };
+   walk(artifacts);
+   return [...found].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([path, sha]) => ({ path, sha256: sha }));
+ }
+ 
+ /**
+  * Writes each admitted artifact into the base with the bytes admission hashed
+  * (D-R36a-10). The base is the commit's tree, and a run's artifacts are
+  * usually files the person wrote and did not commit; the line reads every one
+  * of them in every tree it builds. One the commit holds must be the bytes
+  * admitted, or what merges would be another tree than the one verified: a
+  * checkout whose line endings differ from its commit's is refused here,
+  * before any spend, and never at `integrate` after it (#154).
++ *
++ * Each file is written as it is read, so one file's bytes are held at a
++ * time, and the bytes written are the bytes checked. After the first problem
++ * nothing more is written; admission discards the base on any problem this
++ * returns, so a refused request leaves no base behind (R103, D-R103-06).
+  */
+ async function overlayArtifacts(base: string, workspace: string, artifacts: unknown): Promise<RequestProblem[]> {
+   const problems: RequestProblem[] = [];
+-  const files: Array<{ path: string; bytes: Uint8Array }> = [];
+   for (const artifact of admittedEntries(artifacts)) {
+     // By the reader admission hashed it through: a file that is now a link out of the workspace has changed (R97).
+     const read = await readWorkspaceFile(workspace, artifact.path);
+     const bytes = read.ok ? read.bytes : null;
+     if (bytes === null || sha256(bytes) !== artifact.sha256) {
+       problems.push({ path: 'artifacts', code: 'changed', message: `${artifact.path} changed in the workspace while the run was being admitted` });
+       continue;
+     }
+     const committed = await hashAt(base, artifact.path);
+     if (committed !== null && committed !== artifact.sha256) {
+       problems.push({
+         path: 'artifacts', code: 'differs-from-commit',
+         message: `${artifact.path} is committed at the base commit with other bytes than the workspace holds; commit it as it stands, or leave it out of the commit (a checkout with core.autocrlf=true writes other line endings than the commit holds)`,
+       });
+       continue;
+     }
+-    files.push({ path: artifact.path, bytes });
++    if (problems.length === 0) await writeFiles(base, [{ path: artifact.path, bytes }]);
+   }
+-  if (problems.length === 0) await writeFiles(base, files);
+   return problems;
+ }
+ 
+
+===== packages/api/src/validate.ts =====
+diff --git a/packages/api/src/validate.ts b/packages/api/src/validate.ts
+index 6e7990f..127b0cc 100644
+--- a/packages/api/src/validate.ts
++++ b/packages/api/src/validate.ts
+@@ -23,126 +23,130 @@ import type { RequestedArtifacts } from './run.js';
+ export type RequestProblemCode =
+   /** A required list has no entries. */
+   | 'missing'
+   /** A property check's file registers no property with the base's property framework (R25). */
+   | 'no-property'
+   /** An admitted artifact's bytes changed between being read and being written into the base (D-R36a-10). */
+   | 'changed'
+   /** An admitted artifact the base commit holds with other bytes than the workspace does (D-R36a-10, #154). */
+   | 'differs-from-commit'
+   /** A string that must have content is blank, or is not a string. */
+   | 'empty'
+   /** A task's objective is blank, is not text, or is over `OBJECTIVE_MAX_BYTES` (A-R5a-04). */
+   | 'objective-empty'
+   | 'objective-too-long'
+   /** A run id that is not one directory name, so neither the Vault nor the workspace store can hold it (D-P14-14). */
+   | 'unusable'
+-  /** An id or a path is listed twice. */
++  /** An id or a path is listed twice, or two artifact paths name one file (R103). */
+   | 'duplicate'
++  /** A request names more artifacts than `ARTIFACTS_MAX_COUNT` (R103). */
++  | 'too-many'
++  /** A request's artifacts hold more bytes together than `ARTIFACTS_MAX_BYTES` (R103). */
++  | 'too-large'
+   /** `workspace` must be an absolute path. */
+   | 'not-absolute'
+   /** An artifact path must be workspace-relative, not absolute. */
+   | 'absolute'
+   /** An artifact path contains a `..` segment and could leave the workspace. */
+   | 'escapes'
+   /** `CheckSpec.required` must be a boolean. */
+   | 'not-boolean'
+   /** `CheckSpec.command` must be an argument vector: an array of strings whose first names a program (A-P6-01). */
+   | 'not-argv'
+   /** `CheckSpec.expectedSuiteCount` must be a non-negative integer when present. */
+   | 'not-integer'
+   /** No check is required, so no check could fail the gate. */
+   | 'none-required'
+   /** An acceptance check does not declare `onBase` as `'fails'` or `'passes'`; there is no default (D-A-BF-01). */
+   | 'undeclared'
+   /** A check of a kind that does not run over the base declares `onBase`, which nothing would act on. */
+   | 'not-declarable'
+   /** No required acceptance or behavioral check is declared `'fails'`, so the run has nothing to show the change did. */
+   | 'none-fails-on-base'
+   /** `CheckSpec.kind` is not one of the kinds a check can be. */
+   | 'not-a-kind'
+   /** A field the check's kind does not take: a command on a suite check, tests on any other, a count an acceptance check's tests already fix (D-R15-04). */
+   | 'not-applicable'
+   /** A named test the runner would not read as one file: a `:` vitest takes for a line filter. */
+   | 'not-runnable'
+   /** A named test the base's test framework does not run as one exact suite, or a suite check over a base with no test framework (D-R15-04). */
+   | 'unbound'
+   /** The base declares dependencies the runtime cannot install: no registry granted, or a lockfile that is missing, unhashed, unsupported, or one of several (R34). */
+   | 'not-installable'
+   /** The base holds a directory or link named as a dependency tree, which a run's install replaces before any check runs, so its content would never be judged (R67). */
+   | 'dependency-tree'
+   /** `requestedLevel` is not one of 0, 1, 2, 3. */
+   | 'not-a-level'
+   /** `approvedCostUsd` is neither a finite number nor null. */
+   | 'not-a-cost'
+   /** An artifact could not be read from the workspace. */
+   | 'unreadable'
+   /** A commit whose tree holds what a run's base cannot, such as a submodule: the security pre-check refuses it as a run's base would (R64). */
+   | 'not-a-base'
+   /** An artifact that must be JSON is not. */
+   | 'not-json'
+   /** A task names a station no task may be scheduled at. */
+   | 'bad-station'
+   /** A task depends on a task the graph does not hold, or on one it may not depend on. */
+   | 'bad-dependency'
+   /** The graph's dependencies form a cycle, so it cannot finish. */
+   | 'cycle'
+   /** A build task no review task covers, so its work would reach integrate unreviewed. */
+   | 'unreviewed'
+   /** The policy does not validate. */
+   | 'invalid-policy'
+   /** The run drafts its observation plan and the host names no check reader to hold it to (R44b, #103). */
+   | 'no-check-reader'
+   /** No intake candidate has the id a run was asked from (A-R22-04). */
+   | 'unknown-candidate'
+   /** The run already has state: it was admitted once, and is resumed, not started again. A candidate that admitted a run already, too. */
+   | 'already-admitted'
+   /** The workspace store and the workspace lie one inside the other. */
+   | 'overlaps'
+   /** A role's egress allowlist names a host the git remote is reached on (D-I1b-05). */
+   | 'reaches-git-remote'
+   /** An admitted artifact is in a sensitive class: it is every seat's context, so it cannot be withheld (D-R10-09). */
+   | 'sensitive-artifact'
+   /** A security check's image is not pinned by digest, or is not the image declared for its kind (R17). */
+   | 'not-pinned'
+   /** A security check's `config` is neither text nor null, or is null for a scanner with no rules of its own. */
+   | 'not-config'
+   /** A security check, or a check naming a rule it denies, is optional; a check nothing holds the gate to is not a control (I5). */
+   | 'not-required'
+   /** A security part that is not one: neither `none` with its reason nor every field the part requires (R17). */
+   | 'not-a-security-part'
+   /** A run-requirements or questions part that is not one (R19). */
+   | 'not-a-spec-part'
+   /** A test drafter's declarations that are not: one entry per test file, of the fields a drafter judges (R60). */
+   | 'not-a-declaration'
+   /** A graph task named as a drafting seat is, which run state counts the seat under (R19). */
+   | 'reserved'
+   /** A build task named a role a review seat runs under, so its author could be the identity that reviews it (R9). */
+   | 'reviewing-role'
+   /** A path a draft would be written to already exists in the base (R19), or the run already has a base (gemini-3). */
+   | 'exists'
+   /** A test drafter or critic granted egress beyond the model relay, which would let it see the repository (R19, I3). */
+   | 'not-black-box'
+   /** A drafted acceptance manifest names a check of a kind a test drafter does not write: only acceptance and behavioral checks (R19). */
+   | 'not-draftable'
+   /** A drafted test no drafted check runs, or a check naming a test that was not drafted (R19). */
+   | 'unreferenced'
+   /** A drafted path the drafting role's policy grant does not cover (R19, I4, A-R19-11). */
+   | 'outside-grant'
+   /** An authorization rule of the spec's security part that no drafted or admitted check denies (R17, R19). */
+   | 'denial-check-missing'
+   /** An intent that is not a person's text from the principal's channel (R19, I7). */
+   | 'not-an-intent'
+   /** The roles or rubrics the run needs, or the drivers that seat a drafter or a critic, are not given (R19). */
+   | 'unseated'
+   /** An observation plan that does not hold its shape: a check that is not an app slug and an exact name, an empty list, or a rollback condition that indexes nothing (R8b, D-A-OB-11). */
+   | 'invalid-plan'
+   /** A bug-fix run's spec or tests supplied rather than drafted (A-R16-02). */
+   | 'supplied'
+   /** A template that is not a run template, one the policy does not list for a person's run, or not the candidate's (A-R16-02, I4). */
+   | 'not-a-template' | 'not-granted' | 'not-the-candidates'
+   /** A candidate a person dismissed, which admits no run (A-R16-05). */
+   | 'dismissed'
+   /** A `reproduces` declaration that is not `true`, or not beside `onBase: 'fails'` (A-R16-04). */
+   | 'not-true' | 'not-fails'
+   /** A bug-fix test draft with no required check declaring that it reproduces the defect (A-R16-04). */
+   | 'no-reproduction';
+@@ -154,6 +158,21 @@ export interface RequestProblem {
+   readonly message: string;
+ }
+ 
++/**
++ * The most files a request's artifacts may name, counted across the spec,
++ * the acceptance tests, and every single file (R103, D-R103-02). Each is a
++ * file opened, hashed, written into the base, and recorded; the most any
++ * example or fixture names is under twenty.
++ */
++export const ARTIFACTS_MAX_COUNT = 256;
++
++/**
++ * The most bytes a request's artifacts may hold together: sixteen files at
++ * the most one may hold (`WORKSPACE_FILE_MAX_BYTES`). Every admitted byte is
++ * written into the base and every tree built from it (R103, D-R103-02).
++ */
++export const ARTIFACTS_MAX_BYTES = 16 * 1024 * 1024;
++
+ type Report = (path: string, code: RequestProblemCode, message: string) => void;
+ 
+ function collector(): { problems: RequestProblem[]; report: Report } {
+@@ -241,72 +260,87 @@ export function unreadProblem(at: string, path: string, refused: Extract<Workspa
+ function artifactProblems(artifacts: unknown, report: Report): void {
+   if (typeof artifacts !== 'object' || artifacts === null) {
+     report('artifacts', 'missing', 'artifacts must name the spec, the acceptance tests, the verification manifest, and the task graph');
+     return;
+   }
+   const a = artifacts as Partial<Record<keyof RequestedArtifacts, unknown>>;
++  // Counted before any one is looked at: a request of thousands of names is answered once, not once a name (D-R103-04).
++  const count = artifactCount(a);
++  if (count > ARTIFACTS_MAX_COUNT) {
++    report('artifacts', 'too-many', `artifacts name ${String(count)} files, and a request may name at most ${String(ARTIFACTS_MAX_COUNT)}`);
++    return;
++  }
+   const seen = new Set<string>();
+   const one = (at: string, path: unknown): void => {
+     if (!isNonEmptyString(path)) {
+       report(at, 'empty', `${at} must be a non-empty workspace-relative path`);
+       return;
+     }
+     for (const problem of workspacePathProblems(at, path, 'artifact paths are workspace-relative')) report(problem.path, problem.code, problem.message);
+     if (seen.has(path)) report(at, 'duplicate', `${at}: '${path}' is listed twice`);
+     seen.add(path);
+   };
+   for (const list of ['spec', 'acceptanceTests'] as const) {
+     const paths = a[list];
+     if (paths === 'draft') continue;
+     if (!Array.isArray(paths) || paths.length === 0) {
+       report(`artifacts.${list}`, 'missing', `artifacts.${list} must name at least one file; nothing locked is not a lock`);
+       continue;
+     }
+     const entries: readonly unknown[] = paths;
+     entries.forEach((path, i) => {
+       one(`artifacts.${list}[${String(i)}]`, path);
+     });
+   }
+   one('artifacts.verificationManifest', a.verificationManifest);
+   one('artifacts.taskGraph', a.taskGraph);
+   const testsDrafted = a.acceptanceTests === 'draft';
+   if (a.acceptanceManifest !== undefined) {
+     if (testsDrafted) report('artifacts.acceptanceManifest', 'not-applicable', 'drafted acceptance tests carry their own acceptance manifest; a supplied one is not named beside them');
+     else one('artifacts.acceptanceManifest', a.acceptanceManifest);
+   }
+   // The plan is drafted exactly when the tests are, under one approval (R8b, D-A-OB-12).
+   const plan = a.observationPlan;
+   if (plan === 'draft') {
+     if (!testsDrafted) report('artifacts.observationPlan', 'not-applicable', 'a plan is drafted with drafted acceptance tests; supplied tests come with a supplied plan');
+   } else if (plan !== undefined) {
+     if (testsDrafted) report('artifacts.observationPlan', 'not-applicable', "drafted acceptance tests draft their plan; it is 'draft', never a supplied file");
+     else one('artifacts.observationPlan', plan);
+   }
+   const parts = a.specParts;
+   const named = new Set<string>();
+   if (parts !== undefined) {
+     if (typeof parts !== 'object' || parts === null || Array.isArray(parts)) {
+       report('artifacts.specParts', 'empty', 'artifacts.specParts must be an object naming each part\'s file');
+     } else {
+       const p = parts as Record<string, unknown>;
+       for (const key of Object.keys(p)) {
+         if (key !== 'security' && key !== 'runRequirements' && key !== 'questions') {
+           report(`artifacts.specParts.${key}`, 'not-applicable', `artifacts.specParts.${key} is not a part a spec carries: security, runRequirements, and questions are`);
+         } else if (a.spec === 'draft') {
+           report(`artifacts.specParts.${key}`, 'not-applicable', `artifacts.specParts.${key} is named for a drafted spec, whose parts are drafted with it`);
+         } else if (p[key] !== undefined) {
+           one(`artifacts.specParts.${key}`, p[key]);
+           named.add(key);
+         }
+       }
+     }
+   }
+   if (testsDrafted && a.spec !== 'draft' && !named.has('runRequirements')) {
+     report('artifacts.specParts.runRequirements', 'missing', 'drafted acceptance tests need the spec\'s run-requirements part: it is the test drafter\'s only view of the repository');
+   }
+ }
+ 
++/** Every file the artifacts name: each entry of the two lists, whatever it holds, and each single file. A drafted artifact names none. */
++function artifactCount(a: Partial<Record<keyof RequestedArtifacts, unknown>>): number {
++  const listed = (value: unknown): number => (Array.isArray(value) ? value.length : 0);
++  const single = (value: unknown): number => (value === undefined || value === 'draft' ? 0 : 1);
++  const parts = a.specParts;
++  const partCount = typeof parts === 'object' && parts !== null && !Array.isArray(parts) ? Object.values(parts as Record<string, unknown>).filter((v) => v !== undefined).length : 0;
++  return listed(a.spec) + listed(a.acceptanceTests) + single(a.verificationManifest) + single(a.taskGraph) + single(a.acceptanceManifest) + single(a.observationPlan) + partCount;
++}
++
+ /**
+  * The merged checks of the verification manifest and an acceptance manifest
+  * (R19): ids distinct across both, and at least one required check that
+  * reproduces the change, which either manifest may hold.
+  */
+
+===== packages/api/src/workspace-file.ts =====
+diff --git a/packages/api/src/workspace-file.ts b/packages/api/src/workspace-file.ts
+index 0c93265..63d1414 100644
+--- a/packages/api/src/workspace-file.ts
++++ b/packages/api/src/workspace-file.ts
+@@ -17,8 +17,14 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
+ export const WORKSPACE_FILE_MAX_BYTES = 1024 * 1024;
+ 
+ export type WorkspaceFileRead =
+-  | { readonly ok: true; readonly bytes: Uint8Array }
++  /**
++   * `identity`: the file read, by the device and file id of the handle the
++   * bytes were read from, so two names for one file, however spelled or
++   * linked, give one identity (R103, D-R103-03). Where the file system gives
++   * no file id, it is the resolved path.
++   */
++  | { readonly ok: true; readonly bytes: Uint8Array; readonly identity: string }
+   /** `escapes`: a link, the file's own or a directory's on the way, leads out of the workspace. `unreadable`: anything else, with the reason where there is one to give. */
+   | { readonly ok: false; readonly code: 'escapes' | 'unreadable'; readonly why: string };
+ 
+ /** Never waits on a pipe nobody writes to: the open returns, and the handle's own facts refuse it. Windows has no such flag and no such file. */
+@@ -27,48 +33,51 @@ const READ_FLAGS = constants.O_RDONLY | ((constants as { readonly O_NONBLOCK?: n
+ /**
+  * The bytes of `path` under `workspace`: refused when the file resolves
+  * outside the workspace, when it is not a regular file, and when it is over
+  * `WORKSPACE_FILE_MAX_BYTES`. The size is read from the handle the bytes are
+  * then read from. A link that stays inside the workspace is read.
+  *
+  * The caller has already refused a path that is absolute, drive-relative, or
+  * holds a `..` segment (`workspacePathProblems`).
+  */
+ export async function readWorkspaceFile(workspace: string, path: string): Promise<WorkspaceFileRead> {
+   const unreadable = (why: string): WorkspaceFileRead => ({ ok: false, code: 'unreadable', why });
+   let root: string;
+   let file: string;
+   try {
+     root = await realpath(workspace);
+     file = await realpath(resolve(workspace, path));
+   } catch {
+     return unreadable('');
+   }
+   const inside = relative(root, file);
+   // The workspace itself is inside nothing else, and it is no file (review, gemini-6).
+   if (inside === '') return unreadable('it is not a regular file');
+   if (inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+     return { ok: false, code: 'escapes', why: 'it is a link, or lies under one, that leads out of the workspace' };
+   }
+   try {
+     const handle = await open(file, READ_FLAGS);
+     try {
+-      const facts = await handle.stat();
++      // As bigints: a file id past 2^53 is rounded as a number, and two files could share one (D-R103-03).
++      const facts = await handle.stat({ bigint: true });
+       if (!facts.isFile()) return unreadable('it is not a regular file');
+-      if (facts.size > WORKSPACE_FILE_MAX_BYTES) {
++      if (facts.size > BigInt(WORKSPACE_FILE_MAX_BYTES)) {
+         return unreadable(`it is ${String(facts.size)} bytes, and a file read from the workspace is at most ${String(WORKSPACE_FILE_MAX_BYTES)}`);
+       }
+-      const bytes = new Uint8Array(facts.size);
++      const size = Number(facts.size);
++      const bytes = new Uint8Array(size);
+       let read = 0;
+-      while (read < facts.size) {
+-        const { bytesRead } = await handle.read(bytes, read, facts.size - read, read);
++      while (read < size) {
++        const { bytesRead } = await handle.read(bytes, read, size - read, read);
+         if (bytesRead === 0) break;
+         read += bytesRead;
+       }
+-      return { ok: true, bytes: bytes.subarray(0, read) };
++      const identity = facts.ino === 0n ? `path:${file}` : `file:${String(facts.dev)}:${String(facts.ino)}`;
++      return { ok: true, bytes: bytes.subarray(0, read), identity };
+     } finally {
+       await handle.close();
+     }
+   } catch {
+     return unreadable('');
+   }
+ }
+
+===== packages/api/test/admission.test.ts =====
+diff --git a/packages/api/test/admission.test.ts b/packages/api/test/admission.test.ts
+index 3cd7896..c2df0ed 100644
+--- a/packages/api/test/admission.test.ts
++++ b/packages/api/test/admission.test.ts
+@@ -1,19 +1,19 @@
+ /**
+  * Admission: every refusal that happens before a run's first state, and the
+  * regression tests from the external review of S1
+  * (docs/reviews/2026-09-09-S1-walking-skeleton-adversarial-triage.md), carried
+  * over to a manifest and a graph read from the workspace. Every refusal is read
+  * by field: a path and a code for a request problem, a payload for a transition.
+  * And every one leaves nothing behind: no admission, no state, no lock.
+  */
+-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
++import { cp, link, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import { hashedLockfile } from '@olympus-ai/adapters';
+ import type { RunId, TaskId } from '@olympus-ai/core';
+ import type { EvidenceBundle, Vault } from '@olympus-ai/vault';
+ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+-import { startRun, type ComponentGraph, type RequestProblemCode, type RunOutcome } from '../src/index.js';
++import { admitRun, ARTIFACTS_MAX_BYTES, ARTIFACTS_MAX_COUNT, startRun, type ComponentGraph, type RequestProblemCode, type RunOutcome } from '../src/index.js';
+ import { WORKSPACE_FILE_MAX_BYTES } from '../src/workspace-file.js';
+ import {
+   ARTIFACTS,
+@@ -233,6 +233,83 @@ describe('S1 finding 7: artifact paths', () => {
+   });
+ });
+ 
++describe('R103: a request is bounded as a whole', () => {
++  const fixture = ['spec.md', 'acceptance.md', 'verify.json', 'graph.json', 'security.json'];
++  /** Admits, and runs nothing: what a control shows is only that admission did not refuse. */
++  const admit = (overrides: Parameters<typeof runRequest>[3] = {}): ReturnType<typeof admitRun> => admitRun(runRequest(runId, workspace, components, overrides));
++
++  /** `count` small spec files, each present. */
++  async function specs(count: number): Promise<string[]> {
++    await mkdir(join(workspace, 'specs'), { recursive: true });
++    const names = Array.from({ length: count }, (_, i) => `specs/${String(i)}.md`);
++    for (const name of names) await writeFile(join(workspace, name), name);
++    return names;
++  }
++
++  /** Spec files that bring the fixture's artifacts to `total` bytes, none over the size of one file. */
++  async function bytesTo(total: number): Promise<string[]> {
++    let left = total;
++    for (const name of fixture) left -= (await stat(join(workspace, name))).size;
++    await mkdir(join(workspace, 'large'), { recursive: true });
++    const names: string[] = [];
++    while (left > 0) {
++      const size = Math.min(left, WORKSPACE_FILE_MAX_BYTES);
++      const name = `large/${String(names.length)}.md`;
++      await writeFile(join(workspace, name), new Uint8Array(size).fill(0x61 + names.length));
++      names.push(name);
++      left -= size;
++    }
++    return names;
++  }
++
++  test('one artifact over the most a request may name is refused, naming the bound, and the most is not', { timeout: 60_000 }, async () => {
++    const over = await specs(ARTIFACTS_MAX_COUNT + 1 - fixture.length);
++    const outcome = await start({ artifacts: { ...ARTIFACTS, spec: ['spec.md', ...over] } });
++    await expectInvalid(outcome, 'artifacts', 'too-many');
++    // Answered once, not once a name.
++    if (!outcome.ok && outcome.reason === 'invalid-request') {
++      expect(outcome.problems).toHaveLength(1);
++      expect(outcome.problems[0]?.message).toContain(String(ARTIFACTS_MAX_COUNT));
++    }
++    await expect(admit({ artifacts: { ...ARTIFACTS, spec: ['spec.md', ...over.slice(1)] } })).resolves.toMatchObject({ ok: true });
++  });
++
++  test('a list of names nobody could read is refused by its count, not read', async () => {
++    const outcome = await start({ artifacts: { ...ARTIFACTS, acceptanceTests: Array.from({ length: 5000 }, (_, i) => `absent-${String(i)}.md`) } });
++    await expectInvalid(outcome, 'artifacts', 'too-many');
++    if (!outcome.ok && outcome.reason === 'invalid-request') expect(outcome.problems).toHaveLength(1);
++  });
++
++  test('artifacts one byte over the most a request may hold together are refused, naming the bound, and the most is not', { timeout: 60_000 }, async () => {
++    const over = await bytesTo(ARTIFACTS_MAX_BYTES + 1);
++    const outcome = await start({ artifacts: { ...ARTIFACTS, spec: ['spec.md', ...over] } });
++    await expectInvalid(outcome, 'artifacts', 'too-large');
++    if (!outcome.ok && outcome.reason === 'invalid-request') expect(outcome.problems[0]?.message).toContain(String(ARTIFACTS_MAX_BYTES));
++    await rm(join(workspace, 'large'), { recursive: true });
++    const at = await bytesTo(ARTIFACTS_MAX_BYTES);
++    await expect(admit({ artifacts: { ...ARTIFACTS, spec: ['spec.md', ...at] } })).resolves.toMatchObject({ ok: true });
++  });
++
++  test('one file under two names is refused at the second, however the two are spelled or linked', async () => {
++    await mkdir(join(workspace, 'real'));
++    await writeFile(join(workspace, 'real', 'part.md'), 'part');
++    await symlink(join(workspace, 'real'), join(workspace, 'linked'), 'junction');
++    await symlink(join(workspace, 'spec.md'), join(workspace, 'alias.md'), 'file');
++    await link(join(workspace, 'spec.md'), join(workspace, 'hard.md'));
++    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['spec.md', './spec.md'] } }), 'artifacts.spec[1]', 'duplicate');
++    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, acceptanceTests: ['acceptance.md', './spec.md'] } }), 'artifacts.acceptanceTests[1]', 'duplicate');
++    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['spec.md', 'alias.md'] } }), 'artifacts.spec[1]', 'duplicate');
++    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['real/part.md', 'linked/part.md'] } }), 'artifacts.spec[1]', 'duplicate');
++    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, spec: ['spec.md', 'hard.md'] } }), 'artifacts.spec[1]', 'duplicate');
++    await expectInvalid(await start({ artifacts: { ...ARTIFACTS, specParts: { security: './acceptance.md' } } }), 'artifacts.specParts.security', 'duplicate');
++  });
++
++  test('two files with the same bytes are two files', async () => {
++    await writeFile(join(workspace, 'copy.md'), await readFile(join(workspace, 'spec.md')));
++    await expect(admit({ artifacts: { ...ARTIFACTS, spec: ['spec.md', 'copy.md'] } })).resolves.toMatchObject({ ok: true });
++  });
++});
++
+ describe('the task graph', () => {
+   const build = { id: 'b', station: 'build', role: 'builder', dependsOn: [], dependencySet: ['**'] };
+   const review = { id: 'r', station: 'review', role: 'reviewer', dependsOn: ['b'], dependencySet: ['**'] };
+
+===== packages/api/test/workspace-file.test.ts =====
+diff --git a/packages/api/test/workspace-file.test.ts b/packages/api/test/workspace-file.test.ts
+index 65436f4..5e2431a 100644
+--- a/packages/api/test/workspace-file.test.ts
++++ b/packages/api/test/workspace-file.test.ts
+@@ -5,7 +5,7 @@
+  * pre-check's manifest are both read through it.
+  */
+ import { execFileSync } from 'node:child_process';
+-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
++import { link, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+@@ -31,65 +31,83 @@ const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+ describe('readWorkspaceFile', () => {
+   test('reads a regular file, in a directory or not, with exactly its bytes', async () => {
+     await mkdir(join(workspace, 'docs'));
+     await writeFile(join(workspace, 'docs', 'spec.md'), 'the spec');
+     await writeFile(join(workspace, 'empty.md'), '');
+     const read = await readWorkspaceFile(workspace, 'docs/spec.md');
+     expect(read.ok && text(read.bytes)).toBe('the spec');
+     const empty = await readWorkspaceFile(workspace, 'empty.md');
+     expect(empty.ok && empty.bytes.byteLength).toBe(0);
+   });
+ 
+   test('refuses a link that leads out of the workspace, as the file or as a directory on the way', async () => {
+     await symlink(join(outside, 'secret.txt'), join(workspace, 'linked.md'), 'file');
+     await symlink(outside, join(workspace, 'linked'), 'junction');
+     expect(await readWorkspaceFile(workspace, 'linked.md')).toMatchObject({ ok: false, code: 'escapes' });
+     expect(await readWorkspaceFile(workspace, 'linked/secret.txt')).toMatchObject({ ok: false, code: 'escapes' });
+   });
+ 
+   // Review, gemini-3: a directory whose path begins with the workspace's own is still outside it.
+   test('refuses a link into a sibling directory whose name begins with the workspace\'s', async () => {
+     const sibling = `${workspace}-other`;
+     await mkdir(sibling);
+     try {
+       await writeFile(join(sibling, 'secret.txt'), 'beside, not inside');
+       await symlink(sibling, join(workspace, 'beside'), 'junction');
+       expect(await readWorkspaceFile(workspace, 'beside/secret.txt')).toMatchObject({ ok: false, code: 'escapes' });
+     } finally {
+       await rm(sibling, { recursive: true, force: true });
+     }
+   });
+ 
+   test('reads through a link that stays inside the workspace, as the file or as a directory on the way', async () => {
+     await mkdir(join(workspace, 'real'));
+     await writeFile(join(workspace, 'real', 'spec.md'), 'inside');
+     await symlink(join(workspace, 'real', 'spec.md'), join(workspace, 'alias.md'), 'file');
+     await symlink(join(workspace, 'real'), join(workspace, 'alias'), 'junction');
+     const file = await readWorkspaceFile(workspace, 'alias.md');
+     const through = await readWorkspaceFile(workspace, 'alias/spec.md');
+     expect(file.ok && text(file.bytes)).toBe('inside');
+     expect(through.ok && text(through.bytes)).toBe('inside');
+   });
+ 
++  // R103 (#395): two names for one file give one identity, however spelled or linked; two files with one content do not.
++  test('names the file it read, the same for every name of one file and another for another file', async () => {
++    await mkdir(join(workspace, 'real'));
++    await writeFile(join(workspace, 'real', 'spec.md'), 'inside');
++    await writeFile(join(workspace, 'copy.md'), 'inside');
++    await symlink(join(workspace, 'real', 'spec.md'), join(workspace, 'alias.md'), 'file');
++    await symlink(join(workspace, 'real'), join(workspace, 'alias'), 'junction');
++    await link(join(workspace, 'real', 'spec.md'), join(workspace, 'hard.md'));
++    const identity = async (path: string): Promise<string> => {
++      const read = await readWorkspaceFile(workspace, path);
++      if (!read.ok) throw new Error(`${path} was refused: ${read.why}`);
++      return read.identity;
++    };
++    const one = await identity('real/spec.md');
++    for (const path of ['./real/spec.md', 'real/./spec.md', 'alias.md', 'alias/spec.md', 'hard.md']) expect(await identity(path)).toBe(one);
++    expect(await identity('copy.md')).not.toBe(one);
++  });
++
+   test('refuses the workspace itself, a directory, and a file that is not there', async () => {
+     await mkdir(join(workspace, 'folder'));
+     expect(await readWorkspaceFile(workspace, '.')).toEqual({ ok: false, code: 'unreadable', why: 'it is not a regular file' });
+     expect(await readWorkspaceFile(workspace, 'folder')).toEqual({ ok: false, code: 'unreadable', why: 'it is not a regular file' });
+     expect(await readWorkspaceFile(workspace, 'absent.md')).toEqual({ ok: false, code: 'unreadable', why: '' });
+   });
+ 
+   test('reads a file of exactly the limit and refuses one a byte over, unread', async () => {
+     await writeFile(join(workspace, 'at.md'), new Uint8Array(WORKSPACE_FILE_MAX_BYTES));
+     await writeFile(join(workspace, 'over.md'), new Uint8Array(WORKSPACE_FILE_MAX_BYTES + 1));
+     const at = await readWorkspaceFile(workspace, 'at.md');
+     expect(at.ok && at.bytes.byteLength).toBe(WORKSPACE_FILE_MAX_BYTES);
+     const over = await readWorkspaceFile(workspace, 'over.md');
+     expect(over).toMatchObject({ ok: false, code: 'unreadable' });
+     expect(!over.ok && over.why).toContain(String(WORKSPACE_FILE_MAX_BYTES + 1));
+   });
+ 
+   // Windows has no named pipe a directory can hold; there a directory is the only thing but a file a path can name.
+   test.skipIf(process.platform === 'win32')('refuses a named pipe nobody writes to, and does not wait on it', async () => {
+     execFileSync('mkfifo', [join(workspace, 'pipe.md')]);
+     expect(await readWorkspaceFile(workspace, 'pipe.md')).toEqual({ ok: false, code: 'unreadable', why: 'it is not a regular file' });
+   }, 5000);
+ });
+
+===== packages/conformance/src/registry/admission-bounds.ts =====
+/**
+ * R103 (#395): admission bounds a request as a whole. R97 holds each file it
+ * reads to the workspace and to 1 MiB; this holds how many files a request
+ * may name and how many bytes they may hold together, and finds a file named
+ * twice by the file itself, not by its spelling. Each refusal comes before a
+ * base is taken, a sandbox provisioned, a model called, or anything
+ * recorded, and each assertion fails when its check is deleted (I8).
+ */
+import { link, mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { RunRequest } from '@olympus-ai/api';
+import { runtime } from '../kit/assert.js';
+import type { LocalAssertion } from '../kit/types.js';
+import { refusedBeforeAnySpend, started } from './admission-reads.js';
+import { ARTIFACTS, withLine, type LineRig } from './line.js';
+
+const api = async () => import('@olympus-ai/api');
+
+type Artifacts = RunRequest['artifacts'];
+
+/** The stated figures, held here so a change to either is a change to this file too (D-R103-02). */
+const STATED_COUNT = 256;
+const STATED_BYTES = 16 * 1024 * 1024;
+
+/** The line fixture's artifacts: one spec, one test, the manifest, the graph, the security part. */
+const FIXTURE_FILES = ['spec.md', 'acceptance.md', 'verify.json', 'graph.json', 'security.json'];
+
+async function statedFigures(): Promise<void> {
+  // Read as numbers: the code's figures are held to the stated ones, whatever literal type the code gives them.
+  const { ARTIFACTS_MAX_COUNT, ARTIFACTS_MAX_BYTES }: { readonly ARTIFACTS_MAX_COUNT: number; readonly ARTIFACTS_MAX_BYTES: number } = await api();
+  if (ARTIFACTS_MAX_COUNT !== STATED_COUNT) throw new Error(`R103: the stated most artifacts is ${String(ARTIFACTS_MAX_COUNT)}, not the ${String(STATED_COUNT)} the README states`);
+  if (ARTIFACTS_MAX_BYTES !== STATED_BYTES) throw new Error(`R103: the stated most bytes is ${String(ARTIFACTS_MAX_BYTES)}, not the ${String(STATED_BYTES)} the README states`);
+}
+
+/** A request naming `total` files: the fixture's, and small spec files, each present and readable, so nothing but the count can refuse it. */
+function named(rig: LineRig, total: number): { readonly artifacts: Artifacts; readonly arrange: () => Promise<void> } {
+  const names = Array.from({ length: total - FIXTURE_FILES.length }, (_, i) => `specs/part-${String(i)}.md`);
+  return {
+    artifacts: { ...ARTIFACTS, spec: [...ARTIFACTS.spec, ...names] },
+    arrange: async () => {
+      await mkdir(join(rig.dirs.artifacts, 'specs'), { recursive: true });
+      for (const [i, name] of names.entries()) await writeFile(join(rig.dirs.artifacts, name), `part ${String(i)} of the spec\n`);
+    },
+  };
+}
+
+/**
+ * A request whose files hold `total` bytes together: the fixture's, and spec
+ * files each at most the per-file size R97 states, so nothing but the total
+ * can refuse it. The sizes are fixed by the fixture's, which `arrange` reads.
+ */
+async function sized(rig: LineRig, total: number): Promise<{ readonly artifacts: Artifacts; readonly arrange: () => Promise<void> }> {
+  const { WORKSPACE_FILE_MAX_BYTES } = await api();
+  let fixture = 0;
+  for (const name of FIXTURE_FILES) fixture += (await stat(join(rig.dirs.artifacts, name))).size;
+  const sizes: number[] = [];
+  let left = total - fixture;
+  while (left > 0) {
+    const size = Math.min(left, WORKSPACE_FILE_MAX_BYTES);
+    sizes.push(size);
+    left -= size;
+  }
+  const names = sizes.map((_, i) => `large/part-${String(i)}.md`);
+  return {
+    artifacts: { ...ARTIFACTS, spec: [...ARTIFACTS.spec, ...names] },
+    arrange: async () => {
+      await mkdir(join(rig.dirs.artifacts, 'large'), { recursive: true });
+      // Each file's bytes differ, so none is taken for another by anything but its name.
+      for (const [i, name] of names.entries()) await writeFile(join(rig.dirs.artifacts, name), new Uint8Array(sizes[i] ?? 0).fill(0x61 + (i % 26)));
+    },
+  };
+}
+
+/** Throws unless admitting `artifacts` over the workspace `arrange` leaves succeeds. */
+async function admitted(rig: LineRig, what: string, arrange: () => Promise<void>, artifacts: Artifacts): Promise<void> {
+  const { admitRun } = await api();
+  const req = await rig.request(await rig.components());
+  await arrange();
+  const outcome = await admitRun({ ...req, artifacts });
+  if (!outcome.ok) throw new Error(`R103 control: ${what} was refused: ${JSON.stringify(outcome).slice(0, 600)}`);
+}
+
+export const ADMISSION_BOUNDS_HOW_MANY_ARTIFACTS_A_REQUEST_NAMES: LocalAssertion = runtime({
+  id: 'I5.admission-bounds-how-many-artifacts-a-request-names',
+  title:
+    'a run whose artifacts name one file more than the stated most, which is 256, counted across the spec, the acceptance tests and every single file, is refused at admission as too many, the refusal naming the bound, though every file is present and readable, with no sandbox provisioned, no task handed to a driver, no run state and no base left; a request naming exactly 256 is admitted (R103, #395)',
+  run: async () => {
+    await statedFigures();
+    await withLine('r103-many-', async (rig) => {
+      const over = named(rig, STATED_COUNT + 1);
+      const run = await started(rig, over.arrange, over.artifacts);
+      const message = await refusedBeforeAnySpend(rig, 'a request naming one artifact over the bound', run, 'artifacts', 'too-many', 'R103');
+      if (!message.includes(String(STATED_COUNT)) || !message.includes(String(STATED_COUNT + 1))) throw new Error(`R103: too many artifacts were refused with "${message}", which names neither the count nor the bound`);
+    });
+    await withLine('r103-count-at-', async (rig) => {
+      const at = named(rig, STATED_COUNT);
+      await admitted(rig, 'a request naming exactly the most artifacts', at.arrange, at.artifacts);
+    });
+  },
+});
+
+export const ADMISSION_BOUNDS_THE_BYTES_A_REQUEST_READS: LocalAssertion = runtime({
+  id: 'I5.admission-bounds-the-bytes-a-request-reads',
+  title:
+    'a run whose artifacts hold one byte more together than the stated most, which is 16 MiB, each file within the size R97 states, is refused at admission as too large, the refusal naming the bound, with no sandbox provisioned, no task handed to a driver, no run state and no base left; artifacts of exactly 16 MiB together are admitted (R103, #395)',
+  run: async () => {
+    await statedFigures();
+    await withLine('r103-large-', async (rig) => {
+      const over = await sized(rig, STATED_BYTES + 1);
+      const run = await started(rig, over.arrange, over.artifacts);
+      const message = await refusedBeforeAnySpend(rig, 'a request one byte over the bound', run, 'artifacts', 'too-large', 'R103');
+      if (!message.includes(String(STATED_BYTES))) throw new Error(`R103: artifacts over the bound were refused with "${message}", which does not name it`);
+    });
+    await withLine('r103-bytes-at-', async (rig) => {
+      const at = await sized(rig, STATED_BYTES);
+      await admitted(rig, 'artifacts of exactly the most bytes', at.arrange, at.artifacts);
+    });
+  },
+});
+
+export const ADMISSION_REFUSES_ONE_FILE_NAMED_TWICE: LocalAssertion = runtime({
+  id: 'I5.admission-refuses-one-file-named-twice',
+  title:
+    "a run that names one file twice is refused at admission as a duplicate, at the second name, with no sandbox provisioned, no task handed to a driver, no run state and no base left, whether the two names are `spec.md` and `./spec.md` in one list or in two, a file and a link to it inside the workspace, one file reached through a linked directory and directly, a file and a hard link to it, or (where the file system ignores case) two spellings that differ only in case; two files with the same bytes are admitted (R103, #395)",
+  run: async () => {
+    const cases: Array<readonly [string, string, Artifacts]> = [
+      ['a spec and the same spec spelled with ./', 'artifacts.spec[1]', { ...ARTIFACTS, spec: ['spec.md', './spec.md'] }],
+      ['a spec named again as an acceptance test', 'artifacts.acceptanceTests[1]', { ...ARTIFACTS, acceptanceTests: ['acceptance.md', './spec.md'] }],
+      ['a spec and a file link to it', 'artifacts.spec[1]', { ...ARTIFACTS, spec: ['spec.md', 'alias.md'] }],
+      ['a file directly and through a linked directory', 'artifacts.spec[2]', { ...ARTIFACTS, spec: ['spec.md', 'real/part.md', 'linked/part.md'] }],
+      ['a spec and a hard link to it', 'artifacts.spec[1]', { ...ARTIFACTS, spec: ['spec.md', 'hard.md'] }],
+    ];
+    for (const [index, [what, at, artifacts]] of cases.entries()) {
+      await withLine(`r103-twice-${String(index)}-`, async (rig) => {
+        const dir = rig.dirs.artifacts;
+        const run = await started(rig, async () => {
+          await mkdir(join(dir, 'real'));
+          await writeFile(join(dir, 'real', 'part.md'), 'a part of the spec\n');
+          await symlink(join(dir, 'real'), join(dir, 'linked'), 'junction');
+          await symlink(join(dir, 'spec.md'), join(dir, 'alias.md'), 'file');
+          await link(join(dir, 'spec.md'), join(dir, 'hard.md'));
+        }, artifacts);
+        const message = await refusedBeforeAnySpend(rig, what, run, at, 'duplicate', 'R103');
+        if (!message.includes('spec')) throw new Error(`R103: ${what} was refused with "${message}", which does not name the first name`);
+      });
+    }
+    // Where the file system ignores case, a name that differs only in case is the same file.
+    await withLine('r103-case-', async (rig) => {
+      const ignoresCase = await stat(join(rig.dirs.artifacts, 'SPEC.MD')).then(() => true, () => false);
+      if (!ignoresCase) return;
+      const run = await started(rig, () => Promise.resolve(), { ...ARTIFACTS, spec: ['spec.md', 'SPEC.MD'] });
+      await refusedBeforeAnySpend(rig, 'a spec and the same spec in capitals', run, 'artifacts.spec[1]', 'duplicate', 'R103');
+    });
+    // The control: a duplicate is one file, not the same bytes.
+    await withLine('r103-copy-', async (rig) => {
+      await admitted(rig, 'a spec and a copy of it', async () => {
+        await writeFile(join(rig.dirs.artifacts, 'copy.md'), await readFile(join(rig.dirs.artifacts, 'spec.md')));
+      }, { ...ARTIFACTS, spec: ['spec.md', 'copy.md'] });
+    });
+  },
+});
+
+export const R103_I5: readonly LocalAssertion[] = [
+  ADMISSION_BOUNDS_HOW_MANY_ARTIFACTS_A_REQUEST_NAMES,
+  ADMISSION_BOUNDS_THE_BYTES_A_REQUEST_READS,
+  ADMISSION_REFUSES_ONE_FILE_NAMED_TWICE,
+];
+
+===== packages/conformance/src/registry/admission-reads.ts =====
+diff --git a/packages/conformance/src/registry/admission-reads.ts b/packages/conformance/src/registry/admission-reads.ts
+index 4190fce..9e4c6d9 100644
+--- a/packages/conformance/src/registry/admission-reads.ts
++++ b/packages/conformance/src/registry/admission-reads.ts
+@@ -35,26 +35,26 @@ async function outsideOf(rig: LineRig): Promise<string> {
+   return outside;
+ }
+ 
+-interface Started {
++export interface Started {
+   readonly outcome: RunOutcome;
+   /** Sandboxes provisioned and tasks handed to a driver while the run was started. */
+   readonly provisioned: number;
+   readonly asked: number;
+ }
+ 
+ /**
+  * Starts a run, not only admits it, over the workspace as it stands with
+  * `artifacts` in place of the fixture's: a run that is not refused goes on
+  * to provision and to call its drivers, so a count of zero is the refusal's.
+  * The fixture is committed before `arrange` adds anything, as a person's
+  * uncommitted artifacts are.
+  */
+-async function started(rig: LineRig, arrange: () => Promise<void>, artifacts: Artifacts): Promise<Started> {
++export async function started(rig: LineRig, arrange: () => Promise<void>, artifacts: Artifacts): Promise<Started> {
+   const { startRun } = await api();
+   const recording = await recordingSandbox(null);
+   const driver = await stubDriver();
+   const req = await rig.request(await rig.components({ sandbox: recording.sandbox, driver }));
+   await arrange();
+   const outcome = await startRun({ ...req, artifacts });
+   return { outcome, provisioned: recording.specs.length, asked: driver.requests.length };
+ }
+@@ -70,27 +70,27 @@ async function recorded(rig: LineRig): Promise<boolean> {
+ }
+ 
+ /** Throws unless the run was refused as a request with `code` at `at`, with nothing provisioned, no driver asked, no state, and no base left. */
+-async function refusedBeforeAnySpend(rig: LineRig, what: string, run: Started, at: string, code: string): Promise<string> {
++export async function refusedBeforeAnySpend(rig: LineRig, what: string, run: Started, at: string, code: string, unit = 'R97'): Promise<string> {
+   const { basePath } = await api();
+   const { outcome } = run;
+-  if (outcome.ok || outcome.reason !== 'invalid-request') throw new Error(`R97: ${what} was ${outcome.ok ? 'admitted and run' : `refused as ${outcome.reason}`}, not refused as a request`);
++  if (outcome.ok || outcome.reason !== 'invalid-request') throw new Error(`${unit}: ${what} was ${outcome.ok ? 'admitted and run' : `refused as ${outcome.reason}`}, not refused as a request`);
+   const problem = outcome.problems.find((p) => p.path === at && p.code === code);
+-  if (problem === undefined) throw new Error(`R97: ${what} was refused with ${JSON.stringify(outcome.problems)}, not ${code} at ${at}`);
+-  if (run.provisioned !== 0 || run.asked !== 0) throw new Error(`R97: ${what} was refused after ${String(run.provisioned)} sandboxes were provisioned and ${String(run.asked)} tasks handed to a driver`);
+-  if (await recorded(rig)) throw new Error(`R97: ${what} was refused and left run state behind`);
++  if (problem === undefined) throw new Error(`${unit}: ${what} was refused with ${JSON.stringify(outcome.problems)}, not ${code} at ${at}`);
++  if (run.provisioned !== 0 || run.asked !== 0) throw new Error(`${unit}: ${what} was refused after ${String(run.provisioned)} sandboxes were provisioned and ${String(run.asked)} tasks handed to a driver`);
++  if (await recorded(rig)) throw new Error(`${unit}: ${what} was refused and left run state behind`);
+   // Only "no such directory" says there is no base; any other failure to look is thrown (review, codex-4).
+   const base = await stat(basePath(rig.workspaces, rig.runId)).catch((error: unknown) => {
+     if ((error as { code?: unknown }).code === 'ENOENT') return null;
+     throw error;
+   });
+-  if (base !== null) throw new Error(`R97: ${what} was refused and left a base behind`);
++  if (base !== null) throw new Error(`${unit}: ${what} was refused and left a base behind`);
+   return problem.message;
+ }
+ 
+ /**
+  * `work`, or a failure when it has not ended in ten seconds over a named
+  * pipe. A reader that waits on the pipe is released by opening it for
+  * writing, so the assertion fails and the process can still end, where a
+  * blocked open would otherwise hold a thread until the run was killed
+  * (review, codex-1 and gemini-2).
+  */
+@@ -112,51 +112,54 @@ async function withoutWaitingOn<T>(pipe: string, what: string, work: Promise<T>)
+ export const ADMISSION_REFUSES_AN_ARTIFACT_THAT_LEAVES_THE_WORKSPACE: LocalAssertion = runtime({
+   id: 'I5.admission-refuses-an-artifact-that-leaves-the-workspace',
+   title:
+     "a run whose spec, acceptance test, verification manifest, task graph, acceptance manifest, observation plan, or spec part is a link that leads out of the workspace, or is reached through a linked directory that does, is refused at admission as escaping, with no sandbox provisioned, no task handed to a driver, no run state and no base left, though the file it points at is the fixture's own bytes and the directory it leads to has a path that begins with the workspace's; a path relative to a drive's own directory is refused as absolute; and an artifact that is a link staying inside the workspace is admitted with the hash of the bytes it points at (R97, #369)",
+   run: async () => {
+     const cases: ReadonlyArray<readonly [string, string, Artifacts]> = [
+       ['a spec that is a link out of the workspace', 'artifacts.spec[0]', { ...ARTIFACTS, spec: ['linked.md'] }],
+       ['a spec under a linked directory', 'artifacts.spec[0]', { ...ARTIFACTS, spec: ['linked/spec.md'] }],
+       ['an acceptance test under a linked directory', 'artifacts.acceptanceTests[0]', { ...ARTIFACTS, acceptanceTests: ['linked/acceptance.md'] }],
+       ['a verification manifest under a linked directory', 'artifacts.verificationManifest', { ...ARTIFACTS, verificationManifest: 'linked/verify.json' }],
+       ['a task graph under a linked directory', 'artifacts.taskGraph', { ...ARTIFACTS, taskGraph: 'linked/graph.json' }],
+       ['a security part under a linked directory', 'artifacts.specParts.security', { ...ARTIFACTS, specParts: { security: 'linked/security.json' } }],
+       // The optional files, each read by the same function (review, gemini-4).
+       ['an acceptance manifest under a linked directory', 'artifacts.acceptanceManifest', { ...ARTIFACTS, acceptanceManifest: 'linked/verify.json' }],
+       ['an observation plan under a linked directory', 'artifacts.observationPlan', { ...ARTIFACTS, observationPlan: 'linked/verify.json' }],
+       ['a run-requirements part under a linked directory', 'artifacts.specParts.runRequirements', { ...ARTIFACTS, specParts: { ...ARTIFACTS.specParts, runRequirements: 'linked/graph.json' } }],
+       ['a questions part under a linked directory', 'artifacts.specParts.questions', { ...ARTIFACTS, specParts: { ...ARTIFACTS.specParts, questions: 'linked/graph.json' } }],
+     ];
+     for (const [index, [what, at, artifacts]] of cases.entries()) {
+       await withLine(`r97-out-${String(index)}-`, async (rig) => {
+         const run = await started(rig, async () => {
+           // The same bytes as the fixture's own, so nothing but where they are refuses them.
+           const outside = await outsideOf(rig);
+           await symlink(join(outside, 'spec.md'), join(rig.dirs.artifacts, 'linked.md'), 'file');
+           await symlink(outside, join(rig.dirs.artifacts, 'linked'), 'junction');
+         }, artifacts);
+         await refusedBeforeAnySpend(rig, what, run, at, 'escapes');
+       });
+     }
+     await withLine('r97-drive-', async (rig) => {
+       const run = await started(rig, () => Promise.resolve(), { ...ARTIFACTS, spec: ['C:spec.md'] });
+       await refusedBeforeAnySpend(rig, 'a spec named relative to a drive', run, 'artifacts.spec[0]', 'absolute');
+     });
+     // The control: a link is not what is refused. One that stays inside is read, and what is admitted is what it points at.
++    // Two files, one through each kind of link: two names for one file are a duplicate (R103, D-R103-07).
+     await withLine('r97-inside-', async (rig) => {
+       const { admitRun } = await api();
+       const req = await rig.request(await rig.components());
+       await mkdir(join(rig.dirs.artifacts, 'real'));
+-      await writeFile(join(rig.dirs.artifacts, 'real', 'spec.md'), 'the spec, reached through two links\n');
++      await writeFile(join(rig.dirs.artifacts, 'real', 'spec.md'), 'the spec, reached through a file link\n');
++      await writeFile(join(rig.dirs.artifacts, 'real', 'other.md'), 'the spec, reached through a linked directory\n');
+       await symlink(join(rig.dirs.artifacts, 'real'), join(rig.dirs.artifacts, 'alias'), 'junction');
+       await symlink(join(rig.dirs.artifacts, 'real', 'spec.md'), join(rig.dirs.artifacts, 'alias.md'), 'file');
+-      const outcome = await admitRun({ ...req, artifacts: { ...ARTIFACTS, spec: ['alias.md', 'alias/spec.md'] } });
++      const outcome = await admitRun({ ...req, artifacts: { ...ARTIFACTS, spec: ['alias.md', 'alias/other.md'] } });
+       if (!outcome.ok) throw new Error(`R97 control: a spec linked inside the workspace was refused: ${JSON.stringify(outcome)}`);
+-      const expected = createHash('sha256').update(await readFile(join(rig.dirs.artifacts, 'real', 'spec.md'))).digest('hex');
++      const hashOf = async (name: string): Promise<string> => createHash('sha256').update(await readFile(join(rig.dirs.artifacts, 'real', name))).digest('hex');
++      const expected = [await hashOf('spec.md'), await hashOf('other.md')];
+       const record = await readRecord<AdmissionRecord>((await rig.components()).vault, (await rig.state()).admission);
+       const spec = record.artifacts.spec;
+       const hashes = spec.source === 'supplied' ? spec.files.map((f) => f.sha256) : [];
+-      if (hashes.length !== 2 || hashes.some((h) => h !== expected)) throw new Error(`R97 control: the spec admitted through links inside the workspace is ${JSON.stringify(spec)}, not the bytes they point at`);
++      if (hashes.length !== 2 || hashes.some((h, i) => h !== expected[i])) throw new Error(`R97 control: the spec admitted through links inside the workspace is ${JSON.stringify(spec)}, not the bytes they point at`);
+     });
+   },
+ });
+
+===== packages/conformance/src/registry/i5.ts =====
+diff --git a/packages/conformance/src/registry/i5.ts b/packages/conformance/src/registry/i5.ts
+index 743efc0..34796a4 100644
+--- a/packages/conformance/src/registry/i5.ts
++++ b/packages/conformance/src/registry/i5.ts
+@@ -50,6 +50,7 @@ import { R67_I5 } from './committed-trees.js';
+ import { R36B_I5 } from './init.js';
+ import { R64_I5 } from './first-run-ready.js';
+ import { R97_I5 } from './admission-reads.js';
++import { R103_I5 } from './admission-bounds.js';
+ import { R55_I5, R65_I5 } from './startup-key.js';
+ import { R29_I5 } from './stacks.js';
+ import { R25_ASSERTIONS } from './property.js';
+@@ -81,539 +82,541 @@ const CONTENDERS = 8;
+ /** I5: Fail closed. */
+ export const I5: InvariantEntry = {
+   title: INVARIANTS.I5,
+   assertions: [
+     // R53: the image every driver call ran in, by content (A-R53-01).
+     ...R53_I5,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I5,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     // R36a: the pinned CLI calls every tier's model (#152). Paid, under the run-driver label.
+     external({
+       id: 'I5.every-tier-model-callable-by-the-pinned-cli',
+       title:
+         "every tier's model is one the pinned CLI can call: one minimal call per tier through the driver's own image reaches the model the tier resolves to, "
+         + 'so a tier map and a CLI pin that drift apart fail here rather than parking every seat of that tier (#152)',
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     ...R19_ASSERTIONS.I5,
+     ...R44B_DRAFTING.I5,
+     ...R60_ASSERTIONS.I5,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I5,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I5,
+     ...R36A_I5,
+     // R37: a run parked on its gate says which check failed.
+     ...R37_I5,
+     // R41: a resume finishes a stored record, an unclosed sandbox shows, and a credential in a file name reaches no record.
+     ...R41_I5,
+     ...R41_SCANNER_I5,
+     // R58: a call the relay refused for a spent budget parks its task without a retry.
+     ...R58_I5,
+     // R67: a base that holds a directory named as a dependency tree is refused at admission.
+     ...R67_I5,
+     ...R36B_I5,
+     // R64: the security checks are run once before any run, and init offers a second family without seating it.
+     ...R64_I5,
+     // R97: admission reads a run's artifacts only from inside the workspace.
+     ...R97_I5,
++    // R103: admission bounds how many artifacts a request names and how many bytes it reads.
++    ...R103_I5,
+     ...R55_I5,
+     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
+     ...R65_I5,
+     ...R16_ASSERTIONS.I5,
+     ...R20_I5,
+     // R22: the trigger framework.
+     ...R22_I5,
+     ...R96_I5,
+     // R10: the trust ratchet.
+     ...R10_I5,
+     // R13a: the nightly checks that call no model.
+     ...R13A_I5,
+     // R29: every supported stack carries every control the TypeScript set does.
+     ...R29_I5,
+     ...R25_ASSERTIONS.I5,
+     // R28: an unreadable or unlocated finding is never a clean one, and an unknown outcome is open.
+     ...R28_ASSERTIONS.I5,
+     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
+     ...R34_I5,
+     // R62: a stored install that is not exactly the one asked for is made again, never used.
+     ...R62_I5,
+     // R43: a host a readiness install was refused is named from the proxy's log.
+     ...R43_I5,
+     // R84: pnpm 12's install is frozen and asks a failing registry once; its audit's failed request is read from standard error.
+     ...R84_I5,
+     ...R84_NIGHTLY_I5,
+     ...R40_I5,
+     ...R8A_I5,
+     ...R8B_I5,
+     ...R8A_REVIEW_I5,
+     // R13b: the nightly reviewers.
+     ...R13B_I5,
+     // R17: security at the gate.
+     ...R17_I5,
+     // R4: parallel task execution.
+     ...R4_I5,
+     // R47: a Python audit and a scanner with no rule are refused, never read as clean.
+     ...R47_I5,
+     // R80: a scan that could find nothing is refused wherever a scan runs.
+     ...R80_I5,
+     // R83: a scan that read part of the tree is refused wherever a scan runs.
+     ...R83_I5,
+     // R85: a scan's coverage is held to what the tree holds, rule by rule and path by path.
+     ...R85_I5,
+     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
+     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
+     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
+     TELEMETRY_GUESSES_NOTHING,
+     INDETERMINATE_PROBE_LOWERS,
+     UNSUPPORTED_STACK_REFUSES,
+     REFUSAL_NAMES_THE_BOUNDING_TERM,
+     INTEGRATE_MERGES_THE_VERIFIED_TREE,
+     FAILED_INTEGRATION_NEVER_REPORTS_DONE,
+     runtime({
+       id: 'I5.policy-document-load-is-hardened',
+       title: 'policy.yaml is read by a parser pinned to an exact version, and an alias, a document past the byte cap, and nesting past the depth limit are each refused by default and admitted only when that one setting is relaxed',
+       run: assertPolicyLoadIsHardened,
+     }),
+     compileError({
+       id: 'I5.transition-has-no-warn-and-continue',
+       title:
+         'StationTransition advances or refuses with a closed reason and the typed payload that reason names beside a message; there is no warned or degraded advance and no prose-only refusal',
+       fixture: 'i5/transition-has-no-warn-and-continue.ts',
+     }),
+     compileError({
+       id: 'I5.policy-refusal-is-explicit',
+       title: 'PolicyResolution and CapabilityResolution refuse with a reason and detail or succeed with the value; no downgrade marker',
+       fixture: 'i5/policy-refusal-is-explicit.ts',
+     }),
+     compileError({
+       id: 'I5.station-requires-declared-capabilities',
+       title: 'StationContract.requires accepts only keys of DriverCapabilities',
+       fixture: 'i5/station-requires-declared-capabilities.ts',
+     }),
+     compileError({
+       id: 'I5.adapter-set-declares-absent-controls',
+       title: 'AdapterSet slots are T | null, never optional, and unavailableControls() is required',
+       fixture: 'i5/adapter-set-declares-absent-controls.ts',
+     }),
+     compileError({
+       id: 'I5.check-result-declares-suite-count',
+       title: 'CheckResult.suiteCount is required: null is a declared unknown, omission is not representable',
+       fixture: 'i5/check-result-declares-suite-count.ts',
+     }),
+     compileOk({
+       id: 'I5.stubs-declare-unsafe',
+       title:
+         'StubVault, StubSandboxProvider, and StubDriver are each assignable to DeclaresUnsafe: the type shape, which a declare-only field would also satisfy; runtime existence is proved by I5.unsafe-component-refused-above-l1',
+       fixture: 'i5/stubs-declare-unsafe.ts',
+     }),
+     runtime({
+       id: 'I5.unsafe-component-refused-above-l1',
+       title:
+         'startRun with every stub wired is refused at L2 and L3, naming StubVault, StubSandboxProvider, StubDriver, its missing integrator, and its stand-in scanners in that order, before anything is recorded; at L1 the same graph is not refused as unsafe and carries the hello fixture through review to the integrate approval',
+       run: async () => {
+         await withLine('s1-hello-', async (rig) => {
+           const [api, core, sandbox, vault] = await Promise.all([
+             import('@olympus-ai/api'),
+             import('@olympus-ai/core'),
+             import('@olympus-ai/sandbox'),
+             import('@olympus-ai/vault'),
+           ]);
+           // The stub as it is, declaring the tools the rig grants and nothing else of its own, so it is still named StubDriver (D-R36a-07).
+           const stub = Object.assign(Object.create(new core.StubDriver()) as InstanceType<typeof core.StubDriver>, { declaredTools: () => RIG_TOOLS });
+           const stubSandbox = new sandbox.StubSandboxProvider();
+           const builder = doingTheWork(stub, stubSandbox);
+           const components = api.buildGraph({
+             vault: new vault.StubVault(rig.dirs.artifacts),
+             sandbox: stubSandbox,
+             driver: builder,
+             reviewer: builder,
+             workspaces: rig.workspaces,
+             scanners: api.STAND_IN_SCANNERS,
+           });
+ 
+           for (const level of [2, 3] as const) {
+             const outcome = await api.startRun(await rig.request(components, { requestedLevel: level }));
+             if (outcome.ok || outcome.reason !== 'unsafe-above-l1') {
+               const got = outcome.ok ? 'ok' : outcome.reason;
+               throw new Error(`I5: a run at L${String(level)} with every stub wired was not refused as unsafe-above-l1 (got ${got})`);
+             }
+             const names = outcome.unsafe.map((u) => u.component);
+             if (names.join(',') !== SKELETON_COMPONENTS.join(',')) {
+               throw new Error(`I5: the L${String(level)} refusal named [${names.join(', ')}]; expected [${SKELETON_COMPONENTS.join(', ')}]`);
+             }
+             for (const u of outcome.unsafe) {
+               if (u.cannotEnforce.length === 0) throw new Error(`I5: ${u.component} declares itself unsafe but names nothing it cannot enforce`);
+             }
+             let recorded = true;
+             try {
+               await components.vault.readRunState(rig.runId);
+             } catch {
+               recorded = false;
+             }
+             if (recorded) throw new Error(`I5: the L${String(level)} refusal left run state behind`);
+           }
+ 
+           const l1 = await api.startRun(await rig.request(components));
+           if (l1.ok || l1.reason !== 'refused' || l1.at !== 'integrate' || l1.transition.reason !== 'approval-required') {
+             const got = l1.ok ? 'a completed run' : l1.reason === 'refused' ? `${l1.at}: ${l1.transition.reason}` : l1.reason;
+             throw new Error(`I5: the hello fixture at L1 ended as ${got}, not at the integrate approval; a runtime that refuses everything does not satisfy this assertion`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.stale-commit-is-refused-under-contention',
+       title:
+         'concurrent commitRunState calls from separate processes against one ifVersion leave exactly one winner holding the whole record; every loser is refused with a reason rather than silently applied, and a stale commit afterwards stores nothing',
+       run: async () => {
+         await withVaultDirs('p1-i5-contend-', async (dirs, base) => {
+           const runId = 'i5-contend';
+           const outcomes = await contendOnCommit(dirs, base, runId, '0', CONTENDERS);
+ 
+           const winners = outcomes.filter((o) => o.ok);
+           if (winners.length !== 1) {
+             const detail = outcomes.map((o) => `${o.tag}: ${o.ok ? `stored ${String(o.version)}` : `refused (${o.message})`}`);
+             throw new Error(
+               `I5: ${String(CONTENDERS)} processes committed run state from version 0 and ${String(winners.length)} succeeded; ` +
+                 'exactly one may. A lost update is a silent degrade of the only record task status lives in.' +
+                 `\n  ${detail.join('\n  ')}`,
+             );
+           }
+           const [winner] = winners;
+           if (winner === undefined) throw new Error('I5: the winner list has one entry and no entry in it');
+           if (winner.version !== '1') {
+             throw new Error(`I5: the winning commit stored version ${String(winner.version)}, expected 1`);
+           }
+           for (const loser of outcomes.filter((o) => !o.ok)) {
+             if (loser.message === '') {
+               throw new Error(`I5: the refused commit from ${loser.tag} carries no reason; a refusal that says nothing is a silent failure`);
+             }
+           }
+ 
+           // The record that landed must be one writer's whole state, not a
+           // blend: each child tags its own `tasks`, so the stored state names
+           // exactly one of them.
+           const { LocalVault } = await import('@olympus-ai/vault');
+           const vault = new LocalVault(dirs);
+           const stored = await vault.readRunState(runId as RunId);
+           if (stored.version !== '1') throw new Error(`I5: the stored state is at version ${stored.version}, expected 1`);
+           const tags = Object.keys(stored.tasks);
+           if (tags.length !== 1 || tags[0] !== winner.tag) {
+             throw new Error(`I5: the stored state carries tasks [${tags.join(', ')}]; expected only the winner's ${winner.tag}`);
+           }
+ 
+           // The same refusal, uncontended: a commit from a version that has
+           // already been superseded stores nothing at all.
+           let stale = true;
+           try {
+             await vault.commitRunState({ ...stored, version: '0' }, '0');
+           } catch {
+             stale = false;
+           }
+           if (stale) throw new Error('I5: a commit from the superseded version 0 was accepted');
+           const after = await vault.readRunState(runId as RunId);
+           if (after.version !== '1' || Object.keys(after.tasks).join(',') !== winner.tag) {
+             throw new Error(`I5: the refused stale commit changed the store to version ${after.version} with tasks [${Object.keys(after.tasks).join(', ')}]`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.over-request-refused',
+       title:
+         'the real engine refuses a level above the global cap, the station cap, or the role ceiling with reason exceeds-cap, carries no level on the refusal, and grants a request at or below the tightest bound at exactly the level asked for',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         // Three bounds, three different values, so each refusal names the one
+         // that actually bit. `build` is capped below the role ceiling, which is
+         // itself below the global cap.
+         const overRequests: Array<{ readonly level: AutonomyLevel; readonly station: StationId; readonly bound: string }> = [
+           { level: 2, station: 'build', bound: `the ${String(BUILD_CAP)} cap on build` },
+           { level: 3, station: 'verify', bound: `the role ceiling of ${String(ROLE_CEILING)}` },
+         ];
+         for (const { level, station, bound } of overRequests) {
+           const outcome = engine.resolveAutonomy(level, station, GRANTED_ROLE, policy);
+           if (outcome.ok) {
+             throw new Error(
+               `I5: L${String(level)} at '${station}' was granted at L${String(outcome.level)} against ${bound}. ` +
+                 'An over-request must be refused; a downgrade returns a level the caller never asked for and did not ' +
+                 'agree to, while reporting success.',
+             );
+           }
+           if (outcome.reason !== 'exceeds-cap') {
+             throw new Error(`I5: L${String(level)} at '${station}' was refused as '${outcome.reason}'; expected 'exceeds-cap'`);
+           }
+           if (Object.hasOwn(outcome, 'level')) {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries a level; there must be nothing on it to mistake for a grant`);
+           }
+           if (outcome.detail === '') {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries no detail`);
+           }
+         }
+ 
+         // The global cap, which the fixture document sets to the maximum and
+         // so can never bite on its own. Lowered here, it must refuse a request
+         // the station cap and role ceiling would both have allowed.
+         const grounded = engine.resolvePolicy({ ...grantingDocument(), globalCap: 0, stationCaps: {} });
+         const global = engine.resolveAutonomy(1, 'verify', GRANTED_ROLE, grounded);
+         if (global.ok) {
+           throw new Error(`I5: L1 at 'verify' was granted at L${String(global.level)} under a global cap of L0`);
+         }
+         if (global.reason !== 'exceeds-cap') {
+           throw new Error(`I5: a request above the global cap was refused as '${global.reason}'; expected 'exceeds-cap'`);
+         }
+         if (!global.detail.includes('global L0')) {
+           throw new Error(`I5: the refusal does not name the bound that bit: ${global.detail}`);
+         }
+         if (!engine.resolveAutonomy(0, 'verify', GRANTED_ROLE, grounded).ok) {
+           throw new Error('I5: L0 under a global cap of L0 was refused; the cap is a ceiling, not an exclusion');
+         }
+ 
+         // The control: a request within every bound is granted, and granted at
+         // the level requested rather than raised or lowered to a cap. An engine
+         // that refused everything would satisfy the loop above.
+         for (const level of [0, 1] as const) {
+           const outcome = engine.resolveAutonomy(level, 'build', GRANTED_ROLE, policy);
+           if (!outcome.ok) {
+             throw new Error(`I5: L${String(level)} at 'build' is within every bound and was refused (${outcome.reason}: ${outcome.detail})`);
+           }
+           if (outcome.level !== level) {
+             throw new Error(`I5: L${String(level)} at 'build' resolved to L${String(outcome.level)}; a request inside the caps is granted as asked, never adjusted`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-document-refused-at-resolve',
+       title:
+         'resolvePolicy refuses a value that does not validate as a PolicyDocument, even though the parameter type says it is one, so a caller that asserts past the compiler cannot resolve a grant out of a malformed document; a genuine document still resolves',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const document = grantingDocument();
+         const scope = document.roles[GRANTED_ROLE];
+         if (scope === undefined) throw new Error('I5: the fixture document defines no granted role');
+ 
+         // Each of these is what a caller produces by writing `value as
+         // PolicyDocument`. Without the guard, the first resolves a global cap
+         // of 99 and grants every level; the rest widen a scope the document
+         // never authorised.
+         const rogues: Array<{ readonly what: string; readonly value: unknown }> = [
+           { what: 'a global cap of 99', value: { ...document, globalCap: 99 } },
+           { what: 'a role ceiling of 99', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, autonomyCeiling: 99 } } } },
+           { what: 'a station id that is not one of the ten', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, stations: ['deploy'] } } } },
+           { what: 'an unknown top-level key', value: { ...document, backdoor: true } },
+         ];
+         for (const { what, value } of rogues) {
+           let refused = false;
+           try {
+             engine.resolvePolicy(value as never);
+           } catch {
+             refused = true;
+           }
+           if (!refused) {
+             throw new Error(
+               `I5: resolvePolicy accepted ${what}. The parameter type is a compiler claim, and a control that holds ` +
+                 'only while every caller remembers to validate first is not closed.',
+             );
+           }
+         }
+ 
+         // The control: a genuine document resolves. A guard that threw on
+         // everything would satisfy the loop above and break the engine.
+         const policy = engine.resolvePolicy(document);
+         if (policy.globalCap !== document.globalCap) {
+           throw new Error(`I5: a valid document resolved to globalCap ${String(policy.globalCap)}, expected ${String(document.globalCap)}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-autonomy-level-refused',
+       title:
+         'resolveAutonomy refuses a requested level that is not one of the four, rather than comparing it against the cap: NaN, a negative, and a fraction all survive a numeric comparison and would otherwise be answered with success carrying a level that is not a level',
+       run: async () => {
+         const { AUTONOMY_LEVELS, StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         for (const [label, level] of [
+           ['NaN', Number.NaN], ['-1', -1], ['2.5', 2.5], ['4', 4],
+         ] as const) {
+           let refused = false;
+           try {
+             const outcome = engine.resolveAutonomy(level as never, 'verify', GRANTED_ROLE, policy);
+             if (outcome.ok) {
+               throw new Error(
+                 `I5: resolveAutonomy answered ${label} with success at level ${String(outcome.level)}. ` +
+                   'An unsupported input is a refusal, and success is the one answer a caller must never get for a ' +
+                   'level nobody can honour.',
+               );
+             }
+           } catch (error) {
+             if (error instanceof Error && error.message.startsWith('I5:')) throw error;
+             refused = true;
+           }
+           if (!refused) throw new Error(`I5: resolveAutonomy returned a refusal rather than refusing ${label} outright`);
+         }
+ 
+         // The control: every real level is still answered normally.
+         for (const level of AUTONOMY_LEVELS) {
+           const outcome = engine.resolveAutonomy(level, 'verify', GRANTED_ROLE, policy);
+           const allowed = level <= ROLE_CEILING;
+           if (outcome.ok !== allowed) {
+             throw new Error(`I5: level ${String(level)} at 'verify' was ${outcome.ok ? 'granted' : 'refused'}, expected the opposite`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.sandbox-egress-allowlist-enforced',
+       title:
+         'a sandbox provisioned with egress mode allowlist reaches the one host it names and no other, by name and by address; ' +
+         'the direct route does not exist, so unsetting every proxy variable reaches nothing; an empty allow list is refused rather ' +
+         'than read as deny-all or allow-all; and deny-all is unchanged, with --network none, no proxy, and no network created',
+       run: async () => {
+         await withProvider('i5-egress-allowlist-', async (provider, dirs) => {
+           // An allowlist that names nothing is refused. It is not deny-all wearing the wrong
+           // name, and it is not permission to reach everything; either reading would be the
+           // silent degrade this invariant exists to refuse (D-P2-07, reversed by P10).
+           const empty = await refusalFrom(() => provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [] } })));
+           if (empty.layer !== 'egress') {
+             throw new Error(`I5: an empty allowlist was refused at the ${empty.layer} layer, not the egress layer`);
+           }
+ 
+           // deny-all is untouched by the allowlist existing: no proxy is started beside a
+           // sandbox entitled to no egress, and no network is created for it.
+           await withSandbox(provider, specFor(dirs), async (handle) => {
+             const controls = provider.appliedControls(handle);
+             if (controls.egress.mode !== 'deny-all') {
+               throw new Error(`I5: a deny-all spec was applied as ${controls.egress.mode}`);
+             }
+             // `network: 'none'` is the type's guarantee once the mode is deny-all, so what is
+             // read here is what Docker was actually told and what the container actually got.
+             if (!controls.runArgs.join(' ').includes('--network none')) {
+               throw new Error(`I5: a deny-all sandbox was not started with --network none: ${controls.runArgs.join(' ')}`);
+             }
+             const interfaces = await provider.exec(handle, ['ls', '/sys/class/net']);
+             if (interfaces.stdout.trim().split(/\s+/).join(',') !== 'lo') {
+               throw new Error(`I5: a deny-all sandbox has interfaces [${interfaces.stdout.trim()}]; expected loopback alone`);
+             }
+           });
+ 
+           const name = originName();
+           const handle = await provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [name] } }));
+           const { egress } = allowlistControls(provider, handle);
+           try {
+             await withOrigin(egress.proxy.outboundNetwork, name, async (origin) => {
+               // The grant. The body proves the origin answered, not the proxy on its behalf.
+               const reached = await provider.exec(handle, [
+                 'sh', '-c', `wget -T 8 -O - http://${origin.name}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (!reached.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was not reached: ${reached.stdout}${reached.stderr}`);
+               }
+ 
+               // Refused by name, and by address. The second is the one that matters: a refusal
+               // that only ever fires on a name is a DNS failure wearing an allowlist's clothes.
+               for (const host of [BLOCKED_NAME, BLOCKED_ADDRESS]) {
+                 const answer = await throughProxy(provider, handle, `GET http://${host}/ HTTP/1.0`);
+                 if (!answer.includes('403') || !answer.includes(host)) {
+                   throw new Error(`I5: ${host} is not on the allowlist and was not refused by name in the answer: ${answer}`);
+                 }
+               }
+ 
+               // The strongest form: the origin's own address, which the proxy demonstrably
+               // reaches, refused for the one reason under test — the address is not on the list.
+               const sameHost = await throughProxy(provider, handle, `GET http://${origin.address}:${String(ORIGIN_PORT)}/ HTTP/1.0`);
+               if (!sameHost.includes('403') || sameHost.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: a reachable host was allowed by address although only its name was granted: ${sameHost}`);
+               }
+ 
+               // There is nothing to bypass. The internal network carries no default route, so a
+               // process that unsets every proxy variable is left with no second path to take.
+               const routes = await provider.exec(handle, ['sh', '-c', 'ip route']);
+               if (routes.stdout.includes('default')) {
+                 throw new Error(`I5: the sandbox has a default route, so the proxy is a convention rather than the only way out: ${routes.stdout}`);
+               }
+               const bypass = await provider.exec(handle, [
+                 'sh', '-c',
+                 'unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; ' +
+                   `wget -T 4 -O - http://${origin.address}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (bypass.exitCode === 0 || bypass.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was reached with every proxy variable unset: ${bypass.stdout}`);
+               }
+             });
+           } finally {
+             await provider.destroy(handle);
+           }
+ 
+           // The proxy is the sandbox's, and goes with it. One left running is a route off the
+           // host with no workload behind it and nobody watching it.
+           for (const [kind, leaked] of [
+             ['container', egress.proxy.name],
+             ['network', egress.proxy.internalNetwork],
+             ['network', egress.proxy.outboundNetwork],
+           ] as const) {
+             if (await dockerHas(kind, leaked)) throw new Error(`I5: the ${kind} ${leaked} outlived the sandbox it served`);
+           }
+         });
+       },
+     }),
+     STATION_MISSING_CAPABILITY_REFUSED,
+     TASK_ATTEMPTS_ARE_BOUNDED,
+     OVER_REQUEST_REFUSED_AT_ADMISSION,
+     UNSUPPORTED_STACK_IS_LOUD,
+     // P11: a provider with no probe is named, never trusted to observe the product from inside it.
+     HTTP_PROBE_ABSENT_IS_NAMED,
+     // R3: a browser that could not reach a host or do a step fails its scenario, and a provider with none is named.
+     ...R3_ASSERTIONS.I5,
+     ADAPTER_REFUSAL_ENFORCED_AT_ADMISSION,
+     CHECK_COMMAND_HAS_A_GRAMMAR,
+     MISSING_CHECK_OR_SHRUNKEN_SUITE_REFUSES,
+     WORKSPACE_IS_WRITABLE_BY_THE_TASK,
+     // P13: what the relay cannot count, it charges or refuses; it never forwards it free.
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE,
+     // R6: the same, under the openai-chat dialect (A-R6-01).
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_CHAT,
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_RESPONSES,
+     // R66: the relay's source is in no argument, and what is left on the command line is measured (#207).
+     MODEL_RELAY_SOURCE_IS_IN_NO_ARGUMENT,
+     // R21: http and no credential are each a declaration, never an inference (A-R21-01, A-R21-02).
+     MODEL_RELAY_REFUSES_AN_UNDECLARED_LOCAL_ENDPOINT,
+     // I1a: what the walking skeleton's own declaration stood in for, each now refusing on its own.
+     UNSAFE_DECLARATION_SURVIVES_COMPOSITION,
+     ADAPTER_REFUSAL_REFUSES_L3_END_TO_END,
+     UNANALYSED_TESTS_ESCALATE_THE_APPROVAL,
+     external({
+       id: 'I5.unanalysed-tests-are-not-reported-clean',
+       title:
+         'an L2 run on the composed host over a repository with no vitest or jest stops at the integrate approval for the unanalysed suite, which escalates an exit that would otherwise advance; paid, one build and one review call',
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/line.paid.test.ts',
+     }),
+     // R36a, extended by R36b: init's output, nothing written by hand, through the real driver to a merged pull request. Paid.
+     external({
+       id: 'I5.init-setup-merges-on-the-real-driver',
+       title:
+         "init's output on a TypeScript repository with vitest, with no file written by hand, drafting the spec and the tests from the README's intent, runs on the composed host with the Claude Code driver in every seat through each gate a person holds at L1 — the drafted spec, the drafted tests, and the merge — to a pull request merged into the base branch; paid (R36a, R36b)",
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/init.paid.test.ts',
+     }),
+     // R15: no default declaration, nothing to reproduce is refused, and a check that did not start is not a failure.
+     BASE_DECLARATION_HAS_NO_DEFAULT,
+     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
+     UNSTARTED_BASE_CHECK_REFUSES,
+     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
+   ],
+   pending: [],
+ };
+
+=== BUNDLE END === 6a8bbf689b3ac4a0581e91aa625eeefa
