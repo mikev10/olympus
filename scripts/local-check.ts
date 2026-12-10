@@ -742,9 +742,14 @@ async function gitPaths(args: readonly string[], cwd: string): Promise<string[]>
   return ran.stdout.split('\0').filter((path) => path !== '');
 }
 
-/** The paths a branch changed since `mergeBase`: what git tracks, and what it neither tracks nor ignores. */
+/**
+ * The paths a branch changed since `mergeBase`: what git tracks, and what it
+ * neither tracks nor ignores. `--no-renames`, because a file git pairs as
+ * moved is printed under its new path alone, and the package it left would
+ * read as unchanged.
+ */
 export async function changedPaths(mergeBase: string, cwd: string = ROOT): Promise<string[]> {
-  return [...(await gitPaths(['diff', '--name-only', mergeBase], cwd)), ...(await gitPaths(['ls-files', '--others', '--exclude-standard'], cwd))];
+  return [...(await gitPaths(['diff', '--no-renames', '--name-only', mergeBase], cwd)), ...(await gitPaths(['ls-files', '--others', '--exclude-standard'], cwd))];
 }
 
 async function staticSteps(steps: Step[], tooling: boolean): Promise<boolean> {

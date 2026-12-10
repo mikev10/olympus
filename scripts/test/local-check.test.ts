@@ -188,6 +188,20 @@ describe('which packages a change touches', () => {
   });
 });
 
+/** A scratch repository with git's own identity set, removed after `body` runs. */
+async function inRepo(body: (repo: string, git: (...args: string[]) => void) => Promise<void>): Promise<void> {
+  const repo = mkdtempSync(join(tmpdir(), 'local-check-paths-'));
+  try {
+    const git = (...args: string[]): void => { execFileSync('git', args, { cwd: repo, stdio: 'ignore' }); };
+    git('init', '--quiet');
+    await body(repo, git);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+}
+
+const COMMIT = ['-c', 'user.name=local-check', '-c', 'user.email=local-check@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--message'];
+
 describe('a changed path that is not plain ASCII (#426)', () => {
   const packages = [{ name: 'api', dir: 'packages/api' }, { name: 'core', dir: 'packages/core' }];
 
@@ -200,7 +214,7 @@ describe('a changed path that is not plain ASCII (#426)', () => {
       writeFileSync(join(repo, 'packages', 'api', 'src', 'größe.ts'), 'export const a = 1;\n');
       git('init', '--quiet');
       git('add', '--all');
-      git('-c', 'user.name=local-check', '-c', 'user.email=local-check@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--message', 'base');
+      git(...COMMIT, 'base');
       // One tracked file changed since the base, and one file git does not track yet.
       writeFileSync(join(repo, 'packages', 'api', 'src', 'größe.ts'), 'export const a = 2;\n');
       writeFileSync(join(repo, 'packages', 'core', 'src', 'é.ts'), 'export const b = 1;\n');
@@ -210,6 +224,26 @@ describe('a changed path that is not plain ASCII (#426)', () => {
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
+  });
+});
+
+describe('a changed path git could pair with another', () => {
+  const packages = [{ name: 'api', dir: 'packages/api' }, { name: 'core', dir: 'packages/core' }];
+
+  test('a file moved out of its package is read as changed where it was and where it is (review of #426, codex-1, gemini-1)', async () => {
+    await inRepo(async (repo, git) => {
+      mkdirSync(join(repo, 'packages', 'api', 'test'), { recursive: true });
+      // Enough lines that git pairs the two paths as one rename.
+      writeFileSync(join(repo, 'packages', 'api', 'test', 'guard.test.ts'), Array.from({ length: 40 }, (_, i) => `export const line${String(i)} = ${String(i)};\n`).join(''));
+      git('add', '--all');
+      git(...COMMIT, 'base');
+      mkdirSync(join(repo, 'docs'), { recursive: true });
+      git('mv', 'packages/api/test/guard.test.ts', 'docs/guard.test.ts');
+      git(...COMMIT, 'moved');
+      const paths = await changedPaths('HEAD~1', repo);
+      expect([...paths].sort()).toEqual(['docs/guard.test.ts', 'packages/api/test/guard.test.ts']);
+      expect(changedPackages(paths, packages).map((p) => p.name)).toEqual(['api']);
+    });
   });
 });
 
