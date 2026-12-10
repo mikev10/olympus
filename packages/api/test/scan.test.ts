@@ -335,34 +335,88 @@ test('a name the file was moved to that the rules still hide is refused, naming 
 });
 
 // R85, #350: language rules and text rules are two scans, and each source file is held to a rule of its own language.
-const SPLIT = { split: () => ({ language: 'language rules', text: 'text rules' }), every: 'every language' };
-/** A static-analysis stand-in whose runs list `lists` in turn: the language rules', the text rules', and what a language rule can read. */
+// R93: a stand-in for what the language rules parse: a `.mts` file is read under the name with `.ts` appended.
+const SPLIT = { split: () => ({ language: 'language rules', text: 'text rules' }), parsedAs: (path: string) => (path.endsWith('.mts') ? `${path}.ts` : undefined) };
+/** A static-analysis stand-in whose runs list `lists` in turn: the language rules', then the text rules'. */
 function staged(coverage: SecurityScanner['coverage'], ...lists: string[][]): SecurityScanner {
   let run = 0;
   return { ...STAND_IN_STATIC_ANALYSIS_SCANNER, coverage, scanned: () => lists[run++] };
 }
 const TWO = { 'src/a.ts': 'export {};\n', 'src/b.ts': 'export {};\n' };
 
-test('a source file only a text rule read, which a language rule can read, is refused naming the scanner and the file', async () => {
-  const { outcome, rules } = await scanWith(TWO, staged(SPLIT, ['src/a.ts'], ['src/a.ts', 'src/b.ts'], ['src/a.ts', 'src/b.ts']), RULES);
+test('a source file only a text rule read is refused naming the scanner and the file', async () => {
+  const { outcome, rules } = await scanWith(TWO, staged(SPLIT, ['src/a.ts'], ['src/a.ts', 'src/b.ts']), RULES);
   expect(outcome).toMatchObject({ ok: false, at: 'exec' });
   if (!outcome.ok) expect(outcome.reason).toContain('the static-analysis scanner stand-in/static-analysis ran no rule of its own language over 1 of the 2 source files the tree holds, src/b.ts among them');
-  expect(rules).toEqual(['language rules', 'text rules', 'every language']);
+  expect(rules).toEqual(['language rules', 'text rules']);
 });
 
-test('a source file no language rule can read is held to any rule that read it', async () => {
-  const files = { 'src/a.ts': 'export {};\n', 'src/c.mts': 'export {};\n' };
-  const { outcome, rules } = await scanWith(files, staged(SPLIT, ['src/a.ts'], ['src/c.mts'], ['src/a.ts']), RULES);
-  expect(outcome.ok, JSON.stringify(outcome)).toBe(true);
-  expect(rules).toEqual(['language rules', 'text rules', 'every language']);
+// R93, #374: the text-rule exception of D-R85-02 ends.
+test('a source file the language rules do not parse under its own name is scanned by them under one they do, and reported at its own path', async () => {
+  const files = { 'src/a.ts': 'export {};\n', 'src/c.mts': 'eval(x)\n' };
+  const { outcome, rules, trees } = await scanWith(files, staged(SPLIT, ['src/a.ts', 'src/c.mts.ts'], ['src/a.ts', 'src/c.mts']), RULES);
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(rules).toEqual(['language rules', 'text rules']);
+  // The language rules read the new name, and the text rules the file's own.
+  expect(trees).toEqual([['src/a.ts', 'src/c.mts.ts'], ['src/a.ts', 'src/c.mts']]);
+  // The stand-in reads no rule, so each of the two scans reports the one sink, and both at the file's own path.
+  expect(outcome.result.findings?.map((f) => f.location.path)).toEqual(['src/c.mts', 'src/c.mts']);
+  expect(JSON.stringify(outcome.result)).not.toContain('c.mts.ts');
   await fresh();
-  // Read by neither kind of rule, it is unread whatever could have read it.
-  const unread = await scanWith(files, staged(SPLIT, ['src/a.ts'], []), RULES);
+  // Not parsed under the name it was given either, it is refused whatever a text rule read.
+  const unparsed = await scanWith(files, staged(SPLIT, ['src/a.ts'], ['src/a.ts', 'src/c.mts']), RULES);
+  expect(unparsed.outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!unparsed.outcome.ok) expect(unparsed.outcome.reason).toContain('ran no rule of its own language over 1 of the 2 source files the tree holds, src/c.mts among them');
+  await fresh();
+  // Read by neither kind of rule, it is unread.
+  const unread = await scanWith(files, staged(SPLIT, ['src/a.ts'], ['src/a.ts']), RULES);
   expect(unread.outcome).toMatchObject({ ok: false, at: 'exec' });
   if (!unread.outcome.ok) expect(unread.outcome.reason).toContain('did not scan 1 of the 2 source files the tree holds, src/c.mts among them');
 });
 
-test('the findings of both scans are joined, and what a language rule can read is asked only when a text rule alone read a source file', async () => {
+test('a name the copy already holds, in any case, or that two files would both be given, is refused naming the file before any scan', async () => {
+  for (const held of ['src/c.mts.ts', 'src/C.MTS.TS']) {
+    const { outcome, trees } = await scanWith({ 'src/c.mts': 'x\n', [held]: 'x\n' }, staged(SPLIT, [], []), RULES);
+    expect(outcome).toMatchObject({ ok: false, at: 'provision' });
+    if (!outcome.ok) expect(outcome.reason).toContain(`could not give src/c.mts the name src/c.mts.ts its language rules parse: the tree already holds ${held}`);
+    expect(trees).toEqual([]);
+    await fresh();
+  }
+  const both = { ...SPLIT, parsedAs: (path: string) => (path.endsWith('.mts') || path.endsWith('.cts') ? `${path.slice(0, -4)}.ts` : undefined) };
+  const { outcome } = await scanWith({ 'src/x.cts': 'x\n', 'src/x.mts': 'x\n' }, staged(both, [], []), RULES);
+  expect(outcome).toMatchObject({ ok: false, at: 'provision' });
+  if (!outcome.ok) expect(outcome.reason).toContain('could not give src/x.mts the name src/x.ts its language rules parse: src/x.cts would be given src/x.ts too');
+});
+
+test('a name the file system will not give is refused naming the file, never thrown', async () => {
+  // Longer than any file system takes for one name.
+  const long = { ...SPLIT, parsedAs: (path: string) => (path.endsWith('.mts') ? `${path}${'x'.repeat(300)}.ts` : undefined) };
+  const { outcome } = await scanWith({ 'src/c.mts': 'x\n' }, staged(long, [], []), RULES);
+  expect(outcome).toMatchObject({ ok: false, at: 'provision' });
+  if (!outcome.ok) expect(outcome.reason).toContain('could not name src/c.mts src/c.mts');
+});
+
+// R93 review, codex-1, codex-2, gemini-1, gemini-3: a file whose language the runtime cannot name is refused.
+test('a source file the scanner can give no name is refused naming the file, and each is asked with its first line', async () => {
+  const asked: Array<readonly [string, string]> = [];
+  const none = { ...SPLIT, parsedAs: (path: string, line: string) => { asked.push([path, line]); return path.endsWith('.js') ? null : undefined; } };
+  const { outcome, trees } = await scanWith({ 'src/a.ts': 'export {};\n', 'tool.js': '#!/usr/bin/env python3\neval(input())\n' }, staged(none, [], []), RULES);
+  expect(outcome).toMatchObject({ ok: false, at: 'provision' });
+  if (!outcome.ok) expect(outcome.reason).toContain('could not give tool.js a name its language rules parse as the language it runs as');
+  expect(trees).toEqual([]);
+  // A file named as source by its extension is asked with its first line too, and the refusal is at the first it cannot name.
+  expect(asked).toEqual([['src/a.ts', 'export {};'], ['tool.js', '#!/usr/bin/env python3']]);
+});
+
+// R93 review, gemini-7: the clash check is of the file's own directory, so a name in another is refused.
+test("a name outside the file's own directory is refused naming the file", async () => {
+  const elsewhere = { ...SPLIT, parsedAs: (path: string) => (path.endsWith('.mts') ? `other/${path}.ts` : undefined) };
+  const { outcome } = await scanWith({ 'src/c.mts': 'x\n' }, staged(elsewhere, [], []), RULES);
+  expect(outcome).toMatchObject({ ok: false, at: 'provision' });
+  if (!outcome.ok) expect(outcome.reason).toContain('could not give src/c.mts the name other/src/c.mts.ts: it is not in the directory that holds the file');
+});
+
+test('the findings of both scans are joined', async () => {
   const { outcome, rules } = await scanWith({ ...TWO, 'src/a.ts': 'eval(x)\n' }, staged(SPLIT, ['src/a.ts', 'src/b.ts'], ['src/a.ts', 'src/b.ts']), RULES);
   if (!outcome.ok) throw new Error(outcome.reason);
   expect(rules).toEqual(['language rules', 'text rules']);
@@ -375,10 +429,11 @@ test('rules of one kind are one scan, rules of neither go to the scanner whole, 
   expect(languageOnly.outcome.ok, JSON.stringify(languageOnly.outcome)).toBe(true);
   expect(languageOnly.rules).toEqual(['language rules']);
   await fresh();
-  // Text rules alone over source a language rule can read.
-  const textOnly = await scanWith(TWO, staged({ ...SPLIT, split: () => ({ language: null, text: 'text rules' }) }, ['src/a.ts', 'src/b.ts'], ['src/a.ts', 'src/b.ts']), RULES);
+  // Text rules alone over source, under the files' own names: nothing is renamed for a text rule.
+  const textOnly = await scanWith({ ...TWO, 'src/c.mts': 'x\n' }, staged({ ...SPLIT, split: () => ({ language: null, text: 'text rules' }) }, ['src/a.ts', 'src/b.ts', 'src/c.mts']), RULES);
   expect(textOnly.outcome).toMatchObject({ ok: false, at: 'exec' });
-  if (!textOnly.outcome.ok) expect(textOnly.outcome.reason).toContain('ran no rule of its own language over 2 of the 2 source files the tree holds, src/a.ts among them');
+  if (!textOnly.outcome.ok) expect(textOnly.outcome.reason).toContain('ran no rule of its own language over 3 of the 3 source files the tree holds, src/a.ts among them');
+  expect(textOnly.trees).toEqual([['src/a.ts', 'src/b.ts', 'src/c.mts']]);
   await fresh();
   const neither = await scanWith(TWO, staged({ ...SPLIT, split: () => ({ language: null, text: null }) }), RULES);
   // What a scanner does with no rule is its own to say (R47): the rules are run as they are.
@@ -387,12 +442,6 @@ test('rules of one kind are one scan, rules of neither go to the scanner whole, 
   const unsplit = await scanWith(TWO, staged({ ...SPLIT, split: () => undefined }), RULES);
   expect(unsplit.outcome).toMatchObject({ ok: false, at: 'provision' });
   if (!unsplit.outcome.ok) expect(unsplit.outcome.reason).toContain('could not be read as the rules that parse a language and the rules that read text');
-});
-
-test('a scanner that does not say what a language rule reads is refused where the answer is needed', async () => {
-  const { outcome } = await scanWith(TWO, staged(SPLIT, ['src/a.ts'], ['src/a.ts', 'src/b.ts']), RULES);
-  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
-  if (!outcome.ok) expect(outcome.reason).toContain('did not say which files a rule of each language reads');
 });
 
 // R83 review, gemini-6, asked that a manifest under a directory the install made name no stack. No manifest names one now (R85): what holds is that the install's own files are not source.
