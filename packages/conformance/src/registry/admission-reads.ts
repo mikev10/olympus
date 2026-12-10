@@ -12,7 +12,7 @@ import { constants } from 'node:fs';
 import { cp, mkdir, open, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { RunOutcome, RunRequest } from '@olympus-ai/api';
-import { isNoRunState, type AdmissionRecord } from '@olympus-ai/vault';
+import type { AdmissionRecord } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { recordingSandbox } from './first-run-ready.js';
@@ -64,6 +64,8 @@ async function recorded(rig: LineRig): Promise<boolean> {
     await rig.state();
     return true;
   } catch (error) {
+    // Loaded here, not at the top: the registry's evaluation loads this module and no application code (D-R81-02).
+    const { isNoRunState } = await import('@olympus-ai/vault');
     if (isNoRunState(error)) return false;
     throw error;
   }

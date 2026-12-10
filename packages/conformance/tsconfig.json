@@ -25,5 +25,5 @@
   },
   // fixtures/types is deliberately absent: those files fail to compile by
   // design and are compiled one at a time by the fixture compiler.
-  "include": ["src", "test", "fixtures/lint", "vitest.config.ts", "vitest.config.entries.ts"]
+  "include": ["src", "test", "fixtures/lint", "vitest.config.ts", "vitest.config.entries.ts", "vitest.config.registry.ts"]
 }

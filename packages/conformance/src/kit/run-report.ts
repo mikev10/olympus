@@ -109,8 +109,25 @@ function isInput(path: string): boolean {
  * two different trees produce one byte stream (the `ab` + `c` / `a` + `bc`
  * collision). Sorted, so directory-read order never changes the answer.
  */
-export function packageTreeHash(dir: string): string {
-  return hashRoots(executionInputs(dir));
+export function packageTreeHash(dir: string, root: string = workspaceRoot()): string {
+  return hashRoots([...executionInputs(dir, root), lockfileRoot(root)]);
+}
+
+/** The lockfile that pins every versioned dependency of a workspace. */
+export const LOCKFILE = 'pnpm-lock.yaml';
+
+/**
+ * The workspace's lockfile, as a root input of every package's hash (R81,
+ * D-R81-06). A versioned dependency is not in any package directory, and the
+ * lockfile is what decides which version runs, so a report survives a
+ * dependency change only if this is hashed. The whole file, not the package's
+ * share of it: a change to another package's dependencies moves the hash too,
+ * which costs a re-run and never accepts a report about other bytes. A
+ * workspace with no lockfile hashes that absence under the same name.
+ */
+function lockfileRoot(root: string): HashRoot {
+  const file = join(root, LOCKFILE);
+  return { name: `root:${LOCKFILE}`, dir: root, files: existsSync(file) ? [file] : [] };
 }
 
 /**
@@ -192,12 +209,13 @@ function hashRoots(roots: readonly HashRoot[]): string {
  * mount layer.
  *
  * A workspace dependency is one resolved through the workspace rather than the
- * registry; a versioned dependency is pinned by the lockfile, which is hashed
- * separately as a root input.
+ * registry; a versioned dependency is pinned by the lockfile, which
+ * `packageTreeHash` hashes beside these as a root input (`lockfileRoot`).
  */
-function executionInputs(dir: string): Array<{ name: string; dir: string }> {
-  const byName = new Map(workspacePackages().map((pkg) => [pkg.name, pkg]));
-  const owner = workspacePackages().find((pkg) => toPosix(resolve(pkg.dir)) === toPosix(resolve(dir)));
+function executionInputs(dir: string, root: string): Array<{ name: string; dir: string }> {
+  const packages = workspacePackages(root);
+  const byName = new Map(packages.map((pkg) => [pkg.name, pkg]));
+  const owner = packages.find((pkg) => toPosix(resolve(pkg.dir)) === toPosix(resolve(dir)));
   const roots: Array<{ name: string; dir: string }> = [];
   const seen = new Set<string>();
 
@@ -337,18 +355,45 @@ export function writeShardReport(conformanceDir: string, name: string, report: C
   writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
 }
 
+/** The name CI gives the artifact that carries one shard's report. */
+export const SHARD_ARTIFACT_PREFIX = 'registry-shard-';
+
 /**
  * Every shard report under the conformance package, in name order. No
  * directory is no reports. A file that is not a report throws, as it does for
  * a package's own: nothing here is skipped for being unreadable.
+ *
+ * Two layouts. A run on one machine writes `<name>.json` here. CI downloads
+ * each shard's artifact into a directory of its own, `registry-shard-<name>/`,
+ * and that directory must hold exactly `<name>.json`, a regular file (R81,
+ * gemini-2): an artifact is whatever its job uploaded, so one that carried
+ * another shard's report, or several, would otherwise stand in for that
+ * shard's own. A directory under any other name throws.
  */
 export function readShardReports(conformanceDir: string): ShardReport[] {
   const dir = join(conformanceDir, SHARD_REPORT_DIR);
   if (!existsSync(dir)) return [];
   const out: ShardReport[] = [];
   for (const entry of readdirSync(dir).sort()) {
-    if (!entry.endsWith('.json')) throw new Error(`conformance: ${toPosix(join(dir, entry))} is not a shard report`);
-    out.push({ name: entry.slice(0, -'.json'.length), report: parseRunReport(join(dir, entry)) });
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) {
+      out.push(artifactShard(path, entry));
+      continue;
+    }
+    if (!entry.endsWith('.json')) throw new Error(`conformance: ${toPosix(path)} is not a shard report`);
+    out.push({ name: entry.slice(0, -'.json'.length), report: parseRunReport(path) });
   }
   return out;
+}
+
+/** The one report a shard's downloaded artifact may hold. */
+function artifactShard(path: string, entry: string): ShardReport {
+  const name = entry.startsWith(SHARD_ARTIFACT_PREFIX) ? entry.slice(SHARD_ARTIFACT_PREFIX.length) : '';
+  if (!isShardName(name)) throw new Error(`conformance: ${toPosix(path)} is a directory and not a shard's artifact (${SHARD_ARTIFACT_PREFIX}<name>)`);
+  const held = readdirSync(path);
+  const file = join(path, `${name}.json`);
+  if (held.length !== 1 || held[0] !== `${name}.json` || !statSync(file).isFile()) {
+    throw new Error(`conformance: the artifact of shard ${name} holds ${held.length === 0 ? 'nothing' : held.join(', ')}, where it may hold only ${name}.json`);
+  }
+  return { name, report: parseRunReport(file) };
 }

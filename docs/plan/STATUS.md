@@ -120,7 +120,7 @@ node scripts/unit-status.ts
 | R78 | The registry shards across runners, and the paid suites run side by side | M2 | F3, P5, R26, I1a | done |
 | R79 | The sweep keeps what a live owner still holds | M2 | R77 | **open** |
 | R80 | A security scan that could find nothing is refused | M2 | R47 | done |
-| R81 | The registry's reports are read where a change cannot write them, and kept for the merge | M2 | R78 | **open** |
+| R81 | The registry's reports are read where a change cannot write them, and kept for the merge | M2 | R78 | done |
 | R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | done |
 | R83 | A security scan that read part of the tree is refused | M2 | R80 | done |
 | R84 | The install runs pnpm 12, and the line runs on this repository | M2 | R45 | done |

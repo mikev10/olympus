@@ -18,7 +18,8 @@
  * passed.
  *
  * The registry is two runs (R78): its entry files under `test/registry/`,
- * which write a shard report, and then `test/registry.test.ts`, which
+ * which write a shard report, and then `test/registry.test.ts`, under its
+ * own configuration that loads no application code (R81), which
  * evaluates the registry against that report. Both sizes run them in that
  * order and judge the two together.
  *
@@ -98,6 +99,9 @@ const SHARD_ENV = 'CONFORMANCE_SHARD';
 const ENTRIES_RUN: readonly string[] = ['--config', ENTRIES_CONFIG, `--reporter=${SHARD_REPORTER}`];
 /** The file that evaluates the registry, and the file the aggregate entry runs in. */
 const REGISTRY_FILE = 'test/registry.test.ts';
+/** The registry's evaluation runs under its own configuration, which loads no application code (R81). */
+export const REGISTRY_CONFIG = 'vitest.config.registry.ts';
+const REGISTRY_RUN: readonly string[] = ['--config', REGISTRY_CONFIG];
 const META_ENTRY_FILE = 'test/registry/I8.test.ts';
 /** How the registry ends the problem line of an entry whose shard reported it failed. */
 const SHARD_FAILED = '(registry shard report: test-failed)';
@@ -709,7 +713,7 @@ async function preflight(base: string, ids: readonly string[], reached: boolean,
     // The named entries run, then the registry reads the report that run wrote: a
     // local entry passes in both, and an external one appears only in the second.
     const entries = await conformance([...ENTRIES_RUN, '-t', idPattern(wanted)]);
-    const registry = await conformance([REGISTRY_FILE, '-t', idPattern(wanted)]);
+    const registry = await conformance([...REGISTRY_RUN, '-t', idPattern(wanted)]);
     const ran = { outcomes: [...entries.outcomes, ...registry.outcomes], runner: [...entries.runner, ...registry.runner] };
     // Only the named entries are judged: the registry's problem list covers packages this run did not test.
     const verdict = classify(ran.outcomes, []);
@@ -728,12 +732,14 @@ async function full(steps: Step[]): Promise<void> {
   }
   // Last, as in CI: its registry reads the reports the runs above wrote (D-R6-08).
   await step(steps, `tests: ${CONFORMANCE}`, async () => {
-    // The entry files first: the registry in the second run reads the shard report they write (R78).
+    // The entry files first: the evaluation in the third run reads the shard report they write (R78).
     const entries = await conformance(ENTRIES_RUN);
     const rest = await conformance([]);
-    const outcomes = [...entries.outcomes, ...rest.outcomes];
-    const verdict = classify(outcomes, rest.problems);
-    verdict.failed.push(...entries.runner, ...rest.runner, ...unexecuted(entries.outcomes), ...unexecuted(rest.outcomes));
+    // And last, the evaluation, under the configuration that loads no application code (R81).
+    const registry = await conformance(REGISTRY_RUN);
+    const outcomes = [...entries.outcomes, ...rest.outcomes, ...registry.outcomes];
+    const verdict = classify(outcomes, [...rest.problems, ...registry.problems]);
+    verdict.failed.push(...entries.runner, ...rest.runner, ...registry.runner, ...unexecuted(entries.outcomes), ...unexecuted(rest.outcomes), ...unexecuted(registry.outcomes));
     return { ok: verdict.failed.length === 0, note: describeVerdict(verdict) };
   });
 }

@@ -295,15 +295,21 @@ jobs:
           path: packages/drivers/claude-code/.conformance/run.json
           key: driver-report-${{ steps.driver-tree.outputs.hash }}
 
-      # The same report, where the push that merges this pull request can find it.
+      # The same report, where the push that merges this pull request can find it:
+      # from the suite above or from the cache, so a re-run after a cancelled or
+      # failed attempt keeps it too, and the merge does not pay again (#299).
       - name: Keep the driver report for the merge
-        if: github.event_name == 'pull_request' && steps.driver-report.outputs.cache-hit != 'true' && contains(github.event.pull_request.labels.*.name, 'run-driver')
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-driver')
         uses: actions/upload-artifact@v4
         with:
           name: driver-report-${{ steps.driver-tree.outputs.hash }}
           path: packages/drivers/claude-code/.conformance/run.json
           # The report lives under a dot-directory, which upload-artifact skips by default.
           include-hidden-files: true
+          # A re-run replaces what an earlier attempt kept (R81).
+          overwrite: true
+          # A labelled run that holds no report to keep fails here, not at the merge.
+          if-no-files-found: error
           retention-days: 30
 
       # To the registry job of this run, whichever way the report got here: a
@@ -438,15 +444,21 @@ jobs:
           path: packages/drivers/codex/.conformance/run.json
           key: codex-report-${{ steps.codex-tree.outputs.hash }}
 
-      # The same report, where the push that merges this pull request can find it.
+      # The same report, where the push that merges this pull request can find it:
+      # from the suite above or from the cache, so a re-run after a cancelled or
+      # failed attempt keeps it too, and the merge does not pay again (#299).
       - name: Keep the Codex driver report for the merge
-        if: github.event_name == 'pull_request' && steps.codex-report.outputs.cache-hit != 'true' && contains(github.event.pull_request.labels.*.name, 'run-driver')
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-driver')
         uses: actions/upload-artifact@v4
         with:
           name: codex-report-${{ steps.codex-tree.outputs.hash }}
           path: packages/drivers/codex/.conformance/run.json
           # The report lives under a dot-directory, which upload-artifact skips by default.
           include-hidden-files: true
+          # A re-run replaces what an earlier attempt kept (R81).
+          overwrite: true
+          # A labelled run that holds no report to keep fails here, not at the merge.
+          if-no-files-found: error
           retention-days: 30
 
       # To the registry job of this run, whichever way the report got here: a
@@ -559,12 +571,16 @@ jobs:
           key: line-report-${{ steps.line-tree.outputs.hash }}
 
       - name: Keep the line report for the merge
-        if: github.event_name == 'pull_request' && steps.line-report.outputs.cache-hit != 'true' && contains(github.event.pull_request.labels.*.name, 'run-driver')
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-driver')
         uses: actions/upload-artifact@v4
         with:
           name: line-report-${{ steps.line-tree.outputs.hash }}
           path: packages/api/.conformance/run.json
           include-hidden-files: true
+          # A re-run replaces what an earlier attempt kept (R81).
+          overwrite: true
+          # A labelled run that holds no report to keep fails here, not at the merge.
+          if-no-files-found: error
           retention-days: 30
 
       # To the registry job of this run, whichever way the report got here: a
@@ -725,15 +741,16 @@ jobs:
           overwrite: true
           retention-days: 1
 
-  # The registry, evaluated once (D-TOOLING-15, R78). It runs whatever the jobs
-  # before it did, so its report prints on every push: with or without the
-  # run-driver label, and after a failed suite or shard, when what it prints
-  # is which entries are owed. The baseline check and both reconciliations
-  # happen here and nowhere else.
-  registry:
-    name: conformance registry
+  # I8's entries, after the four suites (R81). I8.registry-complete evaluates
+  # the registry against the suites' reports, and I8's other entries run
+  # application code and pinned images, so they run here, on a runner of their
+  # own, and hand over a shard report like the four shares. They do not run in
+  # the registry job: code that runs on a runner can rewrite anything the
+  # runner holds, and that job's reports must be the ones handed over.
+  registry-after-reports:
+    name: registry entries (after-reports)
     if: ${{ !cancelled() }}
-    needs: [claude-code-report, codex-report, line-report, openai-compatible-report, registry-shards]
+    needs: [claude-code-report, codex-report, line-report, openai-compatible-report]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -762,6 +779,94 @@ jobs:
           docker pull --quiet node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
           docker pull --quiet ghcr.io/puppeteer/puppeteer@sha256:ee4d05f4d7817c2cbb1bc3e3cf2dd9ff7a40ffc899a99bdcf56ecef95503fe45
 
+      # A report that is not there is not an error to stop on here: the
+      # entry that reads it refuses by name, and the registry job reads the
+      # shard report this job hands over.
+      - name: Claude Code driver report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-input-claude-code
+          path: packages/drivers/claude-code/.conformance
+          merge-multiple: true
+
+      - name: Codex driver report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-input-codex
+          path: packages/drivers/codex/.conformance
+          merge-multiple: true
+
+      - name: Line report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-input-line
+          path: packages/api/.conformance
+          merge-multiple: true
+
+      - name: openai-compatible driver report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: registry-input-openai-compatible
+          path: packages/drivers/openai-compatible/.conformance
+          merge-multiple: true
+
+      - name: Registry entries that read the suites' reports
+        env:
+          CONFORMANCE_SHARD: after-reports
+        run: pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.entries.ts test/registry/I8.test.ts
+
+      # After a failed entry too: the registry job then names the entry as
+      # failed, where without the report it could only say nothing ran it.
+      - name: Hand the shard report to the registry job
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-shard-after-reports
+          path: packages/conformance/.conformance/registry/after-reports.json
+          # The report lives under a dot-directory, which upload-artifact skips by default.
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  # The registry, evaluated once (D-TOOLING-15, R78). It runs whatever the jobs
+  # before it did, so its report prints on every push: with or without the
+  # run-driver label, and after a failed suite or shard, when what it prints
+  # is which entries are owed. The baseline check and both reconciliations
+  # happen here and nowhere else.
+  #
+  # It runs nothing of the change before the evaluation, and the evaluation
+  # loads no application code (R81, D-R81-02): no Docker, no entry, and no
+  # dependency cache another job of the change could have saved, only this
+  # package's own dependencies. So the reports it reads are the ones the jobs
+  # before it handed over. I8.registry-evaluation-loads-no-application-code
+  # holds this job to that.
+  registry:
+    name: conformance registry
+    if: ${{ !cancelled() }}
+    needs: [claude-code-report, codex-report, line-report, openai-compatible-report, registry-shards, registry-after-reports]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - run: pnpm install --frozen-lockfile --filter @olympus-ai/conformance
+
       # A report that is not there is not an error to stop on here. The
       # registry below refuses every entry it would have vouched for, by name,
       # which says more than a failed download and is the check that counts.
@@ -771,8 +876,10 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: registry-shard-*
+          # Each artifact into a directory of its own, registry-shard-<name>/,
+          # which the evaluation reads only for <name>.json (R81): merged into
+          # one directory, one shard's artifact could replace another's report.
           path: packages/conformance/.conformance/registry
-          merge-multiple: true
 
       - name: Claude Code driver report
         if: ${{ !cancelled() }}
@@ -810,15 +917,6 @@ jobs:
           path: packages/drivers/openai-compatible/.conformance
           merge-multiple: true
 
-      # I8's entries, here because I8.registry-complete evaluates the registry
-      # against the reports downloaded above. They write a shard report of
-      # their own, beside the four the runners handed over.
-      - name: Registry entries that read the suites' reports
-        if: ${{ !cancelled() }}
-        env:
-          CONFORMANCE_SHARD: after-reports
-        run: pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.entries.ts test/registry/I8.test.ts
-
       # The registry meta-test, once. Its report is the last thing in the log:
       # every invariant's state, every pending entry, and the unit that owes
       # it. A `missing` invariant fails this step, and so does an entry no
@@ -826,7 +924,7 @@ jobs:
       # what is owed.
       - name: Conformance registry
         if: ${{ !cancelled() }}
-        run: pnpm --filter @olympus-ai/conformance exec vitest run test/registry.test.ts --reporter=verbose
+        run: pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.registry.ts --reporter=verbose
 
   # The required status check. It runs whatever the jobs before it did and
   # passes only when every one succeeded: a failed, cancelled, or skipped job fails
@@ -834,7 +932,7 @@ jobs:
   gate:
     name: typecheck, lint, test, conformance
     if: always()
-    needs: [static, sandbox, packages, claude-code-report, codex-report, line-report, openai-compatible-report, registry-shards, registry]
+    needs: [static, sandbox, packages, claude-code-report, codex-report, line-report, openai-compatible-report, registry-shards, registry-after-reports, registry]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

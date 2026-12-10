@@ -1,0 +1,92 @@
+The code under review is in the file
+`2026-12-08-R81-registry-evaluation-review-bundle.txt` (SHA-256 688ffc97867e9be0b86ea005ffeeb32b887694b11dcf7b3f56c3dfcacbf701c3) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a change to the continuous-integration gate and the conformance testing infrastructure of a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The repository keeps a registry of executable assertions, one or more per invariant and per capability claim. Several CI jobs run those assertions and write JSON run reports (one per shard of the registry's own entries, and one per package suite that owns external assertions, some of which call a paid model and are cached by a hash of the package tree). A final CI job downloads every report and evaluates the registry once: an entry counts only if a report says it ran and passed against the tree being evaluated. Before this change, the process that evaluated the registry, and a step before it in the same job, loaded application code (a test setup file from the sandbox package, a value import from the vault package, and I8's own entries) while the downloaded reports were on disk, so code in a pull request to an application package could rewrite a report before it was read. This change makes the evaluation run under its own vitest configuration (`vitest.config.registry.ts`) with no setup file and no alias to sibling packages, makes the registry's remaining value import lazy, moves I8's entries to their own job, makes the registry job run only an install of the conformance package (no dependency cache) and the evaluation, and adds a registry entry (`src/registry/evaluation.ts`) that checks all of that statically. Separately, it makes three CI steps keep a paid suite's report as a 30-day artifact on a cache hit as well as on a fresh run, with `overwrite: true`, and makes `packageTreeHash` hash the workspace lockfile.
+
+It must hold against a capable, motivated party trying to make the gate report an entry as proven, or the registry's summary as clean, without the assertion having run and passed against this tree. Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls the contents of a pull request: any file outside the protected gate paths, which are `.github/workflows/`, every `package.json` and `tsconfig*.json` of a package, every `vitest.config.*`, everything under `packages/conformance/`, and a few root files. In practice that means the application packages' source and tests (including `packages/sandbox/test/`) and the lockfile. Code it writes runs in the CI jobs that test those packages. It does not control the protected paths without the maintainer's explicit gate-change label, it does not control GitHub's runner, the actions' published code, or the repository's secrets, and it does not control the paid label that starts a paid run.
+
+The invariants at stake:
+
+I8 — Every capability claim maps to an executable assertion that fails when the capability is deleted. Documentation asserting a subsystem is wired is not evidence that it is.
+
+I5 — Fail closed. A missing required check, an absent driver capability, an unsupported stack, or a shrunken suite enumeration is a refusal — never a silent degrade, never a warning that lets the run continue.
+
+I3 — An agent may not be judged by an artifact it can write. (Here, by analogy: a change may not be judged by a report it could have rewritten.)
+
+The mechanisms that matter most:
+
+- `vitest.config.registry.ts` with no alias: whether an application package reached by a value import really fails to resolve rather than loading, and whether anything else in the evaluation's load path executes code a change can write.
+- The static check in `src/registry/evaluation.ts`: its reading of the configuration, its import-closure walk (type-only imports skipped, `import()` counted only outside a function), and its reading of the registry job in the workflow text.
+- The CI split: `registry entries (after-reports)` versus `conformance registry`, and what each job runs, downloads and hands over.
+- The three merge-artifact upload conditions and `packageTreeHash`'s lockfile root.
+
+The range also carries one commit not part of this change, a regenerated status table under `docs/plan/`, which the bundle leaves out as it leaves out every planning document.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+**Out of scope:** what the registry asserts; the shard layout R78 set; the benchmark's results, which R71 binds to their run.
+
+The unit and decision ids in that line (R78, R71) name other pieces of work in the project and mean nothing you need to resolve: the line says that the content of the assertions, the split of entry files across shard jobs, and the benchmark's committed results are not under review here.
+
+THE QUESTION
+
+How would a pull request that changes only unprotected files get a report rewritten, substituted, or forged between the job that wrote it and the evaluation that reads it, or get the evaluation to execute its code, despite this change? And because this change adds an assertion as well as changing the pipeline, ask it in both directions: which realistic change to the configuration, the registry modules or the workflow leaves `I8.registry-evaluation-loads-no-application-code` passing while the evaluation does load code a change can write; and which harmless change makes it fail, so that weakening it becomes the easy path.
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
