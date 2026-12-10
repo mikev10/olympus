@@ -132,7 +132,7 @@ node scripts/unit-status.ts
 | R90 | The example run grants planning, so `--draft-plan` works on a first run | M2 | R5a, R64 | done |
 | R91 | What the test drafter is told about the repository's checks | M3 | R44b | **open** |
 | R92 | The host can name the identity its commits carry | M2 | R64 | **open** |
-| R93 | Static analysis reads each source file under a name its language rule parses | M2 | R85 | **open** |
+| R93 | Static analysis reads each source file under a name its language rule parses | M2 | R85 | done |
 | R94 | The secret scan reads the bytes of every path it proved | M2 | R85 | **open** |
 | R95 | A scan refuses with a reason where its copy cannot be changed | M2 | R85 | **open** |
 | R96 | A delivery refused before it is parsed is answered every time | M2 | — | done |
