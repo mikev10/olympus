@@ -601,8 +601,8 @@ export function outsidePackages(paths: readonly string[], packages: ReadonlyArra
 interface Ran {
   readonly status: number;
   readonly output: string;
-  /** Standard output alone, decoded once it is whole, so a character split across two chunks is read as one. */
-  readonly stdout: string;
+  /** Standard output alone, as bytes, joined once whole: a reader decodes it, so a character split across two chunks is read as one. */
+  readonly stdout: Buffer;
 }
 
 /**
@@ -643,7 +643,7 @@ function run(command: 'pnpm' | 'node' | 'git', args: readonly string[], cwd: str
     child.stdout.on('data', (chunk: Buffer) => { out.push(chunk); take(chunk); });
     child.stderr.on('data', take);
     child.on('error', fail);
-    child.on('close', (code) => { done({ status: code ?? 1, output, stdout: Buffer.concat(out).toString('utf8') }); });
+    child.on('close', (code) => { done({ status: code ?? 1, output, stdout: Buffer.concat(out) }); });
   });
 }
 
@@ -749,7 +749,22 @@ async function git(args: readonly string[]): Promise<string[]> {
 async function gitPaths(args: readonly string[], cwd: string): Promise<string[]> {
   const ran = await run('git', [...args, '-z'], cwd, true);
   if (ran.status !== 0) throw new Error(`local-check: git ${args.join(' ')} -z exited ${String(ran.status)}\n${ran.output}`);
-  return ran.stdout.split('\0').filter((path) => path !== '');
+  return nulPaths(ran.stdout);
+}
+
+/**
+ * The paths in git's `-z` output, decoded whole. Output that is not UTF-8 is
+ * refused: a name git holds as other bytes would decode to U+FFFD, the path
+ * of no file, and be read as some other file or none (review of #426).
+ */
+export function nulPaths(bytes: Buffer): string[] {
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error('local-check: git printed a changed path that is not UTF-8, so which file it names is not known');
+  }
+  return text.split('\0').filter((path) => path !== '');
 }
 
 /**

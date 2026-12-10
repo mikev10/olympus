@@ -3,12 +3,12 @@
  * run a checkout may report as "not run here", and that everything else,
  * including anything it cannot read, stays a failure.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { affectedIds, ALWAYS_IDS, changedPackages, changedPaths, choiceNote, chooseEntries, choosingFor, dependents, outsidePackages, notRunHere, ownText, unplacedChanges, wholeRunEnv, withReach, classify, listedIds, idPattern, isPaid, isRegistryId, outcomesOf, problemLines, RECONCILIATION_ID, runnerProblems, unexecuted, unproven, type TestOutcome } from '../local-check.ts';
+import { affectedIds, ALWAYS_IDS, changedPackages, changedPaths, nulPaths, choiceNote, chooseEntries, choosingFor, dependents, outsidePackages, notRunHere, ownText, unplacedChanges, wholeRunEnv, withReach, classify, listedIds, idPattern, isPaid, isRegistryId, outcomesOf, problemLines, RECONCILIATION_ID, runnerProblems, unexecuted, unproven, type TestOutcome } from '../local-check.ts';
 
 const REGISTRY = 'test/registry.test.ts';
 const AGGREGATE = 'no entry is missing, no record is malformed, and no pending count exceeds its baseline';
@@ -213,6 +213,8 @@ describe('a changed path that is not plain ASCII (#426)', () => {
       mkdirSync(join(repo, 'packages', 'core', 'src'), { recursive: true });
       writeFileSync(join(repo, 'packages', 'api', 'src', 'größe.ts'), 'export const a = 1;\n');
       git('init', '--quiet');
+      // Quoted as git quotes by default, whatever the host's own setting, so the test fails if `-z` is dropped (review of #426, gemini-3).
+      git('config', 'core.quotePath', 'true');
       git('add', '--all');
       git(...COMMIT, 'base');
       // One tracked file changed since the base, and one file git does not track yet.
@@ -224,6 +226,35 @@ describe('a changed path that is not plain ASCII (#426)', () => {
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
+  });
+});
+
+describe('what the reader of changed paths takes from git (review of #426)', () => {
+  test('a warning git writes to standard error is not read as a path (codex-5, gemini-3)', async () => {
+    await inRepo(async (repo, git) => {
+      // With CRLF conversion on, git warns on standard error about a file whose line ends it would change.
+      git('config', 'core.autocrlf', 'true');
+      writeFileSync(join(repo, 'a.ts'), 'export const a = 1;\n');
+      git('add', '--all');
+      git(...COMMIT, 'base');
+      writeFileSync(join(repo, 'a.ts'), 'export const a = 2;\n');
+      // The case is real only if git warned here.
+      expect(spawnSync('git', ['diff', '--no-renames', '--name-only', 'HEAD', '-z'], { cwd: repo, encoding: 'utf8' }).stderr).toMatch(/warning/u);
+      expect(await changedPaths('HEAD', repo)).toEqual(['a.ts']);
+    });
+  });
+
+  test('a git command that fails is a refusal, not an empty list (codex-5, gemini-3)', async () => {
+    await inRepo(async (repo) => {
+      await expect(changedPaths('no-such-base', repo)).rejects.toThrow(/exited/u);
+    });
+  });
+
+  test('git\'s output is read whole, and output that is not UTF-8 is refused (codex-4, codex-5)', () => {
+    const e = Buffer.from('packages/core/src/é.ts', 'utf8');
+    // The two bytes of é, as two chunks would split them, are one character once joined.
+    expect(nulPaths(Buffer.concat([Buffer.from('a.ts\0'), e.subarray(0, e.length - 1), e.subarray(e.length - 1), Buffer.from('\0')]))).toEqual(['a.ts', 'packages/core/src/é.ts']);
+    expect(() => nulPaths(Buffer.from([0x61, 0xff, 0x2e, 0x74, 0x73, 0x00]))).toThrow(/not UTF-8/u);
   });
 });
 
