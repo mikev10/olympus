@@ -334,6 +334,15 @@ describe('a changed file outside every workspace package (#426)', () => {
     expect(note).not.toMatch(/[\p{Cc}\p{Bidi_Control}]/u);
   });
 
+  test('one alone runs the step, five are all named, and a package that chose nothing beside them is named too (review of #426, codex-6, gemini-8)', () => {
+    expect(choosingFor({ named: [], gate: false, own: 0, outside: ['package.json'] })).toBe('1 changed file(s) outside every workspace package');
+    const five = ['a.json', 'b.json', 'c.json', 'd.json', 'e.json'];
+    expect(choiceNote({ chosen: 4, listed: 431, left: 0, named: ['@olympus-ai/api'], unchosen: [], unplaced: [], own: 0, outside: five }))
+      .toBe('4 of 431 chosen; 5 changed file(s) outside every workspace package chose no entry: a.json, b.json, c.json, d.json, e.json');
+    expect(choiceNote({ chosen: 0, listed: 431, left: 0, named: ['@olympus-ai/benchmark'], unchosen: ['@olympus-ai/benchmark'], unplaced: [], own: 0, outside: ['package.json'] }))
+      .toBe(`NONE CHOSEN: no entry's own file names @olympus-ai/benchmark, so no entry was chosen for this change here; ${RAN}; 1 changed file(s) outside every workspace package chose no entry: package.json`);
+  });
+
   test('more than five are counted, and the first five named', () => {
     const many = ['a.json', 'b.json', 'c.json', 'd.json', 'e.json', 'f.json', 'g.json'];
     expect(choiceNote({ chosen: 4, listed: 431, left: 0, named: ['@olympus-ai/api'], unchosen: [], unplaced: [], own: 0, outside: many }))
