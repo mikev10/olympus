@@ -6215,3 +6215,26 @@ refused, each failing when its check is deleted; the registry's summary
 states what each counted entry rests on; a fork's run and a
 same-repository run each end as the unit's record says they do; R81's
 assertions pass unloosened; and `node scripts/local-check.ts full` passes.
+
+### The backlog after R89 and R93: two findings in the session's own tooling
+
+Placed on 2026-12-10 by the nightly amendment (D-A-BL-25). Two open issues
+named no unit. Both were filed on 2026-12-09 by review triages, R89's (#423)
+and R93's (#425), neither merged when this was written, and both are about
+the tooling a session runs and not about the runtime. Neither needs a unit,
+so no row is added to the tables.
+
+**Already placed outside these tables:** [#426](https://github.com/mikev10/olympus/issues/426) (preflight prints no note
+when a branch changes only files outside every workspace package, and a
+changed path outside plain ASCII is attributed to no package, because git
+prints it quoted) is maintainer tooling in `scripts/local-check.ts`, as
+#385 and #399 were. It goes through a tooling pull request of its own and
+no unit owns it.
+[#424](https://github.com/mikev10/olympus/issues/424) (the weekly cap on paid runs is held by the `/merge-unit`
+skill's text alone: two sessions can read the ledger at once, the
+`run-driver` label stays on after a failed paid run, the step that adds the
+label again comes before the cap check, a ledger line that cannot be read
+is not a refusal, and a second clone has a ledger of its own) is the
+skill's own file under `.claude/`, which is the maintainer's. It goes
+through a tooling change with its own `D-TOOLING` decision, as the cap
+itself did (D-TOOLING-37), and no unit owns it.
