@@ -5946,8 +5946,9 @@ and the base stays on disk. Read from the code at R67's triage and not
 reproduced. The unit found four more reads of the base before the record,
 unwrapped the same way: binding the suite checks, reading the property
 checks' registrations, detecting the stack, and reading the repository
-instructions. It handles all nine alike, and found that looking for the
-drafted directory cannot throw (D-R104-02, D-R104-03).
+instructions. It handles all nine alike, and looks for the drafted directory
+strictly, refusing a base that holds a file or a link where it would be
+(D-R104-03, D-R104-06).
 
 What the unit delivers:
 

@@ -1,3 +1,19 @@
+# External review of R104, codex, 2026-12-10
+
+The Codex family's review of R104 (an error while admission reads the base is a refusal that leaves nothing behind), as the runner wrote it. The triage of both reviews is `2026-12-10-R104-admission-base-reads-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-2 (the registry entry covers the overlay alone) was raised by gemini too (gemini-2, its first part). codex-3 (tests bound to prose) matches gemini-3's harmless-change part. codex-4 (`existsIn` cannot throw but can fail open, and `discardRun` can reject) matches gemini-1 for the first half and gemini-4 in part for the second. codex-1 was raised by codex alone.
+- **Date:** 2026-12-10
+- **Bundle:** `2026-12-10-R104-admission-base-reads-review-bundle.txt`, SHA-256 `6cfdb7e84a46bf770f628c71f4a5a6b8f43cf4638363199ea121abf00a9d33cc` (the manifest's `bundleSha256`), base `c45c2a7` (`reviewed/R81`), head `fe38b9c` (the unit branch as shipped, with STATUS.md marking R104 done). It held every changed file outside `docs/decisions/`, `docs/reviews/`, `docs/plan/`, and `pnpm-lock.yaml`: the changeset, `packages/api/src/run.ts` as a function-context diff, the new package test, the new registry file, and the registry index. Prompt: `2026-12-10-R104-admission-base-reads-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior project context and performed no external lookups, that a workspace listing was blocked, and that it ran no tests. This is a self-report and cannot be checked independently.
+- **Coverage, and any gap:** items 1 to 4, 6 and 7 were answered (item 2: neither test is tautological; item 7: the framing is "partly right"). Item 5 (configuration satisfied without doing what it appears to do) got no answer of its own.
+- **Citations:** line numbers are positions in the bundle's new-side hunks, not in the repository. They are hints to the construct, which the triage located by name.
+
+---
+
 reviewed/R81  
 fe38b9c  
 packages/conformance/src/registry/i5.ts  

@@ -1,3 +1,19 @@
+# External review of R104, gemini, 2026-12-10
+
+The Gemini family's review of R104 (an error while admission reads the base is a refusal that leaves nothing behind), as the runner wrote it. The triage of both reviews is `2026-12-10-R104-admission-base-reads-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, ran the model requested (`gemini-4-neon-medium`, in the recorded argv) as an agent with no tools and every action denied. It ran in a scratch home that was empty and a scratch work folder holding only the agent definition; the pre-run listing is the manifest's `cleanRoom`. `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for. It is not a name Google's API service reported.
+- **Cross-family agreement:** gemini-1 (`existsIn` fails open) matches codex-4's first half. gemini-2's first part (the registry covers only the overlay) matches codex-2. gemini-3's harmless-change part (prose) matches codex-3. gemini-4 matches codex-4's `discardRun` half in part. gemini-2's other parts, the rest of gemini-3, and gemini-5 were raised by gemini alone.
+- **Date:** 2026-12-10
+- **Bundle:** `2026-12-10-R104-admission-base-reads-review-bundle.txt`, SHA-256 `6cfdb7e84a46bf770f628c71f4a5a6b8f43cf4638363199ea121abf00a9d33cc` (the manifest's `bundleSha256`), base `c45c2a7` (`reviewed/R81`), head `fe38b9c` (the unit branch as shipped, with STATUS.md marking R104 done). It held every changed file outside `docs/decisions/`, `docs/reviews/`, `docs/plan/`, and `pnpm-lock.yaml`: the changeset, `packages/api/src/run.ts` as a function-context diff, the new package test, the new registry file, and the registry index. Prompt: `2026-12-10-R104-admission-base-reads-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said "Prior context: none. Lookups performed: none." This is a self-report and cannot be checked independently.
+- **Coverage, and any gap:** items 1 to 4, 6 and 7 were answered (item 7: the framing is "only half the right question"). Item 5 got no answer of its own. Item 2 (tautological checks) is answered only through gemini-2's claim about the `named` check.
+- **Citations:** line numbers are positions in the bundle's new-side hunks, not in the repository. They are hints to the construct, which the triage located by name.
+
+---
+
 reviewed/R81
 fe38b9c
 packages/conformance/src/registry/i5.ts
