@@ -245,6 +245,17 @@ describe('a changed path git could pair with another', () => {
       expect(changedPackages(paths, packages).map((p) => p.name)).toEqual(['api']);
     });
   });
+
+  test('a file taken out of the index and kept on disk is read once, though both git calls print it (review of #426, gemini-6)', async () => {
+    await inRepo(async (repo, git) => {
+      writeFileSync(join(repo, 'package.json'), '{}\n');
+      git('add', '--all');
+      git(...COMMIT, 'base');
+      git('rm', '--cached', '--quiet', 'package.json');
+      writeFileSync(join(repo, 'package.json'), '{ "private": true }\n');
+      expect(await changedPaths('HEAD', repo)).toEqual(['package.json']);
+    });
+  });
 });
 
 describe('a changed file outside every workspace package (#426)', () => {
