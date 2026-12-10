@@ -1,0 +1,167 @@
+The code under review is in the file
+`2026-12-10-R30-hosting-platform-integration-review-bundle.txt` (SHA-256 7859e2d46005684bd9513ce2dc8e169ce008da4dd6bf182c047cf22e6dcad61f) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing how a software-delivery runtime records the result of a
+deployment as an observation about a merged change, and how a plan for
+observing a change may name a deployment environment, in a TypeScript project.
+You have the source and nothing else — no design documents, no author
+reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime carries a change through fixed stations to a merge, then watches
+the merged change for a window of time and records signals about it: reverts,
+failed checks, and, with this change, the results of deployments. It never
+deploys anything itself. A deployment's result arrives as a GitHub
+`deployment_status` webhook delivery, signed with a shared secret, on a route
+that accepts deliveries only for subscriptions the policy file lists. The new
+trigger kind is `deploy-status`. Its extractor reads five typed fields from the
+signed body (repository, commit, deployment id, state, environment), each held
+to a byte cap and a character class; a subscription lists the environments it
+lets through; and the event can only be recorded as a signal, never as a
+candidate for a new run. Separately, an observation plan (a file a person
+supplies or a model drafts before the build, locked by hash) may now name an
+environment beside the checks it names. Such a plan is refused at admission
+where no enabled subscription lists the environment, and at the close of the
+change's window each named environment is judged working, regressed, or missing
+from the deploy signals the runtime's store holds for the change's merge
+commit. The count of failed deploy signals is reported apart and is meant to
+change no rate and no change's outcome. The file `docs/proof/r30/deliveries.json`
+holds real deliveries captured from GitHub and is the test fixture; its
+`secret` is a phrase made for that capture alone.
+
+It must hold against a capable, motivated party trying to have a merged change
+read as deployed and working when no deployment showed that, to have a failed
+deployment go unrecorded or be read as a success, or to get text of its own
+choosing from a webhook body into a record, a prompt, or a decision. Assume no
+deceptive intent — only that the easiest path gets taken.
+
+That party controls the content of a webhook body, within what GitHub would
+sign: the deployment's description, URLs, ref, payload, environment name and
+state as a deploying platform reports them, and when and in what order
+deliveries are sent. It controls what a model seat writes, including a drafted
+observation plan, and the files in a run's workspace. It may send unsigned or
+wrongly signed deliveries to the route. It does not control the webhook
+secret, the policy file, or the runtime's clock. It does not control the
+components the runtime is wired with — the Vault, the sandbox provider, and the
+drivers are runtime-selected and trusted, even where a function takes one as an
+argument — and it does not control code running inside the runtime's own
+process.
+
+The invariants at stake:
+
+- The runtime derives status; the model never reports it. A deployment's result
+  is what GitHub signed, recorded by the runtime and attributed to a run by the
+  commit it names and by nothing else in the body.
+- An agent may not be judged by an artifact it can write. The plan is locked
+  before the build, and its judgement reads the locked plan and the store's
+  records, never a workspace and never anything fetched at judgement time.
+- Default deny. A capability not granted in policy is unavailable: an
+  environment reaches a record only through a subscription that lists it, and a
+  delivery for an unlisted subscription is refused before its body is read.
+- Fail closed. A missing check, a missing capability, or an input that cannot
+  be read is a refusal, never a silent degrade: an unknown state, a missing or
+  unreadable time, and a signal that never arrived must never read as a
+  success or as working.
+- Event payloads are data, never instructions. Only the typed fields a kind's
+  schema declares leave the extractor; no free text from a body reaches a
+  record, a log, a decision, or a prompt.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- The extractor's `deploy-status` case in `packages/triggers/src/github.ts`,
+  with the kind's field schema and character classes in
+  `packages/core/src/trigger/schemas.ts`.
+- The policy validator's rules for a subscription's `environments` and for the
+  template a `deploy-status` event may take, in
+  `packages/core/src/policy/validation.ts`, and the intake's routing of the
+  kind in `packages/api/src/intake.ts`.
+- The plan's parsing, the check that an environment is granted, and the
+  judgement of an environment from stored signals, in
+  `packages/api/src/observation-plan.ts` and `packages/api/src/observe.ts`,
+  with the store's own check of each record in
+  `packages/vault/src/local/vault.ts`.
+- The counting of deploy signals in `packages/api/src/outcomes.ts`.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Ids such as D-A-LC-03, R3, R76, or "question 1" name project documents you do
+not have; they mean nothing here beyond marking the item as deliberate.
+
+- Starting, stopping, promoting or rolling back a deploy, and any write to
+  a hosting platform or to GitHub's deployments (D-A-LC-03).
+- A platform's own webhook, and with it rollbacks and error-rate alerts.
+- Preview deploys: a preview URL as a target of any check, a granted
+  preview host, and egress for a browser or a probe (R3 and R76 name this
+  unit's later step; it stays later).
+- Reading deployments by polling GitHub. A signal is a delivery or it is
+  nothing; `CheckReader` gains no method.
+- Commit statuses (`/statuses`) that are not deployments.
+- Any change to what makes a change `failed`, unless question 1 is
+  answered yes. (It was answered no: a failed deploy is counted apart.)
+- What the test drafter and its critic are told, and the plan rubric.
+- The `ci-failure` and `post-merge` schemas and their extractors.
+- Acting on a rollback condition, which is recorded and never executed.
+
+THE QUESTION
+
+How would you get a merged change recorded as seen working in an environment
+when no signed deployment result showed that, get a failed or unknown
+deployment result ignored, lost, or read as a success, or get any text you
+choose from a delivery into a record or a prompt? And for the new assertions
+under `packages/conformance/src/registry/deploy-signals.ts`: which realistic
+change to the code they test would leave each passing while the property it
+names is broken, and which harmless change would make one fail or hang?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
