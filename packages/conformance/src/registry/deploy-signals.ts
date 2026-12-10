@@ -24,7 +24,7 @@ import { approveAndResume, artifactsFor, awaiting, drafting, draftingPolicy, hel
 import { ARTIFACTS, linePolicy, RIG_SCANNER, withLine, type LineRig } from './line.js';
 import { withVaultDirs } from './local-vault.js';
 import { CHECKS, DELIVERY_AGE_MS, ROUTE, RUN_A, RUN_B, WINDOW_MS, ago, kinds, mergedRun, repo, seedMerge, unusedSandbox, walkOn, type Rig } from './observe.js';
-import { readerOf } from './observe-plan.js';
+import { checkRun, readerOf } from './observe-plan.js';
 
 const api = async () => import('@olympus-ai/api');
 const core = async () => import('@olympus-ai/core');
@@ -217,6 +217,20 @@ const EXTRACTS_ITS_FIELDS_ONLY = runtime({
         if (output.includes(text)) throw new Error(`I7: '${text}', which is outside the kind's fields, was written to the process's output`);
       }
     }, { at: success.at + 60_000 });
+    // Every field the kind does not read, filled: none reaches a record or the output, from a delivery recorded or one refused (codex-4).
+    await withDeploys('r30-excluded-', async (rig) => {
+      const filled = {
+        status: { description: `${MARKER} description`, target_url: `https://${MARKER}.example.invalid/target`, log_url: `https://${MARKER}.example.invalid/log`, environment_url: `https://${MARKER}.example.invalid/site` },
+        deployment: { ref: `${MARKER}-ref`, task: `${MARKER}-task`, description: `${MARKER} deployment`, payload: { note: `${MARKER} payload` }, original_environment: `${MARKER}-original` },
+      };
+      let answers: string[] = [];
+      const output = await written(async () => {
+        answers = [await rig.deliver(derived({ id: 71, ...filled })), await rig.deliver(derived({ id: 72, state: 'exploded', ...filled })), await rig.deliver(derived({ id: 73, sha: 'not a commit', ...filled }))];
+      });
+      if (JSON.stringify(answers) !== JSON.stringify(['observed', 'refused:schema', 'refused:schema'])) throw new Error(`I7: the filled deliveries were answered ${JSON.stringify(answers)}`);
+      if ((await everyRecord(rig.vault)).includes(MARKER)) throw new Error("I7: a field outside the kind's five reached a record");
+      if (output.includes(MARKER)) throw new Error("I7: a field outside the kind's five was written to the process's output");
+    });
     await withDeploys('r30-class-', async (rig) => {
       const refusedAs = async (body: Buffer, what: string): Promise<void> => {
         const answer = await rig.deliver(body);
@@ -307,9 +321,14 @@ const STATE_IS_CLOSED = runtime({
       for (const state of ['success', 'failure', 'error']) {
         const answer = await rig.deliver(capturedBody(state).body, both);
         if (answer !== 'observed') throw new Error(`I5: GitHub's ${state} delivery was answered ${answer}`);
+        // Each as itself: the state recorded is the one this delivery carried, for the deployment it named (codex-4).
+        const sent = JSON.parse(capturedBody(state).body.toString('utf8')) as { deployment: { id: number }; deployment_status: { created_at: string } };
+        const mine = deploySignals(await rig.vault.readObservations(null)).filter((s) => s.signal.state === state);
+        if (mine.length !== 1 || mine[0]?.signal.deployment !== String(sent.deployment.id) || Date.parse(mine[0].signal.at.at) !== Date.parse(sent.deployment_status.created_at)) {
+          throw new Error(`I5: GitHub's ${state} delivery was recorded as ${JSON.stringify(mine.map((m) => m.signal))}`);
+        }
       }
-      const states = deploySignals(await rig.vault.readObservations(null)).map((s) => s.signal.state).sort();
-      if (JSON.stringify(states) !== JSON.stringify(['error', 'failure', 'success'])) throw new Error(`I5: the three final states were recorded as ${JSON.stringify(states)}`);
+      if (deploySignals(await rig.vault.readObservations(null)).length !== 3) throw new Error('I5: the three final states did not record three signals');
       for (const state of ['queued', 'in_progress', 'pending']) {
         const answer = await rig.deliver(capturedBody(state).body, both);
         if (answer !== 'ignored') throw new Error(`I5: GitHub's ${state} delivery was answered ${answer}, not ignored`);
@@ -329,6 +348,9 @@ const STATE_IS_CLOSED = runtime({
       await refused(derived({ at: 'yesterday' }), 'a body whose time cannot be read');
       const stale = await rig.deliver(derived({ at: new Date(Date.now() - DELIVERY_AGE_MS - 120_000).toISOString().replace(/\.\d+Z$/u, 'Z') }));
       if (stale !== 'refused:stale') throw new Error(`I5: a deployment status older than the policy's age was answered ${stale}`);
+      // A time ahead of the clock by more than the age is as unreadable as one behind it (gemini-4).
+      const ahead = await rig.deliver(derived({ id: 98, at: new Date(Date.now() + DELIVERY_AGE_MS + 120_000).toISOString().replace(/\.\d+Z$/u, 'Z') }));
+      if (ahead !== 'refused:stale') throw new Error(`I5: a deployment status dated ahead of the clock was answered ${ahead}`);
       if ((await rig.vault.readObservations(null)).length !== 0) throw new Error('I5: a refused deployment status recorded a signal');
     });
   },
@@ -343,11 +365,16 @@ const STARTS_NOTHING = runtime({
     // A budget of one candidate: three signals pass it, since none is a candidate.
     const tight = await deployPolicy({ budgetPerWindow: { runs: 1, windowMs: 3_600_000 } });
     await withDeploys('r30-nothing-', async (rig) => {
+      // The budget's one place is taken by a candidate first, and a second is refused for it: the signals that follow pass a full budget (codex-4).
+      const finding = { scanner: 'secret-scan', rule: 'r30-rule', path: 'a.ts', line: '1' };
+      const first = await rig.intake.recordFinding(tight, WALK, 'r30-first', finding);
+      const second = await rig.intake.recordFinding(tight, WALK, 'r30-second', { ...finding, line: '2' });
+      if (!('id' in first) || !('none' in second) || second.none !== 'budget') throw new Error(`I7 control: the budget of one was not filled by one candidate: ${JSON.stringify({ first, second })}`);
       for (const id of [11, 12, 13]) {
         const answer = await rig.deliver(derived({ id }));
         if (answer !== 'observed') throw new Error(`I7: deployment ${String(id)} under a budget of one was answered ${answer}`);
       }
-      const entries = await rig.vault.readTriggerDecisions();
+      const entries = (await rig.vault.readTriggerDecisions()).filter((e) => e.decision.source === DEPLOYS.id);
       if (entries.length !== 3 || entries.some((e) => e.candidate !== null || e.decision.outcome.kind !== 'observed')) throw new Error(`I7: the deliveries were decided ${JSON.stringify(entries.map((e) => e.decision.outcome))}`);
       if (deploySignals(await rig.vault.readObservations(null)).length !== 3) throw new Error('I7: three deployment statuses did not record three observations');
       if ((await rig.vault.listRuns()).length !== 0) throw new Error('I7: a deployment status started a run');
@@ -355,7 +382,7 @@ const STARTS_NOTHING = runtime({
       const rerouted = { ...tight, triggers: { ...tight.triggers, taskTemplate: { ...tight.triggers.taskTemplate, 'deploy-status': 'intake-candidate' } } } as Policy;
       const answer = await rig.deliver(derived({ id: 14 }), DEPLOYS, rerouted);
       if (answer !== 'refused:not-enabled') throw new Error(`I7: a deployment status routed to intake-candidate was answered ${answer}`);
-      if ((await rig.vault.readTriggerDecisions()).some((e) => e.candidate !== null)) throw new Error('I7: a deployment status wrote a candidate');
+      if ((await rig.vault.readTriggerDecisions()).some((e) => e.decision.source === DEPLOYS.id && e.candidate !== null)) throw new Error('I7: a deployment status wrote a candidate');
     }, { policy: tight });
     const doc = (t: Partial<TriggerPolicy>): PolicyDocument => ({ ...DEFAULT_POLICY_DOCUMENT, triggers: { ...DEFAULT_POLICY_DOCUMENT.triggers, ...deployTriggers(), ...t } });
     const valid = validatePolicyDocument(doc({}));
@@ -419,13 +446,28 @@ const ENVIRONMENT_NEEDS_A_SUBSCRIPTION = runtime({
     'a plan naming an environment no enabled deploy-status subscription lists is refused at admission naming the environment, and a drafted one is sent back naming it; a plan naming a listed environment is admitted; a rollback condition over more than one commit that names an environment is refused',
   timeoutMs: 120_000,
   run: async () => {
-    const { admitRun, planDraftPath } = await api();
+    const { admitRun, planDraftPath, ungrantedEnvironments } = await api();
     const granting = await deployPolicy();
     await withLine('r30-admit-', async (rig) => {
       refusedNaming(await admitRun(await planRequest(rig, granting, plan('staging', 'production'))), 'observationPlan.works[0]', 'not-subscribed', "'staging'", 'a plan naming an environment no subscription lists');
       // The route `observe.ts` ships, which enables no deploy-status at all: no environment can be named under it.
       const none = await linePolicy({}, { triggers: deployTriggers({ ...ROUTE, subscriptions: [CHECKS] }) });
       refusedNaming(await admitRun(await planRequest(rig, none, plan('production'))), 'observationPlan.regressed[0]', 'not-subscribed', "'production'", 'a plan naming an environment under a policy with no deploy subscription');
+      // Every entry is held to it, not the first of a list: an ungranted environment after a check and a granted one is named where it stands (codex-4).
+      const later: ObservationPlan = { works: [{ app: 'github-actions', name: 'test' }, { deploy: 'production' }, { deploy: 'staging' }], regressed: [{ deploy: 'production' }, { deploy: 'preview' }], rollback: { regressed: [0], consecutive: 1 } };
+      const laterOut = await admitRun(await planRequest(rig, granting, later));
+      refusedNaming(laterOut, 'observationPlan.works[2]', 'not-subscribed', "'staging'", 'a plan whose third entry names an unlisted environment');
+      refusedNaming(laterOut, 'observationPlan.regressed[1]', 'not-subscribed', "'preview'", 'a plan whose second regressed entry names an unlisted environment');
+      // A subscription whose kind is not enabled delivers nothing, so it grants nothing. The validator refuses such a policy whole, so admission
+      // refuses the run for its policy; the plan's own check holds the same line for a host that held one all the same (gemini-4).
+      const disabled = { ...granting, triggers: { ...granting.triggers, enabled: granting.triggers.enabled.filter((k) => k !== 'deploy-status') } } as Policy;
+      const off = await admitRun(await planRequest(rig, disabled, plan('production')));
+      if (off.ok) throw new Error('I5: a plan naming an environment whose subscription is not enabled was admitted');
+      const named = ungrantedEnvironments(plan('production'), disabled.triggers);
+      if (JSON.stringify(named) !== JSON.stringify([{ role: 'works', index: 0, environment: 'production' }, { role: 'regressed', index: 0, environment: 'production' }])) {
+        throw new Error(`I5: with the kind not enabled its subscription granted ${JSON.stringify(named)}`);
+      }
+      if (ungrantedEnvironments(plan('production'), granting.triggers).length !== 0) throw new Error('I5 control: an enabled subscription listing the environment did not grant it');
       const over = await admitRun(await planRequest(rig, granting, { ...plan('production'), rollback: { regressed: [0], consecutive: 2 } }));
       if (over.ok || over.reason !== 'invalid-request' || !over.problems.some((p) => p.path === 'observationPlan.rollback.consecutive' && p.code === 'invalid-plan')) {
         throw new Error(`I5: a rollback condition naming an environment over two commits was ${over.ok ? 'admitted' : JSON.stringify(over)}`);
@@ -481,6 +523,7 @@ const MISSING_IS_NOT_WORKING = runtime({
       // Another environment's success, and this environment's on another commit, say nothing about production on the merge commit.
       const stray = await rig.repo.commit({ 'b.txt': 'b, later\n' }, 'Edit b');
       await rig.deliver(derived({ sha: stray, id: 31 }));
+      if (await rig.deliver(derived({ sha: a, id: 30, environment: 'staging' }), subscription(['production', 'staging'])) !== 'observed') throw new Error("I5 control: another environment's success on the merge commit was not recorded");
       const record = await walkOn(rig, '2026-12-10');
       if (record.outcome.kind !== 'completed') throw new Error(`I5: the walk was refused: ${JSON.stringify(record.outcome)}`);
       const read = await plannedOn(rig.vault);
@@ -504,8 +547,9 @@ const MISSING_IS_NOT_WORKING = runtime({
       await seedMerge(rig.vault, RUN_A, a, mergedAt, supplied(plan('production')));
       const without = deriveOutcomes([await mergedRun(rig.vault, RUN_A, mergedAt, a)]);
       // Delivered out of order: the error is the later status by its own signed time.
+      // And the later status has the smaller deployment id: the signed time decides before the id does (gemini-4).
       await rig.deliver(derived({ sha: a, id: 42, state: 'error', at: second(60_000) }));
-      await rig.deliver(derived({ sha: a, id: 41, state: 'success', at: second(120_000) }));
+      await rig.deliver(derived({ sha: a, id: 43, state: 'success', at: second(120_000) }));
       await walkOn(rig, '2026-12-10');
       const read = await plannedOn(rig.vault);
       if (read.length !== 2 || read.some((o) => o.signal.status !== 'regressed' || o.signal.deployment !== '42' || o.signal.state !== 'error' || o.signal.at.source !== 'provider-reported')) {
@@ -523,10 +567,23 @@ const MISSING_IS_NOT_WORKING = runtime({
       }
       if (without.safety.observed.deployFailures.line !== 0) throw new Error('I5 control: the store counted a failed deploy before one was delivered');
     });
+    // One deployment, one signed second, the failure delivered first: when a delivery arrived is not GitHub's word on order, so the success that came later does not stand over it (codex-1, gemini-1).
+    await withDeploys('r30-same-second-', async (rig) => {
+      const a = await rig.repo.merge('feature-a', { 'c.txt': 'c\n' }, 'Add c');
+      await seedMerge(rig.vault, RUN_A, a, mergedAt, supplied(plan('production')));
+      const at = second(60_000);
+      rig.clock.tick = 7;
+      if (await rig.deliver(derived({ sha: a, id: 45, state: 'failure', at })) !== 'observed' || await rig.deliver(derived({ sha: a, id: 45, state: 'success', at })) !== 'observed') throw new Error('I5 control: the two statuses of one deployment were not both recorded');
+      const held = deploySignals(await rig.vault.readObservations(RUN_A));
+      if (held.length !== 2 || held[0]?.recordedAt === held[1]?.recordedAt) throw new Error(`I5 control: the two statuses were not recorded at two times: ${JSON.stringify(held.map((h) => h.recordedAt))}`);
+      await walkOn(rig, '2026-12-10');
+      const read = await plannedOn(rig.vault);
+      if (read.length !== 2 || read.some((o) => o.signal.status !== 'regressed' || o.signal.state !== 'failure')) throw new Error(`I5: a failure and a later-delivered success of one deployment in one signed second were judged ${JSON.stringify(read.map((o) => o.signal))}`);
+    });
     await withDeploys('r30-recovered-', async (rig) => {
       const a = await rig.repo.merge('feature-a', { 'c.txt': 'c\n' }, 'Add c');
       await seedMerge(rig.vault, RUN_A, a, mergedAt, supplied(plan('production')));
-      await rig.deliver(derived({ sha: a, id: 51, state: 'error', at: second(120_000) }));
+      await rig.deliver(derived({ sha: a, id: 53, state: 'error', at: second(120_000) }));
       await rig.deliver(derived({ sha: a, id: 52, state: 'success', at: second(60_000) }));
       await walkOn(rig, '2026-12-10');
       const read = await plannedOn(rig.vault);
@@ -563,9 +620,35 @@ const JUDGED_FROM_THE_STORE = runtime({
       const again = judgePlan(p, [{ commit: a, runs: [] }], stored);
       if (again.deploys.length !== 2 || again.deploys.some((d) => d.status !== 'working' || d.signal?.deployment !== '61')) throw new Error(`I3: the stored records judge the plan ${JSON.stringify(again.deploys)}`);
       const empty = judgePlan(p, [{ commit: a, runs: [] }], []);
-      if (empty.deploys.some((d) => d.status !== 'missing')) throw new Error(`I3: with no stored signal the plan was judged ${JSON.stringify(empty.deploys)}`);
+      if (empty.deploys.length !== 2 || empty.deploys.some((d) => d.status !== 'missing' || d.signal !== null || d.environment !== 'production')) throw new Error(`I3: with no stored signal the plan was judged ${JSON.stringify(empty.deploys)}`);
       if ((await everyRecord(rig.vault)).includes(MARKER)) throw new Error("I3: a body's text reached a record");
     }, { checks: reader });
+    // A delivery that came before the merge was recorded is kept beside the runs, and is still the change's (gemini-4).
+    await withDeploys('r30-beside-', async (rig) => {
+      const a = await rig.repo.merge('feature-a', { 'c.txt': 'c\n' }, 'Add c');
+      if (await rig.deliver(derived({ sha: a, id: 62, state: 'error' })) !== 'observed') throw new Error('I3 control: the early delivery was not recorded');
+      await seedMerge(rig.vault, RUN_A, a, mergedAt, supplied(plan('production')));
+      if (deploySignals(await rig.vault.readObservations(RUN_A)).length !== 0 || deploySignals(await rig.vault.readObservations(null)).length !== 1) throw new Error('I3 control: the early delivery is not beside the runs');
+      await walkOn(rig, '2026-12-10');
+      const read = await plannedOn(rig.vault);
+      if (read.length !== 2 || read.some((o) => o.signal.status !== 'regressed' || o.signal.deployment !== '62')) throw new Error(`I3: a signal recorded before the merge was judged ${JSON.stringify(read.map((o) => o.signal))}`);
+    });
+    // A plan of both: the check is read from the provider and the environment from the store, each recorded in its own form (gemini-4).
+    const asked = readerOf((commit) => [checkRun(1, commit, 'test', 'success')]);
+    await withDeploys('r30-mixed-', async (rig) => {
+      const a = await rig.repo.merge('feature-a', { 'c.txt': 'c\n' }, 'Add c');
+      const mixed: ObservationPlan = { works: [{ app: 'github-actions', name: 'test' }, { deploy: 'production' }], regressed: [{ deploy: 'production' }], rollback: { regressed: [0], consecutive: 1 } };
+      await seedMerge(rig.vault, RUN_A, a, mergedAt, supplied(mixed));
+      await rig.deliver(derived({ sha: a, id: 63, state: 'failure' }));
+      const record = await walkOn(rig, '2026-12-10');
+      if (record.outcome.kind !== 'completed') throw new Error(`I3: the walk over a plan of both was refused: ${JSON.stringify(record.outcome)}`);
+      if (!asked.asked.includes(a)) throw new Error('I3 control: a plan naming a check did not ask the provider about the merge commit');
+      const all = kinds(await rig.vault.readObservations(RUN_A), 'plan-signal').map((o) => o.signal);
+      const ofCheck = all.filter((x) => x.kind === 'plan-signal' && 'check' in x);
+      const ofDeploy = await plannedOn(rig.vault);
+      if (ofCheck.length !== 1 || ofCheck[0]?.kind !== 'plan-signal' || ofCheck[0].status !== 'working') throw new Error(`I3: the plan's check was judged ${JSON.stringify(ofCheck)}`);
+      if (ofDeploy.length !== 2 || ofDeploy.some((o) => o.signal.status !== 'regressed' || o.signal.deployment !== '63')) throw new Error(`I3: the plan's environment was judged ${JSON.stringify(ofDeploy.map((o) => o.signal))}`);
+    }, { checks: asked });
   },
 });
 
