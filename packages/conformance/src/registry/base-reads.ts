@@ -101,7 +101,8 @@ async function attempt(rig: LineRig, c: Case): Promise<void> {
     throw new Error(`I5: admission threw while it read the base (${c.name}), with no refusal and no reason: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   const message = await refusedBeforeAnySpend(rig, `a base the overlay cannot write (${c.name})`, { outcome, provisioned: recording.specs.length, asked: driver.requests.length }, 'baseCommit', 'unreadable', 'R104');
-  if (!message.includes("write the run's artifacts") || !message.includes(c.spec)) {
+  // The overlay names the artifact before the error: a bare path inside the error would not show the overlay said which (review, gemini-2).
+  if (!message.includes(`write the run's artifacts over it: ${c.spec}: `)) {
     throw new Error(`R104: the refusal "${message}" does not name the read that failed and the artifact it failed on`);
   }
 }

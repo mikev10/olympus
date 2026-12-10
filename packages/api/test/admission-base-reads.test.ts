@@ -66,6 +66,10 @@ vi.mock('../src/workspace.js', async (importOriginal) => {
       reach('hashAt');
       return actual.hashAt(...args);
     },
+    writeFiles: async (...args: Parameters<typeof actual.writeFiles>) => {
+      reach('writeFiles');
+      return actual.writeFiles(...args);
+    },
     treeDigest: async (...args: Parameters<typeof actual.treeDigest>) => {
       reach('treeDigest');
       return actual.treeDigest(...args);
@@ -98,6 +102,7 @@ vi.mock('../src/property.js', async (importOriginal) => {
 /** Each read, by the function that makes it, and how the refusal names it. */
 const READS: ReadonlyArray<readonly [read: string, named: string]> = [
   ['hashAt', "write the run's artifacts over it"],
+  ['writeFiles', "write the run's artifacts over it"],
   ['dependencyTrees', 'look for directories named as a dependency tree'],
   ['treeDigest', 'digest it'],
   ['planInstall', 'plan its install'],
