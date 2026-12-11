@@ -17,6 +17,7 @@ import type { WorkspaceFileRead } from './workspace-file.js';
 import { isAutonomyLevel, REVIEWING_ROLES, SEAT_TASK_IDS, SECURITY_SEAT_SUFFIX, securitySeatId } from '@olympus-ai/core';
 import type { RoleId, RunId, Task, TaskGraph, TaskId } from '@olympus-ai/core';
 import type { SecurityScanner } from '@olympus-ai/adapters';
+import { isRoleId } from '@olympus-ai/compiler';
 import type { CheckKind, CheckSpec, DeclaredFailureExit, SecurityCheckKind, SecurityCheckSpec } from '@olympus-ai/integrity';
 import type { RequestedArtifacts } from './run.js';
 
@@ -120,6 +121,10 @@ export type RequestProblemCode =
   | 'not-a-declaration'
   /** A graph task named as a drafting seat is, which run state counts the seat under (R19). */
   | 'reserved'
+  /** A task id, or a dependency naming one, outside the task id rule: `isTaskId` (R106). */
+  | 'not-an-id'
+  /** A task's role a role file could not be named for, so no role it names could be defined (R106). */
+  | 'not-a-role-id'
   /** A build task named a role a review seat runs under, so its author could be the identity that reviews it (R9). */
   | 'reviewing-role'
   /** A path a draft would be written to already exists in the base (R19), or the run already has a base (gemini-3). */
@@ -660,6 +665,66 @@ export const OBJECTIVE_MAX_BYTES = 2048;
 /** The exit a behavioral check carrying `failsWith` fails with (R44a): the type holds the number, and this is its one value. */
 export const DECLARED_FAILURE_EXIT: DeclaredFailureExit = 40;
 
+/**
+ * A task id is ASCII letters, digits, `.`, `_` and `-`, beginning with a
+ * letter or a digit: the run id's alphabet (R106, D-R106-02). It names the
+ * directory a task's attempts run in and opens every prompt suffix a seat is
+ * given, so it holds no separator, no line break and no control character,
+ * and no id is made only of dots.
+ */
+const TASK_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** The most characters a task id a graph names may hold. The security seat beside a review adds `.security` to its id. */
+export const TASK_ID_MAX_LENGTH = 64;
+
+/**
+ * A name native Windows keeps for a device, as the part of a file name
+ * before its first dot: a task's attempt directory `nul.1` is not one it
+ * makes (D-R106-04).
+ */
+const DEVICE_NAME = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+
+/** The first character of `text` outside `allowed`, as a code point a person can read without it being printed, and its place. */
+function firstOutside(text: string, allowed: RegExp): string {
+  let place = 0;
+  for (const char of text) {
+    place += 1;
+    if (!allowed.test(char)) {
+      const point = char.codePointAt(0) ?? 0;
+      return `U+${point.toString(16).toUpperCase().padStart(4, '0')} at character ${String(place)}`;
+    }
+  }
+  return 'no character outside it';
+}
+
+/** Why `id` is not a task id a graph may name, in words that never quote it; `null` when it is one. */
+function taskIdFault(id: string): string | null {
+  if (!TASK_ID.test(id)) {
+    const first = id.charAt(0);
+    if (first === '.' || first === '_' || first === '-') return `begins with '${first}'; a task id begins with a letter or a digit`;
+    return `holds ${firstOutside(id, /[A-Za-z0-9._-]/)}, outside the letters, digits, '.', '_' and '-' a task id is made of`;
+  }
+  if (id.length > TASK_ID_MAX_LENGTH) return `is ${String(id.length)} characters, over the ${String(TASK_ID_MAX_LENGTH)} a task id may hold`;
+  if (DEVICE_NAME.test(id.split('.')[0] ?? '')) return 'begins, before its first dot, with a name native Windows keeps for a device, so the directory its attempts run in could not be made there';
+  return null;
+}
+
+/** Whether `id` may name a task in a graph: letters, digits, `.`, `_` and `-`, beginning with a letter or a digit, at most `TASK_ID_MAX_LENGTH` characters, and no Windows device name (R106). */
+export function isTaskId(id: string): boolean {
+  return taskIdFault(id) === null;
+}
+
+/** Why `role` is not one a role file could be named for, in words that never quote it (R106, D-R106-05). */
+function roleIdFault(role: string): string {
+  const rule = 'a role is named as its role file is: lowercase words of letters and digits joined by single hyphens, at most 64 characters';
+  return /^[a-z0-9-]*$/.test(role) ? `is not a role id; ${rule}` : `holds ${firstOutside(role, /[a-z0-9-]/)}; ${rule}`;
+}
+
+/** Ids compared as a file system that ignores case compares them, since an id names a directory (D-R106-03). */
+function folded(id: string): string {
+  return id.toLowerCase();
+}
+
 export interface GraphBinding {
   readonly runId: RunId;
   readonly baseCommit: string;
@@ -684,29 +749,41 @@ export function parseGraph(value: unknown, bind: GraphBinding): { ok: true; grap
     return { ok: false, problems };
   }
   const entries: readonly unknown[] = raw;
+  // Compared without case, as the directories they name are on a file system that ignores it (D-R106-03).
   const ids = new Set<string>();
+  const seats = SEAT_TASK_IDS.map(folded);
   const stationOf = new Map<string, string>();
   entries.forEach((entry, i) => {
     const t = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>;
     const at = `graph.tasks[${String(i)}]`;
+    // Every rule below that quotes an id or a role runs only on one the rule before it held (R106).
+    const idFault = isNonEmptyString(t.id) ? taskIdFault(t.id) : null;
     if (!isNonEmptyString(t.id)) report(`${at}.id`, 'empty', `${at}.id must be a non-empty string`);
-    else if (SEAT_TASK_IDS.includes(t.id as TaskId)) report(`${at}.id`, 'reserved', `${at}.id '${t.id}' is a drafting seat's id in run state; a graph task may not use it (R19)`);
-    else if (t.id.endsWith(SECURITY_SEAT_SUFFIX)) report(`${at}.id`, 'reserved', `${at}.id '${t.id}' ends '${SECURITY_SEAT_SUFFIX}', which names the security seat beside a review task; a graph task may not use it (R9)`);
-    else if (ids.has(t.id)) report(`${at}.id`, 'duplicate', `${at}.id '${t.id}' is listed twice`);
+    else if (idFault !== null) report(`${at}.id`, 'not-an-id', `${at}.id ${idFault} (R106)`);
+    else if (seats.includes(folded(t.id))) report(`${at}.id`, 'reserved', `${at}.id '${t.id}' is a drafting seat's id in run state; a graph task may not use it (R19)`);
+    else if (folded(t.id).endsWith(SECURITY_SEAT_SUFFIX)) report(`${at}.id`, 'reserved', `${at}.id '${t.id}' ends '${SECURITY_SEAT_SUFFIX}', which names the security seat beside a review task; a graph task may not use it (R9)`);
+    else if (ids.has(folded(t.id))) report(`${at}.id`, 'duplicate', `${at}.id '${t.id}' is listed twice, as ids that differ only in case are the same id`);
     else {
-      ids.add(t.id);
+      ids.add(folded(t.id));
       if (typeof t.station === 'string') stationOf.set(t.id, t.station);
     }
     if (t.station !== 'build' && t.station !== 'review') {
       report(`${at}.station`, 'bad-station', `${at}.station must be 'build' or 'review'; M1 schedules tasks at no other station`);
     }
     if (!isNonEmptyString(t.role)) report(`${at}.role`, 'empty', `${at}.role must be a non-empty string`);
+    else if (!isRoleId(t.role)) report(`${at}.role`, 'not-a-role-id', `${at}.role ${roleIdFault(t.role)} (R106)`);
     // An author running as a reviewer would be the identity that reviews its own change (R9, D-R9-04).
-    else if (t.station === 'build' && REVIEWING_ROLES.includes(t.role as RoleId)) {
+    else if (t.station === 'build' && REVIEWING_ROLES.includes(t.role)) {
       report(`${at}.role`, 'reviewing-role', `${at}.role '${t.role}' is a role a review seat runs under; a build task may not author under it (R9)`);
     }
     if (!Array.isArray(t.dependsOn) || !t.dependsOn.every(isNonEmptyString)) {
       report(`${at}.dependsOn`, 'empty', `${at}.dependsOn must be a list of task ids`);
+    } else {
+      // A dependency names an id, and the message that says it names no task quotes it, so it is held first.
+      t.dependsOn.forEach((dep, j) => {
+        const fault = taskIdFault(dep);
+        if (fault !== null) report(`${at}.dependsOn[${String(j)}]`, 'not-an-id', `${at}.dependsOn[${String(j)}] ${fault} (R106)`);
+      });
     }
     if (!Array.isArray(t.dependencySet) || t.dependencySet.length === 0 || !t.dependencySet.every(isNonEmptyString)) {
       report(`${at}.dependencySet`, 'missing', `${at}.dependencySet must name at least one glob`);

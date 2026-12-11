@@ -52,6 +52,7 @@ import { R36B_I5 } from './init.js';
 import { R64_I5 } from './first-run-ready.js';
 import { R97_I5 } from './admission-reads.js';
 import { R103_I5 } from './admission-bounds.js';
+import { R106_I5 } from './task-ids.js';
 import { R55_I5, R65_I5 } from './startup-key.js';
 import { R29_I5, R69_I5 } from './stacks.js';
 import { R25_ASSERTIONS } from './property.js';
@@ -125,6 +126,8 @@ export const I5: InvariantEntry = {
     ...R97_I5,
     // R103: admission bounds how many artifacts a request names and how many bytes it reads.
     ...R103_I5,
+    // R106: a task's id and role are held to an alphabet at admission.
+    ...R106_I5,
     ...R55_I5,
     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
     ...R65_I5,

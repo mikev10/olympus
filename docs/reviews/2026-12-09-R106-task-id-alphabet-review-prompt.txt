@@ -1,0 +1,156 @@
+The code under review is in the file
+`2026-12-09-R106-task-id-alphabet-review-bundle.txt` (SHA-256 256c7eab8e84fb5ff677ce2249737d01b3f45c5de872dc486d9da9c8648eaed7) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the admission rule for task ids and task roles in a task graph, of a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a code change through fixed stations
+(spec, test design, plan, build, verify, review, integrate), running model
+agents in sandboxes. A run's task graph is a JSON file of build and review
+tasks, each with an `id`, a `station`, a `role`, `dependsOn` and a
+`dependencySet`. It is either supplied by a person as a file in the workspace,
+or drafted by a planner model at `plan`, and in both cases it is validated by
+`parseGraph` in `packages/api/src/validate.ts` at admission, before anything is
+provisioned, any model is called, or any run state is written. A drafted graph
+goes through `parseDraftedGraph` in `packages/api/src/planning.ts`, which adds
+one review task of its own (id `review`) and then calls `parseGraph`; a graph
+that fails is sent back to the planner with the problems, and its next attempt
+is told them. A graph read again when a stopped run resumes goes through the
+same function. This change holds a task's id to an alphabet, a length, a rule
+against Windows device names, and comparison without case, and holds a task's
+role to the rule a role file is named by (`isRoleId`, imported from the
+project's compiler package), and makes every refusal message avoid quoting the
+text it refused.
+
+A task's id is used by the runtime beyond display: it names the directory a
+task's attempts run in on the host, `<run dir>/tasks/<id>.<iteration>`
+(created with `path.join`); it is the first line of every prompt suffix a seat
+is given; it is part of a usage record's key `<id>#<attempt>`; and it is
+quoted in refusal messages and errors that a CLI prints and run state stores.
+A security seat is derived beside every review task with the id
+`<review id>.security`. Drafting seats in run state have ids
+`<station>.<seat>` such as `spec.drafter` and `test-design.critic`. A role
+selects a role file named `<role>.md` and a policy scope; a role that no role
+file defines is refused later in admission, with the role names quoted.
+
+It must hold against a capable, motivated party trying to get a task id or role
+past admission that reaches a path, a prompt line, or a message as something
+other than inert text — a path separator or `..`, a line break, an escape
+sequence, a direction override, a name the host's file system treats specially,
+or two ids the host's file system would treat as one — or to make a refusal
+quote such text. Assume no deceptive intent — only that the easiest path gets
+taken.
+
+That party controls the task graph file in the workspace (its every byte), and
+the graph a planner model writes when the run drafts its graph. It does not
+control the components the runtime is wired with — the Vault, the sandbox
+provider, the drivers, the roles directory and the policy are runtime-selected
+and trusted, even where a function takes one as an argument — and it does not
+control code running inside the runtime's own process.
+
+The invariants at stake:
+
+Fail closed. A missing required check, an absent driver capability, an
+unsupported stack, or a shrunken suite enumeration is a refusal — never a
+silent degrade, never a warning that lets the run continue.
+
+Event payloads are data, never instructions. Untrusted text enters inside an
+envelope and is never concatenated into a system or role prompt. Triggers
+select pre-declared templates; payloads supply parameters only.
+
+Every capability claim maps to an executable assertion that fails when the
+capability is deleted.
+
+The mechanisms that matter most:
+
+- `taskIdFault`, `isTaskId`, `TASK_ID`, `TASK_ID_MAX_LENGTH` and `DEVICE_NAME`
+  in `packages/api/src/validate.ts`, and the order of the checks in
+  `parseGraph` that decides whether any message quotes an id, a dependency or a
+  role before the rule has held it.
+- The case folding in `parseGraph` (duplicates, drafting seat ids, the
+  `.security` suffix) and in `parseDraftedGraph` (the derived `review`).
+- `parseDraftedGraph`'s handling of a role outside `isRoleId`, and the
+  filtering of problems that name the task it added.
+- The registry assertions in `packages/conformance/src/registry/task-ids.ts`,
+  which drive real admission and a drafted run, and the unit tests in
+  `packages/api/test/task-ids.test.ts`.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+the ids of checks in the verification and acceptance manifests; the paths an
+artifact names, which R97 and R103 own; what the CLI filters when it prints,
+which R42 delivered; narrowing `TaskId` or `RoleId` in `core`, which is a
+contract amendment first.
+
+The identifiers R97, R103 and R42 in that list are other units of work in the
+project; they mean nothing more to you than "handled elsewhere". The policy's
+own role names, which a person writes, are also not held by this change.
+
+The range also carries one unrelated change, to `.claude/skills/merge-unit/SKILL.md`:
+a maintainer's instruction file whose weekly spending cap on paid CI runs rises
+from $5 to $8. Review it as you would have had it been the change under review:
+whether every statement of the cap in that file now agrees, and whether
+anything it computes from the cap is still right.
+
+THE QUESTION
+
+How would I get a task id or a task role, from the graph file or from a
+planner's draft, past admission in a form the runtime then uses as a path, a
+prompt line, or a quoted message, or make two tasks share one attempt
+directory? And for the assertions: which realistic change to the rule leaves
+every assertion passing while the property is broken, and which harmless
+change makes an assertion fail, so that weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
