@@ -627,7 +627,7 @@ order between them is settled before any of them is picked up.
 | R29 | Adapter sets beyond TypeScript, Python first ([#113](https://github.com/mikev10/olympus/issues/113)) | M2 | P8, R1, R18, R34 | — |
 | R30 | Hosting-platform integration ([#111](https://github.com/mikev10/olympus/issues/111)) | M3 | R8a, R8b, R22, P10, P11 | `docs/plan/R30-deploy-signals.md` |
 | R31 | Multi-seat review panel ([#112](https://github.com/mikev10/olympus/issues/112)) | M3 | R9, R14, R20 | `docs/plan/R31-review-panel.md` |
-| R32 | Policy-granted preview of a running sandbox ([#114](https://github.com/mikev10/olympus/issues/114)) | M3 | P2, P9, P10, P11, P14 | — |
+| R32 | Policy-granted preview of a running sandbox ([#114](https://github.com/mikev10/olympus/issues/114)) | M3 | P2, P9, P10, P11, P14 | `docs/plan/R32-sandbox-preview.md` |
 | R33 | Chat as a trigger source ([#110](https://github.com/mikev10/olympus/issues/110)) | M3 | R22 | — |
 | R34 | Dependencies installed by the runtime from the lockfile ([#40](https://github.com/mikev10/olympus/issues/40)) | M2 | P3, P6, P10, P14, R1, R15 | — |
 | R35 | Runnable release and first-run docs ([#54](https://github.com/mikev10/olympus/issues/54), [#55](https://github.com/mikev10/olympus/issues/55), [#28](https://github.com/mikev10/olympus/issues/28), [#121](https://github.com/mikev10/olympus/issues/121), [#123](https://github.com/mikev10/olympus/issues/123) to [#127](https://github.com/mikev10/olympus/issues/127)) | M2 | P3, P9, R1, R19, R20 | — |
@@ -2731,6 +2731,19 @@ entry and is not in the spec: a review whose findings gate the line
 Issue [#114](https://github.com/mikev10/olympus/issues/114). A person
 reviewing a UI change sees only evidence; P11's probe reaches the sandbox's
 loopback for checks, and no route lets a person reach it.
+
+**Spec:** `docs/plan/R32-sandbox-preview.md` (A-R32-01, drafted on
+2026-12-11), which holds the unit's deliverables, its contract amendments,
+its out-of-scope list, its gate paths and its done-when. One phrase in the
+first bullet below does not survive a reading of the code as it stood on
+that date: a build sandbox and a verify sandbox each live inside the one
+call that started them, and a run waiting on a person has neither. The
+spec has the runtime start a sandbox for the view, in a check's shape,
+over the tree verify judged, and only while the run waits at a gate; the
+command that serves and its port are named in the policy grant. The rest
+of both bullets stands as written, and the spec settles what they leave
+open: reads only, one port, no egress, the token never forwarded, and what
+comes back handed on as inert bytes.
 
 - An API operation opens a read-only view of one port of a running build or
   verify sandbox. Granted per run in policy (default deny), authenticated with
