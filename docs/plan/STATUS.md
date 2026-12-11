@@ -120,7 +120,7 @@ node scripts/unit-status.ts
 | R78 | The registry shards across runners, and the paid suites run side by side | M2 | F3, P5, R26, I1a | done |
 | R79 | The sweep keeps what a live owner still holds | M2 | R77 | **open** |
 | R80 | A security scan that could find nothing is refused | M2 | R47 | done |
-| R81 | The registry's reports are read where a change cannot write them, and kept for the merge | M2 | R78 | **open** |
+| R81 | The registry's reports are read where a change cannot write them, and kept for the merge | M2 | R78 | done |
 | R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | done |
 | R83 | A security scan that read part of the tree is refused | M2 | R80 | done |
 | R84 | The install runs pnpm 12, and the line runs on this repository | M2 | R45 | done |
@@ -132,7 +132,7 @@ node scripts/unit-status.ts
 | R90 | The example run grants planning, so `--draft-plan` works on a first run | M2 | R5a, R64 | done |
 | R91 | What the test drafter is told about the repository's checks | M3 | R44b | **open** |
 | R92 | The host can name the identity its commits carry | M2 | R64 | **open** |
-| R93 | Static analysis reads each source file under a name its language rule parses | M2 | R85 | **open** |
+| R93 | Static analysis reads each source file under a name its language rule parses | M2 | R85 | done |
 | R94 | The secret scan reads the bytes of every path it proved | M2 | R85 | **open** |
 | R95 | A scan refuses with a reason where its copy cannot be changed | M2 | R85 | **open** |
 | R96 | A delivery refused before it is parsed is answered every time | M2 | — | done |
@@ -142,9 +142,12 @@ node scripts/unit-status.ts
 | R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded | M2 | P13, R6 | **open** |
 | R101 | The policy names the family that reviews | M2 | R9, R14 | **open** |
 | R102 | Driver: a Google model | M2 | P5, P10, P12, P13, R23 | **open** |
-| R103 | Admission bounds how many artifacts a request names and how many bytes it reads | M2 | R97 | **open** |
+| R103 | Admission bounds how many artifacts a request names and how many bytes it reads | M2 | R97 | done |
 | R104 | An error while admission reads the base is a refusal that leaves nothing behind | M2 | R67 | **open** |
 | R105 | Readiness reports a dependency tree in the commit that `create` will refuse | M2 | R67 | **open** |
 | R106 | A task's id and role are held to an alphabet at admission | M2 | R5a | done |
 | R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer | M2 | R87 | **open** |
 | R108 | A registry report is evidence that the change it judges did not write | M3 | R81 | **open** |
+| R109 | An error late in admission leaves no base behind, and a removal that fails is not silent | M2 | R104 | **open** |
+| R110 | A plan's reading, its count and its window's close are made at one cutoff | M3 | R8b, R30 | **open** |
+| R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through | M3 | R30 | **open** |

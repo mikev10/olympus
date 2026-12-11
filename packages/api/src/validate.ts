@@ -37,8 +37,12 @@ export type RequestProblemCode =
   | 'objective-too-long'
   /** A run id that is not one directory name, so neither the Vault nor the workspace store can hold it (D-P14-14). */
   | 'unusable'
-  /** An id or a path is listed twice. */
+  /** An id or a path is listed twice, or two artifact paths name one file (R103). */
   | 'duplicate'
+  /** A request names more artifacts than `ARTIFACTS_MAX_COUNT` (R103). */
+  | 'too-many'
+  /** A request's artifacts hold more bytes together than `ARTIFACTS_MAX_BYTES` (R103). */
+  | 'too-large'
   /** `workspace` must be an absolute path. */
   | 'not-absolute'
   /** An artifact path must be workspace-relative, not absolute. */
@@ -159,6 +163,21 @@ export interface RequestProblem {
   readonly message: string;
 }
 
+/**
+ * The most files a request's artifacts may name, counted across the spec,
+ * the acceptance tests, and every single file (R103, D-R103-02). Each is a
+ * file opened, hashed, written into the base, and recorded; the most any
+ * example or fixture names is under twenty.
+ */
+export const ARTIFACTS_MAX_COUNT = 256;
+
+/**
+ * The most bytes a request's artifacts may hold together: sixteen files at
+ * the most one may hold (`WORKSPACE_FILE_MAX_BYTES`). Every admitted byte is
+ * written into the base and every tree built from it (R103, D-R103-02).
+ */
+export const ARTIFACTS_MAX_BYTES = 16 * 1024 * 1024;
+
 type Report = (path: string, code: RequestProblemCode, message: string) => void;
 
 function collector(): { problems: RequestProblem[]; report: Report } {
@@ -249,6 +268,12 @@ function artifactProblems(artifacts: unknown, report: Report): void {
     return;
   }
   const a = artifacts as Partial<Record<keyof RequestedArtifacts, unknown>>;
+  // Counted before any one is looked at: a request of thousands of names is answered once, not once a name (D-R103-04).
+  const count = artifactCount(a);
+  if (count > ARTIFACTS_MAX_COUNT) {
+    report('artifacts', 'too-many', `artifacts name ${String(count)} files, and a request may name at most ${String(ARTIFACTS_MAX_COUNT)}`);
+    return;
+  }
   const seen = new Set<string>();
   const one = (at: string, path: unknown): void => {
     if (!isNonEmptyString(path)) {
@@ -267,9 +292,8 @@ function artifactProblems(artifacts: unknown, report: Report): void {
       continue;
     }
     const entries: readonly unknown[] = paths;
-    entries.forEach((path, i) => {
-      one(`artifacts.${list}[${String(i)}]`, path);
-    });
+    // By index, not forEach: a hole is a name that is not a path, and forEach would skip it (review, codex-4).
+    for (let i = 0; i < entries.length; i += 1) one(`artifacts.${list}[${String(i)}]`, entries[i]);
   }
   one('artifacts.verificationManifest', a.verificationManifest);
   one('artifacts.taskGraph', a.taskGraph);
@@ -308,6 +332,17 @@ function artifactProblems(artifacts: unknown, report: Report): void {
   if (testsDrafted && a.spec !== 'draft' && !named.has('runRequirements')) {
     report('artifacts.specParts.runRequirements', 'missing', 'drafted acceptance tests need the spec\'s run-requirements part: it is the test drafter\'s only view of the repository');
   }
+}
+
+/** Every file the artifacts name: each entry of the two lists, whatever it holds, and each single file. A drafted artifact names none. */
+function artifactCount(a: Partial<Record<keyof RequestedArtifacts, unknown>>): number {
+  const listed = (value: unknown): number => (Array.isArray(value) ? value.length : 0);
+  const single = (value: unknown): number => (value === undefined ? 0 : 1);
+  // Only the task graph and the observation plan are drafted; elsewhere 'draft' names a file (review, codex-3 and gemini-1).
+  const draftable = (value: unknown): number => (value === 'draft' ? 0 : single(value));
+  const parts = a.specParts;
+  const partCount = typeof parts === 'object' && parts !== null && !Array.isArray(parts) ? Object.values(parts as Record<string, unknown>).filter((v) => v !== undefined).length : 0;
+  return listed(a.spec) + listed(a.acceptanceTests) + single(a.verificationManifest) + draftable(a.taskGraph) + single(a.acceptanceManifest) + draftable(a.observationPlan) + partCount;
 }
 
 /**

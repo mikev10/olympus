@@ -18,8 +18,8 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
-    "test": "vitest run --config vitest.config.entries.ts && vitest run",
-    "registry": "vitest run --config vitest.config.entries.ts && vitest run test/registry.test.ts --reporter=verbose"
+    "test": "vitest run --config vitest.config.entries.ts && vitest run && vitest run --config vitest.config.registry.ts",
+    "registry": "vitest run --config vitest.config.entries.ts && vitest run --config vitest.config.registry.ts --reporter=verbose"
   },
   "dependencies": {
     "eslint": "^10.10.0",

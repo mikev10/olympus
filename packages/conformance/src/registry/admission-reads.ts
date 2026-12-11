@@ -12,7 +12,7 @@ import { constants } from 'node:fs';
 import { cp, mkdir, open, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { RunOutcome, RunRequest } from '@olympus-ai/api';
-import { isNoRunState, type AdmissionRecord } from '@olympus-ai/vault';
+import type { AdmissionRecord } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { recordingSandbox } from './first-run-ready.js';
@@ -64,6 +64,8 @@ async function recorded(rig: LineRig): Promise<boolean> {
     await rig.state();
     return true;
   } catch (error) {
+    // Loaded here, not at the top: the registry's evaluation loads this module and no application code (D-R81-02).
+    const { isNoRunState } = await import('@olympus-ai/vault');
     if (isNoRunState(error)) return false;
     throw error;
   }
@@ -143,20 +145,23 @@ export const ADMISSION_REFUSES_AN_ARTIFACT_THAT_LEAVES_THE_WORKSPACE: LocalAsser
       await refusedBeforeAnySpend(rig, 'a spec named relative to a drive', run, 'artifacts.spec[0]', 'absolute');
     });
     // The control: a link is not what is refused. One that stays inside is read, and what is admitted is what it points at.
+    // Two files, one through each kind of link: two names for one file are a duplicate (R103, D-R103-07).
     await withLine('r97-inside-', async (rig) => {
       const { admitRun } = await api();
       const req = await rig.request(await rig.components());
       await mkdir(join(rig.dirs.artifacts, 'real'));
-      await writeFile(join(rig.dirs.artifacts, 'real', 'spec.md'), 'the spec, reached through two links\n');
+      await writeFile(join(rig.dirs.artifacts, 'real', 'spec.md'), 'the spec, reached through a file link\n');
+      await writeFile(join(rig.dirs.artifacts, 'real', 'other.md'), 'the spec, reached through a linked directory\n');
       await symlink(join(rig.dirs.artifacts, 'real'), join(rig.dirs.artifacts, 'alias'), 'junction');
       await symlink(join(rig.dirs.artifacts, 'real', 'spec.md'), join(rig.dirs.artifacts, 'alias.md'), 'file');
-      const outcome = await admitRun({ ...req, artifacts: { ...ARTIFACTS, spec: ['alias.md', 'alias/spec.md'] } });
+      const outcome = await admitRun({ ...req, artifacts: { ...ARTIFACTS, spec: ['alias.md', 'alias/other.md'] } });
       if (!outcome.ok) throw new Error(`R97 control: a spec linked inside the workspace was refused: ${JSON.stringify(outcome)}`);
-      const expected = createHash('sha256').update(await readFile(join(rig.dirs.artifacts, 'real', 'spec.md'))).digest('hex');
+      const hashOf = async (name: string): Promise<string> => createHash('sha256').update(await readFile(join(rig.dirs.artifacts, 'real', name))).digest('hex');
+      const expected = [await hashOf('spec.md'), await hashOf('other.md')];
       const record = await readRecord<AdmissionRecord>((await rig.components()).vault, (await rig.state()).admission);
       const spec = record.artifacts.spec;
       const hashes = spec.source === 'supplied' ? spec.files.map((f) => f.sha256) : [];
-      if (hashes.length !== 2 || hashes.some((h) => h !== expected)) throw new Error(`R97 control: the spec admitted through links inside the workspace is ${JSON.stringify(spec)}, not the bytes they point at`);
+      if (hashes.length !== 2 || hashes.some((h, i) => h !== expected[i])) throw new Error(`R97 control: the spec admitted through links inside the workspace is ${JSON.stringify(spec)}, not the bytes they point at`);
     });
   },
 });

@@ -23,6 +23,9 @@
 ^tsconfig\.base\.json$
 ^package\.json$
 ^pnpm-workspace\.yaml$
+# The lockfile decides which bytes of every dependency install, the evaluator's
+# own included (R81): a resolution changed here runs in every CI job.
+^pnpm-lock\.yaml$
 ^packages/([^/]+/)?[^/]+/package\.json$
 ^packages/([^/]+/)?[^/]+/tsconfig(\.[^/]+)?\.json$
 (^|/)vitest\.(config|workspace)\.

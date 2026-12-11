@@ -157,6 +157,30 @@ describe('shard report files', () => {
     expect(() => readShardReports(dir)).toThrow(/missing fields/);
   });
 
+  test("a shard's downloaded artifact is read from its own directory, and may hold only that shard's report (gemini-2)", () => {
+    const artifact = (name: string, files: Record<string, string>): void => {
+      const at = join(dir, SHARD_REPORT_DIR, `registry-shard-${name}`);
+      mkdirSync(at, { recursive: true });
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(at, file), text);
+    };
+    const text = (name: string): string => `${JSON.stringify(shard(name, [passing()]).report)}\n`;
+    artifact('shard-1', { 'shard-1.json': text('shard-1') });
+    artifact('shard-2', { 'shard-2.json': text('shard-2') });
+    expect(readShardReports(dir).map((r) => r.name)).toEqual(['shard-1', 'shard-2']);
+    // One shard's artifact carrying another's report, as a directory uploaded in its file's place would.
+    artifact('shard-1', { 'shard-2.json': text('shard-2') });
+    expect(() => readShardReports(dir)).toThrow(/artifact of shard shard-1 holds shard-1.json, shard-2.json, where it may hold only shard-1.json/);
+    rmSync(join(dir, SHARD_REPORT_DIR), { recursive: true, force: true });
+    artifact('shard-1', { 'shard-2.json': text('shard-2') });
+    expect(() => readShardReports(dir)).toThrow(/holds shard-2.json, where it may hold only shard-1.json/);
+    rmSync(join(dir, SHARD_REPORT_DIR), { recursive: true, force: true });
+    mkdirSync(join(dir, SHARD_REPORT_DIR, 'registry-shard-shard-1', 'shard-1.json'), { recursive: true });
+    expect(() => readShardReports(dir)).toThrow(/may hold only shard-1.json/);
+    rmSync(join(dir, SHARD_REPORT_DIR), { recursive: true, force: true });
+    mkdirSync(join(dir, SHARD_REPORT_DIR, 'elsewhere'), { recursive: true });
+    expect(() => readShardReports(dir)).toThrow(/not a shard's artifact/);
+  });
+
   test('a shard name is lower-case letters, digits, and hyphens, so it can never leave the report directory', () => {
     expect(isShardName('shard-1')).toBe(true);
     for (const bad of ['', '../x', 'a/b', 'A', 'a.json', '-a']) expect(isShardName(bad), bad).toBe(false);

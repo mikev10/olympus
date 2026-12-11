@@ -7,7 +7,7 @@
  */
 import type { RunRequest } from '@olympus-ai/api';
 import type { RunId } from '@olympus-ai/core';
-import { isNoRunState, type AdmissionRecord } from '@olympus-ai/vault';
+import type { AdmissionRecord } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { linePolicy, readRecord, withLine, type LineRig } from './line.js';
@@ -33,6 +33,8 @@ async function recorded(rig: LineRig): Promise<boolean> {
     await rig.state();
     return true;
   } catch (error) {
+    // Loaded here, not at the top: the registry's evaluation loads this module and no application code (D-R81-02).
+    const { isNoRunState } = await import('@olympus-ai/vault');
     if (isNoRunState(error)) return false;
     throw error;
   }
