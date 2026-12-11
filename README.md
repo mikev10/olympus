@@ -452,17 +452,29 @@ files of any size, and its report says which files it scanned. The runtime
 runs the rules that parse a language and the rules that read any file as
 text (`regex`, `generic`) as two scans. Every source file must have been
 read by a language rule, so a `regex` rule that reads every file does not
-cover for a TypeScript rule that skips one. Where no language rule can read
-a file, any rule that read it will do: the pinned Semgrep reads `.mts`,
-`.cts` and an upper-case extension under no language, so a repository that
-holds one needs a rule such as the `regex` rule `init` writes for `.mts`
-and `.cts`. A refusal names a file that was not read.
+cover for a TypeScript rule that skips one. The pinned Semgrep parses no
+`.mts` or `.cts` file, no extension in upper or mixed case, and no script
+named by its first line unless it is executable, and one naming `deno`,
+`bun` or `tsx` never. So for the language rules' scan the runtime gives
+each such file, in its copy, its name with the extension appended that
+Semgrep parses (`mod.mts` as `mod.mts.ts`, `bin/cli` with a `node` line as
+`bin/cli.js`), and reports what they find at the file's own path. The text
+rules read every file under its own name. A language rule's `paths` are
+matched against the name given, so one scoped to `*.mts` reads none, and a
+file no other language rule reads is refused. So is a source file whose
+first line names an interpreter of another language than its extension
+(`tool.js` starting `#!/usr/bin/env python3`), or interpreters of two
+languages (`env -S -u node python3`): run directly, it runs as its first
+line says, and which language that is is not worked out. A tree that already holds the
+name a file would be given, in any case, is refused. A refusal names a file
+that was not read.
 
 Source is every `.ts`, `.js` and `.py` file and their variants, wherever it
 is, whatever the extension's case, and whatever manifest the repository
 has. Any other file is source when its first line is `#!` naming `node`,
 `python`, `deno`, `bun`, `ts-node`, `tsx` or `pypy`, directly or through
-`env`, whether it has no extension or one such as `.dat`. So a
+`env` (its `-S` in any spelling), whether it has no extension or one such
+as `.dat`. So a
 Node.js repository with a helper `.py` script needs rules that read Python,
 and the rules `init` writes read all three languages. A link named as
 source counts as source, and Semgrep follows no link, so a tree that holds
@@ -476,9 +488,6 @@ What these checks do not show:
 - A file in a language the runtime does not know, such as `.rb` or `.sh`,
   is not source, and neither is a file run by naming it to an interpreter
   that has neither a source extension nor a `#!` line.
-- Semgrep parses a script named by its first line only when it is
-  executable. One that is not is held to any rule that read it, as `.mts`
-  is, so a text rule can be all that read it.
 - The secret scan is proved by path, not by content. gitleaks skips a file
   whose first bytes are an archive's or a PDF's, whatever its name, and
   reads no link, so neither those bytes nor a link's own target text is
@@ -711,7 +720,10 @@ with `--spec`, `--tests`, `--security-part`, `--manifest`, and `--graph`.
 Each is a path inside the working copy and is read only from there: a file
 that is a link out of it, or lies under one, is refused, as is anything but
 a regular file and a file over 1 MiB. A link that stays inside the working
-copy is read.
+copy is read. A run names at most 256 files across all of them, holding at
+most 16 MiB together, and names each file once: two names for one file,
+however spelled and whether through a link or a hard link, are refused, as
+is a file on a file system that gives it no file id to tell them apart by.
 
 ### Readiness
 

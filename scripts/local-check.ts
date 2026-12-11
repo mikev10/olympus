@@ -18,7 +18,8 @@
  * passed.
  *
  * The registry is two runs (R78): its entry files under `test/registry/`,
- * which write a shard report, and then `test/registry.test.ts`, which
+ * which write a shard report, and then `test/registry.test.ts`, under its
+ * own configuration that loads no application code (R81), which
  * evaluates the registry against that report. Both sizes run them in that
  * order and judge the two together.
  *
@@ -98,6 +99,9 @@ const SHARD_ENV = 'CONFORMANCE_SHARD';
 const ENTRIES_RUN: readonly string[] = ['--config', ENTRIES_CONFIG, `--reporter=${SHARD_REPORTER}`];
 /** The file that evaluates the registry, and the file the aggregate entry runs in. */
 const REGISTRY_FILE = 'test/registry.test.ts';
+/** The registry's evaluation runs under its own configuration, which loads no application code (R81). */
+export const REGISTRY_CONFIG = 'vitest.config.registry.ts';
+const REGISTRY_RUN: readonly string[] = ['--config', REGISTRY_CONFIG];
 const META_ENTRY_FILE = 'test/registry/I8.test.ts';
 /** How the registry ends the problem line of an entry whose shard reported it failed. */
 const SHARD_FAILED = '(registry shard report: test-failed)';
@@ -373,28 +377,60 @@ export interface Choice {
   readonly left: number;
   /** The changed packages, the conformance package left out. */
   readonly named: readonly string[];
+  /** Those of `named` for which no entry was chosen (#399). */
+  readonly unchosen: readonly string[];
   /** The changed files of the conformance package no entry is known to reach (`unplacedChanges`). */
   readonly unplaced: readonly string[];
+  /**
+   * How many files of the conformance package changed (#426). Required, so a
+   * caller cannot leave it out and have the note say that package changed
+   * when it did not (review of #426, gemini-4).
+   */
+  readonly own: number;
+  /** The changed files no workspace package holds (`outsidePackages`), #426. Required, so none is left out of the note by omission. */
+  readonly outside: readonly string[];
 }
 
 /**
+ * A changed file's path as a note shows it: each control or bidirectional
+ * character as a `\uXXXX` escape. Paths are read under `-z`, which leaves
+ * them unquoted, and a name holding ESC, CR, LF or U+202E could otherwise
+ * erase, reorder or forge the lines it is printed among (review of #426).
+ */
+function shown(path: string): string {
+  return path.replace(/[\p{Cc}\p{Bidi_Control}]/gu, (c) => `\\u${(c.codePointAt(0) ?? 0).toString(16).padStart(4, '0')}`);
+}
+
+/** How many of the files outside every workspace package a note names before it counts the rest. */
+const NAMED_OUTSIDE = 5;
+
+/**
  * The note of the step that chooses entries, when it passes (#364, #385).
- * It says what the pass does not cover: the entries left to a full run, and
- * each changed file of the conformance package that no entry is known to
- * reach, for which the step passes because ids were named and not because
- * one of them was found to reach it.
+ * It says what the pass does not cover: each changed package for which no
+ * entry was chosen while another package chose some (#399), the entries
+ * left to a full run, each changed file of the conformance package that
+ * no entry is known to reach, for which the step passes because ids were
+ * named and not because one of them was found to reach it, and the changed
+ * files outside every workspace package, for which no entry is chosen (#426).
  */
 export function choiceNote(choice: Choice): string {
+  const { outside } = choice;
+  const more = outside.length > NAMED_OUTSIDE ? ` and ${String(outside.length - NAMED_OUTSIDE)} more` : '';
+  const stray = outside.length === 0 ? '' : `; ${String(outside.length)} changed file(s) outside every workspace package chose no entry: ${outside.slice(0, NAMED_OUTSIDE).map(shown).join(', ')}${more}`;
   const rest = choice.left === 0 ? '' : `; ${String(choice.left)} more reach the change through another file or package and were NOT RUN HERE (--reached runs them, and full always does)`;
-  const unreached = choice.unplaced.length === 0 ? '' : `; no entry is known to reach ${choice.unplaced.join(', ')}, and the step passes for ${choice.unplaced.length === 1 ? 'it' : 'them'} only because ids were named`;
-  if (choice.chosen > 0) return `${String(choice.chosen)} of ${String(choice.listed)} chosen${rest}${unreached}`;
+  const unreached = choice.unplaced.length === 0 ? '' : `; no entry is known to reach ${choice.unplaced.map(shown).join(', ')}, and the step passes for ${choice.unplaced.length === 1 ? 'it' : 'them'} only because ids were named`;
+  const none = choice.unchosen.length === 0 ? '' : `; NONE CHOSEN for ${choice.unchosen.join(', ')}`;
+  if (choice.chosen > 0) return `${String(choice.chosen)} of ${String(choice.listed)} chosen${none}${rest}${unreached}${stray}`;
   // Nothing chosen means only what `runIds` adds besides the chosen is run.
   const ran = 'only the ids named and those always run are run';
-  // With no workspace package but the conformance package changed there is no package to name.
+  // With no workspace package changed there is no package to name: the conformance package changed, or nothing in any package did (#426).
+  const unnamed = choice.own === 0
+    ? `no workspace package changed, so no entry was chosen for this change here; ${ran}`
+    : `no workspace package but ${CONFORMANCE} changed, and no entry was chosen for it here; ${ran}`;
   const why = choice.named.length === 0
-    ? `no workspace package but ${CONFORMANCE} changed, and no entry was chosen for it here; ${ran}`
-    : `no registry file names ${choice.named.join(', ')}, so no entry was chosen for this change here; ${ran}`;
-  return `NONE CHOSEN: ${why}${rest}${unreached}`;
+    ? unnamed
+    : `no entry's own file names ${choice.named.join(', ')}, so no entry was chosen for this change here; ${ran}`;
+  return `NONE CHOSEN: ${why}${rest}${unreached}${stray}`;
 }
 
 /** The ids preflight runs: those always run, those named, and those chosen. */
@@ -410,6 +446,86 @@ export function runIds(chosen: readonly string[], named: readonly string[]): str
 export function notRunHere(all: readonly string[], chosen: readonly string[], named: readonly string[]): string[] {
   const run = runIds(chosen, named);
   return all.filter((id) => !run.includes(id));
+}
+
+/** What the step that chooses entries is given. */
+export interface ChoiceInputs {
+  /** Every local entry id, as the registry lists them. */
+  readonly listed: readonly string[];
+  readonly sources: Readonly<Record<string, RegistrySource>>;
+  /** The changed packages, the conformance package left out. */
+  readonly named: readonly string[];
+  /** Each of `named` with every package built on it (`dependents`), the conformance package left out; a package of `named` with no key here is refused. */
+  readonly reachOf: Readonly<Record<string, readonly string[]>>;
+  /** The changed files of the conformance package, relative to it, with forward slashes. */
+  readonly own: readonly string[];
+  /** The registry ids named on the command line. */
+  readonly ids: readonly string[];
+  /** Whether the entries that reach the change through another file or package are run too (`--reached`). */
+  readonly reached: boolean;
+  /** The changed files no workspace package holds (`outsidePackages`), #426. Required, so none is left out of the note by omission. */
+  readonly outside: readonly string[];
+}
+
+/**
+ * The step that chooses entries, as a decision over what it is given, so
+ * its refusal and its note are held by tests and not by `preflight` alone
+ * (#399). Run: the entries whose own file names a changed package, and
+ * those that reach a changed file of the registry's own. Counted, and run
+ * only when asked: those that reach a changed package through another file
+ * or another package. A changed file of the conformance package that no
+ * entry is known to reach refuses the step unless ids were named (#364).
+ */
+export function chooseEntries(inputs: ChoiceInputs): { ok: boolean; affected: string[]; note: string } {
+  const { listed, sources, named, reachOf, own, ids, reached, outside } = inputs;
+  const ownSources = own.filter((p) => p.startsWith('src/')).map((p) => p.slice('src/'.length));
+  const unplaced = unplacedChanges(own, listed, sources);
+  if (unplaced.length > 0 && ids.length === 0) {
+    return { ok: false, affected: [], note: `no entry is known to reach ${unplaced.map(shown).join(', ')}, and no registry id was named; name the entries the change touches` };
+  }
+  // A changed package with no list of what is built on it is refused, not read as reaching itself alone (fail closed).
+  const unknown = named.filter((pkg) => !Object.hasOwn(reachOf, pkg));
+  if (unknown.length > 0) {
+    return { ok: false, affected: [], note: `the packages built on ${unknown.join(', ')} were not given, so what the change reaches is not known` };
+  }
+  const reachFrom = (pkg: string): string[] => [...new Set([pkg, ...(reachOf[pkg] ?? [])])];
+  const reach = [...new Set(named.flatMap(reachFrom))];
+  const all = affectedIds(listed, sources, reach, ownSources);
+  const direct = [...new Set([...affectedIds(listed, ownText(sources), named), ...affectedIds(listed, sources, [], ownSources)])];
+  const affected = reached ? all : direct;
+  // Per package, over the ids some file holds: an id no file holds is chosen for every change, and so for no package.
+  const held = listed.filter((id) => Object.values(sources).some((source) => holds(source.text, id)));
+  const unchosen = named.filter((pkg) => (reached ? affectedIds(held, sources, reachFrom(pkg)) : affectedIds(held, ownText(sources), [pkg])).length === 0);
+  const left = notRunHere(all, affected, ids).length;
+  return { ok: true, affected, note: choiceNote({ chosen: affected.length, listed: listed.length, left, named, unchosen, unplaced, own: own.length, outside }) };
+}
+
+/** What a branch changed, as the step that chooses entries reads it. */
+export interface Changed {
+  /** The changed packages, the conformance package left out. */
+  readonly named: readonly string[];
+  /** Whether the conformance package changed. */
+  readonly gate: boolean;
+  /** How many files of the conformance package changed. */
+  readonly own: number;
+  /** The changed files no workspace package holds (`outsidePackages`). */
+  readonly outside: readonly string[];
+}
+
+/**
+ * What the step that chooses entries names as changed, or null where
+ * nothing changed and the step does not run. A change outside every
+ * workspace package runs it too, so its note can say no entry was chosen
+ * for those files (#426).
+ */
+export function choosingFor(changed: Changed): string | null {
+  const { named, gate, own, outside } = changed;
+  if (named.length === 0 && !gate && outside.length === 0) return null;
+  return [
+    ...named,
+    ...(gate ? [`${String(own)} changed file(s) of ${CONFORMANCE}`] : []),
+    ...(outside.length > 0 ? [`${String(outside.length)} changed file(s) outside every workspace package`] : []),
+  ].join(', ');
 }
 
 /**
@@ -472,9 +588,20 @@ export function changedPackages<P extends Pick<WorkspacePackage, 'name' | 'dir'>
   return packages.filter((pkg) => hit.has(pkg.name));
 }
 
+/**
+ * The changed paths no workspace package's directory holds (#426): a root
+ * manifest or configuration, a script, a document. No registry file names
+ * one, so no entry is chosen for it. With forward slashes.
+ */
+export function outsidePackages(paths: readonly string[], packages: ReadonlyArray<Pick<WorkspacePackage, 'dir'>>): string[] {
+  return paths.map((path) => path.replaceAll('\\', '/')).filter((path) => !packages.some((pkg) => path.startsWith(`${pkg.dir}/`)));
+}
+
 interface Ran {
   readonly status: number;
   readonly output: string;
+  /** Standard output alone, as bytes, joined once whole: a reader decodes it, so a character split across two chunks is read as one. */
+  readonly stdout: Buffer;
 }
 
 /**
@@ -507,14 +634,15 @@ function run(command: 'pnpm' | 'node' | 'git', args: readonly string[], cwd: str
       ? spawn([command, ...args.map((a) => `"${a}"`)].join(' '), { cwd, shell: true, env })
       : spawn(command === 'node' ? process.execPath : command, [...args], { cwd, env });
     let output = '';
+    const out: Buffer[] = [];
     const take = (chunk: Buffer): void => {
       output += chunk.toString('utf8');
       if (!quiet) process.stdout.write(chunk);
     };
-    child.stdout.on('data', take);
+    child.stdout.on('data', (chunk: Buffer) => { out.push(chunk); take(chunk); });
     child.stderr.on('data', take);
     child.on('error', fail);
-    child.on('close', (code) => { done({ status: code ?? 1, output }); });
+    child.on('close', (code) => { done({ status: code ?? 1, output, stdout: Buffer.concat(out) }); });
   });
 }
 
@@ -611,6 +739,44 @@ async function git(args: readonly string[]): Promise<string[]> {
   return ran.output.split(/\r?\n/u).filter((line) => line !== '');
 }
 
+/**
+ * The paths a git command prints under `-z`, each as git holds it and ended
+ * by a NUL (#426). Without `-z` git prints a path outside plain ASCII in
+ * double quotes with octal escapes, which is the path of no file. Standard
+ * output alone is read: a warning git writes beside the paths is not one.
+ */
+async function gitPaths(args: readonly string[], cwd: string): Promise<string[]> {
+  const ran = await run('git', [...args, '-z'], cwd, true);
+  if (ran.status !== 0) throw new Error(`local-check: git ${args.join(' ')} -z exited ${String(ran.status)}\n${ran.output}`);
+  return nulPaths(ran.stdout);
+}
+
+/**
+ * The paths in git's `-z` output, decoded whole. Output that is not UTF-8 is
+ * refused: a name git holds as other bytes would decode to U+FFFD, the path
+ * of no file, and be read as some other file or none (review of #426).
+ */
+export function nulPaths(bytes: Buffer): string[] {
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error('local-check: git printed a changed path that is not UTF-8, so which file it names is not known');
+  }
+  return text.split('\0').filter((path) => path !== '');
+}
+
+/**
+ * The paths a branch changed since `mergeBase`: what git tracks, and what it
+ * neither tracks nor ignores, each once. `--no-renames`, because a file git
+ * pairs as moved is printed under its new path alone, and the package it left
+ * would read as unchanged. Each once, because a file taken out of the index
+ * and kept on disk is printed by both calls.
+ */
+export async function changedPaths(mergeBase: string, cwd: string = ROOT): Promise<string[]> {
+  return [...new Set([...(await gitPaths(['diff', '--no-renames', '--name-only', mergeBase], cwd)), ...(await gitPaths(['ls-files', '--others', '--exclude-standard'], cwd))])];
+}
+
 async function staticSteps(steps: Step[], tooling: boolean): Promise<boolean> {
   if (!(await step(steps, 'nothing under .plan/ is tracked', async () => ({ ok: (await git(['ls-files', '--', '.plan/'])).length === 0 })))) return false;
   if (!(await step(steps, 'typecheck', command(['typecheck'])))) return false;
@@ -623,7 +789,7 @@ async function staticSteps(steps: Step[], tooling: boolean): Promise<boolean> {
 async function preflight(base: string, ids: readonly string[], reached: boolean, steps: Step[]): Promise<void> {
   const mergeBase = (await git(['merge-base', 'HEAD', base]))[0];
   if (mergeBase === undefined) throw new Error(`local-check: no merge base with ${base}`);
-  const paths = [...(await git(['diff', '--name-only', mergeBase])), ...(await git(['ls-files', '--others', '--exclude-standard']))];
+  const paths = await changedPaths(mergeBase);
   const workspace = workspacePackages();
   const changed = changedPackages(paths, workspace);
   const touched = changed.filter((pkg) => pkg.tested);
@@ -638,23 +804,16 @@ async function preflight(base: string, ids: readonly string[], reached: boolean,
   // Counted, and run only when asked: those that reach a changed package through another file or another package.
   const affected: string[] = [];
   const named = changed.filter((pkg) => pkg.name !== CONFORMANCE).map((pkg) => pkg.name);
-  const reach = dependents(named, workspace).filter((name) => name !== CONFORMANCE);
+  const reachOf = Object.fromEntries(named.map((pkg) => [pkg, dependents([pkg], workspace).filter((name) => name !== CONFORMANCE)]));
   const own = paths.map((p) => p.replaceAll('\\', '/')).filter((p) => p.startsWith(`${CONFORMANCE_DIR}/`)).map((p) => p.slice(CONFORMANCE_DIR.length + 1));
-  if (named.length > 0 || gate) {
-    const what = [...named, ...(gate ? [`${String(own.length)} changed file(s) of ${CONFORMANCE}`] : [])].join(', ');
+  // The changed files no package holds: no entry is chosen for one, and the step's note says so (#426).
+  const outside = outsidePackages(paths, workspace);
+  const what = choosingFor({ named, gate, own: own.length, outside });
+  if (what !== null) {
     const chosen = await step(steps, `registry entries a change to ${what} can affect`, async () => {
-      const listed = await registryIds();
-      const sources = conformanceSources();
-      const ownSources = own.filter((p) => p.startsWith('src/')).map((p) => p.slice('src/'.length));
-      const unplaced = unplacedChanges(own, listed, sources);
-      if (unplaced.length > 0 && ids.length === 0) {
-        return { ok: false, note: `no entry is known to reach ${unplaced.join(', ')}, and no registry id was named; name the entries the change touches` };
-      }
-      const all = affectedIds(listed, sources, reach, ownSources);
-      const direct = [...new Set([...affectedIds(listed, ownText(sources), named), ...affectedIds(listed, sources, [], ownSources)])];
-      affected.push(...(reached ? all : direct));
-      const left = notRunHere(all, affected, ids).length;
-      return { ok: true, note: choiceNote({ chosen: affected.length, listed: listed.length, left, named, unplaced }) };
+      const decided = chooseEntries({ listed: await registryIds(), sources: conformanceSources(), named, reachOf, own, ids, reached, outside });
+      affected.push(...decided.affected);
+      return { ok: decided.ok, note: decided.note };
     });
     if (!chosen) return;
   }
@@ -664,7 +823,7 @@ async function preflight(base: string, ids: readonly string[], reached: boolean,
     // The named entries run, then the registry reads the report that run wrote: a
     // local entry passes in both, and an external one appears only in the second.
     const entries = await conformance([...ENTRIES_RUN, '-t', idPattern(wanted)]);
-    const registry = await conformance([REGISTRY_FILE, '-t', idPattern(wanted)]);
+    const registry = await conformance([...REGISTRY_RUN, '-t', idPattern(wanted)]);
     const ran = { outcomes: [...entries.outcomes, ...registry.outcomes], runner: [...entries.runner, ...registry.runner] };
     // Only the named entries are judged: the registry's problem list covers packages this run did not test.
     const verdict = classify(ran.outcomes, []);
@@ -683,12 +842,14 @@ async function full(steps: Step[]): Promise<void> {
   }
   // Last, as in CI: its registry reads the reports the runs above wrote (D-R6-08).
   await step(steps, `tests: ${CONFORMANCE}`, async () => {
-    // The entry files first: the registry in the second run reads the shard report they write (R78).
+    // The entry files first: the evaluation in the third run reads the shard report they write (R78).
     const entries = await conformance(ENTRIES_RUN);
     const rest = await conformance([]);
-    const outcomes = [...entries.outcomes, ...rest.outcomes];
-    const verdict = classify(outcomes, rest.problems);
-    verdict.failed.push(...entries.runner, ...rest.runner, ...unexecuted(entries.outcomes), ...unexecuted(rest.outcomes));
+    // And last, the evaluation, under the configuration that loads no application code (R81).
+    const registry = await conformance(REGISTRY_RUN);
+    const outcomes = [...entries.outcomes, ...rest.outcomes, ...registry.outcomes];
+    const verdict = classify(outcomes, [...rest.problems, ...registry.problems]);
+    verdict.failed.push(...entries.runner, ...rest.runner, ...registry.runner, ...unexecuted(entries.outcomes), ...unexecuted(rest.outcomes), ...unexecuted(registry.outcomes));
     return { ok: verdict.failed.length === 0, note: describeVerdict(verdict) };
   });
 }

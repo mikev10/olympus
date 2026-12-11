@@ -7,7 +7,7 @@ import { expect, test } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import {
   namesSourceInterpreter, NODE_SOURCE, PYTHON_SOURCE, SCAN_PROOF_DIR, SCAN_PROOF_FILE, SCAN_PROOF_FILES, SCAN_SET_ASIDE_DIR,
-  SECRET_SCAN_DEFAULT_RULES, semgrepParts, SOURCE_EXTENSIONS, STATIC_ANALYSIS_SCANNER,
+  SECRET_SCAN_DEFAULT_RULES, semgrepParsedAs, semgrepParts, SOURCE_EXTENSIONS, sourceInterpreter, STATIC_ANALYSIS_SCANNER,
 } from '../src/index.js';
 import { gitleaksRulesProblem } from '../src/security.js';
 
@@ -70,12 +70,65 @@ test('rules that are not a mapping with a rules list cannot be split', () => {
   expect(semgrepParts('a: &x 1\nrules: [*x]\n')).toBeUndefined();
 });
 
-test("the static-analysis scanner declares the split, and a rule of its own for every language the runtime's source is in", () => {
+test('the static-analysis scanner declares the split, and the names its language rules parse a file under', () => {
   expect(STATIC_ANALYSIS_SCANNER.coverage?.split).toBe(semgrepParts);
-  const every = parseYaml(STATIC_ANALYSIS_SCANNER.coverage?.every ?? '') as { rules: Array<{ languages: string[] }> };
-  expect(every.rules.map((r) => r.languages)).toEqual([['javascript', 'typescript', 'python']]);
-  // Its own rule set is all language rules: asked what a language rule reads, it must not answer with every file.
-  expect(semgrepParts(STATIC_ANALYSIS_SCANNER.coverage?.every ?? '')).toMatchObject({ text: null });
+  expect(STATIC_ANALYSIS_SCANNER.coverage?.parsedAs).toBe(semgrepParsedAs);
+});
+
+// R93: measured against the pinned Semgrep (D-R93-01). Written out, never built from the constants under test.
+test('a source file Semgrep parses under its own name keeps it, and any other is given the extension appended', () => {
+  for (const path of ['src/a.ts', 'src/a.tsx', 'a.js', 'a.jsx', 'a.mjs', 'a.cjs', 'tool.py', 'src/a.d.ts']) expect(semgrepParsedAs(path, ''), path).toBeUndefined();
+  for (const [path, name] of [
+    ['src/mod.mts', 'src/mod.mts.ts'], ['legacy.cts', 'legacy.cts.ts'], ['src/UP.TS', 'src/UP.TS.ts'], ['b.Js', 'b.Js.js'], ['m.MJS', 'm.MJS.mjs'],
+    ['x.CJS', 'x.CJS.cjs'], ['v.TSX', 'v.TSX.tsx'], ['w.JSX', 'w.JSX.jsx'], ['T.PY', 'T.PY.py'], ['M.MTS', 'M.MTS.ts'], ['c.CTS', 'c.CTS.ts'],
+  ] as const) expect(semgrepParsedAs(path, ''), path).toBe(name);
+});
+
+test('a script named by its first line is given the extension of its interpreter, whatever extension it has', () => {
+  for (const [line, extension] of [
+    ['#!/usr/bin/env node', '.js'], ['#!/usr/bin/nodejs', '.js'], ['#!/usr/bin/env -S -u FOO node', '.js'], ['#!/usr/bin/env python3', '.py'], ['#!/usr/local/bin/python3.12', '.py'],
+    ['#!/usr/bin/env pypy3', '.py'], ['#!/usr/bin/env -S deno run', '.ts'], ['#!/usr/bin/env bun', '.ts'], ['#!/usr/bin/env tsx', '.ts'], ['#!/usr/bin/env ts-node', '.ts'],
+  ] as const) {
+    expect(semgrepParsedAs('bin/cli', line), line).toBe(`bin/cli${extension}`);
+    expect(semgrepParsedAs('data/payload.dat', line), line).toBe(`data/payload.dat${extension}`);
+  }
+  // A file that names no interpreter is not source by its first line, and is not renamed.
+  expect(semgrepParsedAs('bin/run', '#!/bin/sh')).toBeUndefined();
+});
+
+// R93 review, codex-1 and gemini-1: a word under env may be an option's operand, so a line that names interpreters of two languages names none.
+test('a first line that names interpreters of two languages, or a name and a first line of different languages, has no name to give', () => {
+  for (const line of ['#!/usr/bin/env -S -u node python3', '#!/usr/bin/env -S -u python3 node', '#!/usr/bin/env -u pypy3 deno']) {
+    expect(semgrepParsedAs('bin/tool', line), line).toBeNull();
+  }
+  // R93 review, codex-2 and gemini-3: run directly, the file runs as its first line says, whatever its extension.
+  expect(semgrepParsedAs('bin/tool.js', '#!/usr/bin/env python3')).toBeNull();
+  expect(semgrepParsedAs('bin/tool.py', '#!/usr/bin/env node')).toBeNull();
+  expect(semgrepParsedAs('bin/tool.MTS', '#!/usr/bin/python3')).toBeNull();
+  // Two runners of one language: a TypeScript runner names it .ts, which parses JavaScript too.
+  expect(semgrepParsedAs('bin/tool', '#!/usr/bin/env -S -u node tsx')).toBe('bin/tool.ts');
+  expect(semgrepParsedAs('bin/tool.ts', '#!/usr/bin/env node')).toBeUndefined();
+  expect(semgrepParsedAs('bin/tool.mts', '#!/usr/bin/env -S deno run')).toBe('bin/tool.mts.ts');
+  expect(semgrepParsedAs('tool.py', '#!/usr/bin/env python3')).toBeUndefined();
+});
+
+// R93 review, gemini-2: env's long form of -S, and -S at the end of a cluster of short options.
+test('a first line names source through --split-string= and -S joined to other short options', () => {
+  for (const [line, interpreter] of [
+    ['#!/usr/bin/env --split-string=python3', 'python3'], ['#!/usr/bin/env -iSnode', 'node'], ['#!/usr/bin/env -vSpython3', 'python3'],
+    ['#!/usr/bin/env -iS node', 'node'], ['#!/usr/bin/env "--split-string=deno run"', 'deno'],
+  ] as const) {
+    expect(sourceInterpreter(line), line).toBe(interpreter);
+    expect(namesSourceInterpreter(line), line).toBe(true);
+  }
+});
+
+test('the interpreter a first line names is the first word that names one, under env as namesSourceInterpreter reads it', () => {
+  expect(sourceInterpreter('#!/usr/bin/env -S -u FOO node')).toBe('node');
+  expect(sourceInterpreter('#!/usr/bin/env NODE_ENV=production python3')).toBe('python3');
+  expect(sourceInterpreter('#!/usr/bin/env -S "deno" run')).toBe('deno');
+  expect(sourceInterpreter('#!/usr/local/bin/python3.12')).toBe('python3.12');
+  for (const line of ['#!/bin/sh', '', '#!/usr/bin/env ruby', '#!/usr/bin/env NODE=node']) expect(sourceInterpreter(line), line).toBeUndefined();
 });
 
 const DEFAULT = '[extend]\nuseDefault = true\n';

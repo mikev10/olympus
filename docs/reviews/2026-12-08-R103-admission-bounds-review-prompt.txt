@@ -1,0 +1,143 @@
+The code under review is in the file
+`2026-12-08-R103-admission-bounds-review-bundle.txt` (SHA-256 ee0350e29c00707bea63db03e687417b3df6e6472679255ab6acf5c8959ee5e3) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the admission checks of a TypeScript service that reads
+files a caller names from the caller's working copy before it accepts a unit
+of work. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime admits a "run" from a request that names files in a person's
+working copy (the "workspace"): a spec and acceptance tests (each a list of
+paths), a verification manifest, a task graph, and optional single files. At
+admission it reads each file through one reader (`readWorkspaceFile`, which
+already holds a file to the workspace as the file system resolves it, to a
+regular file, and to 1 MiB), hashes it, parses the single files, and records
+the hashes. It then takes a snapshot of the base commit (the "base") and
+writes every admitted file into it with the bytes it hashed; every tree the
+run builds is copied from the base. This change bounds a request as a whole:
+at most 256 named files (`ARTIFACTS_MAX_COUNT`) and at most 16 MiB across them
+(`ARTIFACTS_MAX_BYTES`); one file named twice is refused by the identity of
+the file read, not by the spelling of its path; files are read four at a time
+and only the bytes admission parses are kept; and the step that writes the
+admitted files into the base writes each one as it reads it.
+
+It must hold against a capable, motivated party trying to make one request
+spend the host's memory, open files, or disk beyond the stated bounds, to get
+one file admitted under two names, or to have a refused request leave a run
+record or a base behind. Assume no deceptive intent — only that the easiest
+path gets taken.
+
+That party controls the request's fields — every artifact path and how many
+there are (over HTTP the body is at most 64 KiB; `admitRun` and `startRun`
+are also exported and take any value) — and the contents of the working copy:
+file names, sizes, symbolic links, directory junctions, and hard links, all
+inside the workspace. It does not control the components the runtime is wired
+with — the Vault, the workspace store where the base is written, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running
+inside the runtime's own process. Replacing a file between the check and the
+read while the request runs is outside what this code defends.
+
+The invariants at stake:
+
+- Fail closed. A missing required check, an absent capability, an
+  unsupported input, or a shrunken suite is a refusal — never a silent
+  degrade, never a warning that lets the run continue.
+- An agent may not be judged by an artifact it can write. Specs and
+  acceptance tests are hashed before the build and re-verified at every
+  station; the bytes written into the base must be the bytes admission hashed.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. Documentation asserting a control is wired is not
+  evidence that it is.
+
+The mechanisms that matter most:
+
+- The count in `artifactProblems` (`packages/api/src/validate.ts`): what it
+  counts, that it runs before any file is read, and that it answers once.
+- `readArtifacts` (`packages/api/src/run.ts`): the four concurrent readers,
+  the shared running total, when a reader stops, and which bytes are kept.
+- The identity `readWorkspaceFile` returns (`packages/api/src/workspace-file.ts`)
+  — device and file id as bigints from the handle read, the resolved path when
+  the file id is zero — and how `readArtifacts` compares identities across
+  every named file.
+- `overlayArtifacts` (`run.ts`), which writes each file into the base as it
+  reads it, and its caller's discard of the base on any problem it returns.
+
+The commit range also carries one commit that changes only a generated status
+table under `docs/plan/`, which is not in the bundle; nothing of it needs
+review.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+the bound on one file, the rule that a file is inside the workspace, and the
+reader both share, which are R97's; the 64 KiB bound on a request body; a rate
+limit on requests, or a bound across several runs; the content rules for each
+artifact, which are unchanged.
+
+"R97" names an earlier piece of work whose reader this change counts through;
+it means nothing more to you than that. Absent work listed here is not a
+defect.
+
+THE QUESTION
+
+How would you make one request hold more than the stated count or bytes, or
+more memory than a few files' worth at a time, get one file admitted under two
+names, or leave a run record or a base behind after a refusal? And for the
+three new conformance assertions in
+`packages/conformance/src/registry/admission-bounds.ts` and the unit tests:
+which realistic change to admission would leave them passing while a bound or
+the duplicate rule is broken, and which harmless change would make them fail
+or hang, so that weakening them becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

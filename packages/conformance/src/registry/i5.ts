@@ -51,6 +51,7 @@ import { R67_I5, R89_I5 } from './committed-trees.js';
 import { R36B_I5 } from './init.js';
 import { R64_I5 } from './first-run-ready.js';
 import { R97_I5 } from './admission-reads.js';
+import { R103_I5 } from './admission-bounds.js';
 import { R55_I5, R65_I5 } from './startup-key.js';
 import { R29_I5, R69_I5 } from './stacks.js';
 import { R25_ASSERTIONS } from './property.js';
@@ -70,6 +71,7 @@ import { R24_I5 } from './repo-instructions.js';
 import { R53_I5 } from './harness-image.js';
 import { R83_I5 } from './scan-coverage.js';
 import { R85_I5 } from './scan-held.js';
+import { R93_I5 } from './scan-named.js';
 import { R80_I5 } from './scan-reach.js';
 import { R47_I5 } from './scanning.js';
 
@@ -123,6 +125,8 @@ export const I5: InvariantEntry = {
     ...R64_I5,
     // R97: admission reads a run's artifacts only from inside the workspace.
     ...R97_I5,
+    // R103: admission bounds how many artifacts a request names and how many bytes it reads.
+    ...R103_I5,
     ...R55_I5,
     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
     ...R65_I5,
@@ -170,6 +174,8 @@ export const I5: InvariantEntry = {
     ...R83_I5,
     // R85: a scan's coverage is held to what the tree holds, rule by rule and path by path.
     ...R85_I5,
+    // R93: static analysis reads each source file under a name its language rule parses.
+    ...R93_I5,
     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.

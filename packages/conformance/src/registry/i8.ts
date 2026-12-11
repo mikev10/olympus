@@ -6,6 +6,7 @@ import { EXTERNAL_RECONCILIATION_ID, evaluateRegistry, formatReport } from '../k
 import { INVARIANTS, type InvariantEntry, type Registry } from '../kit/types.js';
 import { conformanceRoot, entryDivergence, toPosix, walkFiles, workspacePackages, workspaceRelative } from '../kit/workspace.js';
 import { claimKeys } from './claims.js';
+import { assertEvaluationLoadsNoApplicationCode } from './evaluation.js';
 import { assertReconciliationRefuses } from './reconciliation.js';
 import { CEILING_BEARING_PROBE_CHECK_IS_EXERCISED, CEILING_BEARING_PROBE_HAS_AN_ASSERTION } from './readiness.js';
 import { R28_ASSERTIONS } from './findings.js';
@@ -38,6 +39,14 @@ export const I8: InvariantEntry = {
         if (evaluation.problems.length > 0 || evaluation.counts.missing > 0) {
           throw new Error(`I8: the registry is incomplete\n${formatReport(evaluation)}`);
         }
+      },
+    }),
+    runtime({
+      id: 'I8.registry-evaluation-loads-no-application-code',
+      title:
+        'the registry is evaluated by a process that loads no code a change to an application package could write, in a CI job that runs nothing of the change before it, so no report is rewritten between its hand-over and its reading',
+      run: () => {
+        assertEvaluationLoadsNoApplicationCode();
       },
     }),
     runtime({

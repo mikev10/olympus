@@ -174,7 +174,12 @@ under `packages/conformance/test/registry/`, and writes a report of what
 ran. The second, `test/registry.test.ts`, runs no entry: it evaluates the
 registry once against that report and the other packages' reports, and
 prints the summary. An entry no report says ran and passed against the
-tree as it is now fails there, by name. CI gives the entry files to several
+tree as it is now fails there, by name. It runs under
+`vitest.config.registry.ts`, which loads no application code, so a report
+cannot be rewritten between its run and its reading: a registry module
+imports an application package's types only, and loads anything it runs
+inside its entry's `run` (`I8.registry-evaluation-loads-no-application-code`
+fails otherwise). CI gives the entry files to several
 runners and evaluates in one last job, so a new entry needs no workflow
 change, and a new file under `test/registry/` must be added to a runner's
 list in `.github/workflows/ci.yml` or the registry job refuses its entries.
@@ -240,7 +245,7 @@ type, so omitting one is a compile error.
   registry fails on any. If you need the rule off, the answer is a
   configuration change behind the `gate-change` label, not a comment.
 - The manifests and the test and compiler configuration CI reads (root and
-  per-package `package.json`, `pnpm-workspace.yaml`, per-package
+  per-package `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, per-package
   `tsconfig.json`, any `vitest.config.*`) are protected paths: a change to
   them needs the `gate-change` label, like a change to the workflows or the
   conformance package.

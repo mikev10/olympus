@@ -1,0 +1,131 @@
+The code under review is in the file
+`2026-12-09-issue-399-preflight-unchosen-package-review-bundle.txt` (SHA-256 d74799d34b18121a95e5e1ba385e695b7d028740df692a149cfd19fe42af5220) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a change to the local pre-push check script of a TypeScript
+project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+`scripts/local-check.ts` is a script a contributor (often an automated coding
+agent) runs before pushing. Its `preflight` command runs typecheck, lint, the
+tests of each changed package, and a chosen subset of conformance-registry
+entries: those that can be affected by the change. One step chooses those
+entries. It refuses (fails) when a changed file of the conformance package is
+one no entry is known to reach and no registry id was named on the command
+line; otherwise it passes and prints a note saying what it chose and what it
+did not run. This change does two things. It moves that step's whole decision
+out of `preflight`, which needs git and a registry run and is not exported,
+into a new exported pure function, `chooseEntries`, so the refusal and the
+note can be tested; `preflight` now only gathers the inputs, calls it, and
+runs what it returns. And it adds to the note, through a new `unchosen` field
+of `Choice`, each changed package for which no entry was chosen while another
+changed package chose some, which the note previously left unsaid. To compute
+that per package, `preflight` now passes a per-package map of dependents
+(`reachOf`) where it previously passed one flattened list. What the step runs
+and when it refuses are meant to be unchanged.
+
+It must hold against a capable, motivated party trying to get preflight to pass,
+or to read as having checked a change, when the change was not checked by the
+entries that would catch a defect in it. Assume no deceptive intent — only that
+the easiest path gets taken.
+
+That party controls which files it changes, which registry ids it names on the
+command line, whether it passes the option that runs every reached entry, and
+what it reads from the step's printed note. It does not control the script
+itself, git, the package manager, the registry's own list of ids, or the
+workspace's package list.
+
+The invariants at stake:
+
+- Fail closed. A missing check, a missing capability, an unsupported stack, or a
+  shrunken test suite is a refusal. Never degrade silently, never
+  warn-and-continue.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+- No Greek mythological names appear in code — not in types, paths, config
+  keys, or policy fields.
+
+The mechanisms that matter most:
+
+- `chooseEntries`: whether it refuses and chooses exactly as the code it
+  replaced in `preflight` did, for every input, including the change from one
+  flattened dependents list to the per-package `reachOf` map and its
+  `?? [pkg]` fallback.
+- The `unchosen` computation: whether a package is named as having chosen
+  nothing exactly when no entry was chosen for it, with and without the option
+  that runs every reached entry, and how an id no registry file holds is
+  treated.
+- `choiceNote`: whether every branch says what was and was not run, and whether
+  any input yields a note that reads as more coverage than was run.
+- The new tests: whether each would fail if the behaviour it names were removed,
+  and whether the refusal and the wiring are now held by a test.
+
+EXPLICITLY OUT OF SCOPE FOR THIS CHANGE
+
+Making the step refuse a conformance-only change when the ids named have nothing
+to do with the changed files is not part of this change: the step's refusal
+rule is meant to stay as it was. Testing `preflight` end to end against a real
+git repository and a real registry run is not part of it; only the decision
+was moved under test. Absent work listed here is not a defect.
+
+THE QUESTION
+
+How would a change get through preflight's choosing step, or leave it with a
+note that reads as having checked the change, when the entries that would
+catch a defect in that change were never run? And, for the moved decision and
+its new tests: which realistic edit to `chooseEntries` or to `preflight`'s
+wiring of it would break the refusal or the note while every test still
+passes, and which harmless edit would make a test fail, so that weakening it
+becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
