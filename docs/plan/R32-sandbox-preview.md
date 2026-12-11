@@ -58,7 +58,7 @@ maintainer", and the deliverables say which of them depend on its answer.
 
 ## Deliverables
 
-The first five hold whichever sandbox a view is of.
+The first eight hold whichever sandbox a view is of.
 
 - **A policy grants the preview, and none is implied.** An optional
   `preview` in the policy document. Absent or null, no run may be
@@ -102,6 +102,9 @@ The first five hold whichever sandbox a view is of.
   bundle, no task result, no review and no approval, and it changes no run
   state. Its records enter no rate `outcomes` derives and no status
   `report` or the run's view shows.
+- **A host that cannot open one says so.** On a provider without the
+  operation, the open is refused as unavailable, and the refusal is
+  recorded.
 
 These depend on the first question, and are written for its recommended
 answer:
@@ -128,9 +131,6 @@ answer:
   decided by an approval, a rejection or a cancellation, and when the
   server stops. Each destroys the sandbox, and a read after that is
   refused.
-- **A host that cannot open one says so.** On a provider without the
-  operation, the open is refused as unavailable, and the refusal is
-  recorded.
 
 ## Contract amendments, landed in this unit's pull request
 
@@ -139,7 +139,10 @@ answer:
   sets none, as `planning` is. `PreviewGrant` is
   `{ serve: [string, ...string[]]; port: number; readyWithinMs: number; maxOpenMs: number }`,
   each number a positive integer with a stated most. In
-  `packages/core/src/policy/types.ts`.
+  `packages/core/src/policy/types.ts`. The fields are those the
+  recommended answers to the first two questions need; another answer
+  changes them, and the field's name and its absence meaning "refused"
+  stand either way.
 - **A-R32-03:** `SandboxProvider` gains the optional view operation and its
   request and result types, with the MUSTs above in its comment. In
   `packages/sandbox/src/types.ts`. No key is added to
