@@ -143,7 +143,7 @@ node scripts/unit-status.ts
 | R101 | The policy names the family that reviews | M2 | R9, R14 | **open** |
 | R102 | Driver: a Google model | M2 | P5, P10, P12, P13, R23 | **open** |
 | R103 | Admission bounds how many artifacts a request names and how many bytes it reads | M2 | R97 | done |
-| R104 | An error while admission reads the base is a refusal that leaves nothing behind | M2 | R67 | **open** |
+| R104 | An error while admission reads the base is a refusal that leaves nothing behind | M2 | R67 | done |
 | R105 | Readiness reports a dependency tree in the commit that `create` will refuse | M2 | R67 | **open** |
 | R106 | A task's id and role are held to an alphabet at admission | M2 | R5a | **open** |
 | R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer | M2 | R87 | **open** |

@@ -133,6 +133,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R93.md](R93.md) | D-R93-01: what R93 builds, and what proves it done<br>D-R93-02 to D-R93-05: the choices the entry left open<br>D-R93-06: what was shown failing<br>D-R93-07: review fixes |
 | [R97.md](R97.md) | D-R97-01: what R97 builds, and what proves it done<br>D-R97-02: how far an admitted file's bytes travel<br>D-R97-03 to D-R97-07: the choices the entry left open<br>D-R97-08: what was shown failing, and the one read no assertion reaches<br>D-R97-09: review fixes, and what the review left with an issue |
 | [R103.md](R103.md) | D-R103-01: what R103 builds, and what proves it done<br>D-R103-02 to D-R103-06: the choices the entry left open<br>D-R103-07: R97's control names two files, not one<br>D-R103-08: what was shown failing, and what no assertion reaches<br>D-R103-09: review fixes, and what the review left with an owner |
+| [R104.md](R104.md) | D-R104-01: what R104 builds, and what proves it done<br>D-R104-02: which reads throw on a base the runtime wrote<br>D-R104-03: the four reads the entry does not name<br>D-R104-04: what the refusal is<br>D-R104-05: what was shown failing, and what no assertion reaches<br>D-R104-06: review fixes, and what the review left with an owner |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r45.md](amendment-backlog-after-r45.md) | Amendment: the backlog after R45 |

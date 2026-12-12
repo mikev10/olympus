@@ -100,7 +100,7 @@ import { boundGraph, parseDraftedGraph, seatedRolesOf, type GraphBound, type Sea
 import { suiteBindingProblems } from './verification.js';
 import { propertyAdmissionProblems } from './property.js';
 import { planInstall } from './install.js';
-import { BaseExists, BaseRefusal, basePath, discardRun, existsIn, hashAt, snapshotBase, treeDigest, within, writeFiles, type WorkspaceStore } from './workspace.js';
+import { BaseExists, BaseRefusal, basePath, discardRun, entryIn, existsIn, hashAt, snapshotBase, treeDigest, within, writeFiles, type WorkspaceStore } from './workspace.js';
 
 /** How many paths a refusal names before it counts the rest. */
 const NAMED_TREES = 20;
@@ -1164,7 +1164,15 @@ async function overlayArtifacts(base: string, workspace: string, artifacts: unkn
       problems.push({ path: 'artifacts', code: 'changed', message: `${artifact.path} changed in the workspace while the run was being admitted` });
       continue;
     }
-    const committed = await hashAt(base, artifact.path);
+    // A throw names the artifact it was on, so admission's refusal can say which one the base could not take (R104).
+    const named = async <T>(step: () => Promise<T>): Promise<T> => {
+      try {
+        return await step();
+      } catch (error) {
+        throw new Error(`${artifact.path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      }
+    };
+    const committed = await named(() => hashAt(base, artifact.path));
     if (committed !== null && committed !== artifact.sha256) {
       problems.push({
         path: 'artifacts', code: 'differs-from-commit',
@@ -1172,7 +1180,7 @@ async function overlayArtifacts(base: string, workspace: string, artifacts: unkn
       });
       continue;
     }
-    if (problems.length === 0) await writeFiles(base, [{ path: artifact.path, bytes }]);
+    if (problems.length === 0) await named(() => writeFiles(base, [{ path: artifact.path, bytes }]));
   }
   return problems;
 }
@@ -1242,6 +1250,26 @@ async function hasState(vault: Vault, runId: RunId): Promise<boolean> {
  * commit admission resolved, and an answer for any other commit is refused
  * rather than recorded (I5).
  */
+/** What one read of the base gave admission, or the refusal admission returns because it threw. */
+type BaseRead<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly refusal: Extract<AdmissionOutcome, { reason: 'invalid-request' }> };
+
+/**
+ * One read admission makes of the base it took, before the record (R104,
+ * #400). One that throws discards the run first, so the base is not left on
+ * disk, and is refused at `baseCommit` naming the read and the error: a run
+ * whose base cannot be read is not admitted, and the caller is told why
+ * rather than handed the error (I5).
+ */
+async function readBase<T>(workspaces: WorkspaceStore, runId: RunId, what: string, read: () => Promise<T>): Promise<BaseRead<T>> {
+  try {
+    return { ok: true, value: await read() };
+  } catch (error) {
+    await discardRun(workspaces, runId);
+    const why = error instanceof Error ? error.message : String(error);
+    return { ok: false, refusal: { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'unreadable', message: `the base could not be read to ${what}: ${why}` }] } };
+  }
+}
+
 async function readinessAt(req: RunRequest): Promise<RecordedReadiness> {
   const port = req.readiness ?? null;
   // ScanLevel stops at L2, so no ceiling is below L0 and an L0 run spends no scan.
@@ -1510,9 +1538,13 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
     if (!(error instanceof BaseRefusal)) throw error;
     return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'unreadable', message: error.message }] };
   }
+  // Each read of the base below that throws discards the run and refuses it, naming the read (R104, #400).
+  const fromBase = async <T>(what: string, read: () => Promise<T>): Promise<BaseRead<T>> => readBase(workspaces, req.runId, what, read);
   // The admitted artifacts join the base with the bytes admission hashed: the run is judged by them, and a check
   // runs the acceptance tests over trees built from the base. A committed one must be those bytes (D-R36a-10).
-  const overlaid = await overlayArtifacts(basePath(workspaces, req.runId), req.workspace, admitted.admitted.artifacts);
+  const overlay = await fromBase("write the run's artifacts over it", () => overlayArtifacts(basePath(workspaces, req.runId), req.workspace, admitted.admitted.artifacts));
+  if (!overlay.ok) return overlay.refusal;
+  const overlaid = overlay.value;
   if (overlaid.length > 0) {
     await discardRun(workspaces, req.runId);
     return { ok: false, reason: 'invalid-request', problems: overlaid };
@@ -1520,14 +1552,21 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   // A run's install replaces every directory named as a dependency tree with its own before a check runs
   // (D-R34-04), so what the base holds under one would ship untested, unscanned, and unreviewed. Refused
   // here, by path, after the overlay so an admitted artifact under such a name is refused too (R67, I5).
-  const unjudged = (await dependencyTrees(basePath(workspaces, req.runId), isDependencyTree)).sort();
+  const trees = await fromBase('look for directories named as a dependency tree', () => dependencyTrees(basePath(workspaces, req.runId), isDependencyTree));
+  if (!trees.ok) return trees.refusal;
+  const unjudged = [...trees.value].sort();
   if (unjudged.length > 0) {
     await discardRun(workspaces, req.runId);
     return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'dependency-tree', message: unjudgedTrees(unjudged) }] };
   }
-  baseTreeSha256 = await treeDigest(basePath(workspaces, req.runId));
+  const digest = await fromBase('digest it', () => treeDigest(basePath(workspaces, req.runId)));
+  if (!digest.ok) return digest.refusal;
+  baseTreeSha256 = digest.value;
   // Where the drafters write, in trees copied from the base; a base that already holds it would mix them (R19).
-  if (drafted.length > 0 && (await existsIn(basePath(workspaces, req.runId), `${DRAFT_DIR}/${req.runId}`))) {
+  // Read strictly: a base holding a file or a link where the directory would be is refused, not read as clear (R104, gemini-1).
+  const drafts = drafted.length === 0 ? null : await fromBase('look for the directory its drafts are written in', () => entryIn(basePath(workspaces, req.runId), `${DRAFT_DIR}/${req.runId}`));
+  if (drafts !== null && !drafts.ok) return drafts.refusal;
+  if (drafts?.ok === true && drafts.value) {
     await discardRun(workspaces, req.runId);
     return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'exists', message: `the base commit already holds ${DRAFT_DIR}/${req.runId}, where this run's drafts are written` }] };
   }
@@ -1535,20 +1574,30 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   const supplied = req.artifacts.acceptanceTests === 'draft' ? [] : req.artifacts.acceptanceTests;
   // What the base declares to install is read from its root before anything runs: a lockfile the runtime
   // cannot install, or none granted a registry, is refused here rather than at the base run (R34, D-R34-05).
-  const installable = await planInstall(basePath(workspaces, req.runId), req.components.installers, policy.policy.installRegistries);
+  const installPlan = await fromBase('plan its install', () => planInstall(basePath(workspaces, req.runId), req.components.installers, policy.policy.installRegistries));
+  if (!installPlan.ok) return installPlan.refusal;
+  const installable = installPlan.value;
   if (installable.kind === 'refused') {
     await discardRun(workspaces, req.runId);
     return { ok: false, reason: 'invalid-request', problems: [{ path: 'workspace', code: 'not-installable', message: `workspace: ${installable.reason}` }] };
   }
-  const unbound = await suiteBindingProblems(admitted.admitted.checks, basePath(workspaces, req.runId), supplied, installable.kind === 'install');
+  const bound = await fromBase('bind the suite checks to its test framework', () => suiteBindingProblems(admitted.admitted.checks, basePath(workspaces, req.runId), supplied, installable.kind === 'install'));
+  if (!bound.ok) return bound.refusal;
+  const unbound = [...bound.value];
   // A property check needs the base's property framework, and each of its locked files must register a property (R25, I5).
-  if (unbound.length === 0) unbound.push(...(await propertyAdmissionProblems(admitted.admitted.checks, basePath(workspaces, req.runId))));
+  if (unbound.length === 0) {
+    const properties = await fromBase("read the property checks' registrations", () => propertyAdmissionProblems(admitted.admitted.checks, basePath(workspaces, req.runId)));
+    if (!properties.ok) return properties.refusal;
+    unbound.push(...properties.value);
+  }
   if (unbound.length > 0) {
     await discardRun(workspaces, req.runId);
     return { ok: false, reason: 'invalid-request', problems: unbound };
   }
   // The security checks the base's stack must be scanned with, read from the base like the suite bindings (R17).
-  const set = await adapterSetOf(basePath(workspaces, req.runId), req.components);
+  const detected = await fromBase('detect its stack', () => adapterSetOf(basePath(workspaces, req.runId), req.components));
+  if (!detected.ok) return detected.refusal;
+  const set = detected.value;
   const unscanned = securityProblems(admitted.admitted.checks, { secretScan: req.components.scanners.secretScan, staticAnalysis: set.staticAnalysis });
   if (unscanned.length > 0) {
     await discardRun(workspaces, req.runId);
@@ -1557,7 +1606,9 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   const controls = unavailableControls(set, req.requestedLevel);
   // The target's own instructions, read from the base just taken and never from a workspace, and pinned in the
   // record before anything runs: a later commit changes later runs, never this one (I3, A-R24-03).
-  const instructions = await readRepoInstructions(basePath(workspaces, req.runId));
+  const repoRead = await fromBase('read its repository instructions', () => readRepoInstructions(basePath(workspaces, req.runId)));
+  if (!repoRead.ok) return repoRead.refusal;
+  const instructions = repoRead.value;
   if (!instructions.ok) {
     await discardRun(workspaces, req.runId);
     return { ok: false, reason: 'instructions-refused', refused: instructions.refused };
