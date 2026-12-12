@@ -626,8 +626,8 @@ order between them is settled before any of them is picked up.
 | R28 | Finding outcomes, derived by the runtime ([#109](https://github.com/mikev10/olympus/issues/109)) | M2 | P14, R2, R9, R13b, R19, R29 | — |
 | R29 | Adapter sets beyond TypeScript, Python first ([#113](https://github.com/mikev10/olympus/issues/113)) | M2 | P8, R1, R18, R34 | — |
 | R30 | Hosting-platform integration ([#111](https://github.com/mikev10/olympus/issues/111)) | M3 | R8a, R8b, R22, P10, P11 | `docs/plan/R30-deploy-signals.md` |
-| R31 | Multi-seat review panel ([#112](https://github.com/mikev10/olympus/issues/112)) | M3 | R9, R14, R20 | — |
-| R32 | Policy-granted preview of a running sandbox ([#114](https://github.com/mikev10/olympus/issues/114)) | M3 | P2, P9, P10, P11, P14 | — |
+| R31 | Multi-seat review panel ([#112](https://github.com/mikev10/olympus/issues/112)) | M3 | R9, R14, R20 | `docs/plan/R31-review-panel.md` |
+| R32 | Policy-granted preview of a running sandbox ([#114](https://github.com/mikev10/olympus/issues/114)) | M3 | P2, P9, P10, P11, P14 | `docs/plan/R32-sandbox-preview.md` |
 | R33 | Chat as a trigger source ([#110](https://github.com/mikev10/olympus/issues/110)) | M3 | R22 | — |
 | R34 | Dependencies installed by the runtime from the lockfile ([#40](https://github.com/mikev10/olympus/issues/40)) | M2 | P3, P6, P10, P14, R1, R15 | — |
 | R35 | Runnable release and first-run docs ([#54](https://github.com/mikev10/olympus/issues/54), [#55](https://github.com/mikev10/olympus/issues/55), [#28](https://github.com/mikev10/olympus/issues/28), [#121](https://github.com/mikev10/olympus/issues/121), [#123](https://github.com/mikev10/olympus/issues/123) to [#127](https://github.com/mikev10/olympus/issues/127)) | M2 | P3, P9, R1, R19, R20 | — |
@@ -658,7 +658,7 @@ order between them is settled before any of them is picked up.
 | R58 | A refused run says so, and a spent budget parks at once ([#181](https://github.com/mikev10/olympus/issues/181), [#193](https://github.com/mikev10/olympus/issues/193)) (opens with a contract amendment) | M2 | P4, P9, P13, P14, R37 | — |
 | R59 | Token efficiency is reported, and a regression fails the benchmark ([#196](https://github.com/mikev10/olympus/issues/196)) | M2 | P13, R2, R7 | — |
 | R60 | What code can derive from a draft, code writes and checks ([#195](https://github.com/mikev10/olympus/issues/195), [#210](https://github.com/mikev10/olympus/issues/210)) | M2 | R15, R19, R36b, R37 | — |
-| R61 | One repository map per base commit ([#194](https://github.com/mikev10/olympus/issues/194)) | M2 | R19, R59, R60 | — |
+| R61 | One repository map per base commit ([#194](https://github.com/mikev10/olympus/issues/194), [#432](https://github.com/mikev10/olympus/issues/432)) | M2 | R19, R59, R60 | — |
 | R62 | The base install is reused while the lockfile is unchanged ([#184](https://github.com/mikev10/olympus/issues/184)) | M2 | R29, R34, R57 | — |
 | R63 | Drafted files stay out of the person's tree, and approved tests ship with the change ([#201](https://github.com/mikev10/olympus/issues/201), [#198](https://github.com/mikev10/olympus/issues/198)) | M2 | R15, R19, R36b, R55 | — |
 | R64 | `init` prepares the first run ([#183](https://github.com/mikev10/olympus/issues/183), [#209](https://github.com/mikev10/olympus/issues/209), [#200](https://github.com/mikev10/olympus/issues/200)) | M2 | R17, R26, R35, R36b | — |
@@ -689,7 +689,7 @@ order between them is settled before any of them is picked up.
 | R89 | The install refuses a file where a dependency tree belongs ([#365](https://github.com/mikev10/olympus/issues/365)) | M2 | R43 | — |
 | R90 | The example run grants planning, so `--draft-plan` works on a first run ([#256](https://github.com/mikev10/olympus/issues/256)) | M2 | R5a, R64 | — |
 | R91 | What the test drafter is told about the repository's checks ([#378](https://github.com/mikev10/olympus/issues/378)) | M3 | R44b | — |
-| R92 | The host can name the identity its commits carry ([#370](https://github.com/mikev10/olympus/issues/370)) | M2 | R64 | — |
+| R92 | The host can name the identity its commits carry ([#370](https://github.com/mikev10/olympus/issues/370), [#408](https://github.com/mikev10/olympus/issues/408)) | M2 | R64 | — |
 | R93 | Static analysis reads each source file under a name its language rule parses ([#374](https://github.com/mikev10/olympus/issues/374)) | M2 | R85 | — |
 | R94 | The secret scan reads the bytes of every path it proved ([#375](https://github.com/mikev10/olympus/issues/375)) | M2 | R85 | — |
 | R95 | A scan refuses with a reason where its copy cannot be changed ([#376](https://github.com/mikev10/olympus/issues/376)) | M2 | R85 | — |
@@ -706,6 +706,9 @@ order between them is settled before any of them is picked up.
 | R106 | A task's id and role are held to an alphabet at admission ([#410](https://github.com/mikev10/olympus/issues/410)) | M2 | R5a | — |
 | R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer ([#412](https://github.com/mikev10/olympus/issues/412)) | M2 | R87 | — |
 | R108 | A registry report is evidence that the change it judges did not write ([#413](https://github.com/mikev10/olympus/issues/413)) | M3 | R81 | — |
+| R109 | An error late in admission leaves no base behind, and a removal that fails is not silent ([#431](https://github.com/mikev10/olympus/issues/431)) | M2 | R104 | — |
+| R110 | A plan's reading, its count and its window's close are made at one cutoff ([#435](https://github.com/mikev10/olympus/issues/435)) | M3 | R8b, R30 | — |
+| R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through ([#436](https://github.com/mikev10/olympus/issues/436)) (opens with a contract amendment) | M3 | R30 | — |
 
 ### R1 — Readiness
 
@@ -2703,6 +2706,18 @@ Issue [#112](https://github.com/mikev10/olympus/issues/112). The spine names
 the review panel as M3, and P4 refuses a contract with `requiresPanel: true`
 rather than seating one reviewer. No unit delivered it until this one.
 
+**Spec:** `docs/plan/R31-review-panel.md` (A-R31-01, drafted on
+2026-12-10), which holds the unit's deliverables, its contract amendments,
+its out-of-scope list, its gate paths and its done-when. Nothing in the
+three bullets below is contradicted by the code as read on that date. The
+spec settles what they leave open: the panel is of the review seat and the
+security seat stays one; a policy names each seat's family and the host
+names its driver; each seat is a task of its own, as the security seat
+is; and the combining step is the runtime's own code, which calls no
+model. One thing earlier units leave to "the M3 panel" is not in this
+entry and is not in the spec: a review whose findings gate the line
+(D-P4-07; R9, "Not in this unit"). It waits on a decision.
+
 - `review` seats N reviewers, each graded for independence against every
   author as one seat is today. Composition is declared in policy; families
   are explicit, never inferred.
@@ -2719,6 +2734,19 @@ rather than seating one reviewer. No unit delivered it until this one.
 Issue [#114](https://github.com/mikev10/olympus/issues/114). A person
 reviewing a UI change sees only evidence; P11's probe reaches the sandbox's
 loopback for checks, and no route lets a person reach it.
+
+**Spec:** `docs/plan/R32-sandbox-preview.md` (A-R32-01, drafted on
+2026-12-11), which holds the unit's deliverables, its contract amendments,
+its out-of-scope list, its gate paths and its done-when. One phrase in the
+first bullet below does not survive a reading of the code as it stood on
+that date: a build sandbox and a verify sandbox each live inside the one
+call that started them, and a run waiting on a person has neither. The
+spec has the runtime start a sandbox for the view, in a check's shape,
+over the tree verify judged, and only while the run waits at a gate; the
+command that serves and its port are named in the policy grant. The rest
+of both bullets stands as written, and the spec settles what they leave
+open: reads only, one port, no egress, the token never forwarded, and what
+comes back handed on as inert bytes.
 
 - An API operation opens a read-only view of one port of a running build or
   verify sandbox. Granted per run in policy (default deny), authenticated with
@@ -4084,6 +4112,18 @@ that measurement: its model tier seats a model only as a judge, the
 done-checker and the critic, so no drafter's or builder's tokens are in it
 (A-R61-01).
 
+**Also in this unit ([#432](https://github.com/mikev10/olympus/issues/432), D-A-BL-26):** the composed line's two paid
+files (`packages/api/test/paid/line.paid.test.ts` and `init.paid.test.ts`)
+each print what their run cost, one line in the shape the two driver suites
+print (`[model-cost] file total: <calls> calls, $<cost>`), summed over the
+metered usage readings each file already reads for its assertions. No
+assertion changes and nothing is added to the registry. It rides here
+because this is the open unit about what the line's seats cost, the `init`
+case seats a real model as the spec drafter, the test drafter and the
+builder, which are this unit's three seats, and the unit's pull request
+changes `packages/api` and pays for a labelled run anyway. The saving is
+still claimed against `report` and not against this line.
+
 ### R62 — The base install is reused while the lockfile is unchanged
 
 Issue [#184](https://github.com/mikev10/olympus/issues/184). Each base run and each verify installs the lockfile from
@@ -4958,9 +4998,13 @@ behind) and R105 (a scan that does not say `create` will refuse the
 commit: the refusal itself names the paths; both added on 2026-12-08,
 D-A-BL-23). R107 (the nightly audit's request check, by path: a clean
 report still needs an advisory answer, and what the check cannot see is
-said in its own title; added on 2026-12-09, D-A-BL-24). The M3 units
+said in its own title; added on 2026-12-09, D-A-BL-24). R109 (an error
+late in admission: nothing is admitted, and a directory is left behind;
+added on 2026-12-11, D-A-BL-26). The M3 units
 follow as the dependency table orders them; R108 (a registry report the
-change did not write) is one of them, added on the same day.
+change did not write) is one of them, added on the same day. R110 (a
+plan's reading made at one cutoff) and R111 (who posted a deploy status)
+are two more, both after R30, added on 2026-12-11 (D-A-BL-26).
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
@@ -5483,6 +5527,21 @@ the preview host itself; a different identity per run or per repository.
 
 **Why after the publish:** nothing is refused or wrong without it. A person
 whose preview host rejects the commits has a workaround in the README.
+
+**Also in this unit ([#408](https://github.com/mikev10/olympus/issues/408), D-A-BL-26):** the first of #408's two
+points. When GitHub answers `403` to the tree `integrate` writes and the
+accepted change adds or edits a file under `.github/workflows/`, the
+refusal names the Workflows permission and the files, and keeps GitHub's
+own answer. The change, its tests and both families' reviews of it are on
+the branch `agent/issue-408`. Its pull request (#419) was closed unmerged
+on 2026-12-09: any change under `packages/api` needs a paid run of the
+line's suite to merge, and D-A-BL-24's pull request named this unit as
+where the change goes if it was not to have a run of its own. This unit
+edits the same file and pays for that run anyway, so it carries the change:
+it is taken from that branch, read again against `integrate.ts` as this
+unit leaves it, and held by its tests. #408's second point, whether a
+run is told before `integrate` that its change touches a workflow file, is
+still the maintainer's to decide and is not in this unit.
 
 ### The backlog after R44b: what its review asked that it could not answer
 
@@ -6018,7 +6077,9 @@ naming the Workflows permission) is a small fix to one file,
 sends through a pull request of its own, and no unit owns it. Its second
 point, whether a run is told before `integrate` that its change touches a
 workflow file, is the maintainer's to decide and is placed nowhere until
-it is.
+it is. Since 2026-12-11 the first point rides with R92 (D-A-BL-26): its
+pull request, #419, was closed unmerged, and a change under `packages/api`
+needs a paid run to merge.
 
 ### R106 — A task's id and role are held to an alphabet at admission
 
@@ -6208,3 +6269,256 @@ refused, each failing when its check is deleted; the registry's summary
 states what each counted entry rests on; a fork's run and a
 same-repository run each end as the unit's record says they do; R81's
 assertions pass unloosened; and `node scripts/local-check.ts full` passes.
+
+### The backlog after R89 and R93: two findings in the session's own tooling
+
+Placed on 2026-12-10 by the nightly amendment (D-A-BL-25). Two open issues
+named no unit. Both were filed on 2026-12-09 by review triages, R89's (#423)
+and R93's (#425), neither merged when this was written, and both are about
+the tooling a session runs and not about the runtime. Neither needs a unit,
+so no row is added to the tables.
+
+**Already placed outside these tables:** [#426](https://github.com/mikev10/olympus/issues/426) (preflight prints no note
+when a branch changes only files outside every workspace package, and a
+changed path outside plain ASCII is attributed to no package, because git
+prints it quoted) is maintainer tooling in `scripts/local-check.ts`, as
+#385 and #399 were. It goes through a tooling pull request of its own and
+no unit owns it.
+[#424](https://github.com/mikev10/olympus/issues/424) (the weekly cap on paid runs is held by the `/merge-unit`
+skill's text alone: two sessions can read the ledger at once, the
+`run-driver` label stays on after a failed paid run, the step that adds the
+label again comes before the cap check, a ledger line that cannot be read
+is not a refusal, and a second clone has a ledger of its own) is the
+skill's own file under `.claude/`, which is the maintainer's. It goes
+through a tooling change with its own `D-TOOLING` decision, as the cap
+itself did (D-TOOLING-37), and no unit owns it.
+
+### The backlog after R104 and R30: three review findings, and two issues that ride with a unit
+
+Placed on 2026-12-11 by the nightly amendment (D-A-BL-26). Four open issues
+named no unit. Three were filed on 2026-12-10 by review triages for the next
+backlog amendment: R104's (#429) filed [#431](https://github.com/mikev10/olympus/issues/431), and R30's (#434) filed
+[#435](https://github.com/mikev10/olympus/issues/435) and [#436](https://github.com/mikev10/olympus/issues/436). Neither unit was merged when this was written. Each
+of the three has a unit below. The fourth rides with a unit that is already
+open, and so does one issue an earlier amendment placed outside the tables.
+
+**New units:** R109 ([#431](https://github.com/mikev10/olympus/issues/431)), R110 ([#435](https://github.com/mikev10/olympus/issues/435)), R111 ([#436](https://github.com/mikev10/olympus/issues/436)).
+
+**Joined to an open unit:** [#432](https://github.com/mikev10/olympus/issues/432) (the composed line's paid suite prints no
+cost, so what a labelled run of it spends is not in its log) joins R61,
+whose section says why. [#408](https://github.com/mikev10/olympus/issues/408)'s first point (`integrate` passes on GitHub's
+`403` for a workflow file without naming the Workflows permission) joins
+R92, which edits the same file: D-A-BL-24 sent it through a pull request of
+its own, and that pull request (#419) was closed unmerged.
+
+### R109 — An error late in admission leaves no base behind, and a removal that fails is not silent
+
+Issue [#431](https://github.com/mikev10/olympus/issues/431), found by R104's external review (gemini-4; codex raised the
+removal). R104 makes every read of the base before the admission record a
+refusal that discards the run. Two ways a base is still left on disk are
+not reads of the base. After its last refusal, admission writes to the
+Vault before the record exists: it marks the candidate expired or admitted,
+records a narrowing, records the intent and each rubric, and records the
+admission (`packages/api/src/run.ts`). None of those is wrapped, and the
+expired-candidate branch marks the candidate before it discards, so a throw
+from any of them leaves `admitRun` as an error with the base still in the
+workspace store. Reproduced at triage with a Vault whose `recordAdmission`
+throws. And `discardRun` is one recursive removal
+(`packages/api/src/workspace.ts`) whose rejection nothing catches: where a
+file is held open, as on Windows, the removal's own error replaces the
+outcome admission was returning, and part of the base may remain. A base
+left behind is more than disk: the next `create` under the same run id is
+refused, because a base this admission did not make is never replaced.
+
+What the unit delivers:
+
+- From the moment the base is taken until the admission record is written,
+  a throw discards the run, whatever threw. Whether a Vault error there
+  stays an error or comes back as a refusal that names the store, as R104
+  makes of a read, is decided at start; a new cause on a refusal is a
+  contract amendment first.
+- A throw after the record is as it is now: the run is admitted, and the
+  line's own stations handle it.
+- A removal that fails never replaces the outcome admission was returning.
+  The caller gets that outcome, with the directory that could not be
+  removed named beside it.
+- What removes such a directory later is decided at start, and at least two
+  ways are weighed: a bounded retry, and a check at host start-up that
+  removes a run directory the Vault holds no admission record for.
+  Whichever is chosen never removes the base of an admission still in
+  flight, nor anything of an admitted run.
+- The unit's first check lists every statement between taking the base and
+  the record that can throw, on the tree as R104 leaves it. Each is covered
+  or recorded as unable to throw, and the list is in the unit's decision
+  record.
+- An assertion for each Vault write before the record, failing when its
+  handling is deleted and showing no base is left, and one in which the
+  removal itself fails.
+
+**Out of scope:** the reads of the base, which R104 owns; a throw after the
+admission record; a candidate left spent when the record fails to write,
+which refuses a second run and admits none (A-R22-04); the install store
+(R98); Docker objects (R79); what admission refuses.
+
+**Depends on:** R104, which wraps the reads in the same function.
+
+**Why M2, and after the publish:** it fails closed. Nothing is admitted and
+nothing is spent. What is left is a directory on the host, an error with no
+reason, and a run id that cannot be used again until the directory is
+removed by hand.
+
+**Gate paths:** `packages/conformance/`, for the assertions. A need for any
+other protected path stops the unit.
+
+**Done when:** on the real path, a throw from each Vault write admission
+makes between taking the base and the admission record leaves no base in
+the workspace store and no run state, with nothing provisioned and no model
+called; a removal that fails leaves the caller admission's own outcome with
+the directory named, and that directory is gone after the way the unit
+chose has run; an admission in flight and an admitted run each keep their
+base through it; deleting any of these fails an assertion; R104's
+assertions pass unloosened; every package change has a changeset; and
+`pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### R110 — A plan's reading, its count and its window's close are made at one cutoff
+
+Issue [#435](https://github.com/mikev10/olympus/issues/435), found by R30's external review (codex-2, codex-3). When a
+window is due, `observePlan` reads the run's observations once, reads the
+provider, judges the plan, and writes one `plan-signal` for each entry,
+each in a write of its own (`packages/api/src/observe.ts`). `walkHistory`
+closes the window afterwards. Two things follow. A reading a failed write
+left part-done is finished on the next walk by recording only the entries
+that are absent, and those are judged on what the provider and the store
+hold by then: reproduced at triage on `v2`, where a plan's three checks
+passed on the first walk and had failed by the second, and the window
+closed on one entry read `working` and two read `regressed`. And a delivery
+records its signal inside the intake's serial queue
+(`packages/api/src/intake.ts`), while the walk is a scheduled job that runs
+outside it, so a signal can be recorded after the walk read the store and
+before the close. `outcomes` counts every signal recorded at or before the
+close (`packages/api/src/outcomes.ts`), so that signal is counted and is in
+no plan's reading. On `v2` a plan's entries are read from the provider's
+check runs alone; R30 adds entries read from delivered signals, which is
+where the second case bites.
+
+What the unit delivers:
+
+- One cutoff for each change, shared by the plan's reading, by what
+  `outcomes` counts for the window, and by the close. The route is decided
+  at start, and at least two are weighed: the walk's read, judgement,
+  writes and close for one change are made serial with the delivery of a
+  signal; or the reading names the cutoff it was made at, and the count and
+  the close are held to that cutoff and not to the time the close was
+  written.
+- A reading a failed write left part-done is completed as one reading:
+  every entry judged on the evidence as of one cutoff, or the reading
+  refused and the window left open. It is never finished from newer
+  evidence beside entries judged on older.
+- The store stays append-only. A written `plan-signal` is never rewritten.
+  If the route needs a reader to tell a superseded reading from the current
+  one, that is a field on a record in `packages/vault/src/types.ts` and a
+  contract amendment first.
+- An assertion that delivers a newer failure between a failed write and the
+  retry, and one that changes what the provider reports between the two,
+  each showing the completed reading is one reading; and one that holds a
+  delivery at a barrier after the walk's read and shows it is either in the
+  reading or after the cutoff, never between. Each fails when its handling
+  is deleted.
+
+**Out of scope:** what a plan may name, which R8b and R30 own; how a deploy
+signal is extracted and who posted it (R111); the rollback condition's own
+rule; acting on any signal, which nothing does (D-A-LC-03); how the walk
+finds reversals.
+
+**Depends on:** R8b and R30. The assertions deliver deploy signals, which
+are R30's.
+
+**Why M3:** it is the observation plan's own reading, and the entries a
+delivery can reach are R30's, which is M3. Neither case reads a failure as
+`working` without a failed write or a race, a met rollback condition is
+still recorded from the later evidence, and every record carries its own
+time, so the store shows what happened. What is wrong is that one reading
+can disagree with itself.
+
+**Gate paths:** `packages/conformance/`, for the assertions. A change to
+`packages/vault/src/types.ts` is made only by the amendment named above.
+
+**Done when:** the three assertions above pass on the real walk over a real
+checkout, each failing when its handling is deleted; `outcomes` counts for
+a closed window exactly the signals the cutoff admits; R8b's and R30's
+assertions pass unloosened; every package change has a changeset; and
+`pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### R111 — A deploy signal names who posted it, and a subscription lists the producers it lets through
+
+Issue [#436](https://github.com/mikev10/olympus/issues/436), found by R30's external review (gemini-2). A plan names a
+check by its app and its name, because any app with write access can post a
+check run under any name. R30's `deploy-status` signal carries no such
+identity: its schema is five fields, repository, commit, deployment, state
+and environment (`packages/core/src/trigger/schemas.ts`, A-R30-03), and the
+extractor reads nothing about who created the status
+(`packages/triggers/src/github.ts`). GitHub signs the delivery whoever
+posted it. So anything that can write deployments on the repository can
+post `success` for a granted environment on the merge commit, and a plan
+that names the environment reads `working`. A workflow in the repository is
+one such writer, and a change can add a workflow, which is an agent judged
+by an artifact it can write (I3). The six deliveries R30 captured
+(`docs/proof/r30/deliveries.json`) each carry `creator` and
+`performed_via_github_app` inside the signed body; in all six the second is
+`null`, because a person's token posted them.
+
+**Opens with a contract amendment:** a sixth field on the `deploy-status`
+schema, and a key on a subscription that lists the producers it lets
+through (`packages/core/src/policy/types.ts`, a protected path).
+
+What the unit delivers:
+
+- Its first check captures, with GitHub's signatures, a status posted by a
+  GitHub App as a hosting platform posts one and a status posted by a
+  workflow with its own token, beside the person's-token deliveries R30
+  holds. The field's rule is fixed against those bodies. If a platform's
+  status and a workflow's cannot be told apart from the signed body, the
+  unit stops for the maintainer: the field could not then do what it is
+  for.
+- The extractor reads the producer as a typed field: the app's slug where
+  `performed_via_github_app` is set, otherwise the creator's login, each
+  held to a class and a length. The field says which of the two it is, so a
+  person whose login is an app's slug is not read as that app.
+- A `deploy-status` subscription lists the producers it lets through, as it
+  lists environments. A status from any other producer goes no further, as
+  a status for an environment the subscription does not list goes no
+  further today.
+- The list is required: a `deploy-status` subscription that names no
+  producer is refused where the policy is validated, with a problem that
+  names the key, as one that names no environment is. None is implied (I4).
+- `docs/plan/R22-triggers.md` and `docs/plan/R30-deploy-signals.md` say
+  what the field and the key are, in the same pull request. R30's spec says
+  the creator's login is in no record, since a login is text its owner
+  chose; the field is a value held to a class and a length, as every
+  extracted field is, and that sentence is corrected.
+- An assertion for each rule, failing when the rule is deleted, with the
+  captured bodies as its fixtures.
+
+**Out of scope:** how a plan pins a check to its app, which R8b delivered;
+proving that an app is the platform its slug names, beyond what GitHub
+signs; the `deployment` event; the cutoff a plan is read at (R110); preview
+deploys as evidence.
+
+**Depends on:** R30.
+
+**Why M3, and first after R30:** R30 is M3 and this is its signal. Until it
+lands, a deploy entry in a plan is evidence a change could have written, so
+it is the unit started next once R30 merges, before any plan relies on a
+deploy entry at `L2` or above.
+
+**Gate paths:** `packages/core/src/policy/types.ts` and
+`packages/conformance/`. The pull request carries `gate-change`.
+
+**Done when:** a signed status for a granted environment from a producer
+the subscription does not list records nothing; one from a listed producer
+is recorded with its producer; a person's login equal to a listed app's
+slug is not let through as the app; a subscription with no producer is
+refused at validation; the fixtures are the captured bodies with GitHub's
+signatures; deleting any of these checks fails an assertion; R30's
+assertions pass unloosened; every package change has a changeset; and
+`pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.

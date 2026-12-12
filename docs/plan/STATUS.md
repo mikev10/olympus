@@ -132,7 +132,7 @@ node scripts/unit-status.ts
 | R90 | The example run grants planning, so `--draft-plan` works on a first run | M2 | R5a, R64 | done |
 | R91 | What the test drafter is told about the repository's checks | M3 | R44b | **open** |
 | R92 | The host can name the identity its commits carry | M2 | R64 | **open** |
-| R93 | Static analysis reads each source file under a name its language rule parses | M2 | R85 | **open** |
+| R93 | Static analysis reads each source file under a name its language rule parses | M2 | R85 | done |
 | R94 | The secret scan reads the bytes of every path it proved | M2 | R85 | **open** |
 | R95 | A scan refuses with a reason where its copy cannot be changed | M2 | R85 | **open** |
 | R96 | A delivery refused before it is parsed is answered every time | M2 | — | done |
@@ -148,3 +148,6 @@ node scripts/unit-status.ts
 | R106 | A task's id and role are held to an alphabet at admission | M2 | R5a | **open** |
 | R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer | M2 | R87 | **open** |
 | R108 | A registry report is evidence that the change it judges did not write | M3 | R81 | **open** |
+| R109 | An error late in admission leaves no base behind, and a removal that fails is not silent | M2 | R104 | **open** |
+| R110 | A plan's reading, its count and its window's close are made at one cutoff | M3 | R8b, R30 | **open** |
+| R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through | M3 | R30 | **open** |
