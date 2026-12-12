@@ -30,6 +30,7 @@ import { admitRun, approveStation, cancelRun, rejectDraft, resumeRun, runStandin
 import { imageFor, type BuiltGraph } from '../graph.js';
 import { runReport, type RunReport } from '../report.js';
 import { outcomes, type OutcomeWindow } from '../outcomes.js';
+import { removeDiscarded, type LeftBehind } from '../workspace.js';
 import { dismissFinding, listFindings } from '../findings.js';
 import { telemetryOf, type TelemetryExport } from '../telemetry.js';
 import type { ApproveBody, BugFixIntentBody, CandidateSummary, CandidateView, CreateRunBody, DismissBody, CreatedRun, DeliveryAnswer, DraftView, DriveEnd, ErrorBody, ErrorCode, ReadinessBody, RejectBody, RunEvent, RunView } from './wire.js';
@@ -74,6 +75,12 @@ export interface ApiServerOptions {
  * stays one line: the failure's detail is a model's or a container's output, the layer an adapter's, and a task id
  * the requester's, admitted with no character class (gemini-2).
  */
+/** One line for a directory a discard left that the service's start-up could not remove either (R109). */
+function leftLine(left: LeftBehind): string {
+  const then = left.retried === 'at-host-start' ? 'tried again when the service next starts' : 'remove it by hand';
+  return `a refused run's directory ${left.directory} could not be removed (${left.reason}); ${then}`;
+}
+
 export function attemptLine(runId: RunId, task: TaskId, failure: AttemptFailure): string {
   // eslint-disable-next-line no-control-regex
   const flat = (text: string): string => text.replace(/[\u0000-\u001f\u007f]+/gu, ' ');
@@ -896,6 +903,9 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
 
   return {
     listen: async (port, host) => {
+      // What a discard could not remove is removed before the first request is taken, and what still cannot be is said,
+      // one line each, never passed over (R109, D-R109-04).
+      for (const left of await removeDiscarded(components.workspaces)) options.log?.(leftLine(left));
       // The schedule is the service's: what a stop missed is recorded before the first request is taken (D-A-TF-08).
       scheduler ??= await startSchedules(async () => {
         const loaded = await loadPolicyFile(options.policyFile);

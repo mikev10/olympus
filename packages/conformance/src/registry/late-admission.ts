@@ -1,0 +1,322 @@
+/**
+ * R109 (#431): an error late in admission leaves no base behind, and a
+ * removal that fails is not silent. After its last refusal admission writes
+ * to the Vault before the admission record exists; a throw from any of
+ * those writes left the error and the run's base on disk. And the removal
+ * of a refused run's directory was one call whose own error replaced the
+ * outcome admission was returning, leaving part of the base. Two free
+ * assertions, each failing with its handling removed (I8): one for every
+ * Vault write admission makes between taking the base and the record, and
+ * one in which the removal itself fails, on this host for real, and the
+ * service's start-up removes what was left without touching an admitted
+ * run's base or the base of an admission still in flight.
+ */
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { chmod, lstat, rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import type { AdmissionOutcome, AdmissionReadiness, RunRequest } from '@olympus-ai/api';
+import type { RunId } from '@olympus-ai/core';
+import type { Vault } from '@olympus-ai/vault';
+import { runtime } from '../kit/assert.js';
+import type { LocalAssertion } from '../kit/types.js';
+import { recordingSandbox } from './first-run-ready.js';
+import { drafting } from './drafting.js';
+import { RIG_READINESS, stubDriver, withLine, type LineRig } from './line.js';
+import { candidatePolicy, narrowTo } from './ratchet.js';
+import { issuePolicy, plantCandidate } from './triggers.js';
+
+const api = async () => import('@olympus-ai/api');
+
+const TOKEN = 'conformance-token-of-at-least-thirty-two-chars';
+
+/** The Vault writes admission makes between taking the base and writing the admission record (D-R109-02). */
+type LateWrite = 'markCandidateExpired' | 'markCandidateAdmitted' | 'recordDecision' | 'recordIntent' | 'recordRubric' | 'recordAdmission';
+
+/** `vault`, whose `write` rejects with `error` the first time admission makes it, as a store that cannot be written would. */
+function failing(vault: Vault, write: LateWrite, error: Error, reached: { value: boolean }, before?: () => Promise<void>): Vault {
+  return new Proxy(vault, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== 'function') return value;
+      if (key !== write) return (value as (...a: unknown[]) => unknown).bind(target);
+      return async () => {
+        reached.value = true;
+        if (before !== undefined) await before();
+        throw error;
+      };
+    },
+  });
+}
+
+/** The run's request with `vault` in place of the rig's, everything else as built. */
+function withVault(req: RunRequest, vault: Vault): RunRequest {
+  return { ...req, components: { ...req.components, vault } };
+}
+
+/** The run's directory in the store, which holds its base. */
+function runDirOf(rig: Pick<LineRig, 'workspaces'>, runId: string): string {
+  return join(rig.workspaces.root, runId);
+}
+
+/** Whether nothing is at `path`. Any error but its absence is the assertion's to fail on. */
+async function gone(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+    throw error;
+  }
+}
+
+async function hasState(rig: LineRig): Promise<boolean> {
+  try {
+    await rig.state();
+    return true;
+  } catch (error) {
+    // Loaded here, not at the top: the registry's evaluation loads this module and no application code (D-R81-02).
+    const { isNoRunState } = await import('@olympus-ai/vault');
+    if (isNoRunState(error)) return false;
+    throw error;
+  }
+}
+
+interface Case {
+  readonly write: LateWrite;
+  /** The request whose admission reaches `write`, over components that count every sandbox and every task handed to a driver. */
+  readonly request: (rig: LineRig) => Promise<{ req: RunRequest; provisioned: () => number; asked: () => number }>;
+}
+
+/** A run of the hello fixture under `policy` and `extra`, through a builder that records every request. */
+async function plain(rig: LineRig, extra: Partial<RunRequest> = {}): Promise<{ req: RunRequest; provisioned: () => number; asked: () => number }> {
+  const recording = await recordingSandbox(null);
+  const driver = await stubDriver();
+  const components = await rig.components({ sandbox: recording.sandbox, driver, reviewer: await stubDriver({ family: 'other' }) });
+  const req = await rig.request(components, extra);
+  return { req, provisioned: () => recording.specs.length, asked: () => driver.requests.length };
+}
+
+/** A drafting run: its spec drafted from an intent, so admission records the intent and the spec's rubric first. */
+async function drafted(rig: LineRig): Promise<{ req: RunRequest; provisioned: () => number; asked: () => number }> {
+  const recording = await recordingSandbox(null);
+  const r = await drafting(rig, { sandbox: recording.sandbox });
+  const req = await r.request();
+  const asked = (): number => Object.values(r.drivers).reduce((n, seat) => n + seat.requests.length, 0);
+  return { req, provisioned: () => recording.specs.length, asked };
+}
+
+const CASES: readonly Case[] = [
+  { write: 'recordAdmission', request: (rig) => plain(rig) },
+  { write: 'recordIntent', request: drafted },
+  { write: 'recordRubric', request: drafted },
+  {
+    write: 'markCandidateAdmitted',
+    request: async (rig) => {
+      const candidate = await plantCandidate((await rig.components()).vault, `r109-${rig.runId}`, {});
+      return plain(rig, { policy: await issuePolicy(), candidate });
+    },
+  },
+  {
+    // A collaborator below the kind's narrowBelow narrows the run, which admission records before the admission record (R10).
+    write: 'recordDecision',
+    request: async (rig) => {
+      const candidate = await plantCandidate((await rig.components()).vault, `r109-${rig.runId}`, { authorTrust: 'collaborator', extracted: { repository: 'octo/hello', number: '1', labels: '', authorTrust: 'collaborator' } });
+      return plain(rig, { policy: await candidatePolicy({ builder: narrowTo(1), reviewer: narrowTo(1) }, { issue: 'owner' }), candidate });
+    },
+  },
+  {
+    // A candidate whose window closes while admission works, so it is marked expired when it would be spent (codex-3, R22).
+    write: 'markCandidateExpired',
+    request: async (rig) => {
+      const policy = await issuePolicy();
+      const window = policy.triggers.candidateExpiryMs ?? 0;
+      const recordedAt = Date.now() - window + 2_000;
+      const candidate = await plantCandidate((await rig.components()).vault, `r109-${rig.runId}`, { recordedAt: new Date(recordedAt).toISOString() });
+      const run = await plain(rig, { policy, candidate });
+      // The readiness term is read after every check of the candidate and before it is spent: waiting there takes the window past.
+      const readiness: AdmissionReadiness = {
+        ceilingAt: async (checkout, commit) => {
+          await new Promise((done) => setTimeout(done, Math.max(0, recordedAt + window + 100 - Date.now())));
+          return RIG_READINESS.ceilingAt(checkout, commit);
+        },
+      };
+      return { ...run, req: { ...run.req, readiness } };
+    },
+  },
+];
+
+async function lateWrite(rig: LineRig, c: Case): Promise<void> {
+  const { startRun } = await api();
+  const { req, provisioned, asked } = await c.request(rig);
+  const standIn = new Error(`stand-in: the Vault cannot be written (${c.write})`);
+  const reached = { value: false };
+  let thrown: unknown = null;
+  let outcome: Awaited<ReturnType<typeof startRun>> | null = null;
+  try {
+    outcome = await startRun(withVault(req, failing(req.components.vault, c.write, standIn, reached)));
+  } catch (error) {
+    thrown = error;
+  }
+  if (!reached.value) throw new Error(`R109: admission never made the write ${c.write}, so its failure was not tried: ${JSON.stringify(outcome).slice(0, 600)}`);
+  if (outcome !== null) throw new Error(`I5: a run whose ${c.write} failed came to ${JSON.stringify(outcome).slice(0, 600)}, not the Vault's error`);
+  // The removal succeeded, so the error is the Vault's own, not one in its place (D-R109-03).
+  if (thrown !== standIn) throw new Error(`I5: a run whose ${c.write} failed threw ${thrown instanceof Error ? thrown.message : String(thrown)}, not the Vault's own error`);
+  if (provisioned() !== 0 || asked() !== 0) throw new Error(`I5: a run whose ${c.write} failed provisioned ${String(provisioned())} sandboxes and handed ${String(asked())} tasks to a driver`);
+  if (await hasState(rig)) throw new Error(`I5: a run whose ${c.write} failed left run state behind`);
+  if (!(await gone(runDirOf(rig, rig.runId)))) throw new Error(`I5: a run whose ${c.write} failed left its base on disk`);
+}
+
+export const ADMISSION_LEAVES_NO_BASE_WHEN_A_VAULT_WRITE_THROWS: LocalAssertion = runtime({
+  id: 'I5.admission-leaves-no-base-when-a-vault-write-throws',
+  title:
+    "a Vault write admission makes after taking the run's base and before writing its admission record — marking the candidate expired or admitted, recording a narrowing, the intent, a rubric, or the record itself — that throws leaves the Vault's own error, no base and no run directory in the workspace store, no run state, no sandbox provisioned and no task handed to a driver, where before the base was left on disk (R109, #431)",
+  timeoutMs: 180_000,
+  run: async () => {
+    for (const c of CASES) await withLine(`r109-${c.write}-`, (rig) => lateWrite(rig, c));
+  },
+});
+
+/**
+ * Holds `dir` so that it can be neither renamed nor removed, as a file held
+ * open on Windows holds it, until the returned function lets it go. On
+ * Windows a process whose working directory it is holds it; elsewhere a
+ * directory with no write permission cannot be moved, nor anything in it
+ * removed. Root ignores the permission, so there is no fault to make and
+ * the assertion refuses to pass without one.
+ */
+async function hold(dir: string): Promise<() => Promise<void>> {
+  if (process.platform === 'win32') {
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: dir, stdio: 'ignore' });
+    await once(child, 'spawn');
+    return async () => {
+      const exited = once(child, 'exit');
+      child.kill();
+      await exited;
+    };
+  }
+  if (process.getuid?.() === 0) throw new Error('R109: running as root, which a directory without write permission does not hold, so no removal can be made to fail here');
+  await chmod(dir, 0o500);
+  return () => chmod(dir, 0o700);
+}
+
+/** Starts the service over `rig`'s store and stops it: what it removes at start-up, it removes before it listens. */
+async function startService(rig: LineRig, req: RunRequest): Promise<string[]> {
+  const { createApiServer } = await api();
+  const { writeFile } = await import('node:fs/promises');
+  const policyFile = join(rig.dirs.artifacts, '..', 'policy.yaml');
+  await writeFile(policyFile, '{}');
+  const lines: string[] = [];
+  const server = createApiServer({ components: req.components, token: TOKEN, principal: 'conformance', policyFile, rolesDirectory: rig.roles, log: (line) => lines.push(line) });
+  await server.listen(0, '127.0.0.1');
+  await server.close();
+  return lines;
+}
+
+/** The refusal admission returned, with the directory it could not remove named beside it. */
+async function refusedAndLeft(rig: LineRig): Promise<void> {
+  const { admitRun } = await api();
+  const { req } = await plain(rig, { approvedCostUsd: null });
+  const dir = runDirOf(rig, rig.runId);
+  const holding: { release: (() => Promise<void>) | null } = { release: null };
+  // The readiness term is read after the base is taken and before the cost check refuses the run.
+  const readiness: AdmissionReadiness = {
+    ceilingAt: async (checkout, commit) => {
+      holding.release = await hold(dir);
+      return RIG_READINESS.ceilingAt(checkout, commit);
+    },
+  };
+  let outcome: AdmissionOutcome;
+  try {
+    outcome = await admitRun({ ...req, readiness });
+  } finally {
+    if (holding.release !== null) await holding.release();
+  }
+  if (outcome.ok || outcome.reason !== 'cost-unapproved') {
+    throw new Error(`I5: an unapproved figure whose discard failed came to ${JSON.stringify(outcome).slice(0, 600)}, not the cost-unapproved refusal admission was returning`);
+  }
+  const left = outcome.leftBehind;
+  if (left?.directory === undefined || resolve(left.directory) !== resolve(dir) || left.retried !== 'at-host-start' || left.reason === '') {
+    throw new Error(`I5: a refusal whose discard failed named ${JSON.stringify(left)}, not the run's directory ${dir}, why, and that the service's start-up removes it`);
+  }
+  if (await gone(dir)) throw new Error('R109: the held directory was removed, so the removal did not fail and nothing was tried');
+  if (await hasState(rig)) throw new Error('I5: a refusal whose discard failed left run state behind');
+  // An admitted run in the same store, whose base the start-up removal must leave.
+  const kept = `${rig.runId}-kept` as RunId;
+  const admitted = await admitRun({ ...(await plain(rig)).req, runId: kept });
+  if (!admitted.ok) throw new Error(`R109 control: a run in the same store was refused: ${JSON.stringify(admitted).slice(0, 600)}`);
+  const lines = await startService(rig, req);
+  if (!(await gone(dir))) throw new Error(`I5: the service started and the directory a failed discard left is still at ${dir} (${lines.join('; ')})`);
+  if (await gone(join(runDirOf(rig, kept), 'base'))) throw new Error("I5: the service's start-up removed an admitted run's base");
+}
+
+/** The admission's own error, with the directory it could not remove named beside it; an admission in flight under the same id keeps its base. */
+async function thrownAndLeft(rig: LineRig): Promise<void> {
+  const { admitRun, RunNotDiscarded } = await api();
+  const { req } = await plain(rig);
+  const dir = runDirOf(rig, rig.runId);
+  const standIn = new Error('stand-in: the Vault cannot be written (recordAdmission)');
+  const reached = { value: false };
+  const holding: { release: (() => Promise<void>) | null } = { release: null };
+  let thrown: unknown = null;
+  try {
+    await admitRun(withVault(req, failing(req.components.vault, 'recordAdmission', standIn, reached, async () => {
+      holding.release = await hold(dir);
+    })));
+  } catch (error) {
+    thrown = error;
+  } finally {
+    if (holding.release !== null) await holding.release();
+  }
+  if (!reached.value) throw new Error('R109: admission never wrote its record, so its failure was not tried');
+  if (!(thrown instanceof RunNotDiscarded)) throw new Error(`I5: a run whose record failed and whose discard failed threw ${thrown instanceof Error ? `${thrown.name}: ${thrown.message}` : String(thrown)}, not the admission's error with the directory named`);
+  if (thrown.error !== standIn || thrown.cause !== standIn || !thrown.message.startsWith(standIn.message) || !thrown.message.includes(thrown.leftBehind.directory)) {
+    throw new Error(`I5: the error "${thrown.message}" does not lead with the Vault's own error and name the directory it left`);
+  }
+  if (resolve(thrown.leftBehind.directory) !== resolve(dir) || thrown.leftBehind.retried !== 'at-host-start') {
+    throw new Error(`I5: the error named ${JSON.stringify(thrown.leftBehind)}, not the run's directory ${dir} for the service's start-up to remove`);
+  }
+  // A person removes it by hand, and an admission under the same id takes a base of its own, and is held before its record.
+  await rm(dir, { recursive: true, force: true });
+  let paused: () => void = () => undefined;
+  const atRecord = new Promise<void>((done) => { paused = done; });
+  let go: () => void = () => undefined;
+  const gate = new Promise<void>((done) => { go = done; });
+  const inner = req.components.vault;
+  const held = new Proxy(inner, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== 'function') return value;
+      if (key !== 'recordAdmission') return (value as (...a: unknown[]) => unknown).bind(target);
+      return async (...args: unknown[]) => {
+        paused();
+        await gate;
+        return (value as (...a: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+  const inFlight = admitRun(withVault(req, held));
+  await atRecord;
+  let lines: string[];
+  try {
+    lines = await startService(rig, req);
+  } finally {
+    go();
+  }
+  const outcome = await inFlight;
+  if (!outcome.ok) throw new Error(`I5: the admission in flight while the service started was refused: ${JSON.stringify(outcome).slice(0, 600)} (${lines.join('; ')})`);
+  if (await gone(join(dir, 'base'))) throw new Error("I5: the service's start-up removed the base of an admission in flight under the same run id");
+}
+
+export const A_FAILED_DISCARD_IS_NAMED_AND_REMOVED_AT_HOST_START: LocalAssertion = runtime({
+  id: 'I5.a-failed-discard-is-named-and-removed-at-host-start',
+  title:
+    "where the removal of a refused or failed admission's directory fails, the caller gets admission's own outcome — the refusal it was returning, or its own error leading the message — with the directory named beside it, never the removal's error in its place; the service's start-up removes that directory, and leaves an admitted run's base and the base of an admission in flight under the same run id (R109, #431)",
+  timeoutMs: 120_000,
+  run: async () => {
+    await withLine('r109-refused-left-', refusedAndLeft);
+    await withLine('r109-thrown-left-', thrownAndLeft);
+  },
+});
+
+export const R109_I5: readonly LocalAssertion[] = [ADMISSION_LEAVES_NO_BASE_WHEN_A_VAULT_WRITE_THROWS, A_FAILED_DISCARD_IS_NAMED_AND_REMOVED_AT_HOST_START];

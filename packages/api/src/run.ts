@@ -100,7 +100,7 @@ import { boundGraph, parseDraftedGraph, seatedRolesOf, type GraphBound, type Sea
 import { suiteBindingProblems } from './verification.js';
 import { propertyAdmissionProblems } from './property.js';
 import { planInstall } from './install.js';
-import { BaseExists, BaseRefusal, basePath, discardRun, entryIn, existsIn, hashAt, snapshotBase, treeDigest, within, writeFiles, type WorkspaceStore } from './workspace.js';
+import { BaseExists, BaseRefusal, basePath, discardRun, entryIn, existsIn, hashAt, snapshotBase, treeDigest, within, writeFiles, type LeftBehind, type WorkspaceStore } from './workspace.js';
 
 /** How many paths a refusal names before it counts the rest. */
 const NAMED_TREES = 20;
@@ -415,7 +415,13 @@ export interface AdmittedRun {
   drive(hooks?: DriveHooks): Promise<RunOutcome>;
 }
 
-export type AdmissionOutcome = { readonly ok: true; readonly admitted: AdmittedRun } | Exclude<RunOutcome, { ok: true } | { reason: 'meter-lost' }>;
+/** Every outcome admission refuses a run with. */
+type AdmissionRefusalOutcome = Exclude<RunOutcome, { ok: true } | { reason: 'meter-lost' }>;
+
+export type AdmissionOutcome =
+  | { readonly ok: true; readonly admitted: AdmittedRun }
+  // A refusal made after the base was taken carries, beside its own fields, what its discard could not remove (R109, D-R109-05).
+  | (AdmissionRefusalOutcome & { readonly leftBehind?: LeftBehind });
 
 export type ApprovalOutcome =
   | { readonly ok: true; readonly state: RunState }
@@ -1263,16 +1269,33 @@ type BaseRead<T> = { readonly ok: true; readonly value: T } | { readonly ok: fal
 
 /**
  * One read admission makes of the base it took, before the record (R104,
- * #400). One that throws discards the run first, so the base is not left on
- * disk, and is refused at `baseCommit` naming the read and the error: a run
- * whose base cannot be read is not admitted, and the caller is told why
- * rather than handed the error (I5).
+ * #400). One that throws is refused at `baseCommit` naming the read and the
+ * error, and admission discards the run with the refusal, so the base is not
+ * left on disk: a run whose base cannot be read is not admitted, and the
+ * caller is told why rather than handed the error (I5).
  */
-async function readBase<T>(workspaces: WorkspaceStore, runId: RunId, what: string, read: () => Promise<T>): Promise<BaseRead<T>> {
+/**
+ * Admission's own error, where the run's directory could not then be removed
+ * (R109, D-R109-05). The message leads with the error and names the
+ * directory; `error` and `cause` are the error itself, so the removal's never
+ * stands in its place.
+ */
+export class RunNotDiscarded extends Error {
+  override readonly name: string = 'RunNotDiscarded';
+  readonly error: unknown;
+  readonly leftBehind: LeftBehind;
+  constructor(error: unknown, leftBehind: LeftBehind) {
+    const then = leftBehind.retried === 'at-host-start' ? 'the service removes it when it next starts' : 'remove it by hand';
+    super(`${error instanceof Error ? error.message : String(error)}; and the run's directory ${leftBehind.directory} could not be removed (${leftBehind.reason}): ${then}`, { cause: error });
+    this.error = error;
+    this.leftBehind = leftBehind;
+  }
+}
+
+async function readBase<T>(what: string, read: () => Promise<T>): Promise<BaseRead<T>> {
   try {
     return { ok: true, value: await read() };
   } catch (error) {
-    await discardRun(workspaces, runId);
     const why = error instanceof Error ? error.message : String(error);
     return { ok: false, refusal: { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'unreadable', message: `the base could not be read to ${what}: ${why}` }] } };
   }
@@ -1431,7 +1454,34 @@ function planProblems(req: RunRequest, policy: Policy): RequestProblem[] {
 }
 
 /** Every check admission makes, in order; `admitRun` records whichever refuses. */
+/**
+ * Whether admission holds the run's base: from the moment the base is taken
+ * until the admission record is written. A refusal that discards the base
+ * gives it up first, so nothing discards a directory twice.
+ */
+interface Custody {
+  held: boolean;
+}
+
+/**
+ * Admission, and the one rule over its base (R109, #431): while admission
+ * holds the base, a throw discards the run before it leaves, whatever threw,
+ * and the error stays the error (D-R109-03). After the record a throw is the
+ * line's to handle, as before.
+ */
 async function admission(req: RunRequest): Promise<AdmissionOutcome> {
+  const custody: Custody = { held: false };
+  try {
+    return await admitting(req, custody);
+  } catch (error) {
+    if (!custody.held) throw error;
+    custody.held = false;
+    const left = await discardRun(req.components.workspaces, req.runId);
+    throw left === null ? error : new RunNotDiscarded(error, left);
+  }
+}
+
+async function admitting(req: RunRequest, custody: Custody): Promise<AdmissionOutcome> {
   const problems = [...requestProblems(req), ...storeProblems(req)];
   if (problems.length > 0) return { ok: false, reason: 'invalid-request', problems };
 
@@ -1536,26 +1586,37 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   // refusal that reads it comes before the spend is approved (#145), and it is discarded if admission
   // refuses after it: a refusal leaves nothing behind.
   const { workspaces } = req.components;
+  // Every refusal from here to the record discards the run with it, and names beside it what the removal could not take,
+  // never in its place (R109, D-R109-05).
+  const withoutBase = async <O extends AdmissionRefusalOutcome>(outcome: O): Promise<O & { readonly leftBehind?: LeftBehind }> => {
+    custody.held = false;
+    const left = await discardRun(workspaces, req.runId);
+    return left === null ? outcome : { ...outcome, leftBehind: left };
+  };
   let baseTreeSha256: string;
   try {
     baseTreeSha256 = await snapshotBase(workspaces, req.runId, req.workspace, req.baseCommit);
   } catch (error) {
     // A base this admission did not make is left as it stands (gemini-3).
     if (error instanceof BaseExists) return { ok: false, reason: 'invalid-request', problems: [{ path: 'runId', code: 'exists', message: error.message }] };
-    await discardRun(workspaces, req.runId);
+    // Anything else may have left part of a base, which is this admission's.
+    custody.held = true;
     if (!(error instanceof BaseRefusal)) throw error;
-    return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'unreadable', message: error.message }] };
+    return withoutBase({ ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'unreadable', message: error.message }] });
   }
+  custody.held = true;
   // Each read of the base below that throws discards the run and refuses it, naming the read (R104, #400).
-  const fromBase = async <T>(what: string, read: () => Promise<T>): Promise<BaseRead<T>> => readBase(workspaces, req.runId, what, read);
+  const fromBase = async <T>(what: string, read: () => Promise<T>): Promise<BaseRead<T>> => {
+    const got = await readBase(what, read);
+    return got.ok ? got : { ok: false, refusal: await withoutBase(got.refusal) };
+  };
   // The admitted artifacts join the base with the bytes admission hashed: the run is judged by them, and a check
   // runs the acceptance tests over trees built from the base. A committed one must be those bytes (D-R36a-10).
   const overlay = await fromBase("write the run's artifacts over it", () => overlayArtifacts(basePath(workspaces, req.runId), req.workspace, admitted.admitted.artifacts));
   if (!overlay.ok) return overlay.refusal;
   const overlaid = overlay.value;
   if (overlaid.length > 0) {
-    await discardRun(workspaces, req.runId);
-    return { ok: false, reason: 'invalid-request', problems: overlaid };
+    return withoutBase({ ok: false, reason: 'invalid-request', problems: overlaid });
   }
   // A run's install replaces every directory named as a dependency tree with its own before a check runs
   // (D-R34-04), so what the base holds under one would ship untested, unscanned, and unreviewed. Refused
@@ -1564,8 +1625,7 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   if (!trees.ok) return trees.refusal;
   const unjudged = [...trees.value].sort();
   if (unjudged.length > 0) {
-    await discardRun(workspaces, req.runId);
-    return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'dependency-tree', message: unjudgedTrees(unjudged) }] };
+    return withoutBase({ ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'dependency-tree', message: unjudgedTrees(unjudged) }] });
   }
   const digest = await fromBase('digest it', () => treeDigest(basePath(workspaces, req.runId)));
   if (!digest.ok) return digest.refusal;
@@ -1575,8 +1635,7 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   const drafts = drafted.length === 0 ? null : await fromBase('look for the directory its drafts are written in', () => entryIn(basePath(workspaces, req.runId), `${DRAFT_DIR}/${req.runId}`));
   if (drafts !== null && !drafts.ok) return drafts.refusal;
   if (drafts?.ok === true && drafts.value) {
-    await discardRun(workspaces, req.runId);
-    return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'exists', message: `the base commit already holds ${DRAFT_DIR}/${req.runId}, where this run's drafts are written` }] };
+    return withoutBase({ ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'exists', message: `the base commit already holds ${DRAFT_DIR}/${req.runId}, where this run's drafts are written` }] });
   }
   // Drafted tests are bound at `test-design`, over the base with the draft in it (R19).
   const supplied = req.artifacts.acceptanceTests === 'draft' ? [] : req.artifacts.acceptanceTests;
@@ -1586,8 +1645,7 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   if (!installPlan.ok) return installPlan.refusal;
   const installable = installPlan.value;
   if (installable.kind === 'refused') {
-    await discardRun(workspaces, req.runId);
-    return { ok: false, reason: 'invalid-request', problems: [{ path: 'workspace', code: 'not-installable', message: `workspace: ${installable.reason}` }] };
+    return withoutBase({ ok: false, reason: 'invalid-request', problems: [{ path: 'workspace', code: 'not-installable', message: `workspace: ${installable.reason}` }] });
   }
   const bound = await fromBase('bind the suite checks to its test framework', () => suiteBindingProblems(admitted.admitted.checks, basePath(workspaces, req.runId), supplied, installable.kind === 'install'));
   if (!bound.ok) return bound.refusal;
@@ -1599,8 +1657,7 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
     unbound.push(...properties.value);
   }
   if (unbound.length > 0) {
-    await discardRun(workspaces, req.runId);
-    return { ok: false, reason: 'invalid-request', problems: unbound };
+    return withoutBase({ ok: false, reason: 'invalid-request', problems: unbound });
   }
   // The security checks the base's stack must be scanned with, read from the base like the suite bindings (R17).
   const detected = await fromBase('detect its stack', () => adapterSetOf(basePath(workspaces, req.runId), req.components));
@@ -1608,8 +1665,7 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   const set = detected.value;
   const unscanned = securityProblems(admitted.admitted.checks, { secretScan: req.components.scanners.secretScan, staticAnalysis: set.staticAnalysis });
   if (unscanned.length > 0) {
-    await discardRun(workspaces, req.runId);
-    return { ok: false, reason: 'invalid-request', problems: unscanned };
+    return withoutBase({ ok: false, reason: 'invalid-request', problems: unscanned });
   }
   const controls = unavailableControls(set, req.requestedLevel);
   // The target's own instructions, read from the base just taken and never from a workspace, and pinned in the
@@ -1618,18 +1674,12 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   if (!repoRead.ok) return repoRead.refusal;
   const instructions = repoRead.value;
   if (!instructions.ok) {
-    await discardRun(workspaces, req.runId);
-    return { ok: false, reason: 'instructions-refused', refused: instructions.refused };
+    return withoutBase({ ok: false, reason: 'instructions-refused', refused: instructions.refused });
   }
   // The readiness term, read once every cheaper refusal has passed and before the cost check, so a person
   // approves a figure only for a run the ceiling admits (D-R40-05). A scan that fails refuses admission (I5).
-  let readiness: RecordedReadiness;
-  try {
-    readiness = await readinessAt(req);
-  } catch (error) {
-    await discardRun(workspaces, req.runId);
-    throw error;
-  }
+  // A scan that throws is the custody's to discard (R109).
+  const readiness = await readinessAt(req);
   const now = new Date().toISOString();
   const run: Run = {
     id: req.runId,
@@ -1682,16 +1732,14 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   };
   const refusedControls = admissionRefusal(unrecorded);
   if (refusedControls !== undefined) {
-    await discardRun(workspaces, req.runId);
-    return refusedControls;
+    return withoutBase(refusedControls);
   }
   // Last of the refusals, so a person approves a figure only for a run nothing else refuses (#145, codex-1). The
   // candidate checks after it repeat ones made at the start, at the moment the candidate is spent, so they refuse
   // only a run whose candidate changed while it was admitted.
   if (req.requestedLevel > 0 && req.approvedCostUsd !== worstCase.usd) {
-    await discardRun(workspaces, req.runId);
     const likely = await likelyCost(req.components, worstCase, policy.policy);
-    return { ok: false, reason: 'cost-unapproved', requestedLevel: req.requestedLevel, worstCase: withStartingModels(worstCase, req.components, policy.policy), likely, approvedCostUsd: req.approvedCostUsd };
+    return withoutBase({ ok: false, reason: 'cost-unapproved', requestedLevel: req.requestedLevel, worstCase: withStartingModels(worstCase, req.components, policy.policy), likely, approvedCostUsd: req.approvedCostUsd });
   }
   // Taken last, before the record: a candidate admits one run, and the exclusive mark is what makes it once (A-R22-04).
   // A record that then fails to write leaves the candidate spent, which refuses a second run rather than admitting one.
@@ -1699,12 +1747,10 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   const spentAt = Date.now();
   if (candidate !== null && pastWindow(candidate.candidate, policy.policy, spentAt)) {
     await vault.markCandidateExpired(candidate.candidate.id, new Date(spentAt).toISOString());
-    await discardRun(workspaces, req.runId);
-    return { ok: false, reason: 'candidate-expired', candidate: candidate.candidate.id };
+    return withoutBase({ ok: false, reason: 'candidate-expired', candidate: candidate.candidate.id });
   }
   if (candidate !== null && !(await vault.markCandidateAdmitted(candidate.candidate.id, req.runId))) {
-    await discardRun(workspaces, req.runId);
-    return { ok: false, reason: 'invalid-request', problems: [{ path: 'candidate', code: 'already-admitted', message: `candidate ${candidate.candidate.id} admitted another run, or was dismissed, first` }] };
+    return withoutBase({ ok: false, reason: 'invalid-request', problems: [{ path: 'candidate', code: 'already-admitted', message: `candidate ${candidate.candidate.id} admitted another run, or was dismissed, first` }] });
   }
   // Recorded before the state that carries it, so no narrowed run exists that the record cannot count (D-R10-03).
   if (narrowing.narrowing !== null) {
@@ -1715,6 +1761,8 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   }
   const record: AdmissionRecord = { ...unrecorded, ...(await draftingRecords()) };
   const admission = await vault.recordAdmission(record);
+  // Recorded: the run is admitted, and a throw from here is the line's to handle (R109).
+  custody.held = false;
   const state = await vault.commitRunState(
     {
       runId: req.runId,

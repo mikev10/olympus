@@ -564,6 +564,9 @@ answers only for a key it accepts; one it answers for anybody is refused,
 since it would pass any key.
 A file that names none is accepted, and the host prints that
 `FACTORY_ENDPOINT_KEY` is unchecked.
+Before it listens it removes what a refused run left in the workspace store
+because a file there was held open when the run was refused, and prints one
+line for each directory it still cannot remove.
 Once it listens it prints one line, and stays in the foreground until Ctrl+C:
 
 ```text
