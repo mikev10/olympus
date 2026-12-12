@@ -488,3 +488,70 @@ test('gemini-4: a link with a source extension is a source file the scan must ha
   expect(outcome).toMatchObject({ ok: false, at: 'exec' });
   if (!outcome.ok) expect(outcome.reason).toContain('src/linked.js among them');
 });
+
+// R94: a stand-in that reads as the pinned gitleaks does: 10,000 bytes at a time, matched one read at a time, and a file is not
+// read past a read that starts with an archive's bytes (`detect/directory.go` at v8.21.2). `anywhere` skips a read that holds them anywhere.
+function chunked(anywhere = false): SecurityScanner {
+  const script = [
+    "const fs = require('node:fs'); const path = require('node:path');",
+    "const pattern = /SEEDED-SECRET-[A-Z0-9]{20}/g; const zip = Buffer.from([0x50, 0x4b, 3, 4]); const found = [];",
+    'const walk = (dir) => {',
+    '  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {',
+    '    const file = path.join(dir, entry.name);',
+    '    if (entry.isDirectory()) { walk(file); continue; }',
+    '    if (!entry.isFile()) continue;',
+    "    const rel = path.relative('.', file).split(path.sep).join('/'); const bytes = fs.readFileSync(file); let lines = 0;",
+    '    for (let at = 0; at < bytes.length; at += 10000) {',
+    '      const read = bytes.subarray(at, at + 10000);',
+    `      if (${anywhere ? 'read.includes(zip)' : 'read.subarray(0, 4).equals(zip)'}) break;`,
+    "      const text = read.toString('latin1');",
+    "      for (const m of text.matchAll(pattern)) found.push({ RuleID: 'seeded-secret', File: rel, StartLine: lines + text.slice(0, m.index).split('\\n').length, Secret: m[0] });",
+    "      lines += text.split('\\n').length - 1;",
+    '    }',
+    '  }',
+    '};',
+    "walk('.');",
+    'process.stdout.write(JSON.stringify(found));',
+  ].join('\n');
+  return { ...STAND_IN_SECRET_SCANNER, invocation: () => ['node', '-e', script] };
+}
+const ZIP = 'PK\u0003\u0004';
+
+test('a file the scanner stops reading for its bytes is read in windows, and its findings are reported at its own path and line', async () => {
+  const late = `${'a'.repeat(9_999)}\n${ZIP}\nline three\n${SECRET}\n`;
+  const files = { 'a.txt': 'x\n', 'docs/archive.dat': `${ZIP}\n${SECRET}\n`, 'notes/late.txt': late, 'b.txt': `one\n${SECRET}\n` };
+  const { outcome, trees } = await scanWith(files, chunked());
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(outcome.result.findings?.map((f) => `${f.location.path}:${String(f.location.line)}`).sort()).toEqual(['b.txt:2', 'docs/archive.dat:2', 'notes/late.txt:4']);
+  expect(JSON.stringify(outcome.result)).not.toContain(SCAN_SET_ASIDE_DIR);
+  // Proved under the default rules, moved aside, proved under the pinned rules, cut into windows and proved again, then scanned.
+  expect(trees).toHaveLength(4);
+  expect(trees[3]).toEqual(['a.txt', 'b.txt', `${SCAN_SET_ASIDE_DIR}/000000.000000`, `${SCAN_SET_ASIDE_DIR}/000001.000000`, `${SCAN_SET_ASIDE_DIR}/000001.000001`]);
+});
+
+test('without the windows, a file the scanner stops reading for its bytes is refused naming it, never read as clean', async () => {
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'notes/late.txt': `${'a'.repeat(30_000)}${ZIP}${'b'.repeat(25_000)}\n${SECRET}\n` }, chunked(true));
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) {
+    expect(outcome.reason).toContain('did not report the secret the runtime put at 1 of the 2 paths the tree holds, notes/late.txt among them');
+    expect(outcome.reason).not.toContain(SCAN_SET_ASIDE_DIR);
+  }
+});
+
+test("a link's target text is scanned, and its finding is reported at the link's path", async () => {
+  await mkdir(join(root, 'tree', 'conf'), { recursive: true });
+  await symlink(`TOKEN=${SECRET}`, join(root, 'tree', 'conf', 'key'), 'file');
+  const { outcome, trees } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(outcome.result.findings?.map((f) => `${f.location.path}:${String(f.location.line)}`)).toEqual(['conf/key:1']);
+  expect(JSON.stringify(outcome.result)).not.toContain(SCAN_SET_ASIDE_DIR);
+  expect(trees.at(-1)).toEqual(['a.txt', 'conf/key', `${SCAN_SET_ASIDE_DIR}/link-000000`]);
+});
+
+test("a link's text the rules hide is refused naming the link", async () => {
+  await mkdir(join(root, 'tree'), { recursive: true });
+  await symlink('elsewhere.txt', join(root, 'tree', 'key'), 'file');
+  const { outcome } = await scanWith({ 'a.txt': 'x\n' }, hiding((path) => path.startsWith(SCAN_SET_ASIDE_DIR)), PINNED);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) expect(outcome.reason).toContain('at 1 of the 2 paths the tree holds, key among them');
+});

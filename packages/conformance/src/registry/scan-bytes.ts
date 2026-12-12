@@ -1,0 +1,114 @@
+/**
+ * R94: the secret scan reads the bytes of every path it proved. The pinned
+ * gitleaks reads a file 10,000 bytes at a time and stops reading it at the
+ * first read whose bytes are an archive's, a PDF's or a font's, and it reads
+ * no link. So the runtime's proof at each path is the file's own bytes with
+ * the seeded secret after them, a file the scanner stops reading is cut in
+ * the copy into windows it reads, a link's target text is scanned as a file
+ * of the runtime's naming, and each finding is reported at the file's or
+ * the link's own path and line. A configuration whose allowlist reads the
+ * whole line, which lets text written beside a secret hide it, is refused
+ * where rules are admitted (I5).
+ *
+ * Each row runs the pinned gitleaks image on R80's rigs (`scan-reach.ts`).
+ */
+import { readFile, symlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { CheckSpec } from '@olympus-ai/integrity';
+import { runtime } from '../kit/assert.js';
+import type { LocalAssertion } from '../kit/types.js';
+import { withProvider } from './local-sandbox.js';
+import { nightlyPolicy, recordOn, SECURITY, withNightly } from './nightly.js';
+import { DEFAULT, lay, PAT, scan } from './scan-reach.js';
+
+const api = async () => import('@olympus-ai/api');
+const adapters = async () => import('@olympus-ai/adapters');
+
+const TOKEN_LINE = `TOKEN = '${PAT}'\n`;
+const ZIP = 'PK\u0003\u0004';
+
+const READS_THE_BYTES = runtime({
+  id: 'I5.secret-scan-reads-the-bytes-of-every-path-it-proved',
+  title:
+    "the pinned gitleaks, run by the runtime under its default configuration over a tree that holds a token after a PDF's first bytes, after a font's, after a zip's in a file of four of the scanner's reads, after a zip's at the start of the scanner's second read of a text file, in a plain file, and as the target text of a link, reports each token at the file's or the link's own path and line, with no seeded secret, seeded path or name the runtime gave in the stored result (needs Docker)",
+  timeoutMs: 900_000,
+  run: async () => {
+    const { SCANNERS } = await api();
+    const { SCAN_PROOF_DIR, SCAN_SET_ASIDE_DIR } = await adapters();
+    const proof = SCANNERS.secretScan.proof;
+    if (proof === null) throw new Error('R94: the secret scanner declares no proof');
+    const seed = proof.text.trim().split('=').at(-1) ?? proof.text.trim();
+    await withProvider('conformance-r94-bytes-', async (provider, _dirs, base) => {
+      const tree = await lay(join(base, 'tree'), {
+        'docs/manual.dat': `%PDF-1.4\n${TOKEN_LINE}`,
+        'fonts/face.woff': `wOFF\u0000\u0001\u0000\u0000\n${TOKEN_LINE}`,
+        // A zip's bytes first, then 300 lines: the token is on line 302, past three of the scanner's reads.
+        'data/bundle.dat': `${ZIP}\n${`${'b'.repeat(99)}\n`.repeat(300)}${TOKEN_LINE}`,
+        // A text file whose second read starts with a zip's bytes: the scanner stops reading it there.
+        'notes/late.txt': `${'a'.repeat(9_999)}\n${ZIP}\n${TOKEN_LINE}`,
+        'plain.txt': `x\n${TOKEN_LINE}`,
+      });
+      await symlink(TOKEN_LINE.trim(), join(tree, 'key'), 'file');
+      const scanned = await scan(provider, join(base, 'scratch'), tree, 'secret-scan', null);
+      if (!scanned.ok) throw new Error(`I5: a tree whose tokens sit where the scanner does not read was refused: ${scanned.reason}`);
+      const expected = ['data/bundle.dat:302', 'docs/manual.dat:2', 'fonts/face.woff:2', 'key:1', 'notes/late.txt:3', 'plain.txt:2'];
+      if (JSON.stringify(scanned.at) !== JSON.stringify(expected)) throw new Error(`I5: the scan reported tokens at ${JSON.stringify(scanned.at)}, not at ${JSON.stringify(expected)}`);
+      for (const text of [seed, SCAN_PROOF_DIR, SCAN_SET_ASIDE_DIR]) {
+        if (scanned.stored.includes(text)) throw new Error("I5: the seeded secret, a seeded path or a name the runtime gave is in the stored result");
+      }
+    });
+  },
+});
+
+const LINE_ALLOWLIST_REFUSED = runtime({
+  id: 'I5.secret-scan-line-allowlist-is-refused',
+  title:
+    "a secret-scan configuration with an allowlist whose regexTarget is line, at the top or on a rule of its own, in any key case, is refused naming it at each point rules are admitted: a manifest's check at admission, a policy file's nightly scanner at load, and a nightly scanner of a policy that came by another way before its sandbox is provisioned; the same allowlist reading the secret is admitted at each; and the pinned gitleaks, run under the line allowlist, passes the runtime's proof and does not report a token whose line carries the allowlisted text, which is what the refusal keeps out (needs Docker)",
+  timeoutMs: 600_000,
+  run: async () => {
+    const { securityProblems, SCANNERS, parsePolicyYaml } = await api();
+    const { SECRET_SCAN_IMAGE } = await adapters();
+    const allowlist = (target: string): string => `${DEFAULT}\n[allowlist]\n${target}regexes = ['''ok-skip''']\n`;
+    const line = allowlist('regexTarget = "line"\n');
+    const secret = allowlist('');
+    const onRule = `${DEFAULT}\n[[rules]]\nid = "myco-token"\nregex = '''MYCO-[0-9]{12}'''\n[[rules.allowlists]]\nREGEXTARGET = "line"\nregexes = ['''x''']\n`;
+    const check = (config: string): CheckSpec[] => [{ id: 'secret-scan', kind: 'secret-scan', image: SECRET_SCAN_IMAGE, config, required: true, timeoutMs: 120_000 }];
+    const scanners = { secretScan: SCANNERS.secretScan, staticAnalysis: null };
+    for (const config of [line, line.replace('[allowlist]', '[ALLOWLIST]'), onRule]) {
+      const refused = securityProblems(check(config), scanners);
+      if (refused.length !== 1 || refused[0]?.path !== 'manifest.checks[0].config' || !refused[0].message.includes('regexTarget = "line"')) {
+        throw new Error(`I5: admission said ${JSON.stringify(refused)} of a configuration whose allowlist reads the whole line`);
+      }
+    }
+    const admitted = securityProblems(check(secret), scanners);
+    if (admitted.length !== 0) throw new Error(`I5: admission refused an allowlist that reads the secret: ${JSON.stringify(admitted)}`);
+
+    const example = (await readFile(new URL('../../../../examples/policy.yaml', import.meta.url))).toString('utf8');
+    if (!/^triggers:\n/mu.test(example)) throw new Error('R94: the example policy has no triggers block to extend');
+    for (const [config, loads] of [[line, false], [onRule, false], [secret, true]] as const) {
+      const block = `triggers:\n  nightly:\n    advisoryHost: registry.npmjs.org\n    scanners:\n    - { kind: secret-scan, config: ${JSON.stringify(config)} }\n`;
+      const loaded = parsePolicyYaml(Buffer.from(example.replace(/^triggers:\n/mu, block)));
+      if (loaded.ok !== loads) throw new Error(`I5: a policy file whose nightly secret scan pins ${JSON.stringify(config)} ${loaded.ok ? 'loaded' : `was refused: ${loaded.message}`}`);
+      if (!loaded.ok && !loaded.message.includes('triggers.nightly.scanners[0].config')) throw new Error(`I5: the refusal does not name the scanner's rules: ${loaded.message}`);
+    }
+
+    await withNightly('r94-line-', { stdout: '', exitCode: 0 }, async ({ vault, intake, sandbox }) => {
+      const policy = await nightlyPolicy({ scanners: [{ kind: 'secret-scan', config: line }], advisoryHost: 'registry.npmjs.org' });
+      await intake.fire(policy, SECURITY, '2026-11-02');
+      const record = await recordOn(vault, 'security', '2026-11-02');
+      const refusal = record.outcome.kind === 'refused' ? record.outcome.refusals.find((r) => r.part === 'secret-scan') : undefined;
+      if (refusal?.detail.includes('regexTarget = "line"') !== true) throw new Error(`I5: a sweep's secret scan whose allowlist reads the whole line was not refused for it: ${JSON.stringify(record.outcome)}`);
+      if (sandbox.provisioned.some((p) => p.spec.image === SECRET_SCAN_IMAGE)) throw new Error('I5: a sandbox was provisioned for a scan whose rules were refused');
+    });
+
+    // What the refusal keeps out: the pinned image honours the allowlist, and the proof, whose lines carry no such text, cannot see it.
+    await withProvider('conformance-r94-line-', async (provider, _dirs, base) => {
+      const tree = await lay(join(base, 'tree'), { 'a.txt': `TOKEN = '${PAT}' # ok-skip\n`, 'b.txt': TOKEN_LINE });
+      const hidden = await scan(provider, join(base, 'scratch'), tree, 'secret-scan', line);
+      if (!hidden.ok) throw new Error(`R94: the pinned gitleaks under a line allowlist was refused, so it no longer shows the hole: ${hidden.reason}`);
+      if (JSON.stringify(hidden.paths) !== JSON.stringify(['b.txt'])) throw new Error(`R94: under a line allowlist the pinned gitleaks reported ${JSON.stringify(hidden.paths)}, not b.txt alone`);
+    });
+  },
+});
+
+export const R94_I5: readonly LocalAssertion[] = [READS_THE_BYTES, LINE_ALLOWLIST_REFUSED];

@@ -84,11 +84,15 @@ export interface SecurityScanner {
    * (codex-3). One file is at the root and the rest are under one directory,
    * one for each source extension, so rules that skip a subdirectory or a
    * kind of source skip a seed (R83). They are laid in a tree of the
-   * runtime's own beside the same secret at the path of every file the
-   * scanned copy holds, so the copy holds no seed and no finding of the
-   * runtime's is in its report (R85).
+   * runtime's own beside the same secret after the bytes of every file the
+   * scanned copy holds, at its path, so the copy holds no seed and no
+   * finding of the runtime's is in its report (R85, R94). `read` is how many
+   * bytes of a file the scanner reads, and judges the type of, at a time: a
+   * file it stops reading for its bytes is cut in the copy into windows of
+   * one read each (R94). A wrong value is refused by the proof, never
+   * trusted.
    */
-  readonly proof: { readonly files: readonly string[]; readonly text: string; readonly fingerprint: string } | null;
+  readonly proof: { readonly files: readonly string[]; readonly text: string; readonly fingerprint: string; readonly read: number } | null;
   /**
    * The files `stdout` reports as scanned, as the tree names them, or
    * undefined when the report does not say; null for a scanner whose report
@@ -169,6 +173,22 @@ function ruleList(value: unknown): 'none' | 'malformed' | 'some' {
 }
 
 /**
+ * Whether a table whose keys are folded to lower case holds an allowlist,
+ * under `allowlist` or in `allowlists`, whose `regexTarget` is `line` in any
+ * case, or one whose keys differ only in case, which gitleaks reads as one
+ * (R94, D-R94-04).
+ */
+function readsLines(table: Record<string, unknown>): boolean {
+  const many: unknown = table.allowlists;
+  const lists: unknown[] = [table.allowlist, ...(Array.isArray(many) ? (many as unknown[]) : [many])];
+  return lists.some((list) => {
+    if (!isTable(list)) return false;
+    const keys = folded(list);
+    return keys === undefined || (typeof keys.regextarget === 'string' && keys.regextarget.toLowerCase() === 'line');
+  });
+}
+
+/**
  * A gitleaks configuration's rules: the image's default set, which it must
  * extend with `[extend] useDefault = true`, and any `[[rules]]` of its own
  * beside them. With neither, gitleaks 8.21.2 exits 0 with `[]` over any tree
@@ -196,6 +216,9 @@ export function gitleaksRulesProblem(config: string): string | null {
   const defaults = new Set(SECRET_SCAN_DEFAULT_RULES);
   const replaced = (Array.isArray(own) ? own : []).map((rule: unknown) => (isTable(rule) ? rule.id : undefined)).find((id) => typeof id === 'string' && defaults.has(id));
   if (typeof replaced === 'string') return `hold a rule under the id of the default rule ${replaced}, which replaces it, so nothing shows the default set finds what that rule reports`;
+  if (readsLines(top) || (Array.isArray(own) && own.some((rule) => isTable(rule) && readsLines(rule)))) {
+    return 'hold an allowlist with `regexTarget = "line"`, which lets text written beside a secret hide it, as an inline marker the runtime does not honour would';
+  }
   if (isTable(document.extend) && document.extend.useDefault === true) return null;
   return rules === 'some' ? 'do not extend the default set, so nothing shows they can find a secret' : 'hold no rule and do not extend the default set';
 }
@@ -484,7 +507,8 @@ export function derivedText(label: string, alphabet: string, length: number): st
  * the same scan twice (D-R80-02).
  */
 const PROOF_TOKEN = ['ghp', derivedText('secret-scan proof', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 36)].join('_');
-const SECRET_PROOF = Object.freeze({ files: SCAN_PROOF_FILES, text: `TOKEN=${PROOF_TOKEN}\n`, fingerprint: secretFingerprint('github-pat', PROOF_TOKEN) });
+/** gitleaks 8.21.2 reads a file 10,000 bytes at a time and stops at the first read whose type is an application's (`detect/directory.go`, R94). */
+const SECRET_PROOF = Object.freeze({ files: SCAN_PROOF_FILES, text: `TOKEN=${PROOF_TOKEN}\n`, fingerprint: secretFingerprint('github-pat', PROOF_TOKEN), read: 10_000 });
 
 /**
  * gitleaks over the tree. `--config` always names the runtime's file, since
