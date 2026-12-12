@@ -100,7 +100,7 @@ import { boundGraph, parseDraftedGraph, seatedRolesOf, type GraphBound, type Sea
 import { suiteBindingProblems } from './verification.js';
 import { propertyAdmissionProblems } from './property.js';
 import { planInstall } from './install.js';
-import { BaseExists, BaseRefusal, basePath, discardRun, entryIn, existsIn, hashAt, snapshotBase, treeDigest, within, writeFiles, type LeftBehind, type WorkspaceStore } from './workspace.js';
+import { BaseExists, BaseRefusal, basePath, discardRun, entryIn, existsIn, hashAt, snapshotBase, takenAt, treeDigest, within, writeFiles, type LeftBehind, type Taken, type WorkspaceStore } from './workspace.js';
 
 /** How many paths a refusal names before it counts the rest. */
 const NAMED_TREES = 20;
@@ -1457,10 +1457,13 @@ function planProblems(req: RunRequest, policy: Policy): RequestProblem[] {
 /**
  * Whether admission holds the run's base: from the moment the base is taken
  * until the admission record is written. A refusal that discards the base
- * gives it up first, so nothing discards a directory twice.
+ * gives it up first, so nothing discards a directory twice. `taken` is what
+ * admission made, read as it took it, and the only directory a discard of
+ * this admission moves; null until it is read (codex-1, gemini-1).
  */
 interface Custody {
   held: boolean;
+  taken: Taken | null;
 }
 
 /**
@@ -1470,13 +1473,13 @@ interface Custody {
  * line's to handle, as before.
  */
 async function admission(req: RunRequest): Promise<AdmissionOutcome> {
-  const custody: Custody = { held: false };
+  const custody: Custody = { held: false, taken: null };
   try {
     return await admitting(req, custody);
   } catch (error) {
     if (!custody.held) throw error;
     custody.held = false;
-    const left = await discardRun(req.components.workspaces, req.runId);
+    const left = await discardRun(req.components.workspaces, req.runId, custody.taken);
     throw left === null ? error : new RunNotDiscarded(error, left);
   }
 }
@@ -1590,7 +1593,7 @@ async function admitting(req: RunRequest, custody: Custody): Promise<AdmissionOu
   // never in its place (R109, D-R109-05).
   const withoutBase = async <O extends AdmissionRefusalOutcome>(outcome: O): Promise<O & { readonly leftBehind?: LeftBehind }> => {
     custody.held = false;
-    const left = await discardRun(workspaces, req.runId);
+    const left = await discardRun(workspaces, req.runId, custody.taken);
     return left === null ? outcome : { ...outcome, leftBehind: left };
   };
   let baseTreeSha256: string;
@@ -1601,10 +1604,12 @@ async function admitting(req: RunRequest, custody: Custody): Promise<AdmissionOu
     if (error instanceof BaseExists) return { ok: false, reason: 'invalid-request', problems: [{ path: 'runId', code: 'exists', message: error.message }] };
     // Anything else may have left part of a base, which is this admission's.
     custody.held = true;
+    custody.taken = await takenAt(workspaces, req.runId);
     if (!(error instanceof BaseRefusal)) throw error;
     return withoutBase({ ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'unreadable', message: error.message }] });
   }
   custody.held = true;
+  custody.taken = await takenAt(workspaces, req.runId);
   // Each read of the base below that throws discards the run and refuses it, naming the read (R104, #400).
   const fromBase = async <T>(what: string, read: () => Promise<T>): Promise<BaseRead<T>> => {
     const got = await readBase(what, read);

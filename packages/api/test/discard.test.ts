@@ -13,10 +13,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RunId } from '@olympus-ai/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { discardRun, removeDiscarded, type WorkspaceStore } from '../src/workspace.js';
+import { discardRun, removeDiscarded, takenAt, type WorkspaceStore } from '../src/workspace.js';
 
 /** How many more renames, and removals of a path under `.discarded`, fail as a held file fails them. */
-const fault = vi.hoisted(() => ({ renames: 0, removals: 0 }));
+const fault = vi.hoisted(() => ({ renames: 0, removals: 0, renameCalls: 0, beforeRename: null as ((call: number) => Promise<void>) | null }));
 
 function held(): Error {
   return Object.assign(new Error('EBUSY: resource busy or locked (injected)'), { code: 'EBUSY' });
@@ -27,6 +27,8 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return {
     ...actual,
     rename: async (...args: Parameters<typeof actual.rename>) => {
+      fault.renameCalls += 1;
+      if (fault.beforeRename !== null) await fault.beforeRename(fault.renameCalls);
       if (fault.renames > 0) {
         fault.renames -= 1;
         throw held();
@@ -44,6 +46,8 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 
 const RUN = 'r109-run' as RunId;
+/** More failures than any move retries. */
+const ATTEMPTS_ALL = 10;
 let root: string;
 let store: WorkspaceStore;
 
@@ -52,11 +56,14 @@ beforeEach(async () => {
   store = { root, user: { uid: 0, gid: 0 } };
   fault.renames = 0;
   fault.removals = 0;
+  fault.renameCalls = 0;
+  fault.beforeRename = null;
 });
 
 afterEach(async () => {
   fault.renames = 0;
   fault.removals = 0;
+  fault.beforeRename = null;
   await realRm(root, { recursive: true, force: true });
 });
 
@@ -66,6 +73,31 @@ async function runWithBase(): Promise<string> {
   await mkdir(join(dir, 'base', 'src'), { recursive: true });
   await writeFile(join(dir, 'base', 'src', 'a.ts'), 'export {};\n');
   return dir;
+}
+
+/** What admission took, as it records it when it takes the base. */
+async function discard(): Promise<Awaited<ReturnType<typeof discardRun>>> {
+  return discardRun(store, RUN, await takenAt(store, RUN));
+}
+
+/** A person removes the run's directory by hand, and an admission of the same id takes a base of its own. */
+async function replaced(): Promise<void> {
+  const dir = join(root, RUN);
+  await realRm(dir, { recursive: true, force: true });
+  await mkdir(join(dir, 'base', 'src'), { recursive: true });
+  await writeFile(join(dir, 'base', 'src', 'b.ts'), 'export {};\n');
+}
+
+/** Whether the directory at the run's path is the replacement, whole. */
+async function replacementKept(): Promise<boolean> {
+  return exists(join(root, RUN, 'base', 'src', 'b.ts'));
+}
+
+async function copies(): Promise<string[]> {
+  return readdir(join(root, '.discarded')).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  });
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -79,19 +111,19 @@ describe('discardRun', () => {
   test('a hold that ends within the retry: nothing is left, and nothing is said', async () => {
     const dir = await runWithBase();
     fault.renames = 2;
-    expect(await discardRun(store, RUN)).toBeNull();
+    expect(await discard()).toBeNull();
     expect(await exists(dir)).toBe(false);
     expect(fault.renames).toBe(0);
   });
 
   test('nothing to discard is not a failure', async () => {
-    expect(await discardRun(store, RUN)).toBeNull();
+    expect(await discard()).toBeNull();
   });
 
   test('a copy that cannot be removed once moved aside is named, and the run id is free at once', async () => {
     const dir = await runWithBase();
     fault.removals = 1;
-    const left = await discardRun(store, RUN);
+    const left = await discard();
     expect(left).not.toBeNull();
     expect(left?.retried).toBe('at-host-start');
     expect(left?.directory.startsWith(join(root, '.discarded'))).toBe(true);
@@ -106,7 +138,7 @@ describe('discardRun', () => {
   test('a directory that cannot be moved is left whole, recorded, and removed once it can be', async () => {
     const dir = await runWithBase();
     fault.renames = 5;
-    const left = await discardRun(store, RUN);
+    const left = await discard();
     expect(left).toEqual({ directory: dir, reason: expect.stringContaining('EBUSY') as unknown, retried: 'at-host-start' });
     // Nothing of it was removed: its base is whole, so no other admission of the id can take it (BaseExists).
     expect(await exists(join(dir, 'base', 'src', 'a.ts'))).toBe(true);
@@ -119,10 +151,85 @@ describe('discardRun', () => {
     const dir = join(root, RUN);
     await mkdir(dir, { recursive: true });
     fault.renames = 5;
-    const left = await discardRun(store, RUN);
+    const left = await discard();
     expect(left).toEqual({ directory: dir, reason: expect.stringContaining('EBUSY') as unknown, retried: 'by-hand' });
     expect(await removeDiscarded(store)).toEqual([]);
     expect(await exists(dir)).toBe(true);
+  });
+});
+
+describe('a directory made again under the same run id (codex-1, codex-2, gemini-1)', () => {
+  test('before the discard: left alone', async () => {
+    await runWithBase();
+    const taken = await takenAt(store, RUN);
+    await replaced();
+    expect(await discardRun(store, RUN, taken)).toBeNull();
+    expect(await replacementKept()).toBe(true);
+    expect(await copies()).toEqual([]);
+  });
+
+  test('while the move is retried: not moved', async () => {
+    await runWithBase();
+    fault.renames = 1;
+    fault.beforeRename = async (call) => { if (call === 1) await replaced(); };
+    expect(await discard()).toBeNull();
+    expect(await replacementKept()).toBe(true);
+    expect(await copies()).toEqual([]);
+  });
+
+  test('after the last move failed: not recorded, so the start-up never takes it', async () => {
+    await runWithBase();
+    fault.renames = 5;
+    fault.beforeRename = async (call) => { if (call === 5) await replaced(); };
+    expect(await discard()).toBeNull();
+    expect(await copies()).toEqual([]);
+    fault.beforeRename = null;
+    expect(await removeDiscarded(store)).toEqual([]);
+    expect(await replacementKept()).toBe(true);
+  });
+
+  test('between the check and the move: put back', async () => {
+    await runWithBase();
+    fault.beforeRename = async (call) => { if (call === 1) await replaced(); };
+    expect(await discard()).toBeNull();
+    expect(await replacementKept()).toBe(true);
+    expect(await copies()).toEqual([]);
+  });
+
+  test('moved, and not put back: kept from the sweep and named for a person', async () => {
+    await runWithBase();
+    fault.beforeRename = async (call) => {
+      if (call === 1) await replaced();
+      if (call === 2) fault.renames = ATTEMPTS_ALL;
+    };
+    const left = await discard();
+    expect(left?.retried).toBe('by-hand');
+    expect(left?.directory.startsWith(join(root, '.discarded'))).toBe(true);
+    fault.renames = 0;
+    fault.beforeRename = null;
+    expect(await removeDiscarded(store)).toEqual([expect.objectContaining({ directory: left?.directory, retried: 'by-hand' })]);
+    expect(await exists(join(left?.directory ?? '', 'base', 'src', 'b.ts'))).toBe(true);
+  });
+
+  test('at the start-up, while its move is retried: not taken', async () => {
+    await runWithBase();
+    fault.renames = 5;
+    expect((await discard())?.retried).toBe('at-host-start');
+    fault.renames = 1;
+    fault.beforeRename = async (call) => { if (call === 6) await replaced(); };
+    expect(await removeDiscarded(store)).toEqual([]);
+    expect(await replacementKept()).toBe(true);
+    expect(await copies()).toEqual([]);
+  });
+
+  test('at the start-up, between its check and its move: put back', async () => {
+    await runWithBase();
+    fault.renames = 5;
+    expect((await discard())?.retried).toBe('at-host-start');
+    fault.beforeRename = async (call) => { if (call === 6) await replaced(); };
+    expect(await removeDiscarded(store)).toEqual([]);
+    expect(await replacementKept()).toBe(true);
+    expect(await copies()).toEqual([]);
   });
 });
 
@@ -130,7 +237,7 @@ describe('removeDiscarded', () => {
   test('a recorded directory made again since, under the same run id, is not taken for it', async () => {
     const dir = await runWithBase();
     fault.renames = 5;
-    expect((await discardRun(store, RUN))?.retried).toBe('at-host-start');
+    expect((await discard())?.retried).toBe('at-host-start');
     // A person removes it, and an admission of the same id takes a base of its own.
     await realRm(dir, { recursive: true, force: true });
     await runWithBase();
@@ -143,7 +250,7 @@ describe('removeDiscarded', () => {
   test('a recorded directory whose base was made again since is not taken for it', async () => {
     const dir = await runWithBase();
     fault.renames = 5;
-    expect((await discardRun(store, RUN))?.retried).toBe('at-host-start');
+    expect((await discard())?.retried).toBe('at-host-start');
     await realRm(join(dir, 'base'), { recursive: true, force: true });
     await mkdir(join(dir, 'base'));
     expect(await removeDiscarded(store)).toEqual([]);
@@ -153,7 +260,7 @@ describe('removeDiscarded', () => {
   test('a recorded directory still held is said again, and kept for the next start', async () => {
     const dir = await runWithBase();
     fault.renames = 5;
-    await discardRun(store, RUN);
+    await discard();
     fault.renames = 5;
     const left = await removeDiscarded(store);
     expect(left).toEqual([{ directory: dir, reason: expect.stringContaining('EBUSY') as unknown, retried: 'at-host-start' }]);
