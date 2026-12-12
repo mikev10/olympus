@@ -658,7 +658,7 @@ order between them is settled before any of them is picked up.
 | R58 | A refused run says so, and a spent budget parks at once ([#181](https://github.com/mikev10/olympus/issues/181), [#193](https://github.com/mikev10/olympus/issues/193)) (opens with a contract amendment) | M2 | P4, P9, P13, P14, R37 | — |
 | R59 | Token efficiency is reported, and a regression fails the benchmark ([#196](https://github.com/mikev10/olympus/issues/196)) | M2 | P13, R2, R7 | — |
 | R60 | What code can derive from a draft, code writes and checks ([#195](https://github.com/mikev10/olympus/issues/195), [#210](https://github.com/mikev10/olympus/issues/210)) | M2 | R15, R19, R36b, R37 | — |
-| R61 | One repository map per base commit ([#194](https://github.com/mikev10/olympus/issues/194), [#432](https://github.com/mikev10/olympus/issues/432)) | M2 | R19, R59, R60 | — |
+| R61 | One repository map per base commit ([#194](https://github.com/mikev10/olympus/issues/194), [#432](https://github.com/mikev10/olympus/issues/432)) | M2 | R19, R59, R60 | `docs/plan/R61-repository-map.md` |
 | R62 | The base install is reused while the lockfile is unchanged ([#184](https://github.com/mikev10/olympus/issues/184)) | M2 | R29, R34, R57 | — |
 | R63 | Drafted files stay out of the person's tree, and approved tests ship with the change ([#201](https://github.com/mikev10/olympus/issues/201), [#198](https://github.com/mikev10/olympus/issues/198)) | M2 | R15, R19, R36b, R55 | — |
 | R64 | `init` prepares the first run ([#183](https://github.com/mikev10/olympus/issues/183), [#209](https://github.com/mikev10/olympus/issues/209), [#200](https://github.com/mikev10/olympus/issues/200)) | M2 | R17, R26, R35, R36b | — |
@@ -4096,6 +4096,20 @@ passing.
 Issue [#194](https://github.com/mikev10/olympus/issues/194). The spec drafter, the test drafter and the builder each
 explore the same tree at the same commit, and every file read is billed
 again on every later turn.
+
+**Spec:** `docs/plan/R61-repository-map.md` (A-R61-02, drafted on
+2026-12-12), which holds the unit's deliverables, its contract amendments,
+its out-of-scope list, its gate paths and its done-when. One statement
+above does not survive a reading of the code as it stood on that date: the
+test drafter explores no tree. It is handed the locked spec and nothing
+else, in its sandbox and in its contract (I3), so the spec hands it no
+map and reports its tokens as the seat that was handed nothing. The spec
+drafter and the builder stand, and the planner and the two critics that
+are mounted the base can be granted the map as well. The spec settles
+what the bullets below leave open: a policy grants the map per role, what
+a seat is handed is whole or says what it summarises, the files the
+locked spec names are listed first and not inlined, and a run above L2 is
+narrowed before it is handed one.
 
 - The runtime builds a map once per base commit, in code: the file tree
   with sizes, each source file's exports and imports, and the files the
