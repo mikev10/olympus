@@ -47,7 +47,7 @@ import { R40_I5 } from './admission-readiness.js';
 import { R37_I5 } from './gate-retry.js';
 import { R41_I5 } from './enforcement-record.js';
 import { R58_I5 } from './refusals.js';
-import { R67_I5 } from './committed-trees.js';
+import { R67_I5, R89_I5 } from './committed-trees.js';
 import { R36B_I5 } from './init.js';
 import { R64_I5 } from './first-run-ready.js';
 import { R97_I5 } from './admission-reads.js';
@@ -118,6 +118,8 @@ export const I5: InvariantEntry = {
     ...R58_I5,
     // R67: a base that holds a directory named as a dependency tree is refused at admission.
     ...R67_I5,
+    // R89: a base that installs and holds a file where a dependency tree belongs is refused at admission, naming it.
+    ...R89_I5,
     ...R36B_I5,
     // R64: the security checks are run once before any run, and init offers a second family without seating it.
     ...R64_I5,

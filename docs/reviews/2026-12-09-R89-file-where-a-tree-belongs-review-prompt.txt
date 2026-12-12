@@ -1,0 +1,131 @@
+The code under review is in the file
+`2026-12-09-R89-file-where-a-tree-belongs-review-bundle.txt` (SHA-256 e0e59620ea3882f95e79bff3fc91f50a12135c64dc0fc7e189184ef3ee9f4fec) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the dependency-install planning step of a TypeScript runtime
+that runs coding agents in sandboxes and judges their work with checks. You have
+the source and nothing else — no design documents, no author reasoning, no
+prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+Before any check runs, the runtime removes every directory or link named as a
+dependency tree (`node_modules`, `.venv`, `site-packages`, `__pycache__`, at
+any depth, in any case) from the tree the checks run over, installs the
+repository's lockfile in a sandbox of its own, and copies the trees that install
+wrote back into place. A regular file under one of those names was left where it
+was, and copying an installed tree over it threw, so a run ended on an uncaught
+error. This change makes `planInstall`, the function every caller plans an
+install with (admission of a run, the line's install before each check, drafting,
+and the readiness scan), refuse such a tree with a reason naming each path,
+whenever the plan would otherwise install. A tree with nothing to install is not
+refused for such a file, because nothing is placed over it.
+
+It must hold against a capable, motivated party trying to get a run admitted, or
+a check started, over a tree where the runtime's install cannot place its
+dependency trees, or to have the runtime's install leave something other than its
+own trees where a check loads dependencies. Assume no deceptive intent — only
+that the easiest path gets taken.
+
+That party controls the repository's committed contents: file names, file types
+(regular file, directory, symbolic link), their case, their depth, and the
+lockfile and manifests. It does not control the components the runtime is wired
+with — the Vault, the sandbox provider, the installers list, and the drivers are
+runtime-selected and trusted, even where a function takes one as an argument —
+and it does not control code running inside the runtime's own process.
+
+The invariants at stake:
+
+Fail closed. A missing required check, an absent capability, an unsupported
+stack, or a shrunken suite is a refusal — never a silent degrade, never a warning
+that lets the run continue. A run that ends on an uncaught error where a refusal
+with a reason is owed is the failure this change addresses.
+
+An agent may not be judged by an artifact it can write. A check loads only the
+dependency trees the runtime's own install wrote, never what the commit or the
+agent put under a tree's name.
+
+Every capability claim maps to an executable assertion that fails when the
+capability is deleted.
+
+The mechanisms that matter most:
+
+- `notTrees` in packages/adapters/src/dependency-install.ts: which entries it
+  reports, which it skips, and which directories it walks into.
+- Where `planInstall` calls it, relative to the plan's other outcomes, and the
+  installer names it tests against.
+- The registry entry `I5.install-refuses-a-file-where-a-tree-belongs` and the
+  unit tests: whether they would catch the refusal's removal or a narrowing of it.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Any other change to what the install removes or places.
+
+A changed session-tooling file rides in this range: .claude/skills/merge-unit/SKILL.md
+raises the weekly cap on paid test runs that the merge step may start without
+asking, from $5 to $8 (20 runs at 40 cents). It is instructions to an
+automated session, not runtime code.
+
+THE QUESTION
+
+How would a repository get past this refusal: committed so that a run is
+admitted, or a check starts, while an installed dependency tree cannot be placed
+where it belongs, or while something the runtime did not install sits where a
+check loads dependencies? Consider entry types, case, depth, links, directories
+the walk does not enter, and the order of removal, planning and placement in
+each caller. In the other direction: which harmless repository does this refuse
+that it should not, and would that make weakening the refusal the easy path?
+For the assertions: which realistic change to `planInstall` leaves them passing
+while the property is broken? For the merge-unit skill change: does the text
+still state one cap consistently everywhere it is enforced, and can a session
+reading it start a paid run past the cap without asking?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

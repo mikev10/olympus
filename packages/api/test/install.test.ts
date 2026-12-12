@@ -2,7 +2,7 @@
  * R34: what a tree declares to install, read from its root, and what each
  * declared installer reads of its lockfile. Each refusal names its cause.
  */
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hashedLockfile, INSTALLERS, NPM_INSTALLER, PNPM_INSTALLER } from '@olympus-ai/adapters';
@@ -67,6 +67,45 @@ describe('planInstall (D-R34-04)', () => {
     await files({ 'package.json': '{}', 'package-lock.json': hashedLockfile('x', ['node_modules/a']) });
     const plan = await planInstall(root, INSTALLERS, GRANTED);
     expect(plan).toMatchObject({ kind: 'install', installer: NPM_INSTALLER, packages: [{ key: 'node_modules/a', integrity: HASH, unverifiable: null, link: null }] });
+  });
+});
+
+describe('a file where a dependency tree belongs (R89, #365)', () => {
+  const LOCKED = { 'package.json': '{}', 'package-lock.json': hashedLockfile('x', []) };
+
+  test('is refused where the plan installs, at any depth, in any case, naming each path', async () => {
+    await files({ ...LOCKED, node_modules: 'a file', 'src/Node_Modules': 'a file', 'a/b/node_modules': 'a file', 'docs/readme.md': '' });
+    const reason = await refusal();
+    expect(reason).toMatch(/the tree holds a\/b\/node_modules; node_modules; src\/Node_Modules under/u);
+    expect(reason).toMatch(/not a directory or a link/u);
+  });
+
+  test("for the installer that installs it: each of pip's tree names, and none of npm's (gemini-1, codex-2)", async () => {
+    await files({ 'requirements.txt': `pytest==9.0.1 \\\n    --hash=sha256:${'a'.repeat(64)}\n`, '.venv': 'a file', 'lib/__pycache__': 'a file', 'x/Site-Packages': 'a file', 'web/node_modules': 'a file' });
+    expect(await refusal()).toMatch(/the tree holds \.venv; lib\/__pycache__; x\/Site-Packages under/u);
+  });
+
+  test("a file under another stack's tree name is not in the way: npm places no .venv (gemini-1)", async () => {
+    await files({ ...LOCKED, '.venv': 'a file', 'docs/__pycache__': 'a file', 'site-packages': 'a file' });
+    expect((await planInstall(root, INSTALLERS, GRANTED)).kind).toBe('install');
+  });
+
+  test('names five paths and counts the rest (codex-3, gemini-6)', async () => {
+    await files({ ...LOCKED, ...Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((d) => [`${d}/node_modules`, 'a file'])) });
+    expect(await refusal()).toMatch(/the tree holds a\/node_modules; b\/node_modules; c\/node_modules; d\/node_modules; e\/node_modules; and 2 more under/u);
+  });
+
+  test('a directory or a link of that name is the removal’s, and not refused here (gemini-2)', async () => {
+    await files({ ...LOCKED, 'node_modules/a/index.js': '', 'vendor/x/index.js': '' });
+    await mkdir(join(root, 'src'), { recursive: true });
+    // A junction where the platform has one: a directory link needs no privilege on Windows.
+    await symlink(join(root, 'vendor'), join(root, 'src', 'node_modules'), 'junction');
+    expect((await planInstall(root, INSTALLERS, GRANTED)).kind).toBe('install');
+  });
+
+  test('a tree that installs nothing is not refused for one: nothing is placed over it', async () => {
+    await files({ 'hello.txt': 'x', node_modules: 'a file' });
+    expect(await planInstall(root, INSTALLERS, GRANTED)).toEqual({ kind: 'none' });
   });
 });
 
