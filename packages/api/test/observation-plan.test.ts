@@ -5,7 +5,8 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, test } from 'vitest';
-import { GitHubCheckReader, decidingRun, judgePlan, parsePlan, unreportedChecks, type CheckRun } from '../src/index.js';
+import type { ObservationRecord } from '@olympus-ai/vault';
+import { GitHubCheckReader, decidingDeploy, decidingRun, judgePlan, parsePlan, unreportedChecks, type CheckRun } from '../src/index.js';
 
 const SHA = (n: number): string => n.toString(16).padStart(40, '0');
 const PLAN = {
@@ -15,6 +16,88 @@ const PLAN = {
 };
 const run = (over: Partial<CheckRun> & { name: string; headSha: string }): CheckRun => ({
   id: '1', app: 'github-actions', status: 'completed', conclusion: 'success', completedAt: '2026-11-01T00:00:00.000Z', ...over,
+});
+
+const deploy = (over: { deployment: string; state: 'success' | 'failure' | 'error'; at: string; environment?: string; commit?: string; recordedAt?: string }): ObservationRecord => ({
+  runId: null, change: over.commit ?? SHA(1), recordedAt: over.recordedAt ?? '2026-12-10T00:00:00.000Z', collectedBy: 'runtime',
+  signal: { kind: 'deploy', commit: over.commit ?? SHA(1), at: { at: over.at, source: 'provider-reported' }, deployment: over.deployment, state: over.state, environment: over.environment ?? 'production' },
+});
+
+describe('a plan that names an environment (R30)', () => {
+  const MIXED = { works: [PLAN.works[0], { deploy: 'production' }], regressed: [{ app: 'github-actions', name: 'smoke' }, { deploy: 'production' }], rollback: { regressed: [1], consecutive: 1 } };
+
+  test('an environment parses beside a check', () => {
+    const parsed = parsePlan(MIXED, 'plan');
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.plan.works).toEqual(MIXED.works);
+  });
+
+  test.each([
+    ['a name holding a space', { ...MIXED, works: [{ deploy: 'the production site' }] }, 'plan.works[0]'],
+    ['an empty name', { ...MIXED, works: [{ deploy: '' }] }, 'plan.works[0]'],
+    ['another key beside it', { ...MIXED, works: [{ deploy: 'production', app: 'x' }] }, 'plan.works[0]'],
+    ['the same environment twice', { ...MIXED, works: [{ deploy: 'production' }, { deploy: 'production' }] }, 'plan.works[1]'],
+    ['a condition naming one over two commits', { ...MIXED, rollback: { regressed: [1], consecutive: 2 } }, 'plan.rollback.consecutive'],
+  ])('%s is refused', (_what, plan, path) => {
+    const parsed = parsePlan(plan, 'plan');
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.problems.map((p) => p.path)).toContain(path);
+  });
+
+  test('a condition over two commits that names checks alone still parses', () => {
+    expect(parsePlan({ ...MIXED, rollback: { regressed: [0], consecutive: 2 } }, 'plan').ok).toBe(true);
+  });
+
+  test('an environment is never an unreported check', () => {
+    const parsed = parsePlan(MIXED, 'plan');
+    if (!parsed.ok) throw new Error('control');
+    expect(unreportedChecks(parsed.plan, [])).toEqual([{ role: 'works', index: 0 }, { role: 'regressed', index: 0 }]);
+  });
+
+  test('the last signal decides: by its own signed time, then the deployment; arrival order decides nothing', () => {
+    const later = decidingDeploy([deploy({ deployment: '2', state: 'error', at: '2026-12-10T10:00:01Z' }), deploy({ deployment: '1', state: 'success', at: '2026-12-10T10:00:00Z' })], SHA(1), 'production');
+    expect(later?.state).toBe('error');
+    const sameSecond = decidingDeploy([deploy({ deployment: '10', state: 'success', at: '2026-12-10T10:00:00Z' }), deploy({ deployment: '9', state: 'failure', at: '2026-12-10T10:00:00Z' })], SHA(1), 'production');
+    expect(sameSecond?.deployment).toBe('10');
+    const sameDeployment = decidingDeploy([
+      deploy({ deployment: '5', state: 'success', at: '2026-12-10T10:00:00Z', recordedAt: '2026-12-10T10:00:02.000Z' }),
+      deploy({ deployment: '5', state: 'failure', at: '2026-12-10T10:00:00Z', recordedAt: '2026-12-10T10:00:01.000Z' }),
+    ], SHA(1), 'production');
+    // One deployment, one signed second: the order the two arrived in is not GitHub's word, so the failure is taken (codex-1, gemini-1).
+    expect(sameDeployment?.state).toBe('failure');
+    const arrivedLast = decidingDeploy([
+      deploy({ deployment: '5', state: 'failure', at: '2026-12-10T10:00:00Z', recordedAt: '2026-12-10T10:00:01.000Z' }),
+      deploy({ deployment: '5', state: 'success', at: '2026-12-10T10:00:00Z', recordedAt: '2026-12-10T10:00:02.000Z' }),
+    ], SHA(1), 'production');
+    expect(arrivedLast?.state).toBe('failure');
+    // The signed time outranks the deployment's id, and is read as a time, not as text.
+    const earlierId = decidingDeploy([deploy({ deployment: '9', state: 'success', at: '2026-12-10T10:00:00Z' }), deploy({ deployment: '3', state: 'error', at: '2026-12-10T10:00:01.000Z' })], SHA(1), 'production');
+    expect(earlierId?.deployment).toBe('3');
+    const mixed = decidingDeploy([deploy({ deployment: '4', state: 'success', at: '2026-12-10T10:00:00.500Z' }), deploy({ deployment: '4', state: 'error', at: '2026-12-10T10:00:00Z' })], SHA(1), 'production');
+    expect(mixed?.state).toBe('success');
+    // Nothing tells the two apart: the failure is taken, whichever is read first.
+    const tie = [deploy({ deployment: '5', state: 'success', at: '2026-12-10T10:00:00Z' }), deploy({ deployment: '5', state: 'error', at: '2026-12-10T10:00:00Z' })];
+    expect(decidingDeploy(tie, SHA(1), 'production')?.state).toBe('error');
+    expect(decidingDeploy([...tie].reverse(), SHA(1), 'production')?.state).toBe('error');
+  });
+
+  test('another environment, and another commit, decide nothing', () => {
+    const records = [deploy({ deployment: '1', state: 'success', at: '2026-12-10T10:00:00Z', environment: 'staging' }), deploy({ deployment: '2', state: 'success', at: '2026-12-10T10:00:00Z', commit: SHA(2) })];
+    expect(decidingDeploy(records, SHA(1), 'production')).toBeNull();
+  });
+
+  test('a mixed plan judges each entry by its own source, and an environment regresses on the merge commit alone', () => {
+    const parsed = parsePlan(MIXED, 'plan');
+    if (!parsed.ok) throw new Error('control');
+    const commits = [{ commit: SHA(1), runs: [run({ name: 'test (node 22)', headSha: SHA(1) })] }, { commit: SHA(2), runs: [] }];
+    const failed = judgePlan(parsed.plan, commits, [deploy({ deployment: '1', state: 'failure', at: '2026-12-10T10:00:00Z' })]);
+    expect(failed.checks.map((c) => c.status)).toEqual(['working', 'missing']);
+    expect(failed.deploys.map((d) => d.status)).toEqual(['regressed', 'regressed']);
+    expect(failed.rollback).toEqual({ checks: [{ deploy: 'production' }], commits: [SHA(1)] });
+    const none = judgePlan(parsed.plan, commits);
+    expect(none.deploys.map((d) => d.status)).toEqual(['missing', 'missing']);
+    expect(none.rollback).toBeNull();
+  });
 });
 
 describe('parsePlan', () => {

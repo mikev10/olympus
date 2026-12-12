@@ -38,7 +38,7 @@ export interface VaultRef { runId: RunId; kind: VaultRefKind; hash: string; }
 // untrusted input lives; a run records only which kind of trigger started it
 // and its lineage.
 
-export type TriggerKind = 'human' | 'ci-failure' | 'review-feedback' | 'post-merge' | 'scheduled' | 'issue';
+export type TriggerKind = 'human' | 'ci-failure' | 'review-feedback' | 'post-merge' | 'scheduled' | 'issue' | 'deploy-status';
 export type AuthorTrust = 'owner' | 'collaborator' | 'outside' | 'anonymous';
 
 export interface TriggerLineage {

@@ -24,7 +24,7 @@
  * it, and no driver request carries any byte of a body.
  */
 import {
-  WEBHOOK_SECRET_PREFIX, checkFields, isJobTemplate, isSignalTemplate, type AuthorTrust, type CandidateId, type JobSchema, type JobTemplateId, type Policy, type RunId,
+  SIGNAL_ONLY_KINDS, WEBHOOK_SECRET_PREFIX, checkFields, isJobTemplate, isSignalTemplate, type AuthorTrust, type CandidateId, type JobSchema, type JobTemplateId, type Policy, type RunId,
   type TemplateId, type TriggerLineage, type TriggerSchedule, type TriggerSubscription,
 } from '@olympus-ai/core';
 import { bodyDigest, extractGithub, signatureVerifies, untrustedBody } from '@olympus-ai/triggers';
@@ -122,13 +122,15 @@ export class Intake {
       // A signal records no candidate, so it is routed before the budget, which counts candidates a person must read (D-R8a-11).
       const routed = policy.triggers.taskTemplate[extracted.kind];
       if (isSignalTemplate(routed)) {
-        if (this.#jobs === null || (extracted.kind !== 'post-merge' && extracted.kind !== 'ci-failure')) {
+        if (this.#jobs === null || (extracted.kind !== 'post-merge' && extracted.kind !== 'ci-failure' && extracted.kind !== 'deploy-status')) {
           return write(decide({ kind: 'refused', cause: 'not-enabled' }), null, { outcome: 'refused', cause: 'not-enabled' });
         }
         // The extracted fields alone, checked whole against the kind's schema; nothing else in the body is read (I7).
         const observation = await this.#jobs.signal(extracted.kind, extracted.extracted, extracted.signedAt);
         return write(decide({ kind: 'observed', observation }), null, { outcome: 'observed' });
       }
+      // A kind that is a signal and nothing else writes no candidate, whatever a policy that was never validated routes it to (R30).
+      if (SIGNAL_ONLY_KINDS.includes(extracted.kind)) return write(decide({ kind: 'refused', cause: 'not-enabled' }), null, { outcome: 'refused', cause: 'not-enabled' });
       if (await this.#overBudget(policy, now)) return write(decide({ kind: 'refused', cause: 'budget' }), null, { outcome: 'refused', cause: 'budget' });
       const template = policy.triggers.taskTemplate[extracted.kind];
       if (template === undefined) return write(decide({ kind: 'refused', cause: 'not-enabled' }), null, { outcome: 'refused', cause: 'not-enabled' });

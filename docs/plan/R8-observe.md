@@ -65,7 +65,10 @@ would end up judging the builder (D-A-OB-01).
   `checkRun` id alone. R8a does not look up the check's name from the provider
   (D-A-OB-05).
 - **Job templates.** `TemplateId` gains `observe-signal` and `observe-history`.
-  `observe-signal` is valid only on `post-merge` and `ci-failure`. It records
+  `observe-signal` is valid only on `post-merge` and `ci-failure`, and since
+  R30 on `deploy-status`, whose fields are `repository`, `commit`,
+  `deployment`, `state` and `environment` and whose grant is the
+  subscription's list of environments. It records
   the signal against the run whose merge commit it names, or as unattributed
   when no run has that commit. `observe-history` is valid only on `scheduled`.
   It walks the default branch from the last head it observed to the current
@@ -209,7 +212,9 @@ and the provider's name never enters a payload, a record, or a prompt
 
 - signals other than checks: metrics, logs, traces, and commit statuses
   (`/statuses`), which some CI systems post instead of check runs. A plan
-  that names one of those finds it `missing`, which is visible
+  that names one of those finds it `missing`, which is visible. R30 closed
+  this for deployments alone: a plan may name an environment, judged from
+  recorded deploy signals (`docs/plan/R30-deploy-signals.md`)
 - Olympus instrumenting the target, or running or rerunning a check
 - acting on a rollback condition, which is recorded and never executed
   (D-A-LC-03)

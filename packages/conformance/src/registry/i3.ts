@@ -34,6 +34,7 @@ import { R63_I3 } from './drafted-files.js';
 import { R5A_ASSERTIONS } from './planning.js';
 import { R16_ASSERTIONS } from './bug-fix.js';
 import { R8B_I3 } from './observe-plan.js';
+import { R30_I3 } from './deploy-signals.js';
 import { R24_I3 } from './repo-instructions.js';
 import { R3_ASSERTIONS } from './browser.js';
 import { R47_I3 } from './scanning.js';
@@ -79,6 +80,7 @@ export const I3: InvariantEntry = {
     ...R5A_ASSERTIONS.I3,
     ...R16_ASSERTIONS.I3,
     ...R8B_I3,
+    ...R30_I3,
     ...R25_ASSERTIONS.I3,
     ...R20_I3,
     // R23: workspace instructions, per driver.

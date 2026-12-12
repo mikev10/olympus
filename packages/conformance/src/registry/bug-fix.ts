@@ -40,7 +40,7 @@ const NUMBER = 9876543210;
 const LABEL = 'triage-r16q';
 
 const BUG_SUBSCRIPTION: TriggerSubscription = {
-  id: 'gh-bugs', kind: 'issue', source: 'github', transport: 'signed-webhook', secret: SECRET_NAME, trustCeiling: 'owner', labels: [LABEL],
+  id: 'gh-bugs', kind: 'issue', source: 'github', transport: 'signed-webhook', secret: SECRET_NAME, trustCeiling: 'owner', labels: [LABEL], environments: [],
 };
 
 /** The three parts a person wrote from the report: none of the report's text, and none of its fields. */

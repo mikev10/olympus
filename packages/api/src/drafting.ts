@@ -93,7 +93,7 @@ import {
   type LineContext,
 } from './line.js';
 import { denialRefusal, parseSecurityPart, type SecurityPart } from './security.js';
-import { parsePlan, planDraftPath, renderReportedChecks, reportedChecks, unreportedChecks, type CheckRun } from './observation-plan.js';
+import { parsePlan, planDraftPath, renderReportedChecks, reportedChecks, ungrantedEnvironments, unreportedChecks, type CheckRun } from './observation-plan.js';
 import { worstCaseCost } from './cost.js';
 import { boundGraph, graphDraftPath, parseDraftedGraph, type GraphBound } from './planning.js';
 import { DRAFT_DIR, defectBytes, parseQuestions, parseReproduction, parseRunRequirements, type DefectPart, type RunRequirements } from './spec-parts.js';
@@ -739,6 +739,11 @@ async function readTestDraft(ctx: LineContext, start: string, work: string, repo
         // The drafter was handed every name it may use, so being told which of its own is not among them tells it nothing new.
         if (reported === null) throw new Error('line: a drafted plan was read with no check runs of the base commit to hold it to; the drafter is never run without them');
         for (const u of unreportedChecks(parsed.plan, reported)) problems.push({ path: `${planPath}#plan.${u.role}[${String(u.index)}]`, code: 'unreported' });
+        // An environment no enabled subscription lists could never be seen, so the plan goes back naming it (R30, I5).
+        for (const u of ungrantedEnvironments(parsed.plan, ctx.policy.triggers)) {
+          const at = `plan.${u.role}[${String(u.index)}]`;
+          problems.push({ path: `${planPath}#${at}`, code: 'not-subscribed', message: `${at}: no enabled deploy-status subscription lists the environment '${u.environment}'` });
+        }
       }
     }
   }

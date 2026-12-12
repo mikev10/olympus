@@ -1,0 +1,73 @@
+// R30 capture: real `deployment_status` deliveries from a scratch repository.
+// Reads CAPTURE_TOKEN and CAPTURE_REPO (owner/name) from the environment; the token is never printed.
+// Adds one webhook that subscribes to `deployment_status` alone, pointed at a host that does not resolve, so the
+// bodies go nowhere: GitHub keeps each delivery's request, and that is what is read back. Creates three deployments
+// of the default branch's head and posts statuses on them, reads every delivery, then deletes the webhook.
+// The webhook's secret is a phrase made for this capture and for nothing else, so it is kept beside the bodies.
+import { createHmac } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+
+const token = process.env.CAPTURE_TOKEN;
+const repo = process.env.CAPTURE_REPO;
+const out = process.argv[2];
+if (!token || !repo || !/^[\w.-]+\/[\w.-]+$/.test(repo) || !out) {
+  console.error('Set CAPTURE_TOKEN and CAPTURE_REPO (owner/name), and name the output file.');
+  process.exit(2);
+}
+const SECRET = 'r30-capture-phrase-not-a-credential';
+const api = `https://api.github.com/repos/${repo}`;
+const call = async (method, path, body, raw = false) => {
+  const res = await fetch(api + path, {
+    method,
+    headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'r30-capture' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+  if (res.status >= 400) throw new Error(`${method} ${path}: ${String(res.status)} ${json?.message ?? ''}`);
+  return raw ? text : json;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const info = await call('GET', '');
+const head = (await call('GET', `/branches/${info.default_branch}`)).commit.sha;
+const hook = await call('POST', '/hooks', {
+  name: 'web', active: true, events: ['deployment_status'],
+  config: { url: 'https://r30-capture.invalid/events', content_type: 'json', secret: SECRET, insecure_ssl: '0' },
+});
+const posted = [];
+try {
+  // Each deployment's states in the order posted. The description is free text a platform writes; the marker shows where it lands.
+  const plan = [
+    { environment: 'production', states: ['queued', 'in_progress', 'success', 'inactive'] },
+    { environment: 'production', states: ['pending', 'failure'] },
+    { environment: 'staging', states: ['error'] },
+  ];
+  for (const p of plan) {
+    const d = await call('POST', '/deployments', { ref: head, environment: p.environment, auto_merge: false, required_contexts: [], description: 'R30-MARKER deployment description' });
+    for (const state of p.states) {
+      const s = await call('POST', `/deployments/${String(d.id)}/statuses`, { state, description: 'R30-MARKER status description', auto_inactive: false });
+      posted.push({ deployment: d.id, environment: p.environment, state, status: s.id });
+      await sleep(1500);
+    }
+  }
+  await sleep(8000);
+  // A delivery's id is past what a JSON number holds exactly, so the ids are read from the answer's text.
+  const list = [...(await call('GET', `/hooks/${String(hook.id)}/deliveries?per_page=100`, undefined, true)).matchAll(/\{"id":(\d+),/g)].map((m) => ({ id: m[1] }));
+  const deliveries = [];
+  for (const item of list) {
+    const d = await call('GET', `/hooks/${String(hook.id)}/deliveries/${String(item.id)}`);
+    const headers = d.request.headers;
+    const signature = headers['X-Hub-Signature-256'] ?? null;
+    // GitHub answers with the payload parsed. If the compact form of it carries the signature GitHub sent, it is the body GitHub signed, byte for byte.
+    const body = JSON.stringify(d.request.payload);
+    const reproduced = signature === `sha256=${createHmac('sha256', SECRET).update(body).digest('hex')}`;
+    deliveries.push({ event: d.event, action: d.action, deliveredAt: d.delivered_at, guid: d.guid, signature, reproduced, headers, body });
+  }
+  writeFileSync(out, JSON.stringify({ repo, head, capturedAt: new Date().toISOString(), secret: SECRET, posted, deliveries }, null, 2));
+  console.log(JSON.stringify({ posted: posted.length, deliveries: deliveries.map((d) => ({ event: d.event, action: d.action, reproduced: d.reproduced, state: JSON.parse(d.body).deployment_status?.state ?? null })) }, null, 2));
+} finally {
+  await call('DELETE', `/hooks/${String(hook.id)}`);
+  console.log('webhook deleted');
+}

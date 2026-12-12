@@ -27,9 +27,10 @@ import type { AuthorTrust, TriggerKind } from '../run/types.js';
  * records as typed fields, and `nightly-tree-review` reviews the default
  * branch's tree (R13b, A-R13b-01). `observe-history` walks the default
  * branch for reverts and closes observation windows (R8a). A job template is
- * valid only on `scheduled`. `observe-signal` records a push or a failed
- * check against the change whose commit it names, and is valid only on
- * `post-merge` and `ci-failure` (D-A-OB-02). `bug-fix` records an issue as a
+ * valid only on `scheduled`. `observe-signal` records a push, a failed
+ * check, or a deploy's result against the change whose commit it names, and
+ * is valid only on `post-merge`, `ci-failure` and `deploy-status`
+ * (D-A-OB-02, A-R30-03); it is the only template valid on `deploy-status`. `bug-fix` records an issue as a
  * candidate exactly as `intake-candidate` does, and a run admitted from it is
  * a bug-fix run; it is valid only on `issue` (A-R16-01). No template starts a
  * build (D-A-TF-01).
@@ -53,8 +54,11 @@ export function isRunTemplate(value: unknown): value is RunTemplateId {
 /** The template that records a delivery as an observation in place of a candidate (R8a, D-A-OB-02). */
 export type SignalTemplateId = 'observe-signal';
 
-/** The kinds a signal template is valid on: the two GitHub events that name a commit. */
-export const SIGNAL_KINDS: readonly TriggerKind[] = Object.freeze(['post-merge', 'ci-failure']);
+/** The kinds a signal template is valid on: the three GitHub events that name a commit. */
+export const SIGNAL_KINDS: readonly TriggerKind[] = Object.freeze(['post-merge', 'ci-failure', 'deploy-status']);
+
+/** The kinds that are a signal and nothing else: no other template is valid on one, so it never records a candidate (R30). */
+export const SIGNAL_ONLY_KINDS: readonly TriggerKind[] = Object.freeze(['deploy-status']);
 
 /** The templates that run a job in place of recording a candidate (A-R13a-01). */
 export type JobTemplateId = 'nightly-integrity' | 'nightly-security' | 'observe-history' | ReviewJobTemplateId;
@@ -124,6 +128,7 @@ export type RecordCategory = (typeof RECORD_CATEGORIES)[number];
 export type CharClass =
   | 'identifier' | 'repository' | 'branch-ref' | 'commit-sha'
   | 'failure-conclusion' | 'decimal' | 'label-list' | 'author-trust'
+  | 'deploy-state' | 'environment'
   | 'nightly-scanner' | 'finding-rule' | 'tree-path' | 'tree-category' | 'record-category' | 'day-record';
 
 export const CHAR_CLASSES: Readonly<Record<CharClass, RegExp>> = Object.freeze({
@@ -137,6 +142,10 @@ export const CHAR_CLASSES: Readonly<Record<CharClass, RegExp>> = Object.freeze({
   // Labels from the subscription's allowlist, comma-joined; empty when none matched.
   'label-list': /^(?:[A-Za-z0-9._:/-]+(?:,[A-Za-z0-9._:/-]+)*)?$/u,
   'author-trust': /^(?:owner|collaborator|outside|anonymous)$/u,
+  // A deployment's final states, and no other: one that is not final is ignored before this is read, and one unknown is refused (R30).
+  'deploy-state': /^(?:success|failure|error)$/u,
+  // An environment as a subscription's allowlist names one: a label's characters, so never a sentence (D-R30-01).
+  environment: /^[A-Za-z0-9._:/-]+$/u,
   'nightly-scanner': /^(?:secret-scan|static-analysis|dependency-audit)$/u,
   // A scanner's rule id or an advisory's GHSA id: dotted, dashed, coloned, never a sentence.
   'finding-rule': /^[A-Za-z0-9](?:[A-Za-z0-9._:-]*[A-Za-z0-9])?$/u,
@@ -151,6 +160,15 @@ export const CHAR_CLASSES: Readonly<Record<CharClass, RegExp>> = Object.freeze({
 
 /** A single label as the policy's allowlist names one: the elements of `label-list`. */
 export const LABEL_CLASS = /^[A-Za-z0-9._:/-]{1,50}$/u;
+
+/** The most bytes an environment's name may hold. */
+export const ENVIRONMENT_MAX_BYTES = 100;
+
+/** A single environment as the policy's allowlist and a plan name one: the `environment` class within its cap (R30). */
+export const ENVIRONMENT_CLASS = /^[A-Za-z0-9._:/-]{1,100}$/u;
+
+/** The states of a deployment that are not final: a delivery in one is ignored, never recorded (R30). */
+export const DEPLOY_STATES_NOT_FINAL: readonly string[] = Object.freeze(['pending', 'queued', 'in_progress']);
 
 export interface FieldSpec {
   readonly maxBytes: number;
@@ -182,6 +200,14 @@ export const FIELD_SCHEMAS = Object.freeze({
     number: { maxBytes: 10, charClass: 'decimal' },
     labels: { maxBytes: 1024, charClass: 'label-list' },
     authorTrust: { maxBytes: 12, charClass: 'author-trust' },
+  }),
+  /** A deployment's result, as GitHub relays it: where, which deployment, and how it ended. Its description, URLs and creator are no field (A-R30-03). */
+  'deploy-status': Object.freeze({
+    repository: { maxBytes: 140, charClass: 'repository' },
+    commit: { maxBytes: 64, charClass: 'commit-sha' },
+    deployment: { maxBytes: 19, charClass: 'decimal' },
+    state: { maxBytes: 7, charClass: 'deploy-state' },
+    environment: { maxBytes: ENVIRONMENT_MAX_BYTES, charClass: 'environment' },
   }),
 } as const satisfies Partial<Record<TriggerKind, Readonly<Record<string, FieldSpec>>>>);
 
