@@ -33,16 +33,24 @@ const TOKEN = 'conformance-token-of-at-least-thirty-two-chars';
 /** The Vault writes admission makes between taking the base and writing the admission record (D-R109-02). */
 type LateWrite = 'markCandidateExpired' | 'markCandidateAdmitted' | 'recordDecision' | 'recordIntent' | 'recordRubric' | 'recordAdmission';
 
-/** `vault`, whose `write` rejects with `error` the first time admission makes it, as a store that cannot be written would. */
-function failing(vault: Vault, write: LateWrite, error: Error, reached: { value: boolean }, before?: () => Promise<void>): Vault {
+/**
+ * `vault`, whose `write` rejects with `error` the first time admission makes it, as a store that cannot be written
+ * would, after `atFault` has run; every other call is made, and its name added to `seen`.
+ */
+function failing(vault: Vault, write: LateWrite, error: Error, atFault: () => Promise<void>, seen: string[] = []): Vault {
   return new Proxy(vault, {
     get(target, key) {
       const value: unknown = Reflect.get(target, key, target);
       if (typeof value !== 'function') return value;
-      if (key !== write) return (value as (...a: unknown[]) => unknown).bind(target);
+      const method = value as (...a: unknown[]) => unknown;
+      if (key !== write) {
+        return (...args: unknown[]) => {
+          seen.push(String(key));
+          return method.apply(target, args);
+        };
+      }
       return async () => {
-        reached.value = true;
-        if (before !== undefined) await before();
+        await atFault();
         throw error;
       };
     },
@@ -86,6 +94,8 @@ interface Case {
   readonly write: LateWrite;
   /** The request whose admission reaches `write`, over components that count every sandbox and every task handed to a driver. */
   readonly request: (rig: LineRig) => Promise<{ req: RunRequest; provisioned: () => number; asked: () => number }>;
+  /** The writes admission must have made before `write`, so the case is the one it names. */
+  readonly after?: readonly LateWrite[];
 }
 
 /** A run of the hello fixture under `policy` and `extra`, through a builder that records every request. */
@@ -109,7 +119,9 @@ async function drafted(rig: LineRig): Promise<{ req: RunRequest; provisioned: ()
 const CASES: readonly Case[] = [
   { write: 'recordAdmission', request: (rig) => plain(rig) },
   { write: 'recordIntent', request: drafted },
-  { write: 'recordRubric', request: drafted },
+  { write: 'recordRubric', request: drafted, after: ['recordIntent'] },
+  // A drafted run's own record, after its intent and rubric were written: custody lasts past them to the record (codex-6).
+  { write: 'recordAdmission', request: drafted, after: ['recordIntent', 'recordRubric'] },
   {
     write: 'markCandidateAdmitted',
     request: async (rig) => {
@@ -151,14 +163,22 @@ async function lateWrite(rig: LineRig, c: Case): Promise<void> {
   const { req, provisioned, asked } = await c.request(rig);
   const standIn = new Error(`stand-in: the Vault cannot be written (${c.write})`);
   const reached = { value: false };
+  const seen: string[] = [];
   let thrown: unknown = null;
   let outcome: Awaited<ReturnType<typeof startRun>> | null = null;
+  const atFault = (): Promise<void> => {
+    reached.value = true;
+    return Promise.resolve();
+  };
   try {
-    outcome = await startRun(withVault(req, failing(req.components.vault, c.write, standIn, reached)));
+    outcome = await startRun(withVault(req, failing(req.components.vault, c.write, standIn, atFault, seen)));
   } catch (error) {
     thrown = error;
   }
   if (!reached.value) throw new Error(`R109: admission never made the write ${c.write}, so its failure was not tried: ${JSON.stringify(outcome).slice(0, 600)}`);
+  for (const write of c.after ?? []) {
+    if (!seen.includes(write)) throw new Error(`R109: admission did not write ${write} before ${c.write} failed, so the case is not the one it names`);
+  }
   if (outcome !== null) throw new Error(`I5: a run whose ${c.write} failed came to ${JSON.stringify(outcome).slice(0, 600)}, not the Vault's error`);
   // The removal succeeded, so the error is the Vault's own, not one in its place (D-R109-03).
   if (thrown !== standIn) throw new Error(`I5: a run whose ${c.write} failed threw ${thrown instanceof Error ? thrown.message : String(thrown)}, not the Vault's own error`);
@@ -173,7 +193,7 @@ export const ADMISSION_LEAVES_NO_BASE_WHEN_A_VAULT_WRITE_THROWS: LocalAssertion 
     "a Vault write admission makes after taking the run's base and before writing its admission record — marking the candidate expired or admitted, recording a narrowing, the intent, a rubric, or the record itself — that throws leaves the Vault's own error, no base and no run directory in the workspace store, no run state, no sandbox provisioned and no task handed to a driver, where before the base was left on disk (R109, #431)",
   timeoutMs: 180_000,
   run: async () => {
-    for (const c of CASES) await withLine(`r109-${c.write}-`, (rig) => lateWrite(rig, c));
+    for (const [i, c] of CASES.entries()) await withLine(`r109-${String(i)}-${c.write}-`, (rig) => lateWrite(rig, c));
   },
 });
 
@@ -284,7 +304,8 @@ async function thrownAndLeft(rig: LineRig): Promise<void> {
   const holding: { release: (() => Promise<void>) | null } = { release: null };
   let thrown: unknown = null;
   try {
-    await admitRun(withVault(req, failing(req.components.vault, 'recordAdmission', standIn, reached, async () => {
+    await admitRun(withVault(req, failing(req.components.vault, 'recordAdmission', standIn, async () => {
+      reached.value = true;
       holding.release = await hold(dir);
     })));
   } catch (error) {
