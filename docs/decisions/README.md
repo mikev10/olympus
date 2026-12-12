@@ -86,6 +86,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R29.md](R29.md) | Amendment: Python installs as a list of steps (R29)<br>R29: Adapter sets beyond TypeScript, Python first |
 | [R30.md](R30.md) | A-R30-01: what R30 builds, and what proves it done; D-R30-01: the boundary and what it rests on; D-R30-02: what the work found; D-R30-03: what the review changed |
 | [R31.md](R31.md) | A-R31-01: what R31 builds, and what proves it done |
+| [R32.md](R32.md) | A-R32-01: what R32 builds, and what proves it done |
 | [R34.md](R34.md) | R34: Dependencies installed by the runtime from the lockfile |
 | [R35.md](R35.md) | R35: Runnable release and first-run docs |
 | [R36a.md](R36a.md) | R36a: The shipped example runs on the real driver |
@@ -147,6 +148,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-nightly-placement-2026-12-08.md](amendment-nightly-placement-2026-12-08.md) | Amendment: the backlog after R97 |
 | [amendment-nightly-placement-2026-12-09.md](amendment-nightly-placement-2026-12-09.md) | Amendment: the backlog after R42 and R87 |
 | [amendment-nightly-placement-2026-12-10.md](amendment-nightly-placement-2026-12-10.md) | Amendment: the backlog after R89 and R93 |
+| [amendment-nightly-placement-2026-12-11.md](amendment-nightly-placement-2026-12-11.md) | Amendment: the backlog after R104 and R30 |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |
