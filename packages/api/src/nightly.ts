@@ -190,7 +190,7 @@ export class NightlyJobs {
   }
 
   /** A delivery's signal, recorded in place of a candidate (R8a, D-R8a-11); the observation's hash is returned. */
-  signal(kind: 'post-merge' | 'ci-failure', fields: Readonly<Record<string, string>>, signedAt: number): Promise<string> {
+  signal(kind: 'post-merge' | 'ci-failure' | 'deploy-status', fields: Readonly<Record<string, string>>, signedAt: number): Promise<string> {
     return recordSignal(this.#options.vault, this.#now, kind, fields, signedAt);
   }
 

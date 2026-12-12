@@ -116,7 +116,7 @@ export function helloSpec(runId: string, overrides: Record<string, string> = {})
 }
 
 /** The acceptance tests a stub test drafter writes: one check script, and its declaration that it fails on the base, from which the runtime builds the check `drafted-hello` (R60). */
-function helloTests(runId: string, script = HELLO_CHECK): Record<string, string> {
+export function helloTests(runId: string, script = HELLO_CHECK): Record<string, string> {
   return {
     'checks/hello.check.cjs': script,
     [`.drafts/${runId}/declarations.json`]: JSON.stringify({ tests: [{ path: 'checks/hello.check.cjs', onBase: 'fails', command: ['node', 'checks/hello.check.cjs'] }] }),
@@ -1241,7 +1241,7 @@ export const DRAFTED_PLAN_WITH_THE_TESTS: LocalAssertion = runtime({
       const walked = await walkHistory(vault, { checkout: checkout.dir, branch: 'main', checks: reader }, observing, Date.now);
       if (walked.refusals.length > 0) throw new Error(`R8b: the walk over a drafted plan was refused: ${JSON.stringify(walked.refusals)}`);
       const read = kinds(await vault.readObservations(rig.runId), 'plan-signal');
-      const names = read.map((o) => (o.signal.kind === 'plan-signal' ? o.signal.check.name : '')).sort();
+      const names = read.map((o) => (o.signal.kind === 'plan-signal' && 'check' in o.signal ? o.signal.check.name : '')).sort();
       if (names.join() !== ['e2e', 'smoke', 'test'].join()) throw new Error(`R8b: the walk read the plan as naming ${JSON.stringify(names)}, not the approved draft's checks`);
     });
   },

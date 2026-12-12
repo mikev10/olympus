@@ -84,7 +84,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R26.md](R26.md) | Amendment: Codex driver (R26)<br>Amendment: the Responses API meter (R26)<br>R26: Driver: Codex |
 | [R28.md](R28.md) | R28: Finding outcomes, derived by the runtime<br>A-R28-02: a finding's outcome is named for what the runtime proves |
 | [R29.md](R29.md) | Amendment: Python installs as a list of steps (R29)<br>R29: Adapter sets beyond TypeScript, Python first |
-| [R30.md](R30.md) | A-R30-01: what R30 builds, and what proves it done |
+| [R30.md](R30.md) | A-R30-01: what R30 builds, and what proves it done; D-R30-01: the boundary and what it rests on; D-R30-02: what the work found; D-R30-03: what the review changed |
 | [R31.md](R31.md) | A-R31-01: what R31 builds, and what proves it done |
 | [R32.md](R32.md) | A-R32-01: what R32 builds, and what proves it done |
 | [R34.md](R34.md) | R34: Dependencies installed by the runtime from the lockfile |
@@ -130,9 +130,11 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R83.md](R83.md) | A-R83-01: what R83 builds, and what proves it done<br>D-R83-01 to D-R83-08: the choices the entry left open<br>D-R83-09, D-R83-10: review fixes, and what the review left with an issue |
 | [R84.md](R84.md) | A-R84-01: what R84 builds, and the contract changes it opens with |
 | [R85.md](R85.md) | D-R85-01: what R85 builds, and what proves it done<br>D-R85-02 to D-R85-07: the choices the entry left to the start |
+| [R89.md](R89.md) | D-R89-01: what R89 builds, and what proves it done<br>D-R89-02: assumptions, each verified<br>D-R89-03: the choices the entry left open<br>D-R89-04: what was shown failing, and the rig's one installer<br>D-R89-05: review fixes, and what the review left with an issue |
 | [R93.md](R93.md) | D-R93-01: what R93 builds, and what proves it done<br>D-R93-02 to D-R93-05: the choices the entry left open<br>D-R93-06: what was shown failing<br>D-R93-07: review fixes |
 | [R97.md](R97.md) | D-R97-01: what R97 builds, and what proves it done<br>D-R97-02: how far an admitted file's bytes travel<br>D-R97-03 to D-R97-07: the choices the entry left open<br>D-R97-08: what was shown failing, and the one read no assertion reaches<br>D-R97-09: review fixes, and what the review left with an issue |
 | [R103.md](R103.md) | D-R103-01: what R103 builds, and what proves it done<br>D-R103-02 to D-R103-06: the choices the entry left open<br>D-R103-07: R97's control names two files, not one<br>D-R103-08: what was shown failing, and what no assertion reaches<br>D-R103-09: review fixes, and what the review left with an owner |
+| [R104.md](R104.md) | D-R104-01: what R104 builds, and what proves it done<br>D-R104-02: which reads throw on a base the runtime wrote<br>D-R104-03: the four reads the entry does not name<br>D-R104-04: what the refusal is<br>D-R104-05: what was shown failing, and what no assertion reaches<br>D-R104-06: review fixes, and what the review left with an owner |
 | [R106.md](R106.md) | D-R106-01: what R106 builds, and what proves it done<br>D-R106-02 to D-R106-06: the alphabet, the length, case, device names, the role, and what a refusal says<br>D-R106-07: every place an id or a role is used as more than text |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
