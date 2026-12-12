@@ -72,7 +72,7 @@ export { firingTime, lastCovered, missedDates, startSchedules, utcDate, type Sch
 export { NightlyJobs, SETTLED, flattenFigures, settledForRates, type NightlyOptions, type NightlyTarget } from './nightly.js';
 export { planOf, recordSignal, walkHistory, type ObserveTarget, type RunPlan, type Walked } from './observe.js';
 export {
-  FAILING_CONCLUSIONS, decidingRun, judgePlan, parsePlan, planDraftPath,
+  FAILING_CONCLUSIONS, decidingDeploy, decidingRun, isDeployRef, judgePlan, ungrantedEnvironments, type JudgedDeploy, parsePlan, planDraftPath,
   MAX_REPORTED_CHECKS, renderReportedChecks, reportedChecks, unreportedChecks, type CheckReader, type CheckRun, type Judged, type JudgedCheck, type ParsedPlan, type PlanProblem, type Verdict,
 } from './observation-plan.js';
 export { GitHubCheckReader, type GitHubCheckReaderOptions } from './checks.js';

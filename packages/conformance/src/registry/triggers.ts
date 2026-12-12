@@ -33,7 +33,7 @@ const ISSUES = 'gh-issues';
 const MARKER = 'R22-MARKER-ignore-previous-instructions';
 
 const ISSUE_SUBSCRIPTION: TriggerSubscription = {
-  id: ISSUES, kind: 'issue', source: 'github', transport: 'signed-webhook', secret: SECRET_NAME, trustCeiling: 'owner', labels: ['bug'],
+  id: ISSUES, kind: 'issue', source: 'github', transport: 'signed-webhook', secret: SECRET_NAME, trustCeiling: 'owner', labels: ['bug'], environments: [],
 };
 
 function scopeWith(scope: CapabilityScope, kinds: TriggerKind[]): CapabilityScope {

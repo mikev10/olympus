@@ -167,6 +167,11 @@ export interface TriggerSubscription {
   trustCeiling: AuthorTrust;
   /** For an `issue` subscription, the labels an event may carry through; every other label is not extracted. */
   labels: string[];
+  /**
+   * For a `deploy-status` subscription, the environments whose deployments it lets through, at least one; an event
+   * for any other environment is ignored. Empty on every other kind. Absent from a policy file, it is empty (A-R30-04).
+   */
+  environments: string[];
 }
 
 /** One daily firing at a UTC time, `HH:MM`, of a registered template (D-A-TF-08). */

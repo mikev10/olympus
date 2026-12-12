@@ -22,6 +22,7 @@ import { R20_I2 } from './roles.js';
 import { R13A_I2 } from './nightly.js';
 import { R8A_I2 } from './observe.js';
 import { R8B_I2 } from './observe-plan.js';
+import { R30_I2 } from './deploy-signals.js';
 import { R8A_REVIEW_I2 } from './observe-review.js';
 import { R13B_I2 } from './nightly-review.js';
 import { R25_ASSERTIONS } from './property.js';
@@ -41,6 +42,7 @@ export const I2: InvariantEntry = {
     ...R13A_I2,
     ...R8A_I2,
     ...R8B_I2,
+    ...R30_I2,
     ...R8A_REVIEW_I2,
     // R13b: the nightly reviewers.
     ...R13B_I2,

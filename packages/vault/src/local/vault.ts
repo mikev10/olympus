@@ -124,7 +124,7 @@ const FINDING_OUTCOMES_DIR = 'finding-outcomes';
 /** Where observations are kept: `runs/<id>/observations/` for a run's, and this directory beside the runs for the rest (D-R8a-03). */
 const OBSERVATIONS_DIR = 'observations';
 
-const OBSERVATION_SIGNALS: ReadonlySet<string> = new Set(['rollback', 'partial-reversal', 'check-failure', 'pushed', 'plan-signal', 'rollback-condition-met', 'window-closed']);
+const OBSERVATION_SIGNALS: ReadonlySet<string> = new Set(['rollback', 'partial-reversal', 'check-failure', 'pushed', 'deploy', 'plan-signal', 'rollback-condition-met', 'window-closed']);
 /** A signal only a run's plan yields, so it is never kept beside the runs (R8b). */
 const PLAN_SIGNALS: ReadonlySet<string> = new Set(['plan-signal', 'rollback-condition-met']);
 const TIME_SOURCES: ReadonlySet<string> = new Set(['provider-reported', 'committer-claimed', 'runtime']);
@@ -137,6 +137,20 @@ const COMMIT = /^[0-9a-f]{40,64}$/;
 
 function isCount(value: unknown, min: number): boolean {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min;
+}
+
+const DEPLOY_STATES: ReadonlySet<unknown> = new Set(['success', 'failure', 'error']);
+const DEPLOYMENT_ID = /^[1-9][0-9]{0,18}$/;
+/**
+ * An environment's name as the kind's schema admits one: the store holds no other (R30; gemini-6). Core's `ENVIRONMENT_CLASS`,
+ * written out: this file imports types alone, so a process can load it from source, and a test holds the two equal.
+ */
+export const STORED_ENVIRONMENT = /^[A-Za-z0-9._:/-]{1,100}$/u;
+const isEnvironment = (value: unknown): boolean => typeof value === 'string' && STORED_ENVIRONMENT.test(value);
+
+/** A plan's environment entry: `{ deploy }` and nothing else. */
+function isDeployRef(value: unknown): boolean {
+  return isRecord(value) && typeof value.deploy === 'string' && value.deploy !== '' && Object.keys(value).length === 1;
 }
 
 function isCheckRef(value: unknown): boolean {
@@ -156,23 +170,35 @@ function signalProblem(signal: Record<string, unknown>): string | undefined {
       return hasString(signal, 'checkRun') && hasString(signal, 'conclusion') ? undefined : 'a check failure names its check run and conclusion';
     case 'pushed':
       return undefined;
+    case 'deploy':
+      return typeof signal.deployment === 'string' && DEPLOYMENT_ID.test(signal.deployment) && DEPLOY_STATES.has(signal.state) && isEnvironment(signal.environment)
+        ? undefined : 'a deploy signal names its deployment, its state and its environment';
     case 'plan-signal': {
       const status = signal.status;
       if ((signal.role !== 'works' && signal.role !== 'regressed') || (status !== 'working' && status !== 'regressed' && status !== 'missing')) return 'a plan signal names its role and status';
-      if (!isCheckRef(signal.check)) return "a plan signal names the plan's check";
+      // One form or the other: a check with the run that decided it, or an environment with the deployment that did (R30).
+      const ofCheck = Object.hasOwn(signal, 'check');
+      const ofDeploy = Object.hasOwn(signal, 'environment');
+      if (ofCheck === ofDeploy) return "a plan signal names the plan's check or its environment, and not both";
+      if (ofCheck && !isCheckRef(signal.check)) return "a plan signal names the plan's check";
+      if (ofDeploy && !isEnvironment(signal.environment)) return "a plan signal names the plan's environment";
       const coverage = signal.coverage;
       if (!isRecord(coverage) || !isCount(coverage.commits, 1) || !isCount(coverage.decided, 0) || (coverage.decided as number) > (coverage.commits as number)) {
         return 'a plan signal carries how many commits it was read and decided on';
       }
       // A check that was seen carries the run that decided it; a missing one carries none (D-A-OB-11).
-      const seen = typeof signal.checkRun === 'string' && signal.checkRun !== '' && typeof signal.conclusion === 'string' && signal.conclusion !== '';
-      const unseen = signal.checkRun === null && signal.conclusion === null;
+      const seen = ofCheck
+        ? typeof signal.checkRun === 'string' && signal.checkRun !== '' && typeof signal.conclusion === 'string' && signal.conclusion !== ''
+        : typeof signal.deployment === 'string' && DEPLOYMENT_ID.test(signal.deployment) && DEPLOY_STATES.has(signal.state);
+      const unseen = ofCheck ? signal.checkRun === null && signal.conclusion === null : signal.deployment === null && signal.state === null;
+      // An environment's verdict is its deployment's state and nothing else: working is a success, regressed is not one.
+      if (ofDeploy && seen && status !== 'missing' && (status === 'working') !== (signal.state === 'success')) return "a plan signal's verdict on an environment is its deployment's state";
       return (status === 'missing' ? unseen : seen) ? undefined : 'a plan signal carries the run that decided it, or none when the check is missing';
     }
     case 'rollback-condition-met': {
       const checks = signal.checks;
       const commits = signal.commits;
-      if (!Array.isArray(checks) || checks.length === 0 || !checks.every(isCheckRef)) return 'a met rollback condition names its checks';
+      if (!Array.isArray(checks) || checks.length === 0 || !checks.every((c) => isCheckRef(c) || isDeployRef(c))) return 'a met rollback condition names its checks';
       if (!Array.isArray(commits) || commits.length === 0 || !commits.every((c) => typeof c === 'string' && COMMIT.test(c))) return 'a met rollback condition names its commits';
       return undefined;
     }

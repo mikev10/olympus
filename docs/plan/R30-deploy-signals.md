@@ -50,7 +50,7 @@ the maintainer".
 | The run's branch and its pull request are created at `integrate` | `api/src/integrate.ts:274`, `:281`; called from `api/src/line.ts:1461` | no pull request exists while `verify` runs |
 | The line builds every adapter set with `provider: null` | `api/src/verification.ts:65`, `:82`, `:96`; `api/src/run.ts:817` | no real run runs a behavioral scenario (R76) |
 | A probe and a browse are given a port and never a URL | `sandbox/src/types.ts:289-299`, `:346-352` | nothing can be pointed at a preview host |
-| GitHub sends a `deployment_status` event, with a required `deployment` and `deployment_status` object, and sends none for the `inactive` state | GitHub's "Webhook events and payloads", read on 2026-12-09 | the event the unit reads. The fields inside the two objects are not in what was read, and are measured at start |
+| GitHub sends a `deployment_status` event, with a required `deployment` and `deployment_status` object, and sends none for the `inactive` state | GitHub's "Webhook events and payloads", read on 2026-12-09 | the event the unit reads. The fields inside the two objects were measured from six captured deliveries (`docs/proof/r30/`, D-R30-01) |
 
 ---
 
@@ -88,8 +88,9 @@ the maintainer".
   lists at least one, and a subscription of any other kind lists none. An
   event for an environment that is not listed is `ignored`: recorded as a
   delivery, with nothing extracted. The class an environment's name is
-  held to is chosen at start, with its reason, and a name outside it
-  cannot be granted.
+  held to is a label's characters, `[A-Za-z0-9._:/-]`, 1 to 100 bytes, so
+  no name holds a space (D-R30-01), and a name outside it cannot be
+  granted. The key may be absent from a policy file, and is then empty.
 - **The extractor reads GitHub's `deployment_status` event.** The commit is
   the deployment's. The time is the status's own, from inside the signed
   body, and a body without one is refused. A state that is not final
@@ -106,8 +107,9 @@ the maintainer".
   the other two: to the run whose recorded merge commit the deployment
   names, or beside the runs.
 - **The report counts it, apart.** A change's outcome carries how many
-  counted deploy signals failed, and `report` prints the count beside its
-  check failures. It does not make a change `failed` and enters no rate
+  counted deploy signals failed, and `olympus outcomes` prints the count,
+  `deployFailures`, beside `checkFailures`. (`olympus report <run>` holds
+  no check failure, so the count is not there; D-R30-01.) It does not make a change `failed` and enters no rate
   R8a defines. Whether it should is the first question below.
 - **A real delivery first.** The unit's first check captures one real
   `deployment_status` delivery for each of `success`, `failure` and
@@ -120,7 +122,9 @@ the maintainer".
 
 - **The form.** An entry of a plan's `works` or `regressed` list is a check,
   as now, or a deploy: the name of an environment. `rollback.regressed`
-  indexes either.
+  indexes either, and a condition that names an environment has
+  `consecutive` 1, since an environment is judged on the merge commit alone
+  (D-R30-01). A met condition's record names either form.
 - **Refused where nothing can deliver it.** A plan that names an
   environment no enabled `deploy-status` subscription lists is refused at
   admission, naming the environment. A drafted plan that does is sent back.
@@ -259,7 +263,7 @@ deleted (I8). None needs a model, and none needs a container.
   `docs/plan/R22-triggers.md` and `docs/plan/R8-observe.md` name the kind,
   its fields and its grant where they name the others; `README.md` names
   no kind today, and is corrected only if a sentence of it goes false
-- `report` on a store that holds a failed deploy signal prints its count,
+- `olympus outcomes` on a store that holds a failed deploy signal prints its count,
   and the escaped rate over the same store is what it was without the
   signal (unless question 1 is answered yes)
 - every package change has a changeset
