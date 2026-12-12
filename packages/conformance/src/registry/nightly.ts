@@ -119,7 +119,8 @@ export class ScriptedProvider implements SandboxProvider {
    * The scripted report, or over a tree that holds the secret the runtime
    * proves a scanner with, a finding at each file that holds it, as the real
    * scanner reports them (R80, R83, R85): the proof is a tree of its own,
-   * laid at every path the scanned copy holds. Any text that is not a
+   * laid at every path the scanned copy holds, after the bytes of the file
+   * there (R94). Any text that is not a
    * gitleaks report is returned as it stands.
    */
   async #withProof(report: string, tree: string | undefined): Promise<string> {
@@ -137,7 +138,7 @@ export class ScriptedProvider implements SandboxProvider {
     const walk = async (dir: string, prefix: string): Promise<void> => {
       for (const entry of await readdir(dir, { withFileTypes: true })) {
         if (entry.isDirectory()) await walk(join(dir, entry.name), `${prefix}${entry.name}/`);
-        else if (entry.isFile() && (await readFile(join(dir, entry.name), 'utf8')) === proof.text) seeded.push(`${prefix}${entry.name}`);
+        else if (entry.isFile() && (await readFile(join(dir, entry.name), 'utf8')).includes(proof.text)) seeded.push(`${prefix}${entry.name}`);
       }
     };
     await walk(tree, '');
