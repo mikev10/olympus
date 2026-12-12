@@ -608,8 +608,9 @@ async function takeMarked(store: WorkspaceStore, markPath: string): Promise<Left
   } catch (error) {
     return leftBy(error, dir, 'at-host-start');
   }
-  await rm(markPath, { force: true });
-  return null;
+  // A record that cannot be removed now is named, and the start-up goes on to the rest (codex-5, gemini-3).
+  const reason = await removed(markPath);
+  return reason === null ? null : { directory: markPath, reason, retried: 'at-host-start' };
 }
 
 /**

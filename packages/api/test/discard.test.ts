@@ -302,6 +302,20 @@ describe('removeDiscarded', () => {
     expect(await exists(dir)).toBe(false);
   });
 
+  test('a record that cannot be removed is named, and the start-up goes on (codex-5, gemini-3)', async () => {
+    const dir = await runWithBase();
+    fault.renames = 5;
+    expect((await discard())?.retried).toBe('at-host-start');
+    fault.markRemovals = 1;
+    const left = await removeDiscarded(store);
+    expect(left).toEqual([{ directory: expect.stringMatching(/\.json$/u) as unknown, reason: expect.stringContaining('EBUSY') as unknown, retried: 'at-host-start' }]);
+    // The directory it recorded was taken and removed all the same.
+    expect(await exists(dir)).toBe(false);
+    expect(await copies()).toEqual([expect.stringMatching(/\.json$/u)]);
+    expect(await removeDiscarded(store)).toEqual([]);
+    expect(await copies()).toEqual([]);
+  });
+
   test('a run directory nothing recorded is never touched', async () => {
     const dir = await runWithBase();
     await mkdir(join(root, '.discarded'));
