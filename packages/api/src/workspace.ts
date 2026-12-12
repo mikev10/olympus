@@ -437,6 +437,15 @@ async function identityOf(path: string): Promise<Identity | null> {
   }
 }
 
+/**
+ * Whether an identity can tell one directory from another made later under
+ * the same name. A file system that keeps no birth time reports 0, leaving
+ * device and inode, which are reused (gemini-2).
+ */
+function provable(identity: Identity): boolean {
+  return identity.birthtime !== '0';
+}
+
 function sameIdentity(a: Identity | null, b: Identity): boolean {
   return a !== null && a.dev === b.dev && a.ino === b.ino && a.birthtime === b.birthtime;
 }
@@ -481,7 +490,7 @@ function isIdentity(value: unknown): value is Identity {
 function isMark(value: unknown): value is DiscardMark {
   if (typeof value !== 'object' || value === null) return false;
   const v = value as Record<string, unknown>;
-  return typeof v.runId === 'string' && RUN_DIRECTORY.test(v.runId) && isIdentity(v.directory) && isIdentity(v.base);
+  return typeof v.runId === 'string' && RUN_DIRECTORY.test(v.runId) && isIdentity(v.directory) && isIdentity(v.base) && provable(v.directory) && provable(v.base);
 }
 
 /**
@@ -495,7 +504,8 @@ function isMark(value: unknown): value is DiscardMark {
 async function markLeft(store: WorkspaceStore, runId: RunId, aside: string, taken: Taken): Promise<boolean> {
   try {
     const { directory, base } = taken;
-    if (directory === null || base === null || !(await isTaken(runDir(store, runId), taken))) return false;
+    if (directory === null || base === null || !provable(directory) || !provable(base)) return false;
+    if (!(await isTaken(runDir(store, runId), taken))) return false;
     const mark: DiscardMark = { runId, directory, base };
     await writeFile(`${aside}.json`, JSON.stringify(mark), { flag: 'wx', mode: 0o600 });
     return true;

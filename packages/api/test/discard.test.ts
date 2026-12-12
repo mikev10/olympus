@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { discardRun, removeDiscarded, takenAt, type WorkspaceStore } from '../src/workspace.js';
 
 /** How many more renames, and removals of a path under `.discarded`, fail as a held file fails them. */
-const fault = vi.hoisted(() => ({ renames: 0, removals: 0, renameCalls: 0, beforeRename: null as ((call: number) => Promise<void>) | null }));
+const fault = vi.hoisted(() => ({ renames: 0, removals: 0, renameCalls: 0, noBirthTime: false, markRemovals: 0, beforeRename: null as ((call: number) => Promise<void>) | null }));
 
 function held(): Error {
   return Object.assign(new Error('EBUSY: resource busy or locked (injected)'), { code: 'EBUSY' });
@@ -35,7 +35,17 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       }
       return actual.rename(...args);
     },
+    lstat: (async (...args: Parameters<typeof actual.lstat>) => {
+      const facts = await actual.lstat(...args);
+      // A file system that keeps no birth time reports it as 0.
+      if (fault.noBirthTime && 'birthtimeNs' in facts) Object.defineProperty(facts, 'birthtimeNs', { value: 0n });
+      return facts;
+    }) as typeof actual.lstat,
     rm: async (...args: Parameters<typeof actual.rm>) => {
+      if (fault.markRemovals > 0 && String(args[0]).endsWith('.json')) {
+        fault.markRemovals -= 1;
+        throw held();
+      }
       if (fault.removals > 0 && String(args[0]).includes('.discarded')) {
         fault.removals -= 1;
         throw held();
@@ -57,6 +67,8 @@ beforeEach(async () => {
   fault.renames = 0;
   fault.removals = 0;
   fault.renameCalls = 0;
+  fault.noBirthTime = false;
+  fault.markRemovals = 0;
   fault.beforeRename = null;
 });
 
@@ -230,6 +242,27 @@ describe('a directory made again under the same run id (codex-1, codex-2, gemini
     expect(await removeDiscarded(store)).toEqual([]);
     expect(await replacementKept()).toBe(true);
     expect(await copies()).toEqual([]);
+  });
+});
+
+describe('a file system that keeps no birth time (gemini-2)', () => {
+  test('a directory whose identity cannot be proved is not recorded, and is named for a person', async () => {
+    const dir = await runWithBase();
+    fault.noBirthTime = true;
+    fault.renames = 5;
+    expect(await discard()).toEqual({ directory: dir, reason: expect.stringContaining('EBUSY') as unknown, retried: 'by-hand' });
+    expect(await copies()).toEqual([]);
+  });
+
+  test('a record carrying no birth time is not one a discard writes, and its directory is left', async () => {
+    const dir = await runWithBase();
+    fault.noBirthTime = true;
+    const taken = await takenAt(store, RUN);
+    fault.noBirthTime = false;
+    await mkdir(join(root, '.discarded'));
+    await writeFile(join(root, '.discarded', `${RUN}.0.json`), JSON.stringify({ runId: RUN, directory: taken.directory, base: taken.base }));
+    expect(await removeDiscarded(store)).toEqual([expect.objectContaining({ retried: 'by-hand' })]);
+    expect(await exists(join(dir, 'base', 'src', 'a.ts'))).toBe(true);
   });
 });
 
