@@ -13,8 +13,8 @@
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, lstat, rm } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { chmod, lstat, rename, rm } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import type { AdmissionOutcome, AdmissionReadiness, RunRequest } from '@olympus-ai/api';
 import type { RunId } from '@olympus-ai/core';
 import type { Vault } from '@olympus-ai/vault';
@@ -187,12 +187,30 @@ export const ADMISSION_LEAVES_NO_BASE_WHEN_A_VAULT_WRITE_THROWS: LocalAssertion 
  */
 async function hold(dir: string): Promise<() => Promise<void>> {
   if (process.platform === 'win32') {
-    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: dir, stdio: 'ignore' });
-    await once(child, 'spawn');
-    return async () => {
+    // The holder takes the directory as its working directory while it starts, after its spawn is reported, so it says
+    // when its own code runs, and the hold is then shown in force by a move out of the directory's parent, as a discard
+    // makes one: an assertion that went on sooner would report a discard never made to fail (seen once, under load).
+    const child = spawn(process.execPath, ['-e', "process.stdout.write('held\\n'); setInterval(() => {}, 1000)"], { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] });
+    const release = async (): Promise<void> => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
       const exited = once(child, 'exit');
       child.kill();
       await exited;
+    };
+    const started = await Promise.race([once(child.stdout, 'data').then(() => true), once(child, 'exit').then(() => false)]);
+    const probe = join(dir, '..', '..', `${basename(dir)}.held-probe`);
+    const held = started && (await rename(dir, probe).then(async () => {
+      await rename(probe, dir);
+      return false;
+    }, () => true));
+    if (!held) {
+      await release();
+      throw new Error(`R109: ${dir} could not be held on this host, so no removal can be made to fail here`);
+    }
+    return async () => {
+      // The holder must still be there when it is let go, or the discard may not have been made to fail.
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error(`R109: the process holding ${dir} ended before it was let go, so the discard may not have been made to fail`);
+      await release();
     };
   }
   if (process.getuid?.() === 0) throw new Error('R109: running as root, which a directory without write permission does not hold, so no removal can be made to fail here');
