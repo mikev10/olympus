@@ -70,20 +70,27 @@ export interface ApiServerOptions {
   readonly log?: (line: string) => void;
 }
 
+/** Control characters spaced out, so a line logged stays one line. */
+function flat(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\u0000-\u001f\u007f]+/gu, ' ');
+}
+
+/**
+ * One line for a directory a discard left that the service's start-up could not remove either (R109). Its path holds
+ * names read from the store and its reason an error's message, so both are flattened as an attempt's line is (gemini-6).
+ */
+export function leftLine(left: LeftBehind): string {
+  const then = left.retried === 'at-host-start' ? 'tried again when the service next starts' : 'remove it by hand';
+  return `a refused run's directory ${flat(left.directory)} could not be removed (${flat(left.reason)}); ${then}`;
+}
+
 /**
  * One line a failed attempt is logged as. Control characters in every text it interpolates are spaced out, so it
  * stays one line: the failure's detail is a model's or a container's output, the layer an adapter's, and a task id
  * the requester's, admitted with no character class (gemini-2).
  */
-/** One line for a directory a discard left that the service's start-up could not remove either (R109). */
-function leftLine(left: LeftBehind): string {
-  const then = left.retried === 'at-host-start' ? 'tried again when the service next starts' : 'remove it by hand';
-  return `a refused run's directory ${left.directory} could not be removed (${left.reason}); ${then}`;
-}
-
 export function attemptLine(runId: RunId, task: TaskId, failure: AttemptFailure): string {
-  // eslint-disable-next-line no-control-regex
-  const flat = (text: string): string => text.replace(/[\u0000-\u001f\u007f]+/gu, ' ');
   return `run ${runId} task ${flat(task)}: attempt failed (${failure.source} ${flat(failure.layer)}, retry ${String(failure.retries)}): ${flat(failure.untrustedDetail)}`;
 }
 
