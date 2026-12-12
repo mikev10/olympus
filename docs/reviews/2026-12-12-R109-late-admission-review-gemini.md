@@ -1,3 +1,48 @@
+# External review of R109, gemini, 2026-12-12
+
+The Gemini family's review of R109 (an error late in admission leaves no base
+behind, and a removal that fails is not silent), taken from the committed
+prompt and bundle. Its findings are triaged, with the Codex family's, in
+`2026-12-12-R109-late-admission-triage.md`.
+
+## Source
+
+- **Reviewer:** `gemini-4-neon-medium` (the manifest's `modelReported`).
+  Family: gemini. Google's Antigravity CLI (agy 1.5.28), signed in to the
+  maintainer's subscription, running `gemini-4-neon-medium` as an agent with
+  no tools and every action denied, in a scratch home that was empty and a
+  scratch work folder holding only the agent definition; the pre-run listing
+  is the manifest's `cleanRoom`. `invocation.toolSteps` is 0 and
+  `invocation.streamFaults` is an empty list. `modelReported` is the name the
+  CLI's own stream gave, checked against the model asked for, and not a name
+  Google's API service reported. Ingestion: 42,589 input tokens against a
+  floor of 28,649; echo verified. Outcome `counted`. Nothing billed.
+- **Cross-family agreement:** gemini-1 was raised by Codex too (codex-1 for
+  the discard and its marker, codex-2 for the start-up removal); gemini-3 by
+  codex-5; gemini-4's first bullet by codex-7; gemini-5's first bullet
+  overlaps codex-4. gemini-2, gemini-6, gemini-4's second and third bullets
+  and gemini-5's second and third were raised by Gemini alone.
+- **Date:** 2026-12-12
+- **Bundle:** `2026-12-12-R109-late-admission-review-bundle.txt`, SHA-256
+  `0abf2cba44e9dda30b190da032009a51f3cbe00b80851e103f061f50a220f373` (the
+  manifest's `bundleSha256`), base `80207e1` (`reviewed/R104`), head
+  `eb08702` (the unit's tip when shipped, PR #442). It held every changed
+  file under `packages/`, the README and the changeset, new files in full and
+  modified ones as function-context diffs; `docs/decisions/`, `docs/reviews/`,
+  `docs/plan/` and `pnpm-lock.yaml` were excluded by construction. Prompt:
+  `2026-12-12-R109-late-admission-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated "Prior context: none.
+  Lookups performed: none." A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 and 3 are answered by the six numbered
+  findings; items 2, 4, 6 and 7 in its "Additional Checklist Items" section
+  (the framing judged largely right, with the ownership protocol of an
+  unlocked store named as the deeper question, and a crash between base and
+  record named as the adjacent failure). Item 5 got no explicit answer.
+- **Citations:** line numbers are positions in the bundle, not the
+  repository; each was located by its construct during triage.
+
+---
+
 80207e1
 eb08702
 packages/conformance/src/registry/ratchet.ts

@@ -1,3 +1,49 @@
+# External review of R109, codex, 2026-12-12
+
+The Codex family's review of R109 (an error late in admission leaves no base
+behind, and a removal that fails is not silent), taken from the committed
+prompt and bundle. Its findings are triaged, with the Gemini family's, in
+`2026-12-12-R109-late-admission-triage.md`.
+
+## Source
+
+- **Reviewer:** `gpt-6-astra` (the manifest's `modelReported`). Family: codex.
+  A headless `codex exec` run (CLI 0.155.1) under a read-only sandbox, with
+  recorded approval policy `never`, in an empty scratch working directory and a
+  scratch config home holding only `auth.json`, with an environment of
+  `CODEX_HOME` alone. The pre-run listing of both is the manifest's
+  `cleanRoom`. Ingestion: 50,832 input tokens reported by the local Codex
+  process against a floor of 28,649; echo verified. Outcome `counted`.
+- **Cross-family agreement:** codex-1 and codex-2 were raised by Gemini too
+  (gemini-1: a directory replaced under the same run id while a discard or
+  the start-up removal acts on its path); codex-5 by gemini-3 (the marker's
+  removal outside the catch); codex-7 by gemini-4's first bullet (the
+  two-second expiry budget); codex-4 overlaps gemini-5's first bullet (the
+  start-up report is neither asserted nor guaranteed a sink). codex-3 and
+  codex-6 were raised by Codex alone.
+- **Date:** 2026-12-12
+- **Bundle:** `2026-12-12-R109-late-admission-review-bundle.txt`, SHA-256
+  `0abf2cba44e9dda30b190da032009a51f3cbe00b80851e103f061f50a220f373` (the
+  manifest's `bundleSha256`), base `80207e1` (`reviewed/R104`), head
+  `eb08702` (the unit's tip when shipped, PR #442). It held every changed
+  file under `packages/`, the README and the changeset, new files in full and
+  modified ones as function-context diffs; `docs/decisions/`, `docs/reviews/`,
+  `docs/plan/` and `pnpm-lock.yaml` were excluded by construction. Prompt:
+  `2026-12-12-R109-late-admission-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated it had no prior project
+  context, performed no external lookups, and executed no tests. A
+  self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 and 3 are answered by the seven
+  numbered findings; items 2, 4, 6 and 7 in the closing paragraphs (no
+  tautological check, no escape hatch, the custody catch and aside move
+  assessed as sound for an exclusively owned directory, the framing right
+  but missing ownership across overlapping admissions). Item 5 (configuration
+  satisfied without doing what it appears to do) got no explicit answer.
+- **Citations:** line numbers are positions in the bundle, not the
+  repository; each was located by its construct during triage.
+
+---
+
 BASE: 80207e1
 HEAD: eb08702
 packages/conformance/src/registry/ratchet.ts
