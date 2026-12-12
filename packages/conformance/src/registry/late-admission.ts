@@ -15,7 +15,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { chmod, lstat, rename, rm } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import type { AdmissionOutcome, AdmissionReadiness, RunRequest } from '@olympus-ai/api';
+import type { AdmissionReadiness, RunRequest } from '@olympus-ai/api';
 import type { RunId } from '@olympus-ai/core';
 import type { Vault } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
@@ -244,21 +244,27 @@ async function refusedAndLeft(rig: LineRig): Promise<void> {
       return RIG_READINESS.ceilingAt(checkout, commit);
     },
   };
-  let outcome: AdmissionOutcome;
   try {
-    outcome = await admitRun({ ...req, readiness });
+    const outcome = await admitRun({ ...req, readiness });
+    if (outcome.ok || outcome.reason !== 'cost-unapproved') {
+      throw new Error(`I5: an unapproved figure whose discard failed came to ${JSON.stringify(outcome).slice(0, 600)}, not the cost-unapproved refusal admission was returning`);
+    }
+    const left = outcome.leftBehind;
+    if (left?.directory === undefined || resolve(left.directory) !== resolve(dir) || left.retried !== 'at-host-start' || left.reason === '') {
+      throw new Error(`I5: a refusal whose discard failed named ${JSON.stringify(left)}, not the run's directory ${dir}, why, and that the service's start-up removes it`);
+    }
+    if (await gone(dir)) throw new Error('R109: the held directory was removed, so the removal did not fail and nothing was tried');
+    if (await hasState(rig)) throw new Error('I5: a refusal whose discard failed left run state behind');
+    // The service starts while the directory is still held: its start-up cannot remove it either, and says so, once (gemini-5, codex-4).
+    const heldLines = await startService(rig, req);
+    const named = heldLines.filter((line) => line.includes(dir));
+    if (named.length !== 1 || !/could not be removed \(.+\); tried again when the service next starts$/u.test(named[0] ?? '')) {
+      throw new Error(`I5: the service started with ${dir} still held and printed ${JSON.stringify(heldLines)}, not one line naming it, why, and that it is tried again`);
+    }
+    if (await gone(dir)) throw new Error('R109: the held directory was removed at start-up, so the start-up line was never tried');
   } finally {
     if (holding.release !== null) await holding.release();
   }
-  if (outcome.ok || outcome.reason !== 'cost-unapproved') {
-    throw new Error(`I5: an unapproved figure whose discard failed came to ${JSON.stringify(outcome).slice(0, 600)}, not the cost-unapproved refusal admission was returning`);
-  }
-  const left = outcome.leftBehind;
-  if (left?.directory === undefined || resolve(left.directory) !== resolve(dir) || left.retried !== 'at-host-start' || left.reason === '') {
-    throw new Error(`I5: a refusal whose discard failed named ${JSON.stringify(left)}, not the run's directory ${dir}, why, and that the service's start-up removes it`);
-  }
-  if (await gone(dir)) throw new Error('R109: the held directory was removed, so the removal did not fail and nothing was tried');
-  if (await hasState(rig)) throw new Error('I5: a refusal whose discard failed left run state behind');
   // An admitted run in the same store, whose base the start-up removal must leave.
   const kept = `${rig.runId}-kept` as RunId;
   const admitted = await admitRun({ ...(await plain(rig)).req, runId: kept });
