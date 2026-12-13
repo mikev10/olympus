@@ -113,7 +113,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R58.md](R58.md) | A-R58-01: a spent budget is a park cause, and a station refusal names the state it was made at<br>R58: A refused run says so, and a spent budget parks at once |
 | [R59.md](R59.md) | R59: Token efficiency is reported, and a regression fails the benchmark |
 | [R60.md](R60.md) | A-R60-01: what R60 builds, and the contract changes it opens with |
-| [R61.md](R61.md) | A-R61-01: R61's saving is measured in `report`, not in the benchmark |
+| [R61.md](R61.md) | A-R61-01: R61's saving is measured in `report`, not in the benchmark<br>A-R61-02: what R61 builds, and what proves it done |
 | [R63.md](R63.md) | R63: Drafted files stay out of the person's tree, and approved tests ship with the change |
 | [R64.md](R64.md) | R64: `init` prepares the first run |
 | [R65.md](R65.md) | R65: Start-up checks every key the host holds |
@@ -135,6 +135,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R97.md](R97.md) | D-R97-01: what R97 builds, and what proves it done<br>D-R97-02: how far an admitted file's bytes travel<br>D-R97-03 to D-R97-07: the choices the entry left open<br>D-R97-08: what was shown failing, and the one read no assertion reaches<br>D-R97-09: review fixes, and what the review left with an issue |
 | [R103.md](R103.md) | D-R103-01: what R103 builds, and what proves it done<br>D-R103-02 to D-R103-06: the choices the entry left open<br>D-R103-07: R97's control names two files, not one<br>D-R103-08: what was shown failing, and what no assertion reaches<br>D-R103-09: review fixes, and what the review left with an owner |
 | [R104.md](R104.md) | D-R104-01: what R104 builds, and what proves it done<br>D-R104-02: which reads throw on a base the runtime wrote<br>D-R104-03: the four reads the entry does not name<br>D-R104-04: what the refusal is<br>D-R104-05: what was shown failing, and what no assertion reaches<br>D-R104-06: review fixes, and what the review left with an owner |
+| [R106.md](R106.md) | D-R106-01: what R106 builds, and what proves it done<br>D-R106-02 to D-R106-06: the alphabet, the length, case, device names, the role, and what a refusal says<br>D-R106-07: every place an id or a role is used as more than text |
 | [R109.md](R109.md) | D-R109-01: what R109 builds, and what proves it done<br>D-R109-02: every statement between taking the base and the record that can throw<br>D-R109-03: a Vault error before the record stays an error<br>D-R109-04: what removes a directory a removal could not<br>D-R109-05: how a removal that fails is named<br>D-R109-06: what was shown failing, and what no assertion reaches<br>D-R109-07: the start-up check reads no Vault<br>D-R109-08: a discard moves only the directory admission made |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
