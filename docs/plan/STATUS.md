@@ -68,7 +68,7 @@ node scripts/unit-status.ts
 | R28 | Finding outcomes, derived by the runtime | M2 | P14, R2, R9, R13b, R19, R29 | done |
 | R29 | Adapter sets beyond TypeScript, Python first | M2 | P8, R1, R18, R34 | done |
 | R30 | Hosting-platform integration | M3 | R8a, R8b, R22, P10, P11 | done |
-| R31 | Multi-seat review panel | M3 | R9, R14, R20 | **open** |
+| R31 | Multi-seat review panel | M3 | R9, R14, R20 | done |
 | R32 | Policy-granted preview of a running sandbox | M3 | P2, P9, P10, P11, P14 | **open** |
 | R33 | Chat as a trigger source | M3 | R22 | **open** |
 | R34 | Dependencies installed by the runtime from the lockfile | M2 | P3, P6, P10, P14, R1, R15 | done |
