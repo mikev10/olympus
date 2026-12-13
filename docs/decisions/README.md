@@ -87,6 +87,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R30.md](R30.md) | A-R30-01: what R30 builds, and what proves it done; D-R30-01: the boundary and what it rests on; D-R30-02: what the work found; D-R30-03: what the review changed |
 | [R31.md](R31.md) | A-R31-01: what R31 builds, and what proves it done |
 | [R32.md](R32.md) | A-R32-01: what R32 builds, and what proves it done |
+| [R33.md](R33.md) | A-R33-01: what R33 builds, and what proves it done |
 | [R34.md](R34.md) | R34: Dependencies installed by the runtime from the lockfile |
 | [R35.md](R35.md) | R35: Runnable release and first-run docs |
 | [R36a.md](R36a.md) | R36a: The shipped example runs on the real driver |
