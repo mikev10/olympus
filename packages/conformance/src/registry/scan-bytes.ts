@@ -8,7 +8,9 @@
  * of the runtime's naming, and each finding is reported at the file's or
  * the link's own path and line. A configuration whose allowlist reads the
  * whole line, which lets text written beside a secret hide it, is refused
- * where rules are admitted (I5).
+ * where rules are admitted (I5). R113: so is one that reads the rule's
+ * whole match, which for a rule like `generic-api-key` holds the name
+ * written before the secret.
  *
  * Each row runs the pinned gitleaks image on R80's rigs (`scan-reach.ts`).
  */
@@ -136,3 +138,86 @@ const LINE_ALLOWLIST_REFUSED = runtime({
 });
 
 export const R94_I5: readonly LocalAssertion[] = [READS_THE_BYTES, LINE_ALLOWLIST_REFUSED];
+
+/** R113: a rule of the configuration's own whose match takes in the name written before the secret, which is group 2. */
+const NAMED_RULE = `[[rules]]\nid = "myco-token"\nregex = '''([a-z_]+) = "(MYCO-[0-9]{12})"'''\nsecretGroup = 2\n`;
+const MYCO = 'MYCO-123456789012';
+
+const MATCH_ALLOWLIST_REFUSED = runtime({
+  id: 'I5.secret-scan-match-allowlist-is-refused',
+  title:
+    "a secret-scan configuration with an allowlist whose regexTarget is match, which reads the rule's whole match, at the top or on a rule of its own, as one table or many, in any case of key or value, is refused naming it at each point rules are admitted: a manifest's check at admission, a policy file's nightly scanner at load, and a nightly scanner of a policy that came by another way before its sandbox is provisioned; the same allowlist with no target or with the secret as its target is admitted at each; the pinned gitleaks, run under the match allowlist on a rule whose match holds the name written before the secret, passes the runtime's proof and does not report under that rule a secret whose name carries the allowlisted text, which is what the refusal keeps out; and run under the same allowlist with no target, which reads the secret alone, it reports that secret under that rule (needs Docker)",
+  timeoutMs: 600_000,
+  run: async () => {
+    const { securityProblems, SCANNERS, parsePolicyYaml } = await api();
+    const { SECRET_SCAN_IMAGE } = await adapters();
+    const top = (target: string): string => `${DEFAULT}\n[allowlist]\n${target}regexes = ['''skip''']\n`;
+    const onRule = (target: string, table = '[[rules.allowlists]]'): string => `${DEFAULT}\n${NAMED_RULE}${table}\n${target}regexes = ['''skip''']\n`;
+    const match = onRule('regexTarget = "match"\n');
+    const none = onRule('');
+    const refusedConfigs = [
+      top('regexTarget = "match"\n'),
+      top('regexTarget = "match"\n').replace('[allowlist]', '[ALLOWLIST]'),
+      top('REGEXTARGET = "MATCH"\n'),
+      match,
+      onRule('RegexTarget = "Match"\n', '[rules.allowlist]'),
+      `${DEFAULT}\n${NAMED_RULE}[[rules.allowlists]]\npaths = ['''^vendor/''']\n[[rules.allowlists]]\nregexTarget = "match"\nregexes = ['''skip''']\n`,
+    ];
+    const admittedConfigs = [none, onRule('regexTarget = "secret"\n'), top('')];
+    const check = (config: string): CheckSpec[] => [{ id: 'secret-scan', kind: 'secret-scan', image: SECRET_SCAN_IMAGE, config, required: true, timeoutMs: 120_000 }];
+    const scanners = { secretScan: SCANNERS.secretScan, staticAnalysis: null };
+    for (const config of refusedConfigs) {
+      const refused = securityProblems(check(config), scanners);
+      if (refused.length !== 1 || refused[0]?.path !== 'manifest.checks[0].config' || !refused[0].message.includes('regexTarget = "match"')) {
+        throw new Error(`I5: admission said ${JSON.stringify(refused)} of a configuration whose allowlist reads the rule's whole match: ${config}`);
+      }
+    }
+    for (const config of admittedConfigs) {
+      const admitted = securityProblems(check(config), scanners);
+      if (admitted.length !== 0) throw new Error(`I5: admission refused an allowlist that reads the secret alone: ${JSON.stringify(admitted)}`);
+    }
+
+    const example = (await readFile(new URL('../../../../examples/policy.yaml', import.meta.url))).toString('utf8');
+    if (!/^triggers:\n/mu.test(example)) throw new Error('R113: the example policy has no triggers block to extend');
+    for (const [config, loads] of [[refusedConfigs[0], false], [match, false], [none, true]] as const) {
+      const block = `triggers:\n  nightly:\n    advisoryHost: registry.npmjs.org\n    scanners:\n    - { kind: secret-scan, config: ${JSON.stringify(config)} }\n`;
+      const loaded = parsePolicyYaml(Buffer.from(example.replace(/^triggers:\n/mu, block)));
+      if (loaded.ok !== loads) throw new Error(`I5: a policy file whose nightly secret scan pins ${JSON.stringify(config)} ${loaded.ok ? 'loaded' : `was refused: ${loaded.message}`}`);
+      if (!loaded.ok && !(loaded.message.includes('triggers.nightly.scanners[0].config') && loaded.message.includes('regexTarget = "match"'))) {
+        throw new Error(`I5: the refusal does not name the scanner's rules and the match target: ${loaded.message}`);
+      }
+    }
+
+    await withNightly('r113-match-', { stdout: '', exitCode: 0 }, async ({ vault, intake, sandbox }) => {
+      const policy = await nightlyPolicy({ scanners: [{ kind: 'secret-scan', config: match }], advisoryHost: 'registry.npmjs.org' });
+      await intake.fire(policy, SECURITY, '2026-11-02');
+      const record = await recordOn(vault, 'security', '2026-11-02');
+      const refusal = record.outcome.kind === 'refused' ? record.outcome.refusals.find((r) => r.part === 'secret-scan') : undefined;
+      if (refusal?.detail.includes('regexTarget = "match"') !== true) throw new Error(`I5: a sweep's secret scan whose allowlist reads the rule's whole match was not refused for it: ${JSON.stringify(record.outcome)}`);
+      if (sandbox.provisioned.some((p) => p.spec.image === SECRET_SCAN_IMAGE)) throw new Error('I5: a sandbox was provisioned for a scan whose rules were refused');
+    });
+    await withNightly('r113-none-', { stdout: '', exitCode: 0 }, async ({ vault, intake, sandbox }) => {
+      const policy = await nightlyPolicy({ scanners: [{ kind: 'secret-scan', config: none }], advisoryHost: 'registry.npmjs.org' });
+      await intake.fire(policy, SECURITY, '2026-11-02');
+      const record = await recordOn(vault, 'security', '2026-11-02');
+      const refusals = record.outcome.kind === 'refused' ? record.outcome.refusals : [];
+      if (refusals.some((r) => r.detail.includes('regexTarget'))) throw new Error(`I5: a sweep's secret scan whose allowlist reads the secret alone was refused for it: ${JSON.stringify(record.outcome)}`);
+      if (!sandbox.provisioned.some((p) => p.spec.image === SECRET_SCAN_IMAGE)) throw new Error("I5: no sandbox was provisioned for a sweep's secret scan whose allowlist reads the secret alone");
+    });
+
+    // The pinned image under each: a name that carries `skip` hides the secret from its rule under a match target, and does not with no target.
+    await withProvider('conformance-r113-match-', async (provider, _dirs, base) => {
+      const tree = await lay(join(base, 'tree'), { 'a.txt': `skip_myco = "${MYCO}"\n`, 'b.txt': `plain_myco = "${MYCO}"\n` });
+      const hidden = await scan(provider, join(base, 'scratch-match'), tree, 'secret-scan', match);
+      if (!hidden.ok) throw new Error(`R113: the pinned gitleaks under a match allowlist was refused, so it no longer shows the hole: ${hidden.reason}`);
+      if (JSON.stringify(hidden.by) !== JSON.stringify(['b.txt:myco-token'])) throw new Error(`R113: under a match allowlist the pinned gitleaks reported ${JSON.stringify(hidden.by)}, not b.txt alone under myco-token`);
+      const read = await scan(provider, join(base, 'scratch-none'), tree, 'secret-scan', none);
+      if (!read.ok) throw new Error(`I5: a scan whose allowlist reads the secret alone was refused: ${read.reason}`);
+      if (JSON.stringify(read.by) !== JSON.stringify(['a.txt:myco-token', 'b.txt:myco-token'])) {
+        throw new Error(`I5: with no target the pinned gitleaks reported ${JSON.stringify(read.by)}, not the secret beside the allowlisted name under its own rule`);
+      }
+    });
+  },
+});
+
+export const R113_I5: readonly LocalAssertion[] = [MATCH_ALLOWLIST_REFUSED];

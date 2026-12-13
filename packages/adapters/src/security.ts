@@ -178,15 +178,23 @@ const TWO_CASES = 'hold two keys that differ only in case, which gitleaks reads 
  * What is refused of the allowlists of a table whose keys are folded to
  * lower case, under `allowlist` or in `allowlists`: one whose keys differ
  * only in case, which gitleaks reads as one, or one whose `regexTarget` is
- * `line` in any case (R94, D-R94-04). Null where neither is held.
+ * `line` (R94, D-R94-04) or `match` (R113, D-R113-02) in any case. Either
+ * reads more than the secret: the line, or the rule's whole match, which for
+ * a rule like `generic-api-key` holds the name written before the secret.
+ * With no target, the pinned gitleaks reads the secret alone. Null where
+ * none of these is held.
  */
 function allowlistProblem(table: Record<string, unknown>): string | null {
   const many: unknown = table.allowlists;
   const lists: unknown[] = [table.allowlist, ...(Array.isArray(many) ? (many as unknown[]) : [many])];
   const keys = lists.filter(isTable).map(folded);
   if (keys.includes(undefined)) return TWO_CASES;
-  if (keys.some((list) => typeof list?.regextarget === 'string' && list.regextarget.toLowerCase() === 'line')) {
+  const targets = keys.map((list) => (typeof list?.regextarget === 'string' ? list.regextarget.toLowerCase() : undefined));
+  if (targets.includes('line')) {
     return 'hold an allowlist with `regexTarget = "line"`, which lets text written beside a secret hide it, as an inline marker the runtime does not honour would';
+  }
+  if (targets.includes('match')) {
+    return 'hold an allowlist with `regexTarget = "match"`, which reads the rule\'s whole match, so text written beside a secret can hide it, as an inline marker the runtime does not honour would';
   }
   return null;
 }

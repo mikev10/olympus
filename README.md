@@ -436,8 +436,11 @@ the file: one that allowlists every match, and one whose path allowlist
 hides a file the tree holds, whether by directory, by extension or by name.
 An allowlist of a path the tree holds nothing at is not refused, and
 neither is an allowlist of a value. An allowlist with
-`regexTarget = "line"` is refused at admission: it reads the whole line, so
-text written beside a secret could hide it. A finding the base already had does not
+`regexTarget = "line"` or `regexTarget = "match"` is refused at admission:
+the first reads the whole line and the second the rule's whole match, which
+for a rule like `generic-api-key` holds the key's name, so text written
+beside a secret could hide it. An allowlist with no target reads the secret
+alone and is admitted. A finding the base already had does not
 fail a run, so a fixture's fake secret needs no path allowlist.
 
 gitleaks' default rules skip some paths of their own accord: `go.sum`,
@@ -498,9 +501,14 @@ What these checks do not show:
 
 - Whether a rule is any good. A rule that reads a file and matches nothing
   passes, and so does an allowlist of a value that is a real secret, or
-  of every value but the one the runtime seeds. An allowlist that reads
-  the rule's whole match (`regexTarget = "match"`) is not refused, though
-  for some rules the match holds text beside the secret.
+  of every value but the one the runtime seeds.
+- A secret only `generic-api-key` reports, under a key whose name fits
+  that rule's own allowlist. The rule ships in gitleaks' default set with
+  an allowlist that reads its whole match, key name included, so
+  `public_key = "…"` or `author_token = "…"` is not reported where
+  `service_token = "…"` is. The runtime cannot reach a default rule's
+  allowlist. A secret that has a rule of its own, such as a GitHub token,
+  is reported under any name.
 - A file in a language the runtime does not know, such as `.rb` or `.sh`,
   is not source, and neither is a file run by naming it to an interpreter
   that has neither a source extension nor a `#!` line.
