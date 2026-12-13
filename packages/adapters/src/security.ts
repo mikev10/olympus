@@ -172,20 +172,23 @@ function ruleList(value: unknown): 'none' | 'malformed' | 'some' {
   return value.every((rule) => isTable(rule) && typeof rule.id === 'string' && rule.id !== '') ? 'some' : 'malformed';
 }
 
+const TWO_CASES = 'hold two keys that differ only in case, which gitleaks reads as one';
+
 /**
- * Whether a table whose keys are folded to lower case holds an allowlist,
- * under `allowlist` or in `allowlists`, whose `regexTarget` is `line` in any
- * case, or one whose keys differ only in case, which gitleaks reads as one
- * (R94, D-R94-04).
+ * What is refused of the allowlists of a table whose keys are folded to
+ * lower case, under `allowlist` or in `allowlists`: one whose keys differ
+ * only in case, which gitleaks reads as one, or one whose `regexTarget` is
+ * `line` in any case (R94, D-R94-04). Null where neither is held.
  */
-function readsLines(table: Record<string, unknown>): boolean {
+function allowlistProblem(table: Record<string, unknown>): string | null {
   const many: unknown = table.allowlists;
   const lists: unknown[] = [table.allowlist, ...(Array.isArray(many) ? (many as unknown[]) : [many])];
-  return lists.some((list) => {
-    if (!isTable(list)) return false;
-    const keys = folded(list);
-    return keys === undefined || (typeof keys.regextarget === 'string' && keys.regextarget.toLowerCase() === 'line');
-  });
+  const keys = lists.filter(isTable).map(folded);
+  if (keys.includes(undefined)) return TWO_CASES;
+  if (keys.some((list) => typeof list?.regextarget === 'string' && list.regextarget.toLowerCase() === 'line')) {
+    return 'hold an allowlist with `regexTarget = "line"`, which lets text written beside a secret hide it, as an inline marker the runtime does not honour would';
+  }
+  return null;
 }
 
 /**
@@ -207,7 +210,7 @@ export function gitleaksRulesProblem(config: string): string | null {
   const top = folded(document);
   const extend = top !== undefined && isTable(top.extend) ? folded(top.extend) : {};
   const own = top !== undefined && Array.isArray(top.rules) ? top.rules.map((rule: unknown) => (isTable(rule) ? folded(rule) : rule)) : top?.rules;
-  if (top === undefined || extend === undefined || (Array.isArray(own) && own.includes(undefined))) return 'hold two keys that differ only in case, which gitleaks reads as one';
+  if (top === undefined || extend === undefined || (Array.isArray(own) && own.includes(undefined))) return TWO_CASES;
   const rules = ruleList(own);
   if (rules === 'malformed') return 'hold an entry under `rules` that is not a rule with an id';
   // The seeded secret is one default rule's, so it shows nothing of a default rule that is gone (R85, D-R85-06).
@@ -216,9 +219,8 @@ export function gitleaksRulesProblem(config: string): string | null {
   const defaults = new Set(SECRET_SCAN_DEFAULT_RULES);
   const replaced = (Array.isArray(own) ? own : []).map((rule: unknown) => (isTable(rule) ? rule.id : undefined)).find((id) => typeof id === 'string' && defaults.has(id));
   if (typeof replaced === 'string') return `hold a rule under the id of the default rule ${replaced}, which replaces it, so nothing shows the default set finds what that rule reports`;
-  if (readsLines(top) || (Array.isArray(own) && own.some((rule) => isTable(rule) && readsLines(rule)))) {
-    return 'hold an allowlist with `regexTarget = "line"`, which lets text written beside a secret hide it, as an inline marker the runtime does not honour would';
-  }
+  const allowed = [top, ...(Array.isArray(own) ? own.filter(isTable) : [])].map(allowlistProblem).find((problem) => problem !== null);
+  if (allowed !== undefined) return allowed;
   if (isTable(document.extend) && document.extend.useDefault === true) return null;
   return rules === 'some' ? 'do not extend the default set, so nothing shows they can find a secret' : 'hold no rule and do not extend the default set';
 }

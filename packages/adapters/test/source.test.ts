@@ -174,10 +174,12 @@ test('a secret-scan allowlist that reads the whole line is refused, at the top o
     `${DEFAULT}\n[allowlist]\nREGEXTARGET = "LINE"\nregexes = ['''x''']\n`,
     `${DEFAULT}\n${own}[rules.allowlist]\n${LINE}`,
     `${DEFAULT}\n${own}[[rules.allowlists]]\nregexes = ['''y''']\n[[rules.allowlists]]\n${LINE}`,
-    `${DEFAULT}\n${own}[[rules.allowlists]]\n${LINE}regextarget = "match"\n`,
   ]) {
     expect(gitleaksRulesProblem(config), config).toContain('regexTarget = "line"');
   }
+  // R94 review, gemini-6: an allowlist whose keys differ only in case is refused for that, not as one that says `line`.
+  expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = "secret"\nregextarget = "match"\nregexes = ['''y''']\n`)).toContain('differ only in case');
+  expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\n${LINE}regextarget = "match"\n`)).toContain('differ only in case');
   expect(gitleaksRulesProblem(`${DEFAULT}\n[allowlist]\nregexes = ['''x''']\n`)).toBeNull();
   expect(gitleaksRulesProblem(`${DEFAULT}\n[allowlist]\nregexTarget = "match"\nregexes = ['''x''']\n`)).toBeNull();
   expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = "match"\nregexes = ['''y''']\n`)).toBeNull();
