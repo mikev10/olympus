@@ -1,3 +1,17 @@
+# External review of R107, codex, 2026-12-12
+
+The OpenAI family's review of R107, the assertion that holds every nightly auditor to its advisory requests by method and path against a stand-in advisory host. The triage of both reviews is `2026-12-12-R107-audit-requests-by-path-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run (Codex CLI 0.155.1) under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 (a request that never completes is not recorded) was raised by gemini as gemini-1; codex-5 (the applied allowlist is not checked) by gemini-3, second half; codex-6 (the seed is keyed to the exact command) by gemini-5. codex-2, codex-3 and codex-4 were raised by codex alone.
+- **Date:** 2026-12-12
+- **Bundle:** `2026-12-12-R107-audit-requests-by-path-review-bundle.txt`, SHA-256 `bfde0772ac920707f02a6d8dc04392a902ffe290d000d6206b49505446ed94a8` (the manifest's `bundleSha256`), base `b1d0ae53` (`reviewed/R106`), head `d84bda7a` (the unit's tip when shipped, with R107 marked done). It held the changeset and the four changed files under `packages/conformance/src/registry/` (two new in full, two as function-context diffs); `docs/decisions/`, `docs/reviews/` and `docs/plan/` were excluded by construction, which also kept out the two documentation-only amendments (#439, #444) that ride in the range. Prompt: `2026-12-12-R107-audit-requests-by-path-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated it had no prior project context and made no external lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 3, 4, 5, 6 and 7 were answered; item 2 (tautological checks) was answered by implication in item 6, which assessed `judge` as not tautological. No item came back empty.
+- **Citations:** line numbers refer to positions in the bundle's new side, not to the repository, and are treated as hints.
+
 BASE: reviewed/R106  
 HEAD: d84bda7a  
 packages/conformance/src/registry/nightly.ts  

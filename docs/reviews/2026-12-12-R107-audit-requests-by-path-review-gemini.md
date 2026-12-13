@@ -1,3 +1,17 @@
+# External review of R107, gemini, 2026-12-12
+
+The Google family's review of R107, the assertion that holds every nightly auditor to its advisory requests by method and path against a stand-in advisory host. The triage of both reviews is `2026-12-12-R107-audit-requests-by-path-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition (the manifest's `cleanRoom`). `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, and not a name Google's API service reported.
+- **Cross-family agreement:** gemini-1 (requests that never complete or fail TLS are not recorded) was raised by codex as codex-1; gemini-3's second half (the applied allowlist is not checked) by codex-5; gemini-5 (the seed is keyed to the exact command) by codex-6. gemini-2, gemini-3's first half, gemini-4, gemini-6 and gemini-7 were raised by gemini alone.
+- **Date:** 2026-12-12
+- **Bundle:** `2026-12-12-R107-audit-requests-by-path-review-bundle.txt`, SHA-256 `bfde0772ac920707f02a6d8dc04392a902ffe290d000d6206b49505446ed94a8` (the manifest's `bundleSha256`), base `b1d0ae53` (`reviewed/R106`), head `d84bda7a` (the unit's tip when shipped, with R107 marked done). It held the changeset and the four changed files under `packages/conformance/src/registry/` (two new in full, two as function-context diffs); `docs/decisions/`, `docs/reviews/` and `docs/plan/` were excluded by construction, which also kept out the two documentation-only amendments (#439, #444) that ride in the range. Prompt: `2026-12-12-R107-audit-requests-by-path-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated it held no prior context and performed no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 to 7 were all answered; items 2, 4, 6 and 7 under "Other Requested Checks".
+- **Citations:** line numbers refer to positions in the bundle's new side, not to the repository, and are treated as hints.
+
 reviewed/R106
 d84bda7a
 packages/conformance/src/registry/nightly.ts
