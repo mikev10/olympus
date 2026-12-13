@@ -177,6 +177,12 @@ export interface TransitionInput {
   readonly tamperFindings: readonly string[];
   /** A drafted artifact's exit: its draft and failed conditions. Absent at every other exit (R19). */
   readonly draft?: DraftFloor;
+  /**
+   * At the exit from `review`: each review task the policy's panel seats and
+   * the runtime holds no panel record for (R31). Absent or empty, none is
+   * missing.
+   */
+  readonly panelsMissing?: readonly TaskId[];
   readonly contracts?: StationContractTable;
 }
 
@@ -197,6 +203,17 @@ export function transition(input: TransitionInput): StationTransition {
   if (isBackward(input.from, input.to)) return { ok: true, next: input.to, spends: null };
   const contracts = input.contracts ?? STATION_CONTRACTS;
   const contract = contracts[input.from];
+  // The panel's record is the runtime's, built from every seat's findings; `review` does not exit without it,
+  // and a contract that requires a panel does not exit a run whose policy names none (R31, I5).
+  if (input.from === 'review') {
+    const missing = input.panelsMissing ?? [];
+    if (missing.length > 0) {
+      return { ok: false, reason: 'panel-missing', tasks: [...missing], message: `review does not exit: no panel record is held for ${missing.join(', ')}` };
+    }
+    if (contract.exitGate.requiresPanel && input.policy.reviewPanel === null) {
+      return { ok: false, reason: 'panel-missing', tasks: [], message: 'review does not exit: its contract requires a review panel, and the policy names none' };
+    }
+  }
   const key = approvalKey(input.from, input.level);
   const approval = effectiveApproval(contract, input.policy, input.level, [...input.protectedPathsTouched, ...input.tamperFindings], input.draft);
   if (approval === 'blocked') {

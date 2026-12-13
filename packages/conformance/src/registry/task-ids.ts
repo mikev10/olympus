@@ -163,7 +163,7 @@ export const EVERY_ID_THE_RUNTIME_MAKES_FITS_THE_ALPHABET: LocalAssertion = runt
     const { DERIVED_REVIEW_TASK_ID, SEAT_TASK_IDS, securitySeatId } = await core();
     const { boundGraph, INIT_GRAPH, isTaskId, parseGraph, TASK_ID_MAX_LENGTH } = await api();
     for (const id of [...SEAT_TASK_IDS, DERIVED_REVIEW_TASK_ID]) if (!isTaskId(id)) throw new Error(`R106: the runtime's own id '${id}' is outside the task id rule`);
-    const bind = { runId: 'r106' as RunId, baseCommit: 'c', workspace: '/w' };
+    const bind = { runId: 'r106' as RunId, baseCommit: 'c', workspace: '/w', reviewSeats: 1 };
     const longest = 'r'.repeat(TASK_ID_MAX_LENGTH);
     const seated = parseGraph({ tasks: [build('b'), review(longest, ['b'])] }, bind);
     // The seat's id is spelled out, not read from the helper that makes it, and no two tasks share an id

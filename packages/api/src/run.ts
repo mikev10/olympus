@@ -94,10 +94,11 @@ import type { BuiltGraph } from './graph.js';
 import { reachesRemote, type Integrator } from './integrate.js';
 import { unsafeComponents, type UnsafeDeclaration } from './safety.js';
 import { parseSecurityPart, type SecurityPart, type SecurityScanners } from './security.js';
-import { ARTIFACTS_MAX_BYTES, mergedCheckProblems, parseGraph, parseManifest, reproductionProblems, requestProblems, securityProblems, unreadProblem, type RequestProblem } from './validate.js';
+import { ARTIFACTS_MAX_BYTES, mergedCheckProblems, parseGraph, parseManifest, reproductionProblems, requestProblems, reviewSeatsOf, securityProblems, unreadProblem, type RequestProblem } from './validate.js';
 import { readWorkspaceFile, type WorkspaceFileRead } from './workspace-file.js';
 import { boundGraph, parseDraftedGraph, seatedRolesOf, type GraphBound, type SeatedRoles } from './planning.js';
 import { suiteBindingProblems } from './verification.js';
+import { panelDriver, panelRefusal, reviewDriverOf } from './panel.js';
 import { propertyAdmissionProblems } from './property.js';
 import { planInstall } from './install.js';
 import { BaseExists, BaseRefusal, basePath, discardRun, entryIn, existsIn, hashAt, snapshotBase, treeDigest, within, writeFiles, type WorkspaceStore } from './workspace.js';
@@ -123,6 +124,13 @@ export interface ComponentGraph {
    * and run state records the seat's independence as reduced.
    */
   readonly reviewer: Driver;
+  /**
+   * The drivers of a review panel's later seats, seat two first: the host's
+   * `reviewer2` and `reviewer3` (R31). Seat one is `reviewer`. A seat the
+   * policy's panel names and this lacks is refused at admission; one this
+   * holds and the policy does not name is never called.
+   */
+  readonly panel?: readonly Driver[] | null;
   /**
    * Where the run's trees live: its base, each task's copies, and the trees
    * the checks run over. Runtime-owned and never mounted except as one task's
@@ -609,7 +617,7 @@ async function readArtifacts(workspace: string, named: readonly NamedArtifact[])
  * reads, from the same bytes. A drafted artifact is recorded as drafted and
  * read nothing (R19).
  */
-async function admitArtifacts(req: RunRequest, planning: Policy['planning']): Promise<{ ok: true; admitted: Admitted } | { ok: false; problems: RequestProblem[] }> {
+async function admitArtifacts(req: RunRequest, planning: Policy['planning'], reviewSeats: number): Promise<{ ok: true; admitted: Admitted } | { ok: false; problems: RequestProblem[] }> {
   // A drafted graph is read nothing here: it does not exist yet, and what admission checks instead is its bound (A-R5a-01).
   const graphDrafted = req.artifacts.taskGraph === 'draft';
   const graphBound = graphDrafted && planning !== null ? { maxBuildTasks: planning.maxBuildTasks, roles: [...planning.roles] } : null;
@@ -671,7 +679,7 @@ async function admitArtifacts(req: RunRequest, planning: Policy['planning']): Pr
   // Beside an acceptance manifest, supplied or drafted, the two are held to a reproduction together (R19).
   const alone = acceptanceFile === undefined && tests !== 'drafted';
   const manifest = parseManifest(manifestJson, { alone });
-  const graph = graphFile === undefined ? null : parseGraph(graphJson, { runId: req.runId, baseCommit: req.baseCommit, workspace: req.workspace });
+  const graph = graphFile === undefined ? null : parseGraph(graphJson, { runId: req.runId, baseCommit: req.baseCommit, workspace: req.workspace, reviewSeats });
   if (manifestJson !== undefined && !manifest.ok) problems.push(...manifest.problems);
   if (graphJson !== undefined && graph !== null && !graph.ok) problems.push(...graph.problems);
   let acceptanceChecks: CheckSpec[] = [];
@@ -979,8 +987,9 @@ function driverAt(station: 'build' | 'review', components: ComponentGraph): Driv
   return station === 'build' ? components.driver : components.reviewer;
 }
 
-/** The driver of a worst-case task: a graph task's station driver, or a drafting seat's (R19). */
-function driverOfTask(task: { station: StationId; role: RoleId }, components: ComponentGraph): Driver | undefined {
+/** The driver of a worst-case task: a graph task's station driver, a review panel seat's by its task (R31), or a drafting seat's (R19). */
+function driverOfTask(task: { station: StationId; role: RoleId; task?: TaskId }, components: ComponentGraph): Driver | undefined {
+  if (task.station === 'review' && task.task !== undefined) return reviewDriverOf(components, { id: task.task, station: 'review' });
   if (task.station === 'build' || task.station === 'review') return driverAt(task.station, components);
   const drivers = components.drafting ?? null;
   if (!isDraftStation(task.station) || drivers === null) return undefined;
@@ -1082,10 +1091,16 @@ function toolGrantRefusal(
  * before anything is admitted, locked, or run (I5): `build`, `review`, and
  * each seat a drafting station holds (R19).
  */
-function capabilityRefusalFor(components: ComponentGraph, drafted: readonly DraftStation[] = []): { at: StationId; refusal: StationRefusal } | undefined {
+function capabilityRefusalFor(components: ComponentGraph, drafted: readonly DraftStation[] = [], panelSeats = 1): { at: StationId; refusal: StationRefusal } | undefined {
   for (const station of ['build', 'review'] as const) {
     const refusal = capabilityRefusal(STATION_CONTRACTS[station], driverAt(station, components).capabilities());
     if (refusal !== undefined) return { at: station, refusal };
+  }
+  // Each later seat of the policy's review panel, on the driver the host named for it (R31); a seat with none is `panelRefusal`'s.
+  for (let seat = 2; seat <= panelSeats; seat += 1) {
+    const driver = panelDriver(components, seat);
+    const refusal = driver === undefined ? undefined : capabilityRefusal(STATION_CONTRACTS.review, driver.capabilities());
+    if (refusal !== undefined) return { at: 'review', refusal };
   }
   const drivers = components.drafting ?? null;
   if (drivers === null) return undefined;
@@ -1448,7 +1463,7 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
       refusal: { ok: false, reason: 'capability-missing', detail: 'the run drafts its task graph and the policy grants no planning: it names neither how many build tasks a drafted graph may hold nor the roles it may seat them under' },
     };
   }
-  const admitted = await admitArtifacts(req, policy.policy.planning);
+  const admitted = await admitArtifacts(req, policy.policy.planning, reviewSeatsOf(policy.policy));
   if (!admitted.ok) return { ok: false, reason: 'invalid-request', problems: admitted.problems };
   // What every read of the graph is made over: the graph, or the bound of one not drafted yet (D-A-GD-02).
   const named = seatedRolesOf(admitted.admitted.graph, admitted.admitted.bound);
@@ -1472,12 +1487,15 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   if (drafted.length > 0 && (await existsIn(req.workspace, `${DRAFT_DIR}/${req.runId}`))) {
     return { ok: false, reason: 'invalid-request', problems: [{ path: 'workspace', code: 'exists', message: `the workspace already holds ${DRAFT_DIR}/${req.runId}, the directory this run's drafts are named under` }] };
   }
-  const capability = capabilityRefusalFor(req.components, drafted);
+  const capability = capabilityRefusalFor(req.components, drafted, reviewSeatsOf(policy.policy));
   if (capability !== undefined) return { ok: false, reason: 'refused', at: capability.at, transition: capability.refusal, state: null };
   const remote = remoteEgress(policy.policy, req.components.integrator ?? null);
   if (remote.length > 0) return { ok: false, reason: 'invalid-request', problems: remote };
   const refused = policyRefusal(req.requestedLevel, named, policy.policy, drafted);
   if (refused !== undefined) return refused;
+  // A panel the host cannot fill as the policy names it is refused here, before a base is taken or a model is paid for (R31, I5).
+  const unfilled = panelRefusal(policy.policy, req.components, named.review);
+  if (unfilled !== undefined) return unfilled;
   // The trigger policy binds every run, a person's own included (D-A-TF-02): a person's run is `human`, by
   // the owner, at depth 0; a candidate's is its kind, its author's trust, and its lineage.
   const admittedAt = Date.now();
@@ -1515,7 +1533,7 @@ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
   // A drafted graph's figure is its bound's: the most build tasks under the costliest allowed role, one review, and
   // its security seat. It is what the person approves, and no graph the bound admits costs more (R5a, D-A-GD-02).
   const costed = admitted.admitted.graph
-    ?? boundGraph(admitted.admitted.bound ?? noBound(), policy.policy, { runId: req.runId, baseCommit: req.baseCommit, workspace: req.workspace });
+    ?? boundGraph(admitted.admitted.bound ?? noBound(), policy.policy, { runId: req.runId, baseCommit: req.baseCommit, workspace: req.workspace, reviewSeats: reviewSeatsOf(policy.policy) });
   const worstCase = worstCaseCost(costed, policy.policy, drafted);
   // A tool a seat is granted and its driver does not declare would refuse that seat's every call, after the
   // spend was approved; it is refused here, before the estimate (I4, I5, #150).
@@ -1963,7 +1981,7 @@ export interface Loaded {
  * so the checkout a person works in is not read again once a run is
  * admitted (R63).
  */
-export async function loadLine(vault: Vault, workspaces: WorkspaceStore, record: AdmissionRecord, state: RunState): Promise<Loaded> {
+export async function loadLine(vault: Vault, workspaces: WorkspaceStore, record: AdmissionRecord, policy: Policy, state: RunState): Promise<Loaded> {
   const root = basePath(workspaces, record.run.id);
   let artifacts = lineArtifactsOf(record.artifacts);
   for (const station of DRAFT_STATIONS) {
@@ -1993,7 +2011,8 @@ export async function loadLine(vault: Vault, workspaces: WorkspaceStore, record:
   const alone = artifacts.acceptanceManifest === null && !drafting.drafted['test-design'];
   const manifest = parseManifest(manifestJson, { alone });
   // A locked drafted graph is its planner's bytes; the review task is the runtime's, added on every read (R5a, D-A-GD-03).
-  const bind = { runId: record.run.id, baseCommit: record.run.baseCommit, workspace: record.run.repo };
+  // The seats are the admitted policy's, re-resolved, so a record written before R31 seats one reviewer (D-R31-01).
+  const bind = { runId: record.run.id, baseCommit: record.run.baseCommit, workspace: record.run.repo, reviewSeats: reviewSeatsOf(policy) };
   const bound = drafting.graphBound;
   const graph = artifacts.taskGraph === null ? null : bound === null ? parseGraph(graphJson, bind) : parseDraftedGraph(graphJson, bind, bound);
   const acceptance = artifacts.acceptanceManifest === null ? null : parseManifest(acceptanceJson, { alone: false });
@@ -2078,7 +2097,7 @@ export async function resumeRun(req: ResumeRequest, hooks: DriveHooks = {}): Pro
   // Read before the digest is held to its record: the base is where an admitted or locked artifact is read and a
   // lock is verified (R63), so one that changed there is the tamper the line records and refuses on, as it was
   // when locks were verified in the checkout. Any other difference is a store to refuse, as before.
-  const loaded = await loadLine(vault, req.components.workspaces, record, state);
+  const loaded = await loadLine(vault, req.components.workspaces, record, policy, state);
   const locks = (await vault.readLocks(req.runId)) === null ? { ok: true as const } : await vault.verifyLocks(req.runId);
   const changed: Loaded['changed'] = loaded.changed.length > 0 ? loaded.changed : locks.ok ? [] : locks.tampered.map((t) => ({ ...t }));
   if (base !== expected && changed.length === 0) {
@@ -2147,7 +2166,7 @@ export async function approveStation(req: ApprovalRequest): Promise<ApprovalOutc
   const state = await req.vault.readRunState(req.runId);
   const { record, policy } = await readAdmission(req.vault, state);
   const level = levelOf(record.run.requestedLevel, state.narrowed);
-  const { graph, changed, drafting } = await loadLine(req.vault, req.workspaces, record, state);
+  const { graph, changed, drafting } = await loadLine(req.vault, req.workspaces, record, policy, state);
   if (changed.length > 0) return refuse('not-awaiting', `run ${req.runId} has an admitted artifact that changed; it is not awaiting approval`, state.station);
 
   // The policy's own limits: this reads only whether the step is an exit, which the batch size does not change (D-R4-02).
@@ -2207,7 +2226,7 @@ export async function rejectDraft(req: RejectionRequest): Promise<RejectionOutco
   const state = await req.vault.readRunState(req.runId);
   const { record, policy } = await readAdmission(req.vault, state);
   const level = levelOf(record.run.requestedLevel, state.narrowed);
-  const { graph, changed, drafting } = await loadLine(req.vault, req.workspaces, record, state);
+  const { graph, changed, drafting } = await loadLine(req.vault, req.workspaces, record, policy, state);
   const station = state.station;
   if (changed.length > 0 || !isDraftStation(station)) return { ok: false, reason: 'not-awaiting', message: `run ${req.runId} is not waiting at a drafted exit` };
   const step = nextStep(state, stepGraph(state, graph), policy.concurrency);
@@ -2416,7 +2435,7 @@ async function standingOf(vault: Vault, workspaces: WorkspaceStore, runId: RunId
   // gate re-evaluated would ask for a second approval of an exit already crossed (D-P9-08).
   const last = approvalKey(LAST_STATION, levelOf(record.run.requestedLevel, state.narrowed));
   if (state.approvals.some((grant) => grant.key === last && grant.usedAt !== null)) return { state, standing: { standing: 'passed' }, source: 'records' };
-  const { graph, changed, drafting } = await loadLine(vault, workspaces, record, state);
+  const { graph, changed, drafting } = await loadLine(vault, workspaces, record, policy, state);
   if (changed.length > 0) {
     const paths = changed.map((c) => c.path).join(', ');
     return { state, standing: { standing: 'stopped', refusal: { ok: false, reason: 'lock-tamper', tampered: changed, message: `an admitted artifact changed: ${paths}` } }, source: 'workspace' };

@@ -97,7 +97,7 @@ import { parsePlan, planDraftPath, renderReportedChecks, reportedChecks, ungrant
 import { worstCaseCost } from './cost.js';
 import { boundGraph, graphDraftPath, parseDraftedGraph, type GraphBound } from './planning.js';
 import { DRAFT_DIR, defectBytes, parseQuestions, parseReproduction, parseRunRequirements, type DefectPart, type RunRequirements } from './spec-parts.js';
-import { mergedCheckProblems, parseManifest, reproductionProblems } from './validate.js';
+import { mergedCheckProblems, parseManifest, reproductionProblems, reviewSeatsOf, type GraphBinding } from './validate.js';
 import { frameworkSuitesAmong, suiteBindingProblems, taskResultProblems, writesOutsideGrant } from './verification.js';
 import { propertyAdmissionProblems } from './property.js';
 import { planInstall } from './install.js';
@@ -669,8 +669,8 @@ async function readGraphDraft(ctx: LineContext, start: string, work: string): Pr
   return { files: file === undefined ? [] : [file], discarded: await discardedOf(start, work, (p) => p === path), problems };
 }
 
-export function graphBinding(ctx: Pick<LineContext, 'run'>): { runId: LineContext['run']['id']; baseCommit: string; workspace: string } {
-  return { runId: ctx.run.id, baseCommit: ctx.run.baseCommit, workspace: ctx.run.repo };
+export function graphBinding(ctx: Pick<LineContext, 'run' | 'policy'>): GraphBinding {
+  return { runId: ctx.run.id, baseCommit: ctx.run.baseCommit, workspace: ctx.run.repo, reviewSeats: reviewSeatsOf(ctx.policy) };
 }
 
 function graphBoundOf(ctx: Pick<LineContext, 'drafting'>): GraphBound {

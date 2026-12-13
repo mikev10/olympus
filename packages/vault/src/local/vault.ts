@@ -32,11 +32,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import { dirname, join, posix, relative, resolve, win32 } from 'node:path';
-import type { CandidateId, RunId, RunState, StationId, TaskResult, VaultRef, VaultRefKind } from '@olympus-ai/core';
+import type { CandidateId, RunId, RunState, StationId, TaskId, TaskResult, VaultRef, VaultRefKind } from '@olympus-ai/core';
 import type { IntegrityViolation } from '@olympus-ai/integrity';
 import type {
   AdmissionRecord, BaseRunRecord, CandidateRecord, CountedRefusalCause, CriticRecord, DecisionCause, DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntakeEntry, IntegrationRecord, IntentRecord, NightlyEntry, NightlyRecord, RefusedDeliveryCount, StoredObject, TriggerDecision,
-  LockEntry, LockManifest, LockVerdict, NoRunState, ObservationEntry, ObservationRecord, RubricRecord, UsageRecord, Vault, DismissalCause, CriticFinding, FindingOutcomeEntry, FindingOutcomeRecord, FindingRef, ReviewFindingsRecord,
+  LockEntry, LockManifest, LockVerdict, NoRunState, ObservationEntry, ObservationRecord, RubricRecord, UsageRecord, Vault, DismissalCause, CriticFinding, FindingOutcomeEntry, FindingOutcomeRecord, FindingRef, ReviewFindingsRecord, ReviewPanelRecord,
 } from '../types.js';
 
 /** Repeated from `DISMISSAL_CAUSES` in the contract: this module carries no value import (header). */
@@ -740,6 +740,98 @@ export function reviewFindingsProblem(r: unknown): string | undefined {
   return undefined;
 }
 
+/** A task id as a file name: the alphabet admission holds every task id to (R106), and no Windows device name. */
+const PANEL_TASK_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
+const DEVICE_NAME = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/iu;
+
+/** Where review task `taskId`'s panel record is held: once per run and task (A-R31-04). */
+function reviewPanelFile(store: string, runId: string, taskId: string): string {
+  if (!PANEL_TASK_ID.test(taskId) || DEVICE_NAME.test(taskId) || /^\.+$/u.test(taskId)) {
+    throw new Error(`LocalVault: '${taskId}' is not a task id a panel record can be held under`);
+  }
+  return join(runDir(store, runId), 'review-panel', `${taskId}.json`);
+}
+
+function sameRef(a: unknown, b: unknown): boolean {
+  return isRef(a) && isRef(b) && (a as VaultRef).runId === (b as VaultRef).runId && (a as VaultRef).kind === (b as VaultRef).kind && (a as VaultRef).hash === (b as VaultRef).hash;
+}
+
+/**
+ * A-R31-04: a panel record, held to its seats' findings records, which
+ * `seatRecords` holds in seat order as read from the store. It adds nothing:
+ * every entry's link names a located finding with the entry's category, path
+ * and line. It drops nothing: every located finding is linked exactly once,
+ * and every refused one is listed once with its cause (I2).
+ */
+export function reviewPanelProblem(r: unknown, seatRecords: readonly unknown[]): string | undefined {
+  if (!isRecord(r) || !hasString(r, 'runId') || !hasString(r, 'taskId')) return 'it names no run and review task';
+  if (r.collectedBy !== 'runtime') return "collectedBy is not 'runtime'";
+  if (!Array.isArray(r.seats) || r.seats.length < 2) return 'a panel names two seats or more';
+  const seats = r.seats as unknown[];
+  if (seatRecords.length !== seats.length) return 'not every seat\'s findings record was read';
+  const tasks = new Set<string>();
+  type Located = { category: string; path: string; line: number; linked: boolean };
+  type Refused = { cause: string; listed: boolean };
+  const located = new Map<string, Located>();
+  const refused = new Map<string, Refused>();
+  for (const [i, seat] of seats.entries()) {
+    if (!isRecord(seat) || !hasString(seat, 'task') || typeof seat.readable !== 'boolean') return `seat ${String(i + 1)} names no task and readability`;
+    if (i === 0 && seat.task !== r.taskId) return "seat one is not the review task's own";
+    if (tasks.has(seat.task as string)) return `seat ${String(i + 1)} repeats a task`;
+    tasks.add(seat.task as string);
+    const ref = seat.findings;
+    if (!isRef(ref) || (ref as VaultRef).kind !== 'review-findings' || (ref as VaultRef).runId !== r.runId) return `seat ${String(i + 1)} names no findings record of its run`;
+    const record = seatRecords[i];
+    if (reviewFindingsProblem(record) !== undefined || !isRecord(record)) return `seat ${String(i + 1)}'s findings record is not one`;
+    if (record.runId !== r.runId || record.taskId !== seat.task || record.seat !== 'review') return `seat ${String(i + 1)}'s findings record is not its task's review findings`;
+    if (record.readable !== seat.readable) return `seat ${String(i + 1)} does not say what its findings record says of readability`;
+    for (const [index, f] of (record.findings as Array<Record<string, unknown>>).entries()) {
+      const key = `${String(i)}:${String(index)}`;
+      if (f.kind === 'located') located.set(key, { category: f.category as string, path: f.path as string, line: f.line as number, linked: false });
+      else refused.set(key, { cause: f.cause as string, listed: false });
+    }
+  }
+  const seatOf = (link: unknown): number => {
+    if (!isRecord(link) || !isRecord(link.source) || link.source.kind !== 'review') return -1;
+    const record = link.source.record;
+    return seats.findIndex((seat) => sameRef((seat as Record<string, unknown>).findings, record));
+  };
+  const keyOf = (link: unknown): string | undefined => {
+    const seat = seatOf(link);
+    const index = isRecord(link) ? link.index : undefined;
+    return seat < 0 || !Number.isSafeInteger(index) ? undefined : `${String(seat)}:${String(index)}`;
+  };
+  if (!Array.isArray(r.entries)) return 'its entries are not a list';
+  const places = new Set<string>();
+  for (const entry of r.entries as unknown[]) {
+    if (!isRecord(entry) || !hasString(entry, 'category') || !hasString(entry, 'path') || !isLine(entry.line)) return 'an entry names no category, path, and line';
+    const place = JSON.stringify([entry.category, entry.path, entry.line]);
+    if (places.has(place)) return 'two entries name one category, path, and line';
+    places.add(place);
+    if (!Array.isArray(entry.links) || entry.links.length === 0) return 'an entry links no seat finding, so no seat raised it';
+    for (const link of entry.links as unknown[]) {
+      const key = keyOf(link);
+      const found = key === undefined ? undefined : located.get(key);
+      if (found === undefined) return 'an entry links what is not a located finding of one of its seats';
+      if (found.category !== entry.category || found.path !== entry.path || found.line !== entry.line) return 'an entry links a finding of another category, path, or line';
+      if (found.linked) return 'a seat finding is linked twice';
+      found.linked = true;
+    }
+  }
+  if ([...located.values()].some((f) => !f.linked)) return 'a located seat finding is linked from no entry';
+  if (!Array.isArray(r.refused)) return 'its refused findings are not a list';
+  for (const item of r.refused as unknown[]) {
+    const key = isRecord(item) ? keyOf(item.finding) : undefined;
+    const found = key === undefined ? undefined : refused.get(key);
+    if (found === undefined || !isRecord(item)) return 'a refused entry names what is not a refused finding of one of its seats';
+    if (item.cause !== found.cause) return 'a refused finding is listed with another cause';
+    if (found.listed) return 'a refused finding is listed twice';
+    found.listed = true;
+  }
+  if ([...refused.values()].some((f) => !f.listed)) return 'a refused seat finding is not listed with its cause';
+  return undefined;
+}
+
 /** A finding's key: the same finding always names the same file, so its outcome's exclusive create is what makes it once-only (R28). */
 export function findingKeyOf(f: FindingRef): string {
   const source = f.source.kind === 'nightly' ? ['nightly', f.source.record] : [f.source.kind, f.source.record.runId, f.source.record.kind, f.source.record.hash];
@@ -1436,6 +1528,35 @@ export class LocalVault implements Vault {
 
   readReviewFindings(runId: RunId): Promise<readonly VaultRef[]> {
     return this.#objects(runId, 'review-findings');
+  }
+
+  /** Once per run and review task, by an exclusive create, after its seats' records are read and the record held to them (A-R31-04). */
+  async recordReviewPanel(r: ReviewPanelRecord): Promise<string> {
+    // A seat's record is read only where the seat names one of this run's (I2): never another run's.
+    const seats: readonly unknown[] = (r.seats as unknown) instanceof Array ? r.seats : [];
+    const refs = seats.map((seat) => (isRecord(seat) && isRef(seat.findings) ? seat.findings as VaultRef : null));
+    if (refs.length < 2 || refs.some((ref) => ref?.runId !== r.runId || ref.kind !== 'review-findings')) {
+      throw new Error('LocalVault: refusing a review panel record: a panel names two seats or more, each by a findings record of its run');
+    }
+    const sources: unknown[] = [];
+    for (const ref of refs) {
+      const bytes = ref === null ? null : await this.read(ref).catch(() => null);
+      sources.push(bytes === null ? null : JSON.parse(new TextDecoder().decode(bytes)) as unknown);
+    }
+    const problem = reviewPanelProblem(r, sources);
+    if (problem !== undefined) throw new Error(`LocalVault: refusing a review panel record: ${problem}`);
+    const bytes = encode(r);
+    const hash = sha256(bytes);
+    const file = reviewPanelFile(this.#store, r.runId, r.taskId);
+    if (!(await createExclusive(file, bytes)) && sha256(await readFile(file)) !== hash) {
+      throw new Error(`LocalVault: run ${r.runId} already holds another panel record for review task ${r.taskId}; nothing more was stored`);
+    }
+    return hash;
+  }
+
+  async readReviewPanel(runId: RunId, taskId: TaskId): Promise<ReviewPanelRecord | null> {
+    const read = await readJsonOrNull(reviewPanelFile(this.#store, runId, taskId));
+    return read === null ? null : (read as ReviewPanelRecord);
   }
 
   /**

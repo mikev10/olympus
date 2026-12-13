@@ -46,10 +46,12 @@ export function stationDecider(refusal: StationRefusal): 'station-machine' | 'li
     case 'lock-tamper':
     case 'violation':
     case 'same-family-drafter':
+    case 'panel-seat-family':
       return 'line';
     case 'unsafe-above-l1':
     case 'capability-missing':
     case 'same-family-reviewer':
+    case 'panel-missing':
     case 'approval-blocked':
     case 'approval-required':
     case 'cancelled':

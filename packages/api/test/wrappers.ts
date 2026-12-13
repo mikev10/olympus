@@ -23,7 +23,7 @@ import type {
 import type { IntegrityViolation } from '@olympus-ai/integrity';
 import type { ExecOptions, ExecResult, SandboxCapabilities, SandboxHandle, SandboxProvider, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
 import type {
-  AdmissionRecord, BaseRunRecord, CandidateRecord, CountedRefusalCause, CriticRecord, DismissalCause, DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntakeEntry, IntegrationRecord, IntentRecord, LockManifest, LockVerdict, NightlyEntry, NightlyRecord, ObservationEntry, ObservationRecord, RefusedDeliveryCount, StoredObject, RubricRecord, TriggerDecision, UsageRecord, Vault, FindingOutcomeEntry, FindingOutcomeRecord, ReviewFindingsRecord,
+  AdmissionRecord, BaseRunRecord, CandidateRecord, CountedRefusalCause, CriticRecord, DismissalCause, DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntakeEntry, IntegrationRecord, IntentRecord, LockManifest, LockVerdict, NightlyEntry, NightlyRecord, ObservationEntry, ObservationRecord, RefusedDeliveryCount, StoredObject, RubricRecord, TriggerDecision, UsageRecord, Vault, FindingOutcomeEntry, FindingOutcomeRecord, ReviewFindingsRecord, ReviewPanelRecord,
 } from '@olympus-ai/vault';
 
 export class DelegatingVault implements Vault {
@@ -164,6 +164,14 @@ export class DelegatingVault implements Vault {
 
   readReviewFindings(runId: RunId): Promise<readonly VaultRef[]> {
     return this.inner.readReviewFindings(runId);
+  }
+
+  recordReviewPanel(r: ReviewPanelRecord): Promise<string> {
+    return this.inner.recordReviewPanel(r);
+  }
+
+  readReviewPanel(runId: RunId, taskId: TaskId): Promise<ReviewPanelRecord | null> {
+    return this.inner.readReviewPanel(runId, taskId);
   }
 
   recordFindingOutcome(r: FindingOutcomeRecord): Promise<string | null> {

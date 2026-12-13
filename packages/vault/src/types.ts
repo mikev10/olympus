@@ -1428,6 +1428,55 @@ export interface FindingRef {
   readonly index: number;
 }
 
+/** One seat of a review panel, by its task and the findings record its committed result was read into (R31). */
+export interface PanelSeat {
+  readonly task: TaskId;
+  /** The seat's findings record, of kind `review-findings`. */
+  readonly findings: VaultRef;
+  /** Copied from that record: false is a seat whose result could not be read as findings, never one that found none (I5). */
+  readonly readable: boolean;
+}
+
+/**
+ * One problem as the panel's seats located it: a category, a path and a
+ * line, linked to every seat finding that named exactly those (R31). Two
+ * findings that differ in any of the three are two entries; grouping them
+ * would be a judgement, and the runtime makes none.
+ */
+export interface PanelEntry {
+  readonly category: TreeCategory | ReviewCategory;
+  readonly path: string;
+  readonly line: number;
+  /** Never empty, each of kind `review`, each naming a located finding in one of the panel's seats' records. */
+  readonly links: readonly FindingRef[];
+}
+
+/** A seat finding the runtime refused, listed with the cause it was refused for (R31). */
+export interface PanelRefusedFinding {
+  readonly finding: FindingRef;
+  readonly cause: 'unlocated' | 'unrecordable';
+}
+
+/**
+ * The record a review panel's seats combine into, written by the runtime
+ * once every seat of review task `taskId` has passed (A-R31-04). It names
+ * each seat with its findings record, holds one entry for each distinct
+ * category, path and line, and lists every refused finding with its cause.
+ * No model writes or summarises it, and it adds and drops nothing: the
+ * Vault refuses one that does not account for every seat finding exactly
+ * once (I2). The review task's status never reads it (D-P4-07).
+ */
+export interface ReviewPanelRecord {
+  readonly runId: RunId;
+  /** The review task the panel seats: seat one's id. */
+  readonly taskId: TaskId;
+  /** Seat one first, in the order the policy names the seats. */
+  readonly seats: readonly PanelSeat[];
+  readonly entries: readonly PanelEntry[];
+  readonly refused: readonly PanelRefusedFinding[];
+  readonly collectedBy: 'runtime';
+}
+
 /**
  * Why a finding is addressed, from the runtime's own records only (R28, A-R28-02, I2):
  * a runtime-observed change reached the place it cites. Never proof that the
@@ -1589,6 +1638,19 @@ export interface Vault {
   recordReviewFindings(r: ReviewFindingsRecord): Promise<VaultRef>;
   /** Every review findings record of a run, in no promised order; empty for a run with none. */
   readReviewFindings(runId: RunId): Promise<readonly VaultRef[]>;
+  /**
+   * A review panel's record, once per run and review task (A-R31-04),
+   * returning its hash. Refused unless `collectedBy` is `'runtime'`, it has
+   * two seats or more, each seat's findings record is this run's and that
+   * seat's task's with the `readable` it copies, every located finding of
+   * every seat is linked exactly once from an entry with its category, path
+   * and line, no entry is unlinked or repeated, and every refused finding is
+   * listed once with its cause. The same record again returns its hash, so a
+   * resume can finish; any other for that task is refused.
+   */
+  recordReviewPanel(r: ReviewPanelRecord): Promise<string>;
+  /** The panel record of review task `taskId`, or null where none is held. */
+  readReviewPanel(runId: RunId, taskId: TaskId): Promise<ReviewPanelRecord | null>;
   /** An approved draft as it was written into the artifact root and locked; once per run and station (R19). */
   recordDraftLock(r: DraftLockRecord): Promise<VaultRef>;
   /** The run's lock manifest as it stands, or null when nothing is locked: read, never written, here (R19). */

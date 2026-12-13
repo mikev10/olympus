@@ -29,10 +29,11 @@ import { failingRun } from './tier.js';
 import { expiredCandidateRun } from './triggers.js';
 import { conflictScenario } from './parallel.js';
 import { authorTrustNarrowing, grantNarrowing, inputNarrowing } from './ratchet.js';
+import { panelRecordMissing, panelSeatOfAnotherFamily } from './panel.js';
 import { draftingDecision, draftsRejectedPark } from './drafting.js';
 import { inTask, runHello, writes } from './verification.js';
 import { budgetSpentPark } from './refusals.js';
-import { ARTIFACTS, baseOf, HELLO_TASK, lineScope, linePolicy, readRecord, refusalOf, stubDriver, withLine, writeManifest, type LineRig } from './line.js';
+import { ARTIFACTS, baseOf, HELLO_REVIEW, HELLO_TASK, lineScope, linePolicy, readRecord, refusalOf, stubDriver, withLine, writeManifest, type LineRig } from './line.js';
 import { egressBracketScenario } from './enforcement-record.js';
 
 const api = async () => import('@olympus-ai/api');
@@ -643,6 +644,20 @@ export const DECISION_TABLE: Readonly<Record<CauseKey, Row>> = {
   'station:same-family-reviewer': { kind: 'blocked-until-m3' },
   // R19: a test drafter of the builder's family is refused at L3 alone, as a same-family reviewer is.
   'station:same-family-drafter': { kind: 'blocked-until-m3' },
+  // R31: a panel seat that ran as another family than the policy named is refused by the line, naming the seat.
+  'station:panel-seat-family': {
+    kind: 'scenario',
+    run: () => panelSeatOfAnotherFamily(async (rig, vault) => {
+      await expectDecision(rig, vault, 'station:panel-seat-family', { decidedBy: 'line', taskId: `${HELLO_REVIEW}.panel-2` as TaskId, station: 'review' });
+    }),
+  },
+  // R31: an exit from review with a panel record missing is the station machine's refusal.
+  'station:panel-missing': {
+    kind: 'scenario',
+    run: () => panelRecordMissing(async (rig, vault) => {
+      await expectDecision(rig, vault, 'station:panel-missing', { decidedBy: 'station-machine', taskId: null, station: 'review' });
+    }),
+  },
   'station:parked:drafts-rejected': { kind: 'scenario', run: draftsRejectedPark },
   'approval-rejected': { kind: 'scenario', run: () => draftingDecision('approval-rejected') },
   'draft-sent-back': { kind: 'scenario', run: () => draftingDecision('draft-sent-back') },

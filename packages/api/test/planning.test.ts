@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { StrictPolicyEngine, type PolicyDocument, type RoleId, type RunId } from '@olympus-ai/core';
 import { OBJECTIVE_MAX_BYTES, boundGraph, graphDraftPath, parseDraftedGraph, parseGraph, taskGraphGrant, worstCaseCost } from '../src/index.js';
 
-const BIND = { runId: 'r' as RunId, baseCommit: 'c', workspace: '/w' };
+const BIND = { runId: 'r' as RunId, baseCommit: 'c', workspace: '/w', reviewSeats: 1 };
 const BOUND = { maxBuildTasks: 2, roles: ['builder' as RoleId, 'cheap' as RoleId] };
 
 function task(id: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
