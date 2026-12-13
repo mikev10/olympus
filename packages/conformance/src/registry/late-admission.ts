@@ -345,7 +345,9 @@ async function thrownAndLeft(rig: LineRig): Promise<void> {
     },
   });
   const inFlight = admitRun(withVault(req, held));
-  await atRecord;
+  // An admission that settles before its record never reaches the pause: fail with what it came to, not at the timeout (gemini-4).
+  const early = await Promise.race([atRecord.then(() => null), inFlight.then((settled) => ({ settled }), (error: unknown) => ({ settled: error instanceof Error ? error.message : String(error) }))]);
+  if (early !== null) throw new Error(`R109 control: the admission meant to be in flight came to ${JSON.stringify(early.settled).slice(0, 600)} before its record`);
   let lines: string[];
   try {
     lines = await startService(rig, req);
