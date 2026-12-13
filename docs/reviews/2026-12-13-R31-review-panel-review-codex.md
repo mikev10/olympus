@@ -1,3 +1,19 @@
+# External review of R31, codex, 2026-12-13
+
+The multi-seat review panel (R31, PR #447), reviewed from the bundle alone. The companion triage is `2026-12-13-R31-review-panel-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: openai. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** gemini also raised 3 (as part of gemini-3), 5 (gemini-5), 6 (gemini-1) and 8 (gemini-4). codex raised 1, 2, 4 and 7 alone.
+- **Date:** 2026-12-13
+- **Bundle:** `2026-12-13-R31-review-panel-review-bundle.txt`, SHA-256 `6bfa53c8c6a565bd94115090f6b1f36aa5906a24e9d6163937e331f715dcce8f`, base `b1d0ae53` (`reviewed/R106`), head `36cbbf2f` (the R31 unit branch tip at ship, STATUS marked done). It held every changed file outside `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml`: new files whole, modified files as function-context diffs, 46 sections. Prompt: `2026-12-13-R31-review-panel-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context and performed no lookups. That is a self-report and cannot be checked independently. It also said a local shell read was blocked and it ran no tests.
+- **Coverage, and any gap:** items 1, 3, 5 and 6 answered. Item 2 (tautological checks) was answered within findings 2 and 3, as checks that a mutation survives. Item 4 (language escape hatches) answered with "none demonstrated". Item 7 answered, saying the panel record is not an independence verdict.
+- **Citations:** line numbers are new-side positions in the bundle, not repository locations. Treat them as hints.
+
+---
+
 BASE: b1d0ae53  
 HEAD: 36cbbf2f  
 packages/vault/src/types.ts  

@@ -1,3 +1,19 @@
+# External review of R31, gemini, 2026-12-13
+
+The multi-seat review panel (R31, PR #447), reviewed from the bundle alone. The companion triage is `2026-12-13-R31-review-panel-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: google. A direct `generateContent` API call to `gemini-4-neon` at the flex tier, answered on the first request, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration.
+- **Cross-family agreement:** codex also raised 1 (codex-6), 3 (in part: codex-3), 4 (codex-8) and 5 (codex-5). gemini raised 2 and 6, and the remaining bullets of 3, alone.
+- **Date:** 2026-12-13
+- **Bundle:** `2026-12-13-R31-review-panel-review-bundle.txt`, SHA-256 `6bfa53c8c6a565bd94115090f6b1f36aa5906a24e9d6163937e331f715dcce8f`, base `b1d0ae53` (`reviewed/R106`), head `36cbbf2f` (the R31 unit branch tip at ship, STATUS marked done). It held every changed file outside `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml`: new files whole, modified files as function-context diffs, 46 sections. Prompt: `2026-12-13-R31-review-panel-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said "Prior context: none. Lookups performed: none." That is a self-report and cannot be checked independently.
+- **Coverage, and any gap:** items 1, 4, 6 and 7 answered. Item 2 answered with "none tautological". Item 3 (fail-open) answered through findings 1 and 5. Item 5 (configuration) answered through finding 1.
+- **Citations:** line numbers are new-side positions in the bundle, not repository locations. Treat them as hints.
+
+---
+
 b1d0ae53
 36cbbf2f
 packages/vault/src/types.ts
