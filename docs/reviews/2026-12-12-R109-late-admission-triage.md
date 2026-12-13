@@ -165,3 +165,37 @@ throws while the base is held.
 must be rewritten (rename(2)). A discard's move is always into `.discarded/`,
 another parent, so the hold holds; the release's `chmod` never meets a moved
 directory. No change.
+
+## Fixes applied
+
+One commit each, on `unit/r109`, each after `node scripts/local-check.ts
+preflight` passed on it with the entries it touches named. Each new or
+changed check was shown failing against the old behaviour, by putting that
+behaviour back, before it was trusted. Two preflights failed first on
+`packages/api/test/cost-bound.test.ts` timing out at 5 s with other lanes
+running, a package no fix touches here; each passed rerun.
+
+| Fix | Commit | Files | Shown failing against |
+|---|---|---|---|
+| A | `5870651` | `api/src/workspace.ts`, `api/src/run.ts`, `api/test/discard.test.ts`, D-R109-08 | a move that does not look at what is at the path: the 7 new cases and the 2 existing start-up replacement cases fail; the sweep ignoring `.kept`: the put-back case fails |
+| B | `a887852` | `workspace.ts`, `discard.test.ts` | birth time 0 taken as proof: both new cases fail |
+| C | `9e590af` | `workspace.ts`, `discard.test.ts` | the marker removed by a bare `rm` outside the catch: the new case fails |
+| D | `84fea3b` | `api/src/http/server.ts`, `api/test/left-line.test.ts` | the line written raw: the line-break case fails |
+| E | `8fd7f29` | `conformance/src/registry/late-admission.ts` | the start-up's call with its log line dropped: the entry fails, printing `[]` |
+| F | `1e35979` | `late-admission.ts` | custody let go right after the rubric is written: the drafted record case fails, base on disk |
+| G | `41bdd62` | `late-admission.ts` | the candidate's window already closed before admission: the entry fails, "the run's base was not on disk when markCandidateExpired failed", where before it passed |
+| H | `c0efe1e` | `late-admission.ts` | an in-flight admission that refuses before its record: the entry fails in 5 s with the refusal, where before it would wait the 120 s timeout |
+| I | `c95da33` | `late-admission.ts` | none: a stricter probe; the real hold on this host still counts as held, three runs of three |
+| J | `2d1d63b` | `late-admission.ts`, `discard.test.ts` | a discard that keeps its copy and returns null: the entry and two package cases fail |
+| K | `6ed517b` | `late-admission.ts` | custody let go when the readiness scan throws: the new case fails, base on disk |
+
+**Fix A grew past its line.** Putting back a directory moved by mistake can
+itself fail; left as it was, the start-up's sweep would then remove a
+directory that was not the discard's. The fix keeps such a directory under
+`.discarded/` with a `.kept` file beside it, which the sweep skips and names
+for a person. Re-verified against the limits: inside the unit's scope, no
+contract or gate-path change; `discardRun` takes what admission took, and
+`leftLine` is exported beside `attemptLine`, both in `@olympus-ai/api` only.
+
+The entry `I5.admission-leaves-no-base-when-a-vault-write-throws` now names
+the readiness scan in its title beside the Vault writes (fix K).
