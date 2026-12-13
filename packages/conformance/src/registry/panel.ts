@@ -113,7 +113,8 @@ async function refusedWith(vault: Vault, runId: RunId, reason: string): Promise<
 /** Whether admission left anything for run `rig.runId`: run state, or a tree in the workspace store. */
 async function leftBehind(rig: LineRig, vault: Vault): Promise<string[]> {
   const left: string[] = [];
-  if ((await vault.listRuns()).includes(rig.runId)) left.push('run state');
+  // The refusal's own decision is the one record admission leaves, so run state is asked for, not the run's directory (D-P14-01).
+  if (await vault.readRunState(rig.runId).then(() => true, () => false)) left.push('run state');
   const trees = await readdir(rig.workspaces.root, { recursive: true }).catch(() => [] as string[]);
   if (trees.some((entry) => entry.includes(rig.runId))) left.push('a tree');
   return left;
