@@ -248,7 +248,13 @@ type Seed = 'none' | 'before' | 'after' | 'untrusted';
  * variables each tool reads, and a seeded request is made from inside it before the audit's command or after it.
  * The stand-in leaves the network before the sandbox is destroyed, so the proxy's network goes with it.
  */
-function standingIn(daemon: LocalDockerProvider, standIn: string, hosts: readonly string[], authority: Authority, auditor: DependencyAuditor, seed: Seed, expected: Expected): SandboxProvider {
+/** What the wrapper did in the audit's sandbox: every command run there, and whether the seed was made. */
+interface Seeding {
+  readonly commands: string[][];
+  made: boolean;
+}
+
+function standingIn(daemon: LocalDockerProvider, standIn: string, hosts: readonly string[], authority: Authority, auditor: DependencyAuditor, seed: Seed, expected: Expected, seeding: Seeding): SandboxProvider {
   const attached = new Map<SandboxHandle, string>();
   return new Proxy(daemon, {
     get(target, key) {
@@ -267,7 +273,11 @@ function standingIn(daemon: LocalDockerProvider, standIn: string, hosts: readonl
         return async (handle: SandboxHandle, cmd: string[], options?: ExecOptions) => {
           if (!attached.has(handle)) return target.exec(handle, cmd, options);
           const trusted: ExecOptions = { ...options, env: { ...options?.env, ...TRUST_ENV } };
+          seeding.commands.push([...cmd]);
+          // The audit's command is the one the auditor declares; a seed is made around that command and no other,
+          // and a seeded run whose seed was never made fails saying so (external review of R107, codex-6, gemini-5).
           const audit = JSON.stringify(cmd) === JSON.stringify(auditor.invocation);
+          if (audit && seed !== 'none') seeding.made = true;
           if (audit && seed === 'before') await target.exec(handle, [...expected.seed], trusted);
           const result = await target.exec(handle, cmd, trusted);
           if (audit && seed === 'after') await target.exec(handle, [...expected.seed], trusted);
@@ -334,11 +344,13 @@ interface Audited {
   readonly tunnels: number;
   /** The judgement of what was asked. */
   readonly problems: readonly string[];
+  readonly seeding: Seeding;
 }
 
 /** One audit, through the nightly job on the real daemon, behind a fresh stand-in: what the record shows, and what the stand-in saw. */
 async function audited(auditor: DependencyAuditor, expected: Expected, hosts: readonly string[], authority: Authority, seed: Seed): Promise<Audited> {
   const standIn = `r107-stand-in-${randomUUID()}`;
+  const seeding: Seeding = { commands: [], made: false };
   await startStandIn(standIn, authority);
   try {
     return await withNightly(`r107-${auditor.stack}-${seed}-`, { stdout: '', exitCode: 0 }, async ({ vault, intake, policy }) => {
@@ -358,8 +370,9 @@ async function audited(auditor: DependencyAuditor, expected: Expected, hosts: re
       const tunnels = log?.kind === 'proxied' ? log.connections.filter((c) => c.verdict === 'tunnelled' && c.host === auditor.advisoryHost).length : 0;
       const observation = await observed(standIn);
       if (observation.requests.length === 0) report.push('the stand-in was asked nothing, so the audit was answered by something else');
-      return { report, observation, tunnels, problems: judge(observation, tunnels, expected, auditor.advisoryHost) };
-    }, { ...expected.rig, real: true, provider: (daemon) => standingIn(daemon, standIn, hosts, authority, auditor, seed, expected) });
+      if (seed !== 'none' && !seeding.made) report.push(`the seed was not made: the nightly job ran ${JSON.stringify(seeding.commands)} in the audit's sandbox, and none is the auditor's declared command ${JSON.stringify(auditor.invocation)}`);
+      return { report, observation, tunnels, problems: judge(observation, tunnels, expected, auditor.advisoryHost), seeding };
+    }, { ...expected.rig, real: true, provider: (daemon) => standingIn(daemon, standIn, hosts, authority, auditor, seed, expected, seeding) });
   } finally {
     try {
       await run('docker', ['rm', '--force', '--volumes', standIn]);
@@ -388,14 +401,20 @@ const AUDIT_ASKS_ONLY_ITS_ADVISORY_REQUESTS = runtime({
         const clean = await audited(auditor, expected, hosts, authority, 'none');
         const wrong = [...clean.report, ...clean.problems];
         if (wrong.length > 0) throw new Error(`I5: the ${auditor.stack} audit: ${wrong.join('; ')}. The stand-in saw ${JSON.stringify(clean.observation)}`);
-        // The seeded runs: the judgement that passed the audit names a request for anything else on each side of the answer.
+        // The seeded runs: the judgement that passed the audit names a request for anything else on each side of the
+        // answer. Held by structure, not by a message (external review of R107, codex-4): exactly one request is the
+        // seed's, it came on its side, the judgement names it there, and with it set aside the rest judges clean. Its
+        // connection went through the proxy, so it is in the tunnels and the connections alike and stays in both.
         for (const seed of ['before', 'after'] as const) {
           const seeded = await audited(auditor, expected, hosts, authority, seed);
           const side = seed === 'before' ? 'before the answer asked' : 'after the answer asked';
-          const named = seeded.problems.filter((p) => p.startsWith(side) && p.includes(`GET ${SEEDED_PATH}`));
-          const other = [...seeded.report, ...seeded.problems.filter((p) => !named.includes(p))];
-          if (named.length !== 1 || other.length > 0) {
-            throw new Error(`I5: the ${auditor.stack} audit with a request seeded ${seed} its answer was judged ${JSON.stringify([...seeded.report, ...seeded.problems])}, where the seeded request alone should be named, ${side.replace(' asked', '')}. The stand-in saw ${JSON.stringify(seeded.observation)}`);
+          const seeds = seeded.observation.requests.filter((r) => r.request.startsWith(`GET ${SEEDED_PATH}`));
+          const only = seeds.length === 1 ? seeds[0] : undefined;
+          const onSide = only !== undefined && (seed === 'before' ? only.afterAnswers === 0 : only.afterAnswers > 0);
+          const named = seeded.problems.some((p) => p.startsWith(side) && p.includes(`GET ${SEEDED_PATH}`));
+          const rest = judge({ ...seeded.observation, requests: seeded.observation.requests.filter((r) => r !== only) }, seeded.tunnels, expected, auditor.advisoryHost);
+          if (!onSide || !named || rest.length > 0 || seeded.report.length > 0) {
+            throw new Error(`I5: the ${auditor.stack} audit with a request seeded ${seed} its answer was judged ${JSON.stringify([...seeded.report, ...seeded.problems])}, and without the seeded request ${JSON.stringify(rest)}, where exactly one seeded request should be named, ${side.replace(' asked', '')}, and nothing else. The stand-in saw ${JSON.stringify(seeded.observation)}`);
           }
         }
         // The same request from a client told nothing of the run's CA: what it asked is never seen, and the
