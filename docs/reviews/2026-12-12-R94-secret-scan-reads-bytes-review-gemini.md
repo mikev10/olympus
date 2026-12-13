@@ -1,3 +1,19 @@
+# External review of R94, gemini, 2026-12-12
+
+The external review of R94: the secret scan reads the bytes of every path it proved. Each finding is checked against the code in `2026-12-12-R94-secret-scan-reads-bytes-triage.md`. Everything under the rule below is the reviewer's text as the runner wrote it.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI (agy 1.5.30), signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition. The pre-run listing is the manifest's `cleanRoom`. `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, and not a name Google's API service reported. Input tokens reported: 31,533, against a floor of 20,423. Nothing was billed.
+- **Cross-family agreement:** Codex raised gemini-2 too (codex-1), the windowed half of gemini-1 (codex-2), and the tar-header refusal case and the scanTree demonstration in gemini-4 (codex-3, codex-5). Gemini alone raised the unwindowed half of gemini-1, gemini-3, gemini-5, gemini-6 and gemini-7, and the rest of gemini-4.
+- **Date:** 2026-12-12
+- **Bundle:** `2026-12-12-R94-secret-scan-reads-bytes-review-bundle.txt`, SHA-256 `931d6733a9e26b813d8c960ba524ee3f653d47706d2975de7b3caef736270d56` (the manifest's `bundleSha256`), base `80207e1` (`reviewed/R104`), head `655497a` (the unit as shipped, before any review fix). It held every new file in full and every modified file as a function-context diff, 11 sections. `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were left out. Prompt: `2026-12-12-R94-secret-scan-reads-bytes-review-prompt.txt`.
+- **Prior context and lookups:** it stated none of either. A self-report; not independently verifiable.
+- **Coverage, and any gap:** items 1, 3 and 5 are answered through the seven findings; item 2 is not answered in words, though gemini-4 lists assertions that would pass while broken; item 4 says no escape hatch of concern was found; item 6 names five mechanisms as sound; item 7 says the framing is right, and in tension with the documented limit on secrets split across a read boundary (gemini-1).
+- **Citations:** line numbers are positions in the bundle's diffs, not the repository. Each was treated as a hint to the function it names.
+
+---
+
 80207e1
 655497a
 packages/conformance/src/registry/scan-reach.ts

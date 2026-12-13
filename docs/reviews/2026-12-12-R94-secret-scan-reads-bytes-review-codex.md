@@ -1,3 +1,19 @@
+# External review of R94, codex, 2026-12-12
+
+The external review of R94: the secret scan reads the bytes of every path it proved. Each finding is checked against the code in `2026-12-12-R94-secret-scan-reads-bytes-triage.md`. Everything under the rule below is the reviewer's text as the runner wrote it.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run (Codex CLI 0.155.1) under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`. Input tokens reported: 41,296, against a floor of 20,423.
+- **Cross-family agreement:** Gemini raised codex-1 too (gemini-2), codex-2 (the windowed half of gemini-1), and codex-3 (in gemini-4). Codex alone raised codex-4 and codex-5; gemini-4 makes codex-5's point as well, as brittleness.
+- **Date:** 2026-12-12
+- **Bundle:** `2026-12-12-R94-secret-scan-reads-bytes-review-bundle.txt`, SHA-256 `931d6733a9e26b813d8c960ba524ee3f653d47706d2975de7b3caef736270d56` (the manifest's `bundleSha256`), base `80207e1` (`reviewed/R104`), head `655497a` (the unit as shipped, before any review fix). It held every new file in full and every modified file as a function-context diff, 11 sections. `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were left out. Prompt: `2026-12-12-R94-secret-scan-reads-bytes-review-prompt.txt`.
+- **Prior context and lookups:** it stated none of either, and that tests were not executed. A self-report; not independently verifiable.
+- **Coverage, and any gap:** items 1, 3 and 5 are answered through the five findings; item 2 says no tautological assertion was found; item 4 says no escape hatch was found; item 6 names four mechanisms as sound; item 7 says the framing is right and sharpens it to proving traversal rather than finding the token.
+- **Citations:** line numbers are positions in the bundle's diffs, not the repository. Each was treated as a hint to the function it names.
+
+---
+
 BASE: 80207e1
 HEAD: 655497a
 packages/conformance/src/registry/scan-reach.ts
