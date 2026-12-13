@@ -198,7 +198,11 @@ async function makeAuthority(hosts: readonly string[]): Promise<Authority> {
   }
 }
 
-/** Starts the stand-in, on no network yet, and waits until it answers on its port. */
+/**
+ * Starts the stand-in on Docker's default bridge, where no sandbox is, and waits until it listens. It joins an
+ * audit's proxy network later; a container started on no network at all cannot join another (external review of
+ * R107, gemini-6).
+ */
 async function startStandIn(name: string, authority: Authority): Promise<void> {
   const { EGRESS_PROXY_IMAGE } = await import('@olympus-ai/sandbox');
   await run('docker', [
@@ -272,7 +276,13 @@ function standingIn(daemon: LocalDockerProvider, standIn: string, hosts: readonl
           const handle = await target.provision({ ...spec, mounts: { ...spec.mounts, others: [...spec.mounts.others, { source: authority.dir, target: TRUST_DIR, mode: 'ro' }] } });
           const egress = target.appliedControls(handle).egress;
           if (egress.mode !== 'allowlist') throw new Error(`R107: the audit's sandbox was provisioned ${egress.mode}, with no proxy to stand in behind`);
-          await run('docker', ['network', 'connect', ...hosts.flatMap((h) => ['--alias', h]), egress.proxy.outboundNetwork, standIn]);
+          try {
+            await run('docker', ['network', 'connect', ...hosts.flatMap((h) => ['--alias', h]), egress.proxy.outboundNetwork, standIn]);
+          } catch (error) {
+            // A sandbox the stand-in could not join is destroyed, never left behind (gemini-6).
+            await target.destroy(handle);
+            throw error;
+          }
           attached.set(handle, egress.proxy.outboundNetwork);
           return handle;
         };
@@ -303,9 +313,19 @@ function standingIn(daemon: LocalDockerProvider, standIn: string, hosts: readonl
       }
       if (key === 'destroy') {
         return async (handle: SandboxHandle) => {
+          // The sandbox is destroyed whether or not the stand-in left its network, and a failed disconnect still fails the run (gemini-6).
           const network = attached.get(handle);
-          if (network !== undefined) await run('docker', ['network', 'disconnect', '--force', network, standIn]);
-          return target.destroy(handle);
+          let failure: Error | undefined;
+          if (network !== undefined) {
+            try {
+              await run('docker', ['network', 'disconnect', '--force', network, standIn]);
+            } catch (error) {
+              failure = error instanceof Error ? error : new Error('the stand-in could not leave the sandbox\'s proxy network');
+            }
+          }
+          const teardown = await target.destroy(handle);
+          if (failure !== undefined) throw failure;
+          return teardown;
         };
       }
       const value: unknown = Reflect.get(target, key, target);
@@ -367,8 +387,9 @@ interface Audited {
 async function audited(auditor: DependencyAuditor, expected: Expected, hosts: readonly string[], authority: Authority, seed: Seed): Promise<Audited> {
   const standIn = `r107-stand-in-${randomUUID()}`;
   const seeding: Seeding = { commands: [], made: false, refused: [] };
-  await startStandIn(standIn, authority);
   try {
+    // Inside the try, so a stand-in that never listened is removed too (gemini-6).
+    await startStandIn(standIn, authority);
     return await withNightly(`r107-${auditor.stack}-${seed}-`, { stdout: '', exitCode: 0 }, async ({ vault, intake, policy }) => {
       await intake.fire(policy, SECURITY, '2026-11-02');
       const record = await recordOn(vault, 'security', '2026-11-02');

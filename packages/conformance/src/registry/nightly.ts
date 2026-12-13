@@ -220,6 +220,8 @@ export async function withNightly<T>(prefix: string, audit: { stdout: string; ex
     const target = join(base, 'target');
     await checkout(target, options.files, options.tree);
     const sandbox = new ScriptedProvider(audit, options.auditImage ?? declared, options.auditEgress, options.scanReport);
+    // A provider of the rig's own replaces the daemon's, so it cannot also be told to refuse egress (external review of R107, gemini-7).
+    if (options.provider !== undefined && options.refuseEgress === true) throw new Error('withNightly: a rig names a provider of its own or refuses egress, not both');
     const daemon = options.real === true ? await (await import('@olympus-ai/sandbox')).LocalDockerProvider.create({ vaultPaths: [dirs.store] }) : null;
     const real = daemon === null ? null : options.provider !== undefined ? options.provider(daemon) : options.refuseEgress === true ? refusing(daemon) : daemon;
     const jobs = new Jobs({
