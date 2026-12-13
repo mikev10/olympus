@@ -628,7 +628,7 @@ order between them is settled before any of them is picked up.
 | R30 | Hosting-platform integration ([#111](https://github.com/mikev10/olympus/issues/111)) | M3 | R8a, R8b, R22, P10, P11 | `docs/plan/R30-deploy-signals.md` |
 | R31 | Multi-seat review panel ([#112](https://github.com/mikev10/olympus/issues/112)) | M3 | R9, R14, R20 | `docs/plan/R31-review-panel.md` |
 | R32 | Policy-granted preview of a running sandbox ([#114](https://github.com/mikev10/olympus/issues/114)) | M3 | P2, P9, P10, P11, P14 | `docs/plan/R32-sandbox-preview.md` |
-| R33 | Chat as a trigger source ([#110](https://github.com/mikev10/olympus/issues/110)) | M3 | R22 | — |
+| R33 | Chat as a trigger source ([#110](https://github.com/mikev10/olympus/issues/110)) | M3 | R22 | `docs/plan/R33-chat-trigger.md` |
 | R34 | Dependencies installed by the runtime from the lockfile ([#40](https://github.com/mikev10/olympus/issues/40)) | M2 | P3, P6, P10, P14, R1, R15 | — |
 | R35 | Runnable release and first-run docs ([#54](https://github.com/mikev10/olympus/issues/54), [#55](https://github.com/mikev10/olympus/issues/55), [#28](https://github.com/mikev10/olympus/issues/28), [#121](https://github.com/mikev10/olympus/issues/121), [#123](https://github.com/mikev10/olympus/issues/123) to [#127](https://github.com/mikev10/olympus/issues/127)) | M2 | P3, P9, R1, R19, R20 | — |
 | R36a | The shipped example runs on the real driver ([#145](https://github.com/mikev10/olympus/issues/145), [#148](https://github.com/mikev10/olympus/issues/148) to [#152](https://github.com/mikev10/olympus/issues/152), [#154](https://github.com/mikev10/olympus/issues/154)) | M2 | P5, P6, P14, I1b, R17, R19, R34, R35 | — |
@@ -2770,6 +2770,23 @@ comes back handed on as inert bytes.
 Issue [#110](https://github.com/mikev10/olympus/issues/110). R22 ships one
 trigger source, GitHub, over signed webhooks. Much work starts in a chat
 thread and is retyped into an issue before the line can see it.
+
+**Spec:** `docs/plan/R33-chat-trigger.md` (A-R33-01, drafted on
+2026-12-13), which holds the unit's deliverables, its contract amendments,
+its out-of-scope list, its gate paths and its done-when. Nothing in the
+bullets below is contradicted by the code as it stood on that date, and
+five things in them need more than it holds: R22's path verifies GitHub's
+signature and no other; "a message in a subscribed channel, or an explicit
+command" is two events; one template is valid on the kind, so a message
+chooses nothing; no refusal cause names an unknown workspace; and the host
+holds no credential for a chat platform and no record of a post. The spec
+is written for one platform, Slack, and one event, a mention of the app,
+which works in a thread where a slash command does not. It adds the
+handshake the platform asks for before it sends any event, which the entry
+does not name, and makes posting back a second part that does nothing
+without a token the policy names. Which platform, which event, where an
+author's trust comes from and what is posted are questions the amendment
+puts to the maintainer.
 
 - A second source in the trigger framework: a signed chat event (a message in
   a subscribed channel, or an explicit command) becomes an envelope selecting
