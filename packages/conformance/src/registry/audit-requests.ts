@@ -130,6 +130,10 @@ interface Observation {
  * a request, so a request that is aborted, or made by a client that does not trust the run's CA, is seen rather
  * than lost (external review of R107, codex-1, gemini-1). A request it holds no answer for is a 404 and is not an
  * answer. Nothing connects to it but through the proxy: it says it is listening in its log, and is never probed.
+ * It speaks HTTP/2 where the client offers it, as both advisory hosts do, and HTTP/1.1 otherwise. Over HTTP/1.1
+ * osv-scanner opens a second connection for its concurrent lookups on every run, and when it exits before that
+ * one's handshake ends the stand-in sees a reset it cannot tell from a client refusing the CA, since Node's client
+ * refuses without an alert (D-R107-07).
  */
 const STAND_IN_SOURCE = `'use strict';
 const answers = JSON.parse(process.env.STAND_IN_ANSWERS);
@@ -137,10 +141,10 @@ const zlib = require('node:zlib');
 let answered = 0;
 let next = 0;
 function log(event) { console.log('STAND-IN ' + JSON.stringify(event)); }
-const server = require('node:https').createServer({ key: process.env.STAND_IN_KEY, cert: process.env.STAND_IN_CERT }, function (q, s) {
+const server = require('node:http2').createSecureServer({ allowHTTP1: true, key: process.env.STAND_IN_KEY, cert: process.env.STAND_IN_CERT }, function (q, s) {
   next += 1;
   const id = next;
-  const host = String(q.headers.host || '').split(':')[0];
+  const host = String(q.headers[':authority'] || q.headers.host || '').split(':')[0];
   const request = q.method + ' ' + q.url;
   log({ kind: 'request', id: id, host: host, request: request, afterAnswers: answered });
   const parts = [];
@@ -163,6 +167,8 @@ server.on('tlsClientError', function (error) { log({ kind: 'tls-failed', reason:
 // Node reports here a failed handshake, which tlsClientError has recorded, and a client hanging up, whose cut-short
 // request is already one that never completed; only bytes the HTTP parser refused (HPE_) are not a request.
 server.on('clientError', function (error, socket) { log({ kind: /^HPE_/.test(String(error.code)) ? 'client-error' : 'socket-error', reason: String(error.code || error.message) }); socket.destroy(); });
+// The same for HTTP/2: frames the session refused (ERR_HTTP2_) are not a request; a peer that went away is not one either.
+server.on('sessionError', function (error) { log({ kind: /^ERR_HTTP2_/.test(String(error.code)) ? 'client-error' : 'socket-error', reason: String(error.code || error.message) }); });
 server.listen(443, '0.0.0.0', function () { log({ kind: 'listening' }); });
 `;
 
