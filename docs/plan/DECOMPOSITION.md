@@ -709,6 +709,10 @@ order between them is settled before any of them is picked up.
 | R109 | An error late in admission leaves no base behind, and a removal that fails is not silent ([#431](https://github.com/mikev10/olympus/issues/431)) | M2 | R104 | — |
 | R110 | A plan's reading, its count and its window's close are made at one cutoff ([#435](https://github.com/mikev10/olympus/issues/435)) | M3 | R8b, R30 | — |
 | R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through ([#436](https://github.com/mikev10/olympus/issues/436)) (opens with a contract amendment) | M3 | R30 | — |
+| R112 | A secret that crosses one of the scanner's reads is reported ([#440](https://github.com/mikev10/olympus/issues/440)) | M2 | R94 | — |
+| R113 | An allowlist cannot be satisfied by text a change writes beside a secret ([#441](https://github.com/mikev10/olympus/issues/441)) | M2 | R94 | — |
+| R114 | A preview deploy is evidence before a change merges ([#111](https://github.com/mikev10/olympus/issues/111)) (opens with a contract amendment) | M3 | R30, R76 | — |
+| R115 | A rollback and an error-rate alert are read from a platform's own events ([#111](https://github.com/mikev10/olympus/issues/111)) (opens with a contract amendment) | M3 | R30 | — |
 
 ### R1 — Readiness
 
@@ -2686,6 +2690,10 @@ GitHub's deployment status, and a rollback or an error-rate alert, which
 are a platform's own events, are left to a decision. And no pull request
 exists while `verify` runs, so the preview step is not specified: it
 waits on R76 and on where in the line a preview can be read.
+
+**What the unit left, and who owns it** (D-A-BL-27): the preview step is
+R114, and a rollback and an error-rate alert are R115. [#111](https://github.com/mikev10/olympus/issues/111) stays open until
+both have merged or been declined.
 
 - **Deploy signals in `observe`.** A trigger source for hosting-platform
   deploy events (succeeded, failed, rolled back, error-rate alert),
@@ -5018,7 +5026,13 @@ added on 2026-12-11, D-A-BL-26). The M3 units
 follow as the dependency table orders them; R108 (a registry report the
 change did not write) is one of them, added on the same day. R110 (a
 plan's reading made at one cutoff) and R111 (who posted a deploy status)
-are two more, both after R30, added on 2026-12-11 (D-A-BL-26).
+are two more, both after R30, added on 2026-12-11 (D-A-BL-26). R112 (a
+secret across one of the scanner's reads) and R113 (an allowlist that reads
+text beside a secret) join the M2 units after the publish: each is a secret
+hidden on purpose, with the limit stated in the README. R114 (a preview
+deploy as evidence) and R115 (a platform's own rollbacks and alerts) are two
+more M3 units after R30, and neither starts before an amendment gives it a
+spec; all four added on 2026-12-12 (D-A-BL-27).
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
@@ -6536,3 +6550,203 @@ refused at validation; the fixtures are the captured bodies with GitHub's
 signatures; deleting any of these checks fails an assertion; R30's
 assertions pass unloosened; every package change has a changeset; and
 `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### The backlog after R94 and R30's merge: two findings from a build, and what #111 still asks
+
+Placed on 2026-12-12 by an amendment the maintainer asked a session to draft
+(D-A-BL-27). Two open issues named no unit: [#440](https://github.com/mikev10/olympus/issues/440) and [#441](https://github.com/mikev10/olympus/issues/441), both filed
+on 2026-12-12 while R94 (#443) was built, each for something R94 states as a
+limit and does not close. R94 was not merged when this was written. And
+[#111](https://github.com/mikev10/olympus/issues/111) was left open when R30 merged (#434, 958afa7): R30 built the deploy
+signals GitHub delivers, and two things the issue asks are not built and had
+no unit.
+
+**New units:** R112 ([#440](https://github.com/mikev10/olympus/issues/440)), R113 ([#441](https://github.com/mikev10/olympus/issues/441)), R114 and R115 (each a part of
+[#111](https://github.com/mikev10/olympus/issues/111), which closes when both have merged or been declined).
+
+### R112 — A secret that crosses one of the scanner's reads is reported
+
+Issue [#440](https://github.com/mikev10/olympus/issues/440), found while R94 was built. The pinned gitleaks reads a file
+10,000 bytes at a time and matches each read on its own, with no overlap. A
+secret whose bytes cross the end of a read is not reported under its own
+rule: run at R94's build, a token of `github-pat`'s shape across byte 10,000
+was not reported as `github-pat`, and the same token 80 bytes earlier was.
+Every byte is read, so the runtime's proof, whose seed sits inside one read,
+does not see it. R94 says so in the README and leaves it (D-R94-01). A
+change can place a secret across a boundary on purpose.
+
+What the unit delivers:
+
+- A secret is reported under its own rule wherever in a file its bytes
+  fall, for every file the scan reads, the pieces R94 lays beside a file
+  the scanner stops reading included.
+- How is decided at start, and at least two ways are weighed against the
+  pinned image: a second reading of each file shifted by half a read, and
+  cutting every file into overlapping windows as R94 cuts a file the
+  scanner stops reading. Either roughly doubles the bytes a scan reads, so
+  the unit measures a scan of this repository before and after and records
+  both.
+- A finding seen in two readings is reported once, at the file's own path
+  and line.
+- The longest secret the chosen overlap is certain to hold whole is stated
+  in the README, in place of the limit R94 states.
+- An assertion against the pinned image with a seeded secret across a read
+  boundary, and one across a boundary between two of R94's pieces, each
+  failing when the second reading is deleted.
+
+**Out of scope:** secrets encoded so that no rule matches them; the contents
+of archives; a secret longer than the overlap, which is stated and not
+closed; any scanner but the pinned one; what an allowlist hides (R113).
+
+**Depends on:** R94, which lays the pieces this unit reads across.
+
+**Why M2, and after the publish:** as R94's cases are, this is a secret
+placed where the scanner does not look on purpose, and the limit is stated
+in the README.
+
+**Gate paths:** `packages/conformance/`, for the assertions. A need for any
+other protected path stops the unit.
+
+**Done when:** against the pinned image, a secret of a shipped rule's shape
+placed across a read boundary, and one across a boundary between two pieces,
+is each reported under its own rule at its file's path and line, once; a
+secret inside one read is still reported once; the README states the longest
+secret the overlap holds; the scan's time on this repository before and
+after is in the unit's decision record; deleting the second reading fails an
+assertion; R94's assertions pass unloosened; every package change has a
+changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.
+
+### R113 — An allowlist cannot be satisfied by text a change writes beside a secret
+
+Issue [#441](https://github.com/mikev10/olympus/issues/441), found while R94 was built. R94 refuses, where rules are
+admitted, a gitleaks allowlist whose `regexTarget` is `line`, because the
+allowlist then reads the whole line and a comment beside a secret decides
+whether it is reported (D-R94-04; `packages/adapters/src/security.ts`). A
+`match` target reads the rule's whole match. For a rule whose regex takes in
+the text around the secret, as `generic-api-key` takes in the key's name,
+that is text the change chooses too: an allowlist of `skip` with a match
+target hides `skip_token = "…"`. The runtime's proof does not see it, since
+its seed's match holds no such text.
+
+What the unit delivers:
+
+- Where rules are admitted, an allowlist is refused unless what it reads is
+  the secret alone. Which of two ways is decided at start: refuse a `match`
+  target as the `line` target is refused, or admit it only on a rule whose
+  match is the secret and nothing else. The second needs a way to tell such
+  a rule from its regex, and if none is sound the first is taken.
+- What gitleaks reads when an allowlist names no target is checked against
+  the pinned image first, and the default is held to the same rule.
+- The refusal says which allowlist is refused and why, in the words R94's
+  refusal uses for a line target.
+- Assertions against the pinned image: a rule set with a `match`-target
+  allowlist on a rule whose match holds text beside the secret is refused,
+  and one whose allowlist reads the secret alone is admitted and still
+  reports a seeded secret with the allowlisted text beside it. Each fails
+  when its check is deleted.
+
+**Out of scope:** judging whether a rule is any good; a path allowlist, a
+commit allowlist and a stopword list, which read nothing a line holds beside
+the secret (the unit's first check confirms this against the pinned image
+and stops if it is wrong); an inline `gitleaks:allow` marker, which the
+runtime does not honour; where in a file a secret falls (R112).
+
+**Depends on:** R94, which adds the refusal this one extends.
+
+**Why M2, and after the publish:** it needs a rule set that carries such an
+allowlist, which an operator admits. The shipped rules are checked at start,
+and if one of them carries such an allowlist the unit says so to the
+maintainer before anything else, because that would move it before the
+publish.
+
+**Gate paths:** `packages/conformance/`, for the assertions. A need for any
+other protected path stops the unit.
+
+**Done when:** against the pinned image, a rule set whose allowlist reads
+text beside a secret is refused with the reason said; one
+whose allowlist reads the secret alone is admitted and reports a seeded
+secret with allowlisted text beside it; what an allowlist with no target
+reads is recorded and held to the same rule; the shipped rule set is
+admitted unchanged or the maintainer has been told why not; deleting either
+check fails an assertion; R94's assertions pass unloosened; every package
+change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.
+
+### R114 — A preview deploy is evidence before a change merges
+
+The second step of [#111](https://github.com/mikev10/olympus/issues/111), which R30 left (`docs/plan/R30-deploy-signals.md`,
+"Where the unit stops for the maintainer", point 3, and its out-of-scope
+list). Where the hosting platform builds a preview for each pull request, a
+declared check runs behavioral scenarios against the preview and records the
+result as evidence. A preview that never comes up fails the check and is
+never skipped.
+
+This unit has no spec, and it is not started without one. An amendment
+writes it once R76 has merged, read against the code as it then stands,
+because two things are not decided and both are the maintainer's:
+
+- **Where in the line the preview is read.** No pull request exists while
+  `verify` runs. Either the evidence is taken at `integrate`, between
+  opening the pull request and merging it, or the line pushes a branch
+  earlier. Both change what a station does.
+- **How a check reaches a preview.** A probe and a browse are given a port
+  today and never a URL, and a check's sandbox has no route out. The
+  preview host would be an egress entry granted in policy, and whether a
+  host that changes with every pull request can be granted by a pattern is
+  part of the decision.
+
+What holds whatever is decided: the host is granted in policy and nothing
+is reached without the grant; the preview's address is taken from a signed
+delivery and never from text an agent wrote; a preview that is absent,
+late, or answers for another commit fails the check; and Olympus starts,
+stops and changes no deploy.
+
+**Out of scope:** starting, promoting or rolling back a deploy; provisioning
+anything; a platform's own events after a merge (R115).
+
+**Depends on:** R30, whose deliveries name the deployment and its
+environment, and R76, which runs the scenarios.
+
+**Why M3:** as R30 is. A run is not wrong without it; its evidence stops at
+the sandbox.
+
+**Opens with a contract amendment**, named by its spec.
+
+**Done when:** set by its spec. Until that amendment merges the unit is not
+ready to start, whatever its dependencies say.
+
+### R115 — A rollback and an error-rate alert are read from a platform's own events
+
+The part of [#111](https://github.com/mikev10/olympus/issues/111)'s first step R30 did not build (`docs/plan/R30-deploy-signals.md`,
+"Where the unit stops for the maintainer", point 2). R30 reads a deploy that
+succeeded or failed from GitHub's deployment status, because R22's
+signed-webhook path admits GitHub's deliveries alone. A rollback and an
+error-rate alert are a hosting platform's own events: GitHub delivers
+neither.
+
+This unit has no spec, and it is not started without one. An amendment
+writes it once the maintainer has named the first platform, which the code
+cannot answer. What that spec sets out, for the platform named: a second
+value for a delivery's source, a verifier for that platform's signature, a
+schema for each event with the fields the runtime reads and no others, the
+subscription that grants it in policy, and how each event is attributed to
+a merge commit.
+
+What holds whichever platform is named: a delivery is an untrusted payload
+and no field of it reaches a prompt; an unsigned or wrongly signed delivery
+is refused; a subscription not granted in policy admits nothing; and an
+observation plan may name the new signals as it names R30's.
+
+**Out of scope:** more than one platform; polling a platform; any write to
+a platform; previews (R114); whether a failed deploy counts in the escaped
+rate, which A-R30-01 settled: it does not.
+
+**Depends on:** R30.
+
+**Why M3:** as R30 is.
+
+**Opens with a contract amendment**, named by its spec.
+
+**Done when:** set by its spec. Until that amendment merges the unit is not
+ready to start, whatever its dependencies say.

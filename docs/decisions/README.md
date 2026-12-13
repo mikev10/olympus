@@ -132,6 +132,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R85.md](R85.md) | D-R85-01: what R85 builds, and what proves it done<br>D-R85-02 to D-R85-07: the choices the entry left to the start |
 | [R89.md](R89.md) | D-R89-01: what R89 builds, and what proves it done<br>D-R89-02: assumptions, each verified<br>D-R89-03: the choices the entry left open<br>D-R89-04: what was shown failing, and the rig's one installer<br>D-R89-05: review fixes, and what the review left with an issue |
 | [R93.md](R93.md) | D-R93-01: what R93 builds, and what proves it done<br>D-R93-02 to D-R93-05: the choices the entry left open<br>D-R93-06: what was shown failing<br>D-R93-07: review fixes |
+| [R94.md](R94.md) | D-R94-01: what R94 builds, and what proves it done<br>D-R94-02 to D-R94-04: the choices the entry left open<br>D-R94-05: what was shown failing, and the rig the proof changed<br>D-R94-06: the review fixes |
 | [R97.md](R97.md) | D-R97-01: what R97 builds, and what proves it done<br>D-R97-02: how far an admitted file's bytes travel<br>D-R97-03 to D-R97-07: the choices the entry left open<br>D-R97-08: what was shown failing, and the one read no assertion reaches<br>D-R97-09: review fixes, and what the review left with an issue |
 | [R103.md](R103.md) | D-R103-01: what R103 builds, and what proves it done<br>D-R103-02 to D-R103-06: the choices the entry left open<br>D-R103-07: R97's control names two files, not one<br>D-R103-08: what was shown failing, and what no assertion reaches<br>D-R103-09: review fixes, and what the review left with an owner |
 | [R104.md](R104.md) | D-R104-01: what R104 builds, and what proves it done<br>D-R104-02: which reads throw on a base the runtime wrote<br>D-R104-03: the four reads the entry does not name<br>D-R104-04: what the refusal is<br>D-R104-05: what was shown failing, and what no assertion reaches<br>D-R104-06: review fixes, and what the review left with an owner |
@@ -153,6 +154,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-nightly-placement-2026-12-09.md](amendment-nightly-placement-2026-12-09.md) | Amendment: the backlog after R42 and R87 |
 | [amendment-nightly-placement-2026-12-10.md](amendment-nightly-placement-2026-12-10.md) | Amendment: the backlog after R89 and R93 |
 | [amendment-nightly-placement-2026-12-11.md](amendment-nightly-placement-2026-12-11.md) | Amendment: the backlog after R104 and R30 |
+| [amendment-placement-2026-12-12.md](amendment-placement-2026-12-12.md) | Amendment: the backlog after R94 and R30's merge |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |

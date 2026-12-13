@@ -163,3 +163,24 @@ test('a secret-scan configuration is read as gitleaks reads it, a key in any cas
   expect(gitleaksRulesProblem(`${DEFAULT}\n[[rules]]\nid = "mine"\nregex = '''a'''\n\n[[Rules]]\nid = "github-pat"\nregex = '''b'''\n`)).toContain('differ only in case');
   expect(gitleaksRulesProblem(`${DEFAULT}\n[[RULES]]\nid = "my-own-token"\nregex = '''MYCO-[0-9]{12}'''\n`)).toBeNull();
 });
+
+// R94, D-R94-04: with a line target an allowlist reads the whole line, so text written beside a secret can hide it.
+test('a secret-scan allowlist that reads the whole line is refused, at the top or on a rule, in any case; one that reads the secret is not', () => {
+  const LINE = 'regexTarget = "line"\nregexes = [\'\'\'ok-skip\'\'\']\n';
+  const own = `[[rules]]\nid = "my-own-token"\nregex = '''MYCO-[0-9]{12}'''\n`;
+  for (const config of [
+    `${DEFAULT}\n[allowlist]\n${LINE}`,
+    `${DEFAULT}\n[ALLOWLIST]\n${LINE}`,
+    `${DEFAULT}\n[allowlist]\nREGEXTARGET = "LINE"\nregexes = ['''x''']\n`,
+    `${DEFAULT}\n${own}[rules.allowlist]\n${LINE}`,
+    `${DEFAULT}\n${own}[[rules.allowlists]]\nregexes = ['''y''']\n[[rules.allowlists]]\n${LINE}`,
+  ]) {
+    expect(gitleaksRulesProblem(config), config).toContain('regexTarget = "line"');
+  }
+  // R94 review, gemini-6: an allowlist whose keys differ only in case is refused for that, not as one that says `line`.
+  expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = "secret"\nregextarget = "match"\nregexes = ['''y''']\n`)).toContain('differ only in case');
+  expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\n${LINE}regextarget = "match"\n`)).toContain('differ only in case');
+  expect(gitleaksRulesProblem(`${DEFAULT}\n[allowlist]\nregexes = ['''x''']\n`)).toBeNull();
+  expect(gitleaksRulesProblem(`${DEFAULT}\n[allowlist]\nregexTarget = "match"\nregexes = ['''x''']\n`)).toBeNull();
+  expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = "match"\nregexes = ['''y''']\n`)).toBeNull();
+});

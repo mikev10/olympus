@@ -67,7 +67,8 @@ export async function lay(root: string, files: Files): Promise<string> {
   return root;
 }
 
-type Scanned = { ok: true; paths: string[]; stored: string } | { ok: false; reason: string };
+/** `at` is each finding as `path:line`, sorted (R94). */
+type Scanned = { ok: true; paths: string[]; at: string[]; stored: string } | { ok: false; reason: string };
 
 /** `kind`'s pinned scanner over `tree` through the runtime's own scan, on a real daemon. */
 export async function scan(provider: SandboxProvider, scratch: string, tree: string, kind: SecurityCheckSpec['kind'], config: string | null): Promise<Scanned> {
@@ -80,7 +81,8 @@ export async function scan(provider: SandboxProvider, scratch: string, tree: str
   });
   if (!outcome.ok) return { ok: false, reason: outcome.reason };
   if (outcome.result.findings === null) throw new Error(`R80: the ${kind} scan over ${JSON.stringify(config)} wrote no whole report (exit ${String(outcome.result.exitCode)})`);
-  return { ok: true, paths: outcome.result.findings.map((f) => f.location.path).sort(), stored: JSON.stringify(outcome.result) };
+  const { findings } = outcome.result;
+  return { ok: true, paths: findings.map((f) => f.location.path).sort(), at: findings.map((f) => `${f.location.path}:${String(f.location.line)}`).sort(), stored: JSON.stringify(outcome.result) };
 }
 
 const NO_SOURCE_READ_IS_REFUSED = runtime({
