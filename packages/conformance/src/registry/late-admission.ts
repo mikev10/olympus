@@ -91,7 +91,8 @@ async function hasState(rig: LineRig): Promise<boolean> {
 }
 
 interface Case {
-  readonly write: LateWrite;
+  /** What fails while admission holds the base: a Vault write, or the readiness scan, which is no Vault's (gemini-5). */
+  readonly write: LateWrite | 'readiness';
   /** The request whose admission reaches `write`, over components that count every sandbox and every task handed to a driver. */
   readonly request: (rig: LineRig) => Promise<{ req: RunRequest; provisioned: () => number; asked: () => number }>;
   /** The writes admission must have made before `write`, so the case is the one it names. */
@@ -118,6 +119,8 @@ async function drafted(rig: LineRig): Promise<{ req: RunRequest; provisioned: ()
 
 const CASES: readonly Case[] = [
   { write: 'recordAdmission', request: (rig) => plain(rig) },
+  // Not a Vault write: whatever throws while the base is held discards it (D-R109-03).
+  { write: 'readiness', request: (rig) => plain(rig) },
   { write: 'recordIntent', request: drafted },
   { write: 'recordRubric', request: drafted, after: ['recordIntent'] },
   // A drafted run's own record, after its intent and rubric were written: custody lasts past them to the record (codex-6).
@@ -162,7 +165,7 @@ const CASES: readonly Case[] = [
 async function lateWrite(rig: LineRig, c: Case): Promise<void> {
   const { startRun } = await api();
   const { req, provisioned, asked } = await c.request(rig);
-  const standIn = new Error(`stand-in: the Vault cannot be written (${c.write})`);
+  const standIn = new Error(c.write === 'readiness' ? 'stand-in: the readiness scan failed' : `stand-in: the Vault cannot be written (${c.write})`);
   const reached = { value: false };
   const seen: string[] = [];
   let thrown: unknown = null;
@@ -174,7 +177,12 @@ async function lateWrite(rig: LineRig, c: Case): Promise<void> {
     baseAtFault.value = !(await gone(join(runDirOf(rig, rig.runId), 'base')));
   };
   try {
-    outcome = await startRun(withVault(req, failing(req.components.vault, c.write, standIn, atFault, seen)));
+    const scanFails = async (): Promise<never> => {
+      await atFault();
+      throw standIn;
+    };
+    const faulted = c.write === 'readiness' ? { ...req, readiness: { ceilingAt: scanFails } } : withVault(req, failing(req.components.vault, c.write, standIn, atFault, seen));
+    outcome = await startRun(faulted);
   } catch (error) {
     thrown = error;
   }
@@ -200,7 +208,7 @@ async function lateWrite(rig: LineRig, c: Case): Promise<void> {
 export const ADMISSION_LEAVES_NO_BASE_WHEN_A_VAULT_WRITE_THROWS: LocalAssertion = runtime({
   id: 'I5.admission-leaves-no-base-when-a-vault-write-throws',
   title:
-    "a Vault write admission makes after taking the run's base and before writing its admission record — marking the candidate expired or admitted, recording a narrowing, the intent, a rubric, or the record itself — that throws leaves the Vault's own error, no base and no run directory in the workspace store, no run state, no sandbox provisioned and no task handed to a driver, where before the base was left on disk (R109, #431)",
+    "a Vault write admission makes after taking the run's base and before writing its admission record — marking the candidate expired or admitted, recording a narrowing, the intent, a rubric, or the record itself — or the readiness scan, that throws leaves its own error, no base and no run directory in the workspace store, no run state, no sandbox provisioned and no task handed to a driver, where before the base was left on disk (R109, #431)",
   timeoutMs: 180_000,
   run: async () => {
     for (const [i, c] of CASES.entries()) await withLine(`r109-${String(i)}-${c.write}-`, (rig) => lateWrite(rig, c));
