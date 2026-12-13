@@ -87,4 +87,4 @@ Both families said the adversarial framing asks more than a captured-answer fixt
 - Fix C (codex-5, gemini-3, codex-3): c4ac292
 - Fix D (gemini-6, gemini-7): 2426925
 
-The unit's acceptance criteria were rerun after the last fix: FULL_AFTER.
+The unit's acceptance criteria were rerun after the last fix. The first full run, on bca72c1, failed once in this entry: one pip run saw a connection reset mid-handshake by osv-scanner's spare HTTP/1.1 connection, which the stand-in cannot tell from npm refusing the CA. The stand-in now speaks HTTP/2 as both hosts do (02b2603, D-R107-07). `node scripts/local-check.ts full` on 02b2603: nothing failed here; the 29 entries that need CI's paid suites were not run here and are not passed.
