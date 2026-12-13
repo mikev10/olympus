@@ -29,7 +29,7 @@ import { failingRun } from './tier.js';
 import { expiredCandidateRun } from './triggers.js';
 import { conflictScenario } from './parallel.js';
 import { authorTrustNarrowing, grantNarrowing, inputNarrowing } from './ratchet.js';
-import { panelRecordMissing, panelSeatOfAnotherFamily } from './panel.js';
+import { panelRecordMissing, panelResumedWithOneReviewer, panelSeatOfAnotherFamily } from './panel.js';
 import { draftingDecision, draftsRejectedPark } from './drafting.js';
 import { inTask, runHello, writes } from './verification.js';
 import { budgetSpentPark } from './refusals.js';
@@ -501,6 +501,16 @@ export const DECISION_TABLE: Readonly<Record<CauseKey, Row>> = {
         }
       });
     },
+  },
+  // R31: a resume that would seat one reviewer in two panel seats is refused as admission refuses it, by admission.
+  'resume:policy-refused': {
+    kind: 'scenario',
+    run: () => panelResumedWithOneReviewer(async (rig, vault) => {
+      const d = await expectDecision(rig, vault, 'resume:policy-refused', { decidedBy: 'admission', taskId: null, station: null });
+      if (d.decision.cause !== 'resume-refused' || d.decision.refusal.reason !== 'policy-refused' || d.decision.refusal.station !== 'review') {
+        throw new Error(`R31: a resume refused for its panel was recorded as ${JSON.stringify(d.decision)}`);
+      }
+    }),
   },
   'station:gate-failed': {
     kind: 'scenario',

@@ -315,10 +315,12 @@ export type RecordedReadiness =
 /**
  * The admission checks a resume repeats before the line runs, refused there
  * (D-P14-11), and the one only a resume makes: a call whose cost was lost is
- * not replayed on top of it (A-I1a-06).
+ * not replayed on top of it (A-I1a-06). A review panel the host cannot fill, or
+ * one a resume would seat one reviewer in twice, is refused as admission
+ * refuses it (R31).
  */
 export type ResumeRefusal =
-  | Extract<AdmissionRefusal, { reason: 'unsafe-above-l1' | 'refused' }>
+  | Extract<AdmissionRefusal, { reason: 'unsafe-above-l1' | 'refused' | 'policy-refused' }>
   | { readonly reason: 'meter-lost'; readonly tasks: readonly TaskId[] };
 
 /**

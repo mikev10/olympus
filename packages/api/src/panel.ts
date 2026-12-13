@@ -7,7 +7,7 @@
  */
 import {
   panelSeatId, panelSeatOf, StrictPolicyEngine, STATION_CONTRACTS, tierFor,
-  type Driver, type ModelFamily, type Policy, type RoleId, type RunId, type RunState, type StationContractTable, type Task, type TaskId, type VaultRef,
+  type Driver, type ModelFamily, type Policy, type ReviewSeat, type RoleId, type RunId, type RunState, type StationContractTable, type Task, type TaskId, type VaultRef,
 } from '@olympus-ai/core';
 import type { FindingRef, PanelEntry, PanelRefusedFinding, PanelSeat, ReviewFindingsRecord, ReviewPanelRecord, Vault } from '@olympus-ai/vault';
 import type { ComponentGraph, RunOutcome } from './run.js';
@@ -59,6 +59,7 @@ function refused(role: RoleId | null, detail: string): PolicyRefused {
  */
 export function panelRefusal(
   policy: Policy, components: Pick<ComponentGraph, 'reviewer' | 'panel'>, reviewRoles: readonly RoleId[], contracts: StationContractTable = STATION_CONTRACTS,
+  ran: readonly ReviewSeat[] = [],
 ): PolicyRefused | undefined {
   const panel = policy.reviewPanel;
   if (panel === null) {
@@ -87,6 +88,29 @@ export function panelRefusal(
         return refused(role, `review panel seats ${String(earlier)} and ${String(seat)} are one reviewer: the same driver ${driver.id} at the same model ${model.model}, under the same role; a panel's seats are distinct reviewers`);
       }
       seen.set(key, seat);
+    }
+  }
+  // On a resume, a seat that ran before the stop is the reviewer its record names, whatever the host names now: a seat
+  // still to run on that same reviewer would be one reviewer twice (codex-6).
+  for (const done of ran) {
+    const at = done.kind === 'review' ? panelSeatOf({ id: done.task, station: 'review' }) : null;
+    if (at === null || at.seat > panel.families.length) continue;
+    const was = JSON.stringify([done.reviewer.driver, done.reviewer.model.provider, done.reviewer.model.family, done.reviewer.model.model, done.reviewer.model.version]);
+    for (const role of reviewRoles) {
+      const resolved = engine.resolveCapabilities(role, 'review', policy);
+      // Resolved above for every role the run seats at review.
+      if (!resolved.ok) throw new Error(`panel: role ${role} has no scope at review: ${resolved.detail}`);
+      const tier = tierFor(resolved.scope, 'review', { iterations: 0, retries: 0, starts: 0, conflicts: [] });
+      for (let seat = 1; seat <= panel.families.length; seat += 1) {
+        const task = seat === 1 ? at.review : panelSeatId(at.review, seat);
+        if (seat === at.seat || ran.some((r) => r.kind === 'review' && r.task === task)) continue;
+        const driver = panelDriver(components, seat);
+        if (driver === undefined) continue;
+        const model = driver.resolveModel(tier);
+        if (JSON.stringify([driver.provenanceId(), model.provider, model.family, model.model, model.version]) === was) {
+          return refused(role, `review panel seats ${String(Math.min(at.seat, seat))} and ${String(Math.max(at.seat, seat))} are one reviewer: seat ${String(at.seat)} of ${at.review} ran on ${driver.id} at ${model.model} before the stop, and the host names that reviewer for seat ${String(seat)}; a panel's seats are distinct reviewers`);
+        }
+      }
     }
   }
   return undefined;
@@ -133,4 +157,19 @@ export async function combinePanel(vault: Vault, runId: RunId, review: TaskId, s
     });
   }
   return { runId, taskId: review, seats: panelSeats, entries: [...entries.values()], refused: refusedFindings, collectedBy: 'runtime' };
+}
+
+/**
+ * Each review task the policy's panel seats whose panel record is neither
+ * held nor combinable from its seats' findings records: what the exit from
+ * `review` waits for. It reads and writes nothing, so a reader of a run's
+ * standing asks what the line would, and they agree (codex-5, gemini-5).
+ */
+export async function panelsUncombined(vault: Vault, runId: RunId, policy: Pick<Policy, 'reviewPanel'>, tasks: ReadonlyArray<Pick<Task, 'id' | 'station'>>, results: RunState['results']): Promise<TaskId[]> {
+  const missing: TaskId[] = [];
+  for (const review of panelledReviews(policy, tasks)) {
+    if ((await vault.readReviewPanel(runId, review)) !== null) continue;
+    if ((await combinePanel(vault, runId, review, policy.reviewPanel?.families.length ?? 1, results)) === null) missing.push(review);
+  }
+  return missing;
 }

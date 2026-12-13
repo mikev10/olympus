@@ -415,7 +415,9 @@ seat as it names every other, `reviewer2` and `reviewer3` in
 `FACTORY_CODEX_SEATS` or the endpoint file's `seats`, and Claude Code fills
 any it does not name. `create` refuses a run whose panel the host cannot
 fill as written: a seat whose driver is of another family than the one
-named, or two seats that are one driver at one model. Each seat reviews
+named, or two seats that are one driver at one model. `resume` refuses the
+same, and a seat named for the reviewer that already filled another seat
+before the stop. Each seat reviews
 alone, in a tree of its own, and is graded against every author as the
 reviewer is; a seat whose answer reports another family than its seat's
 stops the run. When every seat has passed, the runtime writes one panel

@@ -98,7 +98,7 @@ import { ARTIFACTS_MAX_BYTES, mergedCheckProblems, parseGraph, parseManifest, re
 import { readWorkspaceFile, type WorkspaceFileRead } from './workspace-file.js';
 import { boundGraph, parseDraftedGraph, seatedRolesOf, type GraphBound, type SeatedRoles } from './planning.js';
 import { suiteBindingProblems } from './verification.js';
-import { panelDriver, panelRefusal, reviewDriverOf } from './panel.js';
+import { panelDriver, panelRefusal, panelsUncombined, reviewDriverOf } from './panel.js';
 import { propertyAdmissionProblems } from './property.js';
 import { planInstall } from './install.js';
 import { BaseExists, BaseRefusal, basePath, discardRun, entryIn, existsIn, hashAt, snapshotBase, treeDigest, within, writeFiles, type WorkspaceStore } from './workspace.js';
@@ -2083,7 +2083,7 @@ export async function resumeRun(req: ResumeRequest, hooks: DriveHooks = {}): Pro
   if (drafted.length > 0 && (req.components.drafting ?? null) === null) {
     throw new Error(`run ${req.runId}: the run drafts and the component graph names no drafting drivers; refusing to resume without them`);
   }
-  const capability = capabilityRefusalFor(req.components, drafted);
+  const capability = capabilityRefusalFor(req.components, drafted, reviewSeatsOf(policy));
   if (capability !== undefined) {
     await resumeRefused({ reason: 'refused', at: capability.at, refusal: capability.refusal });
     return { ok: false, reason: 'refused', at: capability.at, transition: capability.refusal, state };
@@ -2098,6 +2098,16 @@ export async function resumeRun(req: ResumeRequest, hooks: DriveHooks = {}): Pro
   // lock is verified (R63), so one that changed there is the tamper the line records and refuses on, as it was
   // when locks were verified in the checkout. Any other difference is a store to refuse, as before.
   const loaded = await loadLine(vault, req.components.workspaces, record, policy, state);
+  // The panel is held to the host as admission held it, and to every seat that ran before the stop: a resume
+  // never seats one reviewer twice, or a seat the host cannot fill (R31, I5; codex-6, gemini-1). A run past review
+  // seats no reviewer again, and one whose artifacts changed is refused for that on the line, before any seat runs.
+  if (loaded.changed.length === 0 && !isBackward(state.station, 'review')) {
+    const unfilled = panelRefusal(policy, req.components, seatedRolesOf(loaded.graph, loaded.drafting.graphBound).review, STATION_CONTRACTS, state.reviews);
+    if (unfilled !== undefined) {
+      await resumeRefused({ reason: 'policy-refused', station: unfilled.station, role: unfilled.role, refusal: unfilled.refusal });
+      return unfilled;
+    }
+  }
   const locks = (await vault.readLocks(req.runId)) === null ? { ok: true as const } : await vault.verifyLocks(req.runId);
   const changed: Loaded['changed'] = loaded.changed.length > 0 ? loaded.changed : locks.ok ? [] : locks.tampered.map((t) => ({ ...t }));
   if (base !== expected && changed.length === 0) {
@@ -2460,6 +2470,7 @@ async function standingOf(vault: Vault, workspaces: WorkspaceStore, runId: RunId
     grants: state.approvals,
     protectedPathsTouched: escalations.protectedPathsTouched,
     tamperFindings: escalations.tamperFindings,
+    panelsMissing: step.from === 'review' ? await panelsUncombined(vault, runId, policy, graph?.tasks ?? [], state.results) : [],
     ...(floor === undefined ? {} : { draft: floor }),
   });
   if (!next.ok) {
