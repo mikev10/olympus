@@ -446,10 +446,12 @@ path that ends in `bin`, among others. The runtime finds which of the
 tree's files they skip, scans each under another name, and reports what it
 finds at the file's own path. The secret the second tree holds sits after
 a copy of each file's own bytes, so it also shows gitleaks reads each file
-to its end. gitleaks reads a file 10,000 bytes at a time and stops at a read
+to its end; only the secret found there counts, so a file that already
+holds the seeded secret does not stand in for it. gitleaks reads a file 10,000 bytes at a time and stops at a read
 that starts with an archive's, a PDF's or a font's bytes, wherever in the
-file that read is; the runtime cuts such a file into pieces gitleaks reads,
-and reports each finding at the file's own path and line; a piece gitleaks
+file that read is; the runtime lays pieces gitleaks reads beside such a
+file, scans the file and its pieces, and reports each finding once at the
+file's own path and line; a piece gitleaks
 still does not read, such as one whose bytes hold a tar header where
 gitleaks looks for one, is refused naming the file. It also scans the
 target text of every link, which git stores as the link's content and
@@ -502,9 +504,10 @@ What these checks do not show:
 - A file in a language the runtime does not know, such as `.rb` or `.sh`,
   is not source, and neither is a file run by naming it to an interpreter
   that has neither a source extension nor a `#!` line.
-- A secret split across two of gitleaks' 10,000-byte reads, or across two
-  of the pieces the runtime cuts a file into. gitleaks matches each read on
-  its own, so such a secret is not reported under its own rule.
+- A secret split across two of gitleaks' 10,000-byte reads, or, past the
+  read at which gitleaks stops reading a file, across two of the pieces the
+  runtime lays beside it. gitleaks matches each read on its own, so such a
+  secret is not reported under its own rule.
 
 A finding the change adds fails the run; one the base already had does not.
 

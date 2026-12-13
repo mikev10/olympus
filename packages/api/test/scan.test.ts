@@ -4,7 +4,7 @@
  * dependency tree are escalated and never carried into the tree the checks
  * judge (D-R15-05), so a dependency tree is the install's, never the change's.
  */
-import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SCAN_PROOF_DIR, SCAN_PROOF_FILE, SCAN_PROOF_FILES, SCAN_SET_ASIDE_DIR, STAND_IN_SECRET_SCANNER, STAND_IN_STATIC_ANALYSIS_SCANNER, type SecurityScanner } from '@olympus-ai/adapters';
@@ -490,11 +490,12 @@ test('gemini-4: a link with a source extension is a source file the scan must ha
 });
 
 // R94: a stand-in that reads as the pinned gitleaks does: 10,000 bytes at a time, matched one read at a time, and a file is not
-// read past a read that starts with an archive's bytes (`detect/directory.go` at v8.21.2). `anywhere` skips a read that holds them anywhere.
-function chunked(anywhere = false): SecurityScanner {
+// read past a read that starts with an archive's bytes (`detect/directory.go` at v8.21.2). `anywhere` skips a read that holds them anywhere;
+// `spaced` is a rule whose match may start on the whitespace before the secret, and reports the line the match starts on.
+function chunked(anywhere = false, spaced = false): SecurityScanner {
   const script = [
     "const fs = require('node:fs'); const path = require('node:path');",
-    "const pattern = /SEEDED-SECRET-[A-Z0-9]{20}/g; const zip = Buffer.from([0x50, 0x4b, 3, 4]); const found = [];",
+    `const pattern = /${spaced ? '\\s?' : ''}(SEEDED-SECRET-[A-Z0-9]{20})/g; const zip = Buffer.from([0x50, 0x4b, 3, 4]); const found = [];`,
     'const walk = (dir) => {',
     '  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {',
     '    const file = path.join(dir, entry.name);',
@@ -505,7 +506,7 @@ function chunked(anywhere = false): SecurityScanner {
     '      const read = bytes.subarray(at, at + 10000);',
     `      if (${anywhere ? 'read.includes(zip)' : 'read.subarray(0, 4).equals(zip)'}) break;`,
     "      const text = read.toString('latin1');",
-    "      for (const m of text.matchAll(pattern)) found.push({ RuleID: 'seeded-secret', File: rel, StartLine: lines + text.slice(0, m.index).split('\\n').length, Secret: m[0] });",
+    "      for (const m of text.matchAll(pattern)) found.push({ RuleID: 'seeded-secret', File: rel, StartLine: lines + text.slice(0, m.index).split('\\n').length, Secret: m[1] });",
     "      lines += text.split('\\n').length - 1;",
     '    }',
     '  }',
@@ -526,7 +527,7 @@ test('a file the scanner stops reading for its bytes is read in windows, and its
   expect(JSON.stringify(outcome.result)).not.toContain(SCAN_SET_ASIDE_DIR);
   // Proved under the default rules, moved aside, proved under the pinned rules, cut into windows and proved again, then scanned.
   expect(trees).toHaveLength(4);
-  expect(trees[3]).toEqual(['a.txt', 'b.txt', `${SCAN_SET_ASIDE_DIR}/000000.000000`, `${SCAN_SET_ASIDE_DIR}/000001.000000`, `${SCAN_SET_ASIDE_DIR}/000001.000001`]);
+  expect(trees[3]).toEqual(['a.txt', 'b.txt', `${SCAN_SET_ASIDE_DIR}/000000`, `${SCAN_SET_ASIDE_DIR}/000000.000000`, `${SCAN_SET_ASIDE_DIR}/000001`, `${SCAN_SET_ASIDE_DIR}/000001.000000`, `${SCAN_SET_ASIDE_DIR}/000001.000001`]);
 });
 
 test('without the windows, a file the scanner stops reading for its bytes is refused naming it, never read as clean', async () => {
@@ -554,4 +555,40 @@ test("a link's text the rules hide is refused naming the link", async () => {
   const { outcome } = await scanWith({ 'a.txt': 'x\n' }, hiding((path) => path.startsWith(SCAN_SET_ASIDE_DIR)), PINNED);
   expect(outcome).toMatchObject({ ok: false, at: 'exec' });
   if (!outcome.ok) expect(outcome.reason).toContain('at 1 of the 2 paths the tree holds, key among them');
+});
+
+// R94 review, codex-1 and gemini-2: the seed in the file's own bytes is not the proof, which is the seed after them.
+test("a file that holds the seed in its own bytes before a read the scanner stops at is still read to its end", async () => {
+  const seed = STAND_IN_SECRET_SCANNER.proof?.text ?? '';
+  const trap = `${seed}${'a'.repeat(10_000 - seed.length)}${ZIP}\n${SECRET}\n`;
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'trap.txt': trap }, chunked());
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(outcome.result.findings?.map((f) => `${f.location.path}:${String(f.location.line)}`)).toContain('trap.txt:3');
+});
+
+// R94 review, codex-2 and gemini-1: a window boundary must not lose what the scanner's own reads found.
+test('a secret the scanner reads whole before it stops is still reported once the file is cut into windows', async () => {
+  const edge = `${'a'.repeat(10_000 - SECRET.length)}${SECRET}${ZIP}\n${SECRET}\n`;
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'edge.dat': edge }, chunked());
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(outcome.result.findings?.map((f) => `${f.location.path}:${String(f.location.line)}`).sort()).toEqual(['edge.dat:1', 'edge.dat:2']);
+});
+
+// R94 review, gemini-3: the proof is the runtime's own file, whatever the mode of the file it copies.
+test('a read-only file is proved and scanned, never thrown on', async () => {
+  const tree = join(root, 'tree');
+  await mkdir(tree, { recursive: true });
+  await writeFile(join(tree, 'locked.txt'), `${SECRET}\n`);
+  await chmod(join(tree, 'locked.txt'), 0o444);
+  const { outcome } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+  await chmod(join(tree, 'locked.txt'), 0o644);
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(outcome.result.findings?.map((f) => f.location.path)).toEqual(['locked.txt']);
+});
+
+// R94 review, gemini-5: a match that starts on a window's own leading newline is on the file's first line, never line 0.
+test("a finding on a window's leading newline is reported at a line of the file", async () => {
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'z.dat': `${ZIP}${'a'.repeat(9_999 - ZIP.length)}${SECRET}\n` }, chunked(false, true));
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(outcome.result.findings?.map((f) => `${f.location.path}:${String(f.location.line)}`)).toEqual(['z.dat:1']);
 });
