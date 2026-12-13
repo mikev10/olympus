@@ -777,6 +777,9 @@ export function reviewPanelProblem(r: unknown, seatRecords: readonly unknown[]):
   for (const [i, seat] of seats.entries()) {
     if (!isRecord(seat) || !hasString(seat, 'task') || typeof seat.readable !== 'boolean') return `seat ${String(i + 1)} names no task and readability`;
     if (i === 0 && seat.task !== r.taskId) return "seat one is not the review task's own";
+    // Each later seat is its review task's seat of that number, `<review>.panel-<n>` as core's `panelSeatId` derives it,
+    // so a record names its own seats in the policy's order and no other review task's (gemini-2).
+    if (i > 0 && seat.task !== `${r.taskId as string}.panel-${String(i + 1)}`) return `seat ${String(i + 1)} is not its review task's seat ${String(i + 1)}`;
     if (tasks.has(seat.task as string)) return `seat ${String(i + 1)} repeats a task`;
     tasks.add(seat.task as string);
     const ref = seat.findings;
@@ -1531,19 +1534,25 @@ export class LocalVault implements Vault {
   }
 
   /** Once per run and review task, by an exclusive create, after its seats' records are read and the record held to them (A-R31-04). */
-  async recordReviewPanel(r: ReviewPanelRecord): Promise<string> {
+  /** What is wrong with panel record `r` against its seats' findings records as this store holds them, if anything (A-R31-04). */
+  async #panelProblem(r: unknown): Promise<string | undefined> {
+    if (!isRecord(r)) return 'it is not a record';
     // A seat's record is read only where the seat names one of this run's (I2): never another run's.
-    const seats: readonly unknown[] = (r.seats as unknown) instanceof Array ? r.seats : [];
+    const seats: readonly unknown[] = r.seats instanceof Array ? r.seats : [];
     const refs = seats.map((seat) => (isRecord(seat) && isRef(seat.findings) ? seat.findings as VaultRef : null));
-    if (refs.length < 2 || refs.some((ref) => ref?.runId !== r.runId || ref.kind !== 'review-findings')) {
-      throw new Error('LocalVault: refusing a review panel record: a panel names two seats or more, each by a findings record of its run');
+    if (refs.length < 2 || refs.some((ref) => ref === null || ref.runId !== r.runId || ref.kind !== 'review-findings')) {
+      return 'a panel names two seats or more, each by a findings record of its run';
     }
     const sources: unknown[] = [];
     for (const ref of refs) {
       const bytes = ref === null ? null : await this.read(ref).catch(() => null);
       sources.push(bytes === null ? null : JSON.parse(new TextDecoder().decode(bytes)) as unknown);
     }
-    const problem = reviewPanelProblem(r, sources);
+    return reviewPanelProblem(r, sources);
+  }
+
+  async recordReviewPanel(r: ReviewPanelRecord): Promise<string> {
+    const problem = await this.#panelProblem(r);
     if (problem !== undefined) throw new Error(`LocalVault: refusing a review panel record: ${problem}`);
     const bytes = encode(r);
     const hash = sha256(bytes);
@@ -1554,9 +1563,15 @@ export class LocalVault implements Vault {
     return hash;
   }
 
+  /** Held to its file's run and task, and to its seats' records, as it was at write: a record changed on disk is refused, not read (gemini-6). */
   async readReviewPanel(runId: RunId, taskId: TaskId): Promise<ReviewPanelRecord | null> {
-    const read = await readJsonOrNull(reviewPanelFile(this.#store, runId, taskId));
-    return read === null ? null : (read as ReviewPanelRecord);
+    const file = reviewPanelFile(this.#store, runId, taskId);
+    const read = await readJsonOrNull(file);
+    if (read === null) return null;
+    if (!isRecord(read) || read.runId !== runId || read.taskId !== taskId) throw new Error(`LocalVault: ${file} is not the panel record of run ${runId} and review task ${taskId}`);
+    const problem = await this.#panelProblem(read);
+    if (problem !== undefined) throw new Error(`LocalVault: ${file} is not a panel record this store would hold: ${problem}`);
+    return read as unknown as ReviewPanelRecord;
   }
 
   /**
