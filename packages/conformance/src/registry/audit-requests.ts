@@ -59,7 +59,8 @@ interface Expected {
 const NPM_BULK = 'POST /-/npm/v1/security/advisories/bulk';
 const OSV_BATCH = 'POST /v1/querybatch';
 const OSV_THEN = ['GET /v1/vulns/GHSA-x84v-xcm2-53pg', 'GET /v1/vulns/PYSEC-2018-28'];
-const WGET_SEED = ['wget', '-q', '-O', '/dev/null', `https://api.osv.dev${SEEDED_PATH}`] as const;
+/** osv-scanner's image holds git, whose client tunnels through the proxy; busybox `wget` sends the proxy an https URL it refuses unread. */
+const GIT_SEED = ['git', '-c', `http.sslCAInfo=${TRUST_FILE}`, 'ls-remote', `https://api.osv.dev${SEEDED_PATH}`] as const;
 
 /**
  * What each pinned audit asks when its host answers, as captured from the real hosts (D-R107-01, assumption 5).
@@ -82,13 +83,13 @@ const EXPECTED: Readonly<Record<AuditStack, Expected>> = {
   uv: {
     ask: OSV_BATCH, then: OSV_THEN,
     finding: { rule: 'GHSA-x84v-xcm2-53pg', path: 'uv.lock', line: '5' },
-    seed: WGET_SEED,
+    seed: GIT_SEED,
     rig: { tree: UV_TREE, nightly: OSV },
   },
   pip: {
     ask: OSV_BATCH, then: OSV_THEN,
     finding: { rule: 'GHSA-x84v-xcm2-53pg', path: 'requirements.txt', line: '2' },
-    seed: WGET_SEED,
+    seed: GIT_SEED,
     rig: { tree: PIP_TREE, nightly: OSV },
   },
 };
