@@ -143,7 +143,8 @@ const CASES: readonly Case[] = [
     request: async (rig) => {
       const policy = await issuePolicy();
       const window = policy.triggers.candidateExpiryMs ?? 0;
-      const recordedAt = Date.now() - window + 2_000;
+      // Wide enough that a slow host does not see the window close before admission first checks the candidate.
+      const recordedAt = Date.now() - window + 10_000;
       const candidate = await plantCandidate((await rig.components()).vault, `r109-${rig.runId}`, { recordedAt: new Date(recordedAt).toISOString() });
       const run = await plain(rig, { policy, candidate });
       // The readiness term is read after every check of the candidate and before it is spent: waiting there takes the window past.
@@ -166,9 +167,11 @@ async function lateWrite(rig: LineRig, c: Case): Promise<void> {
   const seen: string[] = [];
   let thrown: unknown = null;
   let outcome: Awaited<ReturnType<typeof startRun>> | null = null;
-  const atFault = (): Promise<void> => {
+  // Whether the base was on disk when the write failed: a case whose write fails before it is never late in admission (codex-7, gemini-4).
+  const baseAtFault = { value: false };
+  const atFault = async (): Promise<void> => {
     reached.value = true;
-    return Promise.resolve();
+    baseAtFault.value = !(await gone(join(runDirOf(rig, rig.runId), 'base')));
   };
   try {
     outcome = await startRun(withVault(req, failing(req.components.vault, c.write, standIn, atFault, seen)));
@@ -176,6 +179,7 @@ async function lateWrite(rig: LineRig, c: Case): Promise<void> {
     thrown = error;
   }
   if (!reached.value) throw new Error(`R109: admission never made the write ${c.write}, so its failure was not tried: ${JSON.stringify(outcome).slice(0, 600)}`);
+  if (!baseAtFault.value) throw new Error(`R109: the run's base was not on disk when ${c.write} failed, so no failure late in admission was tried`);
   for (const write of c.after ?? []) {
     if (!seen.includes(write)) throw new Error(`R109: admission did not write ${write} before ${c.write} failed, so the case is not the one it names`);
   }
