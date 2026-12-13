@@ -248,10 +248,11 @@ type Seed = 'none' | 'before' | 'after' | 'untrusted';
  * variables each tool reads, and a seeded request is made from inside it before the audit's command or after it.
  * The stand-in leaves the network before the sandbox is destroyed, so the proxy's network goes with it.
  */
-/** What the wrapper did in the audit's sandbox: every command run there, and whether the seed was made. */
+/** What the wrapper did in the audit's sandbox: every command run there, whether the seed was made, and what it refused. */
 interface Seeding {
   readonly commands: string[][];
   made: boolean;
+  readonly refused: string[];
 }
 
 function standingIn(daemon: LocalDockerProvider, standIn: string, hosts: readonly string[], authority: Authority, auditor: DependencyAuditor, seed: Seed, expected: Expected, seeding: Seeding): SandboxProvider {
@@ -261,6 +262,13 @@ function standingIn(daemon: LocalDockerProvider, standIn: string, hosts: readonl
       if (key === 'provision') {
         return async (spec: SandboxSpec) => {
           if (spec.egress.mode !== 'allowlist') return target.provision(spec);
+          // The grant is the advisory host and nothing else; one host more, used or not, is refused here and never
+          // provisioned (external review of R107, codex-5, gemini-3).
+          if (JSON.stringify(spec.egress.allow) !== JSON.stringify([auditor.advisoryHost])) {
+            const refusal = `the audit's sandbox was to be granted ${JSON.stringify(spec.egress.allow)}, and its auditor's advisory host alone is ${JSON.stringify([auditor.advisoryHost])}`;
+            seeding.refused.push(refusal);
+            throw new Error(`R107: ${refusal}`);
+          }
           const handle = await target.provision({ ...spec, mounts: { ...spec.mounts, others: [...spec.mounts.others, { source: authority.dir, target: TRUST_DIR, mode: 'ro' }] } });
           const egress = target.appliedControls(handle).egress;
           if (egress.mode !== 'allowlist') throw new Error(`R107: the audit's sandbox was provisioned ${egress.mode}, with no proxy to stand in behind`);
@@ -272,6 +280,14 @@ function standingIn(daemon: LocalDockerProvider, standIn: string, hosts: readonl
       if (key === 'exec') {
         return async (handle: SandboxHandle, cmd: string[], options?: ExecOptions) => {
           if (!attached.has(handle)) return target.exec(handle, cmd, options);
+          // A trust setting the product makes is never overwritten, so a run here cannot repair one it got wrong
+          // (external review of R107, codex-3).
+          const set = Object.keys(TRUST_ENV).filter((name) => Object.hasOwn(options?.env ?? {}, name));
+          if (set.length > 0) {
+            const refusal = `the nightly job sets ${JSON.stringify(set)} for ${JSON.stringify(cmd)}, which this run would otherwise overwrite with its own CA`;
+            seeding.refused.push(refusal);
+            throw new Error(`R107: ${refusal}`);
+          }
           const trusted: ExecOptions = { ...options, env: { ...options?.env, ...TRUST_ENV } };
           seeding.commands.push([...cmd]);
           // The audit's command is the one the auditor declares; a seed is made around that command and no other,
@@ -350,7 +366,7 @@ interface Audited {
 /** One audit, through the nightly job on the real daemon, behind a fresh stand-in: what the record shows, and what the stand-in saw. */
 async function audited(auditor: DependencyAuditor, expected: Expected, hosts: readonly string[], authority: Authority, seed: Seed): Promise<Audited> {
   const standIn = `r107-stand-in-${randomUUID()}`;
-  const seeding: Seeding = { commands: [], made: false };
+  const seeding: Seeding = { commands: [], made: false, refused: [] };
   await startStandIn(standIn, authority);
   try {
     return await withNightly(`r107-${auditor.stack}-${seed}-`, { stdout: '', exitCode: 0 }, async ({ vault, intake, policy }) => {
@@ -370,6 +386,7 @@ async function audited(auditor: DependencyAuditor, expected: Expected, hosts: re
       const tunnels = log?.kind === 'proxied' ? log.connections.filter((c) => c.verdict === 'tunnelled' && c.host === auditor.advisoryHost).length : 0;
       const observation = await observed(standIn);
       if (observation.requests.length === 0) report.push('the stand-in was asked nothing, so the audit was answered by something else');
+      report.push(...seeding.refused);
       if (seed !== 'none' && !seeding.made) report.push(`the seed was not made: the nightly job ran ${JSON.stringify(seeding.commands)} in the audit's sandbox, and none is the auditor's declared command ${JSON.stringify(auditor.invocation)}`);
       return { report, observation, tunnels, problems: judge(observation, tunnels, expected, auditor.advisoryHost), seeding };
     }, { ...expected.rig, real: true, provider: (daemon) => standingIn(daemon, standIn, hosts, authority, auditor, seed, expected, seeding) });
