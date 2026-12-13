@@ -179,8 +179,9 @@ export interface TransitionInput {
   readonly draft?: DraftFloor;
   /**
    * At the exit from `review`: each review task the policy's panel seats and
-   * the runtime holds no panel record for (R31). Absent or empty, none is
-   * missing.
+   * the runtime holds no panel record for (R31). Empty, none is missing.
+   * Absent where the policy names a panel, the records were not checked, and
+   * the exit is refused as though every one were missing (I5).
    */
   readonly panelsMissing?: readonly TaskId[];
   readonly contracts?: StationContractTable;
@@ -206,6 +207,9 @@ export function transition(input: TransitionInput): StationTransition {
   // The panel's record is the runtime's, built from every seat's findings; `review` does not exit without it,
   // and a contract that requires a panel does not exit a run whose policy names none (R31, I5).
   if (input.from === 'review') {
+    if (input.panelsMissing === undefined && input.policy.reviewPanel !== null) {
+      return { ok: false, reason: 'panel-missing', tasks: [], message: 'review does not exit: the policy names a review panel, and which panel records are held was not checked' };
+    }
     const missing = input.panelsMissing ?? [];
     if (missing.length > 0) {
       return { ok: false, reason: 'panel-missing', tasks: [...missing], message: `review does not exit: no panel record is held for ${missing.join(', ')}` };
