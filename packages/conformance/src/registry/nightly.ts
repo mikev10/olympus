@@ -10,7 +10,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Intake, NightlyJobs } from '@olympus-ai/api';
 import type { Policy, RunId, TriggerSchedule } from '@olympus-ai/core';
-import type { EgressLog, ExecOptions, ExecResult, SandboxHandle, SandboxProvider, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
+import type { EgressLog, ExecOptions, ExecResult, LocalDockerProvider, SandboxHandle, SandboxProvider, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
 import type { NightlyRecord, Vault } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
@@ -201,6 +201,8 @@ export interface RigOptions {
    * granted, so every request the audit's sandbox makes is refused and logged (R87).
    */
   readonly refuseEgress?: boolean;
+  /** With `real`: the provider the job is given, made from the daemon's, in place of it (R107). */
+  readonly provider?: (daemon: LocalDockerProvider) => SandboxProvider;
 }
 
 /** This process's uid where the host has uids, so a real container can read the copy the runtime made. */
@@ -219,7 +221,7 @@ export async function withNightly<T>(prefix: string, audit: { stdout: string; ex
     await checkout(target, options.files, options.tree);
     const sandbox = new ScriptedProvider(audit, options.auditImage ?? declared, options.auditEgress, options.scanReport);
     const daemon = options.real === true ? await (await import('@olympus-ai/sandbox')).LocalDockerProvider.create({ vaultPaths: [dirs.store] }) : null;
-    const real = daemon !== null && options.refuseEgress === true ? refusing(daemon) : daemon;
+    const real = daemon === null ? null : options.provider !== undefined ? options.provider(daemon) : options.refuseEgress === true ? refusing(daemon) : daemon;
     const jobs = new Jobs({
       vault, sandbox: real ?? sandbox, workspaces: { root: join(base, 'trees'), user: real === null ? { uid: 1000, gid: 1000 } : HOST_USER },
       limits: real === null ? null : { cpus: 1, memoryMb: 1024, pids: 256 }, scanners: SCANNERS,
