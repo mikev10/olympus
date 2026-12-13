@@ -222,11 +222,12 @@ async function hold(dir: string): Promise<() => Promise<void>> {
       await exited;
     };
     const started = await Promise.race([once(child.stdout, 'data').then(() => true), once(child, 'exit').then(() => false)]);
-    const probe = join(dir, '..', '..', `${basename(dir)}.held-probe`);
+    // Within the store's root, under a name no run id can have; only what a held directory answers counts as held (gemini-4).
+    const probe = join(dir, '..', `.held-probe-${basename(dir)}`);
     const held = started && (await rename(dir, probe).then(async () => {
       await rename(probe, dir);
       return false;
-    }, () => true));
+    }, (error: unknown) => ['EBUSY', 'EPERM', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')));
     if (!held) {
       await release();
       throw new Error(`R109: ${dir} could not be held on this host, so no removal can be made to fail here`);
