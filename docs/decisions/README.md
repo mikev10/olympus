@@ -153,6 +153,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-nightly-placement-2026-12-09.md](amendment-nightly-placement-2026-12-09.md) | Amendment: the backlog after R42 and R87 |
 | [amendment-nightly-placement-2026-12-10.md](amendment-nightly-placement-2026-12-10.md) | Amendment: the backlog after R89 and R93 |
 | [amendment-nightly-placement-2026-12-11.md](amendment-nightly-placement-2026-12-11.md) | Amendment: the backlog after R104 and R30 |
+| [amendment-placement-2026-12-12.md](amendment-placement-2026-12-12.md) | Amendment: the backlog after R94 and R30's merge |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |
