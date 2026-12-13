@@ -13,7 +13,7 @@
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, lstat, rename, rm } from 'node:fs/promises';
+import { chmod, lstat, readdir, rename, rm } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import type { AdmissionReadiness, RunRequest } from '@olympus-ai/api';
 import type { RunId } from '@olympus-ai/core';
@@ -189,6 +189,12 @@ async function lateWrite(rig: LineRig, c: Case): Promise<void> {
   if (provisioned() !== 0 || asked() !== 0) throw new Error(`I5: a run whose ${c.write} failed provisioned ${String(provisioned())} sandboxes and handed ${String(asked())} tasks to a driver`);
   if (await hasState(rig)) throw new Error(`I5: a run whose ${c.write} failed left run state behind`);
   if (!(await gone(runDirOf(rig, rig.runId)))) throw new Error(`I5: a run whose ${c.write} failed left its base on disk`);
+  // Nor a copy moved aside and kept (gemini-5).
+  const aside = await readdir(join(rig.workspaces.root, '.discarded')).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  });
+  if (aside.length > 0) throw new Error(`I5: a run whose ${c.write} failed left ${aside.join(', ')} under .discarded/`);
 }
 
 export const ADMISSION_LEAVES_NO_BASE_WHEN_A_VAULT_WRITE_THROWS: LocalAssertion = runtime({

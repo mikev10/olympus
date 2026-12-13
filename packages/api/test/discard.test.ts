@@ -125,6 +125,7 @@ describe('discardRun', () => {
     fault.renames = 2;
     expect(await discard()).toBeNull();
     expect(await exists(dir)).toBe(false);
+    expect(await copies()).toEqual([]);
     expect(fault.renames).toBe(0);
   });
 
