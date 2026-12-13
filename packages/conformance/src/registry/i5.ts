@@ -47,17 +47,20 @@ import { R40_I5 } from './admission-readiness.js';
 import { R37_I5 } from './gate-retry.js';
 import { R41_I5 } from './enforcement-record.js';
 import { R58_I5 } from './refusals.js';
-import { R67_I5 } from './committed-trees.js';
+import { R67_I5, R89_I5 } from './committed-trees.js';
 import { R36B_I5 } from './init.js';
 import { R64_I5 } from './first-run-ready.js';
 import { R97_I5 } from './admission-reads.js';
 import { R103_I5 } from './admission-bounds.js';
+import { R104_I5 } from './base-reads.js';
+import { R106_I5 } from './task-ids.js';
 import { R55_I5, R65_I5 } from './startup-key.js';
 import { R29_I5, R69_I5 } from './stacks.js';
 import { R25_ASSERTIONS } from './property.js';
 import { R28_ASSERTIONS } from './findings.js';
 import { R8A_I5 } from './observe.js';
 import { R8B_I5 } from './observe-plan.js';
+import { R30_I5 } from './deploy-signals.js';
 import { R8A_REVIEW_I5 } from './observe-review.js';
 import { R13B_I5 } from './nightly-review.js';
 import { R22_I5, R96_I5 } from './triggers.js';
@@ -118,6 +121,8 @@ export const I5: InvariantEntry = {
     ...R58_I5,
     // R67: a base that holds a directory named as a dependency tree is refused at admission.
     ...R67_I5,
+    // R89: a base that installs and holds a file where a dependency tree belongs is refused at admission, naming it.
+    ...R89_I5,
     ...R36B_I5,
     // R64: the security checks are run once before any run, and init offers a second family without seating it.
     ...R64_I5,
@@ -125,6 +130,10 @@ export const I5: InvariantEntry = {
     ...R97_I5,
     // R103: admission bounds how many artifacts a request names and how many bytes it reads.
     ...R103_I5,
+    // R104: an error while admission reads the base is a refusal that leaves nothing behind.
+    ...R104_I5,
+    // R106: a task's id and role are held to an alphabet at admission.
+    ...R106_I5,
     ...R55_I5,
     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
     ...R65_I5,
@@ -157,6 +166,7 @@ export const I5: InvariantEntry = {
     ...R40_I5,
     ...R8A_I5,
     ...R8B_I5,
+    ...R30_I5,
     ...R8A_REVIEW_I5,
     // R13b: the nightly reviewers.
     ...R13B_I5,

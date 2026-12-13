@@ -67,7 +67,7 @@ node scripts/unit-status.ts
 | R26 | Driver: Codex | M2 | P5, P10, P12, P13, R23 | done |
 | R28 | Finding outcomes, derived by the runtime | M2 | P14, R2, R9, R13b, R19, R29 | done |
 | R29 | Adapter sets beyond TypeScript, Python first | M2 | P8, R1, R18, R34 | done |
-| R30 | Hosting-platform integration | M3 | R8a, R8b, R22, P10, P11 | **open** |
+| R30 | Hosting-platform integration | M3 | R8a, R8b, R22, P10, P11 | done |
 | R31 | Multi-seat review panel | M3 | R9, R14, R20 | **open** |
 | R32 | Policy-granted preview of a running sandbox | M3 | P2, P9, P10, P11, P14 | **open** |
 | R33 | Chat as a trigger source | M3 | R22 | **open** |
@@ -128,7 +128,7 @@ node scripts/unit-status.ts
 | R86 | The paid benchmark run takes its harness and its cap from the base branch | M2 | R78 | **open** |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else | M2 | R84 | done |
 | R88 | Hosts a build or a generation step may reach, granted by policy | M2 | R43, R34 | **open** |
-| R89 | The install refuses a file where a dependency tree belongs | M2 | R43 | **open** |
+| R89 | The install refuses a file where a dependency tree belongs | M2 | R43 | done |
 | R90 | The example run grants planning, so `--draft-plan` works on a first run | M2 | R5a, R64 | done |
 | R91 | What the test drafter is told about the repository's checks | M3 | R44b | **open** |
 | R92 | The host can name the identity its commits carry | M2 | R64 | **open** |
@@ -143,9 +143,9 @@ node scripts/unit-status.ts
 | R101 | The policy names the family that reviews | M2 | R9, R14 | **open** |
 | R102 | Driver: a Google model | M2 | P5, P10, P12, P13, R23 | **open** |
 | R103 | Admission bounds how many artifacts a request names and how many bytes it reads | M2 | R97 | done |
-| R104 | An error while admission reads the base is a refusal that leaves nothing behind | M2 | R67 | **open** |
+| R104 | An error while admission reads the base is a refusal that leaves nothing behind | M2 | R67 | done |
 | R105 | Readiness reports a dependency tree in the commit that `create` will refuse | M2 | R67 | **open** |
-| R106 | A task's id and role are held to an alphabet at admission | M2 | R5a | **open** |
+| R106 | A task's id and role are held to an alphabet at admission | M2 | R5a | done |
 | R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer | M2 | R87 | **open** |
 | R108 | A registry report is evidence that the change it judges did not write | M3 | R81 | **open** |
 | R109 | An error late in admission leaves no base behind, and a removal that fails is not silent | M2 | R104 | **open** |

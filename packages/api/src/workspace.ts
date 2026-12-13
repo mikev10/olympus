@@ -518,6 +518,32 @@ export async function existsIn(root: string, path: string): Promise<boolean> {
 }
 
 /**
+ * Whether `path` names anything under `root`, read strictly (R104, review
+ * gemini-1). Absent only where the file system says the path, or one of its
+ * parents, is absent; a parent that is a file or a link, or a lookup that
+ * fails any other way, throws. `existsIn` answers false to all of those, so a
+ * tree holding a file where the path's directory would be reads as not
+ * holding the path, where nothing could be written under it either.
+ */
+export async function entryIn(root: string, path: string): Promise<boolean> {
+  const parts = path.split('/');
+  for (const [i] of parts.entries()) {
+    const at = parts.slice(0, i + 1);
+    let facts;
+    try {
+      facts = await lstat(join(root, ...at));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    }
+    if (i < parts.length - 1 && !facts.isDirectory()) {
+      throw new Error(`workspace: ${at.join('/')} is ${facts.isSymbolicLink() ? 'a link' : 'not a directory'}, so whether ${path} is under it cannot be read`);
+    }
+  }
+  return true;
+}
+
+/**
  * Removes from `root` every entry whose tree-relative path `withheld` matches
  * (D-A-TR-04). For a tree a model is handed: what is removed is never there
  * to read, and since a task's change is its work copy against its start copy,

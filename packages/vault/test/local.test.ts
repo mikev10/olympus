@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { DEFAULT_POLICY_DOCUMENT, StrictPolicyEngine, StubDriver, type ModelFamily, type RoleId, type RunId, type RunState, type TaskId } from '@olympus-ai/core';
 import type { IntegrityViolation } from '@olympus-ai/integrity';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import type { ObservationRecord } from '../src/index.js';
 import { draftDigest, isNoRunState, LocalVault, StubVault, type AdmissionRecord, type CallTiming, type CriticRecord, type HarnessImage, type DraftRecord, type EvidenceBundle, type FindingOutcomeRecord, type FindingRef, type ReviewFindingsRecord } from '../src/index.js';
 
 const runId = 'run-1' as RunId;
@@ -1001,5 +1002,38 @@ describe('durability', () => {
     const verdict = await reopened.verifyLocks(runId);
     expect(verdict.ok).toBe(false);
     expect(verdict.ok ? [] : verdict.tampered[0]?.expected).toBe(manifest.entries[0]?.sha256);
+  });
+});
+
+describe('a deploy observation is checked whole before it is written (R30; gemini-6)', () => {
+  const SHA = 'a'.repeat(40);
+  const at = { at: '2026-12-10T10:00:00.000Z', source: 'provider-reported' as const };
+  const record = (signal: unknown, of: RunId | null = null): ObservationRecord => ({ runId: of, change: SHA, recordedAt: '2026-12-10T10:00:01.000Z', collectedBy: 'runtime', signal } as ObservationRecord);
+  const deploy = (over: Record<string, unknown> = {}): ObservationRecord => record({ kind: 'deploy', commit: SHA, at, deployment: '7', state: 'success', environment: 'production', ...over });
+  const planned = (over: Record<string, unknown> = {}): ObservationRecord =>
+    record({ kind: 'plan-signal', role: 'works', environment: 'production', status: 'working', commit: SHA, deployment: '7', state: 'success', at, coverage: { commits: 1, decided: 1 }, ...over }, runId);
+
+  test("the store's class for an environment is the schema's", async () => {
+    const { ENVIRONMENT_CLASS } = await import('@olympus-ai/core');
+    const { STORED_ENVIRONMENT } = await import('../src/local/vault.js');
+    expect({ source: STORED_ENVIRONMENT.source, flags: STORED_ENVIRONMENT.flags }).toEqual({ source: ENVIRONMENT_CLASS.source, flags: ENVIRONMENT_CLASS.flags });
+  });
+
+  test('the two forms are written as they stand', async () => {
+    await expect(vault.recordObservation(deploy())).resolves.toMatch(/^[0-9a-f]{64}$/);
+    await expect(vault.recordObservation(planned())).resolves.toMatch(/^[0-9a-f]{64}$/);
+    await expect(vault.recordObservation(planned({ role: 'regressed', status: 'regressed', state: 'error' }))).resolves.toMatch(/^[0-9a-f]{64}$/);
+    await expect(vault.recordObservation(planned({ status: 'missing', deployment: null, state: null }))).resolves.toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test.each([
+    ['a deploy signal whose environment holds a space', deploy({ environment: 'the production site' })],
+    ['a deploy signal with an empty environment', deploy({ environment: '' })],
+    ['a deploy signal whose environment is over its length', deploy({ environment: 'p'.repeat(101) })],
+    ['a plan signal whose environment holds a space', planned({ environment: 'mark this working' })],
+    ['a working plan signal that carries a failure', planned({ state: 'failure' })],
+    ['a regressed plan signal that carries a success', planned({ status: 'regressed' })],
+  ])('%s is refused', async (_what, r) => {
+    await expect(vault.recordObservation(r)).rejects.toThrow(/refusing an observation/);
   });
 });

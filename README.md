@@ -622,7 +622,12 @@ olympus-ai --env-file $HOME\.factory\host.env create --workspace C:\path\to\repo
   --level 1 --draft-spec --draft-tests --intent "<what to change>" --manifest .factory/verify.json --graph .factory/graph.json
 ```
 
-That run is given its task graph, the file `init` wrote. To have a planner
+That run is given its task graph, the file `init` wrote. If you edit it, a
+task's id is letters, digits, `.`, `_` and `-`, begins with a letter or a
+digit, and is at most 64 characters; two ids that differ only in case are
+the same id, and a name Windows keeps for a device (`con`, `nul`, `com1`)
+is refused. A task's role is named as its role file is: lowercase words
+joined by hyphens. To have a planner
 draft it instead, put `--draft-plan` in place of `--graph` and its file: the
 policy `init` wrote allows a drafted graph one build task, and the cost to
 approve is higher by the planner and its critic.
@@ -698,6 +703,13 @@ which names each path. A run replaces every such directory with its own
 install before a check runs, so what the commit holds there would never be
 tested, scanned, or reviewed. Move, rename, or remove it. `readiness` does
 not refuse such a commit: it scans it without those directories.
+
+A commit with a lockfile to install that holds a regular file under a name
+its installer writes a tree under (`node_modules` for npm and pnpm, the
+other three for Python), at any depth, is refused by `create` too, naming
+the first five paths and counting the rest: the install cannot place its
+tree where the file is. `readiness` reports
+`build.install` as absent for the same reason, and installs nothing.
 
 When a model or sandbox call fails, the run retries it, and the failure is
 recorded with the error's first 400 characters: `events` shows each one as it

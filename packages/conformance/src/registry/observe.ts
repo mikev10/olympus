@@ -32,8 +32,8 @@ const CLOSED_AGO = WINDOW_MS + DELIVERY_AGE_MS + 60_000;
 export const RUN_A = 'run-a' as RunId;
 export const RUN_B = 'run-b' as RunId;
 
-export const CHECKS: TriggerSubscription = { id: 'gh-checks', kind: 'ci-failure', source: 'github', transport: 'signed-webhook', secret: SECRET_NAME, trustCeiling: 'owner', labels: [] };
-const PUSHES: TriggerSubscription = { id: 'gh-pushes', kind: 'post-merge', source: 'github', transport: 'signed-webhook', secret: SECRET_NAME, trustCeiling: 'owner', labels: [] };
+export const CHECKS: TriggerSubscription = { id: 'gh-checks', kind: 'ci-failure', source: 'github', transport: 'signed-webhook', secret: SECRET_NAME, trustCeiling: 'owner', labels: [], environments: [] };
+const PUSHES: TriggerSubscription = { id: 'gh-pushes', kind: 'post-merge', source: 'github', transport: 'signed-webhook', secret: SECRET_NAME, trustCeiling: 'owner', labels: [], environments: [] };
 const WALK: TriggerSchedule = { id: 'observe', template: 'observe-history', at: '04:00' };
 
 export const ROUTE = {
@@ -293,7 +293,7 @@ const SIGNAL_BY_COMMIT_ALONE = runtime({
 
 const TEMPLATES_ON_THEIR_KINDS = runtime({
   id: 'I7.observe-templates-are-valid-only-on-their-kinds',
-  title: 'observe-signal validates on post-merge and ci-failure alone and records only extracted fields; observe-history validates on scheduled alone',
+  title: 'observe-signal validates on post-merge, ci-failure and deploy-status alone and records only extracted fields; observe-history validates on scheduled alone',
   run: async () => {
     const { DEFAULT_POLICY_DOCUMENT, validatePolicyDocument } = await core();
     const doc = (t: Partial<TriggerPolicy>): PolicyDocument => ({

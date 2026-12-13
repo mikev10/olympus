@@ -31,7 +31,7 @@ const api = async () => import('@olympus-ai/api');
 const core = async () => import('@olympus-ai/core');
 
 /** The hello fixture with its graph drafted and everything else supplied. */
-const PLAN_ARTIFACTS = { ...ARTIFACTS, taskGraph: 'draft' };
+export const PLAN_ARTIFACTS = { ...ARTIFACTS, taskGraph: 'draft' };
 
 const PLAN_KEY: ApprovalKey = 'plan:1';
 
@@ -40,7 +40,7 @@ function graphPath(runId: string): string {
 }
 
 /** One drafted build task as a planner writes it. */
-function task(id: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+export function task(id: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return { id, station: 'build', role: 'builder', dependsOn: [], dependencySet: ['**'], objective: `Deliver the part named ${id}.`, ...extra };
 }
 
@@ -50,7 +50,7 @@ async function stubSandbox() {
 }
 
 /** Drives a run that drafts its graph to the person's decision at `plan`, and returns the draft waiting there. */
-async function toPlanGate(rig: LineRig, seats: Seats = {}, overrides: Parameters<DraftingRig['request']>[0] = {}): Promise<{ r: DraftingRig; sha256: string; vault: Vault }> {
+export async function toPlanGate(rig: LineRig, seats: Seats = {}, overrides: Parameters<DraftingRig['request']>[0] = {}): Promise<{ r: DraftingRig; sha256: string; vault: Vault }> {
   const r = await drafting(rig, seats);
   awaiting(await admitAndDrive(r, { artifacts: PLAN_ARTIFACTS, ...overrides }), PLAN_KEY, 'a drafted graph at L1');
   const attempt = lastAttempt(await rig.state(), 'plan');
@@ -59,12 +59,12 @@ async function toPlanGate(rig: LineRig, seats: Seats = {}, overrides: Parameters
 }
 
 /** The ids of the graph tasks run state holds: every task but the drafting seats. */
-function graphTasks(state: { tasks: Readonly<Record<string, unknown>> }): string[] {
+export function graphTasks(state: { tasks: Readonly<Record<string, unknown>> }): string[] {
   return Object.keys(state.tasks).filter((id) => !/\.(drafter|critic)$/.test(id)).sort();
 }
 
 /** The codes of the runtime problems that sent attempt `n` back. */
-function sentBackCodes(state: Awaited<ReturnType<LineRig['state']>>, n: number): string[] {
+export function sentBackCodes(state: Awaited<ReturnType<LineRig['state']>>, n: number): string[] {
   const back = state.drafts.plan?.attempts[n - 1]?.sentBack ?? null;
   if (back?.by !== 'runtime') throw new Error(`R5a: attempt ${String(n)} was not sent back by the runtime: ${JSON.stringify(state.drafts.plan?.attempts[n - 1])}`);
   return back.problems.map((p) => p.code);

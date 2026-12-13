@@ -35,7 +35,7 @@ import type {
 } from './types.js';
 import { REVIEWING_ROLES } from '../station/contracts.js';
 import {
-  BUG_FIX_KINDS, CHAR_CLASSES, LABEL_CLASS, SIGNAL_KINDS, TEMPLATE_IDS, hasFieldSchema, isJobTemplate, isObserveTemplate, isRunTemplate, isSignalTemplate, isTemplateId,
+  BUG_FIX_KINDS, CHAR_CLASSES, ENVIRONMENT_CLASS, LABEL_CLASS, SIGNAL_KINDS, SIGNAL_ONLY_KINDS, TEMPLATE_IDS, hasFieldSchema, isJobTemplate, isObserveTemplate, isRunTemplate, isSignalTemplate, isTemplateId,
   type RunTemplateId, type TemplateId,
 } from '../trigger/schemas.js';
 
@@ -117,7 +117,7 @@ const NIGHTLY_SCANNER_KEYS: Readonly<Record<'kind' | 'config', true>> = { kind: 
 export const ADVISORY_HOSTS: readonly string[] = Object.freeze(['registry.npmjs.org', 'api.osv.dev']);
 
 const SUBSCRIPTION_KEYS: Readonly<Record<keyof TriggerSubscription, true>> = {
-  id: true, kind: true, source: true, transport: true, secret: true, trustCeiling: true, labels: true,
+  id: true, kind: true, source: true, transport: true, secret: true, trustCeiling: true, labels: true, environments: true,
 };
 
 const SCHEDULE_KEYS: Readonly<Record<keyof TriggerSchedule, true>> = { id: true, template: true, at: true };
@@ -678,9 +678,13 @@ function validateSubscription(value: unknown, path: string, defects: PolicyDefec
   const secret = read(record, 'secret', path, `the name of a host variable starting ${WEBHOOK_SECRET_PREFIX}`, (v): v is string => typeof v === 'string' && SECRET_NAME.test(v), defects);
   const trustCeiling = read<AuthorTrust>(record, 'trustCeiling', path, 'an author trust level', isAuthorTrust, defects);
   const labels = readArray<string>(record, 'labels', path, 'a label of at most 50 characters with no space or comma', (v): v is string => typeof v === 'string' && LABEL_CLASS.test(v), defects);
+  // Absent, a subscription lists no environment, which grants none (A-R30-04, D-R30-01).
+  const environments = Object.hasOwn(record, 'environments')
+    ? readArray<string>(record, 'environments', path, 'an environment of at most 100 characters with no space', (v): v is string => typeof v === 'string' && ENVIRONMENT_CLASS.test(v), defects)
+    : [];
   if (
     id === undefined || kind === undefined || source === undefined || transport === undefined
-    || secret === undefined || trustCeiling === undefined || labels === undefined
+    || secret === undefined || trustCeiling === undefined || labels === undefined || environments === undefined
   ) return undefined;
   if (kind === 'human' || kind === 'scheduled') {
     defects.push({ path: child(path, 'kind'), problem: `'${kind}' is not delivered by a webhook; a subscription is for a kind a source sends` });
@@ -690,7 +694,20 @@ function validateSubscription(value: unknown, path: string, defects: PolicyDefec
     defects.push({ path: child(path, 'labels'), problem: `only an 'issue' subscription carries labels` });
     return undefined;
   }
-  return { id, kind, source, transport, secret, trustCeiling, labels };
+  if (environments.length > 0 && kind !== 'deploy-status') {
+    defects.push({ path: child(path, 'environments'), problem: `only a 'deploy-status' subscription lists environments` });
+    return undefined;
+  }
+  // No environment is implied: a deploy subscription that lists none would let none through, or all (I4, I5).
+  if (kind === 'deploy-status' && environments.length === 0) {
+    defects.push({ path: child(path, 'environments'), problem: `a 'deploy-status' subscription lists at least one environment; none is implied` });
+    return undefined;
+  }
+  if (new Set(environments).size !== environments.length) {
+    defects.push({ path: child(path, 'environments'), problem: 'the same environment appears more than once' });
+    return undefined;
+  }
+  return { id, kind, source, transport, secret, trustCeiling, labels, environments };
 }
 
 function validateSchedule(value: unknown, path: string, defects: PolicyDefect[]): TriggerSchedule | undefined {
@@ -761,6 +778,10 @@ function routeDefects(triggers: TriggerPolicy, path: string, defects: PolicyDefe
     // A signal is attributed by the commit its event names, so only the two kinds that name one can carry it (D-A-OB-02).
     if (isSignalTemplate(template) && !SIGNAL_KINDS.some((k) => k === kind)) {
       defects.push({ path: child(child(path, 'taskTemplate'), kind), problem: `'${template}' is valid only on ${SIGNAL_KINDS.map((k) => `'${k}'`).join(' and ')}` });
+    }
+    // A deploy's result is a signal and nothing else: it records no candidate, starts no run and seats no model (R30).
+    if (SIGNAL_ONLY_KINDS.some((k) => k === kind) && !isSignalTemplate(template)) {
+      defects.push({ path: child(child(path, 'taskTemplate'), kind), problem: `'${kind}' takes 'observe-signal' and no other template` });
     }
     // A bug fix is drafted from a report a person read, and only a tracker's issue is one (A-R16-01).
     if (isRunTemplate(template) && !BUG_FIX_KINDS.some((k) => k === kind)) {

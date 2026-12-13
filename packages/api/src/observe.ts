@@ -3,8 +3,8 @@
  * feed it, and neither seats a model, opens a change, or starts a run
  * (D-A-LC-03):
  *
- * - `observe-signal` records a `post-merge` push or a `ci-failure` against
- *   the change whose commit the event names, read from the kind's extracted
+ * - `observe-signal` records a `post-merge` push, a `ci-failure`, or a
+ *   `deploy-status` (R30) against the change whose commit the event names, read from the kind's extracted
  *   fields alone and attributed by commit identity alone (I7, D-A-OB-02). A
  *   commit no run merged is kept beside the runs, unattributed.
  * - `observe-history` walks the default branch's first-parent history from
@@ -17,11 +17,11 @@
  * fields, or from the runtime's clock, and each time says which (D-A-OB-06).
  */
 import { createHash, randomUUID } from 'node:crypto';
-import type { DraftRef, Policy, RunId, RunState, VaultRef } from '@olympus-ai/core';
+import { checkFields, type DraftRef, type Policy, type RunId, type RunState, type VaultRef } from '@olympus-ai/core';
 import { resolveCommit } from '@olympus-ai/readiness';
 import {
   isNoRunState, type DraftLockRecord, type DraftRecord, type NightlyRefusal, type ObservationPlan, type ObservationCoverage, type ObservationEntry, type ObservationRecord, type ObservationSignal,
-  type OpenedChange, type SourcedTime, type Vault,
+  type OpenedChange, type PlanEntry, type SourcedTime, type Vault,
 } from '@olympus-ai/vault';
 import {
   changeInverse, classifyReversal, commitDiff, commitOf, firstParentChain, firstParents, leadTimeOf,
@@ -29,7 +29,7 @@ import {
 } from './history.js';
 import { readIntegration } from './line.js';
 import { resolveCodeFindings } from './findings.js';
-import { judgePlan, parsePlan, planDraftPath, type CheckReader, type CheckRun } from './observation-plan.js';
+import { isDeployRef, judgePlan, parsePlan, planDraftPath, type CheckReader, type CheckRun } from './observation-plan.js';
 
 /** The checkout the walk reads and the branch runs merge into: the target's default branch. */
 export interface ObserveTarget {
@@ -73,7 +73,7 @@ async function mergedRuns(vault: Vault): Promise<Map<string, MergedRun>> {
  * GitHub signed: provider-reported.
  */
 export async function recordSignal(
-  vault: Vault, now: () => number, kind: 'post-merge' | 'ci-failure', fields: Readonly<Record<string, string>>, signedAt: number,
+  vault: Vault, now: () => number, kind: 'post-merge' | 'ci-failure' | 'deploy-status', fields: Readonly<Record<string, string>>, signedAt: number,
 ): Promise<string> {
   const commit = fields.commit;
   if (commit === undefined) throw new Error(`observe: a ${kind} signal's fields name no commit`);
@@ -83,6 +83,13 @@ export async function recordSignal(
     const { checkRun, conclusion } = fields;
     if (checkRun === undefined || conclusion === undefined) throw new Error('observe: a ci-failure signal names no check run or conclusion');
     signal = { kind: 'check-failure', commit, at, checkRun, conclusion };
+  } else if (kind === 'deploy-status') {
+    // Held to the kind's schema again here, whole: the state is one of the three the class admits or nothing is written (I5).
+    const checked = checkFields('deploy-status', fields);
+    if (!checked.ok) throw new Error(`observe: a deploy-status signal's fields do not hold its schema: ${checked.defects.map((d) => `${d.field} ${d.problem}`).join(', ')}`);
+    const { deployment, state, environment } = checked.fields;
+    if (state !== 'success' && state !== 'failure' && state !== 'error') throw new Error('observe: a deploy-status signal names no final state');
+    signal = { kind: 'deploy', commit, at, deployment, state, environment };
   } else {
     signal = { kind: 'pushed', commit, at };
   }
@@ -157,8 +164,13 @@ export async function planOf(vault: Vault, runId: RunId): Promise<RunPlan> {
   return plan.ok ? { kind: 'plan', plan: plan.plan } : { kind: 'unreadable', detail: `run ${runId}'s drafted plan does not hold its shape` };
 }
 
-/** One planned check's identity in the records: its role, its app, and its exact name. */
-const planKey = (role: string, check: { readonly app: string; readonly name: string }): string => JSON.stringify([role, check.app, check.name]);
+/** One planned entry's identity in the records: its role, and its app and exact name, or its environment. */
+const planKey = (role: string, entry: PlanEntry): string => (isDeployRef(entry) ? JSON.stringify([role, { deploy: entry.deploy }]) : JSON.stringify([role, entry.app, entry.name]));
+
+/** The entry a recorded plan signal is about. */
+function entryOf(signal: ObservationSignal & { readonly kind: 'plan-signal' }): PlanEntry {
+  return 'check' in signal ? signal.check : { deploy: signal.environment };
+}
 
 /**
  * Reads and records a run's plan before its window closes (D-A-OB-13). The
@@ -182,19 +194,24 @@ async function observePlan(
   if (plan.kind === 'none') return 'none';
   if (plan.kind === 'unreadable') return { part: 'plan', cause: 'plan-unreadable', detail: plan.detail };
   const already = await vault.readObservations(change.runId);
-  const recorded = new Set(already.flatMap((e) => (e.record.signal.kind === 'plan-signal' ? [planKey(e.record.signal.role, e.record.signal.check)] : [])));
+  const recorded = new Set(already.flatMap((e) => (e.record.signal.kind === 'plan-signal' ? [planKey(e.record.signal.role, entryOf(e.record.signal))] : [])));
   const planned = [...plan.plan.works.map((c) => planKey('works', c)), ...plan.plan.regressed.map((c) => planKey('regressed', c))];
   if (planned.every((k) => recorded.has(k))) return 'recorded';
-  if (checks === null) return { part: 'provider', cause: 'provider-unreadable', detail: `run ${change.runId} has a plan and this host names no check reader` };
+  // A plan of environments alone is judged from the store and asks no provider anything (R30).
+  const namesCheck = [...plan.plan.works, ...plan.plan.regressed].some((e) => !isDeployRef(e));
+  if (namesCheck && checks === null) return { part: 'provider', cause: 'provider-unreadable', detail: `run ${change.runId} has a plan and this host names no check reader` };
   // The merge commit, then every first parent after it up to the head the walk read.
   const after = change.change === head ? [] : await firstParents(checkout, change.change, head);
   const commits: Array<{ commit: string; runs: readonly CheckRun[] }> = [];
   try {
-    for (const commit of [change.change, ...after.map((c) => c.commit)]) commits.push({ commit, runs: await checks.checkRuns(commit) });
+    for (const commit of [change.change, ...after.map((c) => c.commit)]) commits.push({ commit, runs: namesCheck && checks !== null ? await checks.checkRuns(commit) : [] });
   } catch (error) {
     return { part: 'provider', cause: 'provider-unreadable', detail: `the check runs for run ${change.runId} could not be read whole: ${describe(error)}` };
   }
-  const judged = judgePlan(plan.plan, commits);
+  // The deploy signals the store holds for the change: the run's own, and any on its merge commit a delivery left beside
+  // the runs before the merge was recorded. Read here, before the close, so one recorded after it decides nothing (R30).
+  const beside = (await vault.readObservations(null)).filter((e) => e.record.change === change.change);
+  const judged = judgePlan(plan.plan, commits, [...already, ...beside].map((e) => e.record));
   if (judged.rollback !== null && !already.some((e) => e.record.signal.kind === 'rollback-condition-met')) {
     const last = judged.rollback.commits[judged.rollback.commits.length - 1] ?? change.change;
     // Recorded first, and nothing acts on it: no revert, no reopened run, no new run (D-A-LC-03).
@@ -209,6 +226,15 @@ async function observePlan(
     const signal: ObservationSignal = {
       kind: 'plan-signal', role: j.role, check: j.check, status: j.status, commit: j.commit,
       checkRun: j.run === null ? null : j.run.id, conclusion: j.run === null ? null : j.run.conclusion, at, coverage: j.coverage,
+    };
+    await vault.recordObservation({ runId: change.runId, change: change.change, signal, recordedAt: stamp(), collectedBy: 'runtime' });
+  }
+  for (const j of judged.deploys) {
+    if (recorded.has(planKey(j.role, { deploy: j.environment }))) continue;
+    const at: SourcedTime = j.signal === null ? { at: stamp(), source: 'runtime' } : { at: j.signal.at, source: 'provider-reported' };
+    const signal: ObservationSignal = {
+      kind: 'plan-signal', role: j.role, environment: j.environment, status: j.status, commit: j.commit,
+      deployment: j.signal === null ? null : j.signal.deployment, state: j.signal === null ? null : j.signal.state, at, coverage: j.coverage,
     };
     await vault.recordObservation({ runId: change.runId, change: change.change, signal, recordedAt: stamp(), collectedBy: 'runtime' });
   }
