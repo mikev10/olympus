@@ -6,13 +6,15 @@
  * sources, and `review` does not exit without it. None calls a model: the
  * seats run on drivers the assertion owns.
  */
-import { readdir } from 'node:fs/promises';
+import { access, readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { AutonomyLevel, ModelFamily, Policy, RoleId, RunId, SeatIdentity, TaskId, TaskRequest, TaskResult, VaultRef } from '@olympus-ai/core';
 import type { SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
 import type { EnforcementDecision, ReviewFindingsRecord, ReviewPanelRecord, Vault } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
-import { HELLO_REVIEW, HELLO_TASK, linePolicy, stubDriver, withLine, type LineRig, type ObservedDriver } from './line.js';
+import { HELLO_REVIEW, HELLO_TASK, lineScope, linePolicy, refusalOf, stubDriver, withLine, writeManifest, type LineRig, type ObservedDriver } from './line.js';
+import { PASSES_ONCE_WRITTEN, builderScope, tieredDriver } from './tier.js';
 import { inTask, writes } from './verification.js';
 
 const api = async () => import('@olympus-ai/api');
@@ -114,8 +116,16 @@ async function refusedWith(vault: Vault, runId: RunId, reason: string): Promise<
 async function leftBehind(rig: LineRig, vault: Vault): Promise<string[]> {
   const left: string[] = [];
   // The refusal's own decision is the one record admission leaves, so run state is asked for, not the run's directory (D-P14-01).
-  if (await vault.readRunState(rig.runId).then(() => true, () => false)) left.push('run state');
-  const trees = await readdir(rig.workspaces.root, { recursive: true }).catch(() => [] as string[]);
+  // Only the store's own "no run state" is an absence; any other failure to read is not evidence of one (codex-7).
+  const held = await vault.readRunState(rig.runId).then(() => true, (e: unknown) => {
+    if ((e as { code?: unknown } | null)?.code === 'no-run-state') return false;
+    throw e;
+  });
+  if (held) left.push('run state');
+  const trees = await readdir(rig.workspaces.root, { recursive: true }).catch((e: unknown) => {
+    if ((e as { code?: unknown } | null)?.code === 'ENOENT') return [] as string[];
+    throw e;
+  });
   if (trees.some((entry) => entry.includes(rig.runId))) left.push('a tree');
   return left;
 }
@@ -148,20 +158,44 @@ export async function panelRecordMissing(check: (rig: LineRig, vault: Vault) => 
   await panelRun('r31-decision-missing-', ['other-family', 'third-family'], seats, async ({ rig, vault }) => { await check(rig, vault); }, { vault: hidingFindingsOf(SEAT_TWO) });
 }
 
+/**
+ * A run admitted with two reviewers of one family, stopped for the approval
+ * before review, approved, and resumed with one driver in both seats. Hands
+ * the resume's outcome to `check` (R31; codex-6, gemini-1).
+ */
+export async function panelResumedWithOneReviewer(
+  check: (rig: LineRig, vault: Vault, outcome: Awaited<ReturnType<Awaited<ReturnType<typeof api>>['resumeRun']>>, one: ObservedDriver) => Promise<void>,
+): Promise<void> {
+  await withLine('r31-resume-', async (rig) => {
+    const { approveStation, resumeRun, startRun } = await api();
+    const policy = await linePolicy({ 'verify:1': 'human-required' }, { reviewPanel: { families: ['other-family', 'other-family'] as ModelFamily[] } });
+    const one = await seatDriver('seat-one@1', 'other-family', { narrative: said([]) });
+    const admitted = await rig.components({ reviewer: one, panel: [await seatDriver('seat-two@1', 'other-family', { narrative: said([]) })] });
+    const stopped = refusalOf(await startRun(await rig.request(admitted, { policy })), 'R31 resume: the stop before review');
+    if (stopped.transition.reason !== 'approval-required') throw new Error(`R31 resume: the run stopped as ${stopped.transition.reason}, not for the approval before review`);
+    const approved = await approveStation({ runId: rig.runId, key: stopped.transition.key, approvedBy: 'maintainer', vault: admitted.vault, workspaces: admitted.workspaces });
+    if (!approved.ok) throw new Error(`R31 resume: the approval was refused: ${approved.message}`);
+    const resumed = await rig.components({ reviewer: one, panel: [one] });
+    await check(rig, resumed.vault, await resumeRun({ runId: rig.runId, components: resumed }), one);
+  });
+}
+
 export const PANEL_NOT_FULLY_SEATED_IS_REFUSED: LocalAssertion = runtime({
   id: 'I5.panel-not-fully-seated-is-refused',
   title:
-    "a policy naming two review seats on a host that names a driver for one, and one whose second driver declares another family than the policy names, are each refused at admission, naming the seat, with nothing provisioned, no model called and no run state or tree left; a host naming more seats than the policy is not refused (R31)",
+    "a policy naming two review seats on a host that names a driver for one, and one whose second driver declares another family than the policy names, are each refused at admission, naming the seat, with nothing provisioned, no model called and no run state or tree left; seat one's driver of another family and a later seat's driver without the review contract's capability are refused as well; a resume is held to the panel as admission is, against the host it names and every seat that ran before the stop, and is recorded as refused; a host naming more seats than the policy is not refused (R31)",
   run: async () => {
-    const cases: Array<[string, () => Promise<ObservedDriver[]>, string]> = [
-      ['one-driver', async () => [await seatDriver('seat-one@1', 'other-family')], 'has no driver'],
-      ['wrong-family', async () => [await seatDriver('seat-one@1', 'other-family'), await seatDriver('seat-two@1', 'fourth-family')], "of the family 'fourth-family'"],
+    const cases: Array<[string, () => Promise<ObservedDriver[]>, string, string]> = [
+      ['one-driver', async () => [await seatDriver('seat-one@1', 'other-family')], 'seat 2', 'has no driver'],
+      ['wrong-family', async () => [await seatDriver('seat-one@1', 'other-family'), await seatDriver('seat-two@1', 'fourth-family')], 'seat 2', "of the family 'fourth-family'"],
+      // Seat one is held to its family as every later seat is (gemini-3).
+      ['seat-one-family', async () => [await seatDriver('seat-one@1', 'fourth-family'), await seatDriver('seat-two@1', 'third-family')], 'seat 1', "of the family 'fourth-family'"],
     ];
-    for (const [name, seats, says] of cases) {
+    for (const [name, seats, seat, says] of cases) {
       const drivers = await seats();
       await panelRun(`r31-i5-unseated-${name}-`, ['other-family', 'third-family'], drivers, async ({ rig, vault, outcome, author, specs }) => {
-        if (outcome.ok || outcome.reason !== 'policy-refused' || outcome.station !== 'review' || outcome.refusal.reason !== 'capability-missing' || !outcome.refusal.detail.includes('seat 2') || !outcome.refusal.detail.includes(says)) {
-          throw new Error(`I5: a panel the host cannot fill (${name}) was not refused at admission naming seat 2: ${JSON.stringify(outcome)}`);
+        if (outcome.ok || outcome.reason !== 'policy-refused' || outcome.station !== 'review' || outcome.refusal.reason !== 'capability-missing' || !outcome.refusal.detail.includes(seat) || !outcome.refusal.detail.includes(says)) {
+          throw new Error(`I5: a panel the host cannot fill (${name}) was not refused at admission naming ${seat}: ${JSON.stringify(outcome)}`);
         }
         const called = [author, ...drivers].reduce((n, d) => n + d.requests.length, 0);
         if (specs.length > 0 || called > 0) throw new Error(`I5: a refused panel provisioned ${String(specs.length)} sandboxes and called a model ${String(called)} times`);
@@ -169,6 +203,49 @@ export const PANEL_NOT_FULLY_SEATED_IS_REFUSED: LocalAssertion = runtime({
         if (left.length > 0) throw new Error(`I5: a refused panel left ${left.join(' and ')} behind`);
       });
     }
+    // A later seat's driver that lacks what the review contract requires is refused at admission as seat one's would be (gemini-3).
+    const incapable = [await seatDriver('seat-one@1', 'other-family'), await seatDriver('seat-two@1', 'third-family', { capabilities: { parallelism: 0 } })];
+    await panelRun('r31-i5-unseated-incapable-', ['other-family', 'third-family'], incapable, async ({ rig, vault, outcome, specs }) => {
+      if (outcome.ok || outcome.reason !== 'refused' || outcome.at !== 'review' || outcome.transition.reason !== 'capability-missing') {
+        throw new Error(`I5: a panel seat's driver without the review contract's capability was not refused at admission: ${JSON.stringify(outcome)}`);
+      }
+      if (specs.length > 0 || incapable.some((d) => d.requests.length > 0)) throw new Error('I5: a panel refused for a capability provisioned a sandbox or called a model');
+      const left = await leftBehind(rig, vault);
+      if (left.length > 0) throw new Error(`I5: a panel refused for a capability left ${left.join(' and ')} behind`);
+    });
+    // A resume is held to the panel as admission is: a run admitted with two reviewers and resumed with one driver in both
+    // seats is refused before review runs, and the refusal is recorded (codex-6, gemini-1).
+    await panelResumedWithOneReviewer(async (rig, vault, outcome, one) => {
+      if (outcome.ok || outcome.reason !== 'policy-refused' || outcome.station !== 'review' || outcome.refusal.reason !== 'capability-missing' || !outcome.refusal.detail.includes('seats 1 and 2 are one reviewer')) {
+        throw new Error(`I5: a resume with one driver in both panel seats was ${outcome.ok ? 'completed' : JSON.stringify(outcome)}`);
+      }
+      if (one.requests.some((r) => r.taskId === HELLO_REVIEW || r.taskId === SEAT_TWO)) throw new Error('I5: a resume refused for its panel ran a review seat');
+      const state = await rig.state();
+      if (state.station !== 'verify') throw new Error(`I5: a resume refused for its panel moved the run to ${state.station}`);
+      let recorded = false;
+      for (const ref of await vault.readDecisions(rig.runId)) {
+        const d = JSON.parse(new TextDecoder().decode(await vault.read(ref))) as EnforcementDecision;
+        if (d.decision.cause === 'resume-refused' && d.decision.refusal.reason === 'policy-refused') recorded = true;
+      }
+      if (!recorded) throw new Error('I5: a resume refused for its panel recorded no resume-refused decision');
+    });
+    // Across the stop: seat one ran on a reviewer before it, and the resume names that reviewer for seat two and another
+    // for seat one. Neither host alone seats one reviewer twice; the panel would (codex-6).
+    await withLine('r31-i5-resume-ran-', async (rig) => {
+      const { resumeRun, startRun } = await api();
+      const one = await seatDriver('seat-one@1', 'other-family', { narrative: said([]) });
+      const admitted = await rig.components({ reviewer: one, panel: [await reportingAs('seat-two@1', 'other-family', 'stub')] });
+      await startRun(await rig.request(admitted, { policy: await panelPolicy(['other-family', 'other-family']) }));
+      const before = await rig.state();
+      if (!before.reviews.some((r) => r.task === HELLO_REVIEW) || before.tasks[SEAT_TWO] === 'passed') throw new Error(`I5 resume control: the run did not stop with seat one run and seat two not: ${JSON.stringify(before.tasks)}`);
+      const other = await seatDriver('seat-other@1', 'other-family', { narrative: said([]) });
+      const resumed = await rig.components({ reviewer: other, panel: [one] });
+      const outcome = await resumeRun({ runId: rig.runId, components: resumed });
+      if (outcome.ok || outcome.reason !== 'policy-refused' || outcome.refusal.reason !== 'capability-missing' || !outcome.refusal.detail.includes('before the stop')) {
+        throw new Error(`I5: a resume seating seat one's reviewer in seat two was ${outcome.ok ? 'completed' : JSON.stringify(outcome)}`);
+      }
+      if (one.requests.some((r) => r.taskId === SEAT_TWO)) throw new Error("I5: seat one's reviewer was called for seat two");
+    });
     // The control: a third driver the policy does not name is never called, and the run is admitted.
     const extra = await seatDriver('seat-three@1', 'fourth-family', { narrative: said([]) });
     const seats = [await seatDriver('seat-one@1', 'other-family', { narrative: said([]) }), await seatDriver('seat-two@1', 'third-family', { narrative: said([]) }), extra];
@@ -182,12 +259,19 @@ export const PANEL_NOT_FULLY_SEATED_IS_REFUSED: LocalAssertion = runtime({
 export const PANEL_SEATS_ARE_DISTINCT_REVIEWERS: LocalAssertion = runtime({
   id: 'I6.panel-seats-are-distinct-reviewers',
   title:
-    'two panel seats that resolve to one reviewer, the same role, driver and model, are refused at admission, naming both seats; two drivers of one family are two reviewers and are admitted (R31)',
+    'two panel seats that resolve to one reviewer, the same role, driver and model, are refused at admission, naming both seats; two driver objects of one provenance at one model are one reviewer; two drivers of one family are two reviewers and are admitted (R31)',
   run: async () => {
     const one = await seatDriver('seat@1', 'other-family', { narrative: said([]) });
     await panelRun('r31-i6-distinct-', ['other-family', 'other-family'], [one, one], ({ outcome }) => {
       if (outcome.ok || outcome.reason !== 'policy-refused' || outcome.refusal.reason !== 'capability-missing' || !outcome.refusal.detail.includes('seats 1 and 2 are one reviewer')) {
         throw new Error(`I6: two panel seats on one driver at one model were not refused as one reviewer: ${JSON.stringify(outcome)}`);
+      }
+    });
+    // Two driver objects that are one reviewer, the same provenance and model, are one reviewer too: identity, not reference (gemini-3).
+    const twins = [await seatDriver('seat@1', 'other-family', { narrative: said([]) }), await seatDriver('seat@1', 'other-family', { narrative: said([]) })];
+    await panelRun('r31-i6-distinct-twins-', ['other-family', 'other-family'], twins, ({ outcome }) => {
+      if (outcome.ok || outcome.reason !== 'policy-refused' || outcome.refusal.reason !== 'capability-missing' || !outcome.refusal.detail.includes('seats 1 and 2 are one reviewer')) {
+        throw new Error(`I6: two driver objects of one provenance at one model were not refused as one reviewer: ${JSON.stringify(outcome)}`);
       }
     });
     const two = [await seatDriver('seat-one@1', 'other-family', { narrative: said([]) }), await seatDriver('seat-two@1', 'other-family', { narrative: said([]) })];
@@ -206,7 +290,7 @@ function identity(family: string, role: string, driver: string): SeatIdentity {
 export const PANEL_SEAT_GRADED_AGAINST_EVERY_AUTHOR: LocalAssertion = runtime({
   id: 'I6.panel-seat-graded-against-every-author',
   title:
-    "each panel seat's ReviewSeat, of kind review, holds every author and the weakest grade against them: a seat of the author's family records its reduced grade and one of another family records different-family; at L3 a panel seat sharing an author's family is refused and the run does not advance (R31)",
+    "each panel seat's ReviewSeat, of kind review, holds every author and the weakest grade against them: a seat of the author's family records its reduced grade and one of another family records different-family; with a task built by two families, a seat of either family is graded against both; at L3 a panel seat sharing an author's family is refused (R31)",
   run: async () => {
     const seats = [await seatDriver('seat-one@1', 'other-family', { narrative: said([]) }), await seatDriver('seat-two@1', 'stub', { narrative: said([]) })];
     await panelRun('r31-i6-graded-', ['other-family', 'stub'], seats, async ({ rig }) => {
@@ -221,6 +305,40 @@ export const PANEL_SEAT_GRADED_AGAINST_EVERY_AUTHOR: LocalAssertion = runtime({
       if (second.reviewer.driver !== 'seat-two@1' || first.reviewer.driver !== 'seat-one@1') throw new Error(`I6: the seats name drivers ${String(first.reviewer.driver)} and ${String(second.reviewer.driver)}`);
       for (const s of [first, second]) if (s.authors.length === 0 || !s.authors.every((a) => a.model.family === 'stub')) throw new Error(`I6: a panel seat holds the authors ${JSON.stringify(s.authors)}`);
     });
+    // Two authors of two families, the task built at fast, failed, and escalated to standard: a seat of the first
+    // author's family and a seat of the last's are each graded against both, so neither reads as independent (codex-3, gemini-3).
+    await withLine('r31-i6-authors-', async (rig) => {
+      const { startRun } = await api();
+      const { StubSandboxProvider } = await import('@olympus-ai/sandbox');
+      const sandbox = new StubSandboxProvider();
+      await writeManifest(rig.dirs, PASSES_ONCE_WRITTEN);
+      let builds = 0;
+      const driver = await tieredDriver({
+        families: { fast: 'first-family', standard: 'second-family' },
+        during: async (req) => {
+          if (req.taskId !== HELLO_TASK) return;
+          builds += 1;
+          if (builds === 2) await inTask(sandbox, req, writes({ 'pass.txt': 'passed' }));
+        },
+      });
+      const reviewer = await seatDriver('seat-one@1', 'third-family', { narrative: said([]) });
+      const later = [await seatDriver('seat-two@1', 'first-family', { narrative: said([]) }), await seatDriver('seat-three@1', 'second-family', { narrative: said([]) })];
+      const components = await rig.components({ sandbox, driver, reviewer, panel: later });
+      const policy = await linePolicy({}, {
+        roles: { ['builder' as RoleId]: builderScope({ tier: 'fast', escalation: { afterFailedGates: 1, ceiling: 'standard' } }), ['reviewer' as RoleId]: lineScope(['review'], 'deep') },
+        reviewPanel: { families: ['third-family', 'first-family', 'second-family'] as ModelFamily[] },
+      });
+      await startRun(await rig.request(components, { policy }));
+      const seated = (await rig.state()).reviews.filter((s) => s.kind === 'review');
+      const third = `${HELLO_REVIEW}.panel-3` as TaskId;
+      for (const [task, expected] of [[HELLO_REVIEW, 'different-family'], [SEAT_TWO, 'different-model'], [third, 'different-model']] as const) {
+        const seat = seated.find((s) => s.task === task);
+        if (seat === undefined) throw new Error(`I6: no seat was recorded for ${task} after ${String(builds)} builds: ${JSON.stringify(seated.map((s) => s.task))}`);
+        const families = [...new Set(seat.authors.map((a) => a.model.family))].sort();
+        if (JSON.stringify(families) !== '["first-family","second-family"]') throw new Error(`I6: seat ${task} holds authors of ${JSON.stringify(families)}; both models that built the task are authors`);
+        if (seat.independence !== expected) throw new Error(`I6: seat ${task} was graded ${seat.independence}, not ${expected}`);
+      }
+    });
     const { seatReviewer } = await core();
     const l3 = seatReviewer(SEAT_TWO, 'review', [identity('stub', 'builder', 'author@1')], identity('stub', 'reviewer', 'seat-two@1'), 3);
     if (l3.ok || l3.reason !== 'same-family-reviewer') throw new Error(`I6: at L3 a panel seat of an author's family was ${JSON.stringify(l3)}`);
@@ -233,22 +351,35 @@ export const PANEL_SEAT_READS_NO_OTHER_SEAT: LocalAssertion = runtime({
     "with seat one's result and findings recorded and a file written in its tree, the second seat's context holds neither its narrative nor its findings, its tree is another directory, and the file seat one wrote is not in it (R31)",
   run: async () => {
     const recording = await recordingSandbox();
-    const { sandbox } = recording;
+    const { sandbox, specs: provisioned } = recording;
     let looked = '';
+    // Each seat's tree is the read-only workspace the line provisioned for its call: the last one, as seats run one at a time.
+    const treeNow = (): string | undefined => provisioned.filter((s) => s.mounts.workspace.mode === 'ro').at(-1)?.mounts.workspace.source;
+    const trees: Partial<Record<'one' | 'two', string>> = {};
+    let planted = false;
     const one = await seatDriver('seat-one@1', 'other-family', {
       narrative: said([{ ...FINDING, note: SEAT_ONE_NOTE }]),
-      // A seat that writes in its tree: if a later seat were given it, the file would be there.
+      // The seat's tree is read-only to it, so the file is put there from outside, where a tree shared with a later
+      // seat would carry it; and it is checked to be there, so its absence later is evidence (codex-4).
       during: async (req: TaskRequest) => {
-        if (req.taskId === HELLO_REVIEW) await inTask(sandbox, req, writes({ 'seat-one-was-here.txt': SEAT_ONE_NOTE })).catch(() => '');
+        if (req.taskId !== HELLO_REVIEW) return;
+        const tree = treeNow();
+        if (tree === undefined) return;
+        trees.one = tree;
+        await writeFile(join(tree, 'seat-one-was-here.txt'), SEAT_ONE_NOTE);
+        planted = await access(join(tree, 'seat-one-was-here.txt')).then(() => true, () => false);
       },
     });
     const two = await seatDriver('seat-two@1', 'third-family', {
       narrative: said([]),
       during: async (req: TaskRequest) => {
+        const tree = treeNow();
+        if (tree !== undefined) trees.two = tree;
         looked = (await inTask(sandbox, req, "console.log(require('node:fs').existsSync('seat-one-was-here.txt'))")).trim();
       },
     });
-    await panelRun('r31-i6-reads-no-other-', ['other-family', 'third-family'], [one, two], async ({ rig, vault, specs }) => {
+    await panelRun('r31-i6-reads-no-other-', ['other-family', 'third-family'], [one, two], async ({ rig, vault }) => {
+      if (!planted) throw new Error("I6 control: the file was not put in seat one's tree, so its absence from seat two's proves nothing");
       const state = await rig.state();
       if (state.tasks[SEAT_TWO] !== 'passed') throw new Error(`I6 control: seat two did not run: ${JSON.stringify(state.tasks)}`);
       const records = await findingsRecords(vault, rig.runId);
@@ -261,11 +392,7 @@ export const PANEL_SEAT_READS_NO_OTHER_SEAT: LocalAssertion = runtime({
         throw new Error("I6: the second panel seat was given the first seat's result or findings");
       }
       if (looked !== 'false') throw new Error(`I6: the second panel seat's tree held what the first seat wrote (${looked})`);
-      const trees = specs.filter((s) => s.mounts.workspace.mode === 'ro').map((s) => s.mounts.workspace.source);
-      const treeOf = (task: TaskId): string | undefined => trees.find((t) => t.includes(`${task}.`));
-      const a = treeOf(HELLO_REVIEW);
-      const b = treeOf(SEAT_TWO);
-      if (a === undefined || b === undefined || a === b) throw new Error(`I6: the two panel seats' trees were ${String(a)} and ${String(b)}`);
+      if (trees.one === undefined || trees.two === undefined || trees.one === trees.two) throw new Error(`I6: the two panel seats' trees were ${String(trees.one)} and ${String(trees.two)}`);
     }, { sandbox: recording });
   },
 });
@@ -273,7 +400,7 @@ export const PANEL_SEAT_READS_NO_OTHER_SEAT: LocalAssertion = runtime({
 export const PANEL_SEAT_OF_ANOTHER_FAMILY_NOT_COUNTED: LocalAssertion = runtime({
   id: 'I6.panel-seat-of-another-family-is-not-counted',
   title:
-    "a panel seat whose result reports a family the policy did not name for it is refused with panel-seat-family, and no ReviewSeat and no findings record is committed for it; the run does not advance past review (R31)",
+    "a panel seat whose result reports a family the policy did not name for it is refused with panel-seat-family, and no ReviewSeat and no findings record is committed for it; the run does not advance past review; a seat whose driver resolves another family by the time it is seated is refused without being called (R31)",
   run: async () => {
     await panelSeatOfAnotherFamily(async (rig, vault) => {
       const state = await rig.state();
@@ -281,6 +408,26 @@ export const PANEL_SEAT_OF_ANOTHER_FAMILY_NOT_COUNTED: LocalAssertion = runtime(
       if (state.reviews.some((s) => s.task === SEAT_TWO)) throw new Error('I6: a seat that ran as another family was recorded as a ReviewSeat');
       if ((await findingsRecords(vault, rig.runId)).some((r) => r.record.taskId === SEAT_TWO)) throw new Error('I6: a seat that ran as another family had its findings recorded');
       if (!(await refusedWith(vault, rig.runId, 'panel-seat-family'))) throw new Error('I6: no panel-seat-family refusal was recorded');
+    });
+    // Before it runs: a seat whose driver resolves another family by the time review seats it is refused without
+    // being called, so the check made after a seat reports is not the only one (gemini-3).
+    let family = 'third-family';
+    const drifting = await seatDriver('seat-two@1', 'third-family', { narrative: said([]) });
+    const resolveModel = drifting.resolveModel.bind(drifting);
+    Object.assign(drifting, { resolveModel: (tier: Parameters<typeof resolveModel>[0]) => ({ ...resolveModel(tier), family: family as ModelFamily }) });
+    const first = await seatDriver('seat-one@1', 'other-family', { narrative: said([]) });
+    await withLine('r31-i6-family-drift-', async (rig) => {
+      const { startRun } = await api();
+      const { sandbox } = await recordingSandbox();
+      // The author's build runs after admission and before review: the seat's driver moves to another family then.
+      const author = await stubDriver({ during: async (req: TaskRequest) => { family = 'fourth-family'; await inTask(sandbox, req, writes({ 'src/change.ts': 'one\ntwo\nthree\n' })); } });
+      const components = await rig.components({ sandbox, driver: author, reviewer: first, panel: [drifting] });
+      await startRun(await rig.request(components, { policy: await panelPolicy(['other-family', 'third-family']) }));
+      const state = await rig.state();
+      if (state.station !== 'review' || state.tasks[SEAT_TWO] === 'passed') throw new Error(`I6: a seat that resolved another family before it ran advanced the run: ${state.station}, ${JSON.stringify(state.tasks)}`);
+      if (drifting.requests.some((r) => r.taskId === SEAT_TWO)) throw new Error('I6: a seat that resolved another family before it ran was called');
+      if (state.reviews.some((s) => s.task === SEAT_TWO)) throw new Error('I6: a seat that resolved another family before it ran was recorded as a ReviewSeat');
+      if (!(await refusedWith(components.vault, rig.runId, 'panel-seat-family'))) throw new Error('I6: no panel-seat-family refusal was recorded for a seat refused before it ran');
     });
   },
 });
@@ -310,13 +457,14 @@ export const PANEL_FINDINGS_RECORDED_BY_SEAT: LocalAssertion = runtime({
 export const PANEL_RECORD_ADDS_AND_DROPS_NOTHING: LocalAssertion = runtime({
   id: 'I2.panel-record-adds-and-drops-nothing',
   title:
-    "the Vault refuses a panel record with an entry no seat raised, one that leaves a located finding unlinked, and one that leaves a refused finding unlisted; on the line, two seats naming one category, path and line are one entry with two links, and a refused finding is listed with its cause (R31)",
+    "the Vault refuses a panel record with an entry no seat raised, one that leaves a located finding unlinked, and one that leaves a refused finding unlisted; on the line, two seats naming one category, path and line are one entry with two links, and a refused finding is listed with its cause; each altered record, later seats out of order and an unreadable seat called readable among them, is refused by the record's own check, and a record changed on disk is refused when read (R31)",
   run: async () => {
     const seats = [
       await seatDriver('seat-one@1', 'other-family', { narrative: said([FINDING, { category: 'spec-mismatch', path: 'src/absent.ts', line: 1 }]) }),
       await seatDriver('seat-two@1', 'third-family', { narrative: said([FINDING]) }),
+      await seatDriver('seat-three@1', 'fourth-family', { narrative: 'I looked and it seemed fine.' }),
     ];
-    await panelRun('r31-i2-adds-drops-', ['other-family', 'third-family'], seats, async ({ rig, vault }) => {
+    await panelRun('r31-i2-adds-drops-', ['other-family', 'third-family', 'fourth-family'], seats, async ({ rig, vault }) => {
       const panel = await vault.readReviewPanel(rig.runId, HELLO_REVIEW);
       if (panel === null) throw new Error('I2: no panel record was written');
       const [entry, ...more] = panel.entries;
@@ -324,6 +472,7 @@ export const PANEL_RECORD_ADDS_AND_DROPS_NOTHING: LocalAssertion = runtime({
         throw new Error(`I2: two seats naming one place were combined as ${JSON.stringify(panel.entries)}`);
       }
       if (panel.refused.length !== 1 || panel.refused[0]?.cause !== 'unlocated') throw new Error(`I2: the refused finding was listed as ${JSON.stringify(panel.refused)}`);
+      if (panel.seats.length !== 3 || panel.seats[2]?.readable !== false) throw new Error(`I2: a panel of three was recorded with seats ${JSON.stringify(panel.seats)}`);
       // Each altered record is refused by the Vault at write, and the record as written is accepted again.
       const other = { ...panel, taskId: 'other-review' as TaskId, seats: [{ ...panel.seats[0], task: 'other-review' as TaskId }, ...panel.seats.slice(1)] } as ReviewPanelRecord;
       const altered: Array<[string, ReviewPanelRecord]> = [
@@ -333,13 +482,25 @@ export const PANEL_RECORD_ADDS_AND_DROPS_NOTHING: LocalAssertion = runtime({
         ['a refused finding unlisted', { ...panel, refused: [] }],
         ['a refused finding under another cause', { ...panel, refused: panel.refused.map((r) => ({ ...r, cause: 'unrecordable' as const })) }],
         ['a seat one that is not the review task', other],
+        // Later seats in another order than the policy names them: each is its review task's seat of that number (gemini-2).
+        ['seats two and three swapped', { ...panel, seats: [panel.seats[0], panel.seats[2], panel.seats[1]] } as ReviewPanelRecord],
+        // An unreadable seat said to be readable (gemini-3).
+        ['an unreadable seat called readable', { ...panel, seats: panel.seats.map((s) => ({ ...s, readable: true })) }],
       ];
+      // Each is refused by the record's own check, not by the record already held for this task: a write-once refusal
+      // would refuse every altered record whatever the check holds them to (codex-2).
       for (const [what, record] of altered) {
-        const refused = await vault.recordReviewPanel(record).then(() => false, () => true);
-        if (!refused) throw new Error(`I2: the Vault accepted a panel record with ${what}`);
+        const refusal = await vault.recordReviewPanel(record).then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e)));
+        if (refusal === null) throw new Error(`I2: the Vault accepted a panel record with ${what}`);
+        if (!refusal.includes('refusing a review panel record:')) throw new Error(`I2: a panel record with ${what} was refused for another reason than its content: ${refusal}`);
       }
       const again = await vault.recordReviewPanel(panel).then(() => true, () => false);
       if (!again) throw new Error('I2 control: the Vault refused the panel record as the runtime wrote it');
+      // A record changed on disk after it was written is refused when read, as it would be at write (gemini-6).
+      const file = join(rig.dirs.store, 'runs', rig.runId, 'review-panel', `${HELLO_REVIEW}.json`);
+      await writeFile(file, JSON.stringify({ ...panel, entries: [] }));
+      const corrupt = await vault.readReviewPanel(rig.runId, HELLO_REVIEW).then(() => false, () => true);
+      if (!corrupt) throw new Error('I2: the Vault read back a panel record that drops what its seats found');
       if (JSON.stringify(panel).includes('"note"')) throw new Error("I7: a reviewer's note entered the panel record");
     });
   },
@@ -361,7 +522,7 @@ export const PANEL_UNREADABLE_SEAT_NAMED: LocalAssertion = runtime({
 export const PANEL_REQUIRED_AND_NOT_NAMED_IS_REFUSED: LocalAssertion = runtime({
   id: 'I5.panel-required-and-not-named-is-refused',
   title:
-    "requiresPanel is valid at review alone: with it set there and a policy naming no panel, admission refuses and the exit refuses; with a panel named, review does not exit while a review task lacks its panel record, on the line as in the transition (R31)",
+    "requiresPanel is valid at review alone: with it set there and a policy naming no panel, admission refuses and the exit refuses; with a panel named, review does not exit while a review task lacks its panel record, on the line as in the transition; a transition not told which records are held is refused, and a reader of the run's standing is told what the line was (R31)",
   run: async () => {
     const { contractTableProblems, STATION_CONTRACTS, transition } = await core();
     const { panelRefusal } = await api();
@@ -385,12 +546,19 @@ export const PANEL_REQUIRED_AND_NOT_NAMED_IS_REFUSED: LocalAssertion = runtime({
     const missing = exit(named, [HELLO_REVIEW]);
     if (missing.ok || missing.reason !== 'panel-missing' || !missing.tasks.includes(HELLO_REVIEW)) throw new Error(`I5: review exited with a panel record missing: ${JSON.stringify(missing)}`);
     if (!exit(named, []).ok) throw new Error('I5 control: review did not exit with every panel record held');
+    // A caller that does not say which panel records are missing has not checked them, and is refused, not let through (codex-5).
+    const unchecked = transition({ from: 'review', to: 'integrate', level: 1, policy: named, tampered: [], grants: [], protectedPathsTouched: [], tamperFindings: [], contracts: table });
+    if (unchecked.ok || unchecked.reason !== 'panel-missing') throw new Error(`I5: review exited under a panel with its records unchecked: ${JSON.stringify(unchecked)}`);
 
     // On the line, under the shipped table: a seat whose findings record cannot be read back leaves its panel unwritten, and review does not exit.
     await panelRecordMissing(async (rig, vault) => {
       const state = await rig.state();
       if (state.station !== 'review' || (await vault.readReviewPanel(rig.runId, HELLO_REVIEW)) !== null) throw new Error(`I5: review exited at ${state.station} with a panel record missing`);
       if (!(await refusedWith(vault, rig.runId, 'panel-missing'))) throw new Error('I5: no panel-missing refusal was recorded');
+      // What a reader of the run is told agrees with the line: stopped at review for the record it lacks (codex-5, gemini-5).
+      const { runStanding } = await api();
+      const { standing } = await runStanding(vault, rig.workspaces, rig.runId);
+      if (standing.standing !== 'stopped' || standing.refusal.reason !== 'panel-missing') throw new Error(`I5: a run stopped for a missing panel record stands as ${JSON.stringify(standing)}`);
     });
   },
 });
@@ -427,8 +595,11 @@ export const PANEL_COST_COUNTED_AT_ADMISSION: LocalAssertion = runtime({
       if (outcome.ok || outcome.reason !== 'cost-unapproved' || !outcome.worstCase.tasks.some((t) => t.task === SEAT_TWO)) {
         throw new Error(`I5: a panel run approved at one reviewer's figure was ${outcome.ok ? 'admitted' : JSON.stringify(outcome)}`);
       }
-      const seat = outcome.worstCase.tasks.find((t) => t.task === SEAT_TWO);
-      if (seat?.startingModel === null || seat?.startingModel === undefined) throw new Error('I5: the panel seat in the worst case names no starting model');
+      // Each seat is priced on the driver the host named for it, not on seat one's (gemini-3).
+      const startOf = (task: TaskId): string | null | undefined => outcome.worstCase.tasks.find((t) => t.task === task)?.startingModel;
+      if (!(startOf(SEAT_TWO)?.includes('/third-family/') ?? false) || !(startOf(HELLO_REVIEW)?.includes('/other-family/') ?? false)) {
+        throw new Error(`I5: the worst case priced seat one at ${String(startOf(HELLO_REVIEW))} and seat two at ${String(startOf(SEAT_TWO))}, not each on its own driver`);
+      }
     });
   },
 });

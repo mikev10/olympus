@@ -22,7 +22,7 @@ const REVIEWER = 'reviewer' as RoleId;
 
 const ALWAYS_FAILS = [{ id: 'always-fails', kind: 'compile', command: ['node', '-e', 'process.exit(1)'], required: true, timeoutMs: 10_000 }];
 /** Passes once the task has written `pass.txt`, which the drivers below do on their second build. */
-const PASSES_ONCE_WRITTEN = [
+export const PASSES_ONCE_WRITTEN = [
   { id: 'passes-once-written', kind: 'compile', command: ['node', '-e', "process.exit(require('node:fs').existsSync('pass.txt') ? 0 : 1)"], required: true, timeoutMs: 10_000 },
 ];
 
@@ -49,7 +49,7 @@ interface TierOptions extends DriverOptions {
 }
 
 /** A stub driver whose tiers resolve to distinct models, so the runtime's record names the tier each call ran at. */
-async function tieredDriver(options: TierOptions = {}): Promise<ObservedDriver> {
+export async function tieredDriver(options: TierOptions = {}): Promise<ObservedDriver> {
   const inner = await stubDriver(options);
   const resolveModel = (tier: ModelTier): ModelIdentity => ({
     provider: 'stub',
@@ -65,7 +65,7 @@ async function tieredDriver(options: TierOptions = {}): Promise<ObservedDriver> 
   };
 }
 
-function builderScope(overrides: Partial<CapabilityScope>): CapabilityScope {
+export function builderScope(overrides: Partial<CapabilityScope>): CapabilityScope {
   return { ...lineScope(['build', 'verify'], 'standard'), ...overrides };
 }
 

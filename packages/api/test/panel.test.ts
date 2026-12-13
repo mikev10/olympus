@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Driver, ModelFamily, RunId, TaskId } from '@olympus-ai/core';
 import { panelledReviews, parseGraph, reviewDriverOf, reviewSeatsOf, seatFamilyOf } from '../src/index.js';
+import { graphBinding } from '../src/drafting.js';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..', '..');
 const GRAPH = { tasks: [
@@ -67,6 +68,12 @@ describe('R31: the review panel', () => {
     expect(seatFamilyOf(panel(2), task('r.panel-2'))).toStrictEqual({ seat: 2, family: 'openai' });
     expect(panelledReviews(panel(2), [task('r'), task('r.security'), task('r.panel-2')])).toStrictEqual(['r']);
     expect(panelledReviews({ reviewPanel: null }, [task('r')])).toStrictEqual([]);
+  });
+
+  it('a drafted graph is bound with the seats the run was admitted with', () => {
+    const run = { id: 'r31' as RunId, baseCommit: 'c', repo: '/w' } as unknown as Parameters<typeof graphBinding>[0]['run'];
+    expect(graphBinding({ run, policy: { ...panel(3) } as unknown as Parameters<typeof graphBinding>[0]['policy'] }).reviewSeats).toBe(3);
+    expect(graphBinding({ run, policy: { reviewPanel: null } as unknown as Parameters<typeof graphBinding>[0]['policy'] }).reviewSeats).toBe(1);
   });
 
   it('the example policy and the one init writes name no panel', async () => {
