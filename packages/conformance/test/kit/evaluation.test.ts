@@ -273,6 +273,10 @@ describe('the registry evaluation loads no application code', () => {
       expect(problemsOf({ 'src/kit/job-records.ts': `export const load = async () => import('@olympus-ai/vault');\n` })).toEqual([
         "src/kit/job-records.ts: imports @olympus-ai/vault, and the file the registry job runs before its evaluation may load only Node's own modules",
       ]);
+      // codex-3, gemini-5a: a computed import inside a function loads whatever its argument names, later.
+      expect(problemsOf({ 'src/kit/job-records.ts': `async function load(path: string) {\n  return import(path);\n}\nawait load('../../../api/src/index.ts');\n` })).toEqual([
+        'src/kit/job-records.ts: an import() whose specifier is not a string literal, which this check cannot follow',
+      ]);
     });
 
     test('a comment on a job key does not move where the job is read (gemini-6b)', () => {

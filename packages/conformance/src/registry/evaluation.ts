@@ -229,8 +229,12 @@ interface Load {
   readonly atLoad: boolean;
 }
 
-/** Every module the file can load, with a description of each load this check cannot follow. */
-function loadsOf(file: ts.SourceFile): { loads: Load[]; unreadable: string[] } {
+/**
+ * Every module the file can load, with a description of each load this check
+ * cannot follow. `everywhere` counts a computed `import()` inside a function
+ * too, for a file that may load nothing it has not named.
+ */
+function loadsOf(file: ts.SourceFile, everywhere = false): { loads: Load[]; unreadable: string[] } {
   const loads: Load[] = [];
   const unreadable: string[] = [];
   for (const statement of file.statements) {
@@ -247,6 +251,7 @@ function loadsOf(file: ts.SourceFile): { loads: Load[]; unreadable: string[] } {
       const atLoad = runsAtLoad(node);
       if (argument !== undefined && ts.isStringLiteralLike(argument)) loads.push({ specifier: argument.text, atLoad });
       else if (atLoad) unreadable.push('an import() at load whose specifier is not a string literal');
+      else if (everywhere) unreadable.push('an import() whose specifier is not a string literal');
     }
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require') {
       unreadable.push('a require() call');
@@ -261,7 +266,8 @@ function loadsOf(file: ts.SourceFile): { loads: Load[]; unreadable: string[] } {
 function recordsScriptProblems(file: string): string[] {
   if (!existsSync(file)) return [`${RECORDS_SCRIPT}: not found, and the registry job runs it`];
   const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-  const { loads, unreadable } = loadsOf(source);
+  // Later as well as at load (codex-3, gemini-5a): the script calls its own functions.
+  const { loads, unreadable } = loadsOf(source, true);
   const problems = unreadable.map((what) => `${RECORDS_SCRIPT}: ${what}, which this check cannot follow`);
   for (const { specifier } of loads) {
     if (!specifier.startsWith('node:') || MODULE_API.includes(specifier)) {
