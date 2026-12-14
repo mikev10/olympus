@@ -13,6 +13,7 @@ import { R28_ASSERTIONS } from './findings.js';
 import { R3_ASSERTIONS } from './browser.js';
 import { R47_I8 } from './scanning.js';
 import { R87_I8 } from './audit-egress.js';
+import { R108_I8 } from './report-binding.js';
 
 const CONFORMANCE = '@olympus-ai/conformance';
 
@@ -28,6 +29,8 @@ export const I8: InvariantEntry = {
     ...R47_I8,
     // R87: the image the pnpm audit runs holds the pnpm the install is pinned to.
     ...R87_I8,
+    // R108: a report is bound to the job that handed it over and produced it, and a shard to its files.
+    ...R108_I8,
     CEILING_BEARING_PROBE_HAS_AN_ASSERTION,
     CEILING_BEARING_PROBE_CHECK_IS_EXERCISED,
     runtime({

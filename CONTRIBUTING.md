@@ -183,6 +183,11 @@ fails otherwise). CI gives the entry files to several
 runners and evaluates in one last job, so a new entry needs no workflow
 change, and a new file under `test/registry/` must be added to a runner's
 list in `.github/workflows/ci.yml` or the registry job refuses its entries.
+In CI a report also counts only on GitHub's records of the job that handed
+it over and the job that ran the step writing it: each job that hands over a
+report writes an annotation naming its SHA-256, the registry job reads those
+records before the evaluation, and a shard's report counts only for the
+files its job was given. The summary says what each counted entry rests on.
 
 **Pending entries.** An assertion that cannot exist yet is recorded as
 pending, with the unit that owes it and the reason:

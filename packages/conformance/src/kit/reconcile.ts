@@ -26,9 +26,12 @@ import {
   packageTreeHash,
   readRunReport,
   readShardReports,
+  runReportFile,
   workspaceTreeHash,
+  type ConformanceRunReport,
   type ShardReport,
 } from './run-report.js';
+import type { ProvenanceRefusal, ProvenanceVerdict } from './provenance.js';
 import type { ExternalAssertion, LocalAssertion } from './types.js';
 import { conformanceRoot, workspacePackages, type WorkspacePackage } from './workspace.js';
 
@@ -52,12 +55,16 @@ export type ReconciliationRefusal =
   | 'file-mismatch'
   | 'test-skipped'
   | 'test-failed'
-  | 'test-incomplete';
+  | 'test-incomplete'
+  | 'entry-outside-shard'
+  | ProvenanceRefusal;
 
 export interface ReconciliationAccepted {
   readonly ok: true;
   /** Package and file the passing test actually ran in. */
   readonly ranIn: string;
+  /** What the report it was read from rests on, where the evaluation was given records to say (R108). */
+  readonly restsOn?: string;
 }
 
 export interface ReconciliationRefused {
@@ -72,6 +79,12 @@ export type ReconciliationVerdict = ReconciliationAccepted | ReconciliationRefus
 export interface ReconcileOptions {
   /** The workspace packages to resolve names against. Default: the real workspace. */
   readonly packages?: readonly WorkspacePackage[];
+  /**
+   * Whose word the package's report is (R108): given in CI, where a report
+   * counts only on GitHub's records of the jobs that handed it over and
+   * produced it. Absent, a report is taken as written on this machine.
+   */
+  readonly provenance?: (packageName: string, report: ConformanceRunReport, file: string) => ProvenanceVerdict;
 }
 
 function refuse(refusal: ReconciliationRefusal, detail: string): ReconciliationRefused {
@@ -186,6 +199,11 @@ export function reconcileExternalAssertion(
     );
   }
 
+  if (options.provenance !== undefined) {
+    const basis = options.provenance(assertion.package, report, runReportFile(pkg.dir));
+    if (!basis.ok) return refuse(basis.refusal, `${assertion.id}: ${basis.detail}`);
+    return { ok: true, ranIn: `${assertion.package} ${inNamedFile.module}`, restsOn: basis.restsOn };
+  }
   return { ok: true, ranIn: `${assertion.package} ${inNamedFile.module}` };
 }
 
@@ -197,6 +215,15 @@ export interface LocalReconcileOptions {
   readonly reports?: readonly ShardReport[];
   /** The hash of the tree being evaluated. Default: the workspace as it is now. */
   readonly treeHash?: string;
+  /**
+   * The entry files each shard's job was given, by shard name (R108), read
+   * from the workflow in CI. Given, a report under a name it lacks, or one
+   * that carries an entry from a file its shard was not given, vouches for
+   * nothing. Absent, any report may carry any entry, as on one machine.
+   */
+  readonly assignment?: ReadonlyMap<string, readonly string[]>;
+  /** Whose word each shard's report is (R108), as for a package's: given in CI. */
+  readonly provenance?: (shard: ShardReport) => ProvenanceVerdict;
 }
 
 /**
@@ -218,6 +245,8 @@ export interface LocalReconcileOptions {
 export function localReconciler(options: LocalReconcileOptions = {}): (assertion: LocalAssertion) => ReconciliationVerdict {
   const reports = options.reports ?? readShardReports(conformanceRoot());
   const current = options.treeHash ?? workspaceTreeHash();
+  const { assignment, provenance } = options;
+  const bases = new Map<ShardReport, ProvenanceVerdict>();
   const carriers = new Map<string, Array<{ shard: ShardReport; test: ShardReport['report']['tests'][number] }>>();
   for (const shard of reports) {
     for (const test of shard.report.tests) {
@@ -236,6 +265,19 @@ export function localReconciler(options: LocalReconcileOptions = {}): (assertion
       );
     }
     const carrying = carriers.get(assertion.id) ?? [];
+    // Before anything else a report says about the entry: a shard that
+    // carries an entry it was not given is vouching for another shard's work.
+    const outside = assignment === undefined ? undefined : carrying.find((c) => assignment.get(c.shard.name)?.includes(c.test.module) !== true);
+    if (outside !== undefined && assignment !== undefined) {
+      const given = assignment.get(outside.shard.name);
+      const owner = [...assignment].find(([, files]) => files.includes(outside.test.module))?.[0];
+      return refuse(
+        'entry-outside-shard',
+        `${assertion.id}: shard ${outside.shard.name} reported it from ${outside.test.module}, ${
+          given === undefined ? 'and the workflow names no such shard' : `which the workflow gives to ${owner === undefined ? 'no shard' : `shard ${owner}`}`
+        }; a shard vouches only for the files its job ran`,
+      );
+    }
     const [only, second] = carrying;
     if (only === undefined) {
       return refuse(
@@ -289,6 +331,12 @@ export function localReconciler(options: LocalReconcileOptions = {}): (assertion
         'title-mismatch',
         `${assertion.id}: the registry registers '${expected}' and shard ${shard.name} reported '${test.name}'`,
       );
+    }
+    if (provenance !== undefined) {
+      const basis = bases.get(shard) ?? provenance(shard);
+      bases.set(shard, basis);
+      if (!basis.ok) return refuse(basis.refusal, `${assertion.id}: ${basis.detail}`);
+      return { ok: true, ranIn: `${shard.name} ${test.module}`, restsOn: basis.restsOn };
     }
     return { ok: true, ranIn: `${shard.name} ${test.module}` };
   };

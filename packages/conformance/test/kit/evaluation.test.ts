@@ -11,6 +11,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   REGISTRY_EVALUATION,
   REGISTRY_INSTALL,
+  REGISTRY_RECORDS,
   evaluationProblems,
   jobLines,
   type EvaluationInputs,
@@ -55,7 +56,19 @@ const SUITE = `      - name: Claude Code driver report
           merge-multiple: true
 `;
 
-const steps = (extra = '', downloads = SHARDS + SUITE): string => `name: CI
+const RECORDS = `      - name: Records of the jobs that handed over the reports
+        if: \${{ !cancelled() }}
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: ${REGISTRY_RECORDS}
+`;
+
+const RECORDS_SCRIPT = `import { readFileSync } from 'node:fs';
+import type { Thing } from './provenance.js';
+export const read = readFileSync;
+`;
+
+const steps = (extra = '', downloads = SHARDS + SUITE, records = RECORDS): string => `name: CI
 jobs:
   static:
     runs-on: ubuntu-latest
@@ -68,6 +81,10 @@ jobs:
     needs: [static]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -75,7 +92,7 @@ jobs:
         with:
           node-version: 22
       - run: ${REGISTRY_INSTALL}
-${downloads}${extra}      # The evaluation.
+${downloads}${extra}${records}      # The evaluation.
       - name: Conformance registry
         if: \${{ !cancelled() }}
         run: ${REGISTRY_EVALUATION}
@@ -97,6 +114,7 @@ function fixture(files: Record<string, string>, workflow = steps()): EvaluationI
     'test/registry.test.ts': META,
     'src/registry/index.ts': INDEX,
     'src/kit/helper.ts': HELPER,
+    'src/kit/job-records.ts': RECORDS_SCRIPT,
     ...files,
   };
   for (const [path, text] of Object.entries(all)) {
@@ -197,12 +215,12 @@ describe('the registry evaluation loads no application code', () => {
         run: pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.entries.ts test/registry/I8.test.ts
 `;
       expect(withJob(steps(entries))).toEqual([
-        'the `registry` job runs `pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.entries.ts test/registry/I8.test.ts`, and only its install and its evaluation may run',
+        'the `registry` job runs `pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.entries.ts test/registry/I8.test.ts`, and only its install, its records step and its evaluation may run',
       ]);
       expect(withJob(steps(`      - name: Docker\n        run: |\n          docker version\n`))).toContainEqual(expect.stringContaining('runs a script'));
       expect(withJob(steps().replace('node-version: 22', 'node-version: 22\n          cache: pnpm'))).toContainEqual(expect.stringContaining('sets `cache` on actions/setup-node'));
       expect(withJob(steps().replace(REGISTRY_INSTALL, 'pnpm install --frozen-lockfile'))).toEqual([
-        'the `registry` job runs `pnpm install --frozen-lockfile`, and only its install and its evaluation may run',
+        'the `registry` job runs `pnpm install --frozen-lockfile`, and only its install, its records step and its evaluation may run',
         `the \`registry\` job does not install with \`${REGISTRY_INSTALL}\``,
       ]);
     });
@@ -224,6 +242,36 @@ describe('the registry evaluation loads no application code', () => {
       expect(withJob(steps().replace('path: packages/drivers/claude-code/.conformance', 'path: packages/conformance/src'))).toContainEqual(expect.stringContaining('downloads into packages/conformance/src'));
       expect(withJob(steps().replace('path: packages/conformance/.conformance/registry\n', 'path: packages/conformance/.conformance/registry\n          merge-multiple: true\n'))).toEqual([
         expect.stringContaining('merges the shard reports into one directory'),
+      ]);
+    });
+
+    test('the records step runs once, after every download, with the token alone, under read-only permissions (R108)', () => {
+      expect(withJob(steps('', SHARDS + SUITE, ''))).toEqual([
+        `the \`registry\` job does not read the jobs' records with \`${REGISTRY_RECORDS}\` exactly once`,
+      ]);
+      expect(withJob(steps('', SHARDS + RECORDS + SUITE, ''))).toEqual([
+        "the `registry` job downloads a report after it reads the jobs' records, so that report is held to none",
+      ]);
+      expect(withJob(steps().replace('GH_TOKEN: ${{ github.token }}', 'GH_TOKEN: ${{ github.token }}\n          NODE_OPTIONS: --require ./hook.cjs'))).toEqual([
+        "the `registry` job's records step sets env GH_TOKEN=${{ github.token }}, NODE_OPTIONS=--require ./hook.cjs, where it may set only the token",
+      ]);
+      expect(withJob(steps().replace('      checks: read\n', '      checks: write\n'))).toEqual([
+        'the `registry` job grants `checks: write`, and it may hold only contents: read, actions: read, checks: read',
+      ]);
+      expect(withJob(steps().replace('      checks: read\n', '      checks: read\n      pull-requests: write\n'))).toEqual([
+        'the `registry` job grants `pull-requests: write`, and it may hold only contents: read, actions: read, checks: read',
+      ]);
+      expect(withJob(steps().replace('    permissions:\n      contents: read\n      actions: read\n      checks: read\n', '    permissions: write-all\n'))).toEqual([
+        'the `registry` job sets `permissions: write-all`, where it may list only read permissions',
+      ]);
+    });
+
+    test('the file the records step runs loads only Node\'s own modules (R108)', () => {
+      expect(problemsOf({ 'src/kit/job-records.ts': `import { helper } from './helper.js';\nexport const h = helper;\n` })).toEqual([
+        "src/kit/job-records.ts: imports ./helper.js, and the file the registry job runs before its evaluation may load only Node's own modules",
+      ]);
+      expect(problemsOf({ 'src/kit/job-records.ts': `export const load = async () => import('@olympus-ai/vault');\n` })).toEqual([
+        "src/kit/job-records.ts: imports @olympus-ai/vault, and the file the registry job runs before its evaluation may load only Node's own modules",
       ]);
     });
 

@@ -25,6 +25,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { toPosix, walkFiles, workspacePackages, workspaceRoot } from './workspace.js';
+import { producedByOf, type ProducedBy } from './job-records.js';
 
 /** Directory, relative to a package root, holding the report. Gitignored. */
 export const RUN_REPORT_DIR = '.conformance';
@@ -74,6 +75,12 @@ export interface ConformanceRunReport {
   readonly generatedAt: string;
   /** Every test whose name carried an assertion id, in the order vitest reported them. */
   readonly tests: readonly ReportedTest[];
+  /**
+   * The CI run that wrote the report (R108): absent off CI. A report kept
+   * from an earlier run is counted only on that run's records of the job
+   * that produced it (`provenance.ts`).
+   */
+  readonly producedBy?: ProducedBy;
 }
 
 /**
@@ -296,7 +303,12 @@ function parseRunReport(file: string): ConformanceRunReport {
   ) {
     throw new Error(`conformance: ${toPosix(file)} is missing fields a run report must have`);
   }
-  return { version, package: name, startedFromHash, treeHash, generatedAt, tests: tests.map(toReportedTest(file)) };
+  const report: ConformanceRunReport = { version, package: name, startedFromHash, treeHash, generatedAt, tests: tests.map(toReportedTest(file)) };
+  if (record.producedBy === undefined) return report;
+  // Named, it must be well formed: a malformed one is not read as absent.
+  const producedBy = producedByOf(record.producedBy);
+  if (producedBy === undefined) throw new Error(`conformance: ${toPosix(file)} names the run that produced it in a form this kit cannot read`);
+  return { ...report, producedBy };
 }
 
 function toReportedTest(file: string): (value: unknown) => ReportedTest {
@@ -334,6 +346,8 @@ export const WHOLE_RUN_SHARD = 'local';
 export interface ShardReport {
   readonly name: string;
   readonly report: ConformanceRunReport;
+  /** The file it was read from; absent for a report built in memory. */
+  readonly file?: string;
 }
 
 /** Lower-case letters, digits, and hyphens: a name is a file name and must not be a path. */
@@ -381,7 +395,7 @@ export function readShardReports(conformanceDir: string): ShardReport[] {
       continue;
     }
     if (!entry.endsWith('.json')) throw new Error(`conformance: ${toPosix(path)} is not a shard report`);
-    out.push({ name: entry.slice(0, -'.json'.length), report: parseRunReport(path) });
+    out.push({ name: entry.slice(0, -'.json'.length), report: parseRunReport(path), file: path });
   }
   return out;
 }
@@ -395,5 +409,5 @@ function artifactShard(path: string, entry: string): ShardReport {
   if (held.length !== 1 || held[0] !== `${name}.json` || !statSync(file).isFile()) {
     throw new Error(`conformance: the artifact of shard ${name} holds ${held.length === 0 ? 'nothing' : held.join(', ')}, where it may hold only ${name}.json`);
   }
-  return { name, report: parseRunReport(file) };
+  return { name, report: parseRunReport(file), file };
 }
