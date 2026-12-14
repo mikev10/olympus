@@ -34,7 +34,7 @@ import {
   shardProducer,
   verifyProvenance,
 } from '../../src/kit/provenance.js';
-import { localReconciler, reconcileExternalAssertion } from '../../src/kit/reconcile.js';
+import { entryFileOf, localReconciler, reconcileExternalAssertion } from '../../src/kit/reconcile.js';
 import { evaluateRegistry, formatReport } from '../../src/kit/registry.js';
 import {
   RUN_REPORT_VERSION,
@@ -150,6 +150,23 @@ describe('a shard vouches only for the files its job was given', () => {
     });
   });
 
+  test('a report that relabels another shard\'s entry as coming from its own file is refused: the file is the entry\'s, not the report\'s', () => {
+    // codex-2, gemini-1: the module is the report's word; the entry's file is the registry's.
+    const relabelled = { name: 'shard-1', report: report([passing('I3.other', 'test/registry/I4.test.ts', 'I3')]) };
+    expect(reconcile([relabelled], I3_ENTRY)).toEqual({
+      ok: false,
+      refusal: 'entry-outside-shard',
+      detail: 'I3.other: shard shard-1 reported it from test/registry/I4.test.ts, and only test/registry/I3.test.ts runs it; a shard vouches only for the entries of the files its job ran',
+    });
+  });
+
+  test('an invariant\'s entries are its own file\'s, and every capability claim\'s are the claims file\'s', () => {
+    expect(entryFileOf('I1.x')).toBe('test/registry/I1.test.ts');
+    expect(entryFileOf('I10.x')).toBe('test/registry/I10.test.ts');
+    expect(entryFileOf('driver.tools.allowed')).toBe('test/registry/claims.test.ts');
+    expect(entryFileOf('sandbox.os')).toBe('test/registry/claims.test.ts');
+  });
+
   test('a report under a name the workflow gives no files, `local` included, vouches for nothing in CI', () => {
     const local = { name: 'local', report: report([passing('I4.something', 'test/registry/I4.test.ts', 'I4')]) };
     expect(reconcile([local], I4_ENTRY)).toMatchObject({ ok: false, refusal: 'entry-outside-shard', detail: containing('the workflow names no such shard') });
@@ -158,6 +175,11 @@ describe('a shard vouches only for the files its job was given', () => {
   test('with no assignment, as on one machine, any report may carry any entry', () => {
     const local = { name: 'local', report: report([passing('I3.other', 'test/registry/I3.test.ts', 'I3')]) };
     expect(localReconciler({ reports: [local], treeHash: TREE })(I3_ENTRY)).toMatchObject({ ok: true });
+  });
+
+  test('with no assignment too, a report that names an entry from a file that does not run it is refused', () => {
+    const local = { name: 'local', report: report([passing('I3.other', 'test/registry/I4.test.ts', 'I3')]) };
+    expect(localReconciler({ reports: [local], treeHash: TREE })(I3_ENTRY)).toMatchObject({ ok: false, refusal: 'entry-outside-shard' });
   });
 });
 

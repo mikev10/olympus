@@ -106,7 +106,10 @@ function registryOf(assertions: readonly LocalAssertion[]): Registry {
 
 describe('evaluateRegistry with a local reconciler', () => {
   const entries = (Object.keys(INVARIANTS) as InvariantId[]).map((id) => runtime({ id: `${id}.something`, title: 'holds', run: noop }));
-  const tests = entries.map((a) => passing({ id: a.id, name: `${a.id.split('.')[0] ?? ''} x > [${a.id}] holds` }));
+  const tests = entries.map((a) => {
+    const invariant = a.id.split('.')[0] ?? '';
+    return passing({ id: a.id, name: `${invariant} x > [${a.id}] holds`, module: `test/registry/${invariant}.test.ts` });
+  });
 
   test('a registry whose every entry ran in a shard has no problems', () => {
     const evaluation = evaluateRegistry(registryOf(entries), { reconcileLocal: localReconciler({ reports: [shard('shard-1', tests)], treeHash: TREE }) });

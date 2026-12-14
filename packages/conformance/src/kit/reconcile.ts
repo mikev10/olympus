@@ -207,6 +207,18 @@ export function reconcileExternalAssertion(
   return { ok: true, ranIn: `${assertion.package} ${inNamedFile.module}` };
 }
 
+/**
+ * The entry file that runs a local entry, relative to the conformance
+ * package: an invariant's entries run in its own file, and every capability
+ * claim's in the claims file (`test/registry/entries.ts`). The evaluation
+ * holds every entry id to its owner's prefix, so the id names the file. A
+ * file laid out otherwise leaves its entries refused, not counted.
+ */
+export function entryFileOf(id: string): string {
+  const invariant = /^(I(?:10|[1-9]))\./.exec(id)?.[1];
+  return `test/registry/${invariant ?? 'claims'}.test.ts`;
+}
+
 /** The package whose entry files write shard reports. */
 const SHARD_REPORT_PACKAGE = '@olympus-ai/conformance';
 
@@ -265,8 +277,20 @@ export function localReconciler(options: LocalReconcileOptions = {}): (assertion
       );
     }
     const carrying = carriers.get(assertion.id) ?? [];
-    // Before anything else a report says about the entry: a shard that
-    // carries an entry it was not given is vouching for another shard's work.
+    // Before anything else a report says about the entry. Which file runs an
+    // entry is the registry's to say, not the report's: a report naming
+    // another file for it has relabelled one shard's entry as its own.
+    const file = entryFileOf(assertion.id);
+    const relabelled = carrying.find((c) => c.test.module !== file);
+    if (relabelled !== undefined) {
+      return refuse(
+        'entry-outside-shard',
+        `${assertion.id}: shard ${relabelled.shard.name} reported it from ${relabelled.test.module}, and only ${file} runs it; `
+          + 'a shard vouches only for the entries of the files its job ran',
+      );
+    }
+    // And a shard that carries an entry it was not given is vouching for
+    // another shard's work.
     const outside = assignment === undefined ? undefined : carrying.find((c) => assignment.get(c.shard.name)?.includes(c.test.module) !== true);
     if (outside !== undefined && assignment !== undefined) {
       const given = assignment.get(outside.shard.name);

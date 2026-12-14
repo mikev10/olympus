@@ -12,9 +12,9 @@ import { join } from 'node:path';
 import { runtime } from '../kit/assert.js';
 import type { JobRecord, JobRecords } from '../kit/job-records.js';
 import { PACKAGE_PRODUCERS, producerWorkflowProblems, readWorkflow, shardAssignment, shardProducer, verifyProvenance, type Producer } from '../kit/provenance.js';
-import { localReconciler } from '../kit/reconcile.js';
+import { entryFileOf, localReconciler } from '../kit/reconcile.js';
 import { RUN_REPORT_VERSION, type ShardReport } from '../kit/run-report.js';
-import type { LocalAssertion } from '../kit/types.js';
+import { INVARIANT_IDS, type AssertionId, type InvariantId, type LocalAssertion } from '../kit/types.js';
 import { conformanceRoot, workspaceRoot } from '../kit/workspace.js';
 
 const TREE = '0'.repeat(64);
@@ -35,6 +35,11 @@ function shardReport(name: string, id: string, module: string): ShardReport {
       producedBy: { runId: RUN, runAttempt: 1 },
     },
   };
+}
+
+/** The invariant whose entries a file under `test/registry/` runs, if it is one invariant's. */
+function invariantOf(file: string): InvariantId | undefined {
+  return INVARIANT_IDS.find((id) => file === `test/registry/${id}.test.ts`);
 }
 
 function producingJob(producer: Producer, sha: string, conclusion: string): JobRecord {
@@ -58,7 +63,7 @@ export const R108_I8 = [
   runtime({
     id: 'I8.registry-refuses-entry-outside-its-shard',
     title:
-      "a shard's report vouches only for the entry files the workflow gives its job: one that names an entry from another shard's file, or under a name the workflow gives no files, is refused where the registry is evaluated",
+      "a shard's report vouches only for the entries of the files the workflow gives its job: one that carries another shard's entry, whichever file it names the entry from, or that comes under a name the workflow gives no files, is refused where the registry is evaluated",
     run: () => {
       const { shards, problems } = shardAssignment(readWorkflow(workspaceRoot()));
       if (problems.length > 0) throw new Error(`I8: the workflow's shard assignment does not read whole\n  ${problems.join('\n  ')}`);
@@ -66,18 +71,31 @@ export const R108_I8 = [
       const given = [...shards.values()].flat();
       const ungiven = files.filter((f) => !given.includes(f));
       if (ungiven.length > 0) throw new Error(`I8: no shard is given ${ungiven.join(', ')}, so its entries are refused in CI`);
-      const [[first, firstFiles], [second, secondFiles]] = [...shards] as [[string, readonly string[]], [string, readonly string[]]];
-      const own = firstFiles[0];
-      const other = secondFiles[0];
-      if (own === undefined || other === undefined) throw new Error('I8: the workflow gives a shard no file');
-      const entry = (id: `I4.${string}`): LocalAssertion => runtime({ id, title: 'holds', run: () => undefined });
-      const reconcile = (report: ShardReport, id: `I4.${string}`) => localReconciler({ reports: [report], treeHash: TREE, assignment: shards })(entry(id));
-      if (!reconcile(shardReport(first, 'I4.own', own), 'I4.own').ok) throw new Error(`I8: shard ${first}'s own entry from ${own} was refused`);
-      const forged = reconcile(shardReport(first, 'I4.forged', other), 'I4.forged');
-      if (forged.ok || forged.refusal !== 'entry-outside-shard') {
-        throw new Error(`I8: shard ${first}'s report carried an entry from ${other}, which the workflow gives to shard ${second}, and it was ${forged.ok ? 'counted' : `refused as ${forged.refusal}`}`);
+      // Two shards that are each given an invariant's file: one to report,
+      // one whose entry it tries to vouch for.
+      const withInvariant = [...shards].flatMap(([shard, given]) => {
+        const invariant = given.map(invariantOf).find((id) => id !== undefined);
+        return invariant === undefined ? [] : [{ shard, file: entryFileOf(`${invariant}.x`), invariant }];
+      });
+      const [first, second] = withInvariant;
+      if (first === undefined || second === undefined) throw new Error('I8: the workflow gives fewer than two shards an invariant\'s entry file, so no shard can be shown refused another\'s entry');
+      const entry = (id: AssertionId): LocalAssertion => runtime({ id, title: 'holds', run: () => undefined });
+      const reconcile = (report: ShardReport, id: AssertionId) => localReconciler({ reports: [report], treeHash: TREE, assignment: shards })(entry(id));
+      const ownId: AssertionId = `${first.invariant}.own`;
+      if (!reconcile(shardReport(first.shard, ownId, first.file), ownId).ok) throw new Error(`I8: shard ${first.shard}'s own entry from ${first.file} was refused`);
+      const otherId: AssertionId = `${second.invariant}.other`;
+      // The other shard's entry, named from the other shard's file, and then
+      // relabelled as coming from this shard's own file.
+      for (const module of [second.file, first.file]) {
+        const forged = reconcile(shardReport(first.shard, otherId, module), otherId);
+        if (forged.ok || forged.refusal !== 'entry-outside-shard') {
+          throw new Error(
+            `I8: shard ${first.shard}'s report carried ${otherId}, an entry of ${second.file}, which the workflow gives to shard ${second.shard}, `
+              + `reported from ${module}, and it was ${forged.ok ? 'counted' : `refused as ${forged.refusal}`}`,
+          );
+        }
       }
-      const local = reconcile(shardReport('local', 'I4.local', own), 'I4.local');
+      const local = reconcile(shardReport('local', ownId, first.file), ownId);
       if (local.ok) throw new Error('I8: a report under a name the workflow gives no files was counted');
     },
   }),
