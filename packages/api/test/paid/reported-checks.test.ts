@@ -104,7 +104,7 @@ async function drivenAt(prefix: string, level: 2 | 3, criticNarrowed = true) {
   const pol = draftingPolicy(criticNarrowed);
   const artifacts = { ...ARTIFACTS, acceptanceTests: 'draft' as const, observationPlan: 'draft' as const, specParts: { security: 'security.json', runRequirements: 'run-requirements.json' } };
   const request = runRequest(runId, workspace, components, { policy: pol, artifacts, rubrics: DEFAULT_RUBRICS_DIRECTORY, intent: null });
-  const parsed = parseGraph(JSON.parse(await readFile(join(workspace, 'graph.json'), 'utf8')), { runId, baseCommit: request.baseCommit, workspace });
+  const parsed = parseGraph(JSON.parse(await readFile(join(workspace, 'graph.json'), 'utf8')), { runId, baseCommit: request.baseCommit, workspace, reviewSeats: 1 });
   if (!parsed.ok) throw new Error('R44b: the fixture graph did not parse');
   const admitted = await admitRun({ ...request, approvedCostUsd: worstCaseCost(parsed.graph, pol, ['test-design']).usd });
   if (!admitted.ok) throw new Error(`R44b: the L1 admission was refused as ${admitted.reason}: ${JSON.stringify(admitted)}`);
@@ -113,7 +113,7 @@ async function drivenAt(prefix: string, level: 2 | 3, criticNarrowed = true) {
   drafter.runId = runId;
   const state = await vault.readRunState(runId);
   const record = await readJson<AdmissionRecord>(vault, state.admission);
-  const loaded = await loadLine(vault, components.workspaces, record, state);
+  const loaded = await loadLine(vault, components.workspaces, record, record.policy, state);
   // As `resumeRun` assembles it, with the admitted level read as `level`.
   const ctx: LineContext = {
     run: { ...record.run, requestedLevel: level },

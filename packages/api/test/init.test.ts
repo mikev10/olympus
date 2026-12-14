@@ -74,7 +74,7 @@ describe('the run files init writes', () => {
     // Alone, it has nothing failing on the base: drafted tests supply that.
     expect(parseManifest(stackManifest()).ok).toBe(false);
     expect(INIT_GRAPH.tasks.map((t) => t.station)).toEqual(['build', 'review']);
-    const graph = parseGraph(JSON.parse(JSON.stringify(INIT_GRAPH)), { runId: 'r' as never, baseCommit: 'a'.repeat(40), workspace: '/w' });
+    const graph = parseGraph(JSON.parse(JSON.stringify(INIT_GRAPH)), { runId: 'r' as never, baseCommit: 'a'.repeat(40), workspace: '/w', reviewSeats: 1 });
     expect(graph.ok, JSON.stringify(graph)).toBe(true);
   });
 });

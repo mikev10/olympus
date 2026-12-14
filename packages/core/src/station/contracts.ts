@@ -107,6 +107,39 @@ export function securitySeatId(review: TaskId): TaskId {
   return `${review}${SECURITY_SEAT_SUFFIX}` as TaskId;
 }
 
+/**
+ * The infix of a review panel's later seats, which `parseGraph` derives
+ * beside a review task as `<review>.panel-<n>`, n from 2 (R31). Seat one
+ * keeps the review task's id. A graph may not name an id ending
+ * `.panel-` and digits.
+ */
+export const PANEL_SEAT_INFIX = '.panel-';
+
+const PANEL_SEAT = /^(.+)\.panel-([0-9]+)$/u;
+
+/** Panel seat `seat` (2 or more) beside review task `review`. */
+export function panelSeatId(review: TaskId, seat: number): TaskId {
+  if (!Number.isSafeInteger(seat) || seat < 2) throw new Error(`station contracts: panel seat ${String(seat)} is not a later seat; seat one is the review task itself`);
+  return `${review}${PANEL_SEAT_INFIX}${String(seat)}` as TaskId;
+}
+
+/** Whether `id` has the form of a panel seat's id, compared without case as task ids are (D-R106-03). */
+export function isPanelSeatId(id: string): boolean {
+  return PANEL_SEAT.test(id.toLowerCase());
+}
+
+/**
+ * Which seat of its panel a review-station task fills, from 1, and the
+ * review task the panel belongs to: a derived later seat names both in its
+ * id; any other review task is seat one of its own panel.
+ */
+export function panelSeatOf(task: { readonly id: TaskId; readonly station: StationId }): { readonly review: TaskId; readonly seat: number } | null {
+  if (task.station !== 'review' || isSecuritySeat(task)) return null;
+  const match = PANEL_SEAT.exec(task.id);
+  if (match === null) return { review: task.id, seat: 1 };
+  return { review: match[1] as TaskId, seat: Number(match[2]) };
+}
+
 /** Whether `task` is a security seat `parseGraph` derived, rather than a review task the graph named. */
 export function isSecuritySeat(task: { readonly id: TaskId; readonly station: StationId }): boolean {
   return task.station === 'review' && task.id.endsWith(SECURITY_SEAT_SUFFIX);
@@ -358,7 +391,8 @@ export function contractTableProblems(table: StationContractTable): ContractProb
     const gate = c.exitGate as { requiredChecks?: unknown; requiresPanel?: unknown; approval?: unknown } | undefined;
     if (!Array.isArray(gate?.requiredChecks)) report(station, 'exitGate.requiredChecks is not a list');
     if (!isApprovalOutcome(gate?.approval)) report(station, `exitGate.approval '${String(gate?.approval)}' is not an approval outcome`);
-    if (gate?.requiresPanel !== false && M1_STATIONS.includes(station)) {
+    // A panel is of the review seat (A-R31-03); at any other station the line runs, nothing seats one.
+    if (gate?.requiresPanel !== false && !(station === 'review' && gate?.requiresPanel === true) && M1_STATIONS.includes(station)) {
       report(station, 'requires a review panel, and M1 has none; a panel of one reviewer is not a panel');
     }
   }

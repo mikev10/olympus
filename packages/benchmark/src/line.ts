@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { cp, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { buildGraph, containerUser, parseGraph, DEFAULT_LIMITS, localWorkspaceStore, startRun, worstCaseCost, type AdmissionReadiness, type ContainerUser, type GraphBinding, type RunOutcome, type RunRequest } from '@olympus-ai/api';
+import { buildGraph, containerUser, parseGraph, DEFAULT_LIMITS, localWorkspaceStore, reviewSeatsOf, startRun, worstCaseCost, type AdmissionReadiness, type ContainerUser, type GraphBinding, type RunOutcome, type RunRequest } from '@olympus-ai/api';
 import { DEFAULT_ROLES_DIRECTORY } from '@olympus-ai/compiler';
 import {
   StrictPolicyEngine,
@@ -251,7 +251,7 @@ export async function throughTheLine(bench: Bench, corpus: Corpus, item: Item, a
   const policy = benchPolicy(policyOf);
   const runId = name as RunId;
   // Bound as admission binds it, so the security seat it derives is in the figure (R9).
-  const graph = boundGraph(JSON.parse(await readFile(join(repository, ARTIFACTS.taskGraph), 'utf8')), { runId, baseCommit: source.commit, workspace: repository });
+  const graph = boundGraph(JSON.parse(await readFile(join(repository, ARTIFACTS.taskGraph), 'utf8')), { runId, baseCommit: source.commit, workspace: repository, reviewSeats: reviewSeatsOf(policy) });
   const outcome = await startRun({
     runId,
     baseCommit: source.commit,

@@ -1,3 +1,4 @@
+import { R31_ASSERTIONS } from './panel.js';
 import type { AutonomyLevel, RunId, StationId } from '@olympus-ai/core';
 import { compileError, compileOk, external, runtime } from '../kit/assert.js';
 import { ADAPTER_REFUSAL_REFUSES_L3_END_TO_END, UNANALYSED_TESTS_ESCALATE_THE_APPROVAL, UNSAFE_DECLARATION_SURVIVES_COMPOSITION } from './composition.js';
@@ -89,6 +90,8 @@ const CONTENDERS = 8;
 export const I5: InvariantEntry = {
   title: INVARIANTS.I5,
   assertions: [
+    // R31: the review panel.
+    ...R31_ASSERTIONS.I5,
     // R53: the image every driver call ran in, by content (A-R53-01).
     ...R53_I5,
     // R24: the target repository's instructions as granted context.

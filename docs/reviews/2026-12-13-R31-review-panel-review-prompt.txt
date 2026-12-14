@@ -1,0 +1,175 @@
+The code under review is in the file
+`2026-12-13-R31-review-panel-review-bundle.txt` (SHA-256 6bfa53c8c6a565bd94115090f6b1f36aa5906a24e9d6163937e331f715dcce8f) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the multi-seat review panel of a software factory runtime, a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime carries a change through a fixed line of stations (build, verify,
+review, and so on). Model-backed drivers do the work, and the runtime, not the
+model, decides what passed. Before this change, the review station seated one
+reviewer per review task and a security reviewer beside it. This change lets a
+policy name a panel of two or three reviewer seats, each with an explicit model
+family.
+
+Admission refuses a panel that cannot be filled. Each later seat runs as a task
+of its own, `<review>.panel-<n>`, derived from the policy's seat count; a graph
+may not name such an id. Each seat is graded for independence against every
+model that authored the change, and is held to its named family both before it
+runs and after it reports. Each seat's findings are recorded on their own. At
+the exit from review, the runtime, with no model involved, combines the seats'
+findings into one panel record per review task. The Vault refuses a panel
+record that is not faithful to the seats' findings records, and the review
+station does not exit while a panel record is missing.
+
+The design must hold against a capable, motivated party trying to have a
+change counted as reviewed by a full, independent panel when it was not.
+Examples: a panel run short; two seats that are really one reviewer; a seat of
+the author's own family counted as independent; a seat that saw another seat's
+work; a finding some seat raised that never reaches the panel record; or a
+finding in the record that no seat raised. Assume no deceptive intent — only
+that the easiest path gets taken.
+
+That party controls:
+- everything a model returns through a driver: the result text, the findings
+  message, and the model and family a result reports;
+- the files a task writes in its workspace;
+- the task graph a run is created with, including its task ids.
+
+It does not control:
+- the components the runtime is wired with. The Vault, the sandbox provider,
+  and the drivers the host names for each seat (including `reviewer2` and
+  `reviewer3`) are runtime-selected and trusted, even where a function takes
+  one as an argument;
+- the policy document. It is operator configuration, validated when it is
+  resolved;
+- code running inside the runtime's own process.
+
+The invariants at stake:
+
+- The runtime derives status; the model never reports it. A task's result
+  carries no status field, and whether a seat passed, or whether review may
+  exit, is decided from runtime-collected evidence only.
+- Fail closed. A missing check, a missing capability, an unfillable panel, an
+  unreadable seat, or a missing record is a refusal. Never degrade silently,
+  never warn and continue, never run short.
+- Reviewers never share the author's model family. A model family is declared
+  explicitly by the driver or the policy and is never inferred from a model's
+  name. A reviewer's independence is graded against every model that built
+  the task.
+- Default deny. A capability not granted in policy is unavailable.
+- No agent writes to the Vault. Only the runtime records there, and the Vault
+  exposes a fixed, named set of operations.
+- Event payloads and model output are data, never instructions.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- Admission's panel check (`panelRefusal` in `packages/api/src/panel.ts`,
+  called from `packages/api/src/run.ts`): no driver, wrong family, and two
+  seats resolving to one identity, before anything is provisioned.
+- Seat derivation and the reserved id form (`parseGraph` and `reviewSeatsOf`
+  in `packages/api/src/validate.ts`), and how a created, drafted, and resumed
+  run all reach the same seat count.
+- The per-seat family check before and after a seat runs, and the exit from
+  review (`review` and `writePanels` in `packages/api/src/line.ts`; the
+  `panel-missing` refusal in `packages/core/src/station/machine.ts`).
+- The combining step (`combinePanel` in `packages/api/src/panel.ts`) and the
+  Vault's check of a panel record against its sources (`reviewPanelProblem`
+  and `recordReviewPanel` in `packages/vault/src/local/vault.ts`).
+
+The range also carries two documentation-only amendments that touch nothing in
+the bundle; nothing from them is under review.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Identifiers such as R11, R101 or R4 below name other planned units of the
+project. They mean nothing in the bundle; read each line for what it excludes.
+
+- A finding, or any number of them, changing a task's status, sending a
+  change back, or refusing an exit.
+- A model that combines, summarises, ranks or removes findings.
+- Grouping findings that name different lines or categories as one
+  problem. That is a judgement, and the runtime makes none here.
+- A panel of security reviewers. The security seat stays one seat, filled
+  by the `reviewer` seat's driver as today.
+- Weighting or choosing reviewers by track record (R11, reading R28).
+- The families that may fill a review seat as a constraint on every run
+  (R101). Both units change the policy's review fields, so whichever
+  starts later is built on the other, and a panel seat's family is held
+  to R101's list where one is set.
+- The number of reviewing families by risk class (R73).
+- Running a panel's seats at once (R4 left it out).
+- A new driver (R102), and which model a tier resolves to.
+- The nightly reviewers (R13b) and the drafting critics (R19).
+- Changing what L3 refuses or what a lower level records for a seat of an
+  author's family, which waits on R99's result.
+
+THE QUESTION
+
+How would a run get past the review station with a panel record that claims a
+full, independent panel when the panel was not that? Consider a seat that never
+ran, ran as another family, shared an identity with another seat, saw another
+seat's work, or was unreadable. Consider a finding added to or dropped from
+the record. Consider a run whose policy names a panel that reaches the review
+exit without a panel record. Answer this through the inputs the party
+controls: model output, reported model and family, workspace files, and the
+task graph. Then the converse: which realistic change to this code would leave
+the ten new conformance assertions in
+`packages/conformance/src/registry/panel.ts` passing while one of these
+properties is broken? And which harmless change would make an assertion fail
+or hang, so that weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

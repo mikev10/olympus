@@ -97,7 +97,7 @@ beforeAll(async () => {
   const { parseGraph, worstCaseCost } = await import('../../src/index.js');
   const { readFile } = await import('node:fs/promises');
   // Bound as admission binds it, so the security seat it derives is in the figure (R9).
-  const graph = parseGraph(JSON.parse(await readFile(join(repository, ARTIFACTS.taskGraph), 'utf8')), { runId, baseCommit: request.baseCommit, workspace: request.workspace });
+  const graph = parseGraph(JSON.parse(await readFile(join(repository, ARTIFACTS.taskGraph), 'utf8')), { runId, baseCommit: request.baseCommit, workspace: request.workspace, reviewSeats: 1 });
   if (!graph.ok) throw new Error(`the paid line's graph does not parse: ${JSON.stringify(graph.problems)}`);
   outcome = await startRun({ ...request, approvedCostUsd: worstCaseCost(graph.graph, request.policy).usd });
   state = await components.vault.readRunState(runId);
