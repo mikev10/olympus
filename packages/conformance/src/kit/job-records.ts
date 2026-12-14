@@ -67,6 +67,14 @@ export interface JobRecord {
   readonly name: string;
   readonly runAttempt: number;
   readonly status: string;
+  /**
+   * When it started and finished. A re-run of failed jobs lists every job
+   * that had passed again, under the new attempt and a new id, with the same
+   * two times and the same steps and none of its annotations; the two times
+   * are how a copy is told from the job that ran (`provenance.ts`).
+   */
+  readonly startedAt: string | null;
+  readonly completedAt: string | null;
   readonly steps: readonly StepRecord[];
   readonly reports: readonly HandedOver[];
 }
@@ -188,6 +196,8 @@ export async function readRun(get: Get, repository: string, runId: string): Prom
     const runAttempt = field(job, 'run_attempt');
     const status = field(job, 'status');
     const steps = field(job, 'steps');
+    const startedAt = field(job, 'started_at');
+    const completedAt = field(job, 'completed_at');
     if (typeof id !== 'number' || typeof name !== 'string' || typeof runAttempt !== 'number' || typeof status !== 'string') {
       throw new Error(`job-records: run ${runId} lists a job without an id, a name, an attempt, or a status`);
     }
@@ -198,7 +208,16 @@ export async function readRun(get: Get, repository: string, runId: string): Prom
     });
     // A job still running has written no record yet that the evaluation reads.
     const reports = status === 'completed' ? handedOverIn(await paged(get, `/repos/${repository}/check-runs/${String(id)}/annotations`, undefined)) : [];
-    jobs.push({ id, name, runAttempt, status, steps: stepRecords, reports });
+    jobs.push({
+      id,
+      name,
+      runAttempt,
+      status,
+      startedAt: typeof startedAt === 'string' ? startedAt : null,
+      completedAt: typeof completedAt === 'string' ? completedAt : null,
+      steps: stepRecords,
+      reports,
+    });
   }
   return { runId, path: typeof path === 'string' ? path : '', sameRepository: typeof repo === 'number' && repo === head, jobs };
 }

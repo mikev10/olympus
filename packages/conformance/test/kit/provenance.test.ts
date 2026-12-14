@@ -83,7 +83,8 @@ const ASSIGNMENT: ReadonlyMap<string, readonly string[]> = new Map([
 ]);
 
 function job(name: string, overrides: Partial<JobRecord> = {}): JobRecord {
-  return { id: 1, name, runAttempt: 1, status: 'completed', steps: [], reports: [], ...overrides };
+  const id = overrides.id ?? 1;
+  return { id, name, runAttempt: 1, status: 'completed', startedAt: `t${String(id)}`, completedAt: `u${String(id)}`, steps: [], reports: [], ...overrides };
 }
 
 function run(runId: string, jobs: readonly JobRecord[], overrides: Partial<RunRecord> = {}): RunRecord {
@@ -201,6 +202,16 @@ describe('verifyProvenance', () => {
     const second = producing(SHARD_4, SHA, { id: 2, runAttempt: 2 });
     expect(verify(records([run(RUN, [first, second])]), { runId: RUN, runAttempt: 2 })).toMatchObject({ ok: true });
     expect(verify(records([run(RUN, [second, first])]), { runId: RUN, runAttempt: 1 })).toMatchObject({ ok: false, refusal: 'producer-unbound' });
+  });
+
+  test('a re-run of failed jobs lists a passed job again without its annotations, and the job that ran is the one bound', () => {
+    // As run 49212225940 shows: attempt 2 lists the attempt-1 job under a new id, same times and steps, no annotations.
+    const ran = producing(SHARD_4, SHA, { id: 1, startedAt: 's', completedAt: 'c' });
+    const copy = job(SHARD_4.job, { id: 2, runAttempt: 2, startedAt: 's', completedAt: 'c', steps: ran.steps });
+    expect(verify(records([run(RUN, [ran, copy])]))).toMatchObject({ ok: true, restsOn: containing('attempt 1') });
+    expect(verify(records([run(RUN, [ran, copy])]), { runId: RUN, runAttempt: 2 })).toMatchObject({ ok: true });
+    const rerun = job(SHARD_4.job, { id: 3, runAttempt: 2, startedAt: 's2', completedAt: 'c2', steps: ran.steps });
+    expect(verify(records([run(RUN, [ran, rerun])]))).toMatchObject({ ok: false, refusal: 'hand-over-unbound' });
   });
 
   test('a report that names no producing run is refused', () => {
@@ -360,7 +371,7 @@ describe('the records', () => {
       calls.push(path);
       if (/\/actions\/runs\/\d+$/u.test(path)) return { path: '.github/workflows/ci.yml', repository: { id: 5 }, head_repository: { id: path.includes(EARLIER) ? 6 : 5 } };
       if (path.includes('/jobs?')) {
-        return { jobs: [{ id: 11, name: 'registry entries (shard-1)', run_attempt: 1, status: 'completed', steps: [{ name: 'Registry entries', conclusion: 'success' }] }, { id: 12, name: 'conformance registry', run_attempt: 1, status: 'in_progress', steps: [] }] };
+        return { jobs: [{ id: 11, name: 'registry entries (shard-1)', run_attempt: 1, status: 'completed', started_at: 'a', completed_at: 'b', steps: [{ name: 'Registry entries', conclusion: 'success' }] }, { id: 12, name: 'conformance registry', run_attempt: 1, status: 'in_progress', steps: [] }] };
       }
       if (path.includes('/check-runs/11/annotations')) return [{ annotation_level: 'notice', title: REPORT_ANNOTATION_TITLE, message: `registry-shard-shard-1 sha256=${SHA}` }];
       throw new Error(`unexpected ${path}`);
@@ -368,7 +379,7 @@ describe('the records', () => {
     const read = await readJobRecords(get, 'o/r', RUN, true, [EARLIER, RUN]);
     expect(read.fork).toBe(true);
     expect(read.runs.map((r) => [r.runId, r.sameRepository])).toEqual([[RUN, true], [EARLIER, false]]);
-    expect(read.runs[0]?.jobs[0]).toEqual({ id: 11, name: 'registry entries (shard-1)', runAttempt: 1, status: 'completed', steps: [{ name: 'Registry entries', conclusion: 'success' }], reports: [{ artifact: 'registry-shard-shard-1', sha256: SHA }] });
+    expect(read.runs[0]?.jobs[0]).toEqual({ id: 11, name: 'registry entries (shard-1)', runAttempt: 1, status: 'completed', startedAt: 'a', completedAt: 'b', steps: [{ name: 'Registry entries', conclusion: 'success' }], reports: [{ artifact: 'registry-shard-shard-1', sha256: SHA }] });
     expect(calls.some((c) => c.includes('/check-runs/12/'))).toBe(false);
   });
 

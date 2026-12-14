@@ -43,6 +43,8 @@ function producingJob(producer: Producer, sha: string, conclusion: string): JobR
     name: producer.job,
     runAttempt: 1,
     status: 'completed',
+    startedAt: '2026-12-14T00:00:00Z',
+    completedAt: '2026-12-14T00:01:00Z',
     steps: [{ name: producer.step, conclusion }],
     reports: [{ artifact: producer.artifact, sha256: sha }],
   };

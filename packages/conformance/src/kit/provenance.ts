@@ -93,11 +93,25 @@ export function readJobRecordsFile(conformanceDir: string): JobRecords | undefin
   return parsed as JobRecords;
 }
 
-/** The latest attempt of the job of this name that completed in the run; undefined when none did. */
-function latestJob(run: RunRecord, name: string): JobRecord | undefined {
+/**
+ * The job that ran, for a job a re-run copied: re-running failed jobs lists
+ * each job that had passed again, under the new attempt, with its times and
+ * steps and without its annotations. A job of the same name in an earlier
+ * attempt with the same start and finish is the one that ran.
+ */
+function original(run: RunRecord, job: JobRecord): JobRecord {
+  if (job.startedAt === null || job.completedAt === null) return job;
   return run.jobs
+    .filter((j) => j.name === job.name && j.startedAt === job.startedAt && j.completedAt === job.completedAt)
+    .reduce((first, j) => (j.runAttempt < first.runAttempt ? j : first), job);
+}
+
+/** The job that ran for the latest attempt of this name that completed in the run; undefined when none did. */
+function latestJob(run: RunRecord, name: string): JobRecord | undefined {
+  const latest = run.jobs
     .filter((job) => job.name === name && job.status === 'completed')
     .reduce<JobRecord | undefined>((best, job) => (best === undefined || job.runAttempt > best.runAttempt ? job : best), undefined);
+  return latest === undefined ? undefined : original(run, latest);
 }
 
 /** The distinct digests the job's annotations name for the artifact. */
@@ -144,7 +158,8 @@ export function verifyProvenance(
   if (run.runId !== records.runId && !run.sameRepository) {
     return refuse('producer-unbound', `names run ${run.runId}, a fork's run, which executed the fork's own workflow file`);
   }
-  const job = run.jobs.find((j) => j.name === producer.job && j.runAttempt === producedBy.runAttempt && j.status === 'completed');
+  const listed = run.jobs.find((j) => j.name === producer.job && j.runAttempt === producedBy.runAttempt && j.status === 'completed');
+  const job = listed === undefined ? undefined : original(run, listed);
   if (job === undefined) {
     return refuse('producer-unbound', `names run ${run.runId} attempt ${String(producedBy.runAttempt)}, which has no completed job named '${producer.job}'`);
   }
