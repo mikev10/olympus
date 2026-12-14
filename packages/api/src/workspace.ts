@@ -25,8 +25,10 @@
  * a review view (ro). The base, the start copies, and the store's root are
  * never mounted anywhere.
  */
-import { createHash } from 'node:crypto';
-import { copyFile, cp, lstat, mkdir, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import type { Dirent } from 'node:fs';
+import { copyFile, cp, lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { diffTrees, hashRegularFile, isDependencyTree, isToolCache, walkTree, type WalkOptions } from '@olympus-ai/adapters';
 import type { DraftSeat, DraftStation, RunId, TaskId } from '@olympus-ai/core';
@@ -328,9 +330,287 @@ function reasonOf(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/^readiness: /u, '');
 }
 
-/** Removes everything the store holds for a run. For a run refused after its base was taken, so a refusal leaves nothing behind. */
-export async function discardRun(store: WorkspaceStore, runId: RunId): Promise<void> {
-  await rm(runDir(store, runId), { recursive: true, force: true });
+/**
+ * A run's directory, or what was moved aside of it, that a removal could not
+ * take: where it is, why, and what removes it, the service's start-up or only
+ * a person (R109, #431).
+ */
+export interface LeftBehind {
+  readonly directory: string;
+  readonly reason: string;
+  readonly retried: 'at-host-start' | 'by-hand';
+}
+
+/**
+ * Where a discard moves a run's directory before removing it, and records one
+ * it could not move. The name opens with a dot, which no run id does, so no
+ * run, admitted or being admitted, ever has a directory here (D-R109-04).
+ */
+function discardedPath(store: WorkspaceStore): string {
+  return join(store.root, '.discarded');
+}
+
+/** A rename or a removal is tried this many times, waiting a little longer each time: a file held open on Windows is often let go in that time. */
+const ATTEMPTS = 5;
+const RETRY_DELAY_MS = 100;
+/** What a held file or a busy file table answers; worth waiting on. Node's own retry of a removal waits on the same codes, and EACCES. */
+const TRANSIENT = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY', 'EMFILE', 'ENFILE']);
+
+function codeOf(error: unknown): string | undefined {
+  return typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+}
+
+/**
+ * The directory at `from`, moved to `to`, only while it is the one `taken`
+ * names, retried while it is held: `moved`, or `not-taken` where what is at
+ * `from` is not that directory, or nothing is. The identity is read again
+ * before every attempt, and what was moved is read after it; a directory made
+ * at `from` between the read and the move is put back (codex-1, codex-2,
+ * gemini-1). Throws the last error where it stays held.
+ */
+async function movedIfTaken(from: string, to: string, taken: Taken): Promise<'moved' | 'not-taken'> {
+  for (let attempt = 1; ; attempt += 1) {
+    if (!(await isTaken(from, taken))) return 'not-taken';
+    try {
+      await rename(from, to);
+    } catch (error) {
+      const code = codeOf(error);
+      if (code === 'ENOENT' && !(await present(from))) return 'not-taken';
+      if (attempt >= ATTEMPTS || code === undefined || !TRANSIENT.has(code)) throw error;
+      await delay(RETRY_DELAY_MS * attempt);
+      continue;
+    }
+    if (await isTaken(to, taken)) return 'moved';
+    // Not the directory taken: one made since, under the same run id. It goes back where it was made.
+    try {
+      await rename(to, from);
+    } catch (error) {
+      // Kept from the start-up's sweep, which removes every other directory here, and named for a person.
+      await writeFile(`${to}${KEPT}`, '', { flag: 'wx', mode: 0o600 }).catch(() => undefined);
+      throw new NotPutBack(to, from, error);
+    }
+    return 'not-taken';
+  }
+}
+
+/** Beside a directory under `.discarded/` that is not a discard's: the start-up's sweep leaves it for a person. */
+const KEPT = '.kept';
+
+/** A directory made since under the run id, moved aside by a discard or the start-up and not put back. */
+class NotPutBack extends Error {
+  constructor(readonly directory: string, from: string, cause: unknown) {
+    super(`a directory made at ${from} after its discard was moved here and could not be put back: ${reasonOf(cause)}`, { cause });
+  }
+}
+
+/** What is left where a move failed: a directory not put back, for a person; else the run's own directory, for `retried`. */
+function leftBy(error: unknown, dir: string, retried: LeftBehind['retried']): LeftBehind {
+  if (error instanceof NotPutBack) return { directory: error.directory, reason: error.message, retried: 'by-hand' };
+  return { directory: dir, reason: reasonOf(error), retried };
+}
+
+/** Removes `path`, with Node's own retry while it is held; why it could not, or null. */
+async function removed(path: string): Promise<string | null> {
+  try {
+    await rm(path, { recursive: true, force: true, maxRetries: ATTEMPTS, retryDelay: RETRY_DELAY_MS });
+    return null;
+  } catch (error) {
+    return reasonOf(error);
+  }
+}
+
+/** Which directory is at a path: its device and inode, and when it was made, or null where nothing is. One made later under the same name differs. */
+export interface Identity {
+  readonly dev: string;
+  readonly ino: string;
+  readonly birthtime: string;
+}
+
+async function identityOf(path: string): Promise<Identity | null> {
+  try {
+    const facts = await lstat(path, { bigint: true });
+    if (!facts.isDirectory()) return null;
+    return { dev: String(facts.dev), ino: String(facts.ino), birthtime: String(facts.birthtimeNs) };
+  } catch (error) {
+    if (codeOf(error) === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+/**
+ * Whether an identity can tell one directory from another made later under
+ * the same name. A file system that keeps no birth time reports 0, leaving
+ * device and inode, which are reused (gemini-2).
+ */
+function provable(identity: Identity): boolean {
+  return identity.birthtime !== '0';
+}
+
+function sameIdentity(a: Identity | null, b: Identity): boolean {
+  return a !== null && a.dev === b.dev && a.ino === b.ino && a.birthtime === b.birthtime;
+}
+
+/**
+ * What admission made in the store for a run, read the moment it takes the
+ * base: the run's directory and its base, each null where there was none.
+ * Only the directory this names is a discard's to move (codex-1, gemini-1).
+ */
+export interface Taken {
+  readonly directory: Identity | null;
+  readonly base: Identity | null;
+}
+
+/** What is at the run's directory and its base now, as admission records it when it takes the base. */
+export async function takenAt(store: WorkspaceStore, runId: RunId): Promise<Taken> {
+  return { directory: await identityOf(runDir(store, runId)), base: await identityOf(basePath(store, runId)) };
+}
+
+/** Whether the directory at `dir` is the one `taken` names, and its base, where `taken` names one, is still in it. */
+async function isTaken(dir: string, taken: Taken): Promise<boolean> {
+  if (taken.directory === null || !sameIdentity(await identityOf(dir), taken.directory)) return false;
+  return taken.base === null || sameIdentity(await identityOf(join(dir, 'base')), taken.base);
+}
+
+/** The record a discard leaves of a run's directory it could not move: the run, and which directory and which base it was (D-R109-04). */
+interface DiscardMark {
+  readonly runId: string;
+  readonly directory: Identity;
+  readonly base: Identity;
+}
+
+/** A run id as admission admits one: it names one directory under the store's root and may not leave it (`validate.ts`). */
+const RUN_DIRECTORY = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
+
+function isIdentity(value: unknown): value is Identity {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.dev === 'string' && typeof v.ino === 'string' && typeof v.birthtime === 'string';
+}
+
+function isMark(value: unknown): value is DiscardMark {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.runId === 'string' && RUN_DIRECTORY.test(v.runId) && isIdentity(v.directory) && isIdentity(v.base) && provable(v.directory) && provable(v.base);
+}
+
+/**
+ * Records the run's directory, and its base, for the service's start-up to
+ * remove. What is recorded is what admission took, never what is at the path
+ * after the failure, and only while the path still holds it, its base in it:
+ * while the base is there no other admission of the run id can take the
+ * directory (`BaseExists`), and the start-up takes only the directory the
+ * record names.
+ */
+async function markLeft(store: WorkspaceStore, runId: RunId, aside: string, taken: Taken): Promise<boolean> {
+  try {
+    const { directory, base } = taken;
+    if (directory === null || base === null || !provable(directory) || !provable(base)) return false;
+    if (!(await isTaken(runDir(store, runId), taken))) return false;
+    const mark: DiscardMark = { runId, directory, base };
+    await writeFile(`${aside}.json`, JSON.stringify(mark), { flag: 'wx', mode: 0o600 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Removes what admission made in the store for a run, as `taken` names it.
+ * For a run refused, or failed, after its base was taken, so admission leaves
+ * nothing behind; a directory made since under the same run id is not its
+ * to remove, and is left as it is (codex-1, gemini-1).
+ *
+ * The directory is first moved aside whole, and then removed (D-R109-04). A
+ * rename is all or nothing: until it succeeds the run's directory is as it
+ * was, its base in it, so another admission of the same id is refused rather
+ * than given part of one; once it has, every retry touches only the copy,
+ * which no run can name. Never throws: what could not be removed is returned,
+ * so the caller can say so beside the outcome it was returning, never in
+ * place of it (D-R109-05). Where admission could not say what it took
+ * (`null`), nothing is moved and a directory there is named for a person.
+ */
+export async function discardRun(store: WorkspaceStore, runId: RunId, taken: Taken | null): Promise<LeftBehind | null> {
+  const dir = runDir(store, runId);
+  if (taken === null) {
+    return (await present(dir)) ? { directory: dir, reason: 'which directory admission made could not be read', retried: 'by-hand' } : null;
+  }
+  if (taken.directory === null || !(await isTaken(dir, taken).catch(() => true))) return null;
+  const aside = join(discardedPath(store), `${runId}.${randomUUID()}`);
+  try {
+    await mkdir(discardedPath(store), { recursive: true, mode: 0o700 });
+    if ((await movedIfTaken(dir, aside, taken)) === 'not-taken') return null;
+  } catch (error) {
+    if (error instanceof NotPutBack) return leftBy(error, dir, 'by-hand');
+    const reason = reasonOf(error);
+    if (await markLeft(store, runId, aside, taken)) return { directory: dir, reason, retried: 'at-host-start' };
+    // Not recorded: either the directory is no longer the one taken, and so not this discard's, or no record could be made.
+    return (await isTaken(dir, taken).catch(() => true)) ? { directory: dir, reason, retried: 'by-hand' } : null;
+  }
+  const reason = await removed(aside);
+  return reason === null ? null : { directory: aside, reason, retried: 'at-host-start' };
+}
+
+/**
+ * What a discard could not remove, removed: run by the service as it starts
+ * (R109, #431). It takes only what a discard left. Each copy a discard moved
+ * aside, which no run can name; and each run directory a discard recorded,
+ * where the directory and its base are still the ones recorded, so one made
+ * since under the same run id, by an admission in flight or a run admitted, is
+ * never taken for it. Returns what still could not be removed.
+ */
+export async function removeDiscarded(store: WorkspaceStore): Promise<LeftBehind[]> {
+  const dir = discardedPath(store);
+  const left: LeftBehind[] = [];
+  const entries = async (): Promise<Dirent[] | null> => {
+    try {
+      return await readdir(dir, { withFileTypes: true });
+    } catch (error) {
+      if (codeOf(error) !== 'ENOENT') left.push({ directory: dir, reason: reasonOf(error), retried: 'by-hand' });
+      return null;
+    }
+  };
+  const marks = await entries();
+  if (marks === null) return left;
+  // Each recorded directory first: one still as recorded is moved in beside the copies, and removed with them.
+  for (const entry of marks) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+    const taken = await takeMarked(store, join(dir, entry.name));
+    if (taken !== null) left.push(taken);
+  }
+  const now = (await entries()) ?? [];
+  const kept = new Set(now.filter((entry) => entry.isFile() && entry.name.endsWith(KEPT)).map((entry) => entry.name.slice(0, -KEPT.length)));
+  for (const entry of now) {
+    if (!entry.isDirectory()) continue;
+    const copy = join(dir, entry.name);
+    if (kept.has(entry.name)) {
+      left.push({ directory: copy, reason: 'a directory made under its run id after a discard, moved here and not put back', retried: 'by-hand' });
+      continue;
+    }
+    const reason = await removed(copy);
+    if (reason !== null) left.push({ directory: copy, reason, retried: 'at-host-start' });
+  }
+  return left;
+}
+
+async function takeMarked(store: WorkspaceStore, markPath: string): Promise<LeftBehind | null> {
+  let mark: unknown;
+  try {
+    mark = JSON.parse(await readFile(markPath, 'utf8'));
+  } catch (error) {
+    return { directory: markPath, reason: `the record of a discard that failed could not be read: ${reasonOf(error)}`, retried: 'by-hand' };
+  }
+  if (!isMark(mark)) return { directory: markPath, reason: 'the record of a discard that failed is not one a discard writes', retried: 'by-hand' };
+  const runId = mark.runId as RunId;
+  const dir = runDir(store, runId);
+  try {
+    // Not as recorded: the directory the discard left is gone, and whatever is there now is not its to remove.
+    await movedIfTaken(dir, markPath.slice(0, -'.json'.length), mark);
+  } catch (error) {
+    return leftBy(error, dir, 'at-host-start');
+  }
+  // A record that cannot be removed now is named, and the start-up goes on to the rest (codex-5, gemini-3).
+  const reason = await removed(markPath);
+  return reason === null ? null : { directory: markPath, reason, retried: 'at-host-start' };
 }
 
 /**

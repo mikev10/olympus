@@ -39,6 +39,7 @@ import { INDETERMINATE_PROBE_LOWERS, UNSUPPORTED_STACK_REFUSES, REFUSAL_NAMES_TH
 import { R20_I5 } from './roles.js';
 import { R13A_I5, R84_NIGHTLY_I5 } from './nightly.js';
 import { R87_I5 } from './audit-egress.js';
+import { R107_I5 } from './audit-requests.js';
 import { R34_I5 } from './install.js';
 import { R62_I5 } from './install-reuse.js';
 import { R43_I5 } from './readiness-install.js';
@@ -55,6 +56,7 @@ import { R97_I5 } from './admission-reads.js';
 import { R103_I5 } from './admission-bounds.js';
 import { R104_I5 } from './base-reads.js';
 import { R106_I5 } from './task-ids.js';
+import { R109_I5 } from './late-admission.js';
 import { R55_I5, R65_I5 } from './startup-key.js';
 import { R29_I5, R69_I5 } from './stacks.js';
 import { R25_ASSERTIONS } from './property.js';
@@ -138,6 +140,7 @@ export const I5: InvariantEntry = {
     ...R104_I5,
     // R106: a task's id and role are held to an alphabet at admission.
     ...R106_I5,
+    ...R109_I5,
     ...R55_I5,
     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
     ...R65_I5,
@@ -167,6 +170,8 @@ export const I5: InvariantEntry = {
     ...R84_NIGHTLY_I5,
     // R87: an audit's sandbox asks its advisory host for the advisories and for nothing else.
     ...R87_I5,
+    // R107: and by path, before its answer and after it, against a stand-in under the host's own name.
+    ...R107_I5,
     ...R40_I5,
     ...R8A_I5,
     ...R8B_I5,
