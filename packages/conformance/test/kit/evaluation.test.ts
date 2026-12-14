@@ -264,6 +264,13 @@ describe('the registry evaluation loads no application code', () => {
       expect(withJob(steps().replace('    permissions:\n      contents: read\n      actions: read\n      checks: read\n', '    permissions: write-all\n'))).toEqual([
         'the `registry` job sets `permissions: write-all`, where it may list only read permissions',
       ]);
+      // codex-6, gemini-5b: a permission dropped, or the whole block, is a problem as an added one is.
+      expect(withJob(steps().replace('      checks: read\n', ''))).toEqual([
+        'the `registry` job does not grant `checks: read`, and it must hold exactly contents: read, actions: read, checks: read',
+      ]);
+      expect(withJob(steps().replace('    permissions:\n      contents: read\n      actions: read\n      checks: read\n', ''))).toEqual([
+        "the `registry` job lists no permissions, so it takes the workflow's, and it must hold exactly contents: read, actions: read, checks: read",
+      ]);
     });
 
     test('the file the records step runs loads only Node\'s own modules (R108)', () => {

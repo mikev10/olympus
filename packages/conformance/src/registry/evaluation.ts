@@ -413,8 +413,19 @@ function workflowProblems(workflowFile: string): string[] {
       problems.push(`${job} holds a line this check cannot read: ${line.trim()}`);
     }
   }
+  const allowed = [...PERMISSIONS].map(([k, v]) => `${k}: ${v}`).join(', ');
   for (const [key, value] of permissions) {
-    if (PERMISSIONS.get(key) !== value) problems.push(`${job} grants \`${key}: ${value}\`, and it may hold only ${[...PERMISSIONS].map(([k, v]) => `${k}: ${v}`).join(', ')}`);
+    if (PERMISSIONS.get(key) !== value) problems.push(`${job} grants \`${key}: ${value}\`, and it may hold only ${allowed}`);
+  }
+  // Exactly, both ways (codex-6, gemini-5b): a job that lists none takes the
+  // workflow's, and one that drops a read cannot gather the records.
+  // A scalar `permissions:` is already a problem above.
+  if (permissions.size === 0) {
+    if (!problems.some((p) => p.startsWith(`${job} sets \`permissions: `))) problems.push(`${job} lists no permissions, so it takes the workflow's, and it must hold exactly ${allowed}`);
+  } else {
+    for (const [key, value] of PERMISSIONS) {
+      if (!permissions.has(key)) problems.push(`${job} does not grant \`${key}: ${value}\`, and it must hold exactly ${allowed}`);
+    }
   }
   problems.push(...stepProblems(job, steps));
   return problems;
