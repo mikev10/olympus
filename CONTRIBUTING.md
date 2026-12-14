@@ -187,7 +187,9 @@ In CI a report also counts only on GitHub's records of the job that handed
 it over and the job that ran the step writing it: each job that hands over a
 report writes an annotation naming its SHA-256, the registry job reads those
 records before the evaluation, and a shard's report counts only for the
-files its job was given. The summary says what each counted entry rests on.
+entries of the files its job was given. A kept report whose run GitHub no
+longer has is refused, and its suite has to run again. The summary says what
+each counted entry rests on.
 
 **Pending entries.** An assertion that cannot exist yet is recorded as
 pending, with the unit that owes it and the reason:
