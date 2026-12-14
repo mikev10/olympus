@@ -1,0 +1,2461 @@
+BASE: 80207e1
+HEAD: eb08702
+
+=== COMMITS ===
+eb08702 R109: An error late in admission leaves no base behind, and a removal that fails is not silent
+b6101ea R109: the Windows hold is shown in force before the discard relies on it
+6511223 R109: what was shown failing; the test's rejection callback reads unknown
+07f00a7 R109: the start-up check reads no Vault; correct D-R109-04
+a4dda72 R109: a throw late in admission discards the run, and a failed removal is named beside the outcome and removed at start-up
+394dfc7 R109: record the boundary and every assumption before any code
+
+=== CHANGED ===
+ .changeset/r109-late-admission.md                  |   5 +
+ README.md                                          |   3 +
+ docs/decisions/R109.md                             | 252 +++++++++++++++
+ docs/decisions/README.md                           |   1 +
+ docs/plan/STATUS.md                                |   2 +-
+ packages/api/src/http/server.ts                    |  10 +
+ packages/api/src/index.ts                          |   2 +
+ packages/api/src/run.ts                            | 128 +++++---
+ packages/api/src/workspace.ts                      | 209 ++++++++++++-
+ packages/api/test/discard.test.ts                  | 171 +++++++++++
+ packages/conformance/src/registry/i5.ts            |   2 +
+ .../conformance/src/registry/late-admission.ts     | 340 +++++++++++++++++++++
+ packages/conformance/src/registry/ratchet.ts       |   4 +-
+ 13 files changed, 1081 insertions(+), 48 deletions(-)
+
+
+===== .changeset/r109-late-admission.md =====
+---
+'@olympus-ai/api': patch
+---
+
+A Vault write that throws between taking a run's base and writing its admission record discards the run before the error leaves admission, and a removal that fails no longer replaces the outcome: a refusal carries `leftBehind` naming the directory, a throw comes back as `RunNotDiscarded` leading with admission's own error, and the service removes what a discard left when it starts (R109, #431).
+
+===== README.md =====
+diff --git a/README.md b/README.md
+index d2a8c48..51249a0 100644
+--- a/README.md
++++ b/README.md
+@@ -564,6 +564,9 @@ answers only for a key it accepts; one it answers for anybody is refused,
+ since it would pass any key.
+ A file that names none is accepted, and the host prints that
+ `FACTORY_ENDPOINT_KEY` is unchecked.
++Before it listens it removes what a refused run left in the workspace store
++because a file there was held open when the run was refused, and prints one
++line for each directory it still cannot remove.
+ Once it listens it prints one line, and stays in the foreground until Ctrl+C:
+ 
+ ```text
+
+===== packages/api/src/http/server.ts =====
+diff --git a/packages/api/src/http/server.ts b/packages/api/src/http/server.ts
+index fc476de..567820a 100644
+--- a/packages/api/src/http/server.ts
++++ b/packages/api/src/http/server.ts
+@@ -30,6 +30,7 @@ import { admitRun, approveStation, cancelRun, rejectDraft, resumeRun, runStandin
+ import { imageFor, type BuiltGraph } from '../graph.js';
+ import { runReport, type RunReport } from '../report.js';
+ import { outcomes, type OutcomeWindow } from '../outcomes.js';
++import { removeDiscarded, type LeftBehind } from '../workspace.js';
+ import { dismissFinding, listFindings } from '../findings.js';
+ import { telemetryOf, type TelemetryExport } from '../telemetry.js';
+ import type { ApproveBody, BugFixIntentBody, CandidateSummary, CandidateView, CreateRunBody, DismissBody, CreatedRun, DeliveryAnswer, DraftView, DriveEnd, ErrorBody, ErrorCode, ReadinessBody, RejectBody, RunEvent, RunView } from './wire.js';
+@@ -72,8 +73,14 @@ export interface ApiServerOptions {
+ /**
+  * One line a failed attempt is logged as. Control characters in every text it interpolates are spaced out, so it
+  * stays one line: the failure's detail is a model's or a container's output, the layer an adapter's, and a task id
+  * the requester's, admitted with no character class (gemini-2).
+  */
++/** One line for a directory a discard left that the service's start-up could not remove either (R109). */
++function leftLine(left: LeftBehind): string {
++  const then = left.retried === 'at-host-start' ? 'tried again when the service next starts' : 'remove it by hand';
++  return `a refused run's directory ${left.directory} could not be removed (${left.reason}); ${then}`;
++}
++
+ export function attemptLine(runId: RunId, task: TaskId, failure: AttemptFailure): string {
+   // eslint-disable-next-line no-control-regex
+   const flat = (text: string): string => text.replace(/[\u0000-\u001f\u007f]+/gu, ' ');
+@@ -440,497 +447,500 @@ function refusalStatus(outcome: Exclude<RunOutcome, { ok: true }>): number {
+ export function createApiServer(options: ApiServerOptions): ApiServer {
+   if (typeof options.token !== 'string' || options.token.length < MIN_TOKEN_LENGTH) {
+     throw new Error(`api server: the local token must be at least ${String(MIN_TOKEN_LENGTH)} characters`);
+   }
+   if (typeof options.principal !== 'string' || options.principal.trim() === '') throw new Error('api server: principal must name who the token is');
+   const expected = digest(`Bearer ${options.token}`);
+   const { components, principal } = options;
+   const runs = new Map<RunId, Tracked>();
+   const open = new Set<ServerResponse>();
+   // The nightly jobs are given the sandbox, the scanners, and the Vault, and no builder or integrator (I2). The two
+   // reviewer jobs seat the reviewer driver, under the roles runs are admitted with (R13b, D-R13b-03, D-R13b-07).
+   const jobs = new NightlyJobs({
+     vault: components.vault, sandbox: components.sandbox, workspaces: components.workspaces,
+     limits: components.profile === null ? null : components.profile.limits, scanners: components.scanners,
+     target: options.nightlyTarget ?? null,
+     seat: {
+       driver: components.reviewer, roles: options.rolesDirectory,
+       image: components.profile === null ? 'none' : imageFor(components.profile, components.reviewer),
+     },
+   });
+   const intake = new Intake({ vault: components.vault, secrets: options.secrets ?? (() => undefined), jobs });
+   let scheduler: Scheduler | null = null;
+ 
+   const tracked = (runId: RunId): Tracked => {
+     let entry = runs.get(runId);
+     if (entry === undefined) {
+       entry = { drive: null, cancel: null, lastOutcome: null, streams: new Set() };
+       runs.set(runId, entry);
+     }
+     return entry;
+   };
+ 
+   const publish = (entry: Tracked, event: RunEvent): void => {
+     for (const stream of entry.streams) stream(event);
+   };
+ 
+   /** Drives a run in the background; the returned promise never rejects. */
+   const drive = (runId: RunId, start: (hooks: DriveHooks) => Promise<RunOutcome>): void => {
+     const entry = tracked(runId);
+     entry.cancel = null;
+     const hooks: DriveHooks = {
+       cancelRequested: () => entry.cancel,
+       onCommit: (state) => { publish(entry, { event: 'state', data: state }); },
+       onAttemptFailed: (task, failure) => {
+         publish(entry, { event: 'attempt-failed', data: { task, failure } });
+         options.log?.(attemptLine(runId, task, failure));
+       },
+       onGateFailed: (task, failure) => {
+         publish(entry, { event: 'gate-failed', data: { task, failure } });
+       },
+     };
+     entry.drive = start(hooks)
+       .then((outcome): DriveEnd => ({ kind: 'outcome', outcome }), (error: unknown): DriveEnd => ({ kind: 'error', message: describe(error) }))
+       .then((end) => (end.kind === 'error' ? halt(runId, end) : end))
+       .then(async (end) => {
+         entry.lastOutcome = end;
+         entry.drive = null;
+         entry.cancel = null;
+         const standing = await runStanding(components.vault, components.workspaces, runId).then((s) => s.standing, () => undefined);
+         if (standing !== undefined) publish(entry, { event: 'standing', data: standing });
+         publish(entry, { event: 'end', data: end });
+       });
+   };
+ 
+   /**
+    * A drive that ended in an error, rather than a refusal the line committed,
+    * left the run's state as it was mid-step, which status would read as open
+    * and a cancel would relabel. The halt is committed so the stop is the
+    * Vault's record, and survives this process (A-P9-02). A run already
+    * cancelled keeps that record instead; if the halt cannot be committed, the
+    * drive's end says so.
+    */
+   const halt = async (runId: RunId, end: DriveEnd & { kind: 'error' }): Promise<DriveEnd> => {
+     try {
+       const state = await components.vault.readRunState(runId);
+       if (state.cancelled !== null || state.halted !== null) return end;
+       await components.vault.commitRunState({ ...state, halted: { at: new Date().toISOString(), message: end.message } }, state.version);
+       return end;
+     } catch (error) {
+       return { kind: 'error', message: `${end.message}; the halt could not be recorded: ${describe(error)}` };
+     }
+   };
+ 
+   /** The per-run report, read from the Vault alone (D-I1b-07). */
+   const report = async (runId: RunId): Promise<RunReport> => {
+     try {
+       await components.vault.readRunState(runId);
+     } catch (error) {
+       throw new HttpError(404, 'not-found', `no run ${runId}: ${describe(error)}`);
+     }
+     return runReport(components.vault, components.workspaces, runId);
+   };
+ 
+   /**
+    * The run's records as OTLP/JSON, for the client to send where its operator
+    * chooses: the service itself never makes an outbound request (D-R12-02).
+    */
+   const telemetry = async (runId: RunId): Promise<TelemetryExport> => {
+     try {
+       await components.vault.readRunState(runId);
+     } catch (error) {
+       // A state that cannot be read is a fault, never absence (I5). A run refused at admission has no
+       // state and is still exported; only a run with no record at all is absent.
+       if (!isNoRunState(error)) throw error;
+       if ((await components.vault.readDecisions(runId)).length === 0) throw new HttpError(404, 'not-found', `no run ${runId}: ${describe(error)}`);
+     }
+     const result = await telemetryOf(components.vault, runId);
+     if (!result.ok) throw new HttpError(409, 'not-finished', `run ${runId} has not finished, so its records may still change and it is not exported`);
+     return result.export;
+   };
+ 
+   const view = async (runId: RunId): Promise<RunView> => {
+     // Taken before the read, not after: a drive that ends while the state is read has committed
+     // past what was read, and a view saying `driving: false` beside that state would present a
+     // stale standing as settled. Read first, a drive running at the start is still reported.
+     const entry = runs.get(runId);
+     const driving = entry?.drive != null;
+     const lastOutcome = entry?.lastOutcome ?? null;
+     let read: { state: RunState; standing: RunView['standing'] };
+     try {
+       read = await runStanding(components.vault, components.workspaces, runId);
+     } catch (error) {
+       throw new HttpError(404, 'not-found', `no run ${runId}: ${describe(error)}`);
+     }
+     return { runId, state: read.state, standing: read.standing, driving, lastOutcome };
+   };
+ 
+   /**
+    * The station's latest recorded draft, for a person to read before deciding
+    * it (R55, #175). One read of the run gives both the draft and whether it is
+    * the one waiting, so the two cannot describe different moments. Bytes that
+    * no longer hash to the recorded hash are refused, never shown (I5).
+    */
+   const draft = async (runId: RunId, station: string | null): Promise<DraftView> => {
+     const named = DRAFT_STATIONS.find((s) => s === station);
+     if (named === undefined) throw new HttpError(400, 'bad-request', `station is one of ${DRAFT_STATIONS.join(', ')}: the stations a run can draft at`);
+     const drafting: DraftStation = named;
+     const now = await view(runId);
+     const read = await readDraft(components.vault, now.state, drafting);
+     if (!read.ok) throw new HttpError(read.reason === 'no-draft' ? 404 : 500, read.reason === 'no-draft' ? 'not-found' : 'internal', read.message);
+     return { runId, station: drafting, draft: read.draft, awaiting: awaitingKey(now.standing, drafting, read.draft), files: read.files, questions: read.questions };
+   };
+ 
+   const create = async (body: CreateRunBody): Promise<CreatedRun> => {
+     const policy = await loadPolicyFile(options.policyFile);
+     if (!policy.ok) throw new HttpError(422, 'refused', `the server's policy file is refused: ${policy.message}`, policy);
+     const runId = randomUUID() as RunId;
+     const { intent, ...request } = body;
+     const admission = await admitRun({
+       runId,
+       ...request,
+       // Only this route, authenticated as the principal, supplies an intent (R19, I7), a bug fix's as its parts (A-R16-02).
+       intent: intent === undefined ? null : typeof intent === 'string' ? { text: intent, from: 'principal' } : { ...intent, from: 'principal', template: 'bug-fix' },
+       rubrics: options.rubricsDirectory ?? null,
+       policy: policy.policy,
+       roles: options.rolesDirectory,
+       components,
+       // The host's scanner, so a run above its base commit's ceiling is refused (R40); none, and the record says no scan ran.
+       readiness: options.readiness ?? null,
+     });
+     if (!admission.ok) throw new HttpError(refusalStatus(admission), 'refused', `run refused: ${admission.reason}`, admission);
+     const { admitted } = admission;
+     drive(runId, (hooks) => admitted.drive(hooks));
+     return { runId, worstCase: admitted.worstCase, state: admitted.state };
+   };
+ 
+   const approve = async (runId: RunId, body: ApproveBody): Promise<RunView> => {
+     const entry = tracked(runId);
+     if (entry.drive !== null) throw new HttpError(409, 'conflict', `run ${runId} is being driven; it is not waiting for an approval`);
+     await view(runId);
+     const outcome = await approveStation({ runId, key: body.key, draft: body.draft ?? null, approvedBy: principal, vault: components.vault, workspaces: components.workspaces });
+     if (!outcome.ok) throw new HttpError(outcome.reason === 'invalid-request' ? 400 : 409, 'refused', outcome.message, outcome);
+     drive(runId, (hooks) => resumeRun({ runId, components }, hooks));
+     return view(runId);
+   };
+ 
+   const reject = async (runId: RunId, body: RejectBody): Promise<RunView> => {
+     const entry = tracked(runId);
+     if (entry.drive !== null) throw new HttpError(409, 'conflict', `run ${runId} is being driven; it is not waiting for a decision on a draft`);
+     await view(runId);
+     const outcome = await rejectDraft({ runId, key: body.key, draft: body.draft, notes: body.notes ?? null, reason: body.reason ?? null, rejectedBy: principal, vault: components.vault, workspaces: components.workspaces });
+     if (!outcome.ok) throw new HttpError(outcome.reason === 'invalid-request' ? 400 : 409, 'refused', outcome.message, outcome);
+     // A draft sent back is drafted again; a parked run is driven only to record where it stopped.
+     drive(runId, (hooks) => resumeRun({ runId, components }, hooks));
+     return view(runId);
+   };
+ 
+   const cancel = async (runId: RunId): Promise<RunView> => {
+     await view(runId);
+     const entry = tracked(runId);
+     const inFlight = entry.drive;
+     if (inFlight !== null) {
+       entry.cancel = { by: principal, at: new Date().toISOString() };
+       await inFlight;
+       const after = await view(runId);
+       if (after.state.cancelled === null) {
+         throw new HttpError(409, 'refused', `run ${runId} finished before the cancellation was taken; there is nothing to cancel`, after.standing);
+       }
+       return after;
+     }
+     const outcome = await cancelRun({ runId, by: principal, vault: components.vault, workspaces: components.workspaces });
+     if (!outcome.ok) throw new HttpError(outcome.reason === 'finished' ? 409 : 400, 'refused', outcome.message, outcome);
+     const now = await view(runId);
+     publish(entry, { event: 'state', data: now.state });
+     publish(entry, { event: 'standing', data: now.standing });
+     return now;
+   };
+ 
+   const events = async (runId: RunId, res: ServerResponse): Promise<void> => {
+     const now = await view(runId);
+     const entry = tracked(runId);
+     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive' });
+     open.add(res);
+     const write = (event: RunEvent): void => {
+       res.write(`event: ${event.event}\ndata: ${JSON.stringify(event.data)}\n\n`);
+     };
+     const finish = (): void => {
+       entry.streams.delete(stream);
+       open.delete(res);
+       res.end();
+     };
+     const stream = (event: RunEvent): void => {
+       write(event);
+       if (event.event === 'end') finish();
+     };
+     write({ event: 'state', data: now.state });
+     write({ event: 'standing', data: now.standing });
+     if (entry.drive === null) {
+       write({ event: 'end', data: entry.lastOutcome });
+       open.delete(res);
+       res.end();
+       return;
+     }
+     entry.streams.add(stream);
+     res.on('close', () => {
+       entry.streams.delete(stream);
+       open.delete(res);
+     });
+   };
+ 
+   /**
+    * `POST /events/<subscription>`, the one route outside the local token: a
+    * delivery authenticates by its signature (D-A-TF-06). The subscription is
+    * checked before the body is read, and nothing a refusal answers with is
+    * the body's text.
+    */
+   const deliver = async (req: IncomingMessage, res: ServerResponse, id: string): Promise<void> => {
+     const policy = await loadPolicyFile(options.policyFile);
+     // A policy that does not load grants no subscription; nothing is read or recorded against it (I5).
+     if (!policy.ok) throw new HttpError(503, 'refused', 'the server has no policy that loads, so no subscription is granted');
+     const subscription = intake.subscription(policy.policy, id);
+     let outcome: DeliveryOutcome;
+     if (subscription === null) {
+       outcome = await intake.count(UNSUBSCRIBED_BUCKET, 'not-subscribed');
+       discard(req, res);
+     } else {
+       const body = await readCapped(req, MAX_DELIVERY_BYTES);
+       if (body === 'oversize') {
+         outcome = await intake.count(subscription.id, 'oversize');
+         discard(req, res);
+       } else {
+         const signature = req.headers['x-hub-signature-256'];
+         outcome = await intake.deliver(policy.policy, subscription, typeof signature === 'string' ? signature : undefined, body);
+       }
+     }
+     send(res, deliveryStatus(outcome), outcome satisfies DeliveryAnswer);
+   };
+ 
+   const listIntake = async (): Promise<CandidateSummary[]> => {
+     const entries = await components.vault.readTriggerDecisions();
+     return entries.flatMap((entry) => (entry.candidate === null ? [] : [summary({ ...entry, candidate: entry.candidate })]));
+   };
+ 
+   const readIntake = async (id: string): Promise<CandidateView> => {
+     const entry = /^[0-9a-f]{64}$/.test(id) ? await components.vault.readCandidate(id as CandidateId) : null;
+     if (entry?.candidate == null) throw new HttpError(404, 'not-found', `no intake candidate ${id}`);
+     const c = entry.candidate;
+     return { ...summary({ ...entry, candidate: c }), body: c.body, signedAt: c.signedAt, decisionSha256: entry.sha256 };
+   };
+ 
+   /** A person's dismissal: once, of a candidate neither admitted nor expired, with a cause and no text (A-R16-05). */
+   const dismissIntake = async (id: string, body: DismissBody): Promise<CandidateSummary> => {
+     const entry = /^[0-9a-f]{64}$/.test(id) ? await components.vault.readCandidate(id as CandidateId) : null;
+     if (entry?.candidate == null) throw new HttpError(404, 'not-found', `no intake candidate ${id}`);
+     if (entry.expiredAt !== null) throw new HttpError(409, 'conflict', `candidate ${id} expired at ${entry.expiredAt}; an expired candidate is already recorded as not worked`);
+     if (!(await components.vault.dismissCandidate(entry.candidate.id, body.cause, new Date().toISOString()))) {
+       throw new HttpError(409, 'conflict', `candidate ${id} was admitted or dismissed before`);
+     }
+     const after = await components.vault.readCandidate(entry.candidate.id);
+     if (after?.candidate == null) throw new Error(`server: candidate ${id} is gone after its dismissal`);
+     return summary({ ...after, candidate: after.candidate });
+   };
+ 
+   /**
+    * `GET /readiness`: the scan's report for one revision, as a stream. A bad
+    * revision is refused before the stream opens; then `started` names the
+    * commit, a comment every 15 s keeps a client waiting through a scan that
+    * outlasts its header timeout, and one `report` or `failed` event ends it.
+    * A `summary` event precedes the report: the same scan as what to fix (R42).
+    * Read-only: nothing is written, and admission does not read the ceiling.
+    *
+    * `POST /readiness` names a manifest too (R64): before the scan, each
+    * security check it pins is run once over the commit, and one `security`
+    * event carries what each did. A manifest admission would refuse ends the
+    * stream with one `refused` event naming every problem, and nothing is
+    * scanned. Neither changes what a run is admitted on.
+    */
+   const readiness = async (revision: string, manifest: string | null, res: ServerResponse): Promise<void> => {
+     const scanner = options.readiness ?? null;
+     if (scanner === null) throw new HttpError(409, 'refused', 'this server scans no repository; readiness is served by factory-host over its FACTORY_REPOSITORY');
+     let commit: string;
+     try {
+       commit = await scanner.resolve(revision);
+     } catch (error) {
+       throw new HttpError(400, 'bad-request', error instanceof Error ? error.message : String(error));
+     }
+     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive' });
+     open.add(res);
+     res.write(`event: started\ndata: ${JSON.stringify({ revision, commit })}\n\n`);
+     const beat = setInterval(() => { res.write(': scanning\n\n'); }, 15_000);
+     try {
+       if (manifest !== null) {
+         const precheck = await scanner.securityChecks(commit, manifest);
+         if (!precheck.ok) {
+           res.write(`event: refused\ndata: ${JSON.stringify({ problems: precheck.problems })}\n\n`);
+           return;
+         }
+         res.write(`event: security\ndata: ${JSON.stringify(precheck)}\n\n`);
+       }
+       const report = await scanner.scan(commit);
+       // What to fix, derived beside the ceiling and sent before the report it was derived from (R42, #142).
+       res.write(`event: summary\ndata: ${JSON.stringify(summarize(report))}\n\n`);
+       res.write(`event: report\ndata: ${JSON.stringify(report)}\n\n`);
+     } catch (error) {
+       res.write(`event: failed\ndata: ${JSON.stringify({ message: error instanceof Error ? error.message : String(error) })}\n\n`);
+     } finally {
+       clearInterval(beat);
+       open.delete(res);
+       res.end();
+     }
+   };
+ 
+   const route = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+     const url = new URL(req.url ?? '/', 'http://server.invalid');
+     const parts = url.pathname.split('/').filter((p) => p !== '');
+     const method = req.method ?? 'GET';
+     if (parts[0] === 'events') {
+       if (parts.length !== 2 || method !== 'POST') throw new HttpError(404, 'not-found', `no route ${url.pathname}`);
+       await deliver(req, res, decodeURIComponent(parts[1] ?? ''));
+       return;
+     }
+     const presented = digest(req.headers.authorization ?? '');
+     if (!timingSafeEqual(presented, expected)) throw new HttpError(401, 'unauthorized', 'a valid local token is required');
+     if (parts[0] === 'intake' && parts.length === 3 && parts[2] === 'dismiss') {
+       if (method !== 'POST') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+       send(res, 200, await dismissIntake(decodeURIComponent(parts[1] ?? ''), dismissBody(await readJson(req))));
+       return;
+     }
+     if (parts[0] === 'intake' && parts.length <= 2) {
+       if (method !== 'GET') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+       send(res, 200, parts.length === 1 ? await listIntake() : await readIntake(decodeURIComponent(parts[1] ?? '')));
+       return;
+     }
+     // A finding's outcome (R28): listed for a person to read, and dismissed by one, with a cause and no text.
+     if (parts[0] === 'findings' && parts.length === 1) {
+       if (method !== 'GET') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+       send(res, 200, await listFindings(components.vault));
+       return;
+     }
+     if (parts[0] === 'findings' && parts.length === 3 && parts[2] === 'dismiss') {
+       if (method !== 'POST') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+       const id = decodeURIComponent(parts[1] ?? '');
+       const done = await dismissFinding(components.vault, id, dismissBody(await readJson(req)).cause, new Date().toISOString());
+       if (done.kind === 'unknown') throw new HttpError(404, 'not-found', `no located finding ${id}`);
+       if (done.kind === 'decided') throw new HttpError(409, 'conflict', `finding ${id} is already ${done.outcome.kind}; a finding has one outcome`);
+       send(res, 200, done.finding);
+       return;
+     }
+     if (parts[0] === 'nightly' && parts.length === 1) {
+       if (method !== 'GET') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+       send(res, 200, await components.vault.readNightly());
+       return;
+     }
+     if (parts[0] === 'outcomes' && parts.length === 1) {
+       if (method !== 'GET') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+       send(res, 200, await outcomes(components.vault, outcomeWindow(url.searchParams)));
+       return;
+     }
+     if (parts[0] === 'readiness' && parts.length === 1) {
+       if (method === 'POST') {
+         const body = readinessBody(await readJson(req));
+         await readiness(body.revision ?? 'HEAD', body.manifest, res);
+         return;
+       }
+       if (method !== 'GET') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+       await readiness(url.searchParams.get('revision') ?? 'HEAD', null, res);
+       return;
+     }
+     if (parts[0] !== 'runs' || parts.length > 3) throw new HttpError(404, 'not-found', `no route ${url.pathname}`);
+     if (parts.length === 1) {
+       if (method !== 'POST') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+       send(res, 201, await create(createBody(await readJson(req))));
+       return;
+     }
+     const runId = decodeURIComponent(parts[1] ?? '') as RunId;
+     const action = parts[2];
+     if (action === undefined) {
+       if (method !== 'GET') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+       send(res, 200, await view(runId));
+       return;
+     }
+     if (action === 'draft') {
+       if (method !== 'GET') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+       send(res, 200, await draft(runId, url.searchParams.get('station')));
+       return;
+     }
+     if (action === 'report') {
+       if (method !== 'GET') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+       send(res, 200, await report(runId));
+       return;
+     }
+     if (action === 'telemetry') {
+       if (method !== 'GET') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+       send(res, 200, await telemetry(runId));
+       return;
+     }
+     if (action === 'events') {
+       if (method !== 'GET') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+       await events(runId, res);
+       return;
+     }
+     if (action === 'approve' || action === 'cancel' || action === 'reject') {
+       if (method !== 'POST') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+       if (action === 'approve') send(res, 200, await approve(runId, approveBody(await readJson(req))));
+       else if (action === 'reject') send(res, 200, await reject(runId, rejectBody(await readJson(req))));
+       else send(res, 200, await cancel(runId));
+       return;
+     }
+     throw new HttpError(404, 'not-found', `no route ${url.pathname}`);
+   };
+ 
+   const server: Server = createServer((req, res) => {
+     // A request sent behind a refusal whose connection the server already ended is never dispatched (A-R96-04).
+     if (endedAfterRefusal.has(req.socket)) {
+       req.socket.destroy();
+       return;
+     }
+     route(req, res).catch((error: unknown) => {
+       const http = error instanceof HttpError ? error : new HttpError(500, 'internal', describe(error));
+       if (res.headersSent) {
+         res.end();
+         return;
+       }
+       sendError(res, http);
+     });
+   });
+ 
+   return {
+     listen: async (port, host) => {
++      // What a discard could not remove is removed before the first request is taken, and what still cannot be is said,
++      // one line each, never passed over (R109, D-R109-04).
++      for (const left of await removeDiscarded(components.workspaces)) options.log?.(leftLine(left));
+       // The schedule is the service's: what a stop missed is recorded before the first request is taken (D-A-TF-08).
+       scheduler ??= await startSchedules(async () => {
+         const loaded = await loadPolicyFile(options.policyFile);
+         return loaded.ok ? loaded.policy : null;
+       }, components.vault, intake);
+       return new Promise((resolveUrl, reject) => {
+         server.once('error', reject);
+         server.listen(port, host, () => {
+           server.off('error', reject);
+           const address = server.address();
+           if (address === null || typeof address === 'string') {
+             reject(new Error('api server: listening on something other than a TCP port'));
+             return;
+           }
+           const shown = address.family === 'IPv6' ? `[${address.address}]` : address.address;
+           resolveUrl(`http://${shown}:${String(address.port)}`);
+         });
+       });
+     },
+     close: async () => {
+       scheduler?.stop();
+       scheduler = null;
+       for (const res of open) res.end();
+       open.clear();
+       await new Promise<void>((done) => {
+         server.close(() => { done(); });
+         server.closeAllConnections();
+       });
+       await Promise.all([...runs.values()].flatMap((entry) => (entry.drive === null ? [] : [entry.drive])));
+     },
+   };
+ }
+ 
+ /**
+  * An ISO 8601 date-time with `Z` or an offset. Without a zone `Date.parse`
+  * reads a time in the server's own, so one request would name a different
+  * window on every host.
+  */
+
+===== packages/api/src/index.ts =====
+diff --git a/packages/api/src/index.ts b/packages/api/src/index.ts
+index d1df2ba..58b6029 100644
+--- a/packages/api/src/index.ts
++++ b/packages/api/src/index.ts
+@@ -25,16 +25,18 @@ export * from './telemetry.js';
+ export {
+   composeDiff,
+   diffDigest,
+   artifactRoots,
+   basePath,
+   draftPaths,
+   inDependencyTree,
+   installStorePath,
+   localWorkspaceStore,
+   ownDiff,
++  removeDiscarded,
+   treeDigest,
+   within,
+   type ContainerUser,
++  type LeftBehind,
+   type WorkspaceStore,
+ } from './workspace.js';
+ export { boundTo, egressFor, evidenceFactsOf, integrateEscalations, readIntegration, taskGraphGrant, UNANALYSED_TESTS, unreferencedEvidence, type GateFailedCheck, type GateFailure, type LineArtifacts } from './line.js';
+
+===== packages/api/src/run.ts =====
+diff --git a/packages/api/src/run.ts b/packages/api/src/run.ts
+index 73ffa9e..2ea4daf 100644
+--- a/packages/api/src/run.ts
++++ b/packages/api/src/run.ts
+@@ -100,7 +100,7 @@ import { boundGraph, parseDraftedGraph, seatedRolesOf, type GraphBound, type Sea
+ import { suiteBindingProblems } from './verification.js';
+ import { propertyAdmissionProblems } from './property.js';
+ import { planInstall } from './install.js';
+-import { BaseExists, BaseRefusal, basePath, discardRun, entryIn, existsIn, hashAt, snapshotBase, treeDigest, within, writeFiles, type WorkspaceStore } from './workspace.js';
++import { BaseExists, BaseRefusal, basePath, discardRun, entryIn, existsIn, hashAt, snapshotBase, treeDigest, within, writeFiles, type LeftBehind, type WorkspaceStore } from './workspace.js';
+ 
+ /** How many paths a refusal names before it counts the rest. */
+ const NAMED_TREES = 20;
+@@ -415,7 +415,13 @@ export interface AdmittedRun {
+   drive(hooks?: DriveHooks): Promise<RunOutcome>;
+ }
+ 
+-export type AdmissionOutcome = { readonly ok: true; readonly admitted: AdmittedRun } | Exclude<RunOutcome, { ok: true } | { reason: 'meter-lost' }>;
++/** Every outcome admission refuses a run with. */
++type AdmissionRefusalOutcome = Exclude<RunOutcome, { ok: true } | { reason: 'meter-lost' }>;
++
++export type AdmissionOutcome =
++  | { readonly ok: true; readonly admitted: AdmittedRun }
++  // A refusal made after the base was taken carries, beside its own fields, what its discard could not remove (R109, D-R109-05).
++  | (AdmissionRefusalOutcome & { readonly leftBehind?: LeftBehind });
+ 
+ export type ApprovalOutcome =
+   | { readonly ok: true; readonly state: RunState }
+@@ -1251,29 +1257,46 @@ async function hasState(vault: Vault, runId: RunId): Promise<boolean> {
+ /**
+  * Admits a run and drives it. Every refusal before the admission record is
+  * written leaves nothing behind: no record, no state, no lock, no sandbox.
+  */
+ /**
+  * The readiness term for the run's base commit (D-R40-03): the ceiling the
+  * request's port derives, or not scanned, and why. The port is asked for the
+  * commit admission resolved, and an answer for any other commit is refused
+  * rather than recorded (I5).
+  */
+ /** What one read of the base gave admission, or the refusal admission returns because it threw. */
+ type BaseRead<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly refusal: Extract<AdmissionOutcome, { reason: 'invalid-request' }> };
+ 
+ /**
+  * One read admission makes of the base it took, before the record (R104,
+- * #400). One that throws discards the run first, so the base is not left on
+- * disk, and is refused at `baseCommit` naming the read and the error: a run
+- * whose base cannot be read is not admitted, and the caller is told why
+- * rather than handed the error (I5).
++ * #400). One that throws is refused at `baseCommit` naming the read and the
++ * error, and admission discards the run with the refusal, so the base is not
++ * left on disk: a run whose base cannot be read is not admitted, and the
++ * caller is told why rather than handed the error (I5).
++ */
++/**
++ * Admission's own error, where the run's directory could not then be removed
++ * (R109, D-R109-05). The message leads with the error and names the
++ * directory; `error` and `cause` are the error itself, so the removal's never
++ * stands in its place.
+  */
+-async function readBase<T>(workspaces: WorkspaceStore, runId: RunId, what: string, read: () => Promise<T>): Promise<BaseRead<T>> {
++export class RunNotDiscarded extends Error {
++  override readonly name: string = 'RunNotDiscarded';
++  readonly error: unknown;
++  readonly leftBehind: LeftBehind;
++  constructor(error: unknown, leftBehind: LeftBehind) {
++    const then = leftBehind.retried === 'at-host-start' ? 'the service removes it when it next starts' : 'remove it by hand';
++    super(`${error instanceof Error ? error.message : String(error)}; and the run's directory ${leftBehind.directory} could not be removed (${leftBehind.reason}): ${then}`, { cause: error });
++    this.error = error;
++    this.leftBehind = leftBehind;
++  }
++}
++
++async function readBase<T>(what: string, read: () => Promise<T>): Promise<BaseRead<T>> {
+   try {
+     return { ok: true, value: await read() };
+   } catch (error) {
+-    await discardRun(workspaces, runId);
+     const why = error instanceof Error ? error.message : String(error);
+     return { ok: false, refusal: { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'unreadable', message: `the base could not be read to ${what}: ${why}` }] } };
+   }
+ }
+@@ -1431,337 +1454,362 @@ function planProblems(req: RunRequest, policy: Policy): RequestProblem[] {
+ }
+ 
+ /** Every check admission makes, in order; `admitRun` records whichever refuses. */
++/**
++ * Whether admission holds the run's base: from the moment the base is taken
++ * until the admission record is written. A refusal that discards the base
++ * gives it up first, so nothing discards a directory twice.
++ */
++interface Custody {
++  held: boolean;
++}
++
++/**
++ * Admission, and the one rule over its base (R109, #431): while admission
++ * holds the base, a throw discards the run before it leaves, whatever threw,
++ * and the error stays the error (D-R109-03). After the record a throw is the
++ * line's to handle, as before.
++ */
+ async function admission(req: RunRequest): Promise<AdmissionOutcome> {
++  const custody: Custody = { held: false };
++  try {
++    return await admitting(req, custody);
++  } catch (error) {
++    if (!custody.held) throw error;
++    custody.held = false;
++    const left = await discardRun(req.components.workspaces, req.runId);
++    throw left === null ? error : new RunNotDiscarded(error, left);
++  }
++}
++
++async function admitting(req: RunRequest, custody: Custody): Promise<AdmissionOutcome> {
+   const problems = [...requestProblems(req), ...storeProblems(req)];
+   if (problems.length > 0) return { ok: false, reason: 'invalid-request', problems };
+ 
+   const unsafe = unsafeComponents(req.components);
+   if (unsafe.length > 0 && req.requestedLevel > 1) {
+     return { ok: false, reason: 'unsafe-above-l1', requestedLevel: req.requestedLevel, unsafe };
+   }
+   const policy = checkedPolicy(req.policy);
+   if (!policy.ok) return { ok: false, reason: 'invalid-request', problems: [{ path: 'policy', code: 'invalid-policy', message: policy.message }] };
+   // Policy grants planning or the run is refused: the roles a planner may seat and how many tasks are a person's edit (R5a, I4, I5).
+   if (req.artifacts.taskGraph === 'draft' && policy.policy.planning === null) {
+     return {
+       ok: false, reason: 'policy-refused', station: 'plan', role: null,
+       refusal: { ok: false, reason: 'capability-missing', detail: 'the run drafts its task graph and the policy grants no planning: it names neither how many build tasks a drafted graph may hold nor the roles it may seat them under' },
+     };
+   }
+   const admitted = await admitArtifacts(req, policy.policy.planning);
+   if (!admitted.ok) return { ok: false, reason: 'invalid-request', problems: admitted.problems };
+   // What every read of the graph is made over: the graph, or the bound of one not drafted yet (D-A-GD-02).
+   const named = seatedRolesOf(admitted.admitted.graph, admitted.admitted.bound);
+   const unplanned = planProblems(req, policy.policy);
+   if (unplanned.length > 0) return { ok: false, reason: 'invalid-request', problems: unplanned };
+   // A locked artifact reaches every seat as text, whatever its tree omits, so none may be sensitive (codex-1, D-R10-09).
+   const sensitive = sensitiveArtifacts(admitted.admitted.artifacts, policy.policy);
+   if (sensitive.length > 0) return { ok: false, reason: 'invalid-request', problems: sensitive };
+   const drafted = draftedStations(admitted.admitted.drafted);
+   const templated = await templateOf(req, policy.policy);
+   if (!templated.ok) return { ok: false, reason: 'invalid-request', problems: templated.problems };
+   const { template } = templated;
+   const drafting = draftingProblems(req, admitted.admitted.drafted, policy.policy, template);
+   if (drafting.length > 0) return { ok: false, reason: 'invalid-request', problems: drafting };
+   // A supplied check is written by whoever wrote the request, so it never stands as a reproduction: a bug fix's is drafted
+   // from the locked spec, and any other run has no defect to reproduce (A-R16-04).
+   const declared = reproductionProblems(admitted.admitted.checks, template === 'bug-fix', 'artifacts', true);
+   if (declared.length > 0) return { ok: false, reason: 'invalid-request', problems: declared };
+   // The directory this run's drafts are named under. Nothing is written into the working copy (R63); one that already
+   // holds the directory holds another run's files under this run's name, which a person would take for this run's.
+   if (drafted.length > 0 && (await existsIn(req.workspace, `${DRAFT_DIR}/${req.runId}`))) {
+     return { ok: false, reason: 'invalid-request', problems: [{ path: 'workspace', code: 'exists', message: `the workspace already holds ${DRAFT_DIR}/${req.runId}, the directory this run's drafts are named under` }] };
+   }
+   const capability = capabilityRefusalFor(req.components, drafted);
+   if (capability !== undefined) return { ok: false, reason: 'refused', at: capability.at, transition: capability.refusal, state: null };
+   const remote = remoteEgress(policy.policy, req.components.integrator ?? null);
+   if (remote.length > 0) return { ok: false, reason: 'invalid-request', problems: remote };
+   const refused = policyRefusal(req.requestedLevel, named, policy.policy, drafted);
+   if (refused !== undefined) return refused;
+   // The trigger policy binds every run, a person's own included (D-A-TF-02): a person's run is `human`, by
+   // the owner, at depth 0; a candidate's is its kind, its author's trust, and its lineage.
+   const admittedAt = Date.now();
+   let candidate: (IntakeEntry & { candidate: NonNullable<IntakeEntry['candidate']> }) | null = null;
+   if (req.candidate != null) {
+     const read = await candidateFor(req.components.vault, req.candidate, policy.policy, admittedAt);
+     if (!read.ok) return read;
+     candidate = read.entry;
+   }
+   const trigger: AdmittedTrigger = candidate === null
+     ? { kind: 'human', authorTrust: 'owner', depth: 0 }
+     : { kind: candidate.candidate.kind, authorTrust: candidate.candidate.authorTrust, depth: candidate.candidate.lineage.depth };
+   const triggerVerdict = admitTrigger(trigger, req.requestedLevel, seatedScopes(named, policy.policy, drafted), policy.policy.triggers);
+   if (!triggerVerdict.ok) {
+     if (triggerVerdict.reason === 'trigger-refused') return { ok: false, reason: 'trigger-refused', cause: triggerVerdict.cause, detail: triggerVerdict.detail };
+     return { ok: false, reason: 'policy-refused', station: 'intake', role: triggerVerdict.role, refusal: triggerVerdict.refusal };
+   }
+   // An admitted author below the kind's `narrowBelow`, or a seated role granted a sensitive class, narrows the
+   // run before anything runs; a role with no narrowed scope, or a level above a narrowed ceiling, is refused (A-R10-01, D-R10-02).
+   const narrowing = narrowAtAdmission(trigger, req.requestedLevel, seatedScopes(named, policy.policy, drafted), policy.policy.triggers);
+   if (!narrowing.ok) return { ok: false, reason: 'policy-refused', station: 'intake', role: narrowing.role, refusal: narrowing.refusal };
+   const rolesAt = await rolesProblems(req);
+   if (rolesAt.length > 0) return { ok: false, reason: 'invalid-request', problems: rolesAt };
+   const roles = await admitRoles(req.roles, [...named.build, ...named.review], drafted);
+   if (!roles.ok) return roles;
+   let rubrics: Partial<Record<DraftStation, ReadRubric>> = {};
+   if (drafted.length > 0) {
+     const directory = req.rubrics ?? null;
+     const at = await rubricsProblems(directory, [['workspace', req.workspace], ['workspace store', req.components.workspaces.root]]);
+     if (at.length > 0 || directory === null) return { ok: false, reason: 'invalid-request', problems: at };
+     const read = await readRubrics(directory, drafted);
+     if (!read.ok) return { ok: false, reason: 'invalid-request', problems: read.problems };
+     rubrics = read.rubrics;
+   }
+   // A drafted graph's figure is its bound's: the most build tasks under the costliest allowed role, one review, and
+   // its security seat. It is what the person approves, and no graph the bound admits costs more (R5a, D-A-GD-02).
+   const costed = admitted.admitted.graph
+     ?? boundGraph(admitted.admitted.bound ?? noBound(), policy.policy, { runId: req.runId, baseCommit: req.baseCommit, workspace: req.workspace });
+   const worstCase = worstCaseCost(costed, policy.policy, drafted);
+   // A tool a seat is granted and its driver does not declare would refuse that seat's every call, after the
+   // spend was approved; it is refused here, before the estimate (I4, I5, #150).
+   const ungranted = toolGrantRefusal(worstCase, policy.policy, req.components, admitted.admitted.bound?.roles ?? []);
+   if (ungranted !== undefined) return ungranted;
+ 
+   const { vault } = req.components;
+   if (await hasState(vault, req.runId)) {
+     return {
+       ok: false,
+       reason: 'invalid-request',
+       problems: [{ path: 'runId', code: 'already-admitted', message: `run ${req.runId} was admitted before; resume it, do not start it again` }],
+     };
+   }
+ 
+   // The base is what every workspace is built from: the tree of the base commit, never the working
+   // folder (D-R36a-04). It is taken before anything is recorded and before the cost estimate, so every
+   // refusal that reads it comes before the spend is approved (#145), and it is discarded if admission
+   // refuses after it: a refusal leaves nothing behind.
+   const { workspaces } = req.components;
++  // Every refusal from here to the record discards the run with it, and names beside it what the removal could not take,
++  // never in its place (R109, D-R109-05).
++  const withoutBase = async <O extends AdmissionRefusalOutcome>(outcome: O): Promise<O & { readonly leftBehind?: LeftBehind }> => {
++    custody.held = false;
++    const left = await discardRun(workspaces, req.runId);
++    return left === null ? outcome : { ...outcome, leftBehind: left };
++  };
+   let baseTreeSha256: string;
+   try {
+     baseTreeSha256 = await snapshotBase(workspaces, req.runId, req.workspace, req.baseCommit);
+   } catch (error) {
+     // A base this admission did not make is left as it stands (gemini-3).
+     if (error instanceof BaseExists) return { ok: false, reason: 'invalid-request', problems: [{ path: 'runId', code: 'exists', message: error.message }] };
+-    await discardRun(workspaces, req.runId);
++    // Anything else may have left part of a base, which is this admission's.
++    custody.held = true;
+     if (!(error instanceof BaseRefusal)) throw error;
+-    return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'unreadable', message: error.message }] };
++    return withoutBase({ ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'unreadable', message: error.message }] });
+   }
++  custody.held = true;
+   // Each read of the base below that throws discards the run and refuses it, naming the read (R104, #400).
+-  const fromBase = async <T>(what: string, read: () => Promise<T>): Promise<BaseRead<T>> => readBase(workspaces, req.runId, what, read);
++  const fromBase = async <T>(what: string, read: () => Promise<T>): Promise<BaseRead<T>> => {
++    const got = await readBase(what, read);
++    return got.ok ? got : { ok: false, refusal: await withoutBase(got.refusal) };
++  };
+   // The admitted artifacts join the base with the bytes admission hashed: the run is judged by them, and a check
+   // runs the acceptance tests over trees built from the base. A committed one must be those bytes (D-R36a-10).
+   const overlay = await fromBase("write the run's artifacts over it", () => overlayArtifacts(basePath(workspaces, req.runId), req.workspace, admitted.admitted.artifacts));
+   if (!overlay.ok) return overlay.refusal;
+   const overlaid = overlay.value;
+   if (overlaid.length > 0) {
+-    await discardRun(workspaces, req.runId);
+-    return { ok: false, reason: 'invalid-request', problems: overlaid };
++    return withoutBase({ ok: false, reason: 'invalid-request', problems: overlaid });
+   }
+   // A run's install replaces every directory named as a dependency tree with its own before a check runs
+   // (D-R34-04), so what the base holds under one would ship untested, unscanned, and unreviewed. Refused
+   // here, by path, after the overlay so an admitted artifact under such a name is refused too (R67, I5).
+   const trees = await fromBase('look for directories named as a dependency tree', () => dependencyTrees(basePath(workspaces, req.runId), isDependencyTree));
+   if (!trees.ok) return trees.refusal;
+   const unjudged = [...trees.value].sort();
+   if (unjudged.length > 0) {
+-    await discardRun(workspaces, req.runId);
+-    return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'dependency-tree', message: unjudgedTrees(unjudged) }] };
++    return withoutBase({ ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'dependency-tree', message: unjudgedTrees(unjudged) }] });
+   }
+   const digest = await fromBase('digest it', () => treeDigest(basePath(workspaces, req.runId)));
+   if (!digest.ok) return digest.refusal;
+   baseTreeSha256 = digest.value;
+   // Where the drafters write, in trees copied from the base; a base that already holds it would mix them (R19).
+   // Read strictly: a base holding a file or a link where the directory would be is refused, not read as clear (R104, gemini-1).
+   const drafts = drafted.length === 0 ? null : await fromBase('look for the directory its drafts are written in', () => entryIn(basePath(workspaces, req.runId), `${DRAFT_DIR}/${req.runId}`));
+   if (drafts !== null && !drafts.ok) return drafts.refusal;
+   if (drafts?.ok === true && drafts.value) {
+-    await discardRun(workspaces, req.runId);
+-    return { ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'exists', message: `the base commit already holds ${DRAFT_DIR}/${req.runId}, where this run's drafts are written` }] };
++    return withoutBase({ ok: false, reason: 'invalid-request', problems: [{ path: 'baseCommit', code: 'exists', message: `the base commit already holds ${DRAFT_DIR}/${req.runId}, where this run's drafts are written` }] });
+   }
+   // Drafted tests are bound at `test-design`, over the base with the draft in it (R19).
+   const supplied = req.artifacts.acceptanceTests === 'draft' ? [] : req.artifacts.acceptanceTests;
+   // What the base declares to install is read from its root before anything runs: a lockfile the runtime
+   // cannot install, or none granted a registry, is refused here rather than at the base run (R34, D-R34-05).
+   const installPlan = await fromBase('plan its install', () => planInstall(basePath(workspaces, req.runId), req.components.installers, policy.policy.installRegistries));
+   if (!installPlan.ok) return installPlan.refusal;
+   const installable = installPlan.value;
+   if (installable.kind === 'refused') {
+-    await discardRun(workspaces, req.runId);
+-    return { ok: false, reason: 'invalid-request', problems: [{ path: 'workspace', code: 'not-installable', message: `workspace: ${installable.reason}` }] };
++    return withoutBase({ ok: false, reason: 'invalid-request', problems: [{ path: 'workspace', code: 'not-installable', message: `workspace: ${installable.reason}` }] });
+   }
+   const bound = await fromBase('bind the suite checks to its test framework', () => suiteBindingProblems(admitted.admitted.checks, basePath(workspaces, req.runId), supplied, installable.kind === 'install'));
+   if (!bound.ok) return bound.refusal;
+   const unbound = [...bound.value];
+   // A property check needs the base's property framework, and each of its locked files must register a property (R25, I5).
+   if (unbound.length === 0) {
+     const properties = await fromBase("read the property checks' registrations", () => propertyAdmissionProblems(admitted.admitted.checks, basePath(workspaces, req.runId)));
+     if (!properties.ok) return properties.refusal;
+     unbound.push(...properties.value);
+   }
+   if (unbound.length > 0) {
+-    await discardRun(workspaces, req.runId);
+-    return { ok: false, reason: 'invalid-request', problems: unbound };
++    return withoutBase({ ok: false, reason: 'invalid-request', problems: unbound });
+   }
+   // The security checks the base's stack must be scanned with, read from the base like the suite bindings (R17).
+   const detected = await fromBase('detect its stack', () => adapterSetOf(basePath(workspaces, req.runId), req.components));
+   if (!detected.ok) return detected.refusal;
+   const set = detected.value;
+   const unscanned = securityProblems(admitted.admitted.checks, { secretScan: req.components.scanners.secretScan, staticAnalysis: set.staticAnalysis });
+   if (unscanned.length > 0) {
+-    await discardRun(workspaces, req.runId);
+-    return { ok: false, reason: 'invalid-request', problems: unscanned };
++    return withoutBase({ ok: false, reason: 'invalid-request', problems: unscanned });
+   }
+   const controls = unavailableControls(set, req.requestedLevel);
+   // The target's own instructions, read from the base just taken and never from a workspace, and pinned in the
+   // record before anything runs: a later commit changes later runs, never this one (I3, A-R24-03).
+   const repoRead = await fromBase('read its repository instructions', () => readRepoInstructions(basePath(workspaces, req.runId)));
+   if (!repoRead.ok) return repoRead.refusal;
+   const instructions = repoRead.value;
+   if (!instructions.ok) {
+-    await discardRun(workspaces, req.runId);
+-    return { ok: false, reason: 'instructions-refused', refused: instructions.refused };
++    return withoutBase({ ok: false, reason: 'instructions-refused', refused: instructions.refused });
+   }
+   // The readiness term, read once every cheaper refusal has passed and before the cost check, so a person
+   // approves a figure only for a run the ceiling admits (D-R40-05). A scan that fails refuses admission (I5).
+-  let readiness: RecordedReadiness;
+-  try {
+-    readiness = await readinessAt(req);
+-  } catch (error) {
+-    await discardRun(workspaces, req.runId);
+-    throw error;
+-  }
++  // A scan that throws is the custody's to discard (R109).
++  const readiness = await readinessAt(req);
+   const now = new Date().toISOString();
+   const run: Run = {
+     id: req.runId,
+     repo: req.workspace,
+     baseCommit: req.baseCommit,
+     trigger: candidate === null
+       ? { kind: 'human', eventId: req.runId, lineage: { depth: 0, chain: [], windowStart: now } }
+       : ({ kind: candidate.candidate.kind, eventId: candidate.candidate.id, lineage: candidate.candidate.lineage } satisfies TriggerRef),
+     requestedLevel: req.requestedLevel,
+     station: 'intake',
+     graph: null,
+     createdAt: now,
+   };
+   // The intent and each rubric are recorded before the admission record that names them (R19).
+   // `draftingProblems` refused a drafted spec with no intent, so a drafted spec has one here, of its template's arm.
+   const given = req.intent ?? null;
+   const intentRecord: IntentRecord | null = !admitted.admitted.drafted.spec || given === null
+     ? null
+     : 'template' in given
+       ? { runId: req.runId, template: 'bug-fix', steps: given.steps, actual: given.actual, expected: given.expected, from: 'principal', collectedBy: 'runtime' }
+       : { runId: req.runId, text: given.text, from: 'principal', collectedBy: 'runtime' };
+   const draftingIntent = intentOf(intentRecord);
+   const draftingRecords = async (): Promise<{ intent: AdmissionRecord['intent']; rubrics: RubricVersion[] }> => {
+     const intent = intentRecord === null ? null : await vault.recordIntent(intentRecord);
+     const versions: RubricVersion[] = [];
+     for (const station of drafted) {
+       const rubric = rubrics[station];
+       if (rubric === undefined) continue;
+       const ref = await vault.recordRubric({ runId: req.runId, station, text: rubric.text, sha256: rubric.sha256, collectedBy: 'runtime' } satisfies RubricRecord);
+       versions.push({ station, sha256: rubric.sha256, ref });
+     }
+     return { intent, rubrics: versions };
+   };
+   const unrecorded: AdmissionRecord = {
+     run,
+     policy: policy.policy,
+     roles: roles.roles,
+     artifacts: admitted.admitted.artifacts,
+     intent: null,
+     rubrics: [],
+     baseTreeSha256,
+     unavailableControls: controls,
+     // The same detection the controls and the security checks were read from (R18).
+     stack: set.stack,
+     // The delivery the run came from, by the stored decision's hash (D-R22-03).
+     candidate: candidate === null ? null : { id: candidate.candidate.id, decisionSha256: candidate.sha256 },
+     repoInstructions: instructions.files,
+     template,
+     readiness,
+   };
+   const refusedControls = admissionRefusal(unrecorded);
+   if (refusedControls !== undefined) {
+-    await discardRun(workspaces, req.runId);
+-    return refusedControls;
++    return withoutBase(refusedControls);
+   }
+   // Last of the refusals, so a person approves a figure only for a run nothing else refuses (#145, codex-1). The
+   // candidate checks after it repeat ones made at the start, at the moment the candidate is spent, so they refuse
+   // only a run whose candidate changed while it was admitted.
+   if (req.requestedLevel > 0 && req.approvedCostUsd !== worstCase.usd) {
+-    await discardRun(workspaces, req.runId);
+     const likely = await likelyCost(req.components, worstCase, policy.policy);
+-    return { ok: false, reason: 'cost-unapproved', requestedLevel: req.requestedLevel, worstCase: withStartingModels(worstCase, req.components, policy.policy), likely, approvedCostUsd: req.approvedCostUsd };
++    return withoutBase({ ok: false, reason: 'cost-unapproved', requestedLevel: req.requestedLevel, worstCase: withStartingModels(worstCase, req.components, policy.policy), likely, approvedCostUsd: req.approvedCostUsd });
+   }
+   // Taken last, before the record: a candidate admits one run, and the exclusive mark is what makes it once (A-R22-04).
+   // A record that then fails to write leaves the candidate spent, which refuses a second run rather than admitting one.
+   // The window is read again on a fresh clock at the moment the candidate is spent: admission's own work can outlast it (codex-3).
+   const spentAt = Date.now();
+   if (candidate !== null && pastWindow(candidate.candidate, policy.policy, spentAt)) {
+     await vault.markCandidateExpired(candidate.candidate.id, new Date(spentAt).toISOString());
+-    await discardRun(workspaces, req.runId);
+-    return { ok: false, reason: 'candidate-expired', candidate: candidate.candidate.id };
++    return withoutBase({ ok: false, reason: 'candidate-expired', candidate: candidate.candidate.id });
+   }
+   if (candidate !== null && !(await vault.markCandidateAdmitted(candidate.candidate.id, req.runId))) {
+-    await discardRun(workspaces, req.runId);
+-    return { ok: false, reason: 'invalid-request', problems: [{ path: 'candidate', code: 'already-admitted', message: `candidate ${candidate.candidate.id} admitted another run, or was dismissed, first` }] };
++    return withoutBase({ ok: false, reason: 'invalid-request', problems: [{ path: 'candidate', code: 'already-admitted', message: `candidate ${candidate.candidate.id} admitted another run, or was dismissed, first` }] });
+   }
+   // Recorded before the state that carries it, so no narrowed run exists that the record cannot count (D-R10-03).
+   if (narrowing.narrowing !== null) {
+     await recordDecision(
+       { vault, runId: req.runId, taskId: null, station: 'intake' },
+       { cause: 'capability-narrowed', decidedBy: 'admission', narrowing: narrowing.narrowing.cause, scopes: narrowing.narrowing.plan.scopes, level: narrowing.narrowing.plan.level },
+     );
+   }
+   const record: AdmissionRecord = { ...unrecorded, ...(await draftingRecords()) };
+   const admission = await vault.recordAdmission(record);
++  // Recorded: the run is admitted, and a throw from here is the line's to handle (R109).
++  custody.held = false;
+   const state = await vault.commitRunState(
+     {
+       runId: req.runId,
+       admission,
+       station: 'intake',
+       // The run enters its first station when it is admitted (A-R12-02).
+       stations: [{ station: 'intake', enteredAt: now }],
+       phase: 'working',
+       tasks: {},
+       attempts: {},
+       results: {},
+       evidenceRefs: [],
+       violations: [],
+       approvals: [],
+       reviews: [],
+       usage: [],
+       cancelled: null,
+       halted: null,
+       drafts: {},
+       // Narrowed in the first state, so no task ever runs at the admitted scope (A-R10-02).
+       narrowed: narrowing.narrowing === null ? null : { cause: narrowing.narrowing.cause, at: now, level: narrowing.narrowing.plan.level },
+       version: '0',
+     },
+     '0',
+   );
+   return {
+     ok: true,
+     admitted: {
+       state,
+       worstCase,
+       drive: (hooks: DriveHooks = {}) => runLine({
+         run,
+         policy: policy.policy,
+         roles: record.roles,
+         repoInstructions: instructions.files,
+         artifacts: lineArtifactsOf(record.artifacts),
+         graph: admitted.admitted.graph,
+         checks: admitted.admitted.checks,
+         securityPart: admitted.admitted.securityPart,
+         requirements: admitted.admitted.requirements,
+         drafting: { drafted: admitted.admitted.drafted, ...draftingIntent, template, rubrics, graphBound: admitted.admitted.bound },
+         // The line writes through a Vault that keeps a secret a path names out of its records (R41).
+         components: { ...req.components, vault: redactingVault(req.components.vault) },
+         baseTreeSha256,
+         state,
+         ...hooks,
+       }),
+     },
+   };
+ }
+
+===== packages/api/src/workspace.ts =====
+diff --git a/packages/api/src/workspace.ts b/packages/api/src/workspace.ts
+index 7701615..fae43bc 100644
+--- a/packages/api/src/workspace.ts
++++ b/packages/api/src/workspace.ts
+@@ -1,32 +1,34 @@
+ /**
+  * The trees a run is built over, owned by the runtime and by nothing else
+  * (D-P6-02). A task never runs over `run.repo`, the author's working copy:
+  *
+  * - at admission the tree of the run's base commit is read from git's object
+  *   store as the run's **base**, and its digest is recorded in the admission
+  *   record. Never the working folder: what is untracked or ignored there
+  *   (`.env`, `node_modules/`) never reaches a model, and the bytes are the
+  *   commit's own, whatever line endings the checkout wrote (#148, #154);
+  * - each build attempt gets a pristine **start** tree, base plus the diff
+  *   accepted so far, and a **work** copy of it, which is what is mounted;
+  * - when the task has ended its **own diff** is `work` against `start`,
+  *   compared in process by the adapters' `diffTrees` — never by `git`, whose
+  *   repository config an agent can write (D-P8-04);
+  * - verification runs over a **tree** built from base and the cumulative
+  *   diff, content-addressed by that diff's digest, and the next task starts
+  *   from the latest one that passed.
+  *
+  * The diff is the only channel from a task to anything after it. A write it
+  * does not carry does not propagate, whatever a driver reports. A base holds
+  * no `.git`, and `.git` is excluded from every diff, so nothing a task
+  * writes under one outlives the task.
+  *
+  * Nothing here is mounted except a `work` copy (rw, to one task) and a tree or
+  * a review view (ro). The base, the start copies, and the store's root are
+  * never mounted anywhere.
+  */
+-import { createHash } from 'node:crypto';
+-import { copyFile, cp, lstat, mkdir, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
++import { createHash, randomUUID } from 'node:crypto';
++import type { Dirent } from 'node:fs';
++import { copyFile, cp, lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
++import { setTimeout as delay } from 'node:timers/promises';
+ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+ import { diffTrees, hashRegularFile, isDependencyTree, isToolCache, walkTree, type WalkOptions } from '@olympus-ai/adapters';
+ import type { DraftSeat, DraftStation, RunId, TaskId } from '@olympus-ai/core';
+@@ -327,19 +329,216 @@ export class BaseExists extends BaseRefusal {
+ function reasonOf(error: unknown): string {
+   return (error instanceof Error ? error.message : String(error)).replace(/^readiness: /u, '');
+ }
+ 
+-/** Removes everything the store holds for a run. For a run refused after its base was taken, so a refusal leaves nothing behind. */
+-export async function discardRun(store: WorkspaceStore, runId: RunId): Promise<void> {
+-  await rm(runDir(store, runId), { recursive: true, force: true });
++/**
++ * A run's directory, or what was moved aside of it, that a removal could not
++ * take: where it is, why, and what removes it, the service's start-up or only
++ * a person (R109, #431).
++ */
++export interface LeftBehind {
++  readonly directory: string;
++  readonly reason: string;
++  readonly retried: 'at-host-start' | 'by-hand';
++}
++
++/**
++ * Where a discard moves a run's directory before removing it, and records one
++ * it could not move. The name opens with a dot, which no run id does, so no
++ * run, admitted or being admitted, ever has a directory here (D-R109-04).
++ */
++function discardedPath(store: WorkspaceStore): string {
++  return join(store.root, '.discarded');
++}
++
++/** A rename or a removal is tried this many times, waiting a little longer each time: a file held open on Windows is often let go in that time. */
++const ATTEMPTS = 5;
++const RETRY_DELAY_MS = 100;
++/** What a held file or a busy file table answers; worth waiting on. Node's own retry of a removal waits on the same codes, and EACCES. */
++const TRANSIENT = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY', 'EMFILE', 'ENFILE']);
++
++function codeOf(error: unknown): string | undefined {
++  return typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : undefined;
++}
++
++/** `from` renamed to `to`, retried while it is held; `absent` where there was nothing at `from` to rename. */
++async function renamedAside(from: string, to: string): Promise<'renamed' | 'absent'> {
++  for (let attempt = 1; ; attempt += 1) {
++    try {
++      await rename(from, to);
++      return 'renamed';
++    } catch (error) {
++      if (codeOf(error) === 'ENOENT' && !(await present(from))) return 'absent';
++      const code = codeOf(error);
++      if (attempt >= ATTEMPTS || code === undefined || !TRANSIENT.has(code)) throw error;
++      await delay(RETRY_DELAY_MS * attempt);
++    }
++  }
++}
++
++/** Removes `path`, with Node's own retry while it is held; why it could not, or null. */
++async function removed(path: string): Promise<string | null> {
++  try {
++    await rm(path, { recursive: true, force: true, maxRetries: ATTEMPTS, retryDelay: RETRY_DELAY_MS });
++    return null;
++  } catch (error) {
++    return reasonOf(error);
++  }
++}
++
++/** Which directory is at a path: its device and inode, and when it was made, or null where nothing is. One made later under the same name differs. */
++interface Identity {
++  readonly dev: string;
++  readonly ino: string;
++  readonly birthtime: string;
++}
++
++async function identityOf(path: string): Promise<Identity | null> {
++  try {
++    const facts = await lstat(path, { bigint: true });
++    if (!facts.isDirectory()) return null;
++    return { dev: String(facts.dev), ino: String(facts.ino), birthtime: String(facts.birthtimeNs) };
++  } catch (error) {
++    if (codeOf(error) === 'ENOENT') return null;
++    throw error;
++  }
++}
++
++function sameIdentity(a: Identity | null, b: Identity): boolean {
++  return a !== null && a.dev === b.dev && a.ino === b.ino && a.birthtime === b.birthtime;
++}
++
++/** The record a discard leaves of a run's directory it could not move: the run, and which directory and which base it was (D-R109-04). */
++interface DiscardMark {
++  readonly runId: string;
++  readonly directory: Identity;
++  readonly base: Identity;
++}
++
++/** A run id as admission admits one: it names one directory under the store's root and may not leave it (`validate.ts`). */
++const RUN_DIRECTORY = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
++
++function isIdentity(value: unknown): value is Identity {
++  if (typeof value !== 'object' || value === null) return false;
++  const v = value as Record<string, unknown>;
++  return typeof v.dev === 'string' && typeof v.ino === 'string' && typeof v.birthtime === 'string';
++}
++
++function isMark(value: unknown): value is DiscardMark {
++  if (typeof value !== 'object' || value === null) return false;
++  const v = value as Record<string, unknown>;
++  return typeof v.runId === 'string' && RUN_DIRECTORY.test(v.runId) && isIdentity(v.directory) && isIdentity(v.base);
++}
++
++/**
++ * Records the run's directory, and its base, for the service's start-up to
++ * remove. Only a directory whose base is still in it is recorded: while the
++ * base is there no other admission of the run id can take the directory
++ * (`BaseExists`), so the one the start-up finds under the record's identity is
++ * this discard's and no one else's.
++ */
++async function markLeft(store: WorkspaceStore, runId: RunId, aside: string): Promise<boolean> {
++  try {
++    const directory = await identityOf(runDir(store, runId));
++    const base = await identityOf(basePath(store, runId));
++    if (directory === null || base === null) return false;
++    const mark: DiscardMark = { runId, directory, base };
++    await writeFile(`${aside}.json`, JSON.stringify(mark), { flag: 'wx', mode: 0o600 });
++    return true;
++  } catch {
++    return false;
++  }
++}
++
++/**
++ * Removes everything the store holds for a run. For a run refused, or failed,
++ * after its base was taken, so admission leaves nothing behind.
++ *
++ * The directory is first moved aside whole, and then removed (D-R109-04). A
++ * rename is all or nothing: until it succeeds the run's directory is as it
++ * was, its base in it, so another admission of the same id is refused rather
++ * than given part of one; once it has, every retry touches only the copy,
++ * which no run can name. Never throws: what could not be removed is returned,
++ * so the caller can say so beside the outcome it was returning, never in
++ * place of it (D-R109-05).
++ */
++export async function discardRun(store: WorkspaceStore, runId: RunId): Promise<LeftBehind | null> {
++  const dir = runDir(store, runId);
++  const aside = join(discardedPath(store), `${runId}.${randomUUID()}`);
++  try {
++    if (!(await present(dir))) return null;
++    await mkdir(discardedPath(store), { recursive: true, mode: 0o700 });
++    if ((await renamedAside(dir, aside)) === 'absent') return null;
++  } catch (error) {
++    return { directory: dir, reason: reasonOf(error), retried: (await markLeft(store, runId, aside)) ? 'at-host-start' : 'by-hand' };
++  }
++  const reason = await removed(aside);
++  return reason === null ? null : { directory: aside, reason, retried: 'at-host-start' };
++}
++
++/**
++ * What a discard could not remove, removed: run by the service as it starts
++ * (R109, #431). It takes only what a discard left. Each copy a discard moved
++ * aside, which no run can name; and each run directory a discard recorded,
++ * where the directory and its base are still the ones recorded, so one made
++ * since under the same run id, by an admission in flight or a run admitted, is
++ * never taken for it. Returns what still could not be removed.
++ */
++export async function removeDiscarded(store: WorkspaceStore): Promise<LeftBehind[]> {
++  const dir = discardedPath(store);
++  const left: LeftBehind[] = [];
++  const entries = async (): Promise<Dirent[] | null> => {
++    try {
++      return await readdir(dir, { withFileTypes: true });
++    } catch (error) {
++      if (codeOf(error) !== 'ENOENT') left.push({ directory: dir, reason: reasonOf(error), retried: 'by-hand' });
++      return null;
++    }
++  };
++  const marks = await entries();
++  if (marks === null) return left;
++  // Each recorded directory first: one still as recorded is moved in beside the copies, and removed with them.
++  for (const entry of marks) {
++    if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
++    const taken = await takeMarked(store, join(dir, entry.name));
++    if (taken !== null) left.push(taken);
++  }
++  for (const entry of (await entries()) ?? []) {
++    if (!entry.isDirectory()) continue;
++    const copy = join(dir, entry.name);
++    const reason = await removed(copy);
++    if (reason !== null) left.push({ directory: copy, reason, retried: 'at-host-start' });
++  }
++  return left;
++}
++
++async function takeMarked(store: WorkspaceStore, markPath: string): Promise<LeftBehind | null> {
++  let mark: unknown;
++  try {
++    mark = JSON.parse(await readFile(markPath, 'utf8'));
++  } catch (error) {
++    return { directory: markPath, reason: `the record of a discard that failed could not be read: ${reasonOf(error)}`, retried: 'by-hand' };
++  }
++  if (!isMark(mark)) return { directory: markPath, reason: 'the record of a discard that failed is not one a discard writes', retried: 'by-hand' };
++  const runId = mark.runId as RunId;
++  const dir = runDir(store, runId);
++  try {
++    const same = sameIdentity(await identityOf(dir), mark.directory) && sameIdentity(await identityOf(basePath(store, runId)), mark.base);
++    // Not as recorded: the directory the discard left is gone, and whatever is there now is not its to remove.
++    if (same) await renamedAside(dir, markPath.slice(0, -'.json'.length));
++  } catch (error) {
++    return { directory: dir, reason: reasonOf(error), retried: 'at-host-start' };
++  }
++  await rm(markPath, { force: true });
++  return null;
+ }
+ 
+ /**
+  * Whether a path lies in a dependency tree: under a `node_modules`, `.venv`,
+  * `site-packages`, or `__pycache__` directory at any depth, whatever the
+  * run's stack (D-R29-10). Every check runs over the runtime's install of the tree's
+  * lockfile (R34), so the runner a suite check starts is no task's; a task's
+  * writes there are recorded and escalated, and never carried into the tree
+  * the checks judge, or the change could replace its own judge (D-R15-05).
+  * Matched in any case: on a case-insensitive filesystem `Node_Modules`
+  * written over the base's tree lands in its `node_modules` (D-R15-07).
+  */
+
+===== packages/api/test/discard.test.ts =====
+/**
+ * R109 (#431): a discard that cannot remove a run's directory says what it
+ * left, never throws, and what it left is removed by `removeDiscarded`, which
+ * the service runs as it starts. The registry shows a real hold on this
+ * host's file system; the faults no host gives on demand — a hold that ends
+ * within the retry, a copy that cannot be removed once moved aside, and a
+ * directory that cannot be recorded — are injected here by replacing
+ * `rename` and `rm`. Each case fails with its handling removed.
+ */
+import { mkdir, mkdtemp, readdir, rm as realRm, stat, writeFile } from 'node:fs/promises';
+import type * as Fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { RunId } from '@olympus-ai/core';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { discardRun, removeDiscarded, type WorkspaceStore } from '../src/workspace.js';
+
+/** How many more renames, and removals of a path under `.discarded`, fail as a held file fails them. */
+const fault = vi.hoisted(() => ({ renames: 0, removals: 0 }));
+
+function held(): Error {
+  return Object.assign(new Error('EBUSY: resource busy or locked (injected)'), { code: 'EBUSY' });
+}
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof Fs>();
+  return {
+    ...actual,
+    rename: async (...args: Parameters<typeof actual.rename>) => {
+      if (fault.renames > 0) {
+        fault.renames -= 1;
+        throw held();
+      }
+      return actual.rename(...args);
+    },
+    rm: async (...args: Parameters<typeof actual.rm>) => {
+      if (fault.removals > 0 && String(args[0]).includes('.discarded')) {
+        fault.removals -= 1;
+        throw held();
+      }
+      return actual.rm(...args);
+    },
+  };
+});
+
+const RUN = 'r109-run' as RunId;
+let root: string;
+let store: WorkspaceStore;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'r109-discard-'));
+  store = { root, user: { uid: 0, gid: 0 } };
+  fault.renames = 0;
+  fault.removals = 0;
+});
+
+afterEach(async () => {
+  fault.renames = 0;
+  fault.removals = 0;
+  await realRm(root, { recursive: true, force: true });
+});
+
+/** A run's directory with a base in it, as admission leaves one when it refuses. */
+async function runWithBase(): Promise<string> {
+  const dir = join(root, RUN);
+  await mkdir(join(dir, 'base', 'src'), { recursive: true });
+  await writeFile(join(dir, 'base', 'src', 'a.ts'), 'export {};\n');
+  return dir;
+}
+
+async function exists(path: string): Promise<boolean> {
+  return stat(path).then(() => true, (error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  });
+}
+
+describe('discardRun', () => {
+  test('a hold that ends within the retry: nothing is left, and nothing is said', async () => {
+    const dir = await runWithBase();
+    fault.renames = 2;
+    expect(await discardRun(store, RUN)).toBeNull();
+    expect(await exists(dir)).toBe(false);
+    expect(fault.renames).toBe(0);
+  });
+
+  test('nothing to discard is not a failure', async () => {
+    expect(await discardRun(store, RUN)).toBeNull();
+  });
+
+  test('a copy that cannot be removed once moved aside is named, and the run id is free at once', async () => {
+    const dir = await runWithBase();
+    fault.removals = 1;
+    const left = await discardRun(store, RUN);
+    expect(left).not.toBeNull();
+    expect(left?.retried).toBe('at-host-start');
+    expect(left?.directory.startsWith(join(root, '.discarded'))).toBe(true);
+    expect(left?.reason).toContain('EBUSY');
+    // Moved aside whole: the run's own directory is gone, so another admission of the id starts clean.
+    expect(await exists(dir)).toBe(false);
+    expect(await exists(left?.directory ?? '')).toBe(true);
+    expect(await removeDiscarded(store)).toEqual([]);
+    expect(await exists(left?.directory ?? '')).toBe(false);
+  });
+
+  test('a directory that cannot be moved is left whole, recorded, and removed once it can be', async () => {
+    const dir = await runWithBase();
+    fault.renames = 5;
+    const left = await discardRun(store, RUN);
+    expect(left).toEqual({ directory: dir, reason: expect.stringContaining('EBUSY') as unknown, retried: 'at-host-start' });
+    // Nothing of it was removed: its base is whole, so no other admission of the id can take it (BaseExists).
+    expect(await exists(join(dir, 'base', 'src', 'a.ts'))).toBe(true);
+    expect(await removeDiscarded(store)).toEqual([]);
+    expect(await exists(dir)).toBe(false);
+    expect(await readdir(join(root, '.discarded'))).toEqual([]);
+  });
+
+  test('a directory with no base in it is not recorded, so it is named as a person’s to remove', async () => {
+    const dir = join(root, RUN);
+    await mkdir(dir, { recursive: true });
+    fault.renames = 5;
+    const left = await discardRun(store, RUN);
+    expect(left).toEqual({ directory: dir, reason: expect.stringContaining('EBUSY') as unknown, retried: 'by-hand' });
+    expect(await removeDiscarded(store)).toEqual([]);
+    expect(await exists(dir)).toBe(true);
+  });
+});
+
+describe('removeDiscarded', () => {
+  test('a recorded directory made again since, under the same run id, is not taken for it', async () => {
+    const dir = await runWithBase();
+    fault.renames = 5;
+    expect((await discardRun(store, RUN))?.retried).toBe('at-host-start');
+    // A person removes it, and an admission of the same id takes a base of its own.
+    await realRm(dir, { recursive: true, force: true });
+    await runWithBase();
+    expect(await removeDiscarded(store)).toEqual([]);
+    expect(await exists(join(dir, 'base', 'src', 'a.ts'))).toBe(true);
+    // The record is dropped: the directory it named is gone.
+    expect(await readdir(join(root, '.discarded'))).toEqual([]);
+  });
+
+  test('a recorded directory whose base was made again since is not taken for it', async () => {
+    const dir = await runWithBase();
+    fault.renames = 5;
+    expect((await discardRun(store, RUN))?.retried).toBe('at-host-start');
+    await realRm(join(dir, 'base'), { recursive: true, force: true });
+    await mkdir(join(dir, 'base'));
+    expect(await removeDiscarded(store)).toEqual([]);
+    expect(await exists(join(dir, 'base'))).toBe(true);
+  });
+
+  test('a recorded directory still held is said again, and kept for the next start', async () => {
+    const dir = await runWithBase();
+    fault.renames = 5;
+    await discardRun(store, RUN);
+    fault.renames = 5;
+    const left = await removeDiscarded(store);
+    expect(left).toEqual([{ directory: dir, reason: expect.stringContaining('EBUSY') as unknown, retried: 'at-host-start' }]);
+    expect(await exists(dir)).toBe(true);
+    expect(await removeDiscarded(store)).toEqual([]);
+    expect(await exists(dir)).toBe(false);
+  });
+
+  test('a run directory nothing recorded is never touched', async () => {
+    const dir = await runWithBase();
+    await mkdir(join(root, '.discarded'));
+    expect(await removeDiscarded(store)).toEqual([]);
+    expect(await exists(join(dir, 'base', 'src', 'a.ts'))).toBe(true);
+  });
+});
+
+===== packages/conformance/src/registry/i5.ts =====
+diff --git a/packages/conformance/src/registry/i5.ts b/packages/conformance/src/registry/i5.ts
+index b9c6b08..c08608f 100644
+--- a/packages/conformance/src/registry/i5.ts
++++ b/packages/conformance/src/registry/i5.ts
+@@ -53,6 +53,7 @@ import { R64_I5 } from './first-run-ready.js';
+ import { R97_I5 } from './admission-reads.js';
+ import { R103_I5 } from './admission-bounds.js';
+ import { R104_I5 } from './base-reads.js';
++import { R109_I5 } from './late-admission.js';
+ import { R55_I5, R65_I5 } from './startup-key.js';
+ import { R29_I5, R69_I5 } from './stacks.js';
+ import { R25_ASSERTIONS } from './property.js';
+@@ -86,551 +87,552 @@ const CONTENDERS = 8;
+ /** I5: Fail closed. */
+ export const I5: InvariantEntry = {
+   title: INVARIANTS.I5,
+   assertions: [
+     // R53: the image every driver call ran in, by content (A-R53-01).
+     ...R53_I5,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I5,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     // R36a: the pinned CLI calls every tier's model (#152). Paid, under the run-driver label.
+     external({
+       id: 'I5.every-tier-model-callable-by-the-pinned-cli',
+       title:
+         "every tier's model is one the pinned CLI can call: one minimal call per tier through the driver's own image reaches the model the tier resolves to, "
+         + 'so a tier map and a CLI pin that drift apart fail here rather than parking every seat of that tier (#152)',
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     ...R19_ASSERTIONS.I5,
+     ...R44B_DRAFTING.I5,
+     ...R60_ASSERTIONS.I5,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I5,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I5,
+     ...R36A_I5,
+     // R37: a run parked on its gate says which check failed.
+     ...R37_I5,
+     // R41: a resume finishes a stored record, an unclosed sandbox shows, and a credential in a file name reaches no record.
+     ...R41_I5,
+     ...R41_SCANNER_I5,
+     // R58: a call the relay refused for a spent budget parks its task without a retry.
+     ...R58_I5,
+     // R67: a base that holds a directory named as a dependency tree is refused at admission.
+     ...R67_I5,
+     // R89: a base that installs and holds a file where a dependency tree belongs is refused at admission, naming it.
+     ...R89_I5,
+     ...R36B_I5,
+     // R64: the security checks are run once before any run, and init offers a second family without seating it.
+     ...R64_I5,
+     // R97: admission reads a run's artifacts only from inside the workspace.
+     ...R97_I5,
+     // R103: admission bounds how many artifacts a request names and how many bytes it reads.
+     ...R103_I5,
+     // R104: an error while admission reads the base is a refusal that leaves nothing behind.
+     ...R104_I5,
++    ...R109_I5,
+     ...R55_I5,
+     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
+     ...R65_I5,
+     ...R16_ASSERTIONS.I5,
+     ...R20_I5,
+     // R22: the trigger framework.
+     ...R22_I5,
+     ...R96_I5,
+     // R10: the trust ratchet.
+     ...R10_I5,
+     // R13a: the nightly checks that call no model.
+     ...R13A_I5,
+     // R29: every supported stack carries every control the TypeScript set does.
+     ...R29_I5,
+     ...R69_I5,
+     ...R25_ASSERTIONS.I5,
+     // R28: an unreadable or unlocated finding is never a clean one, and an unknown outcome is open.
+     ...R28_ASSERTIONS.I5,
+     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
+     ...R34_I5,
+     // R62: a stored install that is not exactly the one asked for is made again, never used.
+     ...R62_I5,
+     // R43: a host a readiness install was refused is named from the proxy's log.
+     ...R43_I5,
+     // R84: pnpm 12's install is frozen and asks a failing registry once; its audit's failed request is read from standard error.
+     ...R84_I5,
+     ...R84_NIGHTLY_I5,
+     // R87: an audit's sandbox asks its advisory host for the advisories and for nothing else.
+     ...R87_I5,
+     ...R40_I5,
+     ...R8A_I5,
+     ...R8B_I5,
+     ...R30_I5,
+     ...R8A_REVIEW_I5,
+     // R13b: the nightly reviewers.
+     ...R13B_I5,
+     // R17: security at the gate.
+     ...R17_I5,
+     // R4: parallel task execution.
+     ...R4_I5,
+     // R47: a Python audit and a scanner with no rule are refused, never read as clean.
+     ...R47_I5,
+     // R80: a scan that could find nothing is refused wherever a scan runs.
+     ...R80_I5,
+     // R83: a scan that read part of the tree is refused wherever a scan runs.
+     ...R83_I5,
+     // R85: a scan's coverage is held to what the tree holds, rule by rule and path by path.
+     ...R85_I5,
+     // R93: static analysis reads each source file under a name its language rule parses.
+     ...R93_I5,
+     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
+     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
+     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
+     TELEMETRY_GUESSES_NOTHING,
+     INDETERMINATE_PROBE_LOWERS,
+     UNSUPPORTED_STACK_REFUSES,
+     REFUSAL_NAMES_THE_BOUNDING_TERM,
+     INTEGRATE_MERGES_THE_VERIFIED_TREE,
+     FAILED_INTEGRATION_NEVER_REPORTS_DONE,
+     runtime({
+       id: 'I5.policy-document-load-is-hardened',
+       title: 'policy.yaml is read by a parser pinned to an exact version, and an alias, a document past the byte cap, and nesting past the depth limit are each refused by default and admitted only when that one setting is relaxed',
+       run: assertPolicyLoadIsHardened,
+     }),
+     compileError({
+       id: 'I5.transition-has-no-warn-and-continue',
+       title:
+         'StationTransition advances or refuses with a closed reason and the typed payload that reason names beside a message; there is no warned or degraded advance and no prose-only refusal',
+       fixture: 'i5/transition-has-no-warn-and-continue.ts',
+     }),
+     compileError({
+       id: 'I5.policy-refusal-is-explicit',
+       title: 'PolicyResolution and CapabilityResolution refuse with a reason and detail or succeed with the value; no downgrade marker',
+       fixture: 'i5/policy-refusal-is-explicit.ts',
+     }),
+     compileError({
+       id: 'I5.station-requires-declared-capabilities',
+       title: 'StationContract.requires accepts only keys of DriverCapabilities',
+       fixture: 'i5/station-requires-declared-capabilities.ts',
+     }),
+     compileError({
+       id: 'I5.adapter-set-declares-absent-controls',
+       title: 'AdapterSet slots are T | null, never optional, and unavailableControls() is required',
+       fixture: 'i5/adapter-set-declares-absent-controls.ts',
+     }),
+     compileError({
+       id: 'I5.check-result-declares-suite-count',
+       title: 'CheckResult.suiteCount is required: null is a declared unknown, omission is not representable',
+       fixture: 'i5/check-result-declares-suite-count.ts',
+     }),
+     compileOk({
+       id: 'I5.stubs-declare-unsafe',
+       title:
+         'StubVault, StubSandboxProvider, and StubDriver are each assignable to DeclaresUnsafe: the type shape, which a declare-only field would also satisfy; runtime existence is proved by I5.unsafe-component-refused-above-l1',
+       fixture: 'i5/stubs-declare-unsafe.ts',
+     }),
+     runtime({
+       id: 'I5.unsafe-component-refused-above-l1',
+       title:
+         'startRun with every stub wired is refused at L2 and L3, naming StubVault, StubSandboxProvider, StubDriver, its missing integrator, and its stand-in scanners in that order, before anything is recorded; at L1 the same graph is not refused as unsafe and carries the hello fixture through review to the integrate approval',
+       run: async () => {
+         await withLine('s1-hello-', async (rig) => {
+           const [api, core, sandbox, vault] = await Promise.all([
+             import('@olympus-ai/api'),
+             import('@olympus-ai/core'),
+             import('@olympus-ai/sandbox'),
+             import('@olympus-ai/vault'),
+           ]);
+           // The stub as it is, declaring the tools the rig grants and nothing else of its own, so it is still named StubDriver (D-R36a-07).
+           const stub = Object.assign(Object.create(new core.StubDriver()) as InstanceType<typeof core.StubDriver>, { declaredTools: () => RIG_TOOLS });
+           const stubSandbox = new sandbox.StubSandboxProvider();
+           const builder = doingTheWork(stub, stubSandbox);
+           const components = api.buildGraph({
+             vault: new vault.StubVault(rig.dirs.artifacts),
+             sandbox: stubSandbox,
+             driver: builder,
+             reviewer: builder,
+             workspaces: rig.workspaces,
+             scanners: api.STAND_IN_SCANNERS,
+           });
+ 
+           for (const level of [2, 3] as const) {
+             const outcome = await api.startRun(await rig.request(components, { requestedLevel: level }));
+             if (outcome.ok || outcome.reason !== 'unsafe-above-l1') {
+               const got = outcome.ok ? 'ok' : outcome.reason;
+               throw new Error(`I5: a run at L${String(level)} with every stub wired was not refused as unsafe-above-l1 (got ${got})`);
+             }
+             const names = outcome.unsafe.map((u) => u.component);
+             if (names.join(',') !== SKELETON_COMPONENTS.join(',')) {
+               throw new Error(`I5: the L${String(level)} refusal named [${names.join(', ')}]; expected [${SKELETON_COMPONENTS.join(', ')}]`);
+             }
+             for (const u of outcome.unsafe) {
+               if (u.cannotEnforce.length === 0) throw new Error(`I5: ${u.component} declares itself unsafe but names nothing it cannot enforce`);
+             }
+             let recorded = true;
+             try {
+               await components.vault.readRunState(rig.runId);
+             } catch {
+               recorded = false;
+             }
+             if (recorded) throw new Error(`I5: the L${String(level)} refusal left run state behind`);
+           }
+ 
+           const l1 = await api.startRun(await rig.request(components));
+           if (l1.ok || l1.reason !== 'refused' || l1.at !== 'integrate' || l1.transition.reason !== 'approval-required') {
+             const got = l1.ok ? 'a completed run' : l1.reason === 'refused' ? `${l1.at}: ${l1.transition.reason}` : l1.reason;
+             throw new Error(`I5: the hello fixture at L1 ended as ${got}, not at the integrate approval; a runtime that refuses everything does not satisfy this assertion`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.stale-commit-is-refused-under-contention',
+       title:
+         'concurrent commitRunState calls from separate processes against one ifVersion leave exactly one winner holding the whole record; every loser is refused with a reason rather than silently applied, and a stale commit afterwards stores nothing',
+       run: async () => {
+         await withVaultDirs('p1-i5-contend-', async (dirs, base) => {
+           const runId = 'i5-contend';
+           const outcomes = await contendOnCommit(dirs, base, runId, '0', CONTENDERS);
+ 
+           const winners = outcomes.filter((o) => o.ok);
+           if (winners.length !== 1) {
+             const detail = outcomes.map((o) => `${o.tag}: ${o.ok ? `stored ${String(o.version)}` : `refused (${o.message})`}`);
+             throw new Error(
+               `I5: ${String(CONTENDERS)} processes committed run state from version 0 and ${String(winners.length)} succeeded; ` +
+                 'exactly one may. A lost update is a silent degrade of the only record task status lives in.' +
+                 `\n  ${detail.join('\n  ')}`,
+             );
+           }
+           const [winner] = winners;
+           if (winner === undefined) throw new Error('I5: the winner list has one entry and no entry in it');
+           if (winner.version !== '1') {
+             throw new Error(`I5: the winning commit stored version ${String(winner.version)}, expected 1`);
+           }
+           for (const loser of outcomes.filter((o) => !o.ok)) {
+             if (loser.message === '') {
+               throw new Error(`I5: the refused commit from ${loser.tag} carries no reason; a refusal that says nothing is a silent failure`);
+             }
+           }
+ 
+           // The record that landed must be one writer's whole state, not a
+           // blend: each child tags its own `tasks`, so the stored state names
+           // exactly one of them.
+           const { LocalVault } = await import('@olympus-ai/vault');
+           const vault = new LocalVault(dirs);
+           const stored = await vault.readRunState(runId as RunId);
+           if (stored.version !== '1') throw new Error(`I5: the stored state is at version ${stored.version}, expected 1`);
+           const tags = Object.keys(stored.tasks);
+           if (tags.length !== 1 || tags[0] !== winner.tag) {
+             throw new Error(`I5: the stored state carries tasks [${tags.join(', ')}]; expected only the winner's ${winner.tag}`);
+           }
+ 
+           // The same refusal, uncontended: a commit from a version that has
+           // already been superseded stores nothing at all.
+           let stale = true;
+           try {
+             await vault.commitRunState({ ...stored, version: '0' }, '0');
+           } catch {
+             stale = false;
+           }
+           if (stale) throw new Error('I5: a commit from the superseded version 0 was accepted');
+           const after = await vault.readRunState(runId as RunId);
+           if (after.version !== '1' || Object.keys(after.tasks).join(',') !== winner.tag) {
+             throw new Error(`I5: the refused stale commit changed the store to version ${after.version} with tasks [${Object.keys(after.tasks).join(', ')}]`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.over-request-refused',
+       title:
+         'the real engine refuses a level above the global cap, the station cap, or the role ceiling with reason exceeds-cap, carries no level on the refusal, and grants a request at or below the tightest bound at exactly the level asked for',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         // Three bounds, three different values, so each refusal names the one
+         // that actually bit. `build` is capped below the role ceiling, which is
+         // itself below the global cap.
+         const overRequests: Array<{ readonly level: AutonomyLevel; readonly station: StationId; readonly bound: string }> = [
+           { level: 2, station: 'build', bound: `the ${String(BUILD_CAP)} cap on build` },
+           { level: 3, station: 'verify', bound: `the role ceiling of ${String(ROLE_CEILING)}` },
+         ];
+         for (const { level, station, bound } of overRequests) {
+           const outcome = engine.resolveAutonomy(level, station, GRANTED_ROLE, policy);
+           if (outcome.ok) {
+             throw new Error(
+               `I5: L${String(level)} at '${station}' was granted at L${String(outcome.level)} against ${bound}. ` +
+                 'An over-request must be refused; a downgrade returns a level the caller never asked for and did not ' +
+                 'agree to, while reporting success.',
+             );
+           }
+           if (outcome.reason !== 'exceeds-cap') {
+             throw new Error(`I5: L${String(level)} at '${station}' was refused as '${outcome.reason}'; expected 'exceeds-cap'`);
+           }
+           if (Object.hasOwn(outcome, 'level')) {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries a level; there must be nothing on it to mistake for a grant`);
+           }
+           if (outcome.detail === '') {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries no detail`);
+           }
+         }
+ 
+         // The global cap, which the fixture document sets to the maximum and
+         // so can never bite on its own. Lowered here, it must refuse a request
+         // the station cap and role ceiling would both have allowed.
+         const grounded = engine.resolvePolicy({ ...grantingDocument(), globalCap: 0, stationCaps: {} });
+         const global = engine.resolveAutonomy(1, 'verify', GRANTED_ROLE, grounded);
+         if (global.ok) {
+           throw new Error(`I5: L1 at 'verify' was granted at L${String(global.level)} under a global cap of L0`);
+         }
+         if (global.reason !== 'exceeds-cap') {
+           throw new Error(`I5: a request above the global cap was refused as '${global.reason}'; expected 'exceeds-cap'`);
+         }
+         if (!global.detail.includes('global L0')) {
+           throw new Error(`I5: the refusal does not name the bound that bit: ${global.detail}`);
+         }
+         if (!engine.resolveAutonomy(0, 'verify', GRANTED_ROLE, grounded).ok) {
+           throw new Error('I5: L0 under a global cap of L0 was refused; the cap is a ceiling, not an exclusion');
+         }
+ 
+         // The control: a request within every bound is granted, and granted at
+         // the level requested rather than raised or lowered to a cap. An engine
+         // that refused everything would satisfy the loop above.
+         for (const level of [0, 1] as const) {
+           const outcome = engine.resolveAutonomy(level, 'build', GRANTED_ROLE, policy);
+           if (!outcome.ok) {
+             throw new Error(`I5: L${String(level)} at 'build' is within every bound and was refused (${outcome.reason}: ${outcome.detail})`);
+           }
+           if (outcome.level !== level) {
+             throw new Error(`I5: L${String(level)} at 'build' resolved to L${String(outcome.level)}; a request inside the caps is granted as asked, never adjusted`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-document-refused-at-resolve',
+       title:
+         'resolvePolicy refuses a value that does not validate as a PolicyDocument, even though the parameter type says it is one, so a caller that asserts past the compiler cannot resolve a grant out of a malformed document; a genuine document still resolves',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const document = grantingDocument();
+         const scope = document.roles[GRANTED_ROLE];
+         if (scope === undefined) throw new Error('I5: the fixture document defines no granted role');
+ 
+         // Each of these is what a caller produces by writing `value as
+         // PolicyDocument`. Without the guard, the first resolves a global cap
+         // of 99 and grants every level; the rest widen a scope the document
+         // never authorised.
+         const rogues: Array<{ readonly what: string; readonly value: unknown }> = [
+           { what: 'a global cap of 99', value: { ...document, globalCap: 99 } },
+           { what: 'a role ceiling of 99', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, autonomyCeiling: 99 } } } },
+           { what: 'a station id that is not one of the ten', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, stations: ['deploy'] } } } },
+           { what: 'an unknown top-level key', value: { ...document, backdoor: true } },
+         ];
+         for (const { what, value } of rogues) {
+           let refused = false;
+           try {
+             engine.resolvePolicy(value as never);
+           } catch {
+             refused = true;
+           }
+           if (!refused) {
+             throw new Error(
+               `I5: resolvePolicy accepted ${what}. The parameter type is a compiler claim, and a control that holds ` +
+                 'only while every caller remembers to validate first is not closed.',
+             );
+           }
+         }
+ 
+         // The control: a genuine document resolves. A guard that threw on
+         // everything would satisfy the loop above and break the engine.
+         const policy = engine.resolvePolicy(document);
+         if (policy.globalCap !== document.globalCap) {
+           throw new Error(`I5: a valid document resolved to globalCap ${String(policy.globalCap)}, expected ${String(document.globalCap)}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-autonomy-level-refused',
+       title:
+         'resolveAutonomy refuses a requested level that is not one of the four, rather than comparing it against the cap: NaN, a negative, and a fraction all survive a numeric comparison and would otherwise be answered with success carrying a level that is not a level',
+       run: async () => {
+         const { AUTONOMY_LEVELS, StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         for (const [label, level] of [
+           ['NaN', Number.NaN], ['-1', -1], ['2.5', 2.5], ['4', 4],
+         ] as const) {
+           let refused = false;
+           try {
+             const outcome = engine.resolveAutonomy(level as never, 'verify', GRANTED_ROLE, policy);
+             if (outcome.ok) {
+               throw new Error(
+                 `I5: resolveAutonomy answered ${label} with success at level ${String(outcome.level)}. ` +
+                   'An unsupported input is a refusal, and success is the one answer a caller must never get for a ' +
+                   'level nobody can honour.',
+               );
+             }
+           } catch (error) {
+             if (error instanceof Error && error.message.startsWith('I5:')) throw error;
+             refused = true;
+           }
+           if (!refused) throw new Error(`I5: resolveAutonomy returned a refusal rather than refusing ${label} outright`);
+         }
+ 
+         // The control: every real level is still answered normally.
+         for (const level of AUTONOMY_LEVELS) {
+           const outcome = engine.resolveAutonomy(level, 'verify', GRANTED_ROLE, policy);
+           const allowed = level <= ROLE_CEILING;
+           if (outcome.ok !== allowed) {
+             throw new Error(`I5: level ${String(level)} at 'verify' was ${outcome.ok ? 'granted' : 'refused'}, expected the opposite`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.sandbox-egress-allowlist-enforced',
+       title:
+         'a sandbox provisioned with egress mode allowlist reaches the one host it names and no other, by name and by address; ' +
+         'the direct route does not exist, so unsetting every proxy variable reaches nothing; an empty allow list is refused rather ' +
+         'than read as deny-all or allow-all; and deny-all is unchanged, with --network none, no proxy, and no network created',
+       run: async () => {
+         await withProvider('i5-egress-allowlist-', async (provider, dirs) => {
+           // An allowlist that names nothing is refused. It is not deny-all wearing the wrong
+           // name, and it is not permission to reach everything; either reading would be the
+           // silent degrade this invariant exists to refuse (D-P2-07, reversed by P10).
+           const empty = await refusalFrom(() => provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [] } })));
+           if (empty.layer !== 'egress') {
+             throw new Error(`I5: an empty allowlist was refused at the ${empty.layer} layer, not the egress layer`);
+           }
+ 
+           // deny-all is untouched by the allowlist existing: no proxy is started beside a
+           // sandbox entitled to no egress, and no network is created for it.
+           await withSandbox(provider, specFor(dirs), async (handle) => {
+             const controls = provider.appliedControls(handle);
+             if (controls.egress.mode !== 'deny-all') {
+               throw new Error(`I5: a deny-all spec was applied as ${controls.egress.mode}`);
+             }
+             // `network: 'none'` is the type's guarantee once the mode is deny-all, so what is
+             // read here is what Docker was actually told and what the container actually got.
+             if (!controls.runArgs.join(' ').includes('--network none')) {
+               throw new Error(`I5: a deny-all sandbox was not started with --network none: ${controls.runArgs.join(' ')}`);
+             }
+             const interfaces = await provider.exec(handle, ['ls', '/sys/class/net']);
+             if (interfaces.stdout.trim().split(/\s+/).join(',') !== 'lo') {
+               throw new Error(`I5: a deny-all sandbox has interfaces [${interfaces.stdout.trim()}]; expected loopback alone`);
+             }
+           });
+ 
+           const name = originName();
+           const handle = await provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [name] } }));
+           const { egress } = allowlistControls(provider, handle);
+           try {
+             await withOrigin(egress.proxy.outboundNetwork, name, async (origin) => {
+               // The grant. The body proves the origin answered, not the proxy on its behalf.
+               const reached = await provider.exec(handle, [
+                 'sh', '-c', `wget -T 8 -O - http://${origin.name}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (!reached.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was not reached: ${reached.stdout}${reached.stderr}`);
+               }
+ 
+               // Refused by name, and by address. The second is the one that matters: a refusal
+               // that only ever fires on a name is a DNS failure wearing an allowlist's clothes.
+               for (const host of [BLOCKED_NAME, BLOCKED_ADDRESS]) {
+                 const answer = await throughProxy(provider, handle, `GET http://${host}/ HTTP/1.0`);
+                 if (!answer.includes('403') || !answer.includes(host)) {
+                   throw new Error(`I5: ${host} is not on the allowlist and was not refused by name in the answer: ${answer}`);
+                 }
+               }
+ 
+               // The strongest form: the origin's own address, which the proxy demonstrably
+               // reaches, refused for the one reason under test — the address is not on the list.
+               const sameHost = await throughProxy(provider, handle, `GET http://${origin.address}:${String(ORIGIN_PORT)}/ HTTP/1.0`);
+               if (!sameHost.includes('403') || sameHost.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: a reachable host was allowed by address although only its name was granted: ${sameHost}`);
+               }
+ 
+               // There is nothing to bypass. The internal network carries no default route, so a
+               // process that unsets every proxy variable is left with no second path to take.
+               const routes = await provider.exec(handle, ['sh', '-c', 'ip route']);
+               if (routes.stdout.includes('default')) {
+                 throw new Error(`I5: the sandbox has a default route, so the proxy is a convention rather than the only way out: ${routes.stdout}`);
+               }
+               const bypass = await provider.exec(handle, [
+                 'sh', '-c',
+                 'unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; ' +
+                   `wget -T 4 -O - http://${origin.address}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (bypass.exitCode === 0 || bypass.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was reached with every proxy variable unset: ${bypass.stdout}`);
+               }
+             });
+           } finally {
+             await provider.destroy(handle);
+           }
+ 
+           // The proxy is the sandbox's, and goes with it. One left running is a route off the
+           // host with no workload behind it and nobody watching it.
+           for (const [kind, leaked] of [
+             ['container', egress.proxy.name],
+             ['network', egress.proxy.internalNetwork],
+             ['network', egress.proxy.outboundNetwork],
+           ] as const) {
+             if (await dockerHas(kind, leaked)) throw new Error(`I5: the ${kind} ${leaked} outlived the sandbox it served`);
+           }
+         });
+       },
+     }),
+     STATION_MISSING_CAPABILITY_REFUSED,
+     TASK_ATTEMPTS_ARE_BOUNDED,
+     OVER_REQUEST_REFUSED_AT_ADMISSION,
+     UNSUPPORTED_STACK_IS_LOUD,
+     // P11: a provider with no probe is named, never trusted to observe the product from inside it.
+     HTTP_PROBE_ABSENT_IS_NAMED,
+     // R3: a browser that could not reach a host or do a step fails its scenario, and a provider with none is named.
+     ...R3_ASSERTIONS.I5,
+     ADAPTER_REFUSAL_ENFORCED_AT_ADMISSION,
+     CHECK_COMMAND_HAS_A_GRAMMAR,
+     MISSING_CHECK_OR_SHRUNKEN_SUITE_REFUSES,
+     WORKSPACE_IS_WRITABLE_BY_THE_TASK,
+     // P13: what the relay cannot count, it charges or refuses; it never forwards it free.
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE,
+     // R6: the same, under the openai-chat dialect (A-R6-01).
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_CHAT,
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_RESPONSES,
+     // R66: the relay's source is in no argument, and what is left on the command line is measured (#207).
+     MODEL_RELAY_SOURCE_IS_IN_NO_ARGUMENT,
+     // R21: http and no credential are each a declaration, never an inference (A-R21-01, A-R21-02).
+     MODEL_RELAY_REFUSES_AN_UNDECLARED_LOCAL_ENDPOINT,
+     // I1a: what the walking skeleton's own declaration stood in for, each now refusing on its own.
+     UNSAFE_DECLARATION_SURVIVES_COMPOSITION,
+     ADAPTER_REFUSAL_REFUSES_L3_END_TO_END,
+     UNANALYSED_TESTS_ESCALATE_THE_APPROVAL,
+     external({
+       id: 'I5.unanalysed-tests-are-not-reported-clean',
+       title:
+         'an L2 run on the composed host over a repository with no vitest or jest stops at the integrate approval for the unanalysed suite, which escalates an exit that would otherwise advance; paid, one build and one review call',
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/line.paid.test.ts',
+     }),
+     // R36a, extended by R36b: init's output, nothing written by hand, through the real driver to a merged pull request. Paid.
+     external({
+       id: 'I5.init-setup-merges-on-the-real-driver',
+       title:
+         "init's output on a TypeScript repository with vitest, with no file written by hand, drafting the spec and the tests from the README's intent, runs on the composed host with the Claude Code driver in every seat through each gate a person holds at L1 — the drafted spec, the drafted tests, and the merge — to a pull request merged into the base branch; paid (R36a, R36b)",
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/init.paid.test.ts',
+     }),
+     // R15: no default declaration, nothing to reproduce is refused, and a check that did not start is not a failure.
+     BASE_DECLARATION_HAS_NO_DEFAULT,
+     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
+     UNSTARTED_BASE_CHECK_REFUSES,
+     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
+   ],
+   pending: [],
+ };
+
+===== packages/conformance/src/registry/late-admission.ts =====
+/**
+ * R109 (#431): an error late in admission leaves no base behind, and a
+ * removal that fails is not silent. After its last refusal admission writes
+ * to the Vault before the admission record exists; a throw from any of
+ * those writes left the error and the run's base on disk. And the removal
+ * of a refused run's directory was one call whose own error replaced the
+ * outcome admission was returning, leaving part of the base. Two free
+ * assertions, each failing with its handling removed (I8): one for every
+ * Vault write admission makes between taking the base and the record, and
+ * one in which the removal itself fails, on this host for real, and the
+ * service's start-up removes what was left without touching an admitted
+ * run's base or the base of an admission still in flight.
+ */
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { chmod, lstat, rename, rm } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
+import type { AdmissionOutcome, AdmissionReadiness, RunRequest } from '@olympus-ai/api';
+import type { RunId } from '@olympus-ai/core';
+import type { Vault } from '@olympus-ai/vault';
+import { runtime } from '../kit/assert.js';
+import type { LocalAssertion } from '../kit/types.js';
+import { recordingSandbox } from './first-run-ready.js';
+import { drafting } from './drafting.js';
+import { RIG_READINESS, stubDriver, withLine, type LineRig } from './line.js';
+import { candidatePolicy, narrowTo } from './ratchet.js';
+import { issuePolicy, plantCandidate } from './triggers.js';
+
+const api = async () => import('@olympus-ai/api');
+
+const TOKEN = 'conformance-token-of-at-least-thirty-two-chars';
+
+/** The Vault writes admission makes between taking the base and writing the admission record (D-R109-02). */
+type LateWrite = 'markCandidateExpired' | 'markCandidateAdmitted' | 'recordDecision' | 'recordIntent' | 'recordRubric' | 'recordAdmission';
+
+/** `vault`, whose `write` rejects with `error` the first time admission makes it, as a store that cannot be written would. */
+function failing(vault: Vault, write: LateWrite, error: Error, reached: { value: boolean }, before?: () => Promise<void>): Vault {
+  return new Proxy(vault, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== 'function') return value;
+      if (key !== write) return (value as (...a: unknown[]) => unknown).bind(target);
+      return async () => {
+        reached.value = true;
+        if (before !== undefined) await before();
+        throw error;
+      };
+    },
+  });
+}
+
+/** The run's request with `vault` in place of the rig's, everything else as built. */
+function withVault(req: RunRequest, vault: Vault): RunRequest {
+  return { ...req, components: { ...req.components, vault } };
+}
+
+/** The run's directory in the store, which holds its base. */
+function runDirOf(rig: Pick<LineRig, 'workspaces'>, runId: string): string {
+  return join(rig.workspaces.root, runId);
+}
+
+/** Whether nothing is at `path`. Any error but its absence is the assertion's to fail on. */
+async function gone(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+    throw error;
+  }
+}
+
+async function hasState(rig: LineRig): Promise<boolean> {
+  try {
+    await rig.state();
+    return true;
+  } catch (error) {
+    // Loaded here, not at the top: the registry's evaluation loads this module and no application code (D-R81-02).
+    const { isNoRunState } = await import('@olympus-ai/vault');
+    if (isNoRunState(error)) return false;
+    throw error;
+  }
+}
+
+interface Case {
+  readonly write: LateWrite;
+  /** The request whose admission reaches `write`, over components that count every sandbox and every task handed to a driver. */
+  readonly request: (rig: LineRig) => Promise<{ req: RunRequest; provisioned: () => number; asked: () => number }>;
+}
+
+/** A run of the hello fixture under `policy` and `extra`, through a builder that records every request. */
+async function plain(rig: LineRig, extra: Partial<RunRequest> = {}): Promise<{ req: RunRequest; provisioned: () => number; asked: () => number }> {
+  const recording = await recordingSandbox(null);
+  const driver = await stubDriver();
+  const components = await rig.components({ sandbox: recording.sandbox, driver, reviewer: await stubDriver({ family: 'other' }) });
+  const req = await rig.request(components, extra);
+  return { req, provisioned: () => recording.specs.length, asked: () => driver.requests.length };
+}
+
+/** A drafting run: its spec drafted from an intent, so admission records the intent and the spec's rubric first. */
+async function drafted(rig: LineRig): Promise<{ req: RunRequest; provisioned: () => number; asked: () => number }> {
+  const recording = await recordingSandbox(null);
+  const r = await drafting(rig, { sandbox: recording.sandbox });
+  const req = await r.request();
+  const asked = (): number => Object.values(r.drivers).reduce((n, seat) => n + seat.requests.length, 0);
+  return { req, provisioned: () => recording.specs.length, asked };
+}
+
+const CASES: readonly Case[] = [
+  { write: 'recordAdmission', request: (rig) => plain(rig) },
+  { write: 'recordIntent', request: drafted },
+  { write: 'recordRubric', request: drafted },
+  {
+    write: 'markCandidateAdmitted',
+    request: async (rig) => {
+      const candidate = await plantCandidate((await rig.components()).vault, `r109-${rig.runId}`, {});
+      return plain(rig, { policy: await issuePolicy(), candidate });
+    },
+  },
+  {
+    // A collaborator below the kind's narrowBelow narrows the run, which admission records before the admission record (R10).
+    write: 'recordDecision',
+    request: async (rig) => {
+      const candidate = await plantCandidate((await rig.components()).vault, `r109-${rig.runId}`, { authorTrust: 'collaborator', extracted: { repository: 'octo/hello', number: '1', labels: '', authorTrust: 'collaborator' } });
+      return plain(rig, { policy: await candidatePolicy({ builder: narrowTo(1), reviewer: narrowTo(1) }, { issue: 'owner' }), candidate });
+    },
+  },
+  {
+    // A candidate whose window closes while admission works, so it is marked expired when it would be spent (codex-3, R22).
+    write: 'markCandidateExpired',
+    request: async (rig) => {
+      const policy = await issuePolicy();
+      const window = policy.triggers.candidateExpiryMs ?? 0;
+      const recordedAt = Date.now() - window + 2_000;
+      const candidate = await plantCandidate((await rig.components()).vault, `r109-${rig.runId}`, { recordedAt: new Date(recordedAt).toISOString() });
+      const run = await plain(rig, { policy, candidate });
+      // The readiness term is read after every check of the candidate and before it is spent: waiting there takes the window past.
+      const readiness: AdmissionReadiness = {
+        ceilingAt: async (checkout, commit) => {
+          await new Promise((done) => setTimeout(done, Math.max(0, recordedAt + window + 100 - Date.now())));
+          return RIG_READINESS.ceilingAt(checkout, commit);
+        },
+      };
+      return { ...run, req: { ...run.req, readiness } };
+    },
+  },
+];
+
+async function lateWrite(rig: LineRig, c: Case): Promise<void> {
+  const { startRun } = await api();
+  const { req, provisioned, asked } = await c.request(rig);
+  const standIn = new Error(`stand-in: the Vault cannot be written (${c.write})`);
+  const reached = { value: false };
+  let thrown: unknown = null;
+  let outcome: Awaited<ReturnType<typeof startRun>> | null = null;
+  try {
+    outcome = await startRun(withVault(req, failing(req.components.vault, c.write, standIn, reached)));
+  } catch (error) {
+    thrown = error;
+  }
+  if (!reached.value) throw new Error(`R109: admission never made the write ${c.write}, so its failure was not tried: ${JSON.stringify(outcome).slice(0, 600)}`);
+  if (outcome !== null) throw new Error(`I5: a run whose ${c.write} failed came to ${JSON.stringify(outcome).slice(0, 600)}, not the Vault's error`);
+  // The removal succeeded, so the error is the Vault's own, not one in its place (D-R109-03).
+  if (thrown !== standIn) throw new Error(`I5: a run whose ${c.write} failed threw ${thrown instanceof Error ? thrown.message : String(thrown)}, not the Vault's own error`);
+  if (provisioned() !== 0 || asked() !== 0) throw new Error(`I5: a run whose ${c.write} failed provisioned ${String(provisioned())} sandboxes and handed ${String(asked())} tasks to a driver`);
+  if (await hasState(rig)) throw new Error(`I5: a run whose ${c.write} failed left run state behind`);
+  if (!(await gone(runDirOf(rig, rig.runId)))) throw new Error(`I5: a run whose ${c.write} failed left its base on disk`);
+}
+
+export const ADMISSION_LEAVES_NO_BASE_WHEN_A_VAULT_WRITE_THROWS: LocalAssertion = runtime({
+  id: 'I5.admission-leaves-no-base-when-a-vault-write-throws',
+  title:
+    "a Vault write admission makes after taking the run's base and before writing its admission record — marking the candidate expired or admitted, recording a narrowing, the intent, a rubric, or the record itself — that throws leaves the Vault's own error, no base and no run directory in the workspace store, no run state, no sandbox provisioned and no task handed to a driver, where before the base was left on disk (R109, #431)",
+  timeoutMs: 180_000,
+  run: async () => {
+    for (const c of CASES) await withLine(`r109-${c.write}-`, (rig) => lateWrite(rig, c));
+  },
+});
+
+/**
+ * Holds `dir` so that it can be neither renamed nor removed, as a file held
+ * open on Windows holds it, until the returned function lets it go. On
+ * Windows a process whose working directory it is holds it; elsewhere a
+ * directory with no write permission cannot be moved, nor anything in it
+ * removed. Root ignores the permission, so there is no fault to make and
+ * the assertion refuses to pass without one.
+ */
+async function hold(dir: string): Promise<() => Promise<void>> {
+  if (process.platform === 'win32') {
+    // The holder takes the directory as its working directory while it starts, after its spawn is reported, so it says
+    // when its own code runs, and the hold is then shown in force by a move out of the directory's parent, as a discard
+    // makes one: an assertion that went on sooner would report a discard never made to fail (seen once, under load).
+    const child = spawn(process.execPath, ['-e', "process.stdout.write('held\\n'); setInterval(() => {}, 1000)"], { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] });
+    const release = async (): Promise<void> => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const exited = once(child, 'exit');
+      child.kill();
+      await exited;
+    };
+    const started = await Promise.race([once(child.stdout, 'data').then(() => true), once(child, 'exit').then(() => false)]);
+    const probe = join(dir, '..', '..', `${basename(dir)}.held-probe`);
+    const held = started && (await rename(dir, probe).then(async () => {
+      await rename(probe, dir);
+      return false;
+    }, () => true));
+    if (!held) {
+      await release();
+      throw new Error(`R109: ${dir} could not be held on this host, so no removal can be made to fail here`);
+    }
+    return async () => {
+      // The holder must still be there when it is let go, or the discard may not have been made to fail.
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error(`R109: the process holding ${dir} ended before it was let go, so the discard may not have been made to fail`);
+      await release();
+    };
+  }
+  if (process.getuid?.() === 0) throw new Error('R109: running as root, which a directory without write permission does not hold, so no removal can be made to fail here');
+  await chmod(dir, 0o500);
+  return () => chmod(dir, 0o700);
+}
+
+/** Starts the service over `rig`'s store and stops it: what it removes at start-up, it removes before it listens. */
+async function startService(rig: LineRig, req: RunRequest): Promise<string[]> {
+  const { createApiServer } = await api();
+  const { writeFile } = await import('node:fs/promises');
+  const policyFile = join(rig.dirs.artifacts, '..', 'policy.yaml');
+  await writeFile(policyFile, '{}');
+  const lines: string[] = [];
+  const server = createApiServer({ components: req.components, token: TOKEN, principal: 'conformance', policyFile, rolesDirectory: rig.roles, log: (line) => lines.push(line) });
+  await server.listen(0, '127.0.0.1');
+  await server.close();
+  return lines;
+}
+
+/** The refusal admission returned, with the directory it could not remove named beside it. */
+async function refusedAndLeft(rig: LineRig): Promise<void> {
+  const { admitRun } = await api();
+  const { req } = await plain(rig, { approvedCostUsd: null });
+  const dir = runDirOf(rig, rig.runId);
+  const holding: { release: (() => Promise<void>) | null } = { release: null };
+  // The readiness term is read after the base is taken and before the cost check refuses the run.
+  const readiness: AdmissionReadiness = {
+    ceilingAt: async (checkout, commit) => {
+      holding.release = await hold(dir);
+      return RIG_READINESS.ceilingAt(checkout, commit);
+    },
+  };
+  let outcome: AdmissionOutcome;
+  try {
+    outcome = await admitRun({ ...req, readiness });
+  } finally {
+    if (holding.release !== null) await holding.release();
+  }
+  if (outcome.ok || outcome.reason !== 'cost-unapproved') {
+    throw new Error(`I5: an unapproved figure whose discard failed came to ${JSON.stringify(outcome).slice(0, 600)}, not the cost-unapproved refusal admission was returning`);
+  }
+  const left = outcome.leftBehind;
+  if (left?.directory === undefined || resolve(left.directory) !== resolve(dir) || left.retried !== 'at-host-start' || left.reason === '') {
+    throw new Error(`I5: a refusal whose discard failed named ${JSON.stringify(left)}, not the run's directory ${dir}, why, and that the service's start-up removes it`);
+  }
+  if (await gone(dir)) throw new Error('R109: the held directory was removed, so the removal did not fail and nothing was tried');
+  if (await hasState(rig)) throw new Error('I5: a refusal whose discard failed left run state behind');
+  // An admitted run in the same store, whose base the start-up removal must leave.
+  const kept = `${rig.runId}-kept` as RunId;
+  const admitted = await admitRun({ ...(await plain(rig)).req, runId: kept });
+  if (!admitted.ok) throw new Error(`R109 control: a run in the same store was refused: ${JSON.stringify(admitted).slice(0, 600)}`);
+  const lines = await startService(rig, req);
+  if (!(await gone(dir))) throw new Error(`I5: the service started and the directory a failed discard left is still at ${dir} (${lines.join('; ')})`);
+  if (await gone(join(runDirOf(rig, kept), 'base'))) throw new Error("I5: the service's start-up removed an admitted run's base");
+}
+
+/** The admission's own error, with the directory it could not remove named beside it; an admission in flight under the same id keeps its base. */
+async function thrownAndLeft(rig: LineRig): Promise<void> {
+  const { admitRun, RunNotDiscarded } = await api();
+  const { req } = await plain(rig);
+  const dir = runDirOf(rig, rig.runId);
+  const standIn = new Error('stand-in: the Vault cannot be written (recordAdmission)');
+  const reached = { value: false };
+  const holding: { release: (() => Promise<void>) | null } = { release: null };
+  let thrown: unknown = null;
+  try {
+    await admitRun(withVault(req, failing(req.components.vault, 'recordAdmission', standIn, reached, async () => {
+      holding.release = await hold(dir);
+    })));
+  } catch (error) {
+    thrown = error;
+  } finally {
+    if (holding.release !== null) await holding.release();
+  }
+  if (!reached.value) throw new Error('R109: admission never wrote its record, so its failure was not tried');
+  if (!(thrown instanceof RunNotDiscarded)) throw new Error(`I5: a run whose record failed and whose discard failed threw ${thrown instanceof Error ? `${thrown.name}: ${thrown.message}` : String(thrown)}, not the admission's error with the directory named`);
+  if (thrown.error !== standIn || thrown.cause !== standIn || !thrown.message.startsWith(standIn.message) || !thrown.message.includes(thrown.leftBehind.directory)) {
+    throw new Error(`I5: the error "${thrown.message}" does not lead with the Vault's own error and name the directory it left`);
+  }
+  if (resolve(thrown.leftBehind.directory) !== resolve(dir) || thrown.leftBehind.retried !== 'at-host-start') {
+    throw new Error(`I5: the error named ${JSON.stringify(thrown.leftBehind)}, not the run's directory ${dir} for the service's start-up to remove`);
+  }
+  // A person removes it by hand, and an admission under the same id takes a base of its own, and is held before its record.
+  await rm(dir, { recursive: true, force: true });
+  let paused: () => void = () => undefined;
+  const atRecord = new Promise<void>((done) => { paused = done; });
+  let go: () => void = () => undefined;
+  const gate = new Promise<void>((done) => { go = done; });
+  const inner = req.components.vault;
+  const held = new Proxy(inner, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== 'function') return value;
+      if (key !== 'recordAdmission') return (value as (...a: unknown[]) => unknown).bind(target);
+      return async (...args: unknown[]) => {
+        paused();
+        await gate;
+        return (value as (...a: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+  const inFlight = admitRun(withVault(req, held));
+  await atRecord;
+  let lines: string[];
+  try {
+    lines = await startService(rig, req);
+  } finally {
+    go();
+  }
+  const outcome = await inFlight;
+  if (!outcome.ok) throw new Error(`I5: the admission in flight while the service started was refused: ${JSON.stringify(outcome).slice(0, 600)} (${lines.join('; ')})`);
+  if (await gone(join(dir, 'base'))) throw new Error("I5: the service's start-up removed the base of an admission in flight under the same run id");
+}
+
+export const A_FAILED_DISCARD_IS_NAMED_AND_REMOVED_AT_HOST_START: LocalAssertion = runtime({
+  id: 'I5.a-failed-discard-is-named-and-removed-at-host-start',
+  title:
+    "where the removal of a refused or failed admission's directory fails, the caller gets admission's own outcome — the refusal it was returning, or its own error leading the message — with the directory named beside it, never the removal's error in its place; the service's start-up removes that directory, and leaves an admitted run's base and the base of an admission in flight under the same run id (R109, #431)",
+  timeoutMs: 120_000,
+  run: async () => {
+    await withLine('r109-refused-left-', refusedAndLeft);
+    await withLine('r109-thrown-left-', thrownAndLeft);
+  },
+});
+
+export const R109_I5: readonly LocalAssertion[] = [ADMISSION_LEAVES_NO_BASE_WHEN_A_VAULT_WRITE_THROWS, A_FAILED_DISCARD_IS_NAMED_AND_REMOVED_AT_HOST_START];
+
+===== packages/conformance/src/registry/ratchet.ts =====
+diff --git a/packages/conformance/src/registry/ratchet.ts b/packages/conformance/src/registry/ratchet.ts
+index 461a678..5c3b85f 100644
+--- a/packages/conformance/src/registry/ratchet.ts
++++ b/packages/conformance/src/registry/ratchet.ts
+@@ -41,8 +41,8 @@ const SECOND = 'second' as TaskRequest['taskId'];
+ const SECOND_INPUT = 'r10-second-input-from-another-source';
+ 
+ /** What a role keeps once narrowed: read only, no network, at most `ceiling`. */
+-function narrowTo(ceiling: 0 | 1 | 2): NarrowedScope {
++export function narrowTo(ceiling: 0 | 1 | 2): NarrowedScope {
+   return { tools: ['Read'], network: { egress: 'none' }, autonomyCeiling: ceiling };
+ }
+ 
+ /** A role's full scope here: two tools and one host, so a narrowing has something to take away. */
+@@ -59,13 +59,13 @@ function roles(narrowed: { builder: NarrowedScope | null; reviewer: NarrowedScop
+ }
+ 
+ /** `issuePolicy`'s roles listing `issue`, made wide and narrowable. */
+-async function candidatePolicy(narrowed: { builder: NarrowedScope | null; reviewer: NarrowedScope | null }, narrowBelow: Policy['triggers']['narrowBelow']): Promise<Policy> {
++export async function candidatePolicy(narrowed: { builder: NarrowedScope | null; reviewer: NarrowedScope | null }, narrowBelow: Policy['triggers']['narrowBelow']): Promise<Policy> {
+   const base = await issuePolicy({ narrowBelow });
+   const { StrictPolicyEngine } = await core();
+   return new StrictPolicyEngine().resolvePolicy({
+     ...base,
+     roles: Object.fromEntries(Object.entries(base.roles).map(([id, scope]) => [id, wide(scope, id === BUILDER ? narrowed.builder : narrowed.reviewer)])),
+   });
+ }
+ 
+ /** A stub sandbox that keeps every spec the line provisions, in order. */
+
+=== BUNDLE END === ca0deac55ad4a4efe2762df045a97312

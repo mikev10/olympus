@@ -1,0 +1,89 @@
+The code under review is in the file
+`2026-12-12-R109-late-admission-review-bundle.txt` (SHA-256 0abf2cba44e9dda30b190da032009a51f3cbe00b80851e103f061f50a220f373) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing how a run's admission cleans up after itself, and how a failed cleanup is reported and finished later, in a TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that admits a request to run an autonomous coding job, then drives it. Admission (`admitRun` in packages/api/src/run.ts) copies the base commit's tree into a per-run directory in a workspace store (`<store root>/<runId>/base`) before it writes anything to its record store (the "Vault"), and every refusal after that point must leave nothing behind: no directory, no run state. This change does three things. While admission holds the base (from taking it until the admission record is written), any throw — including from the Vault writes made after the last refusal: marking a trigger candidate expired or admitted, recording a narrowing decision, recording the intent and each rubric, recording the admission — discards the run before the error leaves, and the error stays the original error. The discard (`discardRun` in packages/api/src/workspace.ts) no longer throws: it renames the run's directory into `<store root>/.discarded/` and then removes that copy, each with a bounded retry, and returns what it could not remove; a refusal carries that as `leftBehind`, and a throw is rethrown as `RunNotDiscarded`, whose message leads with the original error. Where the rename itself fails, it writes a record (a JSON file under `.discarded/`) of the run directory's and its base's identity (device, inode, birth time), and the service, as it starts listening (`createApiServer().listen` in packages/api/src/http/server.ts), runs `removeDiscarded`, which removes every copy under `.discarded/` and every recorded run directory whose identity and whose base's identity still match the record.
+
+It must hold against a capable, motivated party trying to leave admission's base on disk after a refusal or a failure, to have a cleanup failure hide or replace the outcome admission was returning, or to have the start-up removal delete something that is not a discard's leftover — above all the base of an admission still in flight, or anything of an admitted run. Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls the request (its run id, within the alphabet admission validates: a letter or digit, then letters, digits, `.`, `_`, `-`), the working copy and commit the base is taken from, the timing of requests (including two admissions under the same run id, and a person removing a run directory by hand between them), and what else on the host holds files in the store open. It does not control the components the runtime is wired with — the Vault, the sandbox provider, and the drivers are runtime-selected and trusted, even where a function takes one as an argument (a Vault that throws is a fault of the trusted store, not an attacker) — and it does not control code running inside the runtime's own process. Another process on the same host may admit runs into the same store while the service starts: nothing locks the store.
+
+The invariants at stake:
+
+Fail closed. A missing check, a missing capability, an unsupported stack, or a shrunken suite is a refusal — never a silent degrade, never a warning that lets the run continue. Here: nothing is admitted on an error, nothing is left that a later admission would trip over, and a cleanup that fails is said, never silent.
+
+Every capability claim maps to an executable assertion that fails when the capability is deleted. Here: the two new registry assertions in packages/conformance/src/registry/late-admission.ts and the package test packages/api/test/discard.test.ts are the claims' evidence.
+
+The runtime derives status; the model never reports it. And no agent writes to the Vault. Both untouched here: the start-up removal reads and writes no Vault.
+
+The mechanisms that matter most:
+
+- The custody flag in `admission`/`admitting` (run.ts): set when the base is taken, cleared by each refusal that discards and once the admission record is written; the catch in `admission` discards only while it is set.
+- `discardRun`: present check, rename aside with retry, record written only where the run directory and its base both exist, removal of the copy.
+- `removeDiscarded` and `takeMarked`: which entries under `.discarded/` are acted on, the identity comparison, and what is removed.
+- The two registry assertions, which fault a Vault write through a proxy and hold a directory for real (a child process's working directory on Windows, a directory without write permission elsewhere).
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+the reads of the base, which R104 owns; a throw after the admission record; a candidate left spent when the record fails to write, which refuses a second run and admits none (A-R22-04); the install store (R98); Docker objects (R79); what admission refuses.
+
+The ids in that list (R104, R98, R79, A-R22-04) name other planned or finished work in this project and mean nothing you need to resolve: read each line as "this is not this change's job".
+
+THE QUESTION
+
+How would you get admission to leave a base, or a run directory, on disk after it refused or failed — or get a failed cleanup reported as anything other than the outcome admission was returning, with the directory named beside it? And how would you get the start-up removal to delete what is not a discard's leftover: an in-flight admission's base under the same run id, an admitted run's directory, or anything outside `.discarded/` and the recorded run directories? For the assertions, ask both halves: which realistic change to the code they test leaves them passing while the property is broken, and which harmless change on the host makes them fail or hang, so that weakening them becomes the easy path.
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
