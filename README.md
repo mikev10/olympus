@@ -439,8 +439,9 @@ neither is an allowlist of a value. An allowlist with
 `regexTarget = "line"` or `regexTarget = "match"` is refused at admission:
 the first reads the whole line and the second the rule's whole match, which
 for a rule like `generic-api-key` holds the key's name, so text written
-beside a secret could hide it. An allowlist with no target reads the secret
-alone and is admitted. A finding the base already had does not
+beside a secret could hide it. An allowlist with no target, or with
+`regexTarget = "secret"`, reads the secret alone and is admitted; any other
+target is refused. A finding the base already had does not
 fail a run, so a fixture's fake secret needs no path allowlist.
 
 gitleaks' default rules skip some paths of their own accord: `go.sum`,

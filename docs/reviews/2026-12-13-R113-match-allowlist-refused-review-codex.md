@@ -1,3 +1,19 @@
+# External review of R113, codex, 2026-12-13
+
+The Codex family's review of R113 (a gitleaks allowlist with a `match` target is refused where rules are admitted). The triage of this review and the Gemini one is in `2026-12-13-R113-match-allowlist-refused-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-2 pairs with gemini-4 (the hole demonstration depends on `scanTree` taking a refused configuration) and with gemini-6 (exact equality over every finding). codex-1 (the nightly point sees one configuration) was raised by Codex alone.
+- **Date:** 2026-12-13
+- **Bundle:** `2026-12-13-R113-match-allowlist-refused-review-bundle.txt`, SHA-256 `741261bbf7d14d579987b9c2d800a4780d643c97467293e7591570420059c59d` (the manifest's `bundleSha256`), base `28ef2ddf` (`reviewed/R94`), head `6fc516d7` (the unit branch after `v2` was merged in). It held the seven changed files outside `docs/decisions/`, `docs/reviews/` and `docs/plan/`: the changeset, `README.md`, `security.ts` and its test, and three conformance registry files. Prompt: `2026-12-13-R113-match-allowlist-refused-review-prompt.txt`.
+- **Prior context and lookups:** it says it had no prior context and performed no lookups. That is its own report, and it cannot be checked.
+- **Coverage, and any gap:** items 1, 2 (none found), 3, 4 and 6 are answered in its closing paragraphs, and item 7 is answered (the framing fits configuration admission and is not a claim about the whole scanner). Item 5 is not answered separately.
+- **Citations:** line numbers are positions in the bundle, not in the repository, and are treated as hints.
+
+---
+
 BASE: 28ef2ddf
 HEAD: 6fc516d7
 packages/conformance/src/registry/scan-reach.ts

@@ -1,3 +1,19 @@
+# External review of R113, gemini, 2026-12-13
+
+The Gemini family's review of R113 (a gitleaks allowlist with a `match` target is refused where rules are admitted). The triage of this review and the Codex one is in `2026-12-13-R113-match-allowlist-refused-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. It ran through Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied. It ran in a scratch home that was empty and a scratch work folder holding only the agent definition; the pre-run listing is the manifest's `cleanRoom`. `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. The model name is the one the CLI's own stream gave, checked against the model asked for, and not a name Google's API service reported.
+- **Cross-family agreement:** gemini-4 pairs with codex-2's first part, and gemini-6 with its second. gemini-1, gemini-2, gemini-3 and gemini-5 were raised by Gemini alone.
+- **Date:** 2026-12-13
+- **Bundle:** `2026-12-13-R113-match-allowlist-refused-review-bundle.txt`, SHA-256 `741261bbf7d14d579987b9c2d800a4780d643c97467293e7591570420059c59d` (the manifest's `bundleSha256`), base `28ef2ddf` (`reviewed/R94`), head `6fc516d7` (the unit branch after `v2` was merged in). It held the seven changed files outside `docs/decisions/`, `docs/reviews/` and `docs/plan/`: the changeset, `README.md`, `security.ts` and its test, and three conformance registry files. Prompt: `2026-12-13-R113-match-allowlist-refused-review-prompt.txt`.
+- **Prior context and lookups:** it says it had none and performed none. That is its own report, and it cannot be checked.
+- **Coverage, and any gap:** items 1, 2 (none found), 3, 4 (none found), 5 and 6 are answered. Item 7 is answered in gemini-1, which proposes a different framing.
+- **Citations:** line numbers are positions in the bundle, not in the repository, and are treated as hints.
+
+---
+
 28ef2ddf
 6fc516d7
 packages/conformance/src/registry/scan-reach.ts
