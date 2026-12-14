@@ -148,4 +148,14 @@ with a real token, the script then wrote the records: one run, 15 jobs.
 ## Acceptance after the fixes
 
 Each fix passed `node scripts/local-check.ts preflight` with the entries it
-touches named before its commit. The full run follows.
+touches named before its commit. `node scripts/local-check.ts full` on
+20f2551e: every step passed but two, the same two as D-R108-08. The
+conformance step names 29 entries as not run here, each needing CI's paid
+suites. The api package failed `test/cost-bound.test.ts` at its 5-second
+limit (5081 ms) under this host's parallel lanes; that file passed alone (4
+of 4), R108 changes no file under `packages/api`, and CI's `package tests`
+passed on the same head. The pull request's run on 20f2551e: the records
+step wrote one run's 14 jobs, 492 of 493 local entries counted on them (the
+other is `I8.registry-complete`, which needs the paid reports), and every
+refusal is a paid suite's, whose producing step did not run without the
+`run-driver` label.
