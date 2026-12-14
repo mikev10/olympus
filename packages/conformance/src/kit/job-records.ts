@@ -173,11 +173,15 @@ export type Get = (path: string) => Promise<unknown>;
 
 /** GitHub answered a request with something other than success. */
 export class GitHubAnswerError extends Error {
-  constructor(
-    readonly path: string,
-    readonly status: number,
-  ) {
+  // Fields, not parameter properties: CI runs this file under Node's type
+  // stripping, which refuses TypeScript it cannot simply erase.
+  readonly path: string;
+  readonly status: number;
+
+  constructor(path: string, status: number) {
     super(`job-records: GET ${path} answered ${String(status)}`);
+    this.path = path;
+    this.status = status;
   }
 }
 

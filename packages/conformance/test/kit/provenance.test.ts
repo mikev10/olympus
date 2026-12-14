@@ -5,9 +5,11 @@
  * are about each refusal, and about what the summary says a counted entry
  * rests on.
  */
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
 import { runtime } from '../../src/kit/assert.js';
 import {
@@ -374,6 +376,15 @@ describe('the summary says what each counted entry rests on', () => {
 });
 
 describe('the records', () => {
+  test('the records script loads under plain node, as the registry job runs it, with no build step', () => {
+    // CI runs it as `node packages/conformance/src/kit/job-records.ts`: Node strips its types and
+    // refuses any TypeScript it cannot strip, which vitest's transform would have compiled.
+    const script = pathToFileURL(join(conformanceRoot(), 'src', 'kit', 'job-records.ts')).href;
+    const loaded = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(script)});`], { encoding: 'utf8' });
+    expect(loaded.stderr).not.toContain('ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX');
+    expect(loaded.status).toBe(0);
+  });
+
   test('a job\'s report annotations are read in their one shape, and nothing else is', () => {
     const sha = 'd'.repeat(64);
     expect(
