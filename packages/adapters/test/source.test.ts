@@ -197,12 +197,22 @@ test('a secret-scan allowlist that reads the rule\'s whole match is refused, at 
     `${DEFAULT}\n${own}[rules.allowlist]\n${MATCH}`,
     `${DEFAULT}\n${own}[[rules.allowlists]]\nregexes = ['''y''']\n[[rules.allowlists]]\n${MATCH}`,
     `${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = "match"\npaths = ['''^vendor/''']\n`,
+    // R113 review, gemini-3: every table gitleaks may read an allowlist from, as one table or many, at the top and on a rule.
+    `${DEFAULT}\n[[allowlists]]\nregexes = ['''y''']\n[[allowlists]]\n${MATCH}`,
+    `${DEFAULT}\n[allowlists]\n${MATCH}`,
+    `${DEFAULT}\n${own}[rules.allowlists]\n${MATCH}`,
   ]) {
     expect(gitleaksRulesProblem(config), config).toContain('regexTarget = "match"');
   }
+  // R113 review, gemini-2: a target the runtime has not shown reads the secret alone is refused, whatever its type.
+  for (const target of ['"bogus"', '"match "', 'true', '1', '["match"]']) {
+    for (const config of [`${DEFAULT}\n[allowlist]\nregexTarget = ${target}\nregexes = ['''x''']\n`, `${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = ${target}\nregexes = ['''y''']\n`]) {
+      expect(gitleaksRulesProblem(config), config).toContain('neither absent nor `secret`');
+    }
+  }
   // A line target is still refused for itself where both are held.
   expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\n${MATCH}[[rules.allowlists]]\nregexTarget = "line"\nregexes = ['''z''']\n`)).toContain('regexTarget = "line"');
-  for (const target of ['', 'regexTarget = "secret"\n']) {
+  for (const target of ['', 'regexTarget = "secret"\n', 'regexTarget = ""\n']) {
     expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\n${target}regexes = ['''skip''']\n`)).toBeNull();
     expect(gitleaksRulesProblem(`${DEFAULT}\n[allowlist]\n${target}regexes = ['''skip''']\n`)).toBeNull();
   }
