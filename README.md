@@ -479,7 +479,14 @@ file that read is; the runtime lays pieces gitleaks reads beside such a
 file, scans the file and its pieces, and reports each finding once at the
 file's own path and line; a piece gitleaks
 still does not read, such as one whose bytes hold a tar header where
-gitleaks looks for one, is refused naming the file. It also scans the
+gitleaks looks for one, is refused naming the file. gitleaks matches each
+read on its own, so a secret across the end of one read is whole in
+neither. For each such boundary, of a file's own reads or of the pieces
+laid beside it, the runtime lays one more piece of one read across it, the
+4,999 bytes before the boundary and the 5,000 after, proves and scans it as
+any other, and reports what it finds once at the file's own path and line.
+A match of up to 5,000 bytes, its rule's context included, is whole in one
+read or the other. It also scans the
 target text of every link, which git stores as the link's content and
 gitleaks does not read, and reports what it finds at the link's path. A
 tree whose root holds `runtime-scan-proof`,
@@ -530,10 +537,14 @@ What these checks do not show:
 - A file in a language the runtime does not know, such as `.rb` or `.sh`,
   is not source, and neither is a file run by naming it to an interpreter
   that has neither a source extension nor a `#!` line.
-- A secret split across two of gitleaks' 10,000-byte reads, or, past the
-  read at which gitleaks stops reading a file, across two of the pieces the
-  runtime lays beside it. gitleaks matches each read on its own, so such a
-  secret is not reported under its own rule.
+- A match longer than 5,000 bytes across one of gitleaks' 10,000-byte
+  reads, or across two of the pieces the runtime lays beside a file gitleaks
+  stops reading. It is whole in no read, so it is not reported under its
+  own rule.
+- The same secret twice on one line of over 5,000 bytes, one across a
+  boundary of the file's reads and the other across a boundary of the
+  pieces laid across them, is reported once. A finding carries a line and
+  no column, so two at one line are told apart only within one reading.
 
 A finding the change adds fails the run; one the base already had does not.
 
