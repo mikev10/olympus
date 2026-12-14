@@ -1,3 +1,44 @@
+# External review of R108, codex, 2026-12-14
+
+The Codex family's adversarial review of R108 (a registry report is evidence
+that the change it judges did not write), from the prompt and bundle below.
+The reply follows the line, as the runner wrote it. Triage:
+`2026-12-14-R108-report-provenance-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra (the manifest's `modelReported`, from Codex's
+  rollout log). Family: codex. A headless `codex exec` run under a read-only
+  sandbox, with recorded approval policy `never`, in an empty scratch working
+  directory and a scratch config home holding only `auth.json`, with an
+  environment of `CODEX_HOME` alone; the pre-run listing of both is the
+  manifest's `cleanRoom`. Outcome `counted`: 67,430 input tokens against a
+  floor of 40,938, and all four bundle markers echoed.
+- **Cross-family agreement:** gemini raised codex-2 (gemini-1), codex-3 and
+  codex-6 (gemini-5), and codex-5 (gemini-2). Codex alone raised codex-1 and
+  codex-4.
+- **Date:** 2026-12-14
+- **Bundle:** `2026-12-14-R108-report-provenance-review-bundle.txt`, SHA-256
+  `3093537d3de273d6ce4f3305d499852bc9a5d2e88a7f655acfb271e5eb977141`, base
+  `9a6d66e7` (`reviewed/R109`), head `f92adc45` (the unit's last code commit
+  before review). Every new file in full and every modified file as a
+  function-context diff; `docs/decisions/`, `docs/reviews/`, `docs/plan/`
+  and `pnpm-lock.yaml` excluded. Prompt:
+  `2026-12-14-R108-report-provenance-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context
+  and consulted GitHub's official workflow-job API documentation, not the
+  project or its author, and that local command execution was blocked. A
+  self-report, not independently verifiable.
+- **Coverage, and any gap:** all seven items answered: findings for 1, 3
+  and 5; item 2 answered that the provenance fixtures are not tautological;
+  item 4 found no bypass through declaration merging, generic erasure, or
+  type predicates and named the `as JobRecords` cast; item 6 lists the
+  sound mechanisms; item 7 accepts the framing and narrows it.
+- **Citations:** line numbers are positions in the bundle's new-side diff
+  hunks, not the repository; each finding was located by its construct.
+
+---
+
 BASE: 9a6d66e7  
 HEAD: f92adc45  
 packages/conformance/test/registry.test.ts  

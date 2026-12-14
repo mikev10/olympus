@@ -1,3 +1,43 @@
+# External review of R108, gemini, 2026-12-14
+
+The Gemini family's adversarial review of R108 (a registry report is
+evidence that the change it judges did not write), from the prompt and
+bundle below. The reply follows the line, as the runner wrote it. Triage:
+`2026-12-14-R108-report-provenance-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon (the manifest's `modelReported`, from the
+  response's `modelVersion`). Family: gemini. A direct `generateContent` API
+  call to `gemini-4-neon`, offering no tools; `cleanRoom` is `null` because
+  an API call loads no local configuration. Three requests: the flex tier
+  answered 503, then ran out of time, then the standard tier answered. The
+  subscription route was not tried: the payload is over the 180,000 bytes it
+  takes. Outcome `counted`: 58,677 input tokens against a floor of 40,938,
+  and all four bundle markers echoed.
+- **Cross-family agreement:** codex raised gemini-1 (codex-2), gemini-2
+  (codex-5), and both halves of gemini-5 (codex-3, codex-6). Gemini alone
+  raised gemini-3, gemini-4, gemini-6 and gemini-7.
+- **Date:** 2026-12-14
+- **Bundle:** `2026-12-14-R108-report-provenance-review-bundle.txt`, SHA-256
+  `3093537d3de273d6ce4f3305d499852bc9a5d2e88a7f655acfb271e5eb977141`, base
+  `9a6d66e7` (`reviewed/R109`), head `f92adc45` (the unit's last code commit
+  before review). Every new file in full and every modified file as a
+  function-context diff; `docs/decisions/`, `docs/reviews/`, `docs/plan/`
+  and `pnpm-lock.yaml` excluded. Prompt:
+  `2026-12-14-R108-report-provenance-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context
+  and performed no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 4, 5, 6 and 7 answered (7 calls the
+  framing partially misaligned and proposes cross-job isolation and
+  operational fragility instead). Items 2 (tautological checks) and 3
+  (failing open) have no answer of their own: nothing is reported as
+  tautological, and gemini-7's unwired-entry point is the nearest to item 2.
+- **Citations:** line numbers are positions in the bundle's new-side diff
+  hunks, not the repository; each finding was located by its construct.
+
+---
+
 9a6d66e7
 f92adc45
 packages/conformance/test/registry.test.ts
