@@ -68,7 +68,7 @@ export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
   rulesProblem: gitleaksRulesProblem,
   ownInTree: [],
   // The shape this stand-in finds, seeded as the real scanner's is, so a run on it is held to the same proof (D-R80-05).
-  proof: Object.freeze({ files: SCAN_PROOF_FILES, text: `${STAND_IN_PROOF}\n`, fingerprint: secretFingerprint('seeded-secret', STAND_IN_PROOF) }),
+  proof: Object.freeze({ files: SCAN_PROOF_FILES, text: `${STAND_IN_PROOF}\n`, fingerprint: secretFingerprint('seeded-secret', STAND_IN_PROOF), read: 10_000 }),
   scanned: null,
   coverage: null,
   configFile: SECRET_SCANNER.configFile,
