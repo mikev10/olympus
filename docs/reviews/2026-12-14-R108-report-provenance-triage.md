@@ -133,6 +133,18 @@ to both reconcilers. With `localReconciler(ci?.local ?? {})` replaced by
   `@olympus-ai/conformance`. R108 changes that package, so every paid cache
   key changes and no pre-R108 report is restored.
 
+## A regression the codex-5 fix brought, found by CI
+
+The pull request's run on `aefb0658` refused every report as
+`records-missing`: the records step stopped with
+`ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`. The error class added in 3749dcbe
+declared its fields as constructor parameter properties, which Node's type
+stripping refuses, and CI runs the script with plain `node`. Vitest compiles
+the file, so no local test saw it; the registry failed closed, as it should.
+Fixed in a31e7ddb: plain fields, and a kit test that loads the script under
+plain node, shown failing first. Run against the pull request's own run
+with a real token, the script then wrote the records: one run, 15 jobs.
+
 ## Acceptance after the fixes
 
 Each fix passed `node scripts/local-check.ts preflight` with the entries it
