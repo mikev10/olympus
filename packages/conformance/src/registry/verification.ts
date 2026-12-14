@@ -88,6 +88,8 @@ function recording(inner: Vault, violations: IntegrityViolation[]): Vault {
     readNightly: () => inner.readNightly(),
     recordReviewFindings: (r) => inner.recordReviewFindings(r),
     readReviewFindings: (runId) => inner.readReviewFindings(runId),
+    recordReviewPanel: (r) => inner.recordReviewPanel(r),
+    readReviewPanel: (runId, taskId) => inner.readReviewPanel(runId, taskId),
     recordFindingOutcome: (r) => inner.recordFindingOutcome(r),
     readFindingOutcomes: () => inner.readFindingOutcomes(),
     recordObservation: (r) => inner.recordObservation(r),

@@ -85,7 +85,7 @@ beforeAll(async () => {
     approvedCostUsd: null,
   };
   // The figure `create` prints, approved exactly, as a person does.
-  const graph = parseGraph(JSON.parse(await readFile(join(repository, '.factory', 'graph.json'), 'utf8')), { runId, baseCommit, workspace: repository });
+  const graph = parseGraph(JSON.parse(await readFile(join(repository, '.factory', 'graph.json'), 'utf8')), { runId, baseCommit, workspace: repository, reviewSeats: 1 });
   if (!graph.ok) throw new Error(`init's graph does not parse: ${JSON.stringify(graph.problems)}`);
   outcome = await startRun({ ...request, approvedCostUsd: worstCaseCost(graph.graph, loaded.policy, ['spec', 'test-design']).usd });
   // Each gate the policy holds for a person, approved as `approve` does: a drafted exit by its draft's hash.

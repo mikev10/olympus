@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { DERIVED_REVIEW_TASK_ID, SEAT_TASK_IDS, securitySeatId, type RoleId, type RunId, type TaskId } from '@olympus-ai/core';
 import { INIT_GRAPH, TASK_ID_MAX_LENGTH, isTaskId, parseDraftedGraph, parseGraph } from '../src/index.js';
 
-const BIND = { runId: 'r' as RunId, baseCommit: 'c', workspace: '/w' };
+const BIND = { runId: 'r' as RunId, baseCommit: 'c', workspace: '/w', reviewSeats: 1 };
 const BOUND = { maxBuildTasks: 3, roles: ['builder' as RoleId] };
 
 function build(id: unknown, extra: Record<string, unknown> = {}): Record<string, unknown> {

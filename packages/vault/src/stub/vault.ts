@@ -6,16 +6,16 @@
  * says so. The store is a Map that dies with the process. P1 replaces this
  * file.
  */
-import { findingKeyOf, findingOutcomeProblem, harnessImageProblem, repoInstructionsProblem, reviewFindingsProblem, seatBeforeR9 } from '../local/vault.js';
+import { findingKeyOf, findingOutcomeProblem, harnessImageProblem, repoInstructionsProblem, reviewFindingsProblem, reviewPanelProblem, seatBeforeR9 } from '../local/vault.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { CandidateId, RunId, RunState, StationId, TaskResult, VaultRef } from '@olympus-ai/core';
+import type { CandidateId, RunId, RunState, StationId, TaskId, TaskResult, VaultRef } from '@olympus-ai/core';
 import { intakeId, intakeProblem } from '../intake.js';
 import type { IntegrityViolation } from '@olympus-ai/integrity';
 import type {
   AdmissionRecord, BaseRunRecord, CandidateRecord, CountedRefusalCause, CriticRecord, DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntakeEntry, IntegrationRecord, IntentRecord, NightlyEntry, NightlyRecord, RefusedDeliveryCount, StoredObject, TriggerDecision,
-  LockEntry, LockManifest, LockVerdict, NoRunState, ObservationEntry, ObservationRecord, RubricRecord, UsageRecord, Vault, DismissalCause, FindingOutcomeEntry, FindingOutcomeRecord, ReviewFindingsRecord,
+  LockEntry, LockManifest, LockVerdict, NoRunState, ObservationEntry, ObservationRecord, RubricRecord, UsageRecord, Vault, DismissalCause, FindingOutcomeEntry, FindingOutcomeRecord, ReviewFindingsRecord, ReviewPanelRecord,
 } from '../types.js';
 import { DISMISSAL_CAUSES } from '../types.js';
 
@@ -69,6 +69,7 @@ export class StubVault implements Vault {
   private readonly nightly = new Map<string, Uint8Array>();
   private readonly observations = new Map<string, Uint8Array>();
   private readonly reviewFindings = new Map<RunId, VaultRef[]>();
+  private readonly reviewPanels = new Map<string, { hash: string; text: string }>();
   private readonly findingOutcomes = new Map<string, Uint8Array>();
 
   /**
@@ -278,6 +279,31 @@ export class StubVault implements Vault {
 
   readReviewFindings(runId: RunId): Promise<readonly VaultRef[]> {
     return Promise.resolve([...(this.reviewFindings.get(runId) ?? [])]);
+  }
+
+  /** Held to its seats' records as the local store holds it, once per run and review task (A-R31-04). */
+  async recordReviewPanel(r: ReviewPanelRecord): Promise<string> {
+    const sources: unknown[] = [];
+    const seats: readonly unknown[] = (r.seats as unknown) instanceof Array ? r.seats : [];
+    for (const seat of seats) {
+      const ref = typeof seat === 'object' && seat !== null && 'findings' in seat ? seat.findings as VaultRef : null;
+      const bytes = ref?.runId === r.runId && ref.kind === 'review-findings' ? await this.read(ref).catch(() => null) : null;
+      sources.push(bytes === null ? null : JSON.parse(new TextDecoder().decode(bytes)) as unknown);
+    }
+    const problem = reviewPanelProblem(r, sources);
+    if (problem !== undefined) throw new Error(`StubVault: refusing a review panel record: ${problem}`);
+    const text = JSON.stringify(r);
+    const hash = createHash('sha256').update(text, 'utf8').digest('hex');
+    const key = `${r.runId}\0${r.taskId}`;
+    const held = this.reviewPanels.get(key);
+    if (held !== undefined && held.hash !== hash) throw new Error(`StubVault: run ${r.runId} already holds another panel record for review task ${r.taskId}`);
+    this.reviewPanels.set(key, { hash, text });
+    return hash;
+  }
+
+  readReviewPanel(runId: RunId, taskId: TaskId): Promise<ReviewPanelRecord | null> {
+    const held = this.reviewPanels.get(`${runId}\0${taskId}`);
+    return Promise.resolve(held === undefined ? null : (JSON.parse(held.text) as ReviewPanelRecord));
   }
 
   recordDraftLock(r: DraftLockRecord): Promise<VaultRef> {

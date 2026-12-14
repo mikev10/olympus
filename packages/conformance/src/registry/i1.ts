@@ -25,6 +25,8 @@ const NAMED_OPERATIONS: readonly string[] = [
   'recordReviewFindings', 'readReviewFindings', 'recordFindingOutcome', 'readFindingOutcomes',
   // R8a: an observation, written once under its run or beside the runs, and read (D-R8a-03).
   'recordObservation', 'readObservations',
+  // R31: a review panel's record, written once per run and review task, and read (A-R31-04).
+  'recordReviewPanel', 'readReviewPanel',
 ];
 
 /** I1: No agent writes to the Vault. */

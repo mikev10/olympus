@@ -234,7 +234,7 @@ export interface DraftingRig {
 /** The rig's graph bound as admission binds it, the security seats `parseGraph` derives included (R9). */
 async function boundGraph(rig: LineRig, path: string): Promise<TaskGraph> {
   const { parseGraph } = await api();
-  const parsed = parseGraph(JSON.parse(await readFile(join(rig.dirs.artifacts, path), 'utf8')), { runId: rig.runId, baseCommit: '0', workspace: rig.dirs.artifacts });
+  const parsed = parseGraph(JSON.parse(await readFile(join(rig.dirs.artifacts, path), 'utf8')), { runId: rig.runId, baseCommit: '0', workspace: rig.dirs.artifacts, reviewSeats: 1 });
   if (!parsed.ok) throw new Error(`R19 control: the rig's graph does not parse: ${JSON.stringify(parsed.problems)}`);
   return parsed.graph;
 }
@@ -305,7 +305,7 @@ export async function drafting(rig: LineRig, seats: Seats = {}): Promise<Draftin
     ];
     // Bound as admission binds it, so the security seat it derives is in the figure (R9). A drafted graph's figure is
     // its bound's (R5a); under a policy that grants no planning there is none, and admission refuses before it is read.
-    const bind = { runId: rig.runId, baseCommit: '0', workspace: rig.dirs.artifacts };
+    const bind = { runId: rig.runId, baseCommit: '0', workspace: rig.dirs.artifacts, reviewSeats: 1 };
     const graph = !graphDrafted ? await boundGraph(rig, artifacts.taskGraph) : policy.planning === null ? { tasks: [], edges: [] } : boundOf(policy.planning, policy, bind);
     return rig.request(await components(), {
       intent: artifacts.spec === 'draft' ? INTENT : null,
@@ -987,7 +987,7 @@ export const TEST_DRAFTER_OF_BUILDER_FAMILY: LocalAssertion = runtime({
       const driver: Driver = { ...(await seat({ family: 'stub' })), resolveModel: (tier) => model(families[tier as 'standard' | 'deep'], tier) };
       const policy = await draftingPolicy({}, { ['builder' as RoleId]: { ...lineScope(['build', 'verify'], 'standard'), escalation: { afterFailedGates: 1, ceiling: 'deep' } } });
       const { parseGraph } = await api();
-      const graph = parseGraph(JSON.parse(await readFile(join(rig.dirs.artifacts, 'graph.json'), 'utf8')), { runId: rig.runId, baseCommit: '0', workspace: rig.dirs.artifacts });
+      const graph = parseGraph(JSON.parse(await readFile(join(rig.dirs.artifacts, 'graph.json'), 'utf8')), { runId: rig.runId, baseCommit: '0', workspace: rig.dirs.artifacts, reviewSeats: 1 });
       if (!graph.ok) throw new Error('R19: the fixture graph did not parse');
       const { NOT_DRAFTING } = await api();
       const resolved = builderModels({ graph: graph.graph, policy, components: { ...(await rig.components()), driver }, drafting: NOT_DRAFTING });

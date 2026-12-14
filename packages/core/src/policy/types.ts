@@ -7,7 +7,7 @@
  * consumes and the Vault stores. PolicyEngine.resolvePolicy is the only way
  * from one to the other.
  */
-import type { Budget } from '../driver/contract.js';
+import type { Budget, ModelFamily } from '../driver/contract.js';
 import type { RunTemplateId, TemplateId } from '../trigger/schemas.js';
 import type {
   AuthorTrust, AutonomyLevel, ModelTier, RoleId, StationId, TriggerKind,
@@ -212,6 +212,17 @@ export interface DraftedChecksGrant {
   propertyRuns: number;
 }
 
+/**
+ * The review panel (A-R31-02): one declared model family for each seat at
+ * `review`, seat one first. The host names the driver that fills each seat;
+ * the policy never selects one, and admission refuses a run whose seats
+ * cannot be filled as named (I4, I5). A family is compared as written,
+ * never read from a model's name (I6).
+ */
+export interface ReviewPanelGrant {
+  families: ModelFamily[];
+}
+
 export interface PolicyDocument {
   globalCap: AutonomyLevel;                                    // ships as 2
   stationCaps: Partial<Record<StationId, AutonomyLevel>>;
@@ -248,6 +259,11 @@ export interface PolicyDocument {
    * spelling of absent, as for `planning`.
    */
   draftedChecks?: DraftedChecksGrant | null;
+  /**
+   * Absent or null, `review` seats one reviewer, as before R31. Null is the
+   * resolved form's spelling of absent, as for `planning` (A-R31-02).
+   */
+  reviewPanel?: ReviewPanelGrant | null;
 }
 
 /**
@@ -277,6 +293,8 @@ export interface Policy {
   planning: PlanningGrant | null;
   /** What a drafted check is built with, or null where policy sets none; never undefined (A-R60-01). */
   draftedChecks: DraftedChecksGrant | null;
+  /** The families of the review panel's seats, or null where policy names none; never undefined (A-R31-02). */
+  reviewPanel: ReviewPanelGrant | null;
 }
 
 export interface PolicyRefusal {

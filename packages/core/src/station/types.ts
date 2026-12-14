@@ -41,6 +41,12 @@ export interface StationContract {
 
 export interface ExitGate {
   requiredChecks: string[];           // CheckSpec ids
+  /**
+   * Valid at `review` alone (A-R31-03): set there, a run whose policy names
+   * no review panel is refused, and `review` does not exit while a review
+   * task lacks its panel record. Set at any other station, the table is
+   * refused. A policy that names a panel seats one whether or not it is set.
+   */
   requiresPanel: boolean;
   approval: ApprovalOutcome;
 }
@@ -269,6 +275,20 @@ export type StationRefusal =
    */
   | { ok: false; reason: 'approval-required'; key: ApprovalKey; escalations: string[]; message: string }
   | { ok: false; reason: 'same-family-reviewer'; task: TaskId; family: ModelFamily; message: string }
+  /**
+   * A panel seat whose driver resolved, or whose result reported, a model of
+   * another family than the one the policy names for the seat (A-R31-03). The
+   * seat is not recorded under the family the policy asked for, and the run
+   * does not advance (I5, I6).
+   */
+  | { ok: false; reason: 'panel-seat-family'; task: TaskId; seat: number; expected: ModelFamily; family: ModelFamily; message: string }
+  /**
+   * The exit from `review` with a panel record missing (A-R31-03): `tasks`
+   * names each review task the policy's panel seats and the runtime holds no
+   * panel record for; empty where the contract requires a panel and the
+   * policy names none.
+   */
+  | { ok: false; reason: 'panel-missing'; tasks: readonly TaskId[]; message: string }
   /** At L3, a test drafter of a family the build driver can resolve: refused as a same-family reviewer is (R19, R9). */
   | { ok: false; reason: 'same-family-drafter'; station: 'test-design'; family: ModelFamily; message: string }
   | { ok: false; reason: 'parked'; task: TaskId; cause: Exclude<ParkCause, 'conflicts-exhausted' | 'drafts-rejected' | 'budget-spent'>; limit: number; message: string }

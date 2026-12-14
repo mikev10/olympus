@@ -83,8 +83,13 @@ export function parseCodexSeats(seats: string, key: string): HostCodex | null {
   return { key, seats: named };
 }
 
-/** The seats an endpoint can fill: the build seat, the review seat, the four drafting seats (R19), and the planner and its critic (R5a). */
-export const ENDPOINT_SEATS = ['driver', 'reviewer', 'specDrafter', 'specCritic', 'testDrafter', 'testCritic', 'planner', 'planCritic'] as const;
+/**
+ * The seats an endpoint can fill: the build seat, the review seat, the four
+ * drafting seats (R19), the planner and its critic (R5a), and a review
+ * panel's second and third seats (R31), which a run seats only where its
+ * policy names a panel that long.
+ */
+export const ENDPOINT_SEATS = ['driver', 'reviewer', 'specDrafter', 'specCritic', 'testDrafter', 'testCritic', 'planner', 'planCritic', 'reviewer2', 'reviewer3'] as const;
 export type EndpointSeat = (typeof ENDPOINT_SEATS)[number];
 
 export interface HostEndpoint {
@@ -261,6 +266,8 @@ export async function composeHost(config: HostConfig): Promise<BuiltGraph> {
     driver: seat('driver'),
     // With no endpoint, one driver in both seats: below L3 the seat is filled and run state records its independence as its grade (I6).
     reviewer: seat('reviewer'),
+    // A review panel's later seats, named as every seat is; admission refuses a panel they cannot fill as the policy names it (R31).
+    panel: [seat('reviewer2'), seat('reviewer3')],
     // And in every drafting seat: a critic of its drafter's family is not seated, the condition is recorded as
     // failed, and every draft goes to a person (R19, D-A-DS-04). An endpoint of another family seats one.
     drafting: { specDrafter: seat('specDrafter'), specCritic: seat('specCritic'), testDrafter: seat('testDrafter'), testCritic: seat('testCritic'), planner: seat('planner'), planCritic: seat('planCritic') },

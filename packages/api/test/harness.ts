@@ -368,7 +368,7 @@ export function declaring<D extends Driver>(driver: D): D {
 function approvedFigure(req: RunRequest): number | null {
   try {
     // Bound as admission binds it, so the security seats it derives are in the figure (R9).
-    const parsed = parseGraph(JSON.parse(readFileSync(join(req.workspace, req.artifacts.taskGraph), 'utf8')), { runId: req.runId, baseCommit: req.baseCommit, workspace: req.workspace });
+    const parsed = parseGraph(JSON.parse(readFileSync(join(req.workspace, req.artifacts.taskGraph), 'utf8')), { runId: req.runId, baseCommit: req.baseCommit, workspace: req.workspace, reviewSeats: 1 });
     return parsed.ok ? worstCaseCost(parsed.graph, req.policy).usd : null;
   } catch {
     return null;
