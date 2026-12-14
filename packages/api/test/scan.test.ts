@@ -643,7 +643,7 @@ test('a match of up to 5,000 bytes across a boundary is reported, at either edge
     'a.txt': 'x\n',
     // Its first byte is the piece's first byte past the newline, and its last is the first past the boundary.
     'low.txt': shift(10_000 - 4_999, 'K'.repeat(5_000)),
-    // Its first byte is the last before the boundary, and its last is the piece's last.
+    // Its first byte is the last before the boundary.
     'high.txt': shift(10_000 - 1, 'K'.repeat(5_000)),
     // One byte more is whole in neither reading: the limit is stated, not closed.
     'over.txt': shift(10_000 - 5_000, 'L'.repeat(5_001)),
