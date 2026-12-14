@@ -541,10 +541,11 @@ What these checks do not show:
   reads, or across two of the pieces the runtime lays beside a file gitleaks
   stops reading. It is whole in no read, so it is not reported under its
   own rule.
-- The same secret twice on one line of over 5,000 bytes, one across a
-  boundary of the file's reads and the other across a boundary of the
-  pieces laid across them, is reported once. A finding carries a line and
-  no column, so two at one line are told apart only within one reading.
+- The same secret twice on one line of over 5,000 bytes, one found only by
+  the file's own reads and the other only by a piece because it crosses a
+  read, is reported once. A finding carries a line and no column, so two at
+  one line are told apart only within one reading, and a change that adds
+  the second beside a first the base already holds adds no finding (#451).
 
 A finding the change adds fails the run; one the base already had does not.
 
