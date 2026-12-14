@@ -20,7 +20,7 @@
  * Where the bytes came from is not this module's concern: it takes a parsed
  * value. The YAML loader and its hardening are owed to P9 (D-P3-01).
  */
-import type { Budget } from '../driver/contract.js';
+import type { Budget, ModelFamily } from '../driver/contract.js';
 import type {
   AuthorTrust, AutonomyLevel, ModelTier, RoleId, StationId, TriggerKind,
 } from '../run/types.js';
@@ -31,7 +31,7 @@ import {
 import type {
   ApprovalKey, ApprovalOutcome, CapabilityScope, EscalationGrant, PolicyDocument, TriggerPolicy,
   NightlyPolicy, NightlyScanner, ObservePolicy, TriggerSchedule, TriggerSubscription,
-  DraftedChecksGrant, NarrowedScope, PlanningGrant, SensitiveClass,
+  DraftedChecksGrant, NarrowedScope, PlanningGrant, ReviewPanelGrant, SensitiveClass,
 } from './types.js';
 import { REVIEWING_ROLES } from '../station/contracts.js';
 import {
@@ -65,7 +65,7 @@ export type DocumentValidation =
 const DOCUMENT_KEYS: Readonly<Record<keyof PolicyDocument, true>> = {
   globalCap: true, stationCaps: true, approvals: true, roles: true,
   protectedPaths: true, sensitivePaths: true, triggers: true, concurrency: true, installRegistries: true,
-  propertyPerAuthorizationRule: true, planning: true, draftedChecks: true,
+  propertyPerAuthorizationRule: true, planning: true, draftedChecks: true, reviewPanel: true,
 };
 
 const SCOPE_KEYS: Readonly<Record<keyof CapabilityScope, true>> = {
@@ -143,6 +143,23 @@ const CONCURRENCY_KEYS: Readonly<Record<keyof PolicyDocument['concurrency'], tru
 };
 
 const DRAFTED_CHECKS_KEYS: Readonly<Record<keyof DraftedChecksGrant, true>> = { timeoutMs: true, propertyRuns: true };
+
+const REVIEW_PANEL_KEYS: Readonly<Record<keyof ReviewPanelGrant, true>> = { families: true };
+
+/**
+ * The most seats a review panel may name (A-R31-02, D-R31-01): the host
+ * builds three drivers, so a fourth seat could only repeat a driver at one
+ * model, which admission refuses as one reviewer seated twice.
+ */
+export const REVIEW_PANEL_MAX_SEATS = 3;
+
+/** A model family as a driver declares one: the endpoint file's alphabet, compared as written (I6). */
+const MODEL_FAMILY = /^[a-z0-9][a-z0-9._-]*$/u;
+
+/** Whether `value` is a model family a driver could declare. */
+export function isModelFamily(value: unknown): value is ModelFamily {
+  return typeof value === 'string' && MODEL_FAMILY.test(value);
+}
 
 const PLANNING_KEYS: Readonly<Record<keyof PlanningGrant, true>> = {
   maxBuildTasks: true, roles: true,
@@ -919,7 +936,9 @@ export function validatePolicyDocument(input: unknown): DocumentValidation {
   const planning = Object.hasOwn(record, 'planning') && record.planning !== null ? validatePlanning(record.planning, roles, defects) : null;
   // Absent or null in a document written before R60: no run drafts its tests under it, and admission says so (A-R60-01, I5).
   const draftedChecks = Object.hasOwn(record, 'draftedChecks') && record.draftedChecks !== null ? validateDraftedChecks(record.draftedChecks, defects) : null;
-  if (defects.length > 0 || planning === undefined || draftedChecks === undefined) return { ok: false, defects };
+  // Absent or null in a document written before R31: `review` seats one reviewer (A-R31-02).
+  const reviewPanel = Object.hasOwn(record, 'reviewPanel') && record.reviewPanel !== null ? validateReviewPanel(record.reviewPanel, defects) : null;
+  if (defects.length > 0 || planning === undefined || draftedChecks === undefined || reviewPanel === undefined) return { ok: false, defects };
   return {
     ok: true,
     document: {
@@ -929,8 +948,32 @@ export function validatePolicyDocument(input: unknown): DocumentValidation {
       propertyPerAuthorizationRule,
       ...(planning === null ? {} : { planning }),
       ...(draftedChecks === null ? {} : { draftedChecks }),
+      ...(reviewPanel === null ? {} : { reviewPanel }),
     },
   };
+}
+
+/**
+ * The review panel (A-R31-02): two seats at least, since a panel of one
+ * reviewer is not a panel, and no more than `REVIEW_PANEL_MAX_SEATS`, each a
+ * family in a driver's alphabet. A family may repeat: two seats of one
+ * family on different drivers or models are two reviewers, and admission
+ * refuses two that resolve to one.
+ */
+function validateReviewPanel(value: unknown, defects: PolicyDefect[]): ReviewPanelGrant | undefined {
+  const record = shape(value, 'reviewPanel', keysOf(REVIEW_PANEL_KEYS), defects);
+  if (record === undefined) return undefined;
+  const families = readArray<ModelFamily>(record, 'families', 'reviewPanel', "a model family of lower-case letters, digits, '.', '_' and '-'", isModelFamily, defects);
+  if (families === undefined) return undefined;
+  if (families.length < 2) {
+    defects.push({ path: 'reviewPanel.families', problem: `names ${String(families.length)} seat${families.length === 1 ? '' : 's'}; a panel of one reviewer is not a panel, and a policy that wants one reviewer names no panel` });
+    return undefined;
+  }
+  if (families.length > REVIEW_PANEL_MAX_SEATS) {
+    defects.push({ path: 'reviewPanel.families', problem: `names ${String(families.length)} seats, over the ${String(REVIEW_PANEL_MAX_SEATS)} a panel may hold; the host builds three drivers, so a further seat could only repeat one` });
+    return undefined;
+  }
+  return { families };
 }
 
 /** What a drafted check is built with (A-R60-01): a timeout and a case count, each a positive integer. */

@@ -12,7 +12,7 @@
 import { cp, mkdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { buildGraph, criticNote, DEFAULT_LIMITS, DEFAULT_RUBRICS_DIRECTORY, costTotals, localWorkspaceStore, readUsage, startRun, unsettledCalls, worstCaseCost, type CostTotals, type RunRequest } from '@olympus-ai/api';
+import { buildGraph, criticNote, DEFAULT_LIMITS, DEFAULT_RUBRICS_DIRECTORY, costTotals, localWorkspaceStore, readUsage, reviewSeatsOf, startRun, unsettledCalls, worstCaseCost, type CostTotals, type RunRequest } from '@olympus-ai/api';
 import { DEFAULT_ROLES_DIRECTORY } from '@olympus-ai/compiler';
 import {
   StrictPolicyEngine,
@@ -212,7 +212,7 @@ export async function throughTheCritic(bench: Bench, corpus: Corpus, item: Item,
   const policy = draftingPolicy(corpus, item, critic);
   const artifacts = draftedArtifacts(station);
   // Bound as admission binds it, so the security seat it derives is in the figure (R9).
-  const graph = boundGraph(JSON.parse(await readFile(join(repository, artifacts.taskGraph), 'utf8')), { runId, baseCommit: source.commit, workspace: repository });
+  const graph = boundGraph(JSON.parse(await readFile(join(repository, artifacts.taskGraph), 'utf8')), { runId, baseCommit: source.commit, workspace: repository, reviewSeats: reviewSeatsOf(policy) });
   if (item.asked === null) throw new Error(`benchmark: drafted item '${item.id}' carries no request`);
   const outcome = await startRun({
     runId,

@@ -111,7 +111,7 @@ export const SECURITY_SEAT_FAMILY_CHECKED: LocalAssertion = runtime({
   run: async () => {
     const { parseGraph } = await api();
     const { seatReviewer } = await core();
-    const bind = { runId: 'r9' as RunState['runId'], baseCommit: '0', workspace: '/w' };
+    const bind = { runId: 'r9' as RunState['runId'], baseCommit: '0', workspace: '/w', reviewSeats: 1 };
     const graph = (tasks: unknown[]) => parseGraph({ tasks }, bind);
     const named = graph([
       { id: 'b', station: 'build', role: 'builder', dependsOn: [], dependencySet: ['**'] },

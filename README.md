@@ -403,6 +403,32 @@ each task added raises the figure you approve. A drafted graph past the
 bound, or naming another role, is sent back and never run. A policy with no
 `planning` key refuses `--draft-plan`.
 
+A review can be held by a panel. A `reviewPanel` key names one model family
+for each seat at `review`, two or three of them, seat one first:
+
+```yaml
+reviewPanel: { families: [claude, openai] }
+```
+
+Seat one is the `reviewer` seat. The host names the driver of each later
+seat as it names every other, `reviewer2` and `reviewer3` in
+`FACTORY_CODEX_SEATS` or the endpoint file's `seats`, and Claude Code fills
+any it does not name. `create` refuses a run whose panel the host cannot
+fill as written: a seat whose driver is of another family than the one
+named, or two seats that are one driver at one model. `resume` refuses the
+same, and a seat named for the reviewer that already filled another seat
+before the stop. Each seat reviews
+alone, in a tree of its own, and is graded against every author as the
+reviewer is; a seat whose answer reports another family than its seat's
+stops the run. When every seat has passed, the runtime writes one panel
+record for the review task: an entry for each category, file, and line a
+seat named, linked to every seat that named it, with each finding it
+refused listed and its cause. `review` does not exit without that record.
+The findings do not decide whether the review passes; the person who
+approves the merge reads them. The cost `create` prints counts every seat,
+and the security reviewer stays one seat. Neither the example policy nor the
+one `init` writes names a panel.
+
 Every run is scanned by two security checks the manifest must pin, each with
 the scanner image the runtime declares for it:
 
@@ -589,6 +615,9 @@ answers only for a key it accepts; one it answers for anybody is refused,
 since it would pass any key.
 A file that names none is accepted, and the host prints that
 `FACTORY_ENDPOINT_KEY` is unchecked.
+Before it listens it removes what a refused run left in the workspace store
+because a file there was held open when the run was refused, and prints one
+line for each directory it still cannot remove.
 Once it listens it prints one line, and stays in the foreground until Ctrl+C:
 
 ```text

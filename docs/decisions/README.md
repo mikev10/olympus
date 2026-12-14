@@ -85,7 +85,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R28.md](R28.md) | R28: Finding outcomes, derived by the runtime<br>A-R28-02: a finding's outcome is named for what the runtime proves |
 | [R29.md](R29.md) | Amendment: Python installs as a list of steps (R29)<br>R29: Adapter sets beyond TypeScript, Python first |
 | [R30.md](R30.md) | A-R30-01: what R30 builds, and what proves it done; D-R30-01: the boundary and what it rests on; D-R30-02: what the work found; D-R30-03: what the review changed |
-| [R31.md](R31.md) | A-R31-01: what R31 builds, and what proves it done |
+| [R31.md](R31.md) | A-R31-01: what R31 builds, and what proves it done; D-R31-01: the boundary and what it rests on; D-R31-02: the review fixes, and the limits recorded |
 | [R32.md](R32.md) | A-R32-01: what R32 builds, and what proves it done |
 | [R33.md](R33.md) | A-R33-01: what R33 builds, and what proves it done |
 | [R34.md](R34.md) | R34: Dependencies installed by the runtime from the lockfile |
@@ -138,6 +138,8 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R103.md](R103.md) | D-R103-01: what R103 builds, and what proves it done<br>D-R103-02 to D-R103-06: the choices the entry left open<br>D-R103-07: R97's control names two files, not one<br>D-R103-08: what was shown failing, and what no assertion reaches<br>D-R103-09: review fixes, and what the review left with an owner |
 | [R104.md](R104.md) | D-R104-01: what R104 builds, and what proves it done<br>D-R104-02: which reads throw on a base the runtime wrote<br>D-R104-03: the four reads the entry does not name<br>D-R104-04: what the refusal is<br>D-R104-05: what was shown failing, and what no assertion reaches<br>D-R104-06: review fixes, and what the review left with an owner |
 | [R106.md](R106.md) | D-R106-01: what R106 builds, and what proves it done<br>D-R106-02 to D-R106-06: the alphabet, the length, case, device names, the role, and what a refusal says<br>D-R106-07: every place an id or a role is used as more than text |
+| [R107.md](R107.md) | D-R107-01: what R107 builds, and what proves it done<br>D-R107-02: how each tool is pointed at the stand-in<br>D-R107-03: what the stand-in answers<br>D-R107-04: how a seeded request is made<br>D-R107-05: what was shown failing, and what no assertion reaches<br>D-R107-06: review fixes, and what the review left with an owner |
+| [R109.md](R109.md) | D-R109-01: what R109 builds, and what proves it done<br>D-R109-02: every statement between taking the base and the record that can throw<br>D-R109-03: a Vault error before the record stays an error<br>D-R109-04: what removes a directory a removal could not<br>D-R109-05: how a removal that fails is named<br>D-R109-06: what was shown failing, and what no assertion reaches<br>D-R109-07: the start-up check reads no Vault<br>D-R109-08: a discard moves only the directory admission made |
 | [R113.md](R113.md) | D-R113-01: what R113 builds, and what proves it done<br>D-R113-02: the choices the entry left open<br>D-R113-03: the image's default set hides a generic secret by its key's name<br>D-R113-04: what was shown failing<br>D-R113-05: the review fixes |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |

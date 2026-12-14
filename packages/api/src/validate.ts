@@ -14,8 +14,8 @@
  */
 import { isAbsolute, posix, win32 } from 'node:path';
 import type { WorkspaceFileRead } from './workspace-file.js';
-import { isAutonomyLevel, REVIEWING_ROLES, SEAT_TASK_IDS, SECURITY_SEAT_SUFFIX, securitySeatId } from '@olympus-ai/core';
-import type { RoleId, RunId, Task, TaskGraph, TaskId } from '@olympus-ai/core';
+import { isAutonomyLevel, isPanelSeatId, PANEL_SEAT_INFIX, panelSeatId, REVIEWING_ROLES, SEAT_TASK_IDS, SECURITY_SEAT_SUFFIX, securitySeatId } from '@olympus-ai/core';
+import type { Policy, RoleId, RunId, Task, TaskGraph, TaskId } from '@olympus-ai/core';
 import type { SecurityScanner } from '@olympus-ai/adapters';
 import { isRoleId } from '@olympus-ai/compiler';
 import type { CheckKind, CheckSpec, DeclaredFailureExit, SecurityCheckKind, SecurityCheckSpec } from '@olympus-ai/integrity';
@@ -731,6 +731,18 @@ export interface GraphBinding {
   readonly runId: RunId;
   readonly baseCommit: string;
   readonly workspace: string;
+  /**
+   * How many seats `review` holds for each review task: the policy's panel,
+   * or 1 where it names none (R31). Every caller says it, from the policy the
+   * run was admitted with, so an admitted, a drafted and a resumed graph
+   * derive the same seats (D-R31-01).
+   */
+  readonly reviewSeats: number;
+}
+
+/** The seats each review task holds under `policy`: its panel's, or one reviewer (R31). A policy resolved before R31 names none. */
+export function reviewSeatsOf(policy: { readonly reviewPanel?: Policy['reviewPanel'] }): number {
+  return policy.reviewPanel == null ? 1 : policy.reviewPanel.families.length;
 }
 
 /**
@@ -764,6 +776,7 @@ export function parseGraph(value: unknown, bind: GraphBinding): { ok: true; grap
     else if (idFault !== null) report(`${at}.id`, 'not-an-id', `${at}.id ${idFault} (R106)`);
     else if (seats.includes(folded(t.id))) report(`${at}.id`, 'reserved', `${at}.id '${t.id}' is a drafting seat's id in run state; a graph task may not use it (R19)`);
     else if (folded(t.id).endsWith(SECURITY_SEAT_SUFFIX)) report(`${at}.id`, 'reserved', `${at}.id '${t.id}' ends '${SECURITY_SEAT_SUFFIX}', which names the security seat beside a review task; a graph task may not use it (R9)`);
+    else if (isPanelSeatId(t.id)) report(`${at}.id`, 'reserved', `${at}.id '${t.id}' ends '${PANEL_SEAT_INFIX}' and a number, which names a review panel's seat beside a review task; a graph task may not use it (R31)`);
     else if (ids.has(folded(t.id))) report(`${at}.id`, 'duplicate', `${at}.id '${t.id}' is listed twice, as ids that differ only in case are the same id`);
     else {
       ids.add(folded(t.id));
@@ -839,7 +852,11 @@ export function parseGraph(value: unknown, bind: GraphBinding): { ok: true; grap
   }));
   // Beside every review task, the security seat: the same task's grants, dependencies, and role, so
   // no graph can leave it out and every counter the line keeps counts it as a task (R9, D-R9-03).
-  const seated: Task[] = bound.flatMap((task) => (task.station === 'review' ? [task, { ...task, id: securitySeatId(task.id), dependsOn: [...task.dependsOn], dependencySet: [...task.dependencySet] }] : [task]));
+  // And beside it each later seat of the policy's review panel, under the same grants, dependencies and role, so
+  // every counter counts each seat as a task and the worst case prices it (R31, D-R31-01). Seat one is the task.
+  if (!Number.isSafeInteger(bind.reviewSeats) || bind.reviewSeats < 1) throw new Error(`parseGraph: ${String(bind.reviewSeats)} is not a count of review seats`);
+  const later = (task: Task): Task[] => Array.from({ length: bind.reviewSeats - 1 }, (_, i) => ({ ...task, id: panelSeatId(task.id, i + 2), dependsOn: [...task.dependsOn], dependencySet: [...task.dependencySet] }));
+  const seated: Task[] = bound.flatMap((task) => (task.station === 'review' ? [task, { ...task, id: securitySeatId(task.id), dependsOn: [...task.dependsOn], dependencySet: [...task.dependencySet] }, ...later(task)] : [task]));
   const edges = seated.flatMap((task) => task.dependsOn.map((dep) => ({ from: dep, to: task.id })));
   return { ok: true, graph: { tasks: seated, edges } };
 }

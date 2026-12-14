@@ -16,6 +16,7 @@ export * from './safety.js';
 export * from './run.js';
 export * from './tamper.js';
 export * from './validate.js';
+export * from './panel.js';
 export * from './verification.js';
 export * from './policy-file.js';
 export * from './report.js';
@@ -32,9 +33,11 @@ export {
   installStorePath,
   localWorkspaceStore,
   ownDiff,
+  removeDiscarded,
   treeDigest,
   within,
   type ContainerUser,
+  type LeftBehind,
   type WorkspaceStore,
 } from './workspace.js';
 export { boundTo, egressFor, evidenceFactsOf, integrateEscalations, readIntegration, taskGraphGrant, UNANALYSED_TESTS, unreferencedEvidence, type GateFailedCheck, type GateFailure, type LineArtifacts } from './line.js';

@@ -68,7 +68,7 @@ node scripts/unit-status.ts
 | R28 | Finding outcomes, derived by the runtime | M2 | P14, R2, R9, R13b, R19, R29 | done |
 | R29 | Adapter sets beyond TypeScript, Python first | M2 | P8, R1, R18, R34 | done |
 | R30 | Hosting-platform integration | M3 | R8a, R8b, R22, P10, P11 | done |
-| R31 | Multi-seat review panel | M3 | R9, R14, R20 | **open** |
+| R31 | Multi-seat review panel | M3 | R9, R14, R20 | done |
 | R32 | Policy-granted preview of a running sandbox | M3 | P2, P9, P10, P11, P14 | **open** |
 | R33 | Chat as a trigger source | M3 | R22 | **open** |
 | R34 | Dependencies installed by the runtime from the lockfile | M2 | P3, P6, P10, P14, R1, R15 | done |
@@ -146,9 +146,9 @@ node scripts/unit-status.ts
 | R104 | An error while admission reads the base is a refusal that leaves nothing behind | M2 | R67 | done |
 | R105 | Readiness reports a dependency tree in the commit that `create` will refuse | M2 | R67 | **open** |
 | R106 | A task's id and role are held to an alphabet at admission | M2 | R5a | done |
-| R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer | M2 | R87 | **open** |
+| R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer | M2 | R87 | done |
 | R108 | A registry report is evidence that the change it judges did not write | M3 | R81 | **open** |
-| R109 | An error late in admission leaves no base behind, and a removal that fails is not silent | M2 | R104 | **open** |
+| R109 | An error late in admission leaves no base behind, and a removal that fails is not silent | M2 | R104 | done |
 | R110 | A plan's reading, its count and its window's close are made at one cutoff | M3 | R8b, R30 | **open** |
 | R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through | M3 | R30 | **open** |
 | R112 | A secret that crosses one of the scanner's reads is reported | M2 | R94 | **open** |

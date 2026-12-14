@@ -1,3 +1,4 @@
+import { R31_ASSERTIONS } from './panel.js';
 import { compileError, external } from '../kit/assert.js';
 import { ENFORCEMENT_DECISIONS_RECORDED } from './decisions.js';
 import { OUTCOMES_DERIVED_FROM_RUN_RECORDS, REPORT_TOKEN_EFFICIENCY_FROM_USAGE_RECORDS, RUN_REPORT_READS_ONLY_RECORDS } from './integration.js';
@@ -34,6 +35,8 @@ import { R41_I2 } from './enforcement-record.js';
 export const I2: InvariantEntry = {
   title: INVARIANTS.I2,
   assertions: [
+    // R31: the review panel.
+    ...R31_ASSERTIONS.I2,
     // R53: the image every driver call ran in, by content (A-R53-01).
     ...R53_I2,
     // R20: the role compiler.

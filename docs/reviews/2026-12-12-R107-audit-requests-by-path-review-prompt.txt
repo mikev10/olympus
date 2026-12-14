@@ -1,0 +1,150 @@
+The code under review is in the file
+`2026-12-12-R107-audit-requests-by-path-review-bundle.txt` (SHA-256 bfde0772ac920707f02a6d8dc04392a902ffe290d000d6206b49505446ed94a8) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a conformance assertion, and the test fixture it drives, of a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime runs a nightly dependency audit of a target repository. Each
+auditor (npm, pnpm, and osv-scanner for Python's uv and pip lockfiles) runs a
+pinned tool in a Docker sandbox whose only route out is a filtering proxy. The
+proxy grants by host alone: an https request reaches it as a CONNECT, which it
+tunnels blind, so its log records a verdict, a host and a time, and never a
+path. A report counts only where the proxy recorded the advisory host reached,
+so any other request to that host could stand in for the advisory question.
+An earlier assertion refuses the host and counts the connections a tool
+attempts, which sees only what a tool asks before it has an answer.
+
+The new assertion, `I5.nightly-audit-asks-only-its-advisory-requests-by-path`
+in `audit-requests.ts`, runs each auditor for real through the nightly job
+with its advisory host granted as policy grants it, and answers it with a
+stand-in HTTPS server that joins the proxy's outbound Docker network under the
+advisory host's own name, presenting a certificate from a CA made for the run.
+A wrapper around the real sandbox provider mounts that CA into the audit's
+sandbox read-only and names it in the environment variables each tool reads.
+The stand-in answers from captured answers (`audit-answers.ts`) and records the
+method and path of every request and how many answers it had given when the
+request arrived. A judgement then requires, per auditor: before the first
+answer, the advisory request alone; after it, exactly the requests listed for
+that tool, in any order; the report read whole (its advisory a finding at the
+expected lockfile line); and the proxy's log holding tunnels to the advisory
+host alone. Each auditor is also run twice more with a request for
+`/r107-seeded` made inside its sandbox, through its proxy, once before the
+tool runs and once after it exits, and the same judgement must name that
+request, on the side it came, and nothing else.
+
+The assertion must hold against a capable, motivated party who changes the
+product — an auditor's declared image, its arguments, the environment the
+nightly job gives it, or the nightly job itself — so that a tool asks its
+advisory host for something other than its advisory requests, and against a
+party who wants the assertion to keep passing while that is so. Assume no
+deceptive intent — only that the easiest path gets taken.
+
+That party controls the product code the assertion exercises: the auditor
+declarations, the nightly job, and what the tool in each pinned image does. It
+does not control the assertion's own fixture — the stand-in, its captured
+answers, the CA, and the provider wrapper — nor the Docker daemon, the vault,
+or the sandbox provider, which are trusted, even where a function takes one as
+an argument, and it does not control code running inside the test's own
+process.
+
+The invariants at stake:
+
+Fail closed. A missing required check, an absent capability, an unsupported
+stack, or a shrunken suite enumeration is a refusal — never a silent degrade,
+never a warning that lets the run continue.
+
+Every capability claim maps to an executable assertion that fails when the
+capability is deleted. Documentation asserting a subsystem is wired is not
+evidence that it is.
+
+Default deny. A capability not granted in policy is not available: the audit's
+sandbox may reach its one advisory host and nothing else.
+
+The mechanisms that matter most:
+
+- The stand-in's placement under the advisory host's name on the proxy's
+  outbound network, and the CA given to each tool, which together decide
+  whether the request the stand-in sees is the request the tool would send the
+  real host.
+- The judgement in `judge`, and the split of requests into before and after
+  the answer by the stand-in's answer counter.
+- The seeded runs, and the check that each is named on its side and nothing
+  else is.
+- The coverage checks: every auditor the adapters declare has a row, and every
+  advisory host has captured answers.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+recording request paths in the product's proxy, or
+reading inside a tunnel; any change to `EgressConnection`; what counts as
+a clean report; advisory sources other than the ones each auditor declares
+today; the install's own requests.
+
+(`EgressConnection` is the proxy's per-connection log record. Absent work
+listed here is not a defect.)
+
+THE QUESTION
+
+This unit adds an assertion and no runtime control, so ask what the assertion
+can be wrong about, in both directions. Which realistic change to an auditor,
+its image, its environment or the nightly job would leave this assertion
+passing while a tool asks its advisory host for something other than its
+advisory requests, before the answer or after it? Where could the fixture
+itself — the wrapper, the CA, the name it stands under, the captured answers,
+the answer counter — make the tool ask something different from what it would
+ask the real host, or hide a request it makes? And which harmless change would
+make the assertion fail or hang, so that weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

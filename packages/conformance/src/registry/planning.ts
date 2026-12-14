@@ -128,7 +128,7 @@ export const WORST_CASE_COVERS_A_DRAFTED_GRAPH: LocalAssertion = runtime({
       await writeManifest(rig.dirs, [PARTS_GOOD]);
       const r = await drafting(rig, { sandbox, work: false, builder: await wideDriver(sandbox, 1), graph: (_, id) => helloGraph(id, [task('a'), task('b')]) });
       const req = await r.request({ artifacts: PLAN_ARTIFACTS, policy });
-      const bind = { runId: rig.runId, baseCommit: req.baseCommit, workspace: req.workspace };
+      const bind = { runId: rig.runId, baseCommit: req.baseCommit, workspace: req.workspace, reviewSeats: 1 };
       const figure = worstCaseCost(boundGraph(planning, policy, bind), policy, ['plan']).usd;
       const allCheap = parseDraftedGraph({ tasks: [task('a', { role: 'cheap-builder' }), task('b', { role: 'cheap-builder' })] }, bind, planning);
       if (!allCheap.ok) throw new Error(`R5a control: a graph within the bound did not parse: ${JSON.stringify(allCheap.problems)}`);
