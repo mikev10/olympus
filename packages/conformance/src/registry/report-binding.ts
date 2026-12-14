@@ -7,7 +7,7 @@
  * removed: the reconciler's shard check, the provenance check, or a producing
  * job's record of what it hands over.
  */
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { runtime } from '../kit/assert.js';
 import type { JobRecord, JobRecords } from '../kit/job-records.js';
@@ -40,6 +40,25 @@ function shardReport(name: string, id: string, module: string): ShardReport {
 /** The invariant whose entries a file under `test/registry/` runs, if it is one invariant's. */
 function invariantOf(file: string): InvariantId | undefined {
   return INVARIANT_IDS.find((id) => file === `test/registry/${id}.test.ts`);
+}
+
+/**
+ * What the registry's meta-test must hold for the records to bind anything:
+ * in CI it builds its evidence from them and gives it to both reconcilers.
+ * Without it every check above is a function nothing calls (gemini-7). Read
+ * as text, whitespace aside: a rewrite that keeps the wiring and changes the
+ * words fails here and says what to keep.
+ */
+const META_TEST = 'test/registry.test.ts';
+const META_TEST_WIRING = [
+  "process.env.GITHUB_ACTIONS === 'true' ? ciEvidence(readJobRecordsFile(conformanceRoot()), readWorkflow(workspaceRoot())) : undefined",
+  'reconcileLocal: localReconciler(ci?.local ?? {})',
+  'reconcile: (assertion: ExternalAssertion) => reconcileExternalAssertion(assertion, ci.external)',
+];
+
+function metaTestWiringProblems(): string[] {
+  const source = readFileSync(join(conformanceRoot(), META_TEST), 'utf8').replace(/\s+/gu, ' ');
+  return META_TEST_WIRING.filter((line) => !source.includes(line)).map((line) => `${META_TEST} no longer holds \`${line}\``);
 }
 
 function producingJob(producer: Producer, sha: string, conclusion: string): JobRecord {
@@ -102,8 +121,10 @@ export const R108_I8 = [
   runtime({
     id: 'I8.registry-refuses-report-another-job-handed-over',
     title:
-      "in CI a report counts only on GitHub's records of the job that handed it over and the job that ran the step writing it: an artifact another job uploaded under its name, or a kept report whose job did not run that step, is refused where the registry is evaluated, and every producing job records its report's digest",
+      "in CI a report counts only on GitHub's records of the job that handed it over and the job that ran the step writing it: an artifact another job uploaded under its name, or a kept report whose job did not run that step, is refused where the registry is evaluated, every producing job records its report's digest, and the registry's evaluation in CI is held to those records",
     run: () => {
+      const wiring = metaTestWiringProblems();
+      if (wiring.length > 0) throw new Error(`I8: in CI the registry is not evaluated against the jobs' records\n  ${wiring.join('\n  ')}`);
       const workflow = producerWorkflowProblems(readWorkflow(workspaceRoot()));
       if (workflow.length > 0) throw new Error(`I8: a job the registry counts a report from does not record it\n  ${workflow.join('\n  ')}`);
       const shard = shardProducer('shard-1');
