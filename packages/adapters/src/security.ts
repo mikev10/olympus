@@ -84,11 +84,15 @@ export interface SecurityScanner {
    * (codex-3). One file is at the root and the rest are under one directory,
    * one for each source extension, so rules that skip a subdirectory or a
    * kind of source skip a seed (R83). They are laid in a tree of the
-   * runtime's own beside the same secret at the path of every file the
-   * scanned copy holds, so the copy holds no seed and no finding of the
-   * runtime's is in its report (R85).
+   * runtime's own beside the same secret after the bytes of every file the
+   * scanned copy holds, at its path, so the copy holds no seed and no
+   * finding of the runtime's is in its report (R85, R94). `read` is how many
+   * bytes of a file the scanner reads, and judges the type of, at a time: a
+   * file it stops reading for its bytes is cut in the copy into windows of
+   * one read each (R94). A wrong value is refused by the proof, never
+   * trusted.
    */
-  readonly proof: { readonly files: readonly string[]; readonly text: string; readonly fingerprint: string } | null;
+  readonly proof: { readonly files: readonly string[]; readonly text: string; readonly fingerprint: string; readonly read: number } | null;
   /**
    * The files `stdout` reports as scanned, as the tree names them, or
    * undefined when the report does not say; null for a scanner whose report
@@ -168,6 +172,25 @@ function ruleList(value: unknown): 'none' | 'malformed' | 'some' {
   return value.every((rule) => isTable(rule) && typeof rule.id === 'string' && rule.id !== '') ? 'some' : 'malformed';
 }
 
+const TWO_CASES = 'hold two keys that differ only in case, which gitleaks reads as one';
+
+/**
+ * What is refused of the allowlists of a table whose keys are folded to
+ * lower case, under `allowlist` or in `allowlists`: one whose keys differ
+ * only in case, which gitleaks reads as one, or one whose `regexTarget` is
+ * `line` in any case (R94, D-R94-04). Null where neither is held.
+ */
+function allowlistProblem(table: Record<string, unknown>): string | null {
+  const many: unknown = table.allowlists;
+  const lists: unknown[] = [table.allowlist, ...(Array.isArray(many) ? (many as unknown[]) : [many])];
+  const keys = lists.filter(isTable).map(folded);
+  if (keys.includes(undefined)) return TWO_CASES;
+  if (keys.some((list) => typeof list?.regextarget === 'string' && list.regextarget.toLowerCase() === 'line')) {
+    return 'hold an allowlist with `regexTarget = "line"`, which lets text written beside a secret hide it, as an inline marker the runtime does not honour would';
+  }
+  return null;
+}
+
 /**
  * A gitleaks configuration's rules: the image's default set, which it must
  * extend with `[extend] useDefault = true`, and any `[[rules]]` of its own
@@ -187,7 +210,7 @@ export function gitleaksRulesProblem(config: string): string | null {
   const top = folded(document);
   const extend = top !== undefined && isTable(top.extend) ? folded(top.extend) : {};
   const own = top !== undefined && Array.isArray(top.rules) ? top.rules.map((rule: unknown) => (isTable(rule) ? folded(rule) : rule)) : top?.rules;
-  if (top === undefined || extend === undefined || (Array.isArray(own) && own.includes(undefined))) return 'hold two keys that differ only in case, which gitleaks reads as one';
+  if (top === undefined || extend === undefined || (Array.isArray(own) && own.includes(undefined))) return TWO_CASES;
   const rules = ruleList(own);
   if (rules === 'malformed') return 'hold an entry under `rules` that is not a rule with an id';
   // The seeded secret is one default rule's, so it shows nothing of a default rule that is gone (R85, D-R85-06).
@@ -196,6 +219,8 @@ export function gitleaksRulesProblem(config: string): string | null {
   const defaults = new Set(SECRET_SCAN_DEFAULT_RULES);
   const replaced = (Array.isArray(own) ? own : []).map((rule: unknown) => (isTable(rule) ? rule.id : undefined)).find((id) => typeof id === 'string' && defaults.has(id));
   if (typeof replaced === 'string') return `hold a rule under the id of the default rule ${replaced}, which replaces it, so nothing shows the default set finds what that rule reports`;
+  const allowed = [top, ...(Array.isArray(own) ? own.filter(isTable) : [])].map(allowlistProblem).find((problem) => problem !== null);
+  if (allowed !== undefined) return allowed;
   if (isTable(document.extend) && document.extend.useDefault === true) return null;
   return rules === 'some' ? 'do not extend the default set, so nothing shows they can find a secret' : 'hold no rule and do not extend the default set';
 }
@@ -484,7 +509,8 @@ export function derivedText(label: string, alphabet: string, length: number): st
  * the same scan twice (D-R80-02).
  */
 const PROOF_TOKEN = ['ghp', derivedText('secret-scan proof', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 36)].join('_');
-const SECRET_PROOF = Object.freeze({ files: SCAN_PROOF_FILES, text: `TOKEN=${PROOF_TOKEN}\n`, fingerprint: secretFingerprint('github-pat', PROOF_TOKEN) });
+/** gitleaks 8.21.2 reads a file 10,000 bytes at a time and stops at the first read whose type is an application's (`detect/directory.go`, R94). */
+const SECRET_PROOF = Object.freeze({ files: SCAN_PROOF_FILES, text: `TOKEN=${PROOF_TOKEN}\n`, fingerprint: secretFingerprint('github-pat', PROOF_TOKEN), read: 10_000 });
 
 /**
  * gitleaks over the tree. `--config` always names the runtime's file, since

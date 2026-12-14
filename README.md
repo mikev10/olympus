@@ -461,14 +461,28 @@ first. A config that does not report it at one of them is refused, naming
 the file: one that allowlists every match, and one whose path allowlist
 hides a file the tree holds, whether by directory, by extension or by name.
 An allowlist of a path the tree holds nothing at is not refused, and
-neither is an allowlist of a value. A finding the base already had does not
+neither is an allowlist of a value. An allowlist with
+`regexTarget = "line"` is refused at admission: it reads the whole line, so
+text written beside a secret could hide it. A finding the base already had does not
 fail a run, so a fixture's fake secret needs no path allowlist.
 
 gitleaks' default rules skip some paths of their own accord: `go.sum`,
 lockfiles, `.svg` and `.pdf` files, anything under `node_modules/`, and any
 path that ends in `bin`, among others. The runtime finds which of the
 tree's files they skip, scans each under another name, and reports what it
-finds at the file's own path. A tree whose root holds `runtime-scan-proof`,
+finds at the file's own path. The secret the second tree holds sits after
+a copy of each file's own bytes, so it also shows gitleaks reads each file
+to its end; only the secret found there counts, so a file that already
+holds the seeded secret does not stand in for it. gitleaks reads a file 10,000 bytes at a time and stops at a read
+that starts with an archive's, a PDF's or a font's bytes, wherever in the
+file that read is; the runtime lays pieces gitleaks reads beside such a
+file, scans the file and its pieces, and reports each finding once at the
+file's own path and line; a piece gitleaks
+still does not read, such as one whose bytes hold a tar header where
+gitleaks looks for one, is refused naming the file. It also scans the
+target text of every link, which git stores as the link's content and
+gitleaks does not read, and reports what it finds at the link's path. A
+tree whose root holds `runtime-scan-proof`,
 `runtime-scan-proof.txt` or `runtime-scan-set-aside` is refused before the
 scan.
 
@@ -510,14 +524,16 @@ What these checks do not show:
 
 - Whether a rule is any good. A rule that reads a file and matches nothing
   passes, and so does an allowlist of a value that is a real secret, or
-  of every line but the one the runtime seeds.
+  of every value but the one the runtime seeds. An allowlist that reads
+  the rule's whole match (`regexTarget = "match"`) is not refused, though
+  for some rules the match holds text beside the secret.
 - A file in a language the runtime does not know, such as `.rb` or `.sh`,
   is not source, and neither is a file run by naming it to an interpreter
   that has neither a source extension nor a `#!` line.
-- The secret scan is proved by path, not by content. gitleaks skips a file
-  whose first bytes are an archive's or a PDF's, whatever its name, and
-  reads no link, so neither those bytes nor a link's own target text is
-  scanned.
+- A secret split across two of gitleaks' 10,000-byte reads, or, past the
+  read at which gitleaks stops reading a file, across two of the pieces the
+  runtime lays beside it. gitleaks matches each read on its own, so such a
+  secret is not reported under its own rule.
 
 A finding the change adds fails the run; one the base already had does not.
 
