@@ -153,6 +153,13 @@ export function verifyProvenance(
     return refuse('producer-unbound', 'names no run that produced it, so no record binds it to the job that ran its suite');
   }
   const run = records.runs.find((r) => r.runId === producedBy.runId);
+  if (run === undefined && records.unavailable?.includes(producedBy.runId) === true) {
+    return refuse(
+      'producer-unbound',
+      `names run ${producedBy.runId}, which GitHub no longer has, deleted or past its retention; nothing binds it, so its suite must run again: `
+        + "delete the kept report's cache entry, or change the package",
+    );
+  }
   if (run === undefined) return refuse('producer-unbound', `names run ${producedBy.runId}, of which the records hold nothing`);
   if (run.path !== CI_WORKFLOW) return refuse('producer-unbound', `names run ${run.runId}, which ran ${run.path || 'no workflow'} and not ${CI_WORKFLOW}`);
   if (run.runId !== records.runId && !run.sameRepository) {

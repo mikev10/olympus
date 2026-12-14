@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { runtime } from '../../src/kit/assert.js';
 import {
+  GitHubAnswerError,
   MAX_RUNS,
   REPORT_ANNOTATION_TITLE,
   downloadedReports,
@@ -403,6 +404,27 @@ describe('the records', () => {
     expect(read.runs.map((r) => [r.runId, r.sameRepository])).toEqual([[RUN, true], [EARLIER, false]]);
     expect(read.runs[0]?.jobs[0]).toEqual({ id: 11, name: 'registry entries (shard-1)', runAttempt: 1, status: 'completed', startedAt: 'a', completedAt: 'b', steps: [{ name: 'Registry entries', conclusion: 'success' }], reports: [{ artifact: 'registry-shard-shard-1', sha256: SHA }] });
     expect(calls.some((c) => c.includes('/check-runs/12/'))).toBe(false);
+  });
+
+  test('a named run GitHub no longer has is recorded as gone, and refuses only the report that names it; this run gone, or any other answer, stops the step', async () => {
+    // codex-5, gemini-2: one kept report whose run was deleted must not take every report down with it.
+    const answering = (earlier: number, current = 200): Get => (path) => Promise.resolve().then((): unknown => {
+      const status = path.includes(EARLIER) ? earlier : current;
+      if (status !== 200) throw new GitHubAnswerError(path, status);
+      return path.includes('/jobs?') ? { jobs: [] } : { path: '.github/workflows/ci.yml', repository: { id: 1 }, head_repository: { id: 1 } };
+    });
+    const read = await readJobRecords(answering(404), 'o/r', RUN, false, [EARLIER]);
+    expect(read.runs.map((r) => r.runId)).toEqual([RUN]);
+    expect(read.unavailable).toEqual([EARLIER]);
+    // This run's job handed the kept report over; the run that produced it is gone.
+    const handedOver = { ...read, runs: read.runs.map((r) => ({ ...r, jobs: [producing(CLAUDE, SHA)] })) };
+    expect(verifyProvenance(handedOver, CLAUDE, { runId: EARLIER, runAttempt: 1 }, SHA, 'the report')).toEqual({
+      ok: false,
+      refusal: 'producer-unbound',
+      detail: `the report: names run ${EARLIER}, which GitHub no longer has, deleted or past its retention; nothing binds it, so its suite must run again: delete the kept report's cache entry, or change the package`,
+    });
+    await expect(readJobRecords(answering(500), 'o/r', RUN, false, [EARLIER])).rejects.toThrow('answered 500');
+    await expect(readJobRecords(answering(200, 404), 'o/r', RUN, false, [EARLIER])).rejects.toThrow('answered 404');
   });
 
   test('at most MAX_RUNS runs are read, this one first', async () => {

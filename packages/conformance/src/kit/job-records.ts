@@ -95,6 +95,11 @@ export interface JobRecords {
   /** Whether this run is a fork's pull request, which runs the fork's own workflow file. */
   readonly fork: boolean;
   readonly runs: readonly RunRecord[];
+  /**
+   * Runs a report named that GitHub answered it does not have: deleted, or
+   * past its retention. Only the report naming one is refused for it.
+   */
+  readonly unavailable?: readonly string[];
 }
 
 /** Digits only: a run id is a number GitHub assigned, and anything else is not fetched. */
@@ -166,6 +171,19 @@ export function namedRuns(files: readonly string[]): string[] {
 /** A GET against GitHub's REST API, answering the parsed body. */
 export type Get = (path: string) => Promise<unknown>;
 
+/** GitHub answered a request with something other than success. */
+export class GitHubAnswerError extends Error {
+  constructor(
+    readonly path: string,
+    readonly status: number,
+  ) {
+    super(`job-records: GET ${path} answered ${String(status)}`);
+  }
+}
+
+/** Not found, or gone: what GitHub answers for a run deleted or past its retention. */
+const GONE = [404, 410];
+
 /** Every item of a paged list, read `per_page=100` at a time. */
 async function paged(get: Get, path: string, key: string | undefined): Promise<unknown[]> {
   const out: unknown[] = [];
@@ -226,8 +244,19 @@ export async function readRun(get: Get, repository: string, runId: string): Prom
 export async function readJobRecords(get: Get, repository: string, runId: string, fork: boolean, named: readonly string[]): Promise<JobRecords> {
   const ids = [runId, ...named.filter((id) => id !== runId)].slice(0, MAX_RUNS);
   const runs: RunRecord[] = [];
-  for (const id of ids) runs.push(await readRun(get, repository, id));
-  return { version: JOB_RECORDS_VERSION, runId, fork, runs };
+  const unavailable: string[] = [];
+  for (const id of ids) {
+    try {
+      runs.push(await readRun(get, repository, id));
+    } catch (error) {
+      // An earlier run GitHub no longer has binds nothing, and refuses only
+      // the report naming it (codex-5, gemini-2). This run, or any other
+      // answer, stops the step, and every report is refused for want of records.
+      if (id === runId || !(error instanceof GitHubAnswerError) || !GONE.includes(error.status)) throw error;
+      unavailable.push(id);
+    }
+  }
+  return { version: JOB_RECORDS_VERSION, runId, fork, runs, unavailable };
 }
 
 /** Whether the event that started this run is a fork's pull request. */
@@ -247,7 +276,7 @@ async function main(): Promise<void> {
     const response = await fetch(`${base}${path}`, {
       headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' },
     });
-    if (!response.ok) throw new Error(`job-records: GET ${path} answered ${String(response.status)}`);
+    if (!response.ok) throw new GitHubAnswerError(path, response.status);
     const body: unknown = await response.json();
     return body;
   };
