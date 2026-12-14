@@ -1,3 +1,37 @@
+# External review of R112, codex, 2026-12-14
+
+The Codex family's review of R112, a second reading of each file so a secret
+across one of gitleaks' reads is reported. Triaged in
+`2026-12-14-R112-secret-across-a-read-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run
+  under a read-only sandbox, with recorded approval policy `never`, in an
+  empty scratch working directory and a scratch config home holding only
+  `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run
+  listing of both is the manifest's `cleanRoom`. 35,908 input tokens
+  ingested against a floor of 16,097; all four bundle markers echoed.
+- **Cross-family agreement:** codex-1 (a second occurrence on one long line
+  masked by the dedupe) was raised by gemini too, as gemini-2; codex-2 (no
+  byte-sensitive unread-piece test) by gemini-1, part 4; codex-3 (exact
+  assertions on probes and pieces) by gemini-4.
+- **Date:** 2026-12-14
+- **Bundle:** `2026-12-14-R112-secret-across-a-read-review-bundle.txt`,
+  SHA-256 `5e9678176bcc6083dd0944a450b839a0cc683379cbf33eec6ff56a490b9e7c9f`,
+  base `reviewed/R31` (f2247ff), head `4f11f0c6` (the unit branch with
+  STATUS.md marked). It held the changeset, the README diff, `scan.ts` and
+  `scan.test.ts` as function-context diffs, the `i5.ts` diff and
+  `scan-overlap.ts` in full; `docs/decisions/`, `docs/reviews/` and
+  `docs/plan/` were excluded. Prompt:
+  `2026-12-14-R112-secret-across-a-read-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had none and made
+  none. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3, 4, 6 and 7 answered; item 5 (configuration satisfied
+  without doing what it appears to) was not addressed by name.
+- **Citations:** line numbers are positions in the bundle's new side, not
+  located in the repository.
+
 BASE: reviewed/R31
 HEAD: 4f11f0c6
 packages/conformance/src/registry/scan-overlap.ts

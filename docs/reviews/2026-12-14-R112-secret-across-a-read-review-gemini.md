@@ -1,3 +1,40 @@
+# External review of R112, gemini, 2026-12-14
+
+The Gemini family's review of R112, a second reading of each file so a
+secret across one of gitleaks' reads is reported. Triaged in
+`2026-12-14-R112-secret-across-a-read-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity
+  CLI, signed in to the maintainer's subscription, running
+  `gemini-4-neon-medium` as an agent with no tools and every action denied,
+  in a scratch home that was empty and a scratch work folder holding only
+  the agent definition. The pre-run listing is the manifest's `cleanRoom`.
+  `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. The
+  model name is the one the CLI's own stream gave, checked against the
+  model asked for, not a name Google's API service reported. 25,567 input
+  tokens ingested against a floor of 16,097; all four bundle markers
+  echoed. Nothing billed.
+- **Cross-family agreement:** gemini-2 was raised by codex too, as codex-1;
+  gemini-1 part 4 as codex-2; gemini-4 as codex-3. Gemini alone raised
+  gemini-1 parts 1 to 3, gemini-3 and gemini-5.
+- **Date:** 2026-12-14
+- **Bundle:** `2026-12-14-R112-secret-across-a-read-review-bundle.txt`,
+  SHA-256 `5e9678176bcc6083dd0944a450b839a0cc683379cbf33eec6ff56a490b9e7c9f`,
+  base `reviewed/R31` (f2247ff), head `4f11f0c6` (the unit branch with
+  STATUS.md marked). It held the changeset, the README diff, `scan.ts` and
+  `scan.test.ts` as function-context diffs, the `i5.ts` diff and
+  `scan-overlap.ts` in full; `docs/decisions/`, `docs/reviews/` and
+  `docs/plan/` were excluded. Prompt:
+  `2026-12-14-R112-secret-across-a-read-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had none and made
+  none. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 4, 6 and 7 answered; items 3 (fails
+  open) and 5 (configuration) were not addressed by name.
+- **Citations:** line numbers are positions in the bundle's new side, not
+  located in the repository.
+
 reviewed/R31
 4f11f0c6
 packages/conformance/src/registry/scan-overlap.ts
