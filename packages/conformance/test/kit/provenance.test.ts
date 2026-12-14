@@ -399,8 +399,9 @@ describe('the records', () => {
       if (path.includes('/check-runs/11/annotations')) return [{ annotation_level: 'notice', title: REPORT_ANNOTATION_TITLE, message: `registry-shard-shard-1 sha256=${SHA}` }];
       throw new Error(`unexpected ${path}`);
     });
-    const read = await readJobRecords(get, 'o/r', RUN, true, [EARLIER, RUN]);
-    expect(read.fork).toBe(true);
+    const read = await readJobRecords(get, 'o/r', RUN, [EARLIER, RUN]);
+    // This run's head is this repository, whatever the head repository is a fork of (gemini-6).
+    expect(read.fork).toBe(false);
     expect(read.runs.map((r) => [r.runId, r.sameRepository])).toEqual([[RUN, true], [EARLIER, false]]);
     expect(read.runs[0]?.jobs[0]).toEqual({ id: 11, name: 'registry entries (shard-1)', runAttempt: 1, status: 'completed', startedAt: 'a', completedAt: 'b', steps: [{ name: 'Registry entries', conclusion: 'success' }], reports: [{ artifact: 'registry-shard-shard-1', sha256: SHA }] });
     expect(calls.some((c) => c.includes('/check-runs/12/'))).toBe(false);
@@ -413,7 +414,7 @@ describe('the records', () => {
       if (status !== 200) throw new GitHubAnswerError(path, status);
       return path.includes('/jobs?') ? { jobs: [] } : { path: '.github/workflows/ci.yml', repository: { id: 1 }, head_repository: { id: 1 } };
     });
-    const read = await readJobRecords(answering(404), 'o/r', RUN, false, [EARLIER]);
+    const read = await readJobRecords(answering(404), 'o/r', RUN, [EARLIER]);
     expect(read.runs.map((r) => r.runId)).toEqual([RUN]);
     expect(read.unavailable).toEqual([EARLIER]);
     // This run's job handed the kept report over; the run that produced it is gone.
@@ -423,8 +424,14 @@ describe('the records', () => {
       refusal: 'producer-unbound',
       detail: `the report: names run ${EARLIER}, which GitHub no longer has, deleted or past its retention; nothing binds it, so its suite must run again: delete the kept report's cache entry, or change the package`,
     });
-    await expect(readJobRecords(answering(500), 'o/r', RUN, false, [EARLIER])).rejects.toThrow('answered 500');
-    await expect(readJobRecords(answering(200, 404), 'o/r', RUN, false, [EARLIER])).rejects.toThrow('answered 404');
+    await expect(readJobRecords(answering(500), 'o/r', RUN, [EARLIER])).rejects.toThrow('answered 500');
+    await expect(readJobRecords(answering(200, 404), 'o/r', RUN, [EARLIER])).rejects.toThrow('answered 404');
+  });
+
+  test('this run is a fork\'s exactly when its head repository is another repository', async () => {
+    const run = (head: number): Get => (path) => Promise.resolve().then((): unknown => (path.includes('/jobs?') ? { jobs: [] } : { path: '.github/workflows/ci.yml', repository: { id: 1 }, head_repository: { id: head } }));
+    expect((await readJobRecords(run(2), 'o/r', RUN, [])).fork).toBe(true);
+    expect((await readJobRecords(run(1), 'o/r', RUN, [])).fork).toBe(false);
   });
 
   test('at most MAX_RUNS runs are read, this one first', async () => {
@@ -435,7 +442,7 @@ describe('the records', () => {
       return path.includes('/jobs?') ? { jobs: [] } : { path: '.github/workflows/ci.yml', repository: { id: 1 }, head_repository: { id: 1 } };
     });
     const named = Array.from({ length: MAX_RUNS + 3 }, (_, i) => String(2000 + i));
-    const read = await readJobRecords(get, 'o/r', RUN, false, named);
+    const read = await readJobRecords(get, 'o/r', RUN, named);
     expect(read.runs).toHaveLength(MAX_RUNS);
     expect(read.runs[0]?.runId).toBe(RUN);
     expect(seen.size).toBe(MAX_RUNS);

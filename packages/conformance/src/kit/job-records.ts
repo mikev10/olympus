@@ -241,7 +241,7 @@ export async function readRun(get: Get, repository: string, runId: string): Prom
 }
 
 /** This run's records and those of every run the reports name, up to `MAX_RUNS`. */
-export async function readJobRecords(get: Get, repository: string, runId: string, fork: boolean, named: readonly string[]): Promise<JobRecords> {
+export async function readJobRecords(get: Get, repository: string, runId: string, named: readonly string[]): Promise<JobRecords> {
   const ids = [runId, ...named.filter((id) => id !== runId)].slice(0, MAX_RUNS);
   const runs: RunRecord[] = [];
   const unavailable: string[] = [];
@@ -256,18 +256,14 @@ export async function readJobRecords(get: Get, repository: string, runId: string
       unavailable.push(id);
     }
   }
+  // A fork's pull request is a run whose head is another repository; the
+  // head repository being a fork of something says nothing (gemini-6).
+  const fork = runs.find((run) => run.runId === runId)?.sameRepository !== true;
   return { version: JOB_RECORDS_VERSION, runId, fork, runs, unavailable };
 }
 
-/** Whether the event that started this run is a fork's pull request. */
-function isFork(eventFile: string | undefined): boolean {
-  if (eventFile === undefined || !existsSync(eventFile)) return false;
-  const event: unknown = JSON.parse(readFileSync(eventFile, 'utf8'));
-  return field(field(field(field(event, 'pull_request'), 'head'), 'repo'), 'fork') === true;
-}
-
 async function main(): Promise<void> {
-  const { GH_TOKEN: token, GITHUB_REPOSITORY: repository, GITHUB_RUN_ID: runId, GITHUB_API_URL: api, GITHUB_EVENT_PATH: eventFile } = process.env;
+  const { GH_TOKEN: token, GITHUB_REPOSITORY: repository, GITHUB_RUN_ID: runId, GITHUB_API_URL: api } = process.env;
   if (token === undefined || token === '' || repository === undefined || !/^[\w.-]+\/[\w.-]+$/u.test(repository) || !isRunId(runId)) {
     throw new Error('job-records: needs GH_TOKEN, GITHUB_REPOSITORY, and GITHUB_RUN_ID, as a CI step has them');
   }
@@ -282,7 +278,7 @@ async function main(): Promise<void> {
   };
   const conformance = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
   const workspace = resolve(conformance, '..', '..');
-  const records = await readJobRecords(get, repository, runId, isFork(eventFile), namedRuns(downloadedReports(workspace)));
+  const records = await readJobRecords(get, repository, runId, namedRuns(downloadedReports(workspace)));
   const out = join(conformance, RECORDS_FILE);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, `${JSON.stringify(records, null, 2)}\n`, 'utf8');
