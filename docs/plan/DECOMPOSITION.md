@@ -6577,8 +6577,10 @@ lands, a deploy entry in a plan is evidence a change could have written, so
 it is the unit started next once R30 merges, before any plan relies on a
 deploy entry at `L2` or above.
 
-**Gate paths:** `packages/core/src/policy/types.ts` and
-`packages/conformance/`. The pull request carries `gate-change`.
+**Gate paths:** `packages/core/src/policy/types.ts`,
+`packages/vault/src/types.ts` (the `deploy` observation records its
+producer, D-R111-01) and `packages/conformance/`. The pull request carries
+`gate-change`.
 
 **Done when:** a signed status for a granted environment from a producer
 the subscription does not list records nothing; one from a listed producer
