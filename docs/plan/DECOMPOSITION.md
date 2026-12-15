@@ -647,7 +647,7 @@ order between them is settled before any of them is picked up.
 | R47 | Security scanning beyond TypeScript ([#120](https://github.com/mikev10/olympus/issues/120), [#97](https://github.com/mikev10/olympus/issues/97)) | M2 | R13a, R17, R29 | — |
 | R48 | Code-scanning alerts as a bug-fix intake source ([#50](https://github.com/mikev10/olympus/issues/50)) | M3 | R16, R22 | — |
 | R49 | The store authenticates its own history ([#96](https://github.com/mikev10/olympus/issues/96)) | M3 | R13a, R41 | — |
-| R50 | A runner the change cannot reach ([#42](https://github.com/mikev10/olympus/issues/42), [#160](https://github.com/mikev10/olympus/issues/160)) | M3 | R15, R29 | — |
+| R50 | A runner the change cannot reach ([#42](https://github.com/mikev10/olympus/issues/42), [#160](https://github.com/mikev10/olympus/issues/160)) | M3 | R15, R29 | `docs/plan/R50-runner.md` |
 | R51 | Adapter sets after Python ([#113](https://github.com/mikev10/olympus/issues/113)) | M3 | R29, R47 | — |
 | R52 | The driver's CLI is current, and Code Mode is off ([#170](https://github.com/mikev10/olympus/issues/170), [#172](https://github.com/mikev10/olympus/issues/172)) | M2 | P5, R36a | — |
 | R53 | Harness integrity: the agent CLI by content, the image in evidence ([#169](https://github.com/mikev10/olympus/issues/169)) (opens with a contract amendment) | M2 | P5, R26, R9, R52 | — |
@@ -3748,6 +3748,24 @@ integrity check cannot tell a rewritten history from the real one (D-R13a).
 host compromise rather than the builder.
 
 ### R50 — A runner the change cannot reach
+
+**Spec:** `docs/plan/R50-runner.md` (A-R50-01, drafted on 2026-12-15),
+which holds the unit's deliverables, its contract amendments, its
+out-of-scope list, its gate paths and its done-when. Read against the code
+as it stood on that date, the spec builds the half of this entry the code
+can settle. Since R34 the runner is the runtime's install, verified by
+hash, from a lockfile that is the change's own: so the framework's
+packages at `verify` are held to what the base pinned. A file the base's
+configuration tells the framework's own process to run becomes a protected
+path, as the configuration file is. A suite check passes on the runner's
+report of each suite it was made to run, never on an exit code alone. And
+every adapter set names a control, `suite-verdict`, that it lacks, so L3
+stays refused for it. What is not specified is a verdict carried out of
+the process the change's code runs in ([#216](https://github.com/mikev10/olympus/issues/216), and the third point of #160
+for the scan): in every supported framework the process that runs the
+product's code is the one that reports each test, and nothing run for the
+spec found a way round that. That half is left to a unit an amendment
+places once R76 has merged.
 
 Issue [#42](https://github.com/mikev10/olympus/issues/42), with its pending
 registry entry `I3.runner-process-loads-only-base-code` (D-R15-08, D-R29-15).
