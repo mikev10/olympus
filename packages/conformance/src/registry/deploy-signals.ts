@@ -712,7 +712,7 @@ const deploysWith = (rig: DeployRig): Promise<Array<ObservationRecord & { signal
 const LISTED_PRODUCER = runtime({
   id: 'I3.deploy-status-from-a-listed-producer',
   title:
-    "a signed status for a granted environment from a producer the subscription does not list records nothing, whatever its state, a workflow's own success among them; one from a listed producer is recorded with its producer; a person whose login is a listed app's slug, or who posted through an app, is not let through as the app",
+    "a signed status for a granted environment from a producer the subscription does not list records nothing, whatever its state: another app or another person, any producer under an empty list, and the workflow's own success even where a list names its app; one from a listed producer, in any case GitHub would hold it to, is recorded with its producer; a person whose login is a listed app's slug, or who posted through an app, is not let through as the app",
   timeoutMs: 60_000,
   run: async () => {
     const { extractGithub, untrustedBody } = await triggers();
@@ -723,13 +723,23 @@ const LISTED_PRODUCER = runtime({
       extractGithub(to, untrustedBody(posted.body, 'github:gh-deploys'), posted.at, DELIVERY_AGE_MS);
     // The extractor's reading, on GitHub's own bytes: the workflow's bot is an app, the person is a person, and the
     // person's status on the workflow's deployment is the person's, read from the status and not the deployment.
-    const asApp = extract(workflow, listing([WORKFLOW_AS_PRODUCER]));
-    if (!asApp.ok || asApp.extracted.producer !== WORKFLOW_AS_PRODUCER) throw new Error(`I3: the workflow's captured status was read as ${JSON.stringify(asApp)}, not as the app ${WORKFLOW_AS_PRODUCER}`);
     const asPerson = extract(person, listing([CAPTURED_POSTER]));
     if (!asPerson.ok || asPerson.extracted.producer !== CAPTURED_POSTER) throw new Error(`I3: the person's captured status was read as ${JSON.stringify(asPerson)}, not as ${CAPTURED_POSTER}`);
+    // GitHub holds a login unique without regard to case: the person listed in another case is the person, recorded as GitHub wrote them.
+    const anyCase = extract(person, listing(['user:MikeV10']));
+    if (!anyCase.ok || anyCase.extracted.producer !== CAPTURED_POSTER) throw new Error(`I3: the person listed in another case was read as ${JSON.stringify(anyCase)}`);
     for (const [what, out] of [
       ["the workflow's success, under a subscription that lists only the person", extract(workflow, DEPLOYS)],
       ["the workflow's failure, under a subscription that lists only the person", extract(workflowFailed, DEPLOYS)],
+      // Within one kind: another app, and another person, are not the listed one (codex-2).
+      ["the workflow's success, under a subscription that lists another app", extract(workflow, listing(['app:vercel']))],
+      ["the person's status, under a subscription that lists another person", extract(person, listing(['user:mikev11']))],
+      // An empty list lets nothing through, however it reached the extractor (gemini-1).
+      ["the person's status, under a subscription that lists no producer", extract(person, listing([]))],
+      ["the workflow's success, under a subscription that lists no producer", extract(workflow, listing([]))],
+      // The validator refuses the workflow's app; a subscription that was never validated cannot let it through either (codex-4, gemini-4).
+      ["the workflow's success, under a subscription that lists the workflow's app", extract(workflow, listing([WORKFLOW_AS_PRODUCER]))],
+      ["the workflow's success, under a subscription that lists the workflow's app in another case", extract(workflow, listing(['app:GitHub-Actions']))],
       ["the person's status, under a subscription that lists an app of the person's login", extract(person, listing(['app:mikev10']))],
     ] as const) {
       if (out.ok || out.outcome !== 'ignored') throw new Error(`I3: ${what} was ${JSON.stringify(out)}, not ignored`);
@@ -738,6 +748,8 @@ const LISTED_PRODUCER = runtime({
     await withDeploys('r111-workflow-', async (rig) => {
       const answer = await rig.deliver(workflow.body);
       if (answer !== 'ignored') throw new Error(`I3: the workflow's own success for a granted environment was answered ${answer}, not ignored`);
+      const asAnotherApp = await rig.deliver(workflowFailed.body, listing(['app:vercel']));
+      if (asAnotherApp !== 'ignored') throw new Error(`I3: the workflow's failure under a subscription listing another app was answered ${asAnotherApp}, not ignored`);
       if ((await deploysWith(rig)).length !== 0) throw new Error("I3: the workflow's own success for a granted environment recorded a signal");
       if ((await everyRecord(rig.vault)).includes('github-actions')) throw new Error('I3: an unlisted producer reached a record');
     }, { at: workflow.at + 60_000 });
@@ -775,7 +787,7 @@ const LISTED_PRODUCER = runtime({
 const LISTS_ITS_PRODUCERS = runtime({
   id: 'I4.deploy-status-lists-its-producers',
   title:
-    "a deploy-status subscription that lists no producer, or has no producers key, does not validate, and none is implied; any other kind that lists one, a producer that does not say app or user, one listed twice, and the app every workflow posts as, do not validate",
+    "a deploy-status subscription that lists no producer, or has no producers key, does not validate, and none is implied; any other kind that lists one, a producer that does not say app or user, one listed twice in any case, and the app every workflow posts as in any case, do not validate",
   run: async () => {
     const { DEFAULT_POLICY_DOCUMENT, validatePolicyDocument } = await core();
     const doc = (subscriptions: unknown[]): PolicyDocument => ({
@@ -784,7 +796,7 @@ const LISTS_ITS_PRODUCERS = runtime({
     const whole = validatePolicyDocument(doc([CHECKS, listing([CAPTURED_POSTER, 'app:vercel'])]));
     if (!whole.ok) throw new Error(`I4 control: a deploy-status subscription listing a person and an app was refused: ${JSON.stringify(whole.defects)}`);
     const kept = whole.document.triggers.subscriptions?.find((s) => s.kind === 'deploy-status');
-    if (JSON.stringify(kept?.producers) !== JSON.stringify([CAPTURED_POSTER, 'app:vercel'])) throw new Error(`I4: the validated subscription's producers are ${JSON.stringify(kept)}`);
+    if (JSON.stringify([...(kept?.producers ?? [])].sort()) !== JSON.stringify([CAPTURED_POSTER, 'app:vercel'].sort())) throw new Error(`I4: the validated subscription's producers are ${JSON.stringify(kept)}`);
     const refusedAt = (subscriptions: unknown[], path: string, what: string): void => {
       const out = validatePolicyDocument(doc(subscriptions));
       if (out.ok || !out.defects.some((d) => d.path.startsWith(path))) throw new Error(`I4: ${what} validated, or was refused elsewhere: ${JSON.stringify(out.ok ? [] : out.defects)}`);
@@ -799,6 +811,8 @@ const LISTS_ITS_PRODUCERS = runtime({
     refusedAt([CHECKS, listing(['user:mike v'])], at, 'a producer whose name holds a space');
     refusedAt([CHECKS, listing([`user:${'m'.repeat(101)}`])], at, 'a producer over its length');
     refusedAt([CHECKS, listing([CAPTURED_POSTER, CAPTURED_POSTER])], at, 'a producer listed twice');
+    refusedAt([CHECKS, listing(['user:Mikev10', CAPTURED_POSTER])], at, 'a producer listed twice in two cases (gemini-2)');
+    refusedAt([CHECKS, listing(['app:GitHub-Actions'])], at, 'the app every workflow posts as, in another case (gemini-2)');
     refusedAt([CHECKS, listing([WORKFLOW_AS_PRODUCER])], at, 'the app every workflow posts as');
     refusedAt([CHECKS, listing([CAPTURED_POSTER, WORKFLOW_AS_PRODUCER])], at, 'the app every workflow posts as, beside a person');
     // A subscription of another kind written before the key existed lists none, and still validates.
@@ -811,9 +825,10 @@ const LISTS_ITS_PRODUCERS = runtime({
 const PRODUCER_READ_OR_REFUSED = runtime({
   id: 'I5.deploy-status-producer-read-or-refused',
   title:
-    "a status whose creator is missing, is of a type other than a person or an app's bot, is a bot whose login is not its slug and [bot], or names a producer outside the class is refused as a schema defect and recorded as nothing, never read as some other producer",
+    "a status whose creator is missing, is of a type other than a person or an app's bot, is a bot whose login is not its slug and [bot], or names a producer outside the class is refused as a schema defect, whatever its state, and recorded as nothing, never read as some other producer; recordSignal and the store each refuse a deploy observation without a producer in its class",
   run: async () => {
     const workflow = await postedBy('github-actions[bot]', 'success');
+    const unfinished = await postedBy('github-actions[bot]', 'in_progress');
     await withDeploys('r111-refused-', async (rig) => {
       // Every listing a malformed creator could be mistaken for is granted, so a refusal here is the creator's, not the list's.
       const wide = listing([CAPTURED_POSTER, 'app:vercel', 'user:vercel', 'user:vercel-bot', 'app:vercel-bot']);
@@ -827,6 +842,8 @@ const PRODUCER_READ_OR_REFUSED = runtime({
         ['a person whose login holds a space', withCreator(workflow, { login: 'vercel bot', type: 'User' })],
         ['a login that is not text', withCreator(workflow, { login: 7, type: 'User' })],
         ['a login over its length', withCreator(workflow, { login: 'v'.repeat(101), type: 'User' })],
+        // The creator is read before the state, so an unfinished status is refused for it too, not ignored (gemini-6).
+        ['an unfinished status with an organization as creator', withCreator(unfinished, { login: 'vercel', type: 'Organization' })],
       ];
       for (const [what, body] of cases) {
         const answer = await rig.deliver(body, wide);
@@ -836,6 +853,25 @@ const PRODUCER_READ_OR_REFUSED = runtime({
       // The control: the same body with a creator this reads is recorded.
       const control = await rig.deliver(withCreator(workflow, { login: 'vercel[bot]', type: 'Bot' }), wide);
       if (control !== 'observed') throw new Error(`I5 control: an app's bot listed was answered ${control}`);
+      // Past the extractor, each later step holds the field itself (codex-3, gemini-3).
+      const { recordSignal } = await api();
+      const fields = { repository: 'mikev10/olympus-probe', commit: 'a'.repeat(40), deployment: '7', state: 'success', environment: 'production' };
+      for (const [what, producer] of [['no producer', undefined], ['a producer that does not say app or user', 'vercel'], ['a producer over its length', `app:${'v'.repeat(101)}`]] as const) {
+        const given = producer === undefined ? fields : { ...fields, producer };
+        const thrown = await recordSignal(rig.vault, () => Date.now(), 'deploy-status', given, Date.now()).then(() => null, (e: unknown) => e);
+        if (thrown === null) throw new Error(`I5: recordSignal recorded a deploy signal with ${what}`);
+      }
+      const signal = { kind: 'deploy', commit: 'a'.repeat(40), at: { at: new Date().toISOString(), source: 'provider-reported' }, deployment: '7', state: 'success', environment: 'production' };
+      const record = (over: Readonly<Record<string, unknown>>): ObservationRecord => ({ runId: null, change: 'a'.repeat(40), recordedAt: new Date().toISOString(), collectedBy: 'runtime', signal: { ...signal, ...over } } as ObservationRecord);
+      for (const [what, over] of [
+        ['no producer', {}], ['a producer that does not say app or user', { producer: 'vercel' }], ['an app named by its bot login', { producer: 'app:vercel[bot]' }],
+        ['a producer one character over its length', { producer: `user:${'v'.repeat(101)}` }],
+      ] as const) {
+        const thrown = await rig.vault.recordObservation(record(over)).then(() => null, (e: unknown) => e);
+        if (thrown === null) throw new Error(`I5: the store wrote a deploy observation with ${what}`);
+      }
+      for (const longest of [`user:${'v'.repeat(100)}`, `app:${'v'.repeat(100)}`]) await rig.vault.recordObservation(record({ producer: longest }));
+      if ((await deploysWith(rig)).length !== 3) throw new Error('I5: the store holds other than the control and the two longest producers');
     }, { at: workflow.at + 60_000 });
   },
 });
