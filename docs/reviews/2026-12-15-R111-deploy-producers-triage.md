@@ -179,3 +179,9 @@ b7e9a180 (behaviour and the stated limit), 6b1fae22 (assertions), 9886a4ee
 (vault tests), aa9d47f6 (changeset and R30's spec). Each was checked by running
 the entries it touches alone, against the old behaviour and then the new. The
 preflight and full runs follow on the last commit, once rather than per commit.
+
+The first full run after the fixes failed one entry, `I10.no-greek-names-in-code`:
+the new `recordSignal` check named its repository with the scratch
+repository's name, which holds a Greek name. CI's shard-2 failed on the same
+entry. The literal is now `octo/probe` (fix commit after 84a53735), and the full
+run was repeated on it.
