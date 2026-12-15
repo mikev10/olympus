@@ -1,3 +1,19 @@
+# External review of R111, codex, 2026-12-15
+
+The external review of R111 (a deploy status names who posted it, and a subscription lists the producers it lets through), from the Codex family. Triaged in `2026-12-15-R111-deploy-producers-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 (credentials a workflow can reach) was raised by Gemini too, in its answer to item 7; codex-3 pairs with gemini-3 (the store's refusal not held by the registry); codex-4 pairs with gemini-4 (the assertion that accepts the workflow's app). codex-2 was raised by Codex alone.
+- **Date:** 2026-12-15
+- **Bundle: `2026-12-15-R111-deploy-producers-review-bundle.txt`, SHA-256 `e12cdc123fc299cd3fa218f280216fb5f9b4d0f09f241fc778d55948ba6b1cb1` (the manifest's `bundleSha256`), base `9a6d66e7` (`reviewed/R109`), head `d97e7ab9` (the branch tip when R111 shipped, before review). It held every changed file outside `docs/decisions/`, `docs/reviews/` and `docs/plan/`, new files whole and modified files as function-context diffs; the range also carried the docs-only amendment A-R11-01, none of whose files are in the bundle. Prompt: `2026-12-15-R111-deploy-producers-review-prompt.txt`.**
+- **Prior context and lookups:** the reviewer said it had no prior project context and performed no external lookups. That is a self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3, 4 and 5 are answered within its four findings and its closing paragraphs (no tautology or fail-open path found; the casts shown give no escape hatch); item 6 is answered (the mechanisms it assessed as sound); item 7 is answered (a second question, whether the change can exercise a listed producer's authority).
+- **Citations:** line numbers are positions in the bundle's new-side diffs, not in the repository, and were treated as hints.
+
+---
+
 BASE: 9a6d66e7  
 HEAD: d97e7ab9  
 packages/vault/test/local.test.ts  
