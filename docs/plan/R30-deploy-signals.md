@@ -96,7 +96,13 @@ the maintainer".
   body, and a body without one is refused. A state that is not final
   (`pending`, `queued`, `in_progress`) is `ignored`. A state the extractor
   does not know is refused as a schema defect, never read as a success. The
-  description, the URLs and the creator are not extracted.
+  description, the URLs and the creator are not extracted. Since R111 one
+  value is derived from the creator, the producer (`app:<slug>` or
+  `user:<login>`, held to a class and a length as every field is), and only
+  a producer the subscription lists goes further. `app:github-actions`,
+  which every workflow posts as, cannot be listed. A workflow that holds a
+  person's token or an app's private key posts as that person or that app,
+  and no signed field tells it apart (D-R111-02).
 - **It is a signal and nothing else.** `observe-signal` is valid on the
   kind, and no other template is: a deploy event records no candidate,
   starts no run and seats no model. The policy validator refuses any other
@@ -216,8 +222,9 @@ Each is a registry assertion that fails when the capability it covers is
 deleted (I8). None needs a model, and none needs a container.
 
 - `I7.deploy-status-extracts-its-fields-only`: a signed delivery built
-  from a captured body yields exactly the kind's five fields. The
-  description, the URLs and the creator's login are in no record, no
+  from a captured body yields exactly the kind's fields, six since R111.
+  The description, the URLs and the creator's other fields are in no
+  record, no
   decision and no log line. A field outside its class refuses the
   delivery.
 - `I4.deploy-status-needs-its-grant`: a delivery for an id with no
