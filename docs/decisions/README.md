@@ -67,6 +67,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R8b.md](R8b.md) | Amendment: R8b's observation plan (D-A-OB-07 resolved)<br>R8b: The observation plan |
 | [R9.md](R9.md) | Amendment: separation of duties (R9)<br>R9: Separation of duties across every seat |
 | [R10.md](R10.md) | Amendment: trust ratchet (R10)<br>R10: Trust ratchet |
+| [R11.md](R11.md) | A-R11-01: what R11 builds, and what proves it done |
 | [R12.md](R12.md) | R12: Telemetry export (OpenTelemetry)<br>R12 amendments to the contracts |
 | [R13.md](R13.md) | Amendment: nightly review (R13), split into R13a and R13b |
 | [R13a.md](R13a.md) | Amendment: R13a's three undeclared contract changes (A-R13a-05 to A-R13a-07)<br>R13a: Nightly checks without a model |
@@ -138,6 +139,8 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R103.md](R103.md) | D-R103-01: what R103 builds, and what proves it done<br>D-R103-02 to D-R103-06: the choices the entry left open<br>D-R103-07: R97's control names two files, not one<br>D-R103-08: what was shown failing, and what no assertion reaches<br>D-R103-09: review fixes, and what the review left with an owner |
 | [R104.md](R104.md) | D-R104-01: what R104 builds, and what proves it done<br>D-R104-02: which reads throw on a base the runtime wrote<br>D-R104-03: the four reads the entry does not name<br>D-R104-04: what the refusal is<br>D-R104-05: what was shown failing, and what no assertion reaches<br>D-R104-06: review fixes, and what the review left with an owner |
 | [R106.md](R106.md) | D-R106-01: what R106 builds, and what proves it done<br>D-R106-02 to D-R106-06: the alphabet, the length, case, device names, the role, and what a refusal says<br>D-R106-07: every place an id or a role is used as more than text |
+| [R107.md](R107.md) | D-R107-01: what R107 builds, and what proves it done<br>D-R107-02: how each tool is pointed at the stand-in<br>D-R107-03: what the stand-in answers<br>D-R107-04: how a seeded request is made<br>D-R107-05: what was shown failing, and what no assertion reaches<br>D-R107-06: review fixes, and what the review left with an owner |
+| [R109.md](R109.md) | D-R109-01: what R109 builds, and what proves it done<br>D-R109-02: every statement between taking the base and the record that can throw<br>D-R109-03: a Vault error before the record stays an error<br>D-R109-04: what removes a directory a removal could not<br>D-R109-05: how a removal that fails is named<br>D-R109-06: what was shown failing, and what no assertion reaches<br>D-R109-07: the start-up check reads no Vault<br>D-R109-08: a discard moves only the directory admission made |
 | [R112.md](R112.md) | D-R112-01: what R112 builds, and what proves it done<br>D-R112-02 to D-R112-04: the choices the entry left open<br>D-R112-05: what the second reading adds that the first did not have<br>D-R112-06: what was shown failing, and the scan's time after<br>D-R112-07: the review fixes |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |

@@ -33,9 +33,11 @@ export {
   installStorePath,
   localWorkspaceStore,
   ownDiff,
+  removeDiscarded,
   treeDigest,
   within,
   type ContainerUser,
+  type LeftBehind,
   type WorkspaceStore,
 } from './workspace.js';
 export { boundTo, egressFor, evidenceFactsOf, integrateEscalations, readIntegration, taskGraphGrant, UNANALYSED_TESTS, unreferencedEvidence, type GateFailedCheck, type GateFailure, type LineArtifacts } from './line.js';

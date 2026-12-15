@@ -38,7 +38,7 @@ Checked against the code on `v2` at 147a4dd.
 | Without an integrator nothing merges at runtime | `api/src/graph.ts:72`, `integrator: Integrator \| null`; `:132-135`, no run above L1 without one | a child that depends on another needs its merge, which only the runtime's integrator records |
 | A run's ending is derived | `api/src/outcomes.ts:28`, `RunEnding`; derived at `:377-388` from integration records, cancellation, halt, the spent `integrate` grant, and parks | a goal's status can be a function of its children's endings |
 | The service drives runs | `api/src/http/server.ts:345-400`, the tracked runs and `drive`; `POST` admits and drives at `:500` | the coordinator that starts the next child is the service's, never a CLI loop |
-| `learn` has no implementation | `DECOMPOSITION.md`, R11 Learning loop (M3), no spec | nothing a child learns can reach another child yet, and this unit adds no way |
+| `learn` has no implementation | `DECOMPOSITION.md`, R11 Learning loop (M3), specified in `R11-learning.md` since and not built | nothing a child learns can reach another child yet, and this unit adds no way |
 
 ---
 

@@ -34,7 +34,7 @@ text in R13b (D-A-NR-01).
 | No dependency audit exists | R17's entry leaves it to R13 (`DECOMPOSITION.md`, R17, "Not in this unit"); readiness installs with `--no-audit` (`readiness/src/scan.ts:390`) | R13a builds it |
 | Egress can be limited to named hosts | `core/src/policy/types.ts:20`, `network.egress: 'none' \| string[]`; `sandbox/src/local/egress.ts:121` `checkEgress` | the audit's sandbox is granted the advisory host alone |
 | A reviewer seat records reduced independence where families cannot differ | `core/src/station/machine.ts:257` `seatReviewer`; grade `'reduced'` (`api/src/outcomes.ts:270`) | R13b seats through the same function |
-| R11 does not exist | `DECOMPOSITION.md`, R11, no spec and not started | R13b has no R11 proposal to write (D-A-NR-05) |
+| R11 does not exist | `DECOMPOSITION.md`, R11, not started (it had no spec when this was written, and has `R11-learning.md` since) | R13b has no R11 proposal to write (D-A-NR-05) |
 
 ---
 

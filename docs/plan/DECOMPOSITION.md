@@ -606,7 +606,7 @@ order between them is settled before any of them is picked up.
 | R8b | The observation plan | M2 | R8a, R19 | `docs/plan/R8-observe.md` |
 | R9 | Separation of duties across every seat | M2 | P6, P9, R17, R26 | — |
 | R10 | Trust ratchet | M2 | P12, P14, R22 | — |
-| R11 | Learning loop | M3 | R2, R7, R8a, P14, R13b, R20 | — |
+| R11 | Learning loop | M3 | R2, R7, R8a, P14, R13b, R20 | `docs/plan/R11-learning.md` |
 | R12 | Telemetry export (OpenTelemetry) | M2 | P9, P13, P14, R2 | `docs/plan/R12-telemetry.md` |
 | R13a | Nightly checks without a model | M2 | P14, R2, R17, R22 | `docs/plan/R13-nightly.md` |
 | R13b | Nightly reviewers | M2 | R13a, R9 | `docs/plan/R13-nightly.md` |
@@ -1159,6 +1159,27 @@ write to it is refused; and a policy with no R10 keys admits exactly as
 before.
 
 ### R11 — Learning loop
+
+**Spec:** `docs/plan/R11-learning.md` (A-R11-01, drafted on 2026-12-14),
+which holds the unit's deliverables, its contract amendments, its
+out-of-scope list, its gate paths and its done-when. Read against the code
+as it stood on that date, the spec builds the half of this entry that needs
+no model: a scheduled job that derives proposals about grants from P14's
+record and each run's admitted policy, and writes them where a person reads
+them. Four things below need more than the code holds. A run can reach
+`learn` only across the `observe` exit, which waits for a person under any
+policy that does not name it, and a run that never merged is never there,
+so the loop is a job and no run's state enters `learn`. R7's results are
+files and not Vault records. Use is on record for some kinds of grant and
+not for a tool. And no benchmark arm seats a model as an author, so there
+is nothing yet to accept a role's new text on. Proposals to roles, prompts
+and task templates, their acceptance on held-out evidence, rates by role
+version, and a finding proved fixed ([#232](https://github.com/mikev10/olympus/issues/232)) are left to a unit an amendment
+places after R70. The spec says which stations rolled yield requires
+([#37](https://github.com/mikev10/olympus/issues/37)) and how unfinished runs count. Whether a run enters `learn`,
+whether the model-drafted half is a unit of its own, and what ties a
+regression assertion to a finding are questions the amendment puts to the
+maintainer.
 
 The `learn` station and the `learning` package: self-improvement, bounded by
 the invariants rather than exempt from them. The loop reads the Vault — R2's
