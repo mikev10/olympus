@@ -855,7 +855,7 @@ const PRODUCER_READ_OR_REFUSED = runtime({
       if (control !== 'observed') throw new Error(`I5 control: an app's bot listed was answered ${control}`);
       // Past the extractor, each later step holds the field itself (codex-3, gemini-3).
       const { recordSignal } = await api();
-      const fields = { repository: 'mikev10/olympus-probe', commit: 'a'.repeat(40), deployment: '7', state: 'success', environment: 'production' };
+      const fields = { repository: 'octo/probe', commit: 'a'.repeat(40), deployment: '7', state: 'success', environment: 'production' };
       for (const [what, producer] of [['no producer', undefined], ['a producer that does not say app or user', 'vercel'], ['a producer over its length', `app:${'v'.repeat(101)}`]] as const) {
         const given = producer === undefined ? fields : { ...fields, producer };
         const thrown = await recordSignal(rig.vault, () => Date.now(), 'deploy-status', given, Date.now()).then(() => null, (e: unknown) => e);
