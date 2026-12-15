@@ -20,7 +20,7 @@ const run = (over: Partial<CheckRun> & { name: string; headSha: string }): Check
 
 const deploy = (over: { deployment: string; state: 'success' | 'failure' | 'error'; at: string; environment?: string; commit?: string; recordedAt?: string }): ObservationRecord => ({
   runId: null, change: over.commit ?? SHA(1), recordedAt: over.recordedAt ?? '2026-12-10T00:00:00.000Z', collectedBy: 'runtime',
-  signal: { kind: 'deploy', commit: over.commit ?? SHA(1), at: { at: over.at, source: 'provider-reported' }, deployment: over.deployment, state: over.state, environment: over.environment ?? 'production' },
+  signal: { kind: 'deploy', commit: over.commit ?? SHA(1), at: { at: over.at, source: 'provider-reported' }, deployment: over.deployment, state: over.state, environment: over.environment ?? 'production', producer: 'app:vercel' },
 });
 
 describe('a plan that names an environment (R30)', () => {

@@ -172,6 +172,13 @@ export interface TriggerSubscription {
    * for any other environment is ignored. Empty on every other kind. Absent from a policy file, it is empty (A-R30-04).
    */
   environments: string[];
+  /**
+   * For a `deploy-status` subscription, who may report a deployment's result here, at least one: `app:<slug>` or
+   * `user:<login>`, as the signed body names the status's creator; a status from any other is ignored. Never
+   * `app:github-actions`, which every workflow posts as. Empty on every other kind. Absent from a policy file, it is
+   * empty (R111).
+   */
+  producers: string[];
 }
 
 /** One daily firing at a UTC time, `HH:MM`, of a registered template (D-A-TF-08). */

@@ -1220,7 +1220,8 @@ export type ObservationSignal =
   | { readonly kind: 'partial-reversal'; readonly commit: string; readonly at: SourcedTime; readonly hunks: number; readonly of: number }
   | { readonly kind: 'check-failure'; readonly commit: string; readonly at: SourcedTime; readonly checkRun: string; readonly conclusion: string }
   | { readonly kind: 'pushed'; readonly commit: string; readonly at: SourcedTime }
-  | { readonly kind: 'deploy'; readonly commit: string; readonly at: SourcedTime; readonly deployment: string; readonly state: DeployState; readonly environment: string }
+  /** A deployment's result, and `producer`, who posted it: `app:<slug>` or `user:<login>`, one the subscription listed (R111). */
+  | { readonly kind: 'deploy'; readonly commit: string; readonly at: SourcedTime; readonly deployment: string; readonly state: DeployState; readonly environment: string; readonly producer: string }
   /**
    * One check the run's plan named, as the runtime judged it when the window
    * closed (R8b, D-A-OB-11). `check` is the plan's locked name, never the

@@ -128,7 +128,7 @@ export type RecordCategory = (typeof RECORD_CATEGORIES)[number];
 export type CharClass =
   | 'identifier' | 'repository' | 'branch-ref' | 'commit-sha'
   | 'failure-conclusion' | 'decimal' | 'label-list' | 'author-trust'
-  | 'deploy-state' | 'environment'
+  | 'deploy-state' | 'environment' | 'deploy-producer'
   | 'nightly-scanner' | 'finding-rule' | 'tree-path' | 'tree-category' | 'record-category' | 'day-record';
 
 export const CHAR_CLASSES: Readonly<Record<CharClass, RegExp>> = Object.freeze({
@@ -146,6 +146,8 @@ export const CHAR_CLASSES: Readonly<Record<CharClass, RegExp>> = Object.freeze({
   'deploy-state': /^(?:success|failure|error)$/u,
   // An environment as a subscription's allowlist names one: a label's characters, so never a sentence (D-R30-01).
   environment: /^[A-Za-z0-9._:/-]+$/u,
+  // Who posted a deployment status, as the signed body names its creator: an app by its slug, a person by their login, and which of the two (R111).
+  'deploy-producer': /^(?:app|user):[A-Za-z0-9](?:[A-Za-z0-9-]{0,98}[A-Za-z0-9])?$/u,
   'nightly-scanner': /^(?:secret-scan|static-analysis|dependency-audit)$/u,
   // A scanner's rule id or an advisory's GHSA id: dotted, dashed, coloned, never a sentence.
   'finding-rule': /^[A-Za-z0-9](?:[A-Za-z0-9._:-]*[A-Za-z0-9])?$/u,
@@ -166,6 +168,22 @@ export const ENVIRONMENT_MAX_BYTES = 100;
 
 /** A single environment as the policy's allowlist and a plan name one: the `environment` class within its cap (R30). */
 export const ENVIRONMENT_CLASS = /^[A-Za-z0-9._:/-]{1,100}$/u;
+
+/** The most bytes a deployment status's producer may hold: the kind, its colon, and a name of at most 100 characters. */
+export const PRODUCER_MAX_BYTES = 105;
+
+/**
+ * A producer as a subscription's list and the `deploy-status` schema name one (R111): `app:<slug>` for a status a
+ * GitHub App posted, `user:<login>` for one a person's token posted. The kind is part of the value, so a person whose
+ * login is an app's slug is never read as that app.
+ */
+export const PRODUCER_CLASS = /^(?:app|user):[A-Za-z0-9](?:[A-Za-z0-9-]{0,98}[A-Za-z0-9])?$/u;
+
+/**
+ * The app every workflow's own token posts as. A change can add a workflow, so a status from this app is evidence the
+ * change being judged could have written, and no subscription may list it (R111, I3).
+ */
+export const WORKFLOW_PRODUCER = 'app:github-actions';
 
 /** The states of a deployment that are not final: a delivery in one is ignored, never recorded (R30). */
 export const DEPLOY_STATES_NOT_FINAL: readonly string[] = Object.freeze(['pending', 'queued', 'in_progress']);
@@ -201,13 +219,17 @@ export const FIELD_SCHEMAS = Object.freeze({
     labels: { maxBytes: 1024, charClass: 'label-list' },
     authorTrust: { maxBytes: 12, charClass: 'author-trust' },
   }),
-  /** A deployment's result, as GitHub relays it: where, which deployment, and how it ended. Its description, URLs and creator are no field (A-R30-03). */
+  /**
+   * A deployment's result, as GitHub relays it: where, which deployment, how it ended, and who posted it. Its
+   * description and URLs are no field (A-R30-03); of its creator, only the producer the extractor derives (R111).
+   */
   'deploy-status': Object.freeze({
     repository: { maxBytes: 140, charClass: 'repository' },
     commit: { maxBytes: 64, charClass: 'commit-sha' },
     deployment: { maxBytes: 19, charClass: 'decimal' },
     state: { maxBytes: 7, charClass: 'deploy-state' },
     environment: { maxBytes: ENVIRONMENT_MAX_BYTES, charClass: 'environment' },
+    producer: { maxBytes: PRODUCER_MAX_BYTES, charClass: 'deploy-producer' },
   }),
 } as const satisfies Partial<Record<TriggerKind, Readonly<Record<string, FieldSpec>>>>);
 
