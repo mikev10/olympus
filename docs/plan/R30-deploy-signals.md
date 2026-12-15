@@ -100,7 +100,8 @@ the maintainer".
   value is derived from the creator, the producer (`app:<slug>` or
   `user:<login>`, held to a class and a length as every field is), and only
   a producer the subscription lists goes further. `app:github-actions`,
-  which every workflow posts as, cannot be listed. A workflow that holds a
+  which every workflow posts as, cannot be listed, and is never let
+  through. A workflow that holds a
   person's token or an app's private key posts as that person or that app,
   and no signed field tells it apart (D-R111-02).
 - **It is a signal and nothing else.** `observe-signal` is valid on the
