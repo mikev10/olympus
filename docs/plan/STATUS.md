@@ -155,3 +155,6 @@ node scripts/unit-status.ts
 | R113 | An allowlist cannot be satisfied by text a change writes beside a secret | M2 | R94 | **open** |
 | R114 | A preview deploy is evidence before a change merges | M3 | R30, R76 | **open** |
 | R115 | A rollback and an error-rate alert are read from a platform's own events | M3 | R30 | **open** |
+| R118 | The shipped rules report a generic secret whatever name a change gives its key | M2 | R113 | **open** |
+| R119 | A finding says where on its line it starts, so two occurrences of one secret are two findings | M2 | R112 | **open** |
+| R120 | The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect | M2 | R107 | **open** |
