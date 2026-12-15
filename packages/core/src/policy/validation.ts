@@ -35,7 +35,7 @@ import type {
 } from './types.js';
 import { REVIEWING_ROLES } from '../station/contracts.js';
 import {
-  BUG_FIX_KINDS, CHAR_CLASSES, ENVIRONMENT_CLASS, LABEL_CLASS, PRODUCER_CLASS, WORKFLOW_PRODUCER, SIGNAL_KINDS, SIGNAL_ONLY_KINDS, TEMPLATE_IDS, hasFieldSchema, isJobTemplate, isObserveTemplate, isRunTemplate, isSignalTemplate, isTemplateId,
+  BUG_FIX_KINDS, CHAR_CLASSES, ENVIRONMENT_CLASS, LABEL_CLASS, PRODUCER_CLASS, WORKFLOW_PRODUCER, producerKey, SIGNAL_KINDS, SIGNAL_ONLY_KINDS, TEMPLATE_IDS, hasFieldSchema, isJobTemplate, isObserveTemplate, isRunTemplate, isSignalTemplate, isTemplateId,
   type RunTemplateId, type TemplateId,
 } from '../trigger/schemas.js';
 
@@ -738,11 +738,12 @@ function validateSubscription(value: unknown, path: string, defects: PolicyDefec
     return undefined;
   }
   // Every workflow posts as this app, and a change can add a workflow: the change being judged could write the status (I3).
-  if (producers.includes(WORKFLOW_PRODUCER)) {
+  if (producers.some((p) => producerKey(p) === producerKey(WORKFLOW_PRODUCER))) {
     defects.push({ path: child(path, 'producers'), problem: `'${WORKFLOW_PRODUCER}' is the app every workflow posts as, and a change can add a workflow, so it cannot be listed` });
     return undefined;
   }
-  if (new Set(producers).size !== producers.length) {
+  // GitHub holds a login unique without regard to case, so two spellings of one are one producer.
+  if (new Set(producers.map(producerKey)).size !== producers.length) {
     defects.push({ path: child(path, 'producers'), problem: 'the same producer appears more than once' });
     return undefined;
   }

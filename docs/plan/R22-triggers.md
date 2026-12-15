@@ -101,7 +101,11 @@ must say what supplies the spec when no person wrote an intent.
   and its environment, drawn from an allowlist the subscription names;
   `docs/plan/R30-deploy-signals.md`). R111 added a sixth, `producer`: who
   posted the status, `app:<slug>` or `user:<login>`, drawn from a second
-  allowlist the subscription names, `producers`.
+  allowlist the subscription names, `producers`, compared without regard to
+  case as GitHub compares logins. The workflow's own app is never let
+  through. A listed producer is only as independent of the change as its
+  credentials: one whose token or private key a repository workflow can
+  read is one the change can post as.
 - **The `issue` kind** (A-R22-01). `TriggerKind` gains `'issue'`, the tracker
   trigger R16 names.
 - **Subscriptions are granted in policy** (D-A-TF-05). `TriggerPolicy` gains

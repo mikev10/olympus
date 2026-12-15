@@ -28,7 +28,7 @@
  * not refused, and nothing is extracted from it.
  */
 import {
-  DEPLOY_STATES_NOT_FINAL, PRODUCER_CLASS, capTrust, checkFields, type AuthorTrust, type FieldDefect, type SchemaKind, type TriggerSubscription,
+  DEPLOY_STATES_NOT_FINAL, PRODUCER_CLASS, WORKFLOW_PRODUCER, capTrust, checkFields, producerKey, type AuthorTrust, type FieldDefect, type SchemaKind, type TriggerSubscription,
 } from '@olympus-ai/core';
 import type { UntrustedPayload, UntrustedText } from './types.js';
 
@@ -221,8 +221,10 @@ export function extractGithub(
       const producer = producerOf(at(status, 'creator'));
       if (producer === undefined) return shapeDefect('producer');
       if (!PRODUCER_CLASS.test(producer)) return { ok: false, outcome: 'refused', cause: 'schema', defects: [{ field: 'producer', problem: 'out-of-class' }] };
+      // A workflow's own status goes no further whatever a subscription lists: the change being judged can add a workflow (I3).
+      if (producerKey(producer) === producerKey(WORKFLOW_PRODUCER)) return { ok: false, outcome: 'ignored', why: 'a deployment status a workflow posted with its own token' };
       // Only a producer the subscription lists reports a result here, whatever its state (I3, I4).
-      if (!subscription.producers.includes(producer)) return { ok: false, outcome: 'ignored', why: 'a deployment status from a producer the subscription does not list' };
+      if (!subscription.producers.some((listed) => producerKey(listed) === producerKey(producer))) return { ok: false, outcome: 'ignored', why: 'a deployment status from a producer the subscription does not list' };
       const state = at(status, 'state');
       if (typeof state !== 'string') return shapeDefect('state');
       if (DEPLOY_STATES_NOT_FINAL.includes(state)) return { ok: false, outcome: 'ignored', why: 'a deployment that has not finished' };
