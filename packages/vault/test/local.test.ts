@@ -1027,6 +1027,9 @@ describe('a deploy observation is checked whole before it is written (R30; gemin
 
   test('the two forms are written as they stand', async () => {
     await expect(vault.recordObservation(deploy())).resolves.toMatch(/^[0-9a-f]{64}$/);
+    // The longest producer of each kind is written (R111; codex-3).
+    await expect(vault.recordObservation(deploy({ producer: `user:${'v'.repeat(100)}` }))).resolves.toMatch(/^[0-9a-f]{64}$/);
+    await expect(vault.recordObservation(deploy({ producer: `app:${'v'.repeat(100)}` }))).resolves.toMatch(/^[0-9a-f]{64}$/);
     await expect(vault.recordObservation(planned())).resolves.toMatch(/^[0-9a-f]{64}$/);
     await expect(vault.recordObservation(planned({ role: 'regressed', status: 'regressed', state: 'error' }))).resolves.toMatch(/^[0-9a-f]{64}$/);
     await expect(vault.recordObservation(planned({ status: 'missing', deployment: null, state: null }))).resolves.toMatch(/^[0-9a-f]{64}$/);
@@ -1040,6 +1043,8 @@ describe('a deploy observation is checked whole before it is written (R30; gemin
     ['a deploy signal whose producer does not say app or user (R111)', deploy({ producer: 'vercel' })],
     ['a deploy signal whose producer is a bot login (R111)', deploy({ producer: 'app:vercel[bot]' })],
     ['a deploy signal whose producer holds a space (R111)', deploy({ producer: 'user:mike v' })],
+    ['a deploy signal whose person is one character over its length (R111)', deploy({ producer: `user:${'v'.repeat(101)}` })],
+    ['a deploy signal whose app is one character over its length (R111)', deploy({ producer: `app:${'v'.repeat(101)}` })],
     ['a plan signal whose environment holds a space', planned({ environment: 'mark this working' })],
     ['a working plan signal that carries a failure', planned({ state: 'failure' })],
     ['a regressed plan signal that carries a success', planned({ status: 'regressed' })],
