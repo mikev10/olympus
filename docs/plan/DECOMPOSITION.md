@@ -676,7 +676,7 @@ order between them is settled before any of them is picked up.
 | R76 | The line runs behavioral scenarios from the locked manifest ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | P6, P11, R3 | — |
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
 | R78 | The registry shards across runners, and the paid suites run side by side ([#268](https://github.com/mikev10/olympus/issues/268), [#267](https://github.com/mikev10/olympus/issues/267)) | M2 | F3, P5, R26, I1a | — |
-| R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284), [#338](https://github.com/mikev10/olympus/issues/338)) | M2 | R77 | — |
+| R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284), [#338](https://github.com/mikev10/olympus/issues/338)) | M2 | R77 | `docs/plan/R79-sweep-owner.md` |
 | R80 | A security scan that could find nothing is refused ([#294](https://github.com/mikev10/olympus/issues/294), [#297](https://github.com/mikev10/olympus/issues/297)) | M2 | R47 | — |
 | R81 | The registry's reports are read where a change cannot write them, and kept for the merge ([#298](https://github.com/mikev10/olympus/issues/298), [#299](https://github.com/mikev10/olympus/issues/299)) | M2 | R78 | — |
 | R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | — |
@@ -4705,6 +4705,23 @@ step; and a second run of the same tree calls no model. The times before
 and after are recorded in `docs/decisions/R78.md`.
 
 ### R79 — The sweep keeps what a live owner still holds
+
+**Spec:** `docs/plan/R79-sweep-owner.md` (A-R79-01, drafted on 2026-12-16),
+which holds what the owner is, the deliverables, the tests that prove
+them, the out-of-scope list and the done-when. Read against the code as it
+stood on that date, the spec has the provider put a second label on every
+object, naming the process that called `create`: its host, its id and
+when it started. The sweep asks whether that process runs and has three
+answers. A live owner's object is kept at any age. An owner that is gone,
+and one the sweep cannot tell, both leave the age as it is, so no answer
+removes anything sooner than today. The browser tests count on every
+path, and the probe tests count only their own. What the spec does not
+build is the last line of [#260](https://github.com/mikev10/olympus/issues/260): a running container whose owner is gone
+is named in the sweep's report and is not stopped. A sandbox's container
+has no end of its own and its wall-clock budget is a timer in its owner's
+process, so a killed owner leaves it running with no budget; ending each
+container at its own budget is left to a unit an amendment places once
+this spec has merged, and #260 stays open for it.
 
 Issue [#284](https://github.com/mikev10/olympus/issues/284), found by R77's external review (codex-2, codex-3) and
 recorded there as a known limit. R77's ownership label names the provider
