@@ -713,6 +713,8 @@ order between them is settled before any of them is picked up.
 | R113 | An allowlist cannot be satisfied by text a change writes beside a secret ([#441](https://github.com/mikev10/olympus/issues/441)) | M2 | R94 | — |
 | R114 | A preview deploy is evidence before a change merges ([#111](https://github.com/mikev10/olympus/issues/111)) (opens with a contract amendment) | M3 | R30, R76 | — |
 | R115 | A rollback and an error-rate alert are read from a platform's own events ([#111](https://github.com/mikev10/olympus/issues/111)) (opens with a contract amendment) | M3 | R30 | — |
+| R116 | The time a run spends in each station is published, with how much of it was waiting | M2 | R2, R12 | — |
+| R117 | A review seat reads a change against the rules its locked spec states (opens with a contract amendment) | M3 | R9, R17, R31 | — |
 
 ### R1 — Readiness
 
@@ -4479,6 +4481,17 @@ a seat, not who may review whom.
 **Depends on R70:** a comparison at `deep` is not worth paying for until
 the critic arm separates two critics.
 
+**The vendor has begun to withdraw the 5.6 models** (D-A-BL-28). As a
+session read OpenAI's Codex changelog on 2026-12-14, GPT-5.6 Sol and Terra
+left the Codex model picker on 2026-12-02, and existing conversations move
+to GPT-6.2 Sol and GPT-6.1 Terra from 2026-12-23. OpenAI's deprecations
+page lists no shutdown date for `gpt-5.6-sol`, `gpt-5.6-terra` or
+`gpt-5.6-luna` as API ids, and says a notice that covers only ChatGPT or
+Codex sets none. The unit's first check is which notice the driver's
+sessions fall under. If it is the product's, the maintainer is told before
+anything else, since the driver then stops working as pinned on that date.
+GPT-6.3 Astra (2026-12-11) joins the candidates.
+
 ### R73 — Review depth set by policy risk class
 
 Issue [#237](https://github.com/mikev10/olympus/issues/237). Every change gets the same review seats. Policy names risk
@@ -5070,7 +5083,12 @@ text beside a secret) join the M2 units after the publish: each is a secret
 hidden on purpose, with the limit stated in the README. R114 (a preview
 deploy as evidence) and R115 (a platform's own rollbacks and alerts) are two
 more M3 units after R30, and neither starts before an amendment gives it a
-spec; all four added on 2026-12-12 (D-A-BL-27).
+spec; all four added on 2026-12-12 (D-A-BL-27). R116 (where a run's time
+goes, station by station) joins the M2 units after the publish: it derives
+from records the runtime already keeps and changes nothing a run does. R117
+(a review seat for the rules a spec states) is an M3 unit that does not
+start before an amendment gives it a spec; both added on 2026-12-14
+(D-A-BL-28).
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
@@ -6785,6 +6803,119 @@ rate, which A-R30-01 settled: it does not.
 **Why M3:** as R30 is.
 
 **Opens with a contract amendment**, named by its spec.
+
+**Done when:** set by its spec. Until that amendment merges the unit is not
+ready to start, whatever its dependencies say.
+
+### The backlog after two weeks' outside work: where a run's time goes, and a seat for the rules
+
+Placed on 2026-12-14 by an amendment the maintainer asked a session to draft
+(D-A-BL-28), from a reading of two weekly summaries of outside work against
+the code. No issue is behind either unit. A third thing the summaries
+raised, a vendor withdrawing the models the Codex driver's tiers name, is
+R72's already and is written into its section.
+
+**New units:** R116 and R117.
+
+### R116 — The time a run spends in each station is published, with how much of it was waiting
+
+R2 publishes cycle time from `intake` to `integrate` as one figure per
+merged run, and approval wait per station and level. Its entry says why the
+second exists: cycle time alone cannot show whether a faster line is waiting
+on its humans. It still cannot show where. Run state has held every station
+a run entered, and when, since R12 (A-R12-02), and the outcomes derivation
+does not read it.
+
+A randomized trial Anthropic published on 2026-12-07 is the reason to
+measure it now: 400 researchers given a coding agent started 14% more
+projects over six months and finished no more papers. Work that starts
+faster and finishes no sooner is waiting somewhere, and a line that cannot
+say where cannot be improved on evidence.
+
+What the unit delivers:
+
+- **Time in station**, per station: from a run's entry to a station to its
+  entry to the next, or to the run's terminal record. A median and a 90th
+  percentile with the sample size, as approval wait is published.
+- **Waiting in station**, per station: the part of that time the run stood
+  at a refused exit for want of a human approval, from the same records
+  approval wait reads. The two are shown side by side and never reduced to
+  one ratio.
+- **Runs in flight**, per station: the unfinished runs in the window, by
+  the last station each entered. A count, with no bound, since it is not a
+  rate.
+- Each is derived by the runtime from run state and the enforcement record.
+  No model reports a time or a count, and nothing is read from a tracker or
+  a provider.
+- An assertion for each figure that fails when its derivation is deleted.
+
+**Out of scope:** any figure that needs a provider's pull request or review
+times (R2 names them as not measured, D-A-BR-04); the baseline's time per
+station, which the baseline does not record; a single efficiency score;
+alerting on a queue; any change to a gate or to what admits a level.
+
+**Depends on:** R2, whose derivation and report this adds to, and R12,
+whose amendment put station entries in run state.
+
+**Why M2, and after the publish:** it is derivation over records the
+runtime already keeps and changes nothing a run does.
+
+**Checked first, before anything is built:** that a station entry is
+recorded on every path through the line, a refusal and a park included; and
+whether adding figures to the outcomes report changes a contract. If it
+does, the unit stops for the maintainer.
+
+**Gate paths:** `packages/conformance/`, for the assertions. A need for any
+other protected path stops the unit.
+
+**Done when:** over a set of recorded runs, time in station, waiting in
+station and runs in flight are each published per station with a sample
+size; a run parked or halted in a station counts in that station's time and
+not in the next; an unfinished run counts in flight and in no time
+distribution; R2's figures are unchanged; deleting any of the three
+derivations fails an assertion; the README says what each figure is and is
+not; every package change has a changeset; and `pnpm typecheck`,
+`pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### R117 — A review seat reads a change against the rules its locked spec states
+
+`review` seats a reviewer and, beside it, a security reviewer whose grants
+are cut to the locked spec, the diff and the evidence bundle (R9, R17). No
+seat is asked one question alone: does this change break a rule the spec
+states, while every check passes. A double booking, a refund applied twice
+and a state a record should never reach are all code that runs.
+
+Anthropic's study of 2026-12-02 is the reason to consider it: on 21 known
+logic bugs in open-source projects, a review by an agent found 11 with no
+hint, where fuzzing and symbolic execution found none. That was one model
+(Claude Mythos 5) on one set of bugs, and it is the vendor's figure.
+
+This unit has no spec, and it is not started without one. An amendment
+writes it once the maintainer has decided three things the code cannot
+answer: where the rules come from (a part of the locked spec of their own,
+as the security part is, or the spec as a whole); whether a finding must
+carry a reproduction the runtime runs, and in which sandbox; and whether
+the seat is measured against R7's corpus before it is built, so that what
+it adds is known and not assumed.
+
+What holds whatever is decided: the rules are in the locked spec, hashed
+before Build, so the author cannot write what it is judged by; the seat
+never shares the author's model family; its grants are cut from the review
+contract and never added to; its findings are recorded as a seat's of its
+own, and R31's combining step treats them as any seat's; and no finding
+gates the line, which waits on its own decision (D-P4-07).
+
+**Out of scope:** a finding that gates; rules a model infers from the code
+and no spec states; any change to the reviewer's or the security
+reviewer's seat; fuzzing or symbolic execution.
+
+**Depends on:** R9, R17 and R31.
+
+**Why M3:** nothing in M2 is reviewed less than it is today, and the seat's
+worth is not yet measured.
+
+**Opens with a contract amendment**, named by its spec: a third kind of
+review seat is a change to a literal type.
 
 **Done when:** set by its spec. Until that amendment merges the unit is not
 ready to start, whatever its dependencies say.
