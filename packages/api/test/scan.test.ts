@@ -651,3 +651,22 @@ test.skipIf(!MODES_GOVERN)('a file of the tree the runtime cannot read is a refu
     await chmod(join(tree, 'src', 'sealed.txt'), 0o644);
   }
 });
+
+// R95 review, gemini-4: the walk that makes the copy the runtime's never follows a link out of it.
+test.skipIf(process.platform === 'win32')('a link in the tree to a read-only directory outside it leaves that directory as it was', async () => {
+  const outside = join(root, 'outside');
+  await mkdir(outside, { recursive: true });
+  await writeFile(join(outside, 'kept.txt'), 'x\n');
+  await chmod(outside, 0o555);
+  const tree = join(root, 'tree');
+  await mkdir(tree, { recursive: true });
+  await symlink(outside, join(tree, 'out'));
+  try {
+    const { outcome } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+    if (!outcome.ok) throw new Error(outcome.reason);
+    expect((await stat(outside)).mode & 0o777).toBe(0o555);
+    expect(await readdir(outside)).toEqual(['kept.txt']);
+  } finally {
+    await chmod(outside, 0o755);
+  }
+});
