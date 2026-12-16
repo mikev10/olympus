@@ -6,7 +6,7 @@
  */
 import { constants } from 'node:fs';
 import { chmod, cp, lstat, mkdir, open, readdir, readlink, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, extname, join, relative, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { namesSourceInterpreter, SCAN_SET_ASIDE_DIR, SOURCE_EXTENSIONS, type ScannedSecret, type SecurityScanner } from '@olympus-ai/adapters';
 import type { CheckResult, Finding, SecurityCheckSpec } from '@olympus-ai/integrity';
 import type { EgressLog, ExecResult, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
@@ -71,6 +71,19 @@ class CopyRefused extends Error {
     super(reason);
     this.reason = reason;
   }
+}
+
+/**
+ * Why the copy of `tree` could not be made (R95 review, codex-1): the path
+ * the file system refused, from the tree's root, where it named one inside
+ * the tree, and its code. A file or directory the runtime cannot read stops
+ * the copy, and the scan cannot show what it holds (I5).
+ */
+function notCopied(tree: string, error: unknown): string {
+  const path = typeof error === 'object' && error !== null && 'path' in error && typeof error.path === 'string' ? relative(tree, error.path) : undefined;
+  const inside = path !== undefined && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+  const name = inside ? path.split(sep).join('/') : undefined;
+  return `its copy of the tree could not be made${name === undefined ? '' : ` at ${name === '' ? '.' : name}`}: ${codeOf(error)}`;
 }
 
 /** Makes one change to the copy at `tree`, at `path`, or throws `CopyRefused` naming it. */
@@ -724,7 +737,11 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
   await mkdir(scratch.config, { recursive: true });
   const runs = new Runs(options);
   try {
-    await copyScanned(options.tree, scratch.tree, options.installed);
+    try {
+      await copyScanned(options.tree, scratch.tree, options.installed);
+    } catch (error) {
+      return runs.refuse(notCopied(options.tree, error));
+    }
     // Before anything in the copy is moved: a directory the tree holds read-only is copied read-only (R95).
     await ownDirectories(scratch.tree, true);
     const clash = await setAsideNamed(scratch.tree, scanner.inTreeConfig);

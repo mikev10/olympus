@@ -635,3 +635,19 @@ test.skipIf(!MODES_GOVERN)('a scratch directory an earlier scan left with a read
     await chmod(left, 0o755).catch(() => undefined);
   }
 });
+
+// R95 review, codex-1, gemini framing: a file of the tree the runtime cannot read stops the copy, which is a refusal naming it.
+test.skipIf(!MODES_GOVERN)('a file of the tree the runtime cannot read is a refusal naming it, before any sandbox, and the scratch directory is removed', async () => {
+  const tree = join(root, 'tree');
+  await mkdir(join(tree, 'src'), { recursive: true });
+  await writeFile(join(tree, 'src', 'sealed.txt'), `${SECRET}\n`);
+  await chmod(join(tree, 'src', 'sealed.txt'), 0o000);
+  try {
+    const { outcome, trees } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+    expect(outcome).toEqual({ ok: false, at: 'provision', reason: 'its copy of the tree could not be made at src/sealed.txt: EACCES' });
+    expect(trees).toEqual([]);
+    expect(await readdir(root)).toEqual(['tree']);
+  } finally {
+    await chmod(join(tree, 'src', 'sealed.txt'), 0o644);
+  }
+});
