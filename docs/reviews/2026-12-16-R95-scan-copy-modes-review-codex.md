@@ -1,3 +1,19 @@
+# External review of R95, codex, 2026-12-16
+
+The Codex family's review of R95, how a security scan handles the file modes of the tree it scans. Its triage is `2026-12-16-R95-scan-copy-modes-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 was raised by Gemini too, as the framing point in its item 7 (a file or directory the runtime cannot read stops the copy). codex-2 pairs with gemini-4 (the per-site refusals and "before any sandbox" untested). codex-3 pairs with gemini-2 (every new test skipped as root or on Windows). codex-4 pairs with gemini-5 (exact text matching). None was raised by Codex alone.
+- **Date:** 2026-12-16
+- **Bundle:** `2026-12-16-R95-scan-copy-modes-review-bundle.txt`, SHA-256 `bfa4aff63f895698ef471f7b4c64b15fcf522844536baf6b339f4159391059e5` (the manifest's `bundleSha256`), base `a99a084c` (`reviewed/R108`), head `be8ee1fd` (the unit branch as shipped: the boundary record, the fix and its tests, and STATUS.md marking R95 done). It held the changeset, `packages/api/src/scan.ts` as a function-context diff, and both test files (one new in full, one as a diff); `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were excluded. Prompt: `2026-12-16-R95-scan-copy-modes-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior project context, performed no lookups, and did not execute tests. This is a self-report and not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3 and 6 were answered with findings or assessments; items 4 (language escape hatches) and 5 (configuration) were answered as "none found" in one sentence; item 7 was answered.
+- **Citations:** line numbers refer to positions in the bundle's diffs, not the repository, and were treated as hints and located by construct.
+
+---
+
 BASE: a99a084c  
 HEAD: be8ee1fd  
 packages/api/test/scan.test.ts  

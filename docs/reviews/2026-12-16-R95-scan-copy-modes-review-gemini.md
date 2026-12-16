@@ -1,3 +1,19 @@
+# External review of R95, gemini, 2026-12-16
+
+The Gemini family's review of R95, how a security scan handles the file modes of the tree it scans. Its triage is `2026-12-16-R95-scan-copy-modes-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition. The pre-run listing is the manifest's `cleanRoom`. `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, and not a name Google's API service reported.
+- **Cross-family agreement:** gemini-2 pairs with codex-3, gemini-4 with codex-2, gemini-5 with codex-4, and the item 7 framing point (an unreadable workspace entry stops the copy) with codex-1. gemini-1 and gemini-3 were raised by Gemini alone.
+- **Date:** 2026-12-16
+- **Bundle:** `2026-12-16-R95-scan-copy-modes-review-bundle.txt`, SHA-256 `bfa4aff63f895698ef471f7b4c64b15fcf522844536baf6b339f4159391059e5` (the manifest's `bundleSha256`), base `a99a084c` (`reviewed/R108`), head `be8ee1fd` (the unit branch as shipped: the boundary record, the fix and its tests, and STATUS.md marking R95 done). It held the changeset, `packages/api/src/scan.ts` as a function-context diff, and both test files (one new in full, one as a diff); `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were excluded. Prompt: `2026-12-16-R95-scan-copy-modes-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context and performed no lookups. This is a self-report and not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3, 4, 6 and 7 were answered; item 5 (configuration satisfied without doing what it appears to) was not addressed under its own heading.
+- **Citations:** line numbers refer to positions in the bundle's diffs, not the repository, and were treated as hints and located by construct.
+
+---
+
 a99a084c
 be8ee1fd
 packages/api/test/scan.test.ts
