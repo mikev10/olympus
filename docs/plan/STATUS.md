@@ -147,13 +147,17 @@ node scripts/unit-status.ts
 | R105 | Readiness reports a dependency tree in the commit that `create` will refuse | M2 | R67 | **open** |
 | R106 | A task's id and role are held to an alphabet at admission | M2 | R5a | done |
 | R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer | M2 | R87 | done |
-| R108 | A registry report is evidence that the change it judges did not write | M3 | R81 | **open** |
+| R108 | A registry report is evidence that the change it judges did not write | M3 | R81 | done |
 | R109 | An error late in admission leaves no base behind, and a removal that fails is not silent | M2 | R104 | done |
 | R110 | A plan's reading, its count and its window's close are made at one cutoff | M3 | R8b, R30 | **open** |
 | R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through | M3 | R30 | **open** |
-| R112 | A secret that crosses one of the scanner's reads is reported | M2 | R94 | **open** |
-| R113 | An allowlist cannot be satisfied by text a change writes beside a secret | M2 | R94 | **open** |
+| R112 | A secret that crosses one of the scanner's reads is reported | M2 | R94 | done |
+| R113 | An allowlist cannot be satisfied by text a change writes beside a secret | M2 | R94 | done |
 | R114 | A preview deploy is evidence before a change merges | M3 | R30, R76 | **open** |
 | R115 | A rollback and an error-rate alert are read from a platform's own events | M3 | R30 | **open** |
 | R116 | The time a run spends in each station is published, with how much of it was waiting | M2 | R2, R12 | **open** |
 | R117 | A review seat reads a change against the rules its locked spec states | M3 | R9, R17, R31 | **open** |
+| R118 | The shipped rules report a generic secret whatever name a change gives its key | M2 | R113 | **open** |
+| R119 | A finding says where on its line it starts, so two occurrences of one secret are two findings | M2 | R112 | **open** |
+| R120 | The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect | M2 | R107 | **open** |
+| R121 | Two units in flight do not conflict in the status file, the decisions index, or the registry's lists | M2 | R78 | **open** |

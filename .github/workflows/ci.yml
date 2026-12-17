@@ -321,6 +321,13 @@ jobs:
         run: |
           if [ -f packages/drivers/claude-code/.conformance/run.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
 
+      # GitHub keeps this line as an annotation on this job, which no other
+      # job's steps can write. The registry job reads it to tell this job's
+      # report from one uploaded under its name or kept from elsewhere (R108).
+      - name: Record the report this job hands over
+        if: steps.handoff.outputs.present == 'true'
+        run: echo "::notice title=conformance report::registry-input-claude-code sha256=$(sha256sum packages/drivers/claude-code/.conformance/run.json | cut -d ' ' -f 1)"
+
       - name: Hand the driver report to the registry job
         if: steps.handoff.outputs.present == 'true'
         uses: actions/upload-artifact@v4
@@ -470,6 +477,13 @@ jobs:
         run: |
           if [ -f packages/drivers/codex/.conformance/run.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
 
+      # GitHub keeps this line as an annotation on this job, which no other
+      # job's steps can write. The registry job reads it to tell this job's
+      # report from one uploaded under its name or kept from elsewhere (R108).
+      - name: Record the report this job hands over
+        if: steps.handoff.outputs.present == 'true'
+        run: echo "::notice title=conformance report::registry-input-codex sha256=$(sha256sum packages/drivers/codex/.conformance/run.json | cut -d ' ' -f 1)"
+
       - name: Hand the Codex driver report to the registry job
         if: steps.handoff.outputs.present == 'true'
         uses: actions/upload-artifact@v4
@@ -592,6 +606,13 @@ jobs:
         run: |
           if [ -f packages/api/.conformance/run.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
 
+      # GitHub keeps this line as an annotation on this job, which no other
+      # job's steps can write. The registry job reads it to tell this job's
+      # report from one uploaded under its name or kept from elsewhere (R108).
+      - name: Record the report this job hands over
+        if: steps.handoff.outputs.present == 'true'
+        run: echo "::notice title=conformance report::registry-input-line sha256=$(sha256sum packages/api/.conformance/run.json | cut -d ' ' -f 1)"
+
       - name: Hand the line report to the registry job
         if: steps.handoff.outputs.present == 'true'
         uses: actions/upload-artifact@v4
@@ -657,6 +678,13 @@ jobs:
         id: handoff
         run: |
           if [ -f packages/drivers/openai-compatible/.conformance/run.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
+
+      # GitHub keeps this line as an annotation on this job, which no other
+      # job's steps can write. The registry job reads it to tell this job's
+      # report from one uploaded under its name or kept from elsewhere (R108).
+      - name: Record the report this job hands over
+        if: steps.handoff.outputs.present == 'true'
+        run: echo "::notice title=conformance report::registry-input-openai-compatible sha256=$(sha256sum packages/drivers/openai-compatible/.conformance/run.json | cut -d ' ' -f 1)"
 
       - name: Hand the openai-compatible driver report to the registry job
         if: steps.handoff.outputs.present == 'true'
@@ -729,6 +757,13 @@ jobs:
 
       # After a failed entry too: the registry job then names the entry as
       # failed, where without the report it could only say nothing ran it.
+      # GitHub keeps this line as an annotation on this job, which no other
+      # job's steps can write. The registry job reads it to tell this job's
+      # report from one uploaded under its name or kept from elsewhere (R108).
+      - name: Record the report this job hands over
+        if: ${{ !cancelled() }}
+        run: echo "::notice title=conformance report::registry-shard-${{ matrix.shard }} sha256=$(sha256sum packages/conformance/.conformance/registry/${{ matrix.shard }}.json | cut -d ' ' -f 1)"
+
       - name: Hand the shard report to the registry job
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -825,6 +860,13 @@ jobs:
 
       # After a failed entry too: the registry job then names the entry as
       # failed, where without the report it could only say nothing ran it.
+      # GitHub keeps this line as an annotation on this job, which no other
+      # job's steps can write. The registry job reads it to tell this job's
+      # report from one uploaded under its name or kept from elsewhere (R108).
+      - name: Record the report this job hands over
+        if: ${{ !cancelled() }}
+        run: echo "::notice title=conformance report::registry-shard-after-reports sha256=$(sha256sum packages/conformance/.conformance/registry/after-reports.json | cut -d ' ' -f 1)"
+
       - name: Hand the shard report to the registry job
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -849,11 +891,20 @@ jobs:
   # package's own dependencies. So the reports it reads are the ones the jobs
   # before it handed over. I8.registry-evaluation-loads-no-application-code
   # holds this job to that.
+  #
+  # Every report it counts is held to GitHub's records of the job that handed
+  # it over and the job that produced it, which another job's steps cannot
+  # write (R108): each job's step results and the annotation naming its
+  # report's SHA-256. Reading the annotations needs `checks: read`, here alone.
   registry:
     name: conformance registry
     if: ${{ !cancelled() }}
     needs: [claude-code-report, codex-report, line-report, openai-compatible-report, registry-shards, registry-after-reports]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -916,6 +967,17 @@ jobs:
           pattern: registry-input-openai-compatible
           path: packages/drivers/openai-compatible/.conformance
           merge-multiple: true
+
+      # GitHub's records of this run's jobs, and of each run a kept report
+      # names as its producer, written for the evaluation to read (R108). A
+      # file of the conformance package that imports only Node's own modules.
+      # A failure here leaves no records, and the evaluation refuses every
+      # report for it.
+      - name: Records of the jobs that handed over the reports
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packages/conformance/src/kit/job-records.ts
 
       # The registry meta-test, once. Its report is the last thing in the log:
       # every invariant's state, every pending entry, and the unit that owes
