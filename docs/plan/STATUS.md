@@ -152,8 +152,8 @@ node scripts/unit-status.ts
 | R110 | A plan's reading, its count and its window's close are made at one cutoff | M3 | R8b, R30 | **open** |
 | R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through | M3 | R30 | **open** |
 | R112 | A secret that crosses one of the scanner's reads is reported | M2 | R94 | done |
-| R113 | An allowlist cannot be satisfied by text a change writes beside a secret | M2 | R94 | **open** |
+| R113 | An allowlist cannot be satisfied by text a change writes beside a secret | M2 | R94 | done |
 | R114 | A preview deploy is evidence before a change merges | M3 | R30, R76 | **open** |
 | R115 | A rollback and an error-rate alert are read from a platform's own events | M3 | R30 | **open** |
-| R116 | The time a run spends in each station is published, with how much of it was waiting | M2 | R2, R12 | **open** |
+| R116 | The time a run spends in each station is published, with how much of it was waiting | M2 | R2, R12 | done |
 | R117 | A review seat reads a change against the rules its locked spec states | M3 | R9, R17, R31 | **open** |

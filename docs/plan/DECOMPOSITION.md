@@ -6714,7 +6714,11 @@ runtime does not honour; where in a file a secret falls (R112).
 allowlist, which an operator admits. The shipped rules are checked at start,
 and if one of them carries such an allowlist the unit says so to the
 maintainer before anything else, because that would move it before the
-publish.
+publish. The check at start found one: the pinned image's own
+`generic-api-key` carries a `match`-target allowlist, so a generic secret
+can be hidden by its key's name with no operator rule set. Admission cannot
+reach a default rule's allowlist, so the unit does not close that. The
+maintainer was told on #441, and the placement is theirs (D-R113-03).
 
 **Gate paths:** `packages/conformance/`, for the assertions. A need for any
 other protected path stops the unit.
