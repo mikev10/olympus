@@ -505,36 +505,52 @@ export const OUTCOMES_DERIVED_FROM_RUN_RECORDS = runtime({
 });
 
 /** What a run's state and decision record give each figure of R116, computed here from the records and not by the code under test. */
-async function expectedFlow(it: Integrating, end: string | null): Promise<{ time: Record<string, number>; waiting: Record<string, number> }> {
+async function expectedFlow(it: Integrating, end: string | null): Promise<{ time: Record<string, number>; waiting: Record<string, number>; requested: number; granted: number }> {
   const vault = await vaultOf(it.rig);
   const state = await vault.readRunState(it.rig.runId);
   const decisions: Array<{ station: string | null; decidedAt: string; decision: { cause: string; key?: string; refusal?: { reason: string; key?: string } } }> = [];
   for (const ref of await vault.readDecisions(it.rig.runId)) decisions.push(JSON.parse(new TextDecoder().decode(await vault.read(ref))) as (typeof decisions)[number]);
   const time: Record<string, number> = {};
+  const visitEnd = (station: string, at: string): string | null => {
+    let found: string | null = null;
+    for (const [i, e] of state.stations.entries()) if (e.station === station && Date.parse(e.enteredAt) <= Date.parse(at)) found = state.stations[i + 1]?.enteredAt ?? end;
+    return found;
+  };
   for (const [i, e] of state.stations.entries()) {
     const to = state.stations[i + 1]?.enteredAt ?? end;
     if (to !== null) time[e.station] = (time[e.station] ?? 0) + Date.parse(to) - Date.parse(e.enteredAt);
   }
+  let requested = 0;
+  let granted = 0;
   const waiting: Record<string, number> = Object.fromEntries(Object.keys(time).map((s) => [s, 0]));
   const asked = new Map<string, { station: string; at: string }>();
   for (const d of decisions) {
-    if (d.decision.cause === 'station-refused' && d.decision.refusal?.reason === 'approval-required' && d.decision.refusal.key !== undefined && d.station !== null && !asked.has(d.decision.refusal.key)) asked.set(d.decision.refusal.key, { station: d.station, at: d.decidedAt });
+    if (d.decision.cause === 'station-refused' && d.decision.refusal?.reason === 'approval-required' && d.decision.refusal.key !== undefined && d.station !== null && !asked.has(d.decision.refusal.key)) {
+      asked.set(d.decision.refusal.key, { station: d.station, at: d.decidedAt });
+      requested += 1;
+    }
     if (d.decision.cause === 'approval-granted' && d.decision.key !== undefined) {
       const first = asked.get(d.decision.key);
       if (first === undefined) continue;
       asked.delete(d.decision.key);
-      if (first.station in waiting) waiting[first.station] = (waiting[first.station] ?? 0) + Date.parse(d.decidedAt) - Date.parse(first.at);
+      granted += 1;
+      const until = visitEnd(first.station, first.at);
+      const to = until === null ? Date.parse(d.decidedAt) : Math.min(Date.parse(d.decidedAt), Date.parse(until));
+      if (first.station in waiting) waiting[first.station] = (waiting[first.station] ?? 0) + to - Date.parse(first.at);
     }
   }
-  for (const open of asked.values()) if (end !== null && open.station in waiting) waiting[open.station] = (waiting[open.station] ?? 0) + Date.parse(end) - Date.parse(open.at);
-  return { time, waiting };
+  for (const open of asked.values()) {
+    const until = visitEnd(open.station, open.at);
+    if (until !== null && open.station in waiting) waiting[open.station] = (waiting[open.station] ?? 0) + Date.parse(until) - Date.parse(open.at);
+  }
+  return { time, waiting, requested, granted };
 }
 
 /** Each figure, one sample per station from the one run: its median is the run's time there. */
-function flowMatches(flow: { timeInStation: Record<string, { kind: string; sample?: number; median?: number }>; waitingInStation: Record<string, { kind: string; sample?: number; median?: number }> }, expected: { time: Record<string, number>; waiting: Record<string, number> }): boolean {
-  const one = (d: { kind: string; sample?: number; median?: number } | undefined, ms: number | undefined): boolean => d?.kind === 'distribution' && d.sample === 1 && d.median === ms;
+function flowMatches(flow: { timeInStation: Record<string, { kind: string; sample?: number; median?: number; p90?: number }>; waitingInStation: Record<string, { kind: string; sample?: number; median?: number; p90?: number }>; unmeasured: number }, expected: { time: Record<string, number>; waiting: Record<string, number> }): boolean {
+  const one = (d: { kind: string; sample?: number; median?: number; p90?: number } | undefined, ms: number | undefined): boolean => d?.kind === 'distribution' && d.sample === 1 && d.median === ms && d.p90 === ms;
   const same = (a: object, b: object): boolean => JSON.stringify(Object.keys(a).sort()) === JSON.stringify(Object.keys(b).sort());
-  return same(flow.timeInStation, expected.time) && same(flow.waitingInStation, expected.waiting)
+  return flow.unmeasured === 0 && same(flow.timeInStation, expected.time) && same(flow.waitingInStation, expected.waiting)
     && Object.entries(expected.time).every(([s, ms]) => one(flow.timeInStation[s], ms))
     && Object.entries(expected.waiting).every(([s, ms]) => one(flow.waitingInStation[s], ms));
 }
@@ -559,11 +575,12 @@ export const STATION_FLOW_DERIVED_FROM_RUN_RECORDS = runtime({
         throw new Error(`I2: a run awaiting approval at integrate is not in flight there alone, with no time: ${JSON.stringify(waiting.flow)}`);
       }
       const state = await vault.readRunState(it.rig.runId);
-      const at = new Date(Date.parse(state.stations.at(-1)?.enteredAt ?? '') + 60_000).toISOString();
+      // A minute past every record the run holds, so the halt is its last whatever the host's speed.
+      const at = new Date(Date.now() + 60_000).toISOString();
       await vault.commitRunState({ ...state, halted: { at, message: 'conformance: halted at the approval' } }, state.version);
       const halted = await outcomes(vault);
       const expected = await expectedFlow(it, at);
-      if (state.station !== 'integrate' || (expected.waiting.integrate ?? 0) <= 0) throw new Error('R116 control: the run did not stand waiting at integrate');
+      if (state.station !== 'integrate' || expected.requested !== 1 || expected.granted !== 0 || (expected.waiting.integrate ?? 0) <= 0) throw new Error('R116 control: the run did not stand waiting at integrate, its request open');
       if (halted.population.halted !== 1 || Object.keys(halted.flow.inFlight).length !== 0 || !flowMatches(halted.flow, expected)) {
         throw new Error(`I2: a run halted at integrate reads ${JSON.stringify(halted.flow)}, not ${JSON.stringify(expected)}`);
       }
@@ -577,7 +594,7 @@ export const STATION_FLOW_DERIVED_FROM_RUN_RECORDS = runtime({
       const o = await outcomes(vault);
       const state = await vault.readRunState(it.rig.runId);
       const expected = await expectedFlow(it, null);
-      if (state.stations.at(-1)?.station !== 'observe' || (expected.waiting.integrate ?? 0) <= 0) throw new Error('R116 control: the run is not watched at observe after a wait at integrate');
+      if (state.stations.at(-1)?.station !== 'observe' || expected.requested !== 1 || expected.granted !== 1 || !('integrate' in expected.waiting)) throw new Error('R116 control: the run is not watched at observe after a request and a grant at integrate');
       if (o.population.merged !== 1 || o.flow.unended !== 1 || 'observe' in o.flow.timeInStation || !flowMatches(o.flow, expected)) {
         throw new Error(`I2: a merged run reads ${JSON.stringify(o.flow)}, not ${JSON.stringify(expected)} with observe unended`);
       }
