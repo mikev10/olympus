@@ -1,0 +1,902 @@
+BASE: 28ef2ddf
+HEAD: 6fc516d7
+
+=== COMMITS ===
+6fc516d7 Merge remote-tracking branch 'origin/v2' into unit/r113
+bd718557 R113: mark done
+53a2169c amend: R33 gains its spec, read against the code, for one platform and one event, with posting back a second part (A-R33-01) (#446)
+4af8b142 R113: an allowlist that reads the rule's whole match is refused where rules are admitted (#441)
+c00056f8 R113: the entry says what the check at start found (D-R113-03)
+b686e7e3 R113: the boundary, the pinned image's targets, and the default set's match allowlist (D-R113-01 to D-R113-03)
+
+=== CHANGED ===
+ .changeset/r113-match-allowlist-refused.md      |  11 +
+ README.md                                       |  18 +-
+ docs/decisions/R113.md                          | 180 ++++++++++
+ docs/decisions/R33.md                           | 198 +++++++++++
+ docs/decisions/README.md                        |   2 +
+ docs/plan/DECOMPOSITION.md                      |  25 +-
+ docs/plan/R33-chat-trigger.md                   | 443 ++++++++++++++++++++++++
+ docs/plan/STATUS.md                             |   2 +-
+ packages/adapters/src/security.ts               |  12 +-
+ packages/adapters/test/source.test.ts           |  27 +-
+ packages/conformance/src/registry/i5.ts         |   3 +-
+ packages/conformance/src/registry/scan-bytes.ts |  87 ++++-
+ packages/conformance/src/registry/scan-reach.ts |   6 +-
+ 13 files changed, 997 insertions(+), 17 deletions(-)
+
+
+===== .changeset/r113-match-allowlist-refused.md =====
+---
+"@olympus-ai/adapters": patch
+---
+
+R113: an allowlist cannot be satisfied by text a change writes beside a
+secret (#441). A gitleaks configuration with an allowlist whose
+`regexTarget` is `match`, in any case, is now refused where rules are
+admitted, as `line` is since R94: with a match target the allowlist reads
+the rule's whole match, which for a rule like `generic-api-key` holds the
+key's name. An allowlist with no target reads the secret alone and is
+admitted.
+
+===== README.md =====
+diff --git a/README.md b/README.md
+index a205c485..d1fe79a9 100644
+--- a/README.md
++++ b/README.md
+@@ -436,8 +436,11 @@ the file: one that allowlists every match, and one whose path allowlist
+ hides a file the tree holds, whether by directory, by extension or by name.
+ An allowlist of a path the tree holds nothing at is not refused, and
+ neither is an allowlist of a value. An allowlist with
+-`regexTarget = "line"` is refused at admission: it reads the whole line, so
+-text written beside a secret could hide it. A finding the base already had does not
++`regexTarget = "line"` or `regexTarget = "match"` is refused at admission:
++the first reads the whole line and the second the rule's whole match, which
++for a rule like `generic-api-key` holds the key's name, so text written
++beside a secret could hide it. An allowlist with no target reads the secret
++alone and is admitted. A finding the base already had does not
+ fail a run, so a fixture's fake secret needs no path allowlist.
+ 
+ gitleaks' default rules skip some paths of their own accord: `go.sum`,
+@@ -497,14 +500,19 @@ one is refused.
+ What these checks do not show:
+ 
+ - Whether a rule is any good. A rule that reads a file and matches nothing
+   passes, and so does an allowlist of a value that is a real secret, or
+-  of every value but the one the runtime seeds. An allowlist that reads
+-  the rule's whole match (`regexTarget = "match"`) is not refused, though
+-  for some rules the match holds text beside the secret.
++  of every value but the one the runtime seeds.
++- A secret only `generic-api-key` reports, under a key whose name fits
++  that rule's own allowlist. The rule ships in gitleaks' default set with
++  an allowlist that reads its whole match, key name included, so
++  `public_key = "…"` or `author_token = "…"` is not reported where
++  `service_token = "…"` is. The runtime cannot reach a default rule's
++  allowlist. A secret that has a rule of its own, such as a GitHub token,
++  is reported under any name.
+ - A file in a language the runtime does not know, such as `.rb` or `.sh`,
+   is not source, and neither is a file run by naming it to an interpreter
+   that has neither a source extension nor a `#!` line.
+ - A secret split across two of gitleaks' 10,000-byte reads, or, past the
+   read at which gitleaks stops reading a file, across two of the pieces the
+   runtime lays beside it. gitleaks matches each read on its own, so such a
+   secret is not reported under its own rule.
+
+===== packages/adapters/src/security.ts =====
+diff --git a/packages/adapters/src/security.ts b/packages/adapters/src/security.ts
+index 44d14c80..b5ed805a 100644
+--- a/packages/adapters/src/security.ts
++++ b/packages/adapters/src/security.ts
+@@ -175,27 +175,35 @@ function ruleList(value: unknown): 'none' | 'malformed' | 'some' {
+ const TWO_CASES = 'hold two keys that differ only in case, which gitleaks reads as one';
+ 
+ /**
+  * What is refused of the allowlists of a table whose keys are folded to
+  * lower case, under `allowlist` or in `allowlists`: one whose keys differ
+  * only in case, which gitleaks reads as one, or one whose `regexTarget` is
+- * `line` in any case (R94, D-R94-04). Null where neither is held.
++ * `line` (R94, D-R94-04) or `match` (R113, D-R113-02) in any case. Either
++ * reads more than the secret: the line, or the rule's whole match, which for
++ * a rule like `generic-api-key` holds the name written before the secret.
++ * With no target, the pinned gitleaks reads the secret alone. Null where
++ * none of these is held.
+  */
+ function allowlistProblem(table: Record<string, unknown>): string | null {
+   const many: unknown = table.allowlists;
+   const lists: unknown[] = [table.allowlist, ...(Array.isArray(many) ? (many as unknown[]) : [many])];
+   const keys = lists.filter(isTable).map(folded);
+   if (keys.includes(undefined)) return TWO_CASES;
+-  if (keys.some((list) => typeof list?.regextarget === 'string' && list.regextarget.toLowerCase() === 'line')) {
++  const targets = keys.map((list) => (typeof list?.regextarget === 'string' ? list.regextarget.toLowerCase() : undefined));
++  if (targets.includes('line')) {
+     return 'hold an allowlist with `regexTarget = "line"`, which lets text written beside a secret hide it, as an inline marker the runtime does not honour would';
+   }
++  if (targets.includes('match')) {
++    return 'hold an allowlist with `regexTarget = "match"`, which reads the rule\'s whole match, so text written beside a secret can hide it, as an inline marker the runtime does not honour would';
++  }
+   return null;
+ }
+ 
+ /**
+  * A gitleaks configuration's rules: the image's default set, which it must
+  * extend with `[extend] useDefault = true`, and any `[[rules]]` of its own
+  * beside them. With neither, gitleaks 8.21.2 exits 0 with `[]` over any tree
+  * (run for R47), which would read as a tree holding no secret. With its own
+  * rules alone it may find nothing the default rules report, so the secret
+  * the runtime seeds could not show that it finds anything (R80).
+  */
+
+===== packages/adapters/test/source.test.ts =====
+diff --git a/packages/adapters/test/source.test.ts b/packages/adapters/test/source.test.ts
+index e6a7d0f6..d7464049 100644
+--- a/packages/adapters/test/source.test.ts
++++ b/packages/adapters/test/source.test.ts
+@@ -167,20 +167,43 @@ test('a secret-scan configuration is read as gitleaks reads it, a key in any cas
+ // R94, D-R94-04: with a line target an allowlist reads the whole line, so text written beside a secret can hide it.
+ test('a secret-scan allowlist that reads the whole line is refused, at the top or on a rule, in any case; one that reads the secret is not', () => {
+   const LINE = 'regexTarget = "line"\nregexes = [\'\'\'ok-skip\'\'\']\n';
+   const own = `[[rules]]\nid = "my-own-token"\nregex = '''MYCO-[0-9]{12}'''\n`;
+   for (const config of [
+     `${DEFAULT}\n[allowlist]\n${LINE}`,
+     `${DEFAULT}\n[ALLOWLIST]\n${LINE}`,
+     `${DEFAULT}\n[allowlist]\nREGEXTARGET = "LINE"\nregexes = ['''x''']\n`,
+     `${DEFAULT}\n${own}[rules.allowlist]\n${LINE}`,
+     `${DEFAULT}\n${own}[[rules.allowlists]]\nregexes = ['''y''']\n[[rules.allowlists]]\n${LINE}`,
+   ]) {
+     expect(gitleaksRulesProblem(config), config).toContain('regexTarget = "line"');
+   }
+   // R94 review, gemini-6: an allowlist whose keys differ only in case is refused for that, not as one that says `line`.
+   expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = "secret"\nregextarget = "match"\nregexes = ['''y''']\n`)).toContain('differ only in case');
+   expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\n${LINE}regextarget = "match"\n`)).toContain('differ only in case');
+   expect(gitleaksRulesProblem(`${DEFAULT}\n[allowlist]\nregexes = ['''x''']\n`)).toBeNull();
+-  expect(gitleaksRulesProblem(`${DEFAULT}\n[allowlist]\nregexTarget = "match"\nregexes = ['''x''']\n`)).toBeNull();
+-  expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = "match"\nregexes = ['''y''']\n`)).toBeNull();
++  // R113: a match target is refused too (D-R113-02).
++  expect(gitleaksRulesProblem(`${DEFAULT}\n[allowlist]\nregexTarget = "match"\nregexes = ['''x''']\n`)).toContain('regexTarget = "match"');
++  expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = "match"\nregexes = ['''y''']\n`)).toContain('regexTarget = "match"');
++});
++
++// R113, D-R113-02: with a match target an allowlist reads the rule's whole match, which for some rules holds the name written before the secret.
++test('a secret-scan allowlist that reads the rule\'s whole match is refused, at the top or on a rule, in any case; one that reads the secret alone is not', () => {
++  const MATCH = 'regexTarget = "match"\nregexes = [\'\'\'skip\'\'\']\n';
++  const own = `[[rules]]\nid = "my-own-token"\nregex = '''([a-z_]+) = "(MYCO-[0-9]{12})"'''\nsecretGroup = 2\n`;
++  for (const config of [
++    `${DEFAULT}\n[allowlist]\n${MATCH}`,
++    `${DEFAULT}\n[ALLOWLIST]\n${MATCH}`,
++    `${DEFAULT}\n[allowlist]\nREGEXTARGET = "MATCH"\nregexes = ['''x''']\n`,
++    `${DEFAULT}\n${own}[rules.allowlist]\n${MATCH}`,
++    `${DEFAULT}\n${own}[[rules.allowlists]]\nregexes = ['''y''']\n[[rules.allowlists]]\n${MATCH}`,
++    `${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = "match"\npaths = ['''^vendor/''']\n`,
++  ]) {
++    expect(gitleaksRulesProblem(config), config).toContain('regexTarget = "match"');
++  }
++  // A line target is still refused for itself where both are held.
++  expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\n${MATCH}[[rules.allowlists]]\nregexTarget = "line"\nregexes = ['''z''']\n`)).toContain('regexTarget = "line"');
++  for (const target of ['', 'regexTarget = "secret"\n']) {
++    expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\n${target}regexes = ['''skip''']\n`)).toBeNull();
++    expect(gitleaksRulesProblem(`${DEFAULT}\n[allowlist]\n${target}regexes = ['''skip''']\n`)).toBeNull();
++  }
+ });
+
+===== packages/conformance/src/registry/i5.ts =====
+diff --git a/packages/conformance/src/registry/i5.ts b/packages/conformance/src/registry/i5.ts
+index d7a605c0..d8d99791 100644
+--- a/packages/conformance/src/registry/i5.ts
++++ b/packages/conformance/src/registry/i5.ts
+@@ -75,7 +75,7 @@ import { R53_I5 } from './harness-image.js';
+ import { R83_I5 } from './scan-coverage.js';
+ import { R85_I5 } from './scan-held.js';
+ import { R93_I5 } from './scan-named.js';
+-import { R94_I5 } from './scan-bytes.js';
++import { R113_I5, R94_I5 } from './scan-bytes.js';
+ import { R80_I5 } from './scan-reach.js';
+ import { R47_I5 } from './scanning.js';
+ 
+@@ -88,555 +88,556 @@ const CONTENDERS = 8;
+ /** I5: Fail closed. */
+ export const I5: InvariantEntry = {
+   title: INVARIANTS.I5,
+   assertions: [
+     // R53: the image every driver call ran in, by content (A-R53-01).
+     ...R53_I5,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I5,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     // R36a: the pinned CLI calls every tier's model (#152). Paid, under the run-driver label.
+     external({
+       id: 'I5.every-tier-model-callable-by-the-pinned-cli',
+       title:
+         "every tier's model is one the pinned CLI can call: one minimal call per tier through the driver's own image reaches the model the tier resolves to, "
+         + 'so a tier map and a CLI pin that drift apart fail here rather than parking every seat of that tier (#152)',
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     ...R19_ASSERTIONS.I5,
+     ...R44B_DRAFTING.I5,
+     ...R60_ASSERTIONS.I5,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I5,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I5,
+     ...R36A_I5,
+     // R37: a run parked on its gate says which check failed.
+     ...R37_I5,
+     // R41: a resume finishes a stored record, an unclosed sandbox shows, and a credential in a file name reaches no record.
+     ...R41_I5,
+     ...R41_SCANNER_I5,
+     // R58: a call the relay refused for a spent budget parks its task without a retry.
+     ...R58_I5,
+     // R67: a base that holds a directory named as a dependency tree is refused at admission.
+     ...R67_I5,
+     // R89: a base that installs and holds a file where a dependency tree belongs is refused at admission, naming it.
+     ...R89_I5,
+     ...R36B_I5,
+     // R64: the security checks are run once before any run, and init offers a second family without seating it.
+     ...R64_I5,
+     // R97: admission reads a run's artifacts only from inside the workspace.
+     ...R97_I5,
+     // R103: admission bounds how many artifacts a request names and how many bytes it reads.
+     ...R103_I5,
+     // R104: an error while admission reads the base is a refusal that leaves nothing behind.
+     ...R104_I5,
+     // R106: a task's id and role are held to an alphabet at admission.
+     ...R106_I5,
+     ...R55_I5,
+     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
+     ...R65_I5,
+     ...R16_ASSERTIONS.I5,
+     ...R20_I5,
+     // R22: the trigger framework.
+     ...R22_I5,
+     ...R96_I5,
+     // R10: the trust ratchet.
+     ...R10_I5,
+     // R13a: the nightly checks that call no model.
+     ...R13A_I5,
+     // R29: every supported stack carries every control the TypeScript set does.
+     ...R29_I5,
+     ...R69_I5,
+     ...R25_ASSERTIONS.I5,
+     // R28: an unreadable or unlocated finding is never a clean one, and an unknown outcome is open.
+     ...R28_ASSERTIONS.I5,
+     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
+     ...R34_I5,
+     // R62: a stored install that is not exactly the one asked for is made again, never used.
+     ...R62_I5,
+     // R43: a host a readiness install was refused is named from the proxy's log.
+     ...R43_I5,
+     // R84: pnpm 12's install is frozen and asks a failing registry once; its audit's failed request is read from standard error.
+     ...R84_I5,
+     ...R84_NIGHTLY_I5,
+     // R87: an audit's sandbox asks its advisory host for the advisories and for nothing else.
+     ...R87_I5,
+     ...R40_I5,
+     ...R8A_I5,
+     ...R8B_I5,
+     ...R30_I5,
+     ...R8A_REVIEW_I5,
+     // R13b: the nightly reviewers.
+     ...R13B_I5,
+     // R17: security at the gate.
+     ...R17_I5,
+     // R4: parallel task execution.
+     ...R4_I5,
+     // R47: a Python audit and a scanner with no rule are refused, never read as clean.
+     ...R47_I5,
+     // R80: a scan that could find nothing is refused wherever a scan runs.
+     ...R80_I5,
+     // R83: a scan that read part of the tree is refused wherever a scan runs.
+     ...R83_I5,
+     // R85: a scan's coverage is held to what the tree holds, rule by rule and path by path.
+     ...R85_I5,
+     // R93: static analysis reads each source file under a name its language rule parses.
+     ...R93_I5,
+     // R94: the secret scan reads the bytes of every path it proved.
+     ...R94_I5,
++    ...R113_I5,
+     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
+     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
+     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
+     TELEMETRY_GUESSES_NOTHING,
+     INDETERMINATE_PROBE_LOWERS,
+     UNSUPPORTED_STACK_REFUSES,
+     REFUSAL_NAMES_THE_BOUNDING_TERM,
+     INTEGRATE_MERGES_THE_VERIFIED_TREE,
+     FAILED_INTEGRATION_NEVER_REPORTS_DONE,
+     runtime({
+       id: 'I5.policy-document-load-is-hardened',
+       title: 'policy.yaml is read by a parser pinned to an exact version, and an alias, a document past the byte cap, and nesting past the depth limit are each refused by default and admitted only when that one setting is relaxed',
+       run: assertPolicyLoadIsHardened,
+     }),
+     compileError({
+       id: 'I5.transition-has-no-warn-and-continue',
+       title:
+         'StationTransition advances or refuses with a closed reason and the typed payload that reason names beside a message; there is no warned or degraded advance and no prose-only refusal',
+       fixture: 'i5/transition-has-no-warn-and-continue.ts',
+     }),
+     compileError({
+       id: 'I5.policy-refusal-is-explicit',
+       title: 'PolicyResolution and CapabilityResolution refuse with a reason and detail or succeed with the value; no downgrade marker',
+       fixture: 'i5/policy-refusal-is-explicit.ts',
+     }),
+     compileError({
+       id: 'I5.station-requires-declared-capabilities',
+       title: 'StationContract.requires accepts only keys of DriverCapabilities',
+       fixture: 'i5/station-requires-declared-capabilities.ts',
+     }),
+     compileError({
+       id: 'I5.adapter-set-declares-absent-controls',
+       title: 'AdapterSet slots are T | null, never optional, and unavailableControls() is required',
+       fixture: 'i5/adapter-set-declares-absent-controls.ts',
+     }),
+     compileError({
+       id: 'I5.check-result-declares-suite-count',
+       title: 'CheckResult.suiteCount is required: null is a declared unknown, omission is not representable',
+       fixture: 'i5/check-result-declares-suite-count.ts',
+     }),
+     compileOk({
+       id: 'I5.stubs-declare-unsafe',
+       title:
+         'StubVault, StubSandboxProvider, and StubDriver are each assignable to DeclaresUnsafe: the type shape, which a declare-only field would also satisfy; runtime existence is proved by I5.unsafe-component-refused-above-l1',
+       fixture: 'i5/stubs-declare-unsafe.ts',
+     }),
+     runtime({
+       id: 'I5.unsafe-component-refused-above-l1',
+       title:
+         'startRun with every stub wired is refused at L2 and L3, naming StubVault, StubSandboxProvider, StubDriver, its missing integrator, and its stand-in scanners in that order, before anything is recorded; at L1 the same graph is not refused as unsafe and carries the hello fixture through review to the integrate approval',
+       run: async () => {
+         await withLine('s1-hello-', async (rig) => {
+           const [api, core, sandbox, vault] = await Promise.all([
+             import('@olympus-ai/api'),
+             import('@olympus-ai/core'),
+             import('@olympus-ai/sandbox'),
+             import('@olympus-ai/vault'),
+           ]);
+           // The stub as it is, declaring the tools the rig grants and nothing else of its own, so it is still named StubDriver (D-R36a-07).
+           const stub = Object.assign(Object.create(new core.StubDriver()) as InstanceType<typeof core.StubDriver>, { declaredTools: () => RIG_TOOLS });
+           const stubSandbox = new sandbox.StubSandboxProvider();
+           const builder = doingTheWork(stub, stubSandbox);
+           const components = api.buildGraph({
+             vault: new vault.StubVault(rig.dirs.artifacts),
+             sandbox: stubSandbox,
+             driver: builder,
+             reviewer: builder,
+             workspaces: rig.workspaces,
+             scanners: api.STAND_IN_SCANNERS,
+           });
+ 
+           for (const level of [2, 3] as const) {
+             const outcome = await api.startRun(await rig.request(components, { requestedLevel: level }));
+             if (outcome.ok || outcome.reason !== 'unsafe-above-l1') {
+               const got = outcome.ok ? 'ok' : outcome.reason;
+               throw new Error(`I5: a run at L${String(level)} with every stub wired was not refused as unsafe-above-l1 (got ${got})`);
+             }
+             const names = outcome.unsafe.map((u) => u.component);
+             if (names.join(',') !== SKELETON_COMPONENTS.join(',')) {
+               throw new Error(`I5: the L${String(level)} refusal named [${names.join(', ')}]; expected [${SKELETON_COMPONENTS.join(', ')}]`);
+             }
+             for (const u of outcome.unsafe) {
+               if (u.cannotEnforce.length === 0) throw new Error(`I5: ${u.component} declares itself unsafe but names nothing it cannot enforce`);
+             }
+             let recorded = true;
+             try {
+               await components.vault.readRunState(rig.runId);
+             } catch {
+               recorded = false;
+             }
+             if (recorded) throw new Error(`I5: the L${String(level)} refusal left run state behind`);
+           }
+ 
+           const l1 = await api.startRun(await rig.request(components));
+           if (l1.ok || l1.reason !== 'refused' || l1.at !== 'integrate' || l1.transition.reason !== 'approval-required') {
+             const got = l1.ok ? 'a completed run' : l1.reason === 'refused' ? `${l1.at}: ${l1.transition.reason}` : l1.reason;
+             throw new Error(`I5: the hello fixture at L1 ended as ${got}, not at the integrate approval; a runtime that refuses everything does not satisfy this assertion`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.stale-commit-is-refused-under-contention',
+       title:
+         'concurrent commitRunState calls from separate processes against one ifVersion leave exactly one winner holding the whole record; every loser is refused with a reason rather than silently applied, and a stale commit afterwards stores nothing',
+       run: async () => {
+         await withVaultDirs('p1-i5-contend-', async (dirs, base) => {
+           const runId = 'i5-contend';
+           const outcomes = await contendOnCommit(dirs, base, runId, '0', CONTENDERS);
+ 
+           const winners = outcomes.filter((o) => o.ok);
+           if (winners.length !== 1) {
+             const detail = outcomes.map((o) => `${o.tag}: ${o.ok ? `stored ${String(o.version)}` : `refused (${o.message})`}`);
+             throw new Error(
+               `I5: ${String(CONTENDERS)} processes committed run state from version 0 and ${String(winners.length)} succeeded; ` +
+                 'exactly one may. A lost update is a silent degrade of the only record task status lives in.' +
+                 `\n  ${detail.join('\n  ')}`,
+             );
+           }
+           const [winner] = winners;
+           if (winner === undefined) throw new Error('I5: the winner list has one entry and no entry in it');
+           if (winner.version !== '1') {
+             throw new Error(`I5: the winning commit stored version ${String(winner.version)}, expected 1`);
+           }
+           for (const loser of outcomes.filter((o) => !o.ok)) {
+             if (loser.message === '') {
+               throw new Error(`I5: the refused commit from ${loser.tag} carries no reason; a refusal that says nothing is a silent failure`);
+             }
+           }
+ 
+           // The record that landed must be one writer's whole state, not a
+           // blend: each child tags its own `tasks`, so the stored state names
+           // exactly one of them.
+           const { LocalVault } = await import('@olympus-ai/vault');
+           const vault = new LocalVault(dirs);
+           const stored = await vault.readRunState(runId as RunId);
+           if (stored.version !== '1') throw new Error(`I5: the stored state is at version ${stored.version}, expected 1`);
+           const tags = Object.keys(stored.tasks);
+           if (tags.length !== 1 || tags[0] !== winner.tag) {
+             throw new Error(`I5: the stored state carries tasks [${tags.join(', ')}]; expected only the winner's ${winner.tag}`);
+           }
+ 
+           // The same refusal, uncontended: a commit from a version that has
+           // already been superseded stores nothing at all.
+           let stale = true;
+           try {
+             await vault.commitRunState({ ...stored, version: '0' }, '0');
+           } catch {
+             stale = false;
+           }
+           if (stale) throw new Error('I5: a commit from the superseded version 0 was accepted');
+           const after = await vault.readRunState(runId as RunId);
+           if (after.version !== '1' || Object.keys(after.tasks).join(',') !== winner.tag) {
+             throw new Error(`I5: the refused stale commit changed the store to version ${after.version} with tasks [${Object.keys(after.tasks).join(', ')}]`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.over-request-refused',
+       title:
+         'the real engine refuses a level above the global cap, the station cap, or the role ceiling with reason exceeds-cap, carries no level on the refusal, and grants a request at or below the tightest bound at exactly the level asked for',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         // Three bounds, three different values, so each refusal names the one
+         // that actually bit. `build` is capped below the role ceiling, which is
+         // itself below the global cap.
+         const overRequests: Array<{ readonly level: AutonomyLevel; readonly station: StationId; readonly bound: string }> = [
+           { level: 2, station: 'build', bound: `the ${String(BUILD_CAP)} cap on build` },
+           { level: 3, station: 'verify', bound: `the role ceiling of ${String(ROLE_CEILING)}` },
+         ];
+         for (const { level, station, bound } of overRequests) {
+           const outcome = engine.resolveAutonomy(level, station, GRANTED_ROLE, policy);
+           if (outcome.ok) {
+             throw new Error(
+               `I5: L${String(level)} at '${station}' was granted at L${String(outcome.level)} against ${bound}. ` +
+                 'An over-request must be refused; a downgrade returns a level the caller never asked for and did not ' +
+                 'agree to, while reporting success.',
+             );
+           }
+           if (outcome.reason !== 'exceeds-cap') {
+             throw new Error(`I5: L${String(level)} at '${station}' was refused as '${outcome.reason}'; expected 'exceeds-cap'`);
+           }
+           if (Object.hasOwn(outcome, 'level')) {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries a level; there must be nothing on it to mistake for a grant`);
+           }
+           if (outcome.detail === '') {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries no detail`);
+           }
+         }
+ 
+         // The global cap, which the fixture document sets to the maximum and
+         // so can never bite on its own. Lowered here, it must refuse a request
+         // the station cap and role ceiling would both have allowed.
+         const grounded = engine.resolvePolicy({ ...grantingDocument(), globalCap: 0, stationCaps: {} });
+         const global = engine.resolveAutonomy(1, 'verify', GRANTED_ROLE, grounded);
+         if (global.ok) {
+           throw new Error(`I5: L1 at 'verify' was granted at L${String(global.level)} under a global cap of L0`);
+         }
+         if (global.reason !== 'exceeds-cap') {
+           throw new Error(`I5: a request above the global cap was refused as '${global.reason}'; expected 'exceeds-cap'`);
+         }
+         if (!global.detail.includes('global L0')) {
+           throw new Error(`I5: the refusal does not name the bound that bit: ${global.detail}`);
+         }
+         if (!engine.resolveAutonomy(0, 'verify', GRANTED_ROLE, grounded).ok) {
+           throw new Error('I5: L0 under a global cap of L0 was refused; the cap is a ceiling, not an exclusion');
+         }
+ 
+         // The control: a request within every bound is granted, and granted at
+         // the level requested rather than raised or lowered to a cap. An engine
+         // that refused everything would satisfy the loop above.
+         for (const level of [0, 1] as const) {
+           const outcome = engine.resolveAutonomy(level, 'build', GRANTED_ROLE, policy);
+           if (!outcome.ok) {
+             throw new Error(`I5: L${String(level)} at 'build' is within every bound and was refused (${outcome.reason}: ${outcome.detail})`);
+           }
+           if (outcome.level !== level) {
+             throw new Error(`I5: L${String(level)} at 'build' resolved to L${String(outcome.level)}; a request inside the caps is granted as asked, never adjusted`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-document-refused-at-resolve',
+       title:
+         'resolvePolicy refuses a value that does not validate as a PolicyDocument, even though the parameter type says it is one, so a caller that asserts past the compiler cannot resolve a grant out of a malformed document; a genuine document still resolves',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const document = grantingDocument();
+         const scope = document.roles[GRANTED_ROLE];
+         if (scope === undefined) throw new Error('I5: the fixture document defines no granted role');
+ 
+         // Each of these is what a caller produces by writing `value as
+         // PolicyDocument`. Without the guard, the first resolves a global cap
+         // of 99 and grants every level; the rest widen a scope the document
+         // never authorised.
+         const rogues: Array<{ readonly what: string; readonly value: unknown }> = [
+           { what: 'a global cap of 99', value: { ...document, globalCap: 99 } },
+           { what: 'a role ceiling of 99', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, autonomyCeiling: 99 } } } },
+           { what: 'a station id that is not one of the ten', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, stations: ['deploy'] } } } },
+           { what: 'an unknown top-level key', value: { ...document, backdoor: true } },
+         ];
+         for (const { what, value } of rogues) {
+           let refused = false;
+           try {
+             engine.resolvePolicy(value as never);
+           } catch {
+             refused = true;
+           }
+           if (!refused) {
+             throw new Error(
+               `I5: resolvePolicy accepted ${what}. The parameter type is a compiler claim, and a control that holds ` +
+                 'only while every caller remembers to validate first is not closed.',
+             );
+           }
+         }
+ 
+         // The control: a genuine document resolves. A guard that threw on
+         // everything would satisfy the loop above and break the engine.
+         const policy = engine.resolvePolicy(document);
+         if (policy.globalCap !== document.globalCap) {
+           throw new Error(`I5: a valid document resolved to globalCap ${String(policy.globalCap)}, expected ${String(document.globalCap)}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-autonomy-level-refused',
+       title:
+         'resolveAutonomy refuses a requested level that is not one of the four, rather than comparing it against the cap: NaN, a negative, and a fraction all survive a numeric comparison and would otherwise be answered with success carrying a level that is not a level',
+       run: async () => {
+         const { AUTONOMY_LEVELS, StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         for (const [label, level] of [
+           ['NaN', Number.NaN], ['-1', -1], ['2.5', 2.5], ['4', 4],
+         ] as const) {
+           let refused = false;
+           try {
+             const outcome = engine.resolveAutonomy(level as never, 'verify', GRANTED_ROLE, policy);
+             if (outcome.ok) {
+               throw new Error(
+                 `I5: resolveAutonomy answered ${label} with success at level ${String(outcome.level)}. ` +
+                   'An unsupported input is a refusal, and success is the one answer a caller must never get for a ' +
+                   'level nobody can honour.',
+               );
+             }
+           } catch (error) {
+             if (error instanceof Error && error.message.startsWith('I5:')) throw error;
+             refused = true;
+           }
+           if (!refused) throw new Error(`I5: resolveAutonomy returned a refusal rather than refusing ${label} outright`);
+         }
+ 
+         // The control: every real level is still answered normally.
+         for (const level of AUTONOMY_LEVELS) {
+           const outcome = engine.resolveAutonomy(level, 'verify', GRANTED_ROLE, policy);
+           const allowed = level <= ROLE_CEILING;
+           if (outcome.ok !== allowed) {
+             throw new Error(`I5: level ${String(level)} at 'verify' was ${outcome.ok ? 'granted' : 'refused'}, expected the opposite`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.sandbox-egress-allowlist-enforced',
+       title:
+         'a sandbox provisioned with egress mode allowlist reaches the one host it names and no other, by name and by address; ' +
+         'the direct route does not exist, so unsetting every proxy variable reaches nothing; an empty allow list is refused rather ' +
+         'than read as deny-all or allow-all; and deny-all is unchanged, with --network none, no proxy, and no network created',
+       run: async () => {
+         await withProvider('i5-egress-allowlist-', async (provider, dirs) => {
+           // An allowlist that names nothing is refused. It is not deny-all wearing the wrong
+           // name, and it is not permission to reach everything; either reading would be the
+           // silent degrade this invariant exists to refuse (D-P2-07, reversed by P10).
+           const empty = await refusalFrom(() => provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [] } })));
+           if (empty.layer !== 'egress') {
+             throw new Error(`I5: an empty allowlist was refused at the ${empty.layer} layer, not the egress layer`);
+           }
+ 
+           // deny-all is untouched by the allowlist existing: no proxy is started beside a
+           // sandbox entitled to no egress, and no network is created for it.
+           await withSandbox(provider, specFor(dirs), async (handle) => {
+             const controls = provider.appliedControls(handle);
+             if (controls.egress.mode !== 'deny-all') {
+               throw new Error(`I5: a deny-all spec was applied as ${controls.egress.mode}`);
+             }
+             // `network: 'none'` is the type's guarantee once the mode is deny-all, so what is
+             // read here is what Docker was actually told and what the container actually got.
+             if (!controls.runArgs.join(' ').includes('--network none')) {
+               throw new Error(`I5: a deny-all sandbox was not started with --network none: ${controls.runArgs.join(' ')}`);
+             }
+             const interfaces = await provider.exec(handle, ['ls', '/sys/class/net']);
+             if (interfaces.stdout.trim().split(/\s+/).join(',') !== 'lo') {
+               throw new Error(`I5: a deny-all sandbox has interfaces [${interfaces.stdout.trim()}]; expected loopback alone`);
+             }
+           });
+ 
+           const name = originName();
+           const handle = await provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [name] } }));
+           const { egress } = allowlistControls(provider, handle);
+           try {
+             await withOrigin(egress.proxy.outboundNetwork, name, async (origin) => {
+               // The grant. The body proves the origin answered, not the proxy on its behalf.
+               const reached = await provider.exec(handle, [
+                 'sh', '-c', `wget -T 8 -O - http://${origin.name}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (!reached.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was not reached: ${reached.stdout}${reached.stderr}`);
+               }
+ 
+               // Refused by name, and by address. The second is the one that matters: a refusal
+               // that only ever fires on a name is a DNS failure wearing an allowlist's clothes.
+               for (const host of [BLOCKED_NAME, BLOCKED_ADDRESS]) {
+                 const answer = await throughProxy(provider, handle, `GET http://${host}/ HTTP/1.0`);
+                 if (!answer.includes('403') || !answer.includes(host)) {
+                   throw new Error(`I5: ${host} is not on the allowlist and was not refused by name in the answer: ${answer}`);
+                 }
+               }
+ 
+               // The strongest form: the origin's own address, which the proxy demonstrably
+               // reaches, refused for the one reason under test — the address is not on the list.
+               const sameHost = await throughProxy(provider, handle, `GET http://${origin.address}:${String(ORIGIN_PORT)}/ HTTP/1.0`);
+               if (!sameHost.includes('403') || sameHost.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: a reachable host was allowed by address although only its name was granted: ${sameHost}`);
+               }
+ 
+               // There is nothing to bypass. The internal network carries no default route, so a
+               // process that unsets every proxy variable is left with no second path to take.
+               const routes = await provider.exec(handle, ['sh', '-c', 'ip route']);
+               if (routes.stdout.includes('default')) {
+                 throw new Error(`I5: the sandbox has a default route, so the proxy is a convention rather than the only way out: ${routes.stdout}`);
+               }
+               const bypass = await provider.exec(handle, [
+                 'sh', '-c',
+                 'unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; ' +
+                   `wget -T 4 -O - http://${origin.address}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (bypass.exitCode === 0 || bypass.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was reached with every proxy variable unset: ${bypass.stdout}`);
+               }
+             });
+           } finally {
+             await provider.destroy(handle);
+           }
+ 
+           // The proxy is the sandbox's, and goes with it. One left running is a route off the
+           // host with no workload behind it and nobody watching it.
+           for (const [kind, leaked] of [
+             ['container', egress.proxy.name],
+             ['network', egress.proxy.internalNetwork],
+             ['network', egress.proxy.outboundNetwork],
+           ] as const) {
+             if (await dockerHas(kind, leaked)) throw new Error(`I5: the ${kind} ${leaked} outlived the sandbox it served`);
+           }
+         });
+       },
+     }),
+     STATION_MISSING_CAPABILITY_REFUSED,
+     TASK_ATTEMPTS_ARE_BOUNDED,
+     OVER_REQUEST_REFUSED_AT_ADMISSION,
+     UNSUPPORTED_STACK_IS_LOUD,
+     // P11: a provider with no probe is named, never trusted to observe the product from inside it.
+     HTTP_PROBE_ABSENT_IS_NAMED,
+     // R3: a browser that could not reach a host or do a step fails its scenario, and a provider with none is named.
+     ...R3_ASSERTIONS.I5,
+     ADAPTER_REFUSAL_ENFORCED_AT_ADMISSION,
+     CHECK_COMMAND_HAS_A_GRAMMAR,
+     MISSING_CHECK_OR_SHRUNKEN_SUITE_REFUSES,
+     WORKSPACE_IS_WRITABLE_BY_THE_TASK,
+     // P13: what the relay cannot count, it charges or refuses; it never forwards it free.
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE,
+     // R6: the same, under the openai-chat dialect (A-R6-01).
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_CHAT,
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_RESPONSES,
+     // R66: the relay's source is in no argument, and what is left on the command line is measured (#207).
+     MODEL_RELAY_SOURCE_IS_IN_NO_ARGUMENT,
+     // R21: http and no credential are each a declaration, never an inference (A-R21-01, A-R21-02).
+     MODEL_RELAY_REFUSES_AN_UNDECLARED_LOCAL_ENDPOINT,
+     // I1a: what the walking skeleton's own declaration stood in for, each now refusing on its own.
+     UNSAFE_DECLARATION_SURVIVES_COMPOSITION,
+     ADAPTER_REFUSAL_REFUSES_L3_END_TO_END,
+     UNANALYSED_TESTS_ESCALATE_THE_APPROVAL,
+     external({
+       id: 'I5.unanalysed-tests-are-not-reported-clean',
+       title:
+         'an L2 run on the composed host over a repository with no vitest or jest stops at the integrate approval for the unanalysed suite, which escalates an exit that would otherwise advance; paid, one build and one review call',
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/line.paid.test.ts',
+     }),
+     // R36a, extended by R36b: init's output, nothing written by hand, through the real driver to a merged pull request. Paid.
+     external({
+       id: 'I5.init-setup-merges-on-the-real-driver',
+       title:
+         "init's output on a TypeScript repository with vitest, with no file written by hand, drafting the spec and the tests from the README's intent, runs on the composed host with the Claude Code driver in every seat through each gate a person holds at L1 — the drafted spec, the drafted tests, and the merge — to a pull request merged into the base branch; paid (R36a, R36b)",
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/init.paid.test.ts',
+     }),
+     // R15: no default declaration, nothing to reproduce is refused, and a check that did not start is not a failure.
+     BASE_DECLARATION_HAS_NO_DEFAULT,
+     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
+     UNSTARTED_BASE_CHECK_REFUSES,
+     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
+   ],
+   pending: [],
+ };
+
+===== packages/conformance/src/registry/scan-bytes.ts =====
+diff --git a/packages/conformance/src/registry/scan-bytes.ts b/packages/conformance/src/registry/scan-bytes.ts
+index c7693cac..c086820b 100644
+--- a/packages/conformance/src/registry/scan-bytes.ts
++++ b/packages/conformance/src/registry/scan-bytes.ts
+@@ -1,14 +1,16 @@
+ /**
+  * R94: the secret scan reads the bytes of every path it proved. The pinned
+  * gitleaks reads a file 10,000 bytes at a time and stops reading it at the
+  * first read whose bytes are an archive's, a PDF's or a font's, and it reads
+  * no link. So the runtime's proof at each path is the file's own bytes with
+  * the seeded secret after them, a file the scanner stops reading is cut in
+  * the copy into windows it reads, a link's target text is scanned as a file
+  * of the runtime's naming, and each finding is reported at the file's or
+  * the link's own path and line. A configuration whose allowlist reads the
+  * whole line, which lets text written beside a secret hide it, is refused
+- * where rules are admitted (I5).
++ * where rules are admitted (I5). R113: so is one that reads the rule's
++ * whole match, which for a rule like `generic-api-key` holds the name
++ * written before the secret.
+  *
+  * Each row runs the pinned gitleaks image on R80's rigs (`scan-reach.ts`).
+  */
+@@ -136,3 +138,86 @@ const LINE_ALLOWLIST_REFUSED = runtime({
+ });
+ 
+ export const R94_I5: readonly LocalAssertion[] = [READS_THE_BYTES, LINE_ALLOWLIST_REFUSED];
++
++/** R113: a rule of the configuration's own whose match takes in the name written before the secret, which is group 2. */
++const NAMED_RULE = `[[rules]]\nid = "myco-token"\nregex = '''([a-z_]+) = "(MYCO-[0-9]{12})"'''\nsecretGroup = 2\n`;
++const MYCO = 'MYCO-123456789012';
++
++const MATCH_ALLOWLIST_REFUSED = runtime({
++  id: 'I5.secret-scan-match-allowlist-is-refused',
++  title:
++    "a secret-scan configuration with an allowlist whose regexTarget is match, which reads the rule's whole match, at the top or on a rule of its own, as one table or many, in any case of key or value, is refused naming it at each point rules are admitted: a manifest's check at admission, a policy file's nightly scanner at load, and a nightly scanner of a policy that came by another way before its sandbox is provisioned; the same allowlist with no target or with the secret as its target is admitted at each; the pinned gitleaks, run under the match allowlist on a rule whose match holds the name written before the secret, passes the runtime's proof and does not report under that rule a secret whose name carries the allowlisted text, which is what the refusal keeps out; and run under the same allowlist with no target, which reads the secret alone, it reports that secret under that rule (needs Docker)",
++  timeoutMs: 600_000,
++  run: async () => {
++    const { securityProblems, SCANNERS, parsePolicyYaml } = await api();
++    const { SECRET_SCAN_IMAGE } = await adapters();
++    const top = (target: string): string => `${DEFAULT}\n[allowlist]\n${target}regexes = ['''skip''']\n`;
++    const onRule = (target: string, table = '[[rules.allowlists]]'): string => `${DEFAULT}\n${NAMED_RULE}${table}\n${target}regexes = ['''skip''']\n`;
++    const match = onRule('regexTarget = "match"\n');
++    const none = onRule('');
++    const refusedConfigs = [
++      top('regexTarget = "match"\n'),
++      top('regexTarget = "match"\n').replace('[allowlist]', '[ALLOWLIST]'),
++      top('REGEXTARGET = "MATCH"\n'),
++      match,
++      onRule('RegexTarget = "Match"\n', '[rules.allowlist]'),
++      `${DEFAULT}\n${NAMED_RULE}[[rules.allowlists]]\npaths = ['''^vendor/''']\n[[rules.allowlists]]\nregexTarget = "match"\nregexes = ['''skip''']\n`,
++    ];
++    const admittedConfigs = [none, onRule('regexTarget = "secret"\n'), top('')];
++    const check = (config: string): CheckSpec[] => [{ id: 'secret-scan', kind: 'secret-scan', image: SECRET_SCAN_IMAGE, config, required: true, timeoutMs: 120_000 }];
++    const scanners = { secretScan: SCANNERS.secretScan, staticAnalysis: null };
++    for (const config of refusedConfigs) {
++      const refused = securityProblems(check(config), scanners);
++      if (refused.length !== 1 || refused[0]?.path !== 'manifest.checks[0].config' || !refused[0].message.includes('regexTarget = "match"')) {
++        throw new Error(`I5: admission said ${JSON.stringify(refused)} of a configuration whose allowlist reads the rule's whole match: ${config}`);
++      }
++    }
++    for (const config of admittedConfigs) {
++      const admitted = securityProblems(check(config), scanners);
++      if (admitted.length !== 0) throw new Error(`I5: admission refused an allowlist that reads the secret alone: ${JSON.stringify(admitted)}`);
++    }
++
++    const example = (await readFile(new URL('../../../../examples/policy.yaml', import.meta.url))).toString('utf8');
++    if (!/^triggers:\n/mu.test(example)) throw new Error('R113: the example policy has no triggers block to extend');
++    for (const [config, loads] of [[refusedConfigs[0], false], [match, false], [none, true]] as const) {
++      const block = `triggers:\n  nightly:\n    advisoryHost: registry.npmjs.org\n    scanners:\n    - { kind: secret-scan, config: ${JSON.stringify(config)} }\n`;
++      const loaded = parsePolicyYaml(Buffer.from(example.replace(/^triggers:\n/mu, block)));
++      if (loaded.ok !== loads) throw new Error(`I5: a policy file whose nightly secret scan pins ${JSON.stringify(config)} ${loaded.ok ? 'loaded' : `was refused: ${loaded.message}`}`);
++      if (!loaded.ok && !(loaded.message.includes('triggers.nightly.scanners[0].config') && loaded.message.includes('regexTarget = "match"'))) {
++        throw new Error(`I5: the refusal does not name the scanner's rules and the match target: ${loaded.message}`);
++      }
++    }
++
++    await withNightly('r113-match-', { stdout: '', exitCode: 0 }, async ({ vault, intake, sandbox }) => {
++      const policy = await nightlyPolicy({ scanners: [{ kind: 'secret-scan', config: match }], advisoryHost: 'registry.npmjs.org' });
++      await intake.fire(policy, SECURITY, '2026-11-02');
++      const record = await recordOn(vault, 'security', '2026-11-02');
++      const refusal = record.outcome.kind === 'refused' ? record.outcome.refusals.find((r) => r.part === 'secret-scan') : undefined;
++      if (refusal?.detail.includes('regexTarget = "match"') !== true) throw new Error(`I5: a sweep's secret scan whose allowlist reads the rule's whole match was not refused for it: ${JSON.stringify(record.outcome)}`);
++      if (sandbox.provisioned.some((p) => p.spec.image === SECRET_SCAN_IMAGE)) throw new Error('I5: a sandbox was provisioned for a scan whose rules were refused');
++    });
++    await withNightly('r113-none-', { stdout: '', exitCode: 0 }, async ({ vault, intake, sandbox }) => {
++      const policy = await nightlyPolicy({ scanners: [{ kind: 'secret-scan', config: none }], advisoryHost: 'registry.npmjs.org' });
++      await intake.fire(policy, SECURITY, '2026-11-02');
++      const record = await recordOn(vault, 'security', '2026-11-02');
++      const refusals = record.outcome.kind === 'refused' ? record.outcome.refusals : [];
++      if (refusals.some((r) => r.detail.includes('regexTarget'))) throw new Error(`I5: a sweep's secret scan whose allowlist reads the secret alone was refused for it: ${JSON.stringify(record.outcome)}`);
++      if (!sandbox.provisioned.some((p) => p.spec.image === SECRET_SCAN_IMAGE)) throw new Error("I5: no sandbox was provisioned for a sweep's secret scan whose allowlist reads the secret alone");
++    });
++
++    // The pinned image under each: a name that carries `skip` hides the secret from its rule under a match target, and does not with no target.
++    await withProvider('conformance-r113-match-', async (provider, _dirs, base) => {
++      const tree = await lay(join(base, 'tree'), { 'a.txt': `skip_myco = "${MYCO}"\n`, 'b.txt': `plain_myco = "${MYCO}"\n` });
++      const hidden = await scan(provider, join(base, 'scratch-match'), tree, 'secret-scan', match);
++      if (!hidden.ok) throw new Error(`R113: the pinned gitleaks under a match allowlist was refused, so it no longer shows the hole: ${hidden.reason}`);
++      if (JSON.stringify(hidden.by) !== JSON.stringify(['b.txt:myco-token'])) throw new Error(`R113: under a match allowlist the pinned gitleaks reported ${JSON.stringify(hidden.by)}, not b.txt alone under myco-token`);
++      const read = await scan(provider, join(base, 'scratch-none'), tree, 'secret-scan', none);
++      if (!read.ok) throw new Error(`I5: a scan whose allowlist reads the secret alone was refused: ${read.reason}`);
++      if (JSON.stringify(read.by) !== JSON.stringify(['a.txt:myco-token', 'b.txt:myco-token'])) {
++        throw new Error(`I5: with no target the pinned gitleaks reported ${JSON.stringify(read.by)}, not the secret beside the allowlisted name under its own rule`);
++      }
++    });
++  },
++});
++
++export const R113_I5: readonly LocalAssertion[] = [MATCH_ALLOWLIST_REFUSED];
+
+===== packages/conformance/src/registry/scan-reach.ts =====
+diff --git a/packages/conformance/src/registry/scan-reach.ts b/packages/conformance/src/registry/scan-reach.ts
+index 24bd2e98..c348d0d3 100644
+--- a/packages/conformance/src/registry/scan-reach.ts
++++ b/packages/conformance/src/registry/scan-reach.ts
+@@ -61,28 +61,28 @@ export type Files = Readonly<Record<string, string>>;
+ export async function lay(root: string, files: Files): Promise<string> {
+   for (const [name, text] of Object.entries(files)) {
+     await mkdir(dirname(join(root, name)), { recursive: true });
+     await writeFile(join(root, name), text);
+   }
+   await mkdir(root, { recursive: true });
+   return root;
+ }
+ 
+-/** `at` is each finding as `path:line`, sorted (R94). */
+-type Scanned = { ok: true; paths: string[]; at: string[]; stored: string } | { ok: false; reason: string };
++/** `at` is each finding as `path:line`, sorted (R94); `by` is each as `path:rule`, sorted (R113). */
++type Scanned = { ok: true; paths: string[]; at: string[]; by: string[]; stored: string } | { ok: false; reason: string };
+ 
+ /** `kind`'s pinned scanner over `tree` through the runtime's own scan, on a real daemon. */
+ export async function scan(provider: SandboxProvider, scratch: string, tree: string, kind: SecurityCheckSpec['kind'], config: string | null): Promise<Scanned> {
+   const { scanTree, SCANNERS, scannerFor } = await api();
+   const scanner = scannerFor(kind, SCANNERS);
+   const check: SecurityCheckSpec = { id: kind, kind, image: scanner.image, config, required: true, timeoutMs: 300_000 };
+   const outcome = await scanTree({
+     sandbox: provider, tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
+     check, scanner, limits: LIMITS, user: USER, installed: [],
+   });
+   if (!outcome.ok) return { ok: false, reason: outcome.reason };
+   if (outcome.result.findings === null) throw new Error(`R80: the ${kind} scan over ${JSON.stringify(config)} wrote no whole report (exit ${String(outcome.result.exitCode)})`);
+   const { findings } = outcome.result;
+-  return { ok: true, paths: findings.map((f) => f.location.path).sort(), at: findings.map((f) => `${f.location.path}:${String(f.location.line)}`).sort(), stored: JSON.stringify(outcome.result) };
++  return { ok: true, paths: findings.map((f) => f.location.path).sort(), at: findings.map((f) => `${f.location.path}:${String(f.location.line)}`).sort(), by: findings.map((f) => `${f.location.path}:${f.rule}`).sort(), stored: JSON.stringify(outcome.result) };
+ }
+ 
+ const NO_SOURCE_READ_IS_REFUSED = runtime({
+
+=== BUNDLE END === 8ffd9ebc8492db324ae18d2275afc1de
