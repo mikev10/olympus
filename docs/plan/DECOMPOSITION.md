@@ -6950,7 +6950,8 @@ its entry told it to raise before anything else: the pinned image's own
 default rules carry an allowlist of the kind R113 refuses from an operator.
 The maintainer answered on [#441](https://github.com/mikev10/olympus/issues/441) on 2026-12-14: a new unit, before the
 publish, placed by a backlog amendment, with R113 as specified. Neither
-R112 nor R113 was merged when this was written.
+R112 nor R113 was merged when this was written; both merged on 2026-12-16
+(#450, #448).
 
 **New units:** R118 (what [#441](https://github.com/mikev10/olympus/issues/441) still asks once R113 has merged; the issue
 stays open until both have merged or been declined), R119 ([#451](https://github.com/mikev10/olympus/issues/451)) and R120
@@ -7022,7 +7023,7 @@ runtime's and can lower a ceiling and nothing else; a secret no rule's
 regex matches; any scanner but the pinned one.
 
 **Depends on:** R113, which refuses a `match` target where rules are
-admitted and states the limit this unit removes. R113 is at its merge gate
+admitted and states the limit this unit removes. R113 merged on 2026-12-16
 (#448).
 
 **Why M2, and before the publish:** it needs no operator. The
@@ -7110,7 +7111,7 @@ is not a security check; showing a column to a person, beyond what the
 record holds.
 
 **Depends on:** R112, which adds the second reading and the rule this unit
-replaces. R112 is at its merge gate (#450).
+replaces. R112 merged on 2026-12-16 (#450).
 
 **Why M2, and after the publish:** as R112's cases are, this is a second
 copy of a secret placed beside the first on purpose, on one very long

@@ -181,3 +181,11 @@ A-R110-01 alone. So this one is 29, and its units are R118, R119 and R120.
   same paragraph of "The order to daily use" and a line at the same place
   in `docs/decisions/README.md`, so whichever merges later needs `v2`
   merged in and `node scripts/unit-status.ts write` run again.
+- **Since it was written:** #454 merged on 2026-12-15, R112 (#450) and
+  R113 (#448) on 2026-12-16, and #461 (R121, D-A-BL-30) on 2026-12-17, and
+  `v2` was merged into this branch after each. Nothing in the placement
+  changed. What was cited above on `unit/r112` and `unit/r113` is on `v2`
+  at c11a118: `ownFindings`' key at `packages/api/src/scan.ts:436`, the
+  `match` refusal at `packages/adapters/src/security.ts:197`, the shipped
+  rules at `:542` and `newFindings` at `:604`. The two limits R118 and
+  R119 remove are at `README.md:539` and `:553`.
