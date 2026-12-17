@@ -206,7 +206,7 @@ export async function mergedRun(vault: Vault, runId: RunId, mergedAt: string, me
   return {
     runId, mergeCommit, ending: 'merged', requestedLevel: 2, stack: 'vitest@4', startedAt: mergedAt, mergedAt, approvalsSpent: 1,
     tasks: [], decisions: [], usage: [], cost: null, reviewGrade: 'different-family', critiques: [], lineCoverage: false,
-    observations: (await vault.readObservations(runId)).map((e) => e.record),
+    observations: (await vault.readObservations(runId)).map((e) => e.record), stations: [], endedAt: null,
   };
 }
 

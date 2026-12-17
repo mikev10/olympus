@@ -94,10 +94,13 @@ function describe(error: unknown): string {
  * R2's figures over settled runs, without the findings (R28): a finding's
  * outcome is written after its run settles, by a person or a later merge, so
  * its rates move with no run changing and are no drift. They are R2's to
- * report, never this snapshot's to compare.
+ * report, never this snapshot's to compare. Nor the station flow (R116): a
+ * snapshot taken before it holds no such key, so every host's first night
+ * after the upgrade would read it as drift, and its inputs, run state and the
+ * decisions, are stored objects this job hashes one by one (D-R116-05).
  */
-function settledFigures(runs: readonly RunRecords[]): Omit<ReturnType<typeof deriveOutcomes>, 'findings'> {
-  const { findings: _findings, ...figures } = deriveOutcomes(runs);
+function settledFigures(runs: readonly RunRecords[]): Omit<ReturnType<typeof deriveOutcomes>, 'findings' | 'flow'> {
+  const { findings: _findings, flow: _flow, ...figures } = deriveOutcomes(runs);
   return figures;
 }
 

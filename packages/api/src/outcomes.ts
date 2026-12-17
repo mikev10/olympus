@@ -10,7 +10,7 @@
  * was not) and throughput (how much it finishes without a human).
  */
 import { approvalKey, gatedIterations, levelOf } from '@olympus-ai/core';
-import type { AutonomyLevel, ModelIdentity, RunId, RunState, StationId, TaskId, TaskStatus, VaultRef } from '@olympus-ai/core';
+import type { AutonomyLevel, ModelIdentity, RunId, RunState, StationEntry, StationId, TaskId, TaskStatus, VaultRef } from '@olympus-ai/core';
 import {
   findingKeyOf, isNoRunState, type AdmissionRecord, type CriticRecord, type EnforcementDecision, type EvidenceBundle, type IntegrationRecord, type ObservationRecord,
   type UsageRecord, type Vault,
@@ -94,6 +94,20 @@ export interface RunRecords {
    * M3 gives a coverage check's report a channel (D-P7-05).
    */
   readonly lineCoverage: boolean;
+  /**
+   * Every station the run entered, and when, as run state holds them
+   * (A-R12-02). Empty for a run with no state, and for a state committed
+   * before R12, which recorded none.
+   */
+  readonly stations: readonly StationEntry[];
+  /**
+   * When the station the run last entered ended, on the runtime's clock
+   * (D-R116-02): the cancellation, the halt, the spent `integrate` grant of a
+   * passed run, a parked run's last park (D-R116-03), or the close of a merged
+   * run's observation window. Null for an unfinished run, and for a merged
+   * one still observing or stopped before it entered `observe`.
+   */
+  readonly endedAt: string | null;
 }
 
 /** One refused finding or unreadable result as R2 counts it beside the rates (R28 triage). */
@@ -150,6 +164,34 @@ export interface OutcomeWindow {
 }
 
 export type Keyed<T> = Readonly<Record<string, T>>;
+
+/**
+ * Where runs spend their time, per station (R116). Every figure is keyed by
+ * station and derived from the station entries run state holds and the
+ * approval requests and grants the decision record holds; no model reports a
+ * time or a count, and nothing is read from a provider.
+ */
+export interface StationFlow {
+  /**
+   * Milliseconds from a run's entry to a station to its entry to the next, or
+   * to the run's end (D-R116-02), one sample per finished run and station,
+   * its visits summed. An unfinished run is in no sample.
+   */
+  readonly timeInStation: Keyed<Distribution>;
+  /**
+   * The part of that time the run stood at a refused exit for want of a human
+   * approval: R2's approval waits, by the station the request was made at, a
+   * request still open on a finished run running to its end. One sample for
+   * every sample of time in station, zero where it waited for nothing.
+   */
+  readonly waitingInStation: Keyed<Distribution>;
+  /** Unfinished runs, by the last station each entered; `unrecorded` where its state names none. */
+  readonly inFlight: Keyed<number>;
+  /** Finished runs whose state recorded no station entries (before R12): in no sample, never a zero. */
+  readonly unrecorded: number;
+  /** Finished runs whose last station has no end on record: a merged run still observing, or one stopped before `observe`. Its earlier stations are counted. */
+  readonly unended: number;
+}
 
 export interface Outcomes {
   readonly window: OutcomeWindow;
@@ -219,6 +261,8 @@ export interface Outcomes {
     /** The baseline's lead time from first commit to merge, committer-claimed; a change with one parent is counted as not measurable. */
     readonly baselineLeadTime: { readonly committerClaimed: Distribution; readonly notMeasurable: number };
   };
+  /** Time in station, waiting in station, and runs in flight (R116): shown side by side, never reduced to one ratio. */
+  readonly flow: StationFlow;
   /** Findings raised and what became of them, per seat kind and per reviewer family (R28). */
   readonly findings: { readonly bySeat: Keyed<FindingRates>; readonly byFamily: Keyed<FindingRates> };
   /** What every bound here assumes, said with the figures (D-A-OB-08). */
@@ -375,6 +419,8 @@ export async function readRunRecords(vault: Vault, runId: RunId): Promise<RunRec
       reviewGrade: 'no-review',
       critiques: [],
       observations: [],
+      stations: [],
+      endedAt: null,
     };
   }
 
@@ -433,18 +479,20 @@ export async function readRunRecords(vault: Vault, runId: RunId): Promise<RunRec
     };
   });
 
+  const lastExit = approvalKey('integrate', levelOf(admission.run.requestedLevel, state.narrowed));
   const ending: RunEnding = merged !== undefined
     ? 'merged'
     : state.cancelled !== null
       ? 'cancelled'
       : state.halted !== null
         ? 'halted'
-        : state.approvals.some((g) => g.key === approvalKey('integrate', levelOf(admission.run.requestedLevel, state.narrowed)) && g.usedAt !== null)
+        : state.approvals.some((g) => g.key === lastExit && g.usedAt !== null)
           // The grant for the last exit is spent in the commit that ends a passed run, as `runStanding` reads it (D-P9-08).
           ? 'passed'
           : Object.values(state.tasks).includes('parked') || Object.values(state.drafts).some((d) => d.parked)
           ? 'parked'
           : 'unfinished';
+  const observations = (await vault.readObservations(runId)).map((e) => e.record);
 
   return {
     runId,
@@ -456,18 +504,67 @@ export async function readRunRecords(vault: Vault, runId: RunId): Promise<RunRec
     mergeCommit: merged?.kind === 'merged' ? merged.mergeCommit : null,
     // The drive merges before it spends the integrate grant (D-I1b-01), so on a merged run that grant
     // was consumed by the merge, spent in state or not yet.
-    approvalsSpent: state.approvals.filter((g) => g.usedAt !== null || (merged !== undefined && g.key === approvalKey('integrate', levelOf(admission.run.requestedLevel, state.narrowed)))).length,
+    approvalsSpent: state.approvals.filter((g) => g.usedAt !== null || (merged !== undefined && g.key === lastExit)).length,
     tasks,
     decisions,
     usage,
     cost: costTotals(usage).run,
     reviewGrade: reviewGradeOf(state),
     critiques: await critiquesOf(vault, state),
-    observations: (await vault.readObservations(runId)).map((e) => e.record),
+    observations,
     // A bundle stored before R28 names no lines.
     // Only a passed task's last bundle is accepted evidence a resolution reads; a failed attempt's is not (R28 triage, codex-5).
     lineCoverage: tasks.some((t) => t.status === 'passed' && (bundles.filter((b) => b.taskId === t.taskId).at(-1)?.tamper.changedLines ?? null) !== null),
+    stations: state.stations,
+    endedAt: endOf(ending, state, lastExit, decisions, usage, observations),
   };
+}
+
+/** The latest of some times, by the instant each names; null where none parses. */
+function latestOf(times: readonly string[]): string | null {
+  let latest: string | null = null;
+  for (const t of times) if (Number.isFinite(Date.parse(t)) && (latest === null || Date.parse(t) > Date.parse(latest))) latest = t;
+  return latest;
+}
+
+/**
+ * When the station a finished run last entered ended, from the record that
+ * ended it, on the runtime's clock alone (D-R116-02). GitHub's merge time is
+ * a second clock and is never read here.
+ */
+function endOf(ending: RunEnding, state: RunState, lastExit: string, decisions: readonly EnforcementDecision[], usage: readonly UsageRecord[], observations: readonly ObservationRecord[]): string | null {
+  switch (ending) {
+    case 'cancelled':
+      return state.cancelled?.at ?? null;
+    case 'halted':
+      return state.halted?.at ?? null;
+    case 'passed':
+      // The grant for the last exit is spent in the commit that ends a passed run (D-P9-08).
+      return state.approvals.find((g) => g.key === lastExit && g.usedAt !== null)?.usedAt ?? null;
+    case 'merged':
+      // A merged run is watched at `observe` until the history walk closes its window (R8a); one stopped between its
+      // merge and that entry, or still watched, has no end on record.
+      if (state.stations.at(-1)?.station !== 'observe') return null;
+      return [...observations].filter((o) => o.signal.kind === 'window-closed').sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt))[0]?.recordedAt ?? null;
+    case 'parked': {
+      // Each park at its first record: a resume records a park again, and that is no new time (D-P14-07, D-R116-03).
+      // A call a task beside it made after the last park is still time the run spent there.
+      const last = state.stations.at(-1);
+      if (last === undefined) return null;
+      const parks = new Map<string, string>();
+      for (const d of decisions) {
+        if (d.decision.cause !== 'station-refused' || d.decision.refusal.reason !== 'parked') continue;
+        const key = JSON.stringify([d.taskId, d.station]);
+        if (!parks.has(key)) parks.set(key, d.decidedAt);
+      }
+      if (parks.size === 0) return null;
+      const calls = usage.flatMap((u) => (u.station === last.station && u.timing !== 'not-recorded' && u.timing.endedAt !== null ? [u.timing.endedAt] : []));
+      return latestOf([...parks.values(), ...calls]);
+    }
+    case 'refused':
+    case 'unfinished':
+      return null;
+  }
 }
 
 const GRADE_ORDER: readonly string[] = ['different-family', 'different-model', 'reduced', 'same-model'];
@@ -723,6 +820,88 @@ function observedFigures(runs: readonly RunRecords[], baseline: BaselineRecords 
   };
 }
 
+/** The key a run in flight is counted under when its state names no station it entered. */
+export const UNRECORDED_STATIONS = 'unrecorded';
+
+/**
+ * Milliseconds a run waited on a person at each station: R2's pairing of a
+ * grant with the first request of its key recorded before it, by the station
+ * the request was made at, and on a finished run a request no grant cleared,
+ * up to the run's end (D-R116-04). Null where a wait is negative, which no
+ * one measured: a host clock that stepped back.
+ */
+function waitsByStation(decisions: readonly EnforcementDecision[], end: string | null): Map<string, number | null> {
+  const waited = new Map<string, number | null>();
+  const add = (station: string, from: string, to: string): void => {
+    const ms = Date.parse(to) - Date.parse(from);
+    const sum = waited.get(station);
+    waited.set(station, sum === null || !(ms >= 0) ? null : (sum ?? 0) + ms);
+  };
+  const asked = new Map<string, { station: string; at: string }>();
+  for (const d of decisions) {
+    if (d.decision.cause === 'station-refused' && d.decision.refusal.reason === 'approval-required' && d.station !== null && !asked.has(d.decision.refusal.key)) {
+      asked.set(d.decision.refusal.key, { station: d.station, at: d.decidedAt });
+    }
+    if (d.decision.cause === 'approval-granted') {
+      const first = asked.get(d.decision.key);
+      if (first === undefined) continue;
+      asked.delete(d.decision.key);
+      add(first.station, first.at, d.decidedAt);
+    }
+  }
+  if (end !== null) for (const open of asked.values()) add(open.station, open.at, end);
+  return waited;
+}
+
+/** Time in station, waiting in station, and runs in flight, per station (R116). */
+function stationFlow(runs: readonly RunRecords[]): StationFlow {
+  const time = new Map<string, number[]>();
+  const waiting = new Map<string, number[]>();
+  const inFlight: Record<string, number> = {};
+  let unrecorded = 0;
+  let unended = 0;
+  for (const run of runs) {
+    // A run refused at admission entered no station.
+    if (run.ending === 'refused') continue;
+    // An unfinished run is in flight where it stands, and in no distribution.
+    if (run.ending === 'unfinished') {
+      bump(inFlight, run.stations.at(-1)?.station ?? UNRECORDED_STATIONS);
+      continue;
+    }
+    if (run.stations.length === 0) {
+      unrecorded += 1;
+      continue;
+    }
+    if (run.endedAt === null) unended += 1;
+    // Visits summed per station; a visit whose length is negative or unreadable spoils its station for this run.
+    const spent = new Map<string, number | null>();
+    for (const [i, entry] of run.stations.entries()) {
+      const to = run.stations[i + 1]?.enteredAt ?? run.endedAt;
+      if (to === null) continue;
+      const ms = Date.parse(to) - Date.parse(entry.enteredAt);
+      const sum = spent.get(entry.station);
+      spent.set(entry.station, sum === null || !(ms >= 0) ? null : (sum ?? 0) + ms);
+    }
+    const waited = waitsByStation(run.decisions, run.endedAt);
+    for (const [station, ms] of spent) {
+      // A station with no wait waited zero; one whose wait was spoiled (null) is dropped, never read as zero.
+      const w = waited.has(station) ? waited.get(station) : 0;
+      if (ms === null || w === null || w === undefined) continue;
+      time.set(station, [...(time.get(station) ?? []), ms]);
+      waiting.set(station, [...(waiting.get(station) ?? []), w]);
+    }
+  }
+  const spread = (m: Map<string, number[]>): Keyed<Distribution> =>
+    Object.fromEntries([...m.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, distribution(v)]));
+  return {
+    timeInStation: spread(time),
+    waitingInStation: spread(waiting),
+    inFlight: Object.fromEntries(Object.entries(inFlight).sort(([a], [b]) => a.localeCompare(b))),
+    unrecorded,
+    unended,
+  };
+}
+
 /**
  * The derivation itself, over records already read: pure, so a figure is a
  * function of its records. `baseline` is the observations beside the runs;
@@ -882,6 +1061,7 @@ export function deriveOutcomes(runs: readonly RunRecords[], window: OutcomeWindo
       timeToRestore: observed.timeToRestore,
       baselineLeadTime: observed.leadTime,
     },
+    flow: stationFlow(runs),
     findings: (() => {
       const lineCoverage = context.lineCoverage ?? runs.some((r) => r.lineCoverage);
       const gaps = context.gaps ?? [];
