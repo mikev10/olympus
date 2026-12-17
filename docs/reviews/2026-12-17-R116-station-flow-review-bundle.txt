@@ -1,0 +1,1326 @@
+BASE: 3d0f78f3
+HEAD: 00dd6ac5
+
+=== COMMITS ===
+00dd6ac5 Merge remote-tracking branch 'origin/v2' into unit/r116
+2b43ce75 R116: what was shown failing
+1c6022b8 R116: the README says what each flow figure is and is not; test fixtures carry the new fields; changeset
+af9acfcc R116: time in station, waiting in station, and runs in flight, derived from station entries and the approval record
+310486fa R116: the boundary and every assumption, recorded before any code
+
+=== CHANGED ===
+ .changeset/r116-station-flow.md                    |   5 +
+ README.md                                          |  18 ++
+ docs/decisions/R116.md                             | 175 +++++++++++++++++++
+ docs/decisions/README.md                           |   1 +
+ docs/plan/STATUS.md                                |   2 +-
+ packages/api/src/nightly.ts                        |   9 +-
+ packages/api/src/outcomes.ts                       | 188 ++++++++++++++++++++-
+ packages/api/test/drafting.test.ts                 |   2 +-
+ packages/api/test/findings.test.ts                 |   2 +-
+ packages/api/test/outcomes.test.ts                 | 125 ++++++++++++++
+ .../conformance/src/registry/enforcement-record.ts |   2 +-
+ packages/conformance/src/registry/i2.ts            |   4 +-
+ packages/conformance/src/registry/integration.ts   |  86 ++++++++++
+ packages/conformance/src/registry/observe.ts       |   2 +-
+ 14 files changed, 608 insertions(+), 13 deletions(-)
+
+
+===== .changeset/r116-station-flow.md =====
+---
+"@olympus-ai/api": minor
+---
+
+`outcomes` publishes where runs spend their time, per station (R116): time in station from each entry to the next or to the run's end, waiting in station for a human approval beside it, and the unfinished runs in flight by the station each last entered. Every figure is derived from the station entries run state holds and the approval record, on the runtime's clock. R2's figures are unchanged, and the nightly snapshot leaves the new figures out (D-R116-05).
+
+===== README.md =====
+diff --git a/README.md b/README.md
+index befcd290..e6476b60 100644
+--- a/README.md
++++ b/README.md
+@@ -753,6 +753,24 @@ The other commands:
+ | `telemetry <run id>...` | A finished run as OTLP/JSON traces and metrics, printed or sent to a collector. |
+ | `readiness [--revision <rev>] [--manifest <path>] [--json]` | The autonomy ceiling the repository supports at a commit and what to fix to raise it, and with `--manifest`, whether each security check finishes inside its timeout (see Readiness). |
+ 
++`outcomes` also says where runs spend their time, under `flow`, per
++station. `timeInStation` is how long a finished run stood in a station:
++from entering it to entering the next, or, for the station it ended in, to
++the record that ended it (a cancellation, a halt, a park, the approval that
++passed it, or the close of a merged run's observation window), one sample
++per run, its median and 90th percentile with the sample size. A run parked
++or halted in a station counts there and not in the next. `waitingInStation`
++is the part of that time it stood at an exit waiting for a person to
++approve, and is shown beside it, never as a ratio. `inFlight` counts the
++unfinished runs by the station each last entered; an unfinished run is in
++no time figure. Each is read from the station entries in run state and the
++approval requests and grants in the decision record, on the runtime's
++clock. They are not pull request or review times on GitHub, which are not
++measured, and not a score: a station with a long time is where to look, not
++a verdict. A merged run still being observed, or a run whose state predates
++station entries, is counted (`unended`, `unrecorded`) rather than read as
++zero.
++
+ A run is built over the tree of `--base-commit` as git stores it, never over
+ the working copy: nothing uncommitted, untracked, or ignored there (a `.env`,
+ `node_modules/`, a build output) reaches a model, and uncommitted changes do
+
+===== packages/api/src/nightly.ts =====
+diff --git a/packages/api/src/nightly.ts b/packages/api/src/nightly.ts
+index f6bf095b..90f80318 100644
+--- a/packages/api/src/nightly.ts
++++ b/packages/api/src/nightly.ts
+@@ -88,17 +88,20 @@ function sha256(bytes: Uint8Array): string {
+ function describe(error: unknown): string {
+   if (error instanceof Error) return error.message;
+   return typeof error === 'string' ? error : 'unknown error';
+ }
+ 
+ /**
+  * R2's figures over settled runs, without the findings (R28): a finding's
+  * outcome is written after its run settles, by a person or a later merge, so
+  * its rates move with no run changing and are no drift. They are R2's to
+- * report, never this snapshot's to compare.
++ * report, never this snapshot's to compare. Nor the station flow (R116): a
++ * snapshot taken before it holds no such key, so every host's first night
++ * after the upgrade would read it as drift, and its inputs, run state and the
++ * decisions, are stored objects this job hashes one by one (D-R116-05).
+  */
+-function settledFigures(runs: readonly RunRecords[]): Omit<ReturnType<typeof deriveOutcomes>, 'findings'> {
+-  const { findings: _findings, ...figures } = deriveOutcomes(runs);
++function settledFigures(runs: readonly RunRecords[]): Omit<ReturnType<typeof deriveOutcomes>, 'findings' | 'flow'> {
++  const { findings: _findings, flow: _flow, ...figures } = deriveOutcomes(runs);
+   return figures;
+ }
+ 
+ /** Every leaf of a JSON value, by its dotted path, as JSON: two snapshots compare figure by figure. */
+
+===== packages/api/src/outcomes.ts =====
+diff --git a/packages/api/src/outcomes.ts b/packages/api/src/outcomes.ts
+index 2a2d2e88..ee0fe77d 100644
+--- a/packages/api/src/outcomes.ts
++++ b/packages/api/src/outcomes.ts
+@@ -10,7 +10,7 @@
+  * was not) and throughput (how much it finishes without a human).
+  */
+ import { approvalKey, gatedIterations, levelOf } from '@olympus-ai/core';
+-import type { AutonomyLevel, ModelIdentity, RunId, RunState, StationId, TaskId, TaskStatus, VaultRef } from '@olympus-ai/core';
++import type { AutonomyLevel, ModelIdentity, RunId, RunState, StationEntry, StationId, TaskId, TaskStatus, VaultRef } from '@olympus-ai/core';
+ import {
+   findingKeyOf, isNoRunState, type AdmissionRecord, type CriticRecord, type EnforcementDecision, type EvidenceBundle, type IntegrationRecord, type ObservationRecord,
+   type UsageRecord, type Vault,
+@@ -56,44 +56,58 @@ export interface TaskRecord {
+ /** Everything R2 reads about one run, as the Vault holds it. */
+ export interface RunRecords {
+   readonly runId: RunId;
+   readonly ending: RunEnding;
+   /** Null for a run refused at admission, which has no admission record. */
+   readonly requestedLevel: AutonomyLevel | null;
+   /**
+    * The stack admission recorded (R18). Null where no record names one: a run
+    * refused at admission, which has no admission record, or one admitted before
+    * R18. Keyed `unrecorded`, never guessed.
+    */
+   readonly stack: string | null;
+   /** Admission time; for a run refused at admission, the refusal's. Null where neither exists. */
+   readonly startedAt: string | null;
+   /** GitHub's merge time (A-R2-01); null unless merged. */
+   readonly mergedAt: string | null;
+   /** The merge commit GitHub made (A-I1b-01); null unless merged. A signal recorded before the merge was is joined to the run on it (codex-3). */
+   readonly mergeCommit: string | null;
+   readonly approvalsSpent: number;
+   readonly tasks: readonly TaskRecord[];
+   /** In the order the Vault recorded them, never by the time each carries (A-R41-01). */
+   readonly decisions: readonly EnforcementDecision[];
+   readonly usage: readonly UsageRecord[];
+   /** Null for a run with no state. */
+   readonly cost: UsageTotal | null;
+   /**
+    * The weakest independence grade among the run's review seats (D-A-DS-06),
+    * `no-review` where none was seated, and `reduced` for a seat recorded
+    * before grades, which said only that its family was shared.
+    */
+   readonly reviewGrade: string;
+   /** One entry per critic result the run recorded: its grade, and whether it found anything (R19). */
+   readonly critiques: ReadonlyArray<{ readonly grade: string; readonly found: boolean }>;
+   /** Every observation stored under the run (R8a); empty for a run never merged or never observed. */
+   readonly observations: readonly ObservationRecord[];
+   /**
+    * Whether any evidence bundle of the run records changed-line coverage, the
+    * one input a code finding is addressed by (R28). False for every run until
+    * M3 gives a coverage check's report a channel (D-P7-05).
+    */
+   readonly lineCoverage: boolean;
++  /**
++   * Every station the run entered, and when, as run state holds them
++   * (A-R12-02). Empty for a run with no state, and for a state committed
++   * before R12, which recorded none.
++   */
++  readonly stations: readonly StationEntry[];
++  /**
++   * When the station the run last entered ended, on the runtime's clock
++   * (D-R116-02): the cancellation, the halt, the spent `integrate` grant of a
++   * passed run, a parked run's last park (D-R116-03), or the close of a merged
++   * run's observation window. Null for an unfinished run, and for a merged
++   * one still observing or stopped before it entered `observe`.
++   */
++  readonly endedAt: string | null;
+ }
+ 
+ /** One refused finding or unreadable result as R2 counts it beside the rates (R28 triage). */
+@@ -151,80 +165,110 @@ export interface OutcomeWindow {
+ 
+ export type Keyed<T> = Readonly<Record<string, T>>;
+ 
++/**
++ * Where runs spend their time, per station (R116). Every figure is keyed by
++ * station and derived from the station entries run state holds and the
++ * approval requests and grants the decision record holds; no model reports a
++ * time or a count, and nothing is read from a provider.
++ */
++export interface StationFlow {
++  /**
++   * Milliseconds from a run's entry to a station to its entry to the next, or
++   * to the run's end (D-R116-02), one sample per finished run and station,
++   * its visits summed. An unfinished run is in no sample.
++   */
++  readonly timeInStation: Keyed<Distribution>;
++  /**
++   * The part of that time the run stood at a refused exit for want of a human
++   * approval: R2's approval waits, by the station the request was made at, a
++   * request still open on a finished run running to its end. One sample for
++   * every sample of time in station, zero where it waited for nothing.
++   */
++  readonly waitingInStation: Keyed<Distribution>;
++  /** Unfinished runs, by the last station each entered; `unrecorded` where its state names none. */
++  readonly inFlight: Keyed<number>;
++  /** Finished runs whose state recorded no station entries (before R12): in no sample, never a zero. */
++  readonly unrecorded: number;
++  /** Finished runs whose last station has no end on record: a merged run still observing, or one stopped before `observe`. Its earlier stations are counted. */
++  readonly unended: number;
++}
++
+ export interface Outcomes {
+   readonly window: OutcomeWindow;
+   readonly population: Readonly<Record<RunEnding, number>> & { readonly total: number };
+   readonly safety: {
+     /** Attempts the agent ended whose verdict was not a pass, or whose claim differed from the evidence. */
+     readonly caughtFalseDone: Proportion;
+     readonly caughtFalseDoneByStation: Keyed<Proportion>;
+     /** Keyed by the task's one model, or `escalated` where its calls ran on more than one. */
+     readonly caughtFalseDoneByModel: Keyed<Proportion>;
+     readonly caughtFalseDoneByLevel: Keyed<Proportion>;
+     /** Keyed by the stack admission recorded, or `unrecorded` (R18). */
+     readonly caughtFalseDoneByStack: Keyed<Proportion>;
+     /** Keyed by the run's weakest review-seat grade, so what a cheaper, less independent seat costs is seen (D-A-DS-06). */
+     readonly caughtFalseDoneByGrade: Keyed<Proportion>;
+     /**
+      * Merged runs, each of which passed every gate, that then had a rollback
+      * or a failed check on the merge commit, over merged runs whose window
+      * closed (R8a). A run still observing is in no denominator.
+      */
+     readonly escapedFalseDone: Proportion;
+     readonly observed: ObservedSafety;
+     /** Attempts whose bundle no committed state references: counted here and per task, and in no rate above (A-R41-01). */
+     readonly unjudgedAttempts: number;
+     /**
+      * By run id, the sandboxes with a proxy that were opened and never closed
+      * in the record, so what their proxies decided is missing from it
+      * (A-R41-01). A run with none has no entry.
+      */
+     readonly egressNeverClosed: Keyed<number>;
+   };
+   readonly throughput: {
+     /** Merged runs that spent no approval, over admitted runs that finished. Per run: approvals are granted per station exit. */
+     readonly autonomyRatio: Proportion;
+     readonly autonomyRatioByLevel: Keyed<Proportion>;
+     readonly autonomyRatioByStack: Keyed<Proportion>;
+     /** Keyed by the run's weakest review-seat grade (D-A-DS-06). */
+     readonly autonomyRatioByGrade: Keyed<Proportion>;
+     /** Critic results that found anything, over critic results, keyed by the critic's grade against its drafter (R19). */
+     readonly criticFindingsByGrade: Keyed<Proportion>;
+     readonly firstPassYieldByStation: Keyed<Proportion>;
+     /** Keyed by the model of each task's first call. */
+     readonly firstPassYieldByModel: Keyed<Proportion>;
+     readonly firstPassYieldByStack: Keyed<Proportion>;
+     /** The product of the per-station yields; null when any station has no sample. */
+     readonly rolledYield: number | null;
+     readonly iterationsToGreen: Distribution;
+     readonly attemptsPerTask: Distribution;
+     /** Runs whose `review` exit was refused for any reason but a pending approval, over runs that seated a reviewer. */
+     readonly reviewExitRefused: Proportion;
+     readonly decisionsByCause: Keyed<number>;
+     readonly refusalsByReason: Keyed<number>;
+     readonly parksByCause: Keyed<number>;
+     /** Milliseconds from the first `approval-required` refusal of an exit to the grant that cleared it, keyed `station:level`. */
+     readonly approvalWait: Keyed<Distribution>;
+     /** Approval requests no grant has cleared yet, keyed `station:level`; counted, never folded into a wait. */
+     readonly approvalsOpen: Keyed<number>;
+     /** Milliseconds from admission to GitHub's merge time, merged runs only. */
+     readonly cycleTime: Distribution;
+     readonly costPerMergedChange: CostPerMerge;
+     /**
+      * Milliseconds from a change's merge to its rollback, for changes whose
+      * window closed, each from two times of one source and never one figure
+      * of two (D-A-OB-06, D-R8a-09). The baseline beside the line's own.
+      */
+     readonly timeToRestore: Beside<BySource>;
+     /** The baseline's lead time from first commit to merge, committer-claimed; a change with one parent is counted as not measurable. */
+     readonly baselineLeadTime: { readonly committerClaimed: Distribution; readonly notMeasurable: number };
+   };
++  /** Time in station, waiting in station, and runs in flight (R116): shown side by side, never reduced to one ratio. */
++  readonly flow: StationFlow;
+   /** Findings raised and what became of them, per seat kind and per reviewer family (R28). */
+   readonly findings: { readonly bySeat: Keyed<FindingRates>; readonly byFamily: Keyed<FindingRates> };
+   /** What every bound here assumes, said with the figures (D-A-OB-08). */
+   readonly boundAssumption: string;
+   /** What is not measured, said once so a reader never takes an absence for a zero. */
+   readonly notMeasured: readonly string[];
+ }
+ 
+ /** One figure for the line's own changes and one for the baseline, beside each other, never one figure (D-A-BR-04). */
+@@ -340,136 +384,189 @@ export function egressNeverClosed(decisions: readonly EnforcementDecision[]): nu
+ /** Reads one run's records. A run with no state is one refused at admission, admitted and stopped before its first state, or one with nothing yet. */
+ export async function readRunRecords(vault: Vault, runId: RunId): Promise<RunRecords> {
+   const decisions: EnforcementDecision[] = [];
+   // In the Vault's order, which is the order recorded: a host clock that stepped back does not reorder them (A-R41-01, #164).
+   for (const ref of await vault.readDecisions(runId)) decisions.push(decode(await vault.read(ref)) as EnforcementDecision);
+ 
+   // Integration before state: a merge happens only after its grant is committed, so a state read
+   // after a merge was seen holds that grant, and a merge is never paired with an older state.
+   const integration: IntegrationRecord[] = await readIntegration(vault, runId);
+ 
+   let state: RunState;
+   try {
+     state = await vault.readRunState(runId);
+   } catch (error) {
+     // Only absence is absence; a state that cannot be read is a fault, never a run with no evidence (I5).
+     if (!isNoRunState(error)) throw error;
+     const refusal = decisions.find((d) => d.decision.cause === 'admission-refused');
+     // A run admitted and stopped before its first state has its admission record and nothing else: read from the
+     // Vault, which finds it with no state to reference it (A-R41-01, #59).
+     const admitted = await vault.readAdmission(runId);
+     const record = admitted === null ? null : (decode(await vault.read(admitted)) as AdmissionRecord);
+     return {
+       runId,
+       ending: refusal === undefined ? 'unfinished' : 'refused',
+       requestedLevel: record?.run.requestedLevel ?? null,
+       stack: record === null ? null : recordedStack(record),
+       startedAt: refusal?.decidedAt ?? record?.run.createdAt ?? null,
+       mergedAt: null,
+       mergeCommit: null,
+       lineCoverage: false,
+       approvalsSpent: 0,
+       tasks: [],
+       decisions,
+       usage: [],
+       cost: null,
+       reviewGrade: 'no-review',
+       critiques: [],
+       observations: [],
++      stations: [],
++      endedAt: null,
+     };
+   }
+ 
+   const admission = decode(await vault.read(state.admission)) as AdmissionRecord;
+   const merged = integration.find((r) => r.kind === 'merged');
+   const usage = await readUsage(vault, state);
+ 
+   // Every bundle the Vault holds for the run, referenced by run state or not (A-R41-01, #59). The ones state
+   // references keep state's order, which is the order their verdicts were committed in; the Vault's order places
+   // the ones it does not, so a store from before the Vault kept that order reads as it always did.
+   // A bundle listed more often than state references it was written again and never committed: the first
+   // listings are the committed ones (R41 review, gemini-2).
+   const left = new Map<string, number>();
+   for (const ref of state.evidenceRefs) left.set(ref.hash, (left.get(ref.hash) ?? 0) + 1);
+   const held: Array<{ ref: VaultRef; committed: boolean }> = [];
+   let next = 0;
+   for (const ref of await vault.readEvidence(runId)) {
+     const uncommitted = left.get(ref.hash) ?? 0;
+     const inState = uncommitted > 0 ? state.evidenceRefs[next] : undefined;
+     if (inState === undefined) {
+       held.push({ ref, committed: false });
+       continue;
+     }
+     left.set(ref.hash, uncommitted - 1);
+     next += 1;
+     held.push({ ref: inState, committed: true });
+   }
+   // A ref state holds twice, or one the listing did not return, is read where state has it: a missing record throws below (I5).
+   for (const ref of state.evidenceRefs.slice(next)) held.push({ ref, committed: true });
+   const stored: Array<{ bundle: EvidenceBundle; committed: boolean }> = [];
+   for (const { ref, committed } of held) stored.push({ bundle: decode(await vault.read(ref)) as EvidenceBundle, committed });
+   const bundles = stored.filter((s) => s.committed).map((s) => s.bundle);
+ 
+   const tasks = Object.entries(state.tasks).map(([id, status]): TaskRecord => {
+     const taskId = id as TaskId;
+     const own = stored.filter((s) => s.bundle.taskId === taskId);
+     const lastCommitted = [...own].reverse().find((s) => s.committed);
+     // The line builds again only after a failed verdict, so every committed bundle before the last failed;
+     // the last carries the task's status, the runtime's verdict and nothing else (I2). A bundle no commit
+     // references has no committed verdict, and is given none here.
+     const attempts = own.map((s): AttemptRecord => ({
+       outcome: !s.committed ? 'unjudged' : s === lastCommitted && status === 'passed' ? 'passed' : 'failed',
+       claimMismatch: s.bundle.claimEvidenceDiff.length > 0,
+     }));
+     const calls = usage.filter((r) => r.taskId === taskId);
+     const first = calls.find((r) => r.attempt === 1) ?? calls[0];
+     const spent = state.attempts[taskId];
+     return {
+       taskId,
+       station: calls[0]?.station ?? null,
+       status,
+       iterations: spent === undefined ? 0 : gatedIterations(spent),
+       attempts,
+       firstModel: first === undefined ? null : modelKey(first.model),
+       models: [...new Set(calls.map((r) => modelKey(r.model)))].sort(),
+     };
+   });
+ 
++  const lastExit = approvalKey('integrate', levelOf(admission.run.requestedLevel, state.narrowed));
+   const ending: RunEnding = merged !== undefined
+     ? 'merged'
+     : state.cancelled !== null
+       ? 'cancelled'
+       : state.halted !== null
+         ? 'halted'
+-        : state.approvals.some((g) => g.key === approvalKey('integrate', levelOf(admission.run.requestedLevel, state.narrowed)) && g.usedAt !== null)
++        : state.approvals.some((g) => g.key === lastExit && g.usedAt !== null)
+           // The grant for the last exit is spent in the commit that ends a passed run, as `runStanding` reads it (D-P9-08).
+           ? 'passed'
+           : Object.values(state.tasks).includes('parked') || Object.values(state.drafts).some((d) => d.parked)
+           ? 'parked'
+           : 'unfinished';
++  const observations = (await vault.readObservations(runId)).map((e) => e.record);
+ 
+   return {
+     runId,
+     ending,
+     requestedLevel: admission.run.requestedLevel,
+     stack: recordedStack(admission),
+     startedAt: admission.run.createdAt,
+     mergedAt: merged?.kind === 'merged' ? merged.mergedAt : null,
+     mergeCommit: merged?.kind === 'merged' ? merged.mergeCommit : null,
+     // The drive merges before it spends the integrate grant (D-I1b-01), so on a merged run that grant
+     // was consumed by the merge, spent in state or not yet.
+-    approvalsSpent: state.approvals.filter((g) => g.usedAt !== null || (merged !== undefined && g.key === approvalKey('integrate', levelOf(admission.run.requestedLevel, state.narrowed)))).length,
++    approvalsSpent: state.approvals.filter((g) => g.usedAt !== null || (merged !== undefined && g.key === lastExit)).length,
+     tasks,
+     decisions,
+     usage,
+     cost: costTotals(usage).run,
+     reviewGrade: reviewGradeOf(state),
+     critiques: await critiquesOf(vault, state),
+-    observations: (await vault.readObservations(runId)).map((e) => e.record),
++    observations,
+     // A bundle stored before R28 names no lines.
+     // Only a passed task's last bundle is accepted evidence a resolution reads; a failed attempt's is not (R28 triage, codex-5).
+     lineCoverage: tasks.some((t) => t.status === 'passed' && (bundles.filter((b) => b.taskId === t.taskId).at(-1)?.tamper.changedLines ?? null) !== null),
++    stations: state.stations,
++    endedAt: endOf(ending, state, lastExit, decisions, usage, observations),
+   };
+ }
+ 
++/** The latest of some times, by the instant each names; null where none parses. */
++function latestOf(times: readonly string[]): string | null {
++  let latest: string | null = null;
++  for (const t of times) if (Number.isFinite(Date.parse(t)) && (latest === null || Date.parse(t) > Date.parse(latest))) latest = t;
++  return latest;
++}
++
++/**
++ * When the station a finished run last entered ended, from the record that
++ * ended it, on the runtime's clock alone (D-R116-02). GitHub's merge time is
++ * a second clock and is never read here.
++ */
++function endOf(ending: RunEnding, state: RunState, lastExit: string, decisions: readonly EnforcementDecision[], usage: readonly UsageRecord[], observations: readonly ObservationRecord[]): string | null {
++  switch (ending) {
++    case 'cancelled':
++      return state.cancelled?.at ?? null;
++    case 'halted':
++      return state.halted?.at ?? null;
++    case 'passed':
++      // The grant for the last exit is spent in the commit that ends a passed run (D-P9-08).
++      return state.approvals.find((g) => g.key === lastExit && g.usedAt !== null)?.usedAt ?? null;
++    case 'merged':
++      // A merged run is watched at `observe` until the history walk closes its window (R8a); one stopped between its
++      // merge and that entry, or still watched, has no end on record.
++      if (state.stations.at(-1)?.station !== 'observe') return null;
++      return [...observations].filter((o) => o.signal.kind === 'window-closed').sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt))[0]?.recordedAt ?? null;
++    case 'parked': {
++      // Each park at its first record: a resume records a park again, and that is no new time (D-P14-07, D-R116-03).
++      // A call a task beside it made after the last park is still time the run spent there.
++      const last = state.stations.at(-1);
++      if (last === undefined) return null;
++      const parks = new Map<string, string>();
++      for (const d of decisions) {
++        if (d.decision.cause !== 'station-refused' || d.decision.refusal.reason !== 'parked') continue;
++        const key = JSON.stringify([d.taskId, d.station]);
++        if (!parks.has(key)) parks.set(key, d.decidedAt);
++      }
++      if (parks.size === 0) return null;
++      const calls = usage.flatMap((u) => (u.station === last.station && u.timing !== 'not-recorded' && u.timing.endedAt !== null ? [u.timing.endedAt] : []));
++      return latestOf([...parks.values(), ...calls]);
++    }
++    case 'refused':
++    case 'unfinished':
++      return null;
++  }
++}
++
+ const GRADE_ORDER: readonly string[] = ['different-family', 'different-model', 'reduced', 'same-model'];
+ 
+ /** The weakest grade among the run's review seats. A seat recorded before grades reads `independent` as another family, and `reduced` as itself. */
+@@ -645,251 +742,334 @@ function builders(run: RunRecords): { roles: string[]; seats: string[] } {
+ /** Observation's figures, the line's from its runs and the baseline's from the records beside them. */
+ function observedFigures(runs: readonly RunRecords[], baseline: BaselineRecords | null): {
+   safety: ObservedSafety; escaped: Proportion; timeToRestore: Beside<BySource>; leadTime: Outcomes['throughput']['baselineLeadTime'];
+ } {
+   const merged = runs.filter((r) => r.ending === 'merged');
+   // A signal on a run's merge commit delivered before the run's merge was recorded is kept beside the runs; it is the
+   // run's by commit identity all the same, so it joins the run's own records here and leaves the baseline (codex-3).
+   const besideRecords = baseline?.observations ?? [];
+   const runCommits = new Set(merged.flatMap((r) => (r.mergeCommit === null ? [] : [r.mergeCommit])));
+   const outcomesOf = merged.map((r) => ({
+     run: r,
+     outcome: changeOutcome([...r.observations, ...besideRecords.filter((o) => o.change === r.mergeCommit)], r.mergedAt),
+   }));
+   const closed = outcomesOf.filter((o) => o.outcome.closed);
+   const byRole = new Tally();
+   const bySeat = new Tally();
+   for (const { run, outcome } of closed) {
+     const { roles, seats } = builders(run);
+     for (const role of roles) byRole.add(role, outcome.failed);
+     for (const seat of seats) bySeat.add(seat, outcome.failed);
+   }
+   const perRun: Record<string, RunObservation> = {};
+   for (const { run, outcome } of outcomesOf) perRun[run.runId] = !outcome.closed ? 'observing' : outcome.failed ? 'failed' : 'clean';
+   const plans: Record<string, PlanReading> = {};
+   for (const run of merged) {
+     const read = run.observations.filter((o) => o.signal.kind === 'plan-signal');
+     if (read.length === 0) continue;
+     const count = (status: 'working' | 'regressed' | 'missing'): number => read.filter((o) => o.signal.kind === 'plan-signal' && o.signal.status === status).length;
+     plans[run.runId] = {
+       working: count('working'), regressed: count('regressed'), missing: count('missing'),
+       rollbackConditionMet: run.observations.some((o) => o.signal.kind === 'rollback-condition-met'),
+     };
+   }
+ 
+   // The baseline: every change a walk closed beside the runs, joined with the signals beside the runs on its commit.
+   const records = besideRecords.filter((o) => !runCommits.has(o.change));
+   const byChange = new Map<string, ObservationRecord[]>();
+   for (const o of records) byChange.set(o.change, [...(byChange.get(o.change) ?? []), o]);
+   const pushedAt = new Map<string, string>();
+   for (const o of records) if (o.signal.kind === 'pushed') pushedAt.set(o.signal.commit, o.signal.at.at);
+   const baseChanges: ChangeOutcome[] = [];
+   const lead: number[] = [];
+   let notMeasurable = 0;
+   let unattributed = 0;
+   for (const [change, own] of byChange) {
+     const closedAt = own.find((o) => o.signal.kind === 'window-closed');
+     if (closedAt === undefined) {
+       // A failed check on a commit no closed change carries: one still observing, or one no walk opened as a change.
+       unattributed += own.filter((o) => o.signal.kind === 'check-failure').length;
+       continue;
+     }
+     baseChanges.push(changeOutcome(own, pushedAt.get(change) ?? null));
+     if (closedAt.signal.kind === 'window-closed') {
+       const lt = closedAt.signal.leadTime;
+       if (lt?.kind === 'measured') lead.push(lt.ms);
+       else if (lt?.kind === 'not-measurable') notMeasurable += 1;
+     }
+   }
+   const sum = (xs: readonly ChangeOutcome[], f: (c: ChangeOutcome) => number): number => xs.reduce((n, c) => n + f(c), 0);
+   const own = closed.map((o) => o.outcome);
+   const failure = failureRate(own.filter((c) => c.failed).length, own.length);
+   return {
+     escaped: failure,
+     safety: {
+       observing: outcomesOf.length - closed.length,
+       changeFailure: { line: failure, baseline: failureRate(baseChanges.filter((c) => c.failed).length, baseChanges.length) },
+       changeFailureByRole: byRole.rates(failureRate),
+       changeFailureBySeat: bySeat.rates(failureRate),
+       rollbacks: { line: sum(own, (c) => c.rollbacks), baseline: sum(baseChanges, (c) => c.rollbacks) },
+       partialReversals: { line: sum(own, (c) => c.partials), baseline: sum(baseChanges, (c) => c.partials) },
+       checkFailures: { line: sum(own, (c) => c.checkFailures), baseline: sum(baseChanges, (c) => c.checkFailures) },
+       deployFailures: { line: sum(own, (c) => c.deployFailures), baseline: sum(baseChanges, (c) => c.deployFailures) },
+       unattributed,
+       perRun,
+       plans,
+     },
+     timeToRestore: { line: bySource(own), baseline: bySource(baseChanges) },
+     leadTime: { committerClaimed: distribution(lead), notMeasurable },
+   };
+ }
+ 
++/** The key a run in flight is counted under when its state names no station it entered. */
++export const UNRECORDED_STATIONS = 'unrecorded';
++
++/**
++ * Milliseconds a run waited on a person at each station: R2's pairing of a
++ * grant with the first request of its key recorded before it, by the station
++ * the request was made at, and on a finished run a request no grant cleared,
++ * up to the run's end (D-R116-04). Null where a wait is negative, which no
++ * one measured: a host clock that stepped back.
++ */
++function waitsByStation(decisions: readonly EnforcementDecision[], end: string | null): Map<string, number | null> {
++  const waited = new Map<string, number | null>();
++  const add = (station: string, from: string, to: string): void => {
++    const ms = Date.parse(to) - Date.parse(from);
++    const sum = waited.get(station);
++    waited.set(station, sum === null || !(ms >= 0) ? null : (sum ?? 0) + ms);
++  };
++  const asked = new Map<string, { station: string; at: string }>();
++  for (const d of decisions) {
++    if (d.decision.cause === 'station-refused' && d.decision.refusal.reason === 'approval-required' && d.station !== null && !asked.has(d.decision.refusal.key)) {
++      asked.set(d.decision.refusal.key, { station: d.station, at: d.decidedAt });
++    }
++    if (d.decision.cause === 'approval-granted') {
++      const first = asked.get(d.decision.key);
++      if (first === undefined) continue;
++      asked.delete(d.decision.key);
++      add(first.station, first.at, d.decidedAt);
++    }
++  }
++  if (end !== null) for (const open of asked.values()) add(open.station, open.at, end);
++  return waited;
++}
++
++/** Time in station, waiting in station, and runs in flight, per station (R116). */
++function stationFlow(runs: readonly RunRecords[]): StationFlow {
++  const time = new Map<string, number[]>();
++  const waiting = new Map<string, number[]>();
++  const inFlight: Record<string, number> = {};
++  let unrecorded = 0;
++  let unended = 0;
++  for (const run of runs) {
++    // A run refused at admission entered no station.
++    if (run.ending === 'refused') continue;
++    // An unfinished run is in flight where it stands, and in no distribution.
++    if (run.ending === 'unfinished') {
++      bump(inFlight, run.stations.at(-1)?.station ?? UNRECORDED_STATIONS);
++      continue;
++    }
++    if (run.stations.length === 0) {
++      unrecorded += 1;
++      continue;
++    }
++    if (run.endedAt === null) unended += 1;
++    // Visits summed per station; a visit whose length is negative or unreadable spoils its station for this run.
++    const spent = new Map<string, number | null>();
++    for (const [i, entry] of run.stations.entries()) {
++      const to = run.stations[i + 1]?.enteredAt ?? run.endedAt;
++      if (to === null) continue;
++      const ms = Date.parse(to) - Date.parse(entry.enteredAt);
++      const sum = spent.get(entry.station);
++      spent.set(entry.station, sum === null || !(ms >= 0) ? null : (sum ?? 0) + ms);
++    }
++    const waited = waitsByStation(run.decisions, run.endedAt);
++    for (const [station, ms] of spent) {
++      // A station with no wait waited zero; one whose wait was spoiled (null) is dropped, never read as zero.
++      const w = waited.has(station) ? waited.get(station) : 0;
++      if (ms === null || w === null || w === undefined) continue;
++      time.set(station, [...(time.get(station) ?? []), ms]);
++      waiting.set(station, [...(waiting.get(station) ?? []), w]);
++    }
++  }
++  const spread = (m: Map<string, number[]>): Keyed<Distribution> =>
++    Object.fromEntries([...m.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, distribution(v)]));
++  return {
++    timeInStation: spread(time),
++    waitingInStation: spread(waiting),
++    inFlight: Object.fromEntries(Object.entries(inFlight).sort(([a], [b]) => a.localeCompare(b))),
++    unrecorded,
++    unended,
++  };
++}
++
+ /**
+  * The derivation itself, over records already read: pure, so a figure is a
+  * function of its records. `baseline` is the observations beside the runs;
+  * null where they were not read, so every baseline figure is `no-sample`.
+  */
+ export function deriveOutcomes(runs: readonly RunRecords[], window: OutcomeWindow = {}, baseline: BaselineRecords | null = null, findings: readonly FindingInput[] = [], context: FindingContext = {}): Outcomes {
+   const population: Record<RunEnding, number> = { refused: 0, merged: 0, passed: 0, cancelled: 0, halted: 0, parked: 0, unfinished: 0 };
+   for (const run of runs) population[run.ending] += 1;
+ 
+   // Safety: every attempt, finished run or not — an attempt the runtime judged is a fact either way.
+   let attempts = 0;
+   let falseDone = 0;
+   let unjudged = 0;
+   const fdStation = new Tally();
+   const fdModel = new Tally();
+   const fdLevel = new Tally();
+   const fdStack = new Tally();
+   const fdGrade = new Tally();
+   for (const run of runs) {
+     for (const task of run.tasks) {
+       const model = task.models.length > 1 ? 'escalated' : (task.models[0] ?? 'no-call');
+       for (const a of task.attempts) {
+         // No verdict was committed for it, so it is counted and enters neither side of a rate (A-R41-01).
+         if (a.outcome === 'unjudged') {
+           unjudged += 1;
+           continue;
+         }
+         const bad = a.outcome !== 'passed' || a.claimMismatch;
+         attempts += 1;
+         if (bad) falseDone += 1;
+         fdStation.add(task.station ?? 'no-call', bad);
+         fdModel.add(model, bad);
+         fdLevel.add(`L${String(run.requestedLevel)}`, bad);
+         fdStack.add(stackKey(run), bad);
+         fdGrade.add(run.reviewGrade, bad);
+       }
+     }
+   }
+ 
+   // Throughput over admitted runs that finished; an unfinished run is counted in the population and nowhere else.
+   const finished = runs.filter((r) => r.ending !== 'refused' && r.ending !== 'unfinished');
+   const autonomous = (r: RunRecords): boolean => r.ending === 'merged' && r.approvalsSpent === 0;
+   const byLevel = new Tally();
+   const byStack = new Tally();
+   const byGrade = new Tally();
+   for (const r of finished) {
+     byLevel.add(`L${String(r.requestedLevel)}`, autonomous(r));
+     byStack.add(stackKey(r), autonomous(r));
+     byGrade.add(r.reviewGrade, autonomous(r));
+   }
+   const critics = new Tally();
+   for (const run of runs) for (const c of run.critiques) critics.add(c.grade, c.found);
+ 
+   const fpStation = new Tally();
+   const fpModel = new Tally();
+   const fpStack = new Tally();
+   const toGreen: number[] = [];
+   const perTask: number[] = [];
+   for (const run of runs) {
+     for (const task of run.tasks) {
+       const first = task.attempts[0];
+       if (first === undefined) continue;
+       perTask.push(task.attempts.length);
+       // A first attempt nobody judged says nothing of a first pass.
+       if (first.outcome !== 'unjudged') {
+         fpStation.add(task.station ?? 'no-call', first.outcome === 'passed');
+         fpModel.add(task.firstModel ?? 'no-call', first.outcome === 'passed');
+         fpStack.add(stackKey(run), first.outcome === 'passed');
+       }
+       if (task.status === 'passed') toGreen.push(task.iterations);
+     }
+   }
+   const yields = fpStation.rates(successRate);
+   const rolledYield = Object.keys(yields).length === 0 || Object.values(yields).some((p) => p.kind === 'no-sample')
+     ? null
+     : Object.values(yields).reduce((product, p) => product * (p.kind === 'rate' ? p.rate : 1), 1);
+ 
+   let seated = 0;
+   let returned = 0;
+   const decisionsByCause: Record<string, number> = {};
+   const refusalsByReason: Record<string, number> = {};
+   const parksByCause: Record<string, number> = {};
+   const waits = new Map<string, number[]>();
+   const open: Record<string, number> = {};
+   for (const run of runs) {
+     // A run-level rate, so over finished runs: a review that has not returned is not a sample.
+     if (finished.includes(run) && run.usage.some((u) => u.station === 'review')) {
+       seated += 1;
+       if (run.decisions.some((d) => d.station === 'review' && d.decision.cause === 'station-refused' && d.decision.refusal.reason !== 'approval-required')) returned += 1;
+     }
+     // Each grant clears the first request of its key recorded before it; the requests repeated by resumes before that
+     // grant are the same wait. Paired by the order recorded, never by the time each carries: a host clock that stepped
+     // back between a request and its grant would leave a granted approval reading as open (R41 review, gemini-4).
+     const waiting = new Map<string, string>();
+     for (const d of run.decisions) {
+       bump(decisionsByCause, d.decision.cause);
+       if (d.decision.cause === 'station-refused') {
+         bump(refusalsByReason, d.decision.refusal.reason);
+         if (d.decision.refusal.reason === 'parked') bump(parksByCause, d.decision.refusal.cause);
+         if (d.decision.refusal.reason === 'approval-required' && !waiting.has(d.decision.refusal.key)) waiting.set(d.decision.refusal.key, d.decidedAt);
+       }
+       if (d.decision.cause === 'approval-granted') {
+         const first = waiting.get(d.decision.key);
+         if (first === undefined) continue;
+         waiting.delete(d.decision.key);
+         // The wait is the two stamps' difference. Where the clock stepped back it is negative, which is no wait anyone measured, so no sample is kept.
+         const waited = Date.parse(d.decidedAt) - Date.parse(first);
+         if (waited >= 0) waits.set(d.decision.key, [...(waits.get(d.decision.key) ?? []), waited]);
+       }
+     }
+     for (const key of waiting.keys()) bump(open, key);
+   }
+ 
+   const merges = runs.filter((r) => r.ending === 'merged');
+   const cycle = merges.flatMap((r) => (r.startedAt === null || r.mergedAt === null ? [] : [Date.parse(r.mergedAt) - Date.parse(r.startedAt)]));
+   const spent = runs.reduce((sum, r) => sum + (r.cost?.metered.costUsd ?? 0), 0);
+   const unknown = runs.some((r) => r.cost !== null && r.cost.bound === 'lower');
+   const observed = observedFigures(runs, baseline);
+ 
+   return {
+     window,
+     population: { ...population, total: runs.length },
+     safety: {
+       caughtFalseDone: failureRate(falseDone, attempts),
+       caughtFalseDoneByStation: fdStation.rates(failureRate),
+       caughtFalseDoneByModel: fdModel.rates(failureRate),
+       caughtFalseDoneByLevel: fdLevel.rates(failureRate),
+       caughtFalseDoneByStack: fdStack.rates(failureRate),
+       caughtFalseDoneByGrade: fdGrade.rates(failureRate),
+       escapedFalseDone: observed.escaped,
+       observed: observed.safety,
+       unjudgedAttempts: unjudged,
+       egressNeverClosed: Object.fromEntries(runs.map((run) => [run.runId, egressNeverClosed(run.decisions)] as const).filter(([, count]) => count > 0)),
+     },
+     throughput: {
+       autonomyRatio: successRate(finished.filter(autonomous).length, finished.length),
+       autonomyRatioByLevel: byLevel.rates(successRate),
+       autonomyRatioByStack: byStack.rates(successRate),
+       autonomyRatioByGrade: byGrade.rates(successRate),
+       criticFindingsByGrade: critics.rates(failureRate),
+       firstPassYieldByStation: yields,
+       firstPassYieldByModel: fpModel.rates(successRate),
+       firstPassYieldByStack: fpStack.rates(successRate),
+       rolledYield,
+       iterationsToGreen: distribution(toGreen),
+       attemptsPerTask: distribution(perTask),
+       reviewExitRefused: failureRate(returned, seated),
+       decisionsByCause,
+       refusalsByReason,
+       parksByCause,
+       approvalWait: Object.fromEntries([...waits.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, distribution(v)])),
+       approvalsOpen: open,
+       cycleTime: distribution(cycle),
+       costPerMergedChange: merges.length === 0
+         ? { kind: 'no-sample', spentUsd: spent }
+         : { kind: 'cost', usd: spent / merges.length, spentUsd: spent, merges: merges.length, bound: unknown ? 'lower' : 'exact' },
+       timeToRestore: observed.timeToRestore,
+       baselineLeadTime: observed.leadTime,
+     },
++    flow: stationFlow(runs),
+     findings: (() => {
+       const lineCoverage = context.lineCoverage ?? runs.some((r) => r.lineCoverage);
+       const gaps = context.gaps ?? [];
+       return { bySeat: groupRates(findings, gaps, (f) => f.seat, lineCoverage), byFamily: groupRates(findings, gaps, (f) => f.family, lineCoverage) };
+     })(),
+     boundAssumption: BOUND_ASSUMPTION,
+     notMeasured: NOT_MEASURED,
+   };
+ }
+ 
+ /** The fewest past tasks a station-and-model cell needs before its median is used (D-R2-01). */
+
+===== packages/api/test/drafting.test.ts =====
+diff --git a/packages/api/test/drafting.test.ts b/packages/api/test/drafting.test.ts
+index c91cac22..547d1075 100644
+--- a/packages/api/test/drafting.test.ts
++++ b/packages/api/test/drafting.test.ts
+@@ -164,18 +164,18 @@ describe('the worst case with drafting seats (R19, D-P9-03)', () => {
+ describe('rates keyed by independence grade (D-A-DS-06)', () => {
+   const run = (id: string, reviewGrade: string, critiques: RunRecords['critiques'] = []): RunRecords => ({
+     runId: id as RunId, ending: 'merged', requestedLevel: 2, stack: 's', startedAt: null, mergedAt: null, approvalsSpent: 0,
+     tasks: [{ taskId: 't' as TaskId, station: 'build', status: 'passed', iterations: 1, attempts: [{ outcome: 'passed', claimMismatch: false }], firstModel: 'm', models: ['m'] }],
+-    decisions: [], usage: [], cost: null, reviewGrade, critiques, observations: [], mergeCommit: null, lineCoverage: false,
++    decisions: [], usage: [], cost: null, reviewGrade, critiques, observations: [], mergeCommit: null, lineCoverage: false, stations: [], endedAt: null,
+   });
+ 
+   it('keeps the false-done rate and the autonomy ratio per review grade, and critic findings per critic grade', () => {
+     const o = deriveOutcomes([
+       run('a', 'different-family', [{ grade: 'different-family', found: true }, { grade: 'different-family', found: false }]),
+       run('b', 'same-model', [{ grade: 'different-model', found: false }]),
+     ]);
+     expect(Object.keys(o.safety.caughtFalseDoneByGrade)).toEqual(['different-family', 'same-model']);
+     expect(Object.keys(o.throughput.autonomyRatioByGrade)).toEqual(['different-family', 'same-model']);
+     expect(o.throughput.criticFindingsByGrade['different-family']).toMatchObject({ count: 1, sample: 2 });
+     expect(o.throughput.criticFindingsByGrade['different-model']).toMatchObject({ count: 0, sample: 1 });
+   });
+ });
+
+===== packages/api/test/findings.test.ts =====
+diff --git a/packages/api/test/findings.test.ts b/packages/api/test/findings.test.ts
+index 117d8e6f..334ed0e1 100644
+--- a/packages/api/test/findings.test.ts
++++ b/packages/api/test/findings.test.ts
+@@ -141,44 +141,44 @@ describe('a review seat\'s findings, read strictly (R28)', () => {
+ describe('finding rates (R28)', () => {
+   const run = (over: Partial<RunRecords>): RunRecords => ({
+     runId: 'r' as RunId, ending: 'merged', requestedLevel: 2, stack: 's', startedAt: null, mergedAt: null, mergeCommit: null, approvalsSpent: 0,
+-    tasks: [], decisions: [], usage: [], cost: null, reviewGrade: 'different-family', critiques: [], observations: [], lineCoverage: false, ...over,
++    tasks: [], decisions: [], usage: [], cost: null, reviewGrade: 'different-family', critiques: [], observations: [], lineCoverage: false, stations: [], endedAt: null, ...over,
+   });
+   const f = (seat: string, family: string, code: boolean, outcome: FindingInput['outcome']): FindingInput => ({ seat, family, code, outcome });
+ 
+   it('are each a proportion over findings raised, per seat kind and per family', () => {
+     const { findings } = deriveOutcomes([run({})], {}, null, [f('critic', 'gpt', false, 'addressed'), f('critic', 'gpt', false, 'open'), f('critic', 'claude', false, 'dismissed')]);
+     expect(findings.bySeat.critic?.raised).toBe(3);
+     expect(findings.bySeat.critic?.addressed).toMatchObject({ kind: 'rate', count: 1, sample: 3, bound: { side: 'lower' } });
+     expect(findings.bySeat.critic?.dismissed).toMatchObject({ kind: 'rate', count: 1, sample: 3, bound: { side: 'upper' } });
+     expect(findings.bySeat.critic?.open).toMatchObject({ kind: 'rate', count: 1, sample: 3 });
+     expect(findings.byFamily.gpt?.raised).toBe(2);
+     expect(findings.byFamily.claude?.raised).toBe(1);
+   });
+ 
+   it('leave a code seat\'s addressed rate unmeasured, never 0 of n, where no run recorded line coverage (D-R28-01)', () => {
+     const items = [f('review', 'gpt', true, 'open'), f('review', 'gpt', true, 'dismissed')];
+     expect(deriveOutcomes([run({})], {}, null, items).findings.bySeat.review?.addressed).toEqual({ kind: 'unmeasured', cause: 'no-line-coverage' });
+     expect(deriveOutcomes([run({ lineCoverage: true })], {}, null, items).findings.bySeat.review?.addressed).toMatchObject({ kind: 'rate', count: 0, sample: 2 });
+     expect(deriveOutcomes([run({})], {}, null, items).findings.bySeat.review?.dismissed).toMatchObject({ kind: 'rate', count: 1, sample: 2 });
+   });
+ 
+   it('say how many findings each group refused and how many results it could not read, beside the rates (R28 triage, codex-2, gemini-1)', () => {
+     const gaps: FindingGapInput[] = [{ seat: 'review', family: 'gpt', kind: 'refused' }, { seat: 'review', family: 'gpt', kind: 'unreadable' }, { seat: 'security', family: 'gpt', kind: 'refused' }];
+     const { findings } = deriveOutcomes([run({})], {}, null, [f('review', 'gpt', true, 'open')], { gaps });
+     expect(findings.bySeat.review).toMatchObject({ raised: 1, refused: 1, unreadable: 1 });
+     expect(findings.bySeat.security).toMatchObject({ raised: 0, refused: 1, unreadable: 0, addressed: { kind: 'no-sample' } });
+     expect(findings.byFamily.gpt).toMatchObject({ raised: 1, refused: 2, unreadable: 1 });
+   });
+ 
+   it('measure a addressed rate where a resolution exists or any run in the store recorded line coverage, not only runs in the window (R28 triage, codex-5)', () => {
+     const items = [f('review', 'gpt', true, 'addressed'), f('review', 'gpt', true, 'open')];
+     expect(deriveOutcomes([run({})], {}, null, items).findings.bySeat.review?.addressed).toMatchObject({ kind: 'rate', count: 1, sample: 2 });
+     const open = [f('review', 'gpt', true, 'open')];
+     expect(deriveOutcomes([run({})], {}, null, open, { lineCoverage: true }).findings.bySeat.review?.addressed).toMatchObject({ kind: 'rate', count: 0, sample: 1 });
+     expect(deriveOutcomes([run({ lineCoverage: true })], {}, null, open, { lineCoverage: false }).findings.bySeat.review?.addressed).toEqual({ kind: 'unmeasured', cause: 'no-line-coverage' });
+   });
+ 
+   it('are empty where nothing was raised', () => {
+     expect(deriveOutcomes([run({})]).findings).toEqual({ bySeat: {}, byFamily: {} });
+   });
+ });
+
+===== packages/api/test/outcomes.test.ts =====
+diff --git a/packages/api/test/outcomes.test.ts b/packages/api/test/outcomes.test.ts
+index 1bf34b5e..2be2e8fc 100644
+--- a/packages/api/test/outcomes.test.ts
++++ b/packages/api/test/outcomes.test.ts
+@@ -40,21 +40,23 @@ function decision(runId: string, at: string, station: StationId | null, d: Enfor
+ function run(id: string, over: Partial<RunRecords>): RunRecords {
+   return {
+     runId: id as RunId,
+     ending: 'merged',
+     requestedLevel: 2,
+     stack: 'vitest@4',
+     startedAt: '2026-10-01T00:00:00.000Z',
+     mergedAt: '2026-10-01T01:00:00.000Z',
+     approvalsSpent: 0,
+     reviewGrade: 'different-family',
+     critiques: [],
+     lineCoverage: false,
+     observations: [],
+     mergeCommit: null,
+     tasks: [],
+     decisions: [],
+     usage: [],
+     cost: null,
++    stations: [],
++    endedAt: null,
+     ...over,
+   };
+ }
+@@ -317,3 +319,126 @@ describe('readRunRecords', () => {
+     await expect(readRunRecords(new StubVault(process.cwd()), runId)).resolves.toMatchObject({ ending: 'unfinished', tasks: [], usage: [] });
+   });
+ });
++
++describe('station flow (R116)', () => {
++  const at = (minutes: number): string => new Date(Date.parse('2026-10-01T00:00:00.000Z') + minutes * 60_000).toISOString();
++  const entries = (...visits: Array<[StationId, number]>): RunRecords['stations'] => visits.map(([station, m]) => ({ station, enteredAt: at(m) }));
++  const asked = (runId: string, m: number, station: StationId, key: string): EnforcementDecision =>
++    decision(runId, at(m), station, { cause: 'station-refused', decidedBy: 'line', refusal: { reason: 'approval-required', key, message: '' } } as unknown as EnforcementDecision['decision']);
++  const granted = (runId: string, m: number, station: StationId, key: string): EnforcementDecision =>
++    decision(runId, at(m), station, { cause: 'approval-granted', decidedBy: 'approval', key, principal: 'p', draft: null } as unknown as EnforcementDecision['decision']);
++  const ms = (m: number): number => m * 60_000;
++
++  it('runs each station to the next entry and the last to the end, with the wait at its station beside it', () => {
++    const merged = run('a', {
++      stations: entries(['intake', 0], ['build', 2], ['integrate', 10], ['observe', 40]),
++      endedAt: at(100),
++      decisions: [asked('a', 12, 'integrate', 'integrate:2'), granted('a', 37, 'integrate', 'integrate:2')],
++    });
++    const { flow } = deriveOutcomes([merged]);
++    expect(flow.timeInStation).toEqual({ build: distribution([ms(8)]), intake: distribution([ms(2)]), integrate: distribution([ms(30)]), observe: distribution([ms(60)]) });
++    expect(flow.waitingInStation).toEqual({ build: distribution([0]), intake: distribution([0]), integrate: distribution([ms(25)]), observe: distribution([0]) });
++    expect(flow).toMatchObject({ inFlight: {}, unrecorded: 0, unended: 0 });
++  });
++
++  it('counts a run parked or halted in a station in that station and not the next, its open request waiting to the end', () => {
++    for (const ending of ['parked', 'halted', 'cancelled'] as const) {
++      const stopped = run('b', { ending, mergedAt: null, stations: entries(['intake', 0], ['plan', 5]), endedAt: at(65), decisions: [asked('b', 15, 'plan', 'plan:2')] });
++      const { flow } = deriveOutcomes([stopped]);
++      expect(flow.timeInStation).toEqual({ intake: distribution([ms(5)]), plan: distribution([ms(60)]) });
++      expect(flow.waitingInStation).toEqual({ intake: distribution([0]), plan: distribution([ms(50)]) });
++    }
++  });
++
++  it('counts an unfinished run in flight where it stands and in no distribution', () => {
++    const waiting = run('c', { ending: 'unfinished', mergedAt: null, stations: entries(['intake', 0], ['integrate', 5]), decisions: [asked('c', 6, 'integrate', 'integrate:2')] });
++    const unstated = run('d', { ending: 'unfinished', mergedAt: null });
++    const { flow } = deriveOutcomes([waiting, unstated]);
++    expect(flow).toEqual({ timeInStation: {}, waitingInStation: {}, inFlight: { integrate: 1, unrecorded: 1 }, unrecorded: 0, unended: 0 });
++  });
++
++  it('sums a station entered twice into one sample, and keeps one sample per run', () => {
++    const back = run('e', { stations: entries(['build', 0], ['verify', 10], ['build', 15], ['verify', 25]), endedAt: at(30) });
++    const other = run('f', { stations: entries(['build', 0], ['verify', 4]), endedAt: at(5) });
++    const { flow } = deriveOutcomes([back, other]);
++    expect(flow.timeInStation.build).toEqual(distribution([ms(20), ms(4)]));
++    expect(flow.timeInStation.verify).toEqual(distribution([ms(10), ms(1)]));
++  });
++
++  it('counts the last station of a run with no end as unended, its earlier stations counted, and a run with no entries as unrecorded', () => {
++    const observing = run('g', { stations: entries(['integrate', 0], ['observe', 10]), endedAt: null });
++    const old = run('h', { ending: 'cancelled', mergedAt: null, stations: [], endedAt: at(5) });
++    const refused = run('i', { ending: 'refused', mergedAt: null });
++    const { flow } = deriveOutcomes([observing, old, refused]);
++    expect(flow.timeInStation).toEqual({ integrate: distribution([ms(10)]) });
++    expect(flow).toMatchObject({ inFlight: {}, unrecorded: 1, unended: 1 });
++  });
++
++  it('drops a run and station whose time is negative, a clock that stepped back, from both distributions', () => {
++    const stepped = run('j', { stations: entries(['build', 10], ['verify', 5]), endedAt: at(20), decisions: [asked('j', 16, 'verify', 'verify:2'), granted('j', 14, 'verify', 'verify:2')] });
++    const { flow } = deriveOutcomes([stepped]);
++    expect(flow.timeInStation).toEqual({});
++    expect(flow.waitingInStation).toEqual({});
++  });
++
++  it("leaves R2's figures as they were", () => {
++    const runs = [
++      run('k', { stations: entries(['intake', 0], ['integrate', 10], ['observe', 40]), endedAt: at(100), approvalsSpent: 1, decisions: [asked('k', 12, 'integrate', 'integrate:2'), granted('k', 37, 'integrate', 'integrate:2')] }),
++      run('l', { ending: 'unfinished', mergedAt: null, stations: entries(['intake', 0]) }),
++    ];
++    const { flow: _with, ...withFlow } = deriveOutcomes(runs);
++    const { flow: _without, ...withoutFlow } = deriveOutcomes(runs.map((r) => ({ ...r, stations: [], endedAt: null })));
++    expect(withFlow).toEqual(withoutFlow);
++  });
++});
++
++describe('readRunRecords: where the last station ends (D-R116-02, D-R116-03)', () => {
++  const runId = 'flow' as RunId;
++  async function standing(vault: StubVault, over: Partial<RunState>): Promise<void> {
++    const admission = await vault.recordAdmission({ run: { id: runId, requestedLevel: 2, createdAt: '2026-10-01T00:00:00.000Z' }, roles: [], stack: 'vitest@4' } as unknown as AdmissionRecord);
++    await vault.commitRunState({
++      runId, admission, station: 'build', phase: 'working', tasks: {}, attempts: {}, results: {}, evidenceRefs: [],
++      violations: [], approvals: [], reviews: [], usage: [], cancelled: null, halted: null, version: '0',
++      stations: [{ station: 'intake', enteredAt: '2026-10-01T00:00:00.000Z' }, { station: 'build', enteredAt: '2026-10-01T00:05:00.000Z' }],
++      ...over,
++    } as unknown as RunState, '0');
++  }
++  const parkAt = (taskId: string, decidedAt: string): EnforcementDecision => ({
++    runId, taskId: taskId as TaskId, station: 'build', decidedAt, occurrence: decidedAt, collectedBy: 'runtime',
++    decision: { cause: 'station-refused', decidedBy: 'line', refusal: { reason: 'parked', task: taskId, cause: 'iterations-exhausted', limit: 3, message: '' } },
++  } as unknown as EnforcementDecision);
++
++  it('ends a cancelled or halted run at its record, and a passed run at the spent integrate grant', async () => {
++    const cancelled = new StubVault(process.cwd());
++    await standing(cancelled, { cancelled: { by: 'p', at: '2026-10-01T01:00:00.000Z' } });
++    expect(await readRunRecords(cancelled, runId)).toMatchObject({ ending: 'cancelled', endedAt: '2026-10-01T01:00:00.000Z' });
++
++    const halted = new StubVault(process.cwd());
++    await standing(halted, { halted: { at: '2026-10-01T02:00:00.000Z', message: 'x' } });
++    expect(await readRunRecords(halted, runId)).toMatchObject({ ending: 'halted', endedAt: '2026-10-01T02:00:00.000Z' });
++
++    const passed = new StubVault(process.cwd());
++    await standing(passed, { station: 'integrate', approvals: [{ key: 'integrate:2', approvedBy: 'p', approvedAt: '2026-10-01T00:20:00.000Z', usedAt: '2026-10-01T00:21:00.000Z', draft: null }] as unknown as RunState['approvals'] });
++    expect(await readRunRecords(passed, runId)).toMatchObject({ ending: 'passed', endedAt: '2026-10-01T00:21:00.000Z' });
++  });
++
++  it('ends a parked run at its last first park, not at a park a resume recorded again', async () => {
++    const vault = new StubVault(process.cwd());
++    await standing(vault, { tasks: { t1: 'parked', t2: 'parked' } as unknown as RunState['tasks'] });
++    await vault.recordDecision(parkAt('t1', '2026-10-01T00:10:00.000Z'));
++    await vault.recordDecision(parkAt('t2', '2026-10-01T00:12:00.000Z'));
++    await vault.recordDecision(parkAt('t1', '2026-10-02T00:00:00.000Z'));
++    expect(await readRunRecords(vault, runId)).toMatchObject({ ending: 'parked', endedAt: '2026-10-01T00:12:00.000Z' });
++  });
++
++  it('gives a merged run not yet watched at observe, and an unfinished run, no end', async () => {
++    const merged = new StubVault(process.cwd());
++    await standing(merged, { station: 'integrate' });
++    await merged.recordIntegration({ runId, kind: 'merged', mergedAt: '2026-10-01T01:00:00.000Z', collectedBy: 'runtime' } as unknown as IntegrationMerged);
++    expect(await readRunRecords(merged, runId)).toMatchObject({ ending: 'merged', endedAt: null });
++
++    const working = new StubVault(process.cwd());
++    await standing(working, {});
++    expect(await readRunRecords(working, runId)).toMatchObject({ ending: 'unfinished', endedAt: null, stations: [{ station: 'intake' }, { station: 'build' }] });
++  });
++});
+
+===== packages/conformance/src/registry/enforcement-record.ts =====
+diff --git a/packages/conformance/src/registry/enforcement-record.ts b/packages/conformance/src/registry/enforcement-record.ts
+index c6850382..8c601abe 100644
+--- a/packages/conformance/src/registry/enforcement-record.ts
++++ b/packages/conformance/src/registry/enforcement-record.ts
+@@ -676,25 +676,25 @@ export const BUNDLE_OLDER_THAN_A_COMMITTED_ONE_IS_NOT_ADOPTED: LocalAssertion =
+ export const APPROVAL_WAIT_PAIRS_IN_RECORDED_ORDER: LocalAssertion = runtime({
+   id: 'I2.approval-wait-pairs-in-recorded-order',
+   title:
+     "an approval request and the grant recorded after it are paired by the order recorded: where the grant is stamped earlier than the request, the approval is not reported as open and no negative wait is reported; a request with no grant after it is still open (R41 review: gemini-4)",
+   run: async () => {
+     const { deriveOutcomes } = await api();
+     const runId = 'r41waitrun' as RunId;
+     const decision = (occurrence: string, decidedAt: string, cause: EnforcementDecision['decision']): EnforcementDecision => ({ runId, taskId: null, station: 'integrate', decidedAt, occurrence, collectedBy: 'runtime', decision: cause });
+     const required: EnforcementDecision['decision'] = { cause: 'station-refused', decidedBy: 'station-machine', refusal: { ok: false, reason: 'approval-required', key: 'integrate:1', escalations: [], message: '' } };
+     const granted: EnforcementDecision['decision'] = { cause: 'approval-granted', decidedBy: 'approval', key: 'integrate:1', principal: 'maintainer', draft: null };
+     const run = (decisions: EnforcementDecision[]): RunRecords => ({
+       runId, mergeCommit: null, ending: 'unfinished', requestedLevel: 1, stack: 'vitest@4', startedAt: '2026-11-28T00:00:00.000Z', mergedAt: null, approvalsSpent: 0,
+-      tasks: [], decisions, usage: [], cost: null, reviewGrade: 'no-review', critiques: [], lineCoverage: false, observations: [],
++      tasks: [], decisions, usage: [], cost: null, reviewGrade: 'no-review', critiques: [], lineCoverage: false, observations: [], stations: [], endedAt: null,
+     });
+     // The clock stepped back a minute between the request and the grant.
+     const stepped = deriveOutcomes([run([decision('a', '2026-11-28T10:00:00.000Z', required), decision('b', '2026-11-28T09:59:00.000Z', granted)])]);
+     if (Object.keys(stepped.throughput.approvalsOpen).length > 0) throw new Error(`R41: a granted approval is reported open: ${JSON.stringify(stepped.throughput.approvalsOpen)}`);
+     const wait = stepped.throughput.approvalWait['integrate:1'];
+     if (wait !== undefined && JSON.stringify(wait).includes('-')) throw new Error(`R41: a negative wait is reported: ${JSON.stringify(wait)}`);
+     const ordinary = deriveOutcomes([run([decision('a', '2026-11-28T10:00:00.000Z', required), decision('b', '2026-11-28T10:05:00.000Z', granted), decision('c', '2026-11-28T10:06:00.000Z', required)])]);
+     if (JSON.stringify(ordinary.throughput.approvalsOpen) !== JSON.stringify({ 'integrate:1': 1 }) || ordinary.throughput.approvalWait['integrate:1'] === undefined) {
+       throw new Error(`R41 control: one granted request and one open one read as ${JSON.stringify({ open: ordinary.throughput.approvalsOpen, wait: ordinary.throughput.approvalWait })}`);
+     }
+   },
+ });
+
+===== packages/conformance/src/registry/i2.ts =====
+diff --git a/packages/conformance/src/registry/i2.ts b/packages/conformance/src/registry/i2.ts
+index 3a429661..20d66785 100644
+--- a/packages/conformance/src/registry/i2.ts
++++ b/packages/conformance/src/registry/i2.ts
+@@ -1,7 +1,7 @@
+ import { R31_ASSERTIONS } from './panel.js';
+ import { compileError, external } from '../kit/assert.js';
+ import { ENFORCEMENT_DECISIONS_RECORDED } from './decisions.js';
+-import { OUTCOMES_DERIVED_FROM_RUN_RECORDS, REPORT_TOKEN_EFFICIENCY_FROM_USAGE_RECORDS, RUN_REPORT_READS_ONLY_RECORDS } from './integration.js';
++import { OUTCOMES_DERIVED_FROM_RUN_RECORDS, REPORT_TOKEN_EFFICIENCY_FROM_USAGE_RECORDS, RUN_REPORT_READS_ONLY_RECORDS, STATION_FLOW_DERIVED_FROM_RUN_RECORDS } from './integration.js';
+ import { R4_I2 } from './parallel.js';
+ import { INVARIANTS, type InvariantEntry } from '../kit/types.js';
+ import { R17_I2 } from './security.js';
+@@ -34,117 +34,119 @@ import { R41_I2 } from './enforcement-record.js';
+ /** I2: The runtime derives status; the model never reports it. */
+ export const I2: InvariantEntry = {
+   title: INVARIANTS.I2,
+   assertions: [
+     // R31: the review panel.
+     ...R31_ASSERTIONS.I2,
+     // R53: the image every driver call ran in, by content (A-R53-01).
+     ...R53_I2,
+     // R20: the role compiler.
+     ...R20_I2,
+     // R13a: the nightly checks that call no model.
+     ...R13A_I2,
+     ...R8A_I2,
+     ...R8B_I2,
+     ...R30_I2,
+     ...R8A_REVIEW_I2,
+     // R13b: the nightly reviewers.
+     ...R13B_I2,
+     ...R25_ASSERTIONS.I2,
+     // R28: a review seat's findings are located and never move its status; outcomes are the runtime's or a person's.
+     ...R28_ASSERTIONS.I2,
+     // R17: security at the gate.
+     ...R17_I2,
+     // R4: parallel task execution.
+     ...R4_I2,
+     READINESS_OUTCOME_IS_RUNTIME_DERIVED,
+     RUN_REPORT_READS_ONLY_RECORDS,
+     REPORT_TOKEN_EFFICIENCY_FROM_USAGE_RECORDS,
+     compileError({
+       id: 'I2.task-result-has-no-status',
+       title: 'TaskResult and AgentClaim have no status, passed, success, verdict, ok, or exitCode field',
+       fixture: 'i2/task-result-has-no-status.ts',
+     }),
+     compileError({
+       id: 'I2.task-status-lives-in-run-state',
+       title: 'Task carries no status; RunState.tasks is the only place it can be read from',
+       fixture: 'i2/task-status-lives-in-run-state.ts',
+     }),
+     compileError({
+       id: 'I2.evidence-collected-by-runtime',
+       title: 'EvidenceBundle.collectedBy admits only "runtime" and the bundle has no pass/fail field',
+       fixture: 'i2/evidence-collected-by-runtime.ts',
+     }),
+     compileError({
+       id: 'I2.gate-verdict-single-source',
+       title: 'GateResult has one verdict and no second boolean to disagree with it',
+       fixture: 'i2/gate-verdict-single-source.ts',
+     }),
+     compileError({
+       id: 'I2.records-are-readonly',
+       title:
+         'RunState, TaskResult, and AgentClaim cannot be mutated after construction: status, station, references, events, and the claim are read-only, and a new state is a new record',
+       fixture: 'i2/records-are-readonly.ts',
+     }),
+     compileError({
+       id: 'I2.check-result-declares-expectation',
+       title:
+         'CheckResult.expectation is required, null for a check with none; a held expectation carries no mismatch and a failed one at least one',
+       fixture: 'i2/check-result-declares-expectation.ts',
+     }),
+     RESUME_DERIVES_STATE_FROM_THE_VAULT,
+     UNMET_EXPECTATION_FAILS_THE_GATE,
+     // P11: an HTTP verdict is drawn from a client the product cannot replace, and made on the host.
+     HTTP_VERDICT_JUDGED_OUTSIDE_THE_PRODUCT,
+     HTTP_PROBE_SHARES_NETWORK_NOT_FILESYSTEM,
+     // R3: a browser verdict is drawn from a browser the product cannot replace, and made on the host.
+     ...R3_ASSERTIONS.I2,
+     STATUS_DERIVED_FROM_CHECK_RESULTS,
+     TASK_RESULT_KEY_SET_ENFORCED,
+     UNSTARTED_CHECK_IS_IN_THE_EVIDENCE,
+     // P13: what a call cost is collected by the runtime from the relay, never taken from the driver's report.
+     COST_IS_RUNTIME_METERED,
+     // I1a: a call is on record before it is made, so a process stop during it is a lost reading, not a silence (D-I1a-12).
+     CALL_RECORDED_BEFORE_IT_IS_MADE,
+     // P14: every enforcement decision, by cause, recorded by the runtime for the component that made it.
+     ENFORCEMENT_DECISIONS_RECORDED,
+     // R58: a run a station refused reads refused, from the decision record.
+     ...R58_I2,
+     // R14: the tier rises only from the failed gates run state counts, and the relay serves only the tier's model.
+     ESCALATION_DECIDED_FROM_FAILED_GATES,
+     // R9: every seat's identity, role, driver, and model, is the runtime's record.
+     SEAT_IDENTITY_IN_RUN_STATE,
+     RELAY_BOUND_TO_TIER_MODEL,
+     // R2: a rate over every run reads the set the store names, never one a caller chose.
+     VAULT_LISTS_EVERY_RUN,
+     OUTCOMES_DERIVED_FROM_RUN_RECORDS,
++    // R116: time in station, waiting in station, and runs in flight, from station entries and the approval record.
++    STATION_FLOW_DERIVED_FROM_RUN_RECORDS,
+     // R18: a rate is kept per stack, the stack being what admission's adapter detection found.
+     ADMISSION_RECORDS_THE_DETECTED_STACK,
+     // R12: every span is drawn from a record the runtime wrote and timed by its clock.
+     TELEMETRY_IS_DRAWN_FROM_RUNTIME_RECORDS,
+     // R26: the Responses meter agrees with the Codex session it counted (A-R26-01).
+     CODEX_RELAY_METER_AGREES_WITH_SESSION,
+     // P13's paid control: the meter counts what the session used, so a reading of zero is not a meter that looked nowhere (I8).
+     external({
+       id: 'I2.relay-meter-agrees-with-session',
+       title: "the relay's reading of a session equals the CLI's own account of it, class by class, so the meter is not blind to what the session used",
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     // I1a's paid run: on the composed host, every real call is metered by the relay the line provisioned, and its record names the runtime's model.
+     external({
+       id: 'I2.line-usage-is-metered-and-names-its-model',
+       title:
+         "every usage record of a real driver call on the composed host is metered by the relay the line provisioned, and names the model the runtime resolved the scope's tier to, never the driver's own account",
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/line.paid.test.ts',
+     }),
+     // R15: the base run's results are the runtime's, and a resume reads them rather than running them again.
+     BASE_RESULTS_ARE_THE_RUNTIMES,
+     RESUME_READS_THE_BASE_RECORD,
+     // R41: the latest decision is the last recorded, and the record is read whole, referenced or not.
+     ...R41_I2,
+   ],
+   pending: [],
+ };
+
+===== packages/conformance/src/registry/integration.ts =====
+diff --git a/packages/conformance/src/registry/integration.ts b/packages/conformance/src/registry/integration.ts
+index fd477e6b..51d0f6ac 100644
+--- a/packages/conformance/src/registry/integration.ts
++++ b/packages/conformance/src/registry/integration.ts
+@@ -503,3 +503,89 @@ export const OUTCOMES_DERIVED_FROM_RUN_RECORDS = runtime({
+     }, REPORT_METER);
+   },
+ });
++
++/** What a run's state and decision record give each figure of R116, computed here from the records and not by the code under test. */
++async function expectedFlow(it: Integrating, end: string | null): Promise<{ time: Record<string, number>; waiting: Record<string, number> }> {
++  const vault = await vaultOf(it.rig);
++  const state = await vault.readRunState(it.rig.runId);
++  const decisions: Array<{ station: string | null; decidedAt: string; decision: { cause: string; key?: string; refusal?: { reason: string; key?: string } } }> = [];
++  for (const ref of await vault.readDecisions(it.rig.runId)) decisions.push(JSON.parse(new TextDecoder().decode(await vault.read(ref))) as (typeof decisions)[number]);
++  const time: Record<string, number> = {};
++  for (const [i, e] of state.stations.entries()) {
++    const to = state.stations[i + 1]?.enteredAt ?? end;
++    if (to !== null) time[e.station] = (time[e.station] ?? 0) + Date.parse(to) - Date.parse(e.enteredAt);
++  }
++  const waiting: Record<string, number> = Object.fromEntries(Object.keys(time).map((s) => [s, 0]));
++  const asked = new Map<string, { station: string; at: string }>();
++  for (const d of decisions) {
++    if (d.decision.cause === 'station-refused' && d.decision.refusal?.reason === 'approval-required' && d.decision.refusal.key !== undefined && d.station !== null && !asked.has(d.decision.refusal.key)) asked.set(d.decision.refusal.key, { station: d.station, at: d.decidedAt });
++    if (d.decision.cause === 'approval-granted' && d.decision.key !== undefined) {
++      const first = asked.get(d.decision.key);
++      if (first === undefined) continue;
++      asked.delete(d.decision.key);
++      if (first.station in waiting) waiting[first.station] = (waiting[first.station] ?? 0) + Date.parse(d.decidedAt) - Date.parse(first.at);
++    }
++  }
++  for (const open of asked.values()) if (end !== null && open.station in waiting) waiting[open.station] = (waiting[open.station] ?? 0) + Date.parse(end) - Date.parse(open.at);
++  return { time, waiting };
++}
++
++/** Each figure, one sample per station from the one run: its median is the run's time there. */
++function flowMatches(flow: { timeInStation: Record<string, { kind: string; sample?: number; median?: number }>; waitingInStation: Record<string, { kind: string; sample?: number; median?: number }> }, expected: { time: Record<string, number>; waiting: Record<string, number> }): boolean {
++  const one = (d: { kind: string; sample?: number; median?: number } | undefined, ms: number | undefined): boolean => d?.kind === 'distribution' && d.sample === 1 && d.median === ms;
++  const same = (a: object, b: object): boolean => JSON.stringify(Object.keys(a).sort()) === JSON.stringify(Object.keys(b).sort());
++  return same(flow.timeInStation, expected.time) && same(flow.waitingInStation, expected.waiting)
++    && Object.entries(expected.time).every(([s, ms]) => one(flow.timeInStation[s], ms))
++    && Object.entries(expected.waiting).every(([s, ms]) => one(flow.waitingInStation[s], ms));
++}
++
++/**
++ * R116: the time a run spends in each station, and how much of it was waiting
++ * on a person, are derived from the station entries run state holds and the
++ * approval requests and grants the decision record holds. Each figure is
++ * checked against a number computed here from those records.
++ */
++export const STATION_FLOW_DERIVED_FROM_RUN_RECORDS = runtime({
++  id: 'I2.station-flow-derived-from-run-records',
++  title:
++    "a run awaiting the integrate approval is in flight at integrate and in no time distribution; halted there, it counts in integrate's time to its halt, all of it waiting from the request; merged, each station runs to the next one's entry, integrate's waiting is the request to the grant, and observe, its window open, has no sample and the run is counted unended; R2's figures are unchanged by the flow",
++  run: async () => {
++    await withIntegration('r116-halted-', async (it) => {
++      const { outcomes } = await api();
++      const vault = await vaultOf(it.rig);
++      await toApproval(it);
++      const waiting = await outcomes(vault);
++      if (JSON.stringify(waiting.flow.inFlight) !== JSON.stringify({ integrate: 1 }) || Object.keys(waiting.flow.timeInStation).length !== 0 || Object.keys(waiting.flow.waitingInStation).length !== 0) {
++        throw new Error(`I2: a run awaiting approval at integrate is not in flight there alone, with no time: ${JSON.stringify(waiting.flow)}`);
++      }
++      const state = await vault.readRunState(it.rig.runId);
++      const at = new Date(Date.parse(state.stations.at(-1)?.enteredAt ?? '') + 60_000).toISOString();
++      await vault.commitRunState({ ...state, halted: { at, message: 'conformance: halted at the approval' } }, state.version);
++      const halted = await outcomes(vault);
++      const expected = await expectedFlow(it, at);
++      if (state.station !== 'integrate' || (expected.waiting.integrate ?? 0) <= 0) throw new Error('R116 control: the run did not stand waiting at integrate');
++      if (halted.population.halted !== 1 || Object.keys(halted.flow.inFlight).length !== 0 || !flowMatches(halted.flow, expected)) {
++        throw new Error(`I2: a run halted at integrate reads ${JSON.stringify(halted.flow)}, not ${JSON.stringify(expected)}`);
++      }
++    });
++
++    await withIntegration('r116-merged-', async (it) => {
++      const { outcomes } = await api();
++      const vault = await vaultOf(it.rig);
++      await toApproval(it);
++      if (!(await approveAndResume(it)).ok) throw new Error('R116 control: the run did not pass');
++      const o = await outcomes(vault);
++      const state = await vault.readRunState(it.rig.runId);
++      const expected = await expectedFlow(it, null);
++      if (state.stations.at(-1)?.station !== 'observe' || (expected.waiting.integrate ?? 0) <= 0) throw new Error('R116 control: the run is not watched at observe after a wait at integrate');
++      if (o.population.merged !== 1 || o.flow.unended !== 1 || 'observe' in o.flow.timeInStation || !flowMatches(o.flow, expected)) {
++        throw new Error(`I2: a merged run reads ${JSON.stringify(o.flow)}, not ${JSON.stringify(expected)} with observe unended`);
++      }
++      const { deriveOutcomes, readRunRecords } = await api();
++      const records = await readRunRecords(vault, it.rig.runId);
++      const { flow: _with, ...withFlow } = deriveOutcomes([records]);
++      const { flow: _without, ...withoutFlow } = deriveOutcomes([{ ...records, stations: [], endedAt: null }]);
++      if (JSON.stringify(withFlow) !== JSON.stringify(withoutFlow)) throw new Error("I2: R2's figures change with the station entries the flow reads");
++    });
++  },
++});
+
+===== packages/conformance/src/registry/observe.ts =====
+diff --git a/packages/conformance/src/registry/observe.ts b/packages/conformance/src/registry/observe.ts
+index 2bba6e39..3e320491 100644
+--- a/packages/conformance/src/registry/observe.ts
++++ b/packages/conformance/src/registry/observe.ts
+@@ -204,9 +204,9 @@ export function push(after: string, pushedAt: number): unknown {
+ /** A merged run's records as R2 reads them, with the observations the store holds for it. */
+ export async function mergedRun(vault: Vault, runId: RunId, mergedAt: string, mergeCommit: string | null = null): Promise<RunRecords> {
+   return {
+     runId, mergeCommit, ending: 'merged', requestedLevel: 2, stack: 'vitest@4', startedAt: mergedAt, mergedAt, approvalsSpent: 1,
+     tasks: [], decisions: [], usage: [], cost: null, reviewGrade: 'different-family', critiques: [], lineCoverage: false,
+-    observations: (await vault.readObservations(runId)).map((e) => e.record),
++    observations: (await vault.readObservations(runId)).map((e) => e.record), stations: [], endedAt: null,
+   };
+ }
+ 
+
+=== BUNDLE END === 0b087233d1127fc909a9f66786389df6

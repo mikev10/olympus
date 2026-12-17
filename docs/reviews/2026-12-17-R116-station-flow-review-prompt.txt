@@ -1,0 +1,140 @@
+The code under review is in the file
+`2026-12-17-R116-station-flow-review-bundle.txt` (SHA-256 1b72e4698489144b21ba87c31dd7f14ddd17ce458935c029713939a6f3755671) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a measurement added to the outcome report of a TypeScript
+project: per-station flow figures derived from a runtime's stored records. You
+have the source and nothing else — no design documents, no author reasoning,
+no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a unit of work (a "run") through a fixed
+line of stations — intake, spec, test-design, plan, build, verify, review,
+integrate, observe, learn — with AI models doing the work and the runtime
+deciding when a run advances. The runtime stores every run's state, including
+the list of stations the run entered and when, and a record of every decision
+it made, including each refusal of a station exit that waits for a human
+approval and each approval granted. This change derives, per station, three
+figures over many runs: how long finished runs spent in each station (median,
+90th percentile, sample size), how much of that time was spent waiting for a
+person to approve, shown beside it, and how many unfinished runs stand in each
+station. It also adds the time a run's last station ended to the per-run
+records the report reads, and keeps the new figures out of a nightly job that
+compares the report's figures night over night.
+
+It must hold against a capable, motivated party trying to make the published
+figures say something the records do not: time or waiting attributed to the
+wrong station, a run counted where it is not, a figure that a model's own
+account could move, an absence published as a zero, or a figure that mixes two
+clocks. Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls what a model returns during a run, the files in the run's
+workspace, when the runtime's process stops (including between two writes it
+makes), and the host clock, which can step backwards. A person controls when
+they approve, reject, cancel, or resume a run. It does not control the
+components the runtime is wired with — the record store, the sandbox provider,
+and the drivers are runtime-selected and trusted, even where a function takes
+one as an argument — and it does not control code running inside the runtime's
+own process. Times written by the runtime come from the runtime's clock; a
+merge time reported by the code host is a different clock.
+
+The invariants at stake:
+
+- The runtime derives status; the model never reports it. An agent's narrative
+  is a claim, stored separately from evidence. Every figure here must come
+  from records the runtime wrote, never from a model's account.
+- Fail closed. A missing check, a missing record, an unsupported case is a
+  refusal or is counted as missing — never a silent degrade, never a value
+  that reads as a real measurement. An absence must never be read as a zero.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. Documentation asserting a subsystem is wired is not
+  evidence that it is.
+
+The mechanisms that matter most:
+
+- `endOf` in `packages/api/src/outcomes.ts`: the time a run's last station
+  ended, chosen per how the run ended (cancelled, halted, passed, parked,
+  merged), on the runtime's clock.
+- `waitsByStation` and `stationFlow` in the same file: pairing approval
+  requests with grants, attributing waits to stations, summing visits, and
+  dropping a negative duration from both distributions.
+- The registry entry `I2.station-flow-derived-from-run-records` in
+  `packages/conformance/src/registry/integration.ts`, which drives real runs and
+  checks each figure against numbers it computes from the records.
+- `settledFigures` in `packages/api/src/nightly.ts`, which now leaves the new
+  figures out of the nightly comparison.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Any figure that needs a provider's pull request or review times (R2 names them
+as not measured, D-A-BR-04); the baseline's time per station, which the
+baseline does not record; a single efficiency score; alerting on a queue; any
+change to a gate or to what admits a level.
+
+Identifiers such as R2 and D-A-BR-04 refer to documents you do not have; read
+them as "the existing outcome report" and "an earlier decision", and do not
+report their absence. Absent work listed here is not a defect.
+
+THE QUESTION
+
+How would the published time in station, waiting in station, or runs in flight
+come out wrong for some run while every assertion here still passes — through
+the order or repetition of records, a process that stopped between two writes,
+a resumed or re-entered run, a clock that stepped back, or a run ending this
+code does not expect? And the assertion's other side: which realistic change to
+the derivation leaves `I2.station-flow-derived-from-run-records` and the unit
+tests passing while a figure is broken, and which harmless change to the
+runtime makes them fail or hang, so that weakening them becomes the easy path?
+Also: does leaving the new figures out of the nightly comparison lose a
+detection that matters?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
