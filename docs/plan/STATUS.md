@@ -157,3 +157,4 @@ node scripts/unit-status.ts
 | R115 | A rollback and an error-rate alert are read from a platform's own events | M3 | R30 | **open** |
 | R116 | The time a run spends in each station is published, with how much of it was waiting | M2 | R2, R12 | **open** |
 | R117 | A review seat reads a change against the rules its locked spec states | M3 | R9, R17, R31 | **open** |
+| R121 | Two units in flight do not conflict in the status file, the decisions index, or the registry's lists | M2 | R78 | **open** |

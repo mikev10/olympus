@@ -715,6 +715,7 @@ order between them is settled before any of them is picked up.
 | R115 | A rollback and an error-rate alert are read from a platform's own events ([#111](https://github.com/mikev10/olympus/issues/111)) (opens with a contract amendment) | M3 | R30 | — |
 | R116 | The time a run spends in each station is published, with how much of it was waiting | M2 | R2, R12 | — |
 | R117 | A review seat reads a change against the rules its locked spec states (opens with a contract amendment) | M3 | R9, R17, R31 | — |
+| R121 | Two units in flight do not conflict in the status file, the decisions index, or the registry's lists | M2 | R78 | — |
 
 ### R1 — Readiness
 
@@ -5088,7 +5089,10 @@ goes, station by station) joins the M2 units after the publish: it derives
 from records the runtime already keeps and changes nothing a run does. R117
 (a review seat for the rules a spec states) is an M3 unit that does not
 start before an amendment gives it a spec; both added on 2026-12-14
-(D-A-BL-28).
+(D-A-BL-28). R121 (two units in flight no longer conflict in three shared
+files) joins the M2 units after the publish: it changes nothing a run does
+and makes each unit after it cheaper to merge; added on 2026-12-16
+(D-A-BL-30).
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
@@ -6923,3 +6927,67 @@ review seat is a change to a literal type.
 
 **Done when:** set by its spec. Until that amendment merges the unit is not
 ready to start, whatever its dependencies say.
+
+### The backlog after three units took two days to merge: the files every unit edits
+
+Placed on 2026-12-16 by an amendment the maintainer asked a session to draft
+(D-A-BL-30), after R108, R112 and R113 each had to be brought up to date
+whenever one of the others merged. No issue is behind the unit.
+
+**New unit:** R121.
+
+### R121 — Two units in flight do not conflict in the status file, the decisions index, or the registry's lists
+
+Every unit's pull request marks its row done in `docs/plan/STATUS.md`, adds
+a row to `docs/decisions/README.md`, and adds its entries to one or more
+of the registry's lists under `packages/conformance/src/registry/`. Each
+file was laid out so that a unit changes its own line and no other. Git
+still reports a conflict when two branches change lines that touch, and the
+units open at the same time usually have ids next to each other. So when
+one merges, the other can no longer merge, though nothing either built
+disagrees with the other.
+
+What the unit delivers:
+
+- **The property:** two branches cut from the same commit, each adding one
+  unit with the next free id, its decisions file, and one registry entry
+  under the same invariant, merge in either order with no conflict. The
+  same holds when each marks its unit done.
+- **An assertion of it** that builds the two branches in a scratch
+  repository and merges them, and fails when a conflict is reported.
+- **The mechanism**, chosen by the unit after it verifies each candidate
+  against the code. D-A-BL-30 lists four to start from and verifies none.
+- **Everything that reads the three files still works:** `node
+  scripts/unit-status.ts` and its `check`, the registry's shards, the
+  review bundle, and the documents that tell a contributor where a unit's
+  record goes.
+
+**Out of scope:** conflicts in logic, a test, or a check, which are real and
+stay a person's to resolve; the section a unit adds to this document, which
+only amendments edit; changesets, which are already one file each; how
+`/merge-unit` and `/open-prs` bring a branch up to date (D-TOOLING-39).
+
+**Depends on:** R78, which maps each registry entry to a shard. Whatever
+gathers the entries keeps that mapping.
+
+**Why M2, and after the publish:** it changes nothing a run does, and no
+reader of the published package sees it.
+
+**Checked first, before anything is built:** that the registry's type still
+refuses a missing invariant at compile time under the chosen mechanism, and
+that the process evaluating the registry still loads no application code.
+If no mechanism for the registry's lists keeps both, the unit delivers the
+two documents, says so, and stops for the maintainer.
+
+**Gate paths:** `packages/conformance/`, `scripts/unit-status.ts`, and
+`.gitattributes` if the mechanism needs it. A need for any other protected
+path stops the unit.
+
+**Done when:** the assertion above passes for the status file, the
+decisions index, and a registry list, and fails when the mechanism for any
+one of the three is removed; `node scripts/unit-status.ts check --tags`
+passes; no registry entry present before the unit is absent after it, by a
+count the unit records; `CONTRIBUTING.md`, `docs/decisions/README.md` and
+`docs/plan/WORKFLOW.md` say where a unit's lines now go; every package
+change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test`
+and `pnpm conformance` pass.
