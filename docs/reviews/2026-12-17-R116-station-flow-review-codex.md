@@ -1,3 +1,41 @@
+# External review of R116, codex, 2026-12-17
+
+The external review of R116 (the time a run spends in each station, with how
+much of it was waiting), from the Codex family. The triage of this review and
+the Gemini family's is `2026-12-17-R116-station-flow-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run
+  (CLI 0.155.1) under a read-only sandbox, with recorded approval policy
+  `never`, in an empty scratch working directory and a scratch config home
+  holding only `auth.json`, with an environment of `CODEX_HOME` alone. The
+  pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 and codex-3 pair with gemini-1; codex-4
+  with gemini-2; codex-2 in part with gemini-3 (the parked half); codex-5 with
+  gemini-8; codex-6 with gemini-9; codex-7 with gemini-7. None was raised by
+  codex alone.
+- **Date:** 2026-12-17
+- **Bundle:** `2026-12-17-R116-station-flow-review-bundle.txt`, SHA-256
+  `1b72e4698489144b21ba87c31dd7f14ddd17ce458935c029713939a6f3755671` (the
+  manifest's `bundleSha256`), base `3d0f78f3` (`reviewed/R113`), head
+  `00dd6ac5` (the unit branch after v2 was merged into it). It held every
+  changed file outside `docs/decisions/`, `docs/reviews/` and `docs/plan/`:
+  new files whole, modified files as function-context diffs. Prompt:
+  `2026-12-17-R116-station-flow-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior project
+  context and made no external lookups, and that it did not run tests. A
+  self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 to 7 were all answered: findings under
+  1, 2 and 3; item 4 (language escape hatches) and item 5 (configuration)
+  were answered as finding nothing beyond test casts; item 6 named the sound
+  parts; item 7 judged the framing appropriate, qualified toward consistency
+  and measurement integrity.
+- **Citations:** line numbers are positions in the bundle's diffs, hints and
+  not repository locations; each was located in the code at triage.
+
+---
+
 BASE: 3d0f78f3  
 HEAD: 00dd6ac5  
 packages/conformance/src/registry/observe.ts  

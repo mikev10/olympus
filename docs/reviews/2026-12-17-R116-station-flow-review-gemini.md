@@ -1,3 +1,42 @@
+# External review of R116, gemini, 2026-12-17
+
+The external review of R116 (the time a run spends in each station, with how
+much of it was waiting), from the Gemini family. The triage of this review and
+the Codex family's is `2026-12-17-R116-station-flow-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity
+  CLI, signed in to the maintainer's subscription, running
+  `gemini-4-neon-medium` as an agent with no tools and every action denied, in
+  a scratch home that was empty and a scratch work folder holding only the
+  agent definition; the pre-run listing is the manifest's `cleanRoom`.
+  `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. The
+  model name is the one the CLI's own stream gave, checked by the runner
+  against the model asked for, not a name Google's API service reported.
+- **Cross-family agreement:** gemini-1 pairs with codex-1 and codex-3;
+  gemini-2 with codex-4; gemini-3 in part with codex-2; gemini-7 with
+  codex-7; gemini-8 with codex-5; gemini-9 with codex-6. Raised by gemini
+  alone: gemini-4, gemini-5, gemini-6, gemini-10.
+- **Date:** 2026-12-17
+- **Bundle:** `2026-12-17-R116-station-flow-review-bundle.txt`, SHA-256
+  `1b72e4698489144b21ba87c31dd7f14ddd17ce458935c029713939a6f3755671` (the
+  manifest's `bundleSha256`), base `3d0f78f3` (`reviewed/R113`), head
+  `00dd6ac5` (the unit branch after v2 was merged into it). It held every
+  changed file outside `docs/decisions/`, `docs/reviews/` and `docs/plan/`:
+  new files whole, modified files as function-context diffs. Prompt:
+  `2026-12-17-R116-station-flow-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context
+  and made no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** findings answer items 1, 2, 3 and 4 (gemini-10
+  on casts); item 5 (configuration) got no finding of its own; item 6 named
+  four sound mechanisms; item 7 judged the framing partly misplaced and
+  proposed a question about cross-field invariants instead.
+- **Citations:** line numbers are positions in the bundle's diffs, hints and
+  not repository locations; each was located in the code at triage.
+
+---
+
 3d0f78f3
 00dd6ac5
 packages/conformance/src/registry/observe.ts
