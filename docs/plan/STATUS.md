@@ -147,11 +147,11 @@ node scripts/unit-status.ts
 | R105 | Readiness reports a dependency tree in the commit that `create` will refuse | M2 | R67 | **open** |
 | R106 | A task's id and role are held to an alphabet at admission | M2 | R5a | done |
 | R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer | M2 | R87 | done |
-| R108 | A registry report is evidence that the change it judges did not write | M3 | R81 | **open** |
+| R108 | A registry report is evidence that the change it judges did not write | M3 | R81 | done |
 | R109 | An error late in admission leaves no base behind, and a removal that fails is not silent | M2 | R104 | done |
 | R110 | A plan's reading, its count and its window's close are made at one cutoff | M3 | R8b, R30 | **open** |
 | R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through | M3 | R30 | **open** |
-| R112 | A secret that crosses one of the scanner's reads is reported | M2 | R94 | **open** |
+| R112 | A secret that crosses one of the scanner's reads is reported | M2 | R94 | done |
 | R113 | An allowlist cannot be satisfied by text a change writes beside a secret | M2 | R94 | done |
 | R114 | A preview deploy is evidence before a change merges | M3 | R30, R76 | **open** |
 | R115 | A rollback and an error-rate alert are read from a platform's own events | M3 | R30 | **open** |
