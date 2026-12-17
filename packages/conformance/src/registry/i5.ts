@@ -79,6 +79,7 @@ import { R83_I5 } from './scan-coverage.js';
 import { R85_I5 } from './scan-held.js';
 import { R93_I5 } from './scan-named.js';
 import { R94_I5 } from './scan-bytes.js';
+import { R112_I5 } from './scan-overlap.js';
 import { R80_I5 } from './scan-reach.js';
 import { R47_I5 } from './scanning.js';
 
@@ -195,6 +196,7 @@ export const I5: InvariantEntry = {
     ...R93_I5,
     // R94: the secret scan reads the bytes of every path it proved.
     ...R94_I5,
+    ...R112_I5,
     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
