@@ -83,14 +83,24 @@ never switch the main checkout's branch.
 
 1. **Behind or conflicting with `v2`.** `git merge origin/v2`. Resolve
    conflicts in `docs/plan/STATUS.md` by running
-   `node scripts/unit-status.ts write`, never by hand; in a decisions index or
+   `node scripts/unit-status.ts write`, never by hand, with `--done <ID>` on a
+   unit branch, since the side of the conflict that is kept may be the one
+   where the unit is still open; in a decisions index or
    a registry list by keeping both sides' entries. A conflict in logic, a
    test, or a check is not resolved here: stop on that pull request and put it
-   under **yours** with the two sides quoted. After a clean merge run
-   `node scripts/local-check.ts preflight`, then `node scripts/local-check.ts full` once, with no edit while either runs, and push.
-   Before any push, re-read the pull request: still open, and no `run-driver`
-   label (a push while it is on starts a paid run). If the label is on, do not
-   push; report it.
+   under **yours** with the two sides quoted. After the merge run
+   `node scripts/local-check.ts preflight`, naming the registry entries the
+   unit adds where preflight asks for them, with no edit while it runs, and
+   push. Before any push, re-read the pull request: still open, and no
+   `run-driver` label (a push while it is on starts a paid run). If the label
+   is on, do not push; report it.
+
+   The push is the full check (D-TOOLING-39): CI runs every suite on the
+   branch merged with the current `v2`. Do not run
+   `node scripts/local-check.ts full` after a merge of `v2`. Read the run the
+   push started, and call the pull request ready only when it shows what
+   `merge-unit` section 2, "The free jobs", names. A free job that fails is
+   a defect of the merge: step 4 below.
 2. **A unit stopped before the merge gate with nobody on it.** Invoke the
    skill that owns the next step (`review-request`, `run-review`,
    `triage-review`) with the unit id, in that branch's worktree. A step that
