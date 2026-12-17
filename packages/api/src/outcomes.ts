@@ -191,6 +191,13 @@ export interface StationFlow {
   readonly unrecorded: number;
   /** Finished runs whose last station has no end on record: a merged run still observing, or one stopped before `observe`. Its earlier stations are counted. */
   readonly unended: number;
+  /**
+   * Samples of one run at one station the records cannot measure, left out of
+   * both distributions: a negative or unreadable time, a host clock that
+   * stepped back; a wait whose request no visit holds; or waiting longer than
+   * the time in station. Counted, never clamped and never read as zero.
+   */
+  readonly unmeasured: number;
 }
 
 export interface Outcomes {
@@ -541,25 +548,35 @@ function endOf(ending: RunEnding, state: RunState, lastExit: string, decisions: 
     case 'passed':
       // The grant for the last exit is spent in the commit that ends a passed run (D-P9-08).
       return state.approvals.find((g) => g.key === lastExit && g.usedAt !== null)?.usedAt ?? null;
-    case 'merged':
+    case 'merged': {
       // A merged run is watched at `observe` until the history walk closes its window (R8a); one stopped between its
-      // merge and that entry, or still watched, has no end on record.
+      // merge and that entry, or still watched, has no end on record. The close is read from the decision the walk
+      // records with it, first in the order recorded; a host clock that stepped back cannot reorder that (R116 review,
+      // codex-2). A close whose decision was never written is read from its observation, the earliest.
       if (state.stations.at(-1)?.station !== 'observe') return null;
+      const decided = decisions.find((d) => d.decision.cause === 'observation-closed');
+      if (decided !== undefined) return decided.decidedAt;
       return [...observations].filter((o) => o.signal.kind === 'window-closed').sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt))[0]?.recordedAt ?? null;
+    }
     case 'parked': {
-      // Each park at its first record: a resume records a park again, and that is no new time (D-P14-07, D-R116-03).
-      // A call a task beside it made after the last park is still time the run spent there.
+      // Each park at its first record in the last visit: a resume records a park again, and that is no new time
+      // (D-P14-07, D-R116-03); a park from an earlier visit is not this one's. The parks are taken in the order recorded,
+      // the last of them ending the visit (R116 review, codex-2, gemini-3). A call a task beside it made after that
+      // park is still time the run spent there.
       const last = state.stations.at(-1);
       if (last === undefined) return null;
+      const entered = Date.parse(last.enteredAt);
       const parks = new Map<string, string>();
       for (const d of decisions) {
         if (d.decision.cause !== 'station-refused' || d.decision.refusal.reason !== 'parked') continue;
-        const key = JSON.stringify([d.taskId, d.station]);
+        if (d.station !== last.station || !(Date.parse(d.decidedAt) >= entered)) continue;
+        const key = JSON.stringify(d.taskId);
         if (!parks.has(key)) parks.set(key, d.decidedAt);
       }
-      if (parks.size === 0) return null;
-      const calls = usage.flatMap((u) => (u.station === last.station && u.timing !== 'not-recorded' && u.timing.endedAt !== null ? [u.timing.endedAt] : []));
-      return latestOf([...parks.values(), ...calls]);
+      const parked = [...parks.values()].at(-1);
+      if (parked === undefined) return null;
+      const calls = usage.flatMap((u) => (u.station === last.station && u.timing !== 'not-recorded' && u.timing.endedAt !== null && Date.parse(u.timing.endedAt) > Date.parse(parked) ? [u.timing.endedAt] : []));
+      return latestOf([parked, ...calls]);
     }
     case 'refused':
     case 'unfinished':
@@ -824,18 +841,47 @@ function observedFigures(runs: readonly RunRecords[], baseline: BaselineRecords 
 export const UNRECORDED_STATIONS = 'unrecorded';
 
 /**
- * Milliseconds a run waited on a person at each station: R2's pairing of a
- * grant with the first request of its key recorded before it, by the station
- * the request was made at, and on a finished run a request no grant cleared,
- * up to the run's end (D-R116-04). Null where a wait is negative, which no
- * one measured: a host clock that stepped back.
+ * One visit to a station, in milliseconds on the runtime's clock: from its
+ * entry to the next entry, or to the run's end; `to` is null where the run's
+ * last station has no end on record. NaN where a time does not parse.
  */
-function waitsByStation(decisions: readonly EnforcementDecision[], end: string | null): Map<string, number | null> {
-  const waited = new Map<string, number | null>();
-  const add = (station: string, from: string, to: string): void => {
-    const ms = Date.parse(to) - Date.parse(from);
+interface Visit {
+  readonly station: string;
+  readonly from: number;
+  readonly to: number | null;
+}
+
+function visitsOf(stations: readonly StationEntry[], end: string | null): Visit[] {
+  return stations.map((e, i) => {
+    const to = stations[i + 1]?.enteredAt ?? end;
+    return { station: e.station, from: Date.parse(e.enteredAt), to: to === null ? null : Date.parse(to) };
+  });
+}
+
+/** The visit a time at a station falls in: the last visit to that station entered at or before it. */
+function visitAt(visits: readonly Visit[], station: string, at: number): Visit | undefined {
+  return visits.filter((v) => v.station === station && v.from <= at).at(-1);
+}
+
+/**
+ * Milliseconds a run waited on a person at each station (D-R116-04, R116
+ * review): R2's pairing of a grant with the first request of its key recorded
+ * before it, each wait held to the visit its request was made in. A wait runs
+ * from the request to its grant, or to the end of that visit where the run
+ * left the station, stopped, or was never granted, since the run stood there
+ * only so long. `spoiled` where the records cannot say: a request at a station
+ * the run had not entered by then, one in a visit with no end on record, or a
+ * negative or unreadable duration, a host clock that stepped back.
+ */
+function waitsByStation(decisions: readonly EnforcementDecision[], visits: readonly Visit[]): Map<string, number | 'spoiled'> {
+  const waited = new Map<string, number | 'spoiled'>();
+  const add = (station: string, at: string, granted: string | null): void => {
+    const from = Date.parse(at);
+    const left = visitAt(visits, station, from)?.to ?? null;
+    const until = left === null ? Number.NaN : granted === null ? left : Math.min(Date.parse(granted), left);
+    const ms = until - from;
     const sum = waited.get(station);
-    waited.set(station, sum === null || !(ms >= 0) ? null : (sum ?? 0) + ms);
+    waited.set(station, sum === 'spoiled' || !(ms >= 0) ? 'spoiled' : (sum ?? 0) + ms);
   };
   const asked = new Map<string, { station: string; at: string }>();
   for (const d of decisions) {
@@ -849,17 +895,23 @@ function waitsByStation(decisions: readonly EnforcementDecision[], end: string |
       add(first.station, first.at, d.decidedAt);
     }
   }
-  if (end !== null) for (const open of asked.values()) add(open.station, open.at, end);
+  for (const open of asked.values()) add(open.station, open.at, null);
   return waited;
 }
 
-/** Time in station, waiting in station, and runs in flight, per station (R116). */
-function stationFlow(runs: readonly RunRecords[]): StationFlow {
+/**
+ * Time in station, waiting in station, and runs in flight, per station
+ * (R116). `closedBeside` is when the window of a merge commit closed in a
+ * record kept beside the runs: R2 counts such a run closed (codex-3 of R2's
+ * review), so its `observe` ends there too.
+ */
+function stationFlow(runs: readonly RunRecords[], closedBeside: ReadonlyMap<string, string>): StationFlow {
   const time = new Map<string, number[]>();
   const waiting = new Map<string, number[]>();
   const inFlight: Record<string, number> = {};
   let unrecorded = 0;
   let unended = 0;
+  let unmeasured = 0;
   for (const run of runs) {
     // A run refused at admission entered no station.
     if (run.ending === 'refused') continue;
@@ -872,21 +924,33 @@ function stationFlow(runs: readonly RunRecords[]): StationFlow {
       unrecorded += 1;
       continue;
     }
-    if (run.endedAt === null) unended += 1;
-    // Visits summed per station; a visit whose length is negative or unreadable spoils its station for this run.
-    const spent = new Map<string, number | null>();
-    for (const [i, entry] of run.stations.entries()) {
-      const to = run.stations[i + 1]?.enteredAt ?? run.endedAt;
-      if (to === null) continue;
-      const ms = Date.parse(to) - Date.parse(entry.enteredAt);
-      const sum = spent.get(entry.station);
-      spent.set(entry.station, sum === null || !(ms >= 0) ? null : (sum ?? 0) + ms);
+    const beside = run.ending === 'merged' && run.mergeCommit !== null && run.stations.at(-1)?.station === 'observe' ? closedBeside.get(run.mergeCommit) : undefined;
+    const end = run.endedAt ?? beside ?? null;
+    if (end === null) unended += 1;
+    const visits = visitsOf(run.stations, end);
+    // Visits summed per station. A visit with no end leaves its station's whole sum unknown, counted by `unended`;
+    // one whose length is negative or unreadable spoils its station for this run.
+    const spent = new Map<string, number | 'spoiled' | 'unended'>();
+    for (const v of visits) {
+      const sum = spent.get(v.station);
+      if (sum === 'unended') continue;
+      if (v.to === null) {
+        spent.set(v.station, 'unended');
+        continue;
+      }
+      const ms = v.to - v.from;
+      spent.set(v.station, sum === 'spoiled' || !(ms >= 0) ? 'spoiled' : (sum ?? 0) + ms);
     }
-    const waited = waitsByStation(run.decisions, run.endedAt);
+    const waited = waitsByStation(run.decisions, visits);
     for (const [station, ms] of spent) {
-      // A station with no wait waited zero; one whose wait was spoiled (null) is dropped, never read as zero.
-      const w = waited.has(station) ? waited.get(station) : 0;
-      if (ms === null || w === null || w === undefined) continue;
+      if (ms === 'unended') continue;
+      // A station with no wait waited zero. Waiting is part of the time in station: records that say otherwise
+      // measure neither, and the pair is counted, never clamped (R116 review).
+      const w = waited.get(station) ?? 0;
+      if (ms === 'spoiled' || w === 'spoiled' || w > ms) {
+        unmeasured += 1;
+        continue;
+      }
       time.set(station, [...(time.get(station) ?? []), ms]);
       waiting.set(station, [...(waiting.get(station) ?? []), w]);
     }
@@ -899,7 +963,19 @@ function stationFlow(runs: readonly RunRecords[]): StationFlow {
     inFlight: Object.fromEntries(Object.entries(inFlight).sort(([a], [b]) => a.localeCompare(b))),
     unrecorded,
     unended,
+    unmeasured,
   };
+}
+
+/** When each merge commit's window closed in a record kept beside the runs: the earliest, by the runtime's clock. */
+function closedBesideRuns(baseline: BaselineRecords | null): Map<string, string> {
+  const closed = new Map<string, string>();
+  for (const o of baseline?.observations ?? []) {
+    if (o.signal.kind !== 'window-closed') continue;
+    const seen = closed.get(o.change);
+    if (seen === undefined || Date.parse(o.recordedAt) < Date.parse(seen)) closed.set(o.change, o.recordedAt);
+  }
+  return closed;
 }
 
 /**
@@ -1061,7 +1137,7 @@ export function deriveOutcomes(runs: readonly RunRecords[], window: OutcomeWindo
       timeToRestore: observed.timeToRestore,
       baselineLeadTime: observed.leadTime,
     },
-    flow: stationFlow(runs),
+    flow: stationFlow(runs, closedBesideRuns(baseline)),
     findings: (() => {
       const lineCoverage = context.lineCoverage ?? runs.some((r) => r.lineCoverage);
       const gaps = context.gaps ?? [];

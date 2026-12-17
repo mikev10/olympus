@@ -761,7 +761,8 @@ passed it, or the close of a merged run's observation window), one sample
 per run, its median and 90th percentile with the sample size. A run parked
 or halted in a station counts there and not in the next. `waitingInStation`
 is the part of that time it stood at an exit waiting for a person to
-approve, and is shown beside it, never as a ratio. `inFlight` counts the
+approve, from the request to the approval or to when the run left the
+station, and is shown beside it, never as a ratio. `inFlight` counts the
 unfinished runs by the station each last entered; an unfinished run is in
 no time figure. Each is read from the station entries in run state and the
 approval requests and grants in the decision record, on the runtime's
@@ -769,7 +770,9 @@ clock. They are not pull request or review times on GitHub, which are not
 measured, and not a score: a station with a long time is where to look, not
 a verdict. A merged run still being observed, or a run whose state predates
 station entries, is counted (`unended`, `unrecorded`) rather than read as
-zero.
+zero, and so is a run whose records cannot measure a station, such as a
+clock that stepped back or waiting longer than the time in the station
+(`unmeasured`).
 
 A run is built over the tree of `--base-commit` as git stores it, never over
 the working copy: nothing uncommitted, untracked, or ignored there (a `.env`,
