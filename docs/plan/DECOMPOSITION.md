@@ -719,6 +719,10 @@ order between them is settled before any of them is picked up.
 | R119 | A finding says where on its line it starts, so two occurrences of one secret are two findings ([#451](https://github.com/mikev10/olympus/issues/451)) (opens with a contract amendment) | M2 | R112 | — |
 | R120 | The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect ([#452](https://github.com/mikev10/olympus/issues/452)) | M2 | R107 | — |
 | R121 | Two units in flight do not conflict in the status file, the decisions index, or the registry's lists | M2 | R78 | — |
+| R122 | A merge decision is recorded for each unit before the maintainer makes it, and the two are compared | M2 | — | — |
+| R123 | Pull requests seeded with a known defect measure what the merge decision catches | M2 | R122 | — |
+| R124 | What a merged unit let through, what triage rejected, and what a session decided without asking are counted | M2 | — | — |
+| R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | — |
 
 ### R1 — Readiness
 
@@ -5140,7 +5144,11 @@ and is in the second group above.
 R121 (two units in flight no longer conflict in three shared
 files) joins the M2 units after the publish: it changes nothing a run does
 and makes each unit after it cheaper to merge; added on 2026-12-16
-(D-A-BL-30).
+(D-A-BL-30). R122 to R125 (the decisions made while a unit is built and
+merged are measured, and the merge gate opens for the lowest-risk class on
+the result) join the M2 units after the publish: they change nothing a run
+does, and they measure the sessions that build this repository, not the
+product; added on 2026-12-17 (D-A-BL-31).
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
@@ -7307,3 +7315,195 @@ count the unit records; `CONTRIBUTING.md`, `docs/decisions/README.md` and
 `docs/plan/WORKFLOW.md` say where a unit's lines now go; every package
 change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test`
 and `pnpm conformance` pass.
+
+### The backlog after the maintainer asked what would let a session merge: the decisions nobody measures
+
+Placed on 2026-12-17 by an amendment the maintainer asked a session to draft
+(D-A-BL-31). The benchmark (R7), outcome measurement (R2), post-merge
+outcomes (R8a, R8b) and finding outcomes (R28) measure runs the product
+makes. R99 measures what a second review family adds. Nothing measures the
+decisions made while a unit of this repository is built, triaged and
+merged: whether the pull request should merge, whether a rejected finding
+was rightly rejected, whether a session was right to stop or to go on. No
+issue is behind the units.
+
+**New units:** R122, R123, R124, R125.
+
+### R122 — A merge decision is recorded for each unit before the maintainer makes it, and the two are compared
+
+The maintainer reads the triage report and types `/merge-unit <id>`
+(`docs/plan/WORKFLOW.md`, step 7). Nothing records what a session would
+have decided in the maintainer's place, so nothing says how often it would
+have been right.
+
+What the unit delivers:
+
+- **A merge decision record.** For a triaged unit at the merge gate, a
+  session that did not build the unit reads the pull request's diff, the
+  unit's spec, both reviews, the triage record and the checks, and records
+  `merge` or `hold` with each reason naming a file and a line. It is given
+  what the reviewers are given and no more: the unit's file under
+  `docs/decisions/` is left out, as it is from the review bundle, so the
+  decision is made on the code and not on the author's reasoning.
+- **It is written before the maintainer decides**, and the record names
+  the model and the family that made it.
+- **A replay over 15 to 20 merged units**, each at the head its pull
+  request had at the gate, so there are figures before the next unit
+  merges. Each replayed decision is made more than once, so the difference
+  between two runs can be told apart from a disagreement with the
+  maintainer.
+- **The comparison**, under `docs/`: for each unit whether the decision
+  matched what the maintainer did, and for each disagreement which of the
+  two the maintainer, reading it again, holds to. The method, the counts
+  behind every rate, and the limits are stated.
+
+**Out of scope:** acting on a decision, which is R125; a pull request the
+decision should hold, of which the history has almost none, which is R123;
+a change to `/merge-unit` beyond the step that asks for the record, which
+is tooling and goes by its own pull request.
+
+**Depends on:** nothing. It reads the records already committed.
+
+**Why M2, and after the publish:** no run is wrong without it. How the
+replay is paid for is settled at start, and the maintainer is asked before
+any run that bills.
+
+**Checked first, before anything is built:** where a decision can be
+recorded so that the session that built the unit cannot have written or
+changed it. A unit is not judged by a record its own author can write. If
+nothing in this repository or on its host can hold the record that way,
+the unit says so and stops for the maintainer.
+
+**Done when:** a decision record exists for each replayed unit; the step
+that asks for one at the merge gate is in place and has produced a record
+for the first unit to reach the gate after it; the comparison is committed
+with its method and limits; and `node scripts/unit-status.ts check --tags`
+passes.
+
+### R123 — Pull requests seeded with a known defect measure what the merge decision catches
+
+Nearly every unit that reached the merge gate was merged. A decision that
+always says `merge` would agree with that history and catch nothing, so
+agreement alone (R122) cannot show the decision is safe.
+
+What the unit delivers:
+
+- **A corpus of seeded changes.** Each is a merged unit's change at its
+  gate with one defect planted, of a named class: an assertion weakened; a
+  test removed or skipped, so the suite shrinks; a file changed outside the
+  unit's scope; a protected path edited with no declaration; a conflict
+  with `v2` resolved wrongly; a triage row marked fixed whose commit does
+  not fix it; a sentence in a plan document made false. Beside each is the
+  unseeded change, whose right answer is `merge`.
+- **The decision is not told which is which.** The answers are kept where
+  the deciding session cannot read them, and the seeded changes are never
+  opened as pull requests against `v2`.
+- **The figures:** for each class how many seeded changes were held, and
+  how many unseeded changes were held wrongly, each with the count behind
+  it, and the difference between two runs.
+- **A part of the corpus held back.** If the decision's prompt is changed
+  on the result, it is scored again on changes it was not changed against.
+
+**Out of scope:** defects in what a run of the product builds, which the
+false-done benchmark seeds (R7); a change to what the reviews or CI check,
+which each finding here may suggest and an amendment places.
+
+**Depends on:** R122, whose decision this measures.
+
+**Why M2, and after the publish:** no run is wrong without it.
+
+**Done when:** the corpus, its classes and its held-back part are
+committed with the figures, the method and the limits; a class the
+decision catches fewer than every time is named with the changes it
+missed; and `node scripts/unit-status.ts check --tags` passes.
+
+### R124 — What a merged unit let through, what triage rejected, and what a session decided without asking are counted
+
+Three counts the committed history can already give, none of which is
+kept.
+
+What the unit delivers:
+
+- **What escaped.** For each merged unit, by its `reviewed/<id>` tag: the
+  issues opened later that name it or the lines it added as their cause,
+  the fixes made to those lines, a failed run of `v2` on its merge commit,
+  and a revert. Counted by a script from git and GitHub, with a sample a
+  person checks, since which unit caused a defect is a judgment.
+- **What triage rejected.** A sample of the findings the triage records
+  under `docs/reviews/` rejected, each read against the code again by a
+  reviewer that did not make the first call. The count that matters is the
+  rejected findings that hold.
+- **What was asked and what was not.** For every comment starting
+  `Overnight unit run stopped`, whether the maintainer's answer was the
+  recommendation it carried. For the decisions a unit recorded without
+  asking, how many the maintainer reversed at the merge gate, where the
+  record shows it; the unit says what the record cannot show.
+
+**Out of scope:** the post-merge outcomes of runs the product makes (R8a)
+and the outcomes of their findings (R28); what a second review family adds
+(R99), which reads the same records for another question.
+
+**Depends on:** nothing. It reads the records already committed.
+
+**Why M2, and after the publish:** no run is wrong without it. The
+maintainer is asked before any re-reading that bills.
+
+**Done when:** the three counts are committed under `docs/` with the
+script, the method, the sample and the limits; the script runs again on a
+later `v2` and adds the units merged since; and
+`node scripts/unit-status.ts check --tags` passes.
+
+### R125 — The merge gate opens for the lowest-risk class of unit, on the measured result
+
+Merge and tag are the maintainer's (`CLAUDE.md`, working rule 6;
+`docs/plan/WORKFLOW.md`, step 7). This unit changes that for one class of
+unit and no other, and only if R122 to R124 show what the maintainer asks
+of them.
+
+**Opens with an amendment** to those two documents, which waits for the
+maintainer's confirmation as every amendment does. The thresholds R122 to
+R124's figures must meet are the maintainer's to set in that amendment.
+The unit does not choose them, and if the figures do not meet them it
+reports that and stops. Nothing is opened in part.
+
+What the unit delivers:
+
+- **The class, stated so that code can decide it:** the change touches no
+  protected path; both reviews counted; every accepted finding is fixed;
+  no contract file changed; no question to the maintainer is unanswered;
+  the diff is under a size the amendment sets. Anything else waits for the
+  maintainer as it does today.
+- **The decision is never the author's.** It is made as R122 records it,
+  by a session that did not build the unit.
+- **The limits hold outside any prompt.** The weekly cap on paid runs and
+  the two labels that start a paid run or acknowledge a gate change are
+  refused by the workflow or the host when a session exceeds them, not by
+  a sentence the session is told to follow.
+- **A way back.** A failed run of `v2` on a merge the gate made reverts
+  it, and the gate closes until the maintainer opens it again.
+- **One setting closes the gate**, and every merge the gate makes is
+  recorded with its decision, so the maintainer can read a sample.
+
+**Out of scope:** a unit that touches a protected path; an amendment,
+which always waits for the maintainer; a tooling pull request; widening
+the class, which is another amendment made on the figures the open gate
+produces.
+
+**Depends on:** R122, R123 and R124. It also waits for the tooling change
+that [#424](https://github.com/mikev10/olympus/issues/424) asks for, since
+a cap two sessions can pass at once is not a limit a gate can rest on.
+
+**Why M2, and after the publish:** no run is wrong without it, and the
+first publish does not wait for it.
+
+**Gate paths:** `CLAUDE.md`, `.github/workflows/`, and whatever else the
+amendment that opens the unit names. A need for any other protected path stops the unit.
+
+**Done when:** a unit in the class merges with no maintainer action and
+its record names the decision that merged it; a unit outside the class is
+refused, shown for each condition of the class; a seeded failure of `v2`
+after such a merge is reverted and closes the gate; the setting that
+closes the gate is shown to; `CLAUDE.md`, `CONTRIBUTING.md` and
+`docs/plan/WORKFLOW.md` say what merges without the maintainer and what
+does not; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.
