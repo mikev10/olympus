@@ -106,6 +106,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R45.md](R45.md) | A-R45-01: what R45 builds, and the contract changes it opens with<br>D-R45-02: this repository's own lockfile is not R45's to install<br>D-R45-03: what was decided while building |
 | [R46.md](R46.md) | A-R46-01: one version for everything published, and a rehearsal before `5.0.0`<br>A-R46-02: one public package, because the scope belongs to someone else |
 | [R47.md](R47.md) | A-R47-01: what R47 builds, and the contract changes it opens with |
+| [R50.md](R50.md) | A-R50-01: what R50 builds, and what proves it done |
 | [R52.md](R52.md) | R52: The driver's CLI is current, and Code Mode is off |
 | [R53.md](R53.md) | R53: Harness integrity: the agent CLI by content, the image in evidence<br>A-R53-02: one build of a tag at a time (#231) |
 | [R54.md](R54.md) | R54: The `deep` tier's model, chosen by the benchmark |
@@ -126,6 +127,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R70.md](R70.md) | A-R70-01: what R70 builds, and what proves it done |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
+| [R79.md](R79.md) | A-R79-01: what R79 builds, and what proves it done |
 | [R80.md](R80.md) | A-R80-01: what R80 builds, and what proves it done |
 | [R81.md](R81.md) | D-R81-01: what R81 builds, and what proves it done<br>D-R81-02 to D-R81-06: the choices the entry left to the start<br>D-R81-07: what stays open<br>D-R81-08: the sweep's wiring test exempts the evaluation<br>D-R81-09: the review's fixes, and the limits they leave |
 | [R82.md](R82.md) | R82: The Codex driver's instruction files loaded during tool use are covered |
@@ -140,8 +142,11 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R104.md](R104.md) | D-R104-01: what R104 builds, and what proves it done<br>D-R104-02: which reads throw on a base the runtime wrote<br>D-R104-03: the four reads the entry does not name<br>D-R104-04: what the refusal is<br>D-R104-05: what was shown failing, and what no assertion reaches<br>D-R104-06: review fixes, and what the review left with an owner |
 | [R106.md](R106.md) | D-R106-01: what R106 builds, and what proves it done<br>D-R106-02 to D-R106-06: the alphabet, the length, case, device names, the role, and what a refusal says<br>D-R106-07: every place an id or a role is used as more than text |
 | [R107.md](R107.md) | D-R107-01: what R107 builds, and what proves it done<br>D-R107-02: how each tool is pointed at the stand-in<br>D-R107-03: what the stand-in answers<br>D-R107-04: how a seeded request is made<br>D-R107-05: what was shown failing, and what no assertion reaches<br>D-R107-06: review fixes, and what the review left with an owner |
+| [R108.md](R108.md) | D-R108-01: what R108 builds, and what proves it done<br>D-R108-02: the route<br>D-R108-03: a kept report names the run that produced it<br>D-R108-04: the shard assignment is read from the workflow<br>D-R108-05: what cannot be closed on GitHub's own runners<br>D-R108-06: what a fork's run and a same-repository run end as<br>D-R108-07: a re-run's copies are bound to the job that ran<br>D-R108-08: what the full run showed<br>D-R108-09: what the external reviews changed |
 | [R109.md](R109.md) | D-R109-01: what R109 builds, and what proves it done<br>D-R109-02: every statement between taking the base and the record that can throw<br>D-R109-03: a Vault error before the record stays an error<br>D-R109-04: what removes a directory a removal could not<br>D-R109-05: how a removal that fails is named<br>D-R109-06: what was shown failing, and what no assertion reaches<br>D-R109-07: the start-up check reads no Vault<br>D-R109-08: a discard moves only the directory admission made |
 | [R111.md](R111.md) | D-R111-01: what R111 builds, and what proves it done<br>D-R111-02: what was shown failing, and what no assertion reaches<br>D-R111-03: what the review changed, and what it left with an owner |
+| [R112.md](R112.md) | D-R112-01: what R112 builds, and what proves it done<br>D-R112-02 to D-R112-04: the choices the entry left open<br>D-R112-05: what the second reading adds that the first did not have<br>D-R112-06: what was shown failing, and the scan's time after<br>D-R112-07: the review fixes |
+| [R113.md](R113.md) | D-R113-01: what R113 builds, and what proves it done<br>D-R113-02: the choices the entry left open<br>D-R113-03: the image's default set hides a generic secret by its key's name<br>D-R113-04: what was shown failing<br>D-R113-05: the review fixes |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r45.md](amendment-backlog-after-r45.md) | Amendment: the backlog after R45 |
@@ -159,6 +164,8 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-nightly-placement-2026-12-10.md](amendment-nightly-placement-2026-12-10.md) | Amendment: the backlog after R89 and R93 |
 | [amendment-nightly-placement-2026-12-11.md](amendment-nightly-placement-2026-12-11.md) | Amendment: the backlog after R104 and R30 |
 | [amendment-placement-2026-12-12.md](amendment-placement-2026-12-12.md) | Amendment: the backlog after R94 and R30's merge |
+| [amendment-placement-2026-12-14.md](amendment-placement-2026-12-14.md) | Amendment: two units from a reading of two weeks' outside work |
+| [amendment-nightly-placement-2026-12-15.md](amendment-nightly-placement-2026-12-15.md) | Amendment: the backlog after R107, R112 and R113 |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |
@@ -167,5 +174,6 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-issue-policy.md](amendment-issue-policy.md) | Amendment: what stays open on the Issues tab |
 | [amendment-lockfile-install-and-python.md](amendment-lockfile-install-and-python.md) | Amendment: lockfile install (R34) and Python adapters (R29) |
 | [amendment-security-at-the-gate.md](amendment-security-at-the-gate.md) | Amendment: security at the gate, and two recorded constraints |
+| [amendment-shared-lists.md](amendment-shared-lists.md) | Amendment: a unit for the three files every unit edits |
 | [amendment-skills-instructions-properties.md](amendment-skills-instructions-properties.md) | Amendment: workspace skills, repository instructions, property checks, and reachability review |
 | [amendment-tiers-and-paid-boundary.md](amendment-tiers-and-paid-boundary.md) | Amendment: tier per station, the observation plan, delivery measures, and the paid boundary<br>Amendment: a shared canvas is interface |

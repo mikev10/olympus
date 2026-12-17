@@ -20,6 +20,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Reporter, TestModule } from 'vitest/node';
+import { producedByFromEnvironment } from './job-records.js';
 import {
   RUN_REPORT_VERSION,
   assertionIdInName,
@@ -108,7 +109,10 @@ export class ConformanceRunReporter implements Reporter {
       generatedAt: new Date().toISOString(),
       tests,
     };
-    writeRunReport(this.packageDir, report);
+    // In CI, the run that wrote it, so a report kept for a later run is
+    // counted only on this run's records of this job (R108).
+    const producedBy = producedByFromEnvironment();
+    writeRunReport(this.packageDir, producedBy === undefined ? report : { ...report, producedBy });
   }
 }
 

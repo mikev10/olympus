@@ -5,6 +5,7 @@
  */
 import { PENDING_BASELINE_FILE, type PendingBaseline } from './baseline.js';
 import { reconcileExternalAssertion, type ReconciliationVerdict } from './reconcile.js';
+import { LOCAL_BASIS, OWN_WORD } from './provenance.js';
 import {
   INVARIANT_IDS,
   UNITS,
@@ -307,6 +308,24 @@ function pendingColumn(r: { readonly pending: readonly PendingAssertion[]; reado
   return `  pending ${String(n)}${owners}${baselineNote(n, r.baseline)}`;
 }
 
+/**
+ * What the counted entries rest on (R108): one line per basis, with how many
+ * entries it carries. A verdict with no basis was read off CI.
+ */
+function basisLines(evaluation: RegistryEvaluation): string[] {
+  const counts = new Map<string, number>();
+  for (const verdict of [...evaluation.local.values(), ...evaluation.external.values()]) {
+    if (!verdict.ok) continue;
+    const basis = verdict.restsOn ?? LOCAL_BASIS;
+    counts.set(basis, (counts.get(basis) ?? 0) + 1);
+  }
+  if (counts.size === 0) return [];
+  const lines = ['', 'What the counted entries rest on'];
+  for (const [basis, n] of [...counts].sort(([a], [b]) => a.localeCompare(b))) lines.push(`  ${pad(String(n), 4)} ${basis}`);
+  if ([...counts.keys()].some((basis) => basis !== LOCAL_BASIS)) lines.push(`  ${OWN_WORD}`);
+  return lines;
+}
+
 /** The registry report: one line per invariant and claim, then every pending entry with its owner. */
 export function formatReport(evaluation: RegistryEvaluation): string {
   const lines: string[] = [];
@@ -333,6 +352,7 @@ export function formatReport(evaluation: RegistryEvaluation): string {
   if (c.localAccepted !== undefined) {
     lines.push(`Local entries: ${String(c.local)}, of which ${String(c.localAccepted)} ran and passed in a shard report`);
   }
+  lines.push(...basisLines(evaluation));
   lines.push('');
   lines.push(`Pending entries: ${String(c.pendingEntries)}${baselineNote(c.pendingEntries, c.pendingBaseline)}; each names the unit that owes the assertion`);
   const pending = [...evaluation.invariants, ...evaluation.claims].flatMap((r) => r.pending);

@@ -1,0 +1,141 @@
+The code under review is in the file
+`2026-12-13-R113-match-allowlist-refused-review-bundle.txt` (SHA-256 741261bbf7d14d579987b9c2d800a4780d643c97467293e7591570420059c59d) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the admission check on a secret scanner's configuration, and
+the executable assertion that proves it, in a TypeScript project. You have the
+source and nothing else — no design documents, no author reasoning, no prior
+version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime scans every change for committed secrets with a pinned gitleaks
+image (8.21.2), under the image's default rules plus any rules a gitleaks TOML
+configuration adds. Before such a configuration is used, a function
+(`gitleaksRulesProblem` in `packages/adapters/src/security.ts`) decides whether
+it is admitted. It is called at three points: a manifest's check at admission,
+a policy file's nightly scanner at load, and a nightly scanner just before its
+sandbox is provisioned. This change makes that function refuse any allowlist
+whose `regexTarget` is `match`, as it already refused `line`. With `match`, an
+allowlist's regexes are tested against the rule's whole match, not just the
+captured secret. For a rule whose regex takes in a key's name before the
+secret, the key's name is text the change's author chose. With no target,
+gitleaks tests the regexes against the secret alone. The change also adds a
+registry assertion (`I5.secret-scan-match-allowlist-is-refused` in
+`packages/conformance/src/registry/scan-bytes.ts`). It drives the three
+admission points, and it runs the pinned image under both a `match` allowlist
+and the same allowlist with no target.
+
+It must hold against a capable, motivated party trying to commit a secret that
+the scan does not report, by writing text next to it that an admitted
+allowlist matches. Assume no deceptive intent — only that the easiest path gets
+taken.
+
+That party controls the files a change writes into the repository: their
+names, their contents, and any text on a line beside a secret. It may also
+supply the gitleaks configuration that is offered for admission, through a
+manifest or a policy file. It does not control the components the runtime is
+wired with — the Vault, the sandbox provider, the pinned scanner image, and
+the drivers are runtime-selected and trusted, even where a function takes one
+as an argument — and it does not control code running inside the runtime's
+own process.
+
+The invariants at stake:
+
+Fail closed. A missing required check, an absent capability, an unsupported
+stack, or a check that could pass without looking is a refusal, never a silent
+degrade and never a warning that lets the run continue.
+
+An agent may not be judged by an artifact it can write. A check whose verdict
+text the judged change can steer is judged by that change.
+
+Every capability claim maps to an executable assertion that fails when the
+capability is deleted.
+
+The mechanisms that matter most:
+
+- `allowlistProblem` and its caller `gitleaksRulesProblem`. How they find every
+  allowlist gitleaks would read (top level, a rule's `allowlist`, a rule's
+  `allowlists`), how key and value case are folded, and which targets they
+  refuse or admit.
+- The order of the refusals: two keys differing only in case, then `line`,
+  then `match`. Also what an allowlist with no target, or with `secret`, is
+  taken to read.
+- The registry assertion. It drives the three admission points with refused
+  and admitted configurations, and it runs the pinned image over a two-file
+  tree under a rule of its own, reading findings by path and rule through the
+  `by` field added to the scan rig in `scan-reach.ts`.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Out of scope: judging whether a rule is any good; a path allowlist, a commit
+allowlist and a stopword list, which read nothing a line holds beside the
+secret (the unit's first check confirms this against the pinned image and
+stops if it is wrong); an inline `gitleaks:allow` marker, which the runtime
+does not honour; where in a file a secret falls (R112).
+
+Identifiers like R112 name other planned pieces of work in this project; you
+cannot resolve them and do not need to. Absent work listed here is not a
+defect.
+
+THE QUESTION
+
+How would a gitleaks configuration be admitted at any of the three points
+while still letting text that a change writes beside a secret decide whether
+that secret is reported? Consider every allowlist shape gitleaks 8.21.2 reads,
+every way to spell or nest a key, and any field other than `regexTarget` that
+reads more than the secret. For the assertion, ask both ways: which realistic
+change to the admission check leaves the assertion passing while a
+`match`-target allowlist is admitted again; and which harmless change, to the
+scanner rig or the image's behaviour, makes it fail or hang, so that weakening
+it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

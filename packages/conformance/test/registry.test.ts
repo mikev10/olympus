@@ -19,18 +19,34 @@
  */
 import { afterAll, describe, expect, test } from 'vitest';
 import { readPendingBaseline } from '../src/kit/baseline.js';
-import { localReconciler } from '../src/kit/reconcile.js';
+import { ciEvidence, readJobRecordsFile, readWorkflow } from '../src/kit/provenance.js';
+import { localReconciler, reconcileExternalAssertion } from '../src/kit/reconcile.js';
 import { EXTERNAL_RECONCILIATION_ID, LOCAL_RECONCILIATION_LABEL, evaluateRegistry, formatReport } from '../src/kit/registry.js';
-import { INVARIANT_IDS, INVARIANTS } from '../src/kit/types.js';
+import { INVARIANT_IDS, INVARIANTS, type ExternalAssertion } from '../src/kit/types.js';
 import { REGISTRY } from '../src/registry/index.js';
+import { conformanceRoot, workspaceRoot } from '../src/kit/workspace.js';
 
-const evaluation = evaluateRegistry(REGISTRY, { baseline: readPendingBaseline(), reconcileLocal: localReconciler() });
+// In CI every report is held to GitHub's records of the jobs that handed it
+// over and produced it, and every shard to the files the workflow gives it
+// (R108). GitHub sets GITHUB_ACTIONS on every step of a job; a contributor's
+// machine does not, and there a report is what this machine wrote.
+const ci = process.env.GITHUB_ACTIONS === 'true' ? ciEvidence(readJobRecordsFile(conformanceRoot()), readWorkflow(workspaceRoot())) : undefined;
+
+const evaluation = evaluateRegistry(REGISTRY, {
+  baseline: readPendingBaseline(),
+  reconcileLocal: localReconciler(ci?.local ?? {}),
+  ...(ci === undefined ? {} : { reconcile: (assertion: ExternalAssertion) => reconcileExternalAssertion(assertion, ci.external) }),
+});
 
 describe('registry', () => {
   test('every invariant I1-I10 is registered under its spine title', () => {
     for (const id of INVARIANT_IDS) {
       expect(REGISTRY.invariants[id].title).toBe(INVARIANTS[id]);
     }
+  });
+
+  test('in CI, the workflow\'s shard assignment reads whole', () => {
+    expect(ci?.problems ?? []).toEqual([]);
   });
 
   test('no entry is missing, no record is malformed, and no pending count exceeds its baseline', () => {
@@ -90,5 +106,8 @@ for (const report of [...evaluation.invariants, ...evaluation.claims]) {
 afterAll(() => {
   // Straight to stdout: vitest's default reporter drops console output from
   // a file whose tests all pass, and the report must print either way.
-  process.stdout.write(`\n${formatReport(evaluation)}\n\n`);
+  const fork = ci?.records?.fork === true
+    ? "\nThis run is a fork's pull request: its workflow is the fork's own file, so these records say what that file ran (R108, D-R108-06).\n"
+    : '';
+  process.stdout.write(`\n${formatReport(evaluation)}\n${fork}\n`);
 });
