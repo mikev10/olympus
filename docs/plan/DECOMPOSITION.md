@@ -713,6 +713,12 @@ order between them is settled before any of them is picked up.
 | R113 | An allowlist cannot be satisfied by text a change writes beside a secret ([#441](https://github.com/mikev10/olympus/issues/441)) | M2 | R94 | — |
 | R114 | A preview deploy is evidence before a change merges ([#111](https://github.com/mikev10/olympus/issues/111)) (opens with a contract amendment) | M3 | R30, R76 | — |
 | R115 | A rollback and an error-rate alert are read from a platform's own events ([#111](https://github.com/mikev10/olympus/issues/111)) (opens with a contract amendment) | M3 | R30 | — |
+| R116 | The time a run spends in each station is published, with how much of it was waiting | M2 | R2, R12 | — |
+| R117 | A review seat reads a change against the rules its locked spec states (opens with a contract amendment) | M3 | R9, R17, R31 | — |
+| R118 | The shipped rules report a generic secret whatever name a change gives its key ([#441](https://github.com/mikev10/olympus/issues/441)) | M2 | R113 | — |
+| R119 | A finding says where on its line it starts, so two occurrences of one secret are two findings ([#451](https://github.com/mikev10/olympus/issues/451)) (opens with a contract amendment) | M2 | R112 | — |
+| R120 | The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect ([#452](https://github.com/mikev10/olympus/issues/452)) | M2 | R107 | — |
+| R121 | Two units in flight do not conflict in the status file, the decisions index, or the registry's lists | M2 | R78 | — |
 
 ### R1 — Readiness
 
@@ -4497,6 +4503,17 @@ a seat, not who may review whom.
 **Depends on R70:** a comparison at `deep` is not worth paying for until
 the critic arm separates two critics.
 
+**The vendor has begun to withdraw the 5.6 models** (D-A-BL-28). As a
+session read OpenAI's Codex changelog on 2026-12-14, GPT-5.6 Sol and Terra
+left the Codex model picker on 2026-12-02, and existing conversations move
+to GPT-6.2 Sol and GPT-6.1 Terra from 2026-12-23. OpenAI's deprecations
+page lists no shutdown date for `gpt-5.6-sol`, `gpt-5.6-terra` or
+`gpt-5.6-luna` as API ids, and says a notice that covers only ChatGPT or
+Codex sets none. The unit's first check is which notice the driver's
+sessions fall under. If it is the product's, the maintainer is told before
+anything else, since the driver then stops working as pinned on that date.
+GPT-6.3 Astra (2026-12-11) joins the candidates.
+
 ### R73 — Review depth set by policy risk class
 
 Issue [#237](https://github.com/mikev10/olympus/issues/237). Every change gets the same review seats. Policy names risk
@@ -5022,7 +5039,10 @@ table says so.
    through a link that leaves the workspace; added on 2026-12-07,
    D-A-BL-15), R106 (a task's id is text a workspace file or a planner's
    draft supplies, and the runtime uses it as more than text it shows;
-   added on 2026-12-09, D-A-BL-24).
+   added on 2026-12-09, D-A-BL-24), R118 (under the shipped rules, with
+   no operator rule set, a generic secret is not reported when its key is
+   named to fit a default rule's own allowlist; added on 2026-12-15,
+   D-A-BL-29).
 3. **Repositories that are refused or slow today:** R45 (npm and pnpm
    workspaces), R43 (readiness installs, with granted hosts), R62 (the base
    install reused), R69 (a Python build runs its tests), R84 (the install runs
@@ -5088,7 +5108,22 @@ text beside a secret) join the M2 units after the publish: each is a secret
 hidden on purpose, with the limit stated in the README. R114 (a preview
 deploy as evidence) and R115 (a platform's own rollbacks and alerts) are two
 more M3 units after R30, and neither starts before an amendment gives it a
-spec; all four added on 2026-12-12 (D-A-BL-27).
+spec; all four added on 2026-12-12 (D-A-BL-27). R116 (where a run's time
+goes, station by station) joins the M2 units after the publish: it derives
+from records the runtime already keeps and changes nothing a run does. R117
+(a review seat for the rules a spec states) is an M3 unit that does not
+start before an amendment gives it a spec; both added on 2026-12-14
+(D-A-BL-28). R119 (two occurrences of one secret on one line told apart: a
+second copy placed beside the first on purpose, with the limit stated in
+the README) and R120 (what an audit's tool asks after an error answer: it
+can reach no host but the one policy granted, and a report that is not
+whole is refused either way) join the M2 units after the publish; both
+added on 2026-12-15 (D-A-BL-29), with R118, which comes before the publish
+and is in the second group above.
+R121 (two units in flight no longer conflict in three shared
+files) joins the M2 units after the publish: it changes nothing a run does
+and makes each unit after it cheaper to merge; added on 2026-12-16
+(D-A-BL-30).
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
@@ -6714,7 +6749,11 @@ runtime does not honour; where in a file a secret falls (R112).
 allowlist, which an operator admits. The shipped rules are checked at start,
 and if one of them carries such an allowlist the unit says so to the
 maintainer before anything else, because that would move it before the
-publish.
+publish. The check at start found one: the pinned image's own
+`generic-api-key` carries a `match`-target allowlist, so a generic secret
+can be hidden by its key's name with no operator rule set. Admission cannot
+reach a default rule's allowlist, so the unit does not close that. The
+maintainer was told on #441, and the placement is theirs (D-R113-03).
 
 **Gate paths:** `packages/conformance/`, for the assertions. A need for any
 other protected path stops the unit.
@@ -6806,3 +6845,448 @@ rate, which A-R30-01 settled: it does not.
 
 **Done when:** set by its spec. Until that amendment merges the unit is not
 ready to start, whatever its dependencies say.
+
+### The backlog after two weeks' outside work: where a run's time goes, and a seat for the rules
+
+Placed on 2026-12-14 by an amendment the maintainer asked a session to draft
+(D-A-BL-28), from a reading of two weekly summaries of outside work against
+the code. No issue is behind either unit. A third thing the summaries
+raised, a vendor withdrawing the models the Codex driver's tiers name, is
+R72's already and is written into its section.
+
+**New units:** R116 and R117.
+
+### R116 — The time a run spends in each station is published, with how much of it was waiting
+
+R2 publishes cycle time from `intake` to `integrate` as one figure per
+merged run, and approval wait per station and level. Its entry says why the
+second exists: cycle time alone cannot show whether a faster line is waiting
+on its humans. It still cannot show where. Run state has held every station
+a run entered, and when, since R12 (A-R12-02), and the outcomes derivation
+does not read it.
+
+A randomized trial Anthropic published on 2026-12-07 is the reason to
+measure it now: 400 researchers given a coding agent started 14% more
+projects over six months and finished no more papers. Work that starts
+faster and finishes no sooner is waiting somewhere, and a line that cannot
+say where cannot be improved on evidence.
+
+What the unit delivers:
+
+- **Time in station**, per station: from a run's entry to a station to its
+  entry to the next, or to the run's terminal record. A median and a 90th
+  percentile with the sample size, as approval wait is published.
+- **Waiting in station**, per station: the part of that time the run stood
+  at a refused exit for want of a human approval, from the same records
+  approval wait reads. The two are shown side by side and never reduced to
+  one ratio.
+- **Runs in flight**, per station: the unfinished runs in the window, by
+  the last station each entered. A count, with no bound, since it is not a
+  rate.
+- Each is derived by the runtime from run state and the enforcement record.
+  No model reports a time or a count, and nothing is read from a tracker or
+  a provider.
+- An assertion for each figure that fails when its derivation is deleted.
+
+**Out of scope:** any figure that needs a provider's pull request or review
+times (R2 names them as not measured, D-A-BR-04); the baseline's time per
+station, which the baseline does not record; a single efficiency score;
+alerting on a queue; any change to a gate or to what admits a level.
+
+**Depends on:** R2, whose derivation and report this adds to, and R12,
+whose amendment put station entries in run state.
+
+**Why M2, and after the publish:** it is derivation over records the
+runtime already keeps and changes nothing a run does.
+
+**Checked first, before anything is built:** that a station entry is
+recorded on every path through the line, a refusal and a park included; and
+whether adding figures to the outcomes report changes a contract. If it
+does, the unit stops for the maintainer.
+
+**Gate paths:** `packages/conformance/`, for the assertions. A need for any
+other protected path stops the unit.
+
+**Done when:** over a set of recorded runs, time in station, waiting in
+station and runs in flight are each published per station with a sample
+size; a run parked or halted in a station counts in that station's time and
+not in the next; an unfinished run counts in flight and in no time
+distribution; R2's figures are unchanged; deleting any of the three
+derivations fails an assertion; the README says what each figure is and is
+not; every package change has a changeset; and `pnpm typecheck`,
+`pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### R117 — A review seat reads a change against the rules its locked spec states
+
+`review` seats a reviewer and, beside it, a security reviewer whose grants
+are cut to the locked spec, the diff and the evidence bundle (R9, R17). No
+seat is asked one question alone: does this change break a rule the spec
+states, while every check passes. A double booking, a refund applied twice
+and a state a record should never reach are all code that runs.
+
+Anthropic's study of 2026-12-02 is the reason to consider it: on 21 known
+logic bugs in open-source projects, a review by an agent found 11 with no
+hint, where fuzzing and symbolic execution found none. That was one model
+(Claude Mythos 5) on one set of bugs, and it is the vendor's figure.
+
+This unit has no spec, and it is not started without one. An amendment
+writes it once the maintainer has decided three things the code cannot
+answer: where the rules come from (a part of the locked spec of their own,
+as the security part is, or the spec as a whole); whether a finding must
+carry a reproduction the runtime runs, and in which sandbox; and whether
+the seat is measured against R7's corpus before it is built, so that what
+it adds is known and not assumed.
+
+What holds whatever is decided: the rules are in the locked spec, hashed
+before Build, so the author cannot write what it is judged by; the seat
+never shares the author's model family; its grants are cut from the review
+contract and never added to; its findings are recorded as a seat's of its
+own, and R31's combining step treats them as any seat's; and no finding
+gates the line, which waits on its own decision (D-P4-07).
+
+**Out of scope:** a finding that gates; rules a model infers from the code
+and no spec states; any change to the reviewer's or the security
+reviewer's seat; fuzzing or symbolic execution.
+
+**Depends on:** R9, R17 and R31.
+
+**Why M3:** nothing in M2 is reviewed less than it is today, and the seat's
+worth is not yet measured.
+
+**Opens with a contract amendment**, named by its spec: a third kind of
+review seat is a change to a literal type.
+
+**Done when:** set by its spec. Until that amendment merges the unit is not
+ready to start, whatever its dependencies say.
+
+### The backlog after R107, R112 and R113: a hole in the shipped rules, and two limits a review left with no owner
+
+Placed on 2026-12-15 by an amendment the nightly agent drafted (D-A-BL-29).
+Two open issues named no unit: [#451](https://github.com/mikev10/olympus/issues/451), filed from R112's review (#450), and
+[#452](https://github.com/mikev10/olympus/issues/452), filed from R107's (#445). And R113's start check found something
+its entry told it to raise before anything else: the pinned image's own
+default rules carry an allowlist of the kind R113 refuses from an operator.
+The maintainer answered on [#441](https://github.com/mikev10/olympus/issues/441) on 2026-12-14: a new unit, before the
+publish, placed by a backlog amendment, with R113 as specified. Neither
+R112 nor R113 was merged when this was written; both merged on 2026-12-16
+(#450, #448).
+
+**New units:** R118 (what [#441](https://github.com/mikev10/olympus/issues/441) still asks once R113 has merged; the issue
+stays open until both have merged or been declined), R119 ([#451](https://github.com/mikev10/olympus/issues/451)) and R120
+([#452](https://github.com/mikev10/olympus/issues/452)). The numbers R116 and R117 were taken by an amendment that was open
+when this was written and has merged since (#454, D-A-BL-28).
+
+### R118 — The shipped rules report a generic secret whatever name a change gives its key
+
+What R113's start check found, recorded on [#441](https://github.com/mikev10/olympus/issues/441) (D-R113-03). The pinned
+gitleaks' default set holds one allowlist whose target is a rule's whole
+match: `generic-api-key`'s, with a regex for names such as `author`,
+`public_key`, `key_file`, `secret_name` and `api_version`. That rule's
+match starts up to ten characters before its keyword, so the name of the
+key is inside it, and the name is the change's to choose. Under the
+shipped configuration, with no operator rule set, R113's lane ran the
+pinned image over four lines: `service_token = "…"` was reported, and the
+same value under `author_token` and under `public_key` was not. A GitHub
+token under `author_token` was still reported, by its own rule. R113
+refuses such an allowlist in a rule set an operator admits. It
+cannot reach one inside the image, and R85 refuses a rule set that
+replaces or turns off a default rule, so the shipped configuration is
+admitted as it is.
+
+What the unit delivers:
+
+- A value `generic-api-key` reports under one key name is reported under
+  every key name its regex matches, the names its allowlist reads
+  included. That holds under the shipped configuration and under every
+  rule set admission admits.
+- How is decided at start, and at least two ways are weighed against the
+  pinned image: a rule of the runtime's own beside the default set, with
+  `generic-api-key`'s regex, entropy, keywords and stopwords and no
+  allowlist that reads the match, written by the runtime into the
+  configuration of every scan; and a second pass under that rule alone,
+  whose findings are read at the file's own path and line as R112's are.
+  A rule held under the default rule's own id is not one of the ways. As
+  read in gitleaks' source at the pinned version, such a rule is merged
+  into the default one and its allowlists are added to the default's,
+  never put in their place. The unit's first check runs that against the
+  image, and if the image differs the maintainer is told before anything
+  is built.
+- What the runtime holds of the rule is held to the image: an assertion
+  fails when the regex, entropy, keywords or stopwords differ from
+  `generic-api-key`'s in the pinned image, so a new pin cannot leave the
+  runtime's copy behind unseen.
+- A value the default rule and the runtime's both report is one finding,
+  under the default rule's id.
+- An operator's rule set cannot take the rule away or weaken it. A rule
+  under its id, and an allowlist on it that reads more than the secret,
+  are refused at admission in the words R85's and R113's refusals use.
+- What is reported that was not before is measured before it ships. The
+  default set skips `public_key` and `api_version` because such a key
+  usually holds no secret. The unit scans this repository and each
+  repository of the benchmark corpus before and after, and records how
+  many findings the change adds and what kind of line each is on. The
+  README says what is now reported, and that a value that is no secret is
+  dismissed by an allowlist that reads the secret alone, which admission
+  admits.
+- The limit R113 states in the README's "What these checks do not show" is
+  removed.
+
+**Out of scope:** any other default rule's regex or allowlist (the default
+set holds one `match` target; the unit's first check confirms that against
+the image and stops if there is another); the default set's path
+allowlists, which R85's proof already reads past by setting the file
+aside; a stopword, which reads the secret alone; the readiness scan's
+secret probe, which runs the image's rules with no configuration of the
+runtime's and can lower a ceiling and nothing else; a secret no rule's
+regex matches; any scanner but the pinned one.
+
+**Depends on:** R113, which refuses a `match` target where rules are
+admitted and states the limit this unit removes. R113 merged on 2026-12-16
+(#448).
+
+**Why M2, and before the publish:** it needs no operator. The
+configuration every first run ships with has the hole, and what it hides
+is a secret a builder names on purpose. The maintainer set the order on
+[#441](https://github.com/mikev10/olympus/issues/441).
+
+**Checked first, before anything is built:** that the pinned image merges
+a rule held under a default rule's id as the source reads; that
+`generic-api-key`'s is the only allowlist in the image's default set with
+a `match` or `line` target; and how many findings the rule adds on this
+repository. If the count is large enough that a first run would fail on
+lines that hold no secret, the unit stops and says so with the lines,
+since what the gate does with them is the maintainer's to decide.
+
+**Gate paths:** `packages/conformance/`, for the assertions. A need for any
+other protected path stops the unit.
+
+**Done when:** against the pinned image, under the shipped configuration
+and under an admitted rule set that extends it, one value is reported
+under `service_token`, under `author_token` and under `public_key`, once
+each; a GitHub token under any of the three names is still reported under
+`github-pat`; a value that `generic-api-key` reports today is still one
+finding under that id; a rule set that holds a rule under the runtime's
+rule's id, or an allowlist on it that reads more than the secret, is
+refused with the reason said; changing the runtime's copy of the regex
+fails the assertion that holds it to the image; the count of findings
+added on this repository and on the corpus is in the unit's decision
+record; the README states what is reported and no longer states the limit;
+deleting the rule, or the step that writes it into an admitted rule set,
+fails an assertion; R85's, R94's and R113's assertions pass unloosened;
+every package change has a changeset; and `pnpm typecheck`, `pnpm lint`,
+`pnpm test` and `pnpm conformance` pass.
+
+### R119 — A finding says where on its line it starts, so two occurrences of one secret are two findings
+
+Issue [#451](https://github.com/mikev10/olympus/issues/451), found by R112's external review (codex-1, gemini-2) and
+recorded there as a limit (D-R112-03, D-R112-07). A finding's location is
+a path and a line. With R112 a file is read three ways, by gitleaks' own
+reads, in R94's windows and in the pieces of a second reading, and a
+finding at one path, line and fingerprint is reported as often as the one
+reading that found it most often found it. So one line of over 5,000 bytes
+that holds the same secret twice, one occurrence found only by the file's
+own reads and the other only by a piece, is reported once. The base
+comparison counts findings by fingerprint, so a change that adds the
+second occurrence beside a first the base holds adds no finding, and the
+run passes.
+
+What the unit delivers:
+
+- A finding names where on its line it starts, by a contract amendment to
+  `Finding` in `packages/integrity/src/types.ts` (A-R119-01). The amendment
+  says what the position is for a finding at line 0, which is one in a
+  path, and for a static-analysis finding.
+- The position is the runtime's and is counted from the start of the line
+  in the file as the tree holds it. gitleaks reports a column, and as read
+  in its source at the pinned version it counts that column from the last
+  newline inside the read it was matching, so on a line that began in an
+  earlier read the column is counted from the start of the read. The
+  runtime knows where each read, window and piece starts, and makes the
+  position absolute from that. The unit's first check runs a line that
+  crosses a read against the pinned image and records what gitleaks
+  reports.
+- Two findings at one path, line and fingerprint are one finding where
+  their positions are the same, and two where they differ, across all
+  three readings.
+- A record written before the amendment holds no position. How the Vault
+  reads one is decided at start and stated in the amendment. Whatever is
+  decided, a base record without positions is never read as holding fewer
+  findings than it lists.
+- The base comparison still counts by fingerprint. Nothing else that reads
+  a finding changes what it decides.
+- The README's limit (the same secret twice on one line of over 5,000
+  bytes) is removed.
+- An assertion against the pinned image for the case in the issue: one
+  line that holds a secret twice, one occurrence whole in a read and cut
+  by a piece's edge, the other across a read boundary. Both are reported,
+  and a change that adds the second to a base that holds the first is a
+  new finding. It fails when the position is left out of what tells two
+  findings apart.
+
+**Out of scope:** a secret longer than the overlap R112 states; what an
+allowlist hides (R113, R118); a position for a finding of any check that
+is not a security check; showing a column to a person, beyond what the
+record holds.
+
+**Depends on:** R112, which adds the second reading and the rule this unit
+replaces. R112 merged on 2026-12-16 (#450).
+
+**Why M2, and after the publish:** as R112's cases are, this is a second
+copy of a secret placed beside the first on purpose, on one very long
+line, and the limit is stated in the README.
+
+**Opens with a contract amendment:** A-R119-01, the position on `Finding`.
+
+**Gate paths:** `packages/integrity/src/types.ts`, for the amendment, and
+`packages/conformance/`, for the assertions. A need for any other
+protected path stops the unit.
+
+**Done when:** against the pinned image, one line of over 5,000 bytes that
+holds one secret twice, each occurrence found by a different reading, is
+reported as two findings at one path and line with two positions; the
+same occurrence found by two readings is reported once; a base that holds
+the first occurrence and a change that adds the second gives one new
+finding; a base record written before the amendment is read as the
+amendment says, with no finding lost; what gitleaks reports as a column on
+a line that crosses a read is in the unit's decision record; the README no
+longer states the limit; leaving the position out of the comparison fails
+an assertion; R94's and R112's assertions pass unloosened; every package
+change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.
+
+### R120 — The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect
+
+Issue [#452](https://github.com/mikev10/olympus/issues/452), left by R107's external review (codex-2) and recorded there as
+a known limit (D-R107-06). R107's stand-in answers each advisory request
+with the host's captured answer, and a request it holds no answer for with
+a 404. So each tool is held to what it asks after a success. What a tool
+asks after an error, a rate limit or a redirect is never asked of it, and
+a request made only then is one the check does not see. R87's run covers a
+host refused outright and nothing between.
+
+It is not a guess that a tool asks something else then. In npm 10.9.9, the
+npm beside the Node this was drafted on and not the pinned image's, a
+failed bulk advisory request is followed by a request to a second path,
+`/-/npm/v1/security/audits/quick`, whose body holds the project's name and
+version, its whole dependency tree, and the Node version, npm version and
+platform. The bulk request holds package names and versions alone. The
+host is the same one policy granted.
+
+What the unit delivers:
+
+- The stand-in can answer an advisory request with a server error, with a
+  rate limit, and with a redirect, per run, for the first advisory request
+  and for each the tool makes after it. A redirect is tried to another
+  path on the same host and to a host that is not granted.
+- For every auditor and every such answer, what the pinned tool asks then
+  is captured by a run and held by method, path and body, as R107 holds
+  what it asks after a success. A request outside that list is named.
+- Whatever the tool asks, the nightly job never reads the audit as clean:
+  for every auditor and every such answer the audit is refused, or its
+  report is whole and holds the advisory the lockfile is known to carry.
+  An assertion holds each case.
+- A request to a host that is not granted is refused by the proxy and
+  recorded, as today.
+- Where a tool sends more of the repository after an error than its
+  advisory request holds, the unit records what is sent and the README
+  says so. Whether the runtime then stops the tool from asking, by a flag
+  of the tool's or otherwise, is the maintainer's, and the unit stops and
+  asks before it builds either answer.
+- Every auditor is covered or named as not covered, as R107's entry
+  requires.
+
+**Out of scope:** what the live databases answer today; a host that never
+answers, which R87 covers; a tool's requests to any host but its advisory
+host, which the proxy refuses; headers, which R107 left out with its
+reason; any change to which host an audit is granted.
+
+**Depends on:** R107, whose stand-in and judgement this unit extends.
+
+**Why M2, and after the publish:** an audit's sandbox reaches its advisory
+host and no other, and a report that is not whole is refused whatever
+answer caused it. What the check cannot see is said in its own title.
+
+**Checked first, before anything is built:** what each pinned tool asks
+after each answer, by a run. If one of them reads an error as a clean
+report, that is a defect in what shipped: the unit stops and tells the
+maintainer, since it would belong before the publish.
+
+**Gate paths:** `packages/conformance/`, for the stand-in and the
+assertions. A need for any other protected path stops the unit.
+
+**Done when:** against the pinned images, for every auditor, the advisory
+request answered with a server error, with a rate limit, with a redirect
+to another path and with a redirect to a host that is not granted is each
+followed only by the requests the unit's expected list holds, by method,
+path and body; a seeded request made after such an answer is named; in
+each case the nightly job refuses the audit or reads a whole report that
+holds the known advisory, and never an empty one; what each tool sends
+after an error is in the unit's decision record and, where it is more
+than the advisory request, in the README; deleting any of the answers or
+its comparison fails an assertion; R87's and R107's assertions pass
+unloosened; every package change has a changeset; and `pnpm typecheck`,
+`pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### The backlog after three units took two days to merge: the files every unit edits
+
+Placed on 2026-12-16 by an amendment the maintainer asked a session to draft
+(D-A-BL-30), after R108, R112 and R113 each had to be brought up to date
+whenever one of the others merged. No issue is behind the unit.
+
+**New unit:** R121.
+
+### R121 — Two units in flight do not conflict in the status file, the decisions index, or the registry's lists
+
+Every unit's pull request marks its row done in `docs/plan/STATUS.md`, adds
+a row to `docs/decisions/README.md`, and adds its entries to one or more
+of the registry's lists under `packages/conformance/src/registry/`. Each
+file was laid out so that a unit changes its own line and no other. Git
+still reports a conflict when two branches change lines that touch, and the
+units open at the same time usually have ids next to each other. So when
+one merges, the other can no longer merge, though nothing either built
+disagrees with the other.
+
+What the unit delivers:
+
+- **The property:** two branches cut from the same commit, each adding one
+  unit with the next free id, its decisions file, and one registry entry
+  under the same invariant, merge in either order with no conflict. The
+  same holds when each marks its unit done.
+- **An assertion of it** that builds the two branches in a scratch
+  repository and merges them, and fails when a conflict is reported.
+- **The mechanism**, chosen by the unit after it verifies each candidate
+  against the code. D-A-BL-30 lists four to start from and verifies none.
+- **Everything that reads the three files still works:** `node
+  scripts/unit-status.ts` and its `check`, the registry's shards, the
+  review bundle, and the documents that tell a contributor where a unit's
+  record goes.
+
+**Out of scope:** conflicts in logic, a test, or a check, which are real and
+stay a person's to resolve; the section a unit adds to this document, which
+only amendments edit; changesets, which are already one file each; how
+`/merge-unit` and `/open-prs` bring a branch up to date (D-TOOLING-39).
+
+**Depends on:** R78, which maps each registry entry to a shard. Whatever
+gathers the entries keeps that mapping.
+
+**Why M2, and after the publish:** it changes nothing a run does, and no
+reader of the published package sees it.
+
+**Checked first, before anything is built:** that the registry's type still
+refuses a missing invariant at compile time under the chosen mechanism, and
+that the process evaluating the registry still loads no application code.
+If no mechanism for the registry's lists keeps both, the unit delivers the
+two documents, says so, and stops for the maintainer.
+
+**Gate paths:** `packages/conformance/`, `scripts/unit-status.ts`, and
+`.gitattributes` if the mechanism needs it. A need for any other protected
+path stops the unit.
+
+**Done when:** the assertion above passes for the status file, the
+decisions index, and a registry list, and fails when the mechanism for any
+one of the three is removed; `node scripts/unit-status.ts check --tags`
+passes; no registry entry present before the unit is absent after it, by a
+count the unit records; `CONTRIBUTING.md`, `docs/decisions/README.md` and
+`docs/plan/WORKFLOW.md` say where a unit's lines now go; every package
+change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test`
+and `pnpm conformance` pass.
