@@ -169,5 +169,6 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-issue-policy.md](amendment-issue-policy.md) | Amendment: what stays open on the Issues tab |
 | [amendment-lockfile-install-and-python.md](amendment-lockfile-install-and-python.md) | Amendment: lockfile install (R34) and Python adapters (R29) |
 | [amendment-security-at-the-gate.md](amendment-security-at-the-gate.md) | Amendment: security at the gate, and two recorded constraints |
+| [amendment-shared-lists.md](amendment-shared-lists.md) | Amendment: a unit for the three files every unit edits |
 | [amendment-skills-instructions-properties.md](amendment-skills-instructions-properties.md) | Amendment: workspace skills, repository instructions, property checks, and reachability review |
 | [amendment-tiers-and-paid-boundary.md](amendment-tiers-and-paid-boundary.md) | Amendment: tier per station, the observation plan, delivery measures, and the paid boundary<br>Amendment: a shared canvas is interface |
