@@ -181,6 +181,39 @@ test('a secret-scan allowlist that reads the whole line is refused, at the top o
   expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = "secret"\nregextarget = "match"\nregexes = ['''y''']\n`)).toContain('differ only in case');
   expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\n${LINE}regextarget = "match"\n`)).toContain('differ only in case');
   expect(gitleaksRulesProblem(`${DEFAULT}\n[allowlist]\nregexes = ['''x''']\n`)).toBeNull();
-  expect(gitleaksRulesProblem(`${DEFAULT}\n[allowlist]\nregexTarget = "match"\nregexes = ['''x''']\n`)).toBeNull();
-  expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = "match"\nregexes = ['''y''']\n`)).toBeNull();
+  // R113: a match target is refused too (D-R113-02).
+  expect(gitleaksRulesProblem(`${DEFAULT}\n[allowlist]\nregexTarget = "match"\nregexes = ['''x''']\n`)).toContain('regexTarget = "match"');
+  expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = "match"\nregexes = ['''y''']\n`)).toContain('regexTarget = "match"');
+});
+
+// R113, D-R113-02: with a match target an allowlist reads the rule's whole match, which for some rules holds the name written before the secret.
+test('a secret-scan allowlist that reads the rule\'s whole match is refused, at the top or on a rule, in any case; one that reads the secret alone is not', () => {
+  const MATCH = 'regexTarget = "match"\nregexes = [\'\'\'skip\'\'\']\n';
+  const own = `[[rules]]\nid = "my-own-token"\nregex = '''([a-z_]+) = "(MYCO-[0-9]{12})"'''\nsecretGroup = 2\n`;
+  for (const config of [
+    `${DEFAULT}\n[allowlist]\n${MATCH}`,
+    `${DEFAULT}\n[ALLOWLIST]\n${MATCH}`,
+    `${DEFAULT}\n[allowlist]\nREGEXTARGET = "MATCH"\nregexes = ['''x''']\n`,
+    `${DEFAULT}\n${own}[rules.allowlist]\n${MATCH}`,
+    `${DEFAULT}\n${own}[[rules.allowlists]]\nregexes = ['''y''']\n[[rules.allowlists]]\n${MATCH}`,
+    `${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = "match"\npaths = ['''^vendor/''']\n`,
+    // R113 review, gemini-3: every table gitleaks may read an allowlist from, as one table or many, at the top and on a rule.
+    `${DEFAULT}\n[[allowlists]]\nregexes = ['''y''']\n[[allowlists]]\n${MATCH}`,
+    `${DEFAULT}\n[allowlists]\n${MATCH}`,
+    `${DEFAULT}\n${own}[rules.allowlists]\n${MATCH}`,
+  ]) {
+    expect(gitleaksRulesProblem(config), config).toContain('regexTarget = "match"');
+  }
+  // R113 review, gemini-2: a target the runtime has not shown reads the secret alone is refused, whatever its type.
+  for (const target of ['"bogus"', '"match "', 'true', '1', '["match"]']) {
+    for (const config of [`${DEFAULT}\n[allowlist]\nregexTarget = ${target}\nregexes = ['''x''']\n`, `${DEFAULT}\n${own}[[rules.allowlists]]\nregexTarget = ${target}\nregexes = ['''y''']\n`]) {
+      expect(gitleaksRulesProblem(config), config).toContain('neither absent nor `secret`');
+    }
+  }
+  // A line target is still refused for itself where both are held.
+  expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\n${MATCH}[[rules.allowlists]]\nregexTarget = "line"\nregexes = ['''z''']\n`)).toContain('regexTarget = "line"');
+  for (const target of ['', 'regexTarget = "secret"\n', 'regexTarget = ""\n']) {
+    expect(gitleaksRulesProblem(`${DEFAULT}\n${own}[[rules.allowlists]]\n${target}regexes = ['''skip''']\n`)).toBeNull();
+    expect(gitleaksRulesProblem(`${DEFAULT}\n[allowlist]\n${target}regexes = ['''skip''']\n`)).toBeNull();
+  }
 });

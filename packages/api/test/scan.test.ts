@@ -491,11 +491,11 @@ test('gemini-4: a link with a source extension is a source file the scan must ha
 
 // R94: a stand-in that reads as the pinned gitleaks does: 10,000 bytes at a time, matched one read at a time, and a file is not
 // read past a read that starts with an archive's bytes (`detect/directory.go` at v8.21.2). `anywhere` skips a read that holds them anywhere;
-// `spaced` is a rule whose match may start on the whitespace before the secret, and reports the line the match starts on.
-function chunked(anywhere = false, spaced = false): SecurityScanner {
+// `spaced` is a rule whose match may start on the whitespace before the secret, and reports the line the match starts on; `also` adds alternatives to the rule (R112).
+function chunked(anywhere = false, spaced = false, also = ''): SecurityScanner {
   const script = [
     "const fs = require('node:fs'); const path = require('node:path');",
-    `const pattern = /${spaced ? '\\s?' : ''}(SEEDED-SECRET-[A-Z0-9]{20})/g; const zip = Buffer.from([0x50, 0x4b, 3, 4]); const found = [];`,
+    `const pattern = /${spaced ? '\\s?' : ''}(SEEDED-SECRET-[A-Z0-9]{20}${also})/g; const zip = Buffer.from([0x50, 0x4b, 3, 4]); const found = [];`,
     'const walk = (dir) => {',
     '  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {',
     '    const file = path.join(dir, entry.name);',
@@ -525,9 +525,9 @@ test('a file the scanner stops reading for its bytes is read in windows, and its
   if (!outcome.ok) throw new Error(outcome.reason);
   expect(outcome.result.findings?.map((f) => `${f.location.path}:${String(f.location.line)}`).sort()).toEqual(['b.txt:2', 'docs/archive.dat:2', 'notes/late.txt:4']);
   expect(JSON.stringify(outcome.result)).not.toContain(SCAN_SET_ASIDE_DIR);
-  // Proved under the default rules, moved aside, proved under the pinned rules, cut into windows and proved again, then scanned.
-  expect(trees).toHaveLength(4);
-  expect(trees[3]).toEqual(['a.txt', 'b.txt', `${SCAN_SET_ASIDE_DIR}/000000`, `${SCAN_SET_ASIDE_DIR}/000000.000000`, `${SCAN_SET_ASIDE_DIR}/000001`, `${SCAN_SET_ASIDE_DIR}/000001.000000`, `${SCAN_SET_ASIDE_DIR}/000001.000001`]);
+  // Proved under the default rules, moved aside, proved under the pinned rules, cut into windows and proved again, its second reading proved (R112), then scanned.
+  expect(trees).toHaveLength(5);
+  expect(trees[4]).toEqual(['a.txt', 'b.txt', `${SCAN_SET_ASIDE_DIR}/000000`, `${SCAN_SET_ASIDE_DIR}/000000.000000`, `${SCAN_SET_ASIDE_DIR}/000001`, `${SCAN_SET_ASIDE_DIR}/000001.000000`, `${SCAN_SET_ASIDE_DIR}/000001.000001`, `${SCAN_SET_ASIDE_DIR}/piece-000000`]);
 });
 
 test('without the windows, a file the scanner stops reading for its bytes is refused naming it, never read as clean', async () => {
@@ -669,4 +669,62 @@ test.skipIf(process.platform === 'win32')('a link in the tree to a read-only dir
   } finally {
     await chmod(outside, 0o755);
   }
+});
+
+// R112: the scanner matches each read on its own, so a secret across a read's end is whole in neither read. A second reading covers each boundary.
+/** A file whose secret starts `before` bytes ahead of byte `boundary`: `head`, filler to the line before it, then the secret's line. */
+const across = (head: string, boundary: number, before: number): string => `${head}${'b'.repeat(boundary - before - 1 - head.length)}\n${SECRET}\n`;
+const at = (outcome: Awaited<ReturnType<typeof scanWith>>['outcome']): string[] => {
+  if (!outcome.ok) throw new Error(outcome.reason);
+  return (outcome.result.findings ?? []).map((f) => `${f.location.path}:${String(f.location.line)}`).sort();
+};
+
+test("a secret across the end of one of the scanner's reads of a file is reported once at the file's own path and line", async () => {
+  const files = { 'a.txt': 'x\n', 'first.txt': across('', 10_000, 10), 'second.txt': across(`one\ntwo\n`, 20_000, 30), 'third.txt': `${across('', 30_000, 1)}${'c'.repeat(12_000)}\n` };
+  const { outcome, trees } = await scanWith(files, chunked());
+  expect(at(outcome)).toEqual(['first.txt:2', 'second.txt:4', 'third.txt:2']);
+  expect(JSON.stringify(outcome)).not.toContain(SCAN_SET_ASIDE_DIR);
+  // The default rules' proof, then the pieces' proof, then the scan: one piece for each boundary of each file over one read.
+  expect(trees).toHaveLength(3);
+  expect(trees[2]?.filter((name) => name.startsWith(SCAN_SET_ASIDE_DIR))).toHaveLength(1 + 2 + 4);
+});
+
+test("a secret across the boundary between two of a file's windows is reported once at the file's own path and line", async () => {
+  const files = { 'a.txt': 'x\n', 'first.dat': across(ZIP, 9_999, 12), 'second.dat': across(`${ZIP}\n`, 19_998, 3) };
+  expect(at((await scanWith(files, chunked())).outcome)).toEqual(['first.dat:2', 'second.dat:3']);
+});
+
+test('a secret whole in both readings, or in a read and a window, is reported once', async () => {
+  // In the first read of a file over one read, and in the piece across its boundary.
+  const both = `${'a'.repeat(7_000)}\n${SECRET}\n${'b'.repeat(8_000)}\n`;
+  // Whole in the file's first read, across the end of its first window, before the read at which the scanner stops.
+  const edge = `${'a'.repeat(10_000 - SECRET.length)}${SECRET}${ZIP}\n${SECRET}\n`;
+  // The same secret twice on one line, both inside one read.
+  const twice = `${'a'.repeat(9_000)}\n${SECRET} ${SECRET}\n${'b'.repeat(5_000)}\n`;
+  expect(at((await scanWith({ 'a.txt': 'x\n', 'both.txt': both, 'edge.dat': edge, 'twice.txt': twice }, chunked())).outcome)).toEqual(['both.txt:2', 'edge.dat:1', 'edge.dat:2', 'twice.txt:2', 'twice.txt:2']);
+});
+
+test('a piece the scanner does not report is refused naming the file, never read as clean', async () => {
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'big.txt': `${'a'.repeat(15_000)}\n` }, hiding((path) => path.startsWith(`${SCAN_SET_ASIDE_DIR}/piece-`)), PINNED);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) {
+    expect(outcome.reason).toContain('at 1 of the 2 paths the tree holds, big.txt among them');
+    expect(outcome.reason).not.toContain(SCAN_SET_ASIDE_DIR);
+  }
+});
+
+// R112, D-R112-02: the README's limit. A match of 5,000 bytes across a boundary is whole in the piece across it at either edge; one of 5,001 is not.
+test('a match of up to 5,000 bytes across a boundary is reported, at either edge of the piece across it', async () => {
+  const scanner = chunked(false, false, '|L{5001}|K{5000}');
+  const shift = (head: number, match: string): string => `${'a'.repeat(head - 1)}\n${match}\n${'b'.repeat(12_000)}\n`;
+  const files = {
+    'a.txt': 'x\n',
+    // Its first byte is the piece's first byte past the newline, and its last is the first past the boundary.
+    'low.txt': shift(10_000 - 4_999, 'K'.repeat(5_000)),
+    // Its first byte is the last before the boundary.
+    'high.txt': shift(10_000 - 1, 'K'.repeat(5_000)),
+    // One byte more is whole in neither reading: the limit is stated, not closed.
+    'over.txt': shift(10_000 - 5_000, 'L'.repeat(5_001)),
+  };
+  expect(at((await scanWith(files, scanner)).outcome)).toEqual(['high.txt:2', 'low.txt:2']);
 });

@@ -313,14 +313,20 @@ async function layProof(root: string, seeds: readonly string[], copies: Readonly
 
 /**
  * Where a file the copy holds under a name of the runtime's came from: its
- * own path, the lines to add to a finding's line in it, and whether it is a
- * window of the file, whose first line is the runtime's newline.
+ * own path, the lines to add to a finding's line in it, whether it is a
+ * window of the file, whose first line is the runtime's newline, and whether
+ * it is a piece of the file's second reading, which is laid as a window is
+ * (R112).
  */
 interface Placed {
   readonly path: string;
   readonly lines: number;
   readonly window: boolean;
+  readonly second: boolean;
 }
+
+/** A file the copy holds as the tree's own, read from its first byte. */
+const readWhole = (path: string): Placed => ({ path, lines: 0, window: false, second: false });
 
 /** `index` as the six digits a name the runtime gives in `SCAN_SET_ASIDE_DIR` carries. */
 const numbered = (index: number): string => String(index).padStart(6, '0');
@@ -362,6 +368,61 @@ async function windowsOf(tree: string, name: string, read: number): Promise<Arra
     await file.close();
   }
   return windows;
+}
+
+/** How many newlines `bytes` holds. */
+const newlinesIn = (bytes: Buffer): number => bytes.reduce((count, byte) => count + (byte === 0x0a ? 1 : 0), 0);
+
+/**
+ * The second reading of the file at `name` in the copy at `tree` (R112,
+ * D-R112-02). The scanner matches each of its reads on its own, so a secret
+ * across the end of one is whole in neither. For each boundary of the file's
+ * first reading, every `step` bytes, a piece of one read is laid under
+ * `SCAN_SET_ASIDE_DIR` at the name `next` gives: a newline, the
+ * `(read - 1) / 2` bytes before the boundary, rounded down, and the bytes
+ * after it to one read. A match of up to that many bytes and one that
+ * crosses a boundary is whole in the piece across it. A file of one read or
+ * less has no boundary and no piece.
+ * Returns each piece's name with the newlines of the file before it.
+ */
+async function piecesOf(tree: string, name: string, step: number, read: number, next: () => string): Promise<Array<readonly [string, number]>> {
+  const file = await open(join(tree, ...name.split('/')), 'r');
+  try {
+    const { size } = await file.stat();
+    const bytesAt = async (position: number, length: number): Promise<Buffer> => {
+      const buffer = Buffer.alloc(length);
+      let filled = 0;
+      while (filled < length) {
+        const { bytesRead } = await file.read(buffer, filled, length - filled, position + filled);
+        if (bytesRead === 0) break;
+        filled += bytesRead;
+      }
+      return buffer.subarray(0, filled);
+    };
+    const before = Math.floor((read - 1) / 2);
+    const pieces: Array<readonly [string, number]> = [];
+    let newlines = 0;
+    let counted = 0;
+    for (let boundary = step; boundary < size; boundary += step) {
+      const start = boundary - before;
+      // Pieces follow one another, so the newlines before each are counted once.
+      while (counted < start) {
+        const bytes = await bytesAt(counted, Math.min(64 * 1024, start - counted));
+        if (bytes.length === 0) break;
+        newlines += newlinesIn(bytes);
+        counted += bytes.length;
+      }
+      const piece = next();
+      const to = join(tree, ...piece.split('/'));
+      const bytes = await bytesAt(start, Math.min(size, start + read - 1) - start);
+      await changing(tree, dirname(to), () => mkdir(dirname(to), { recursive: true }));
+      await changing(tree, to, () => writeFile(to, Buffer.concat([Buffer.from('\n'), bytes]), { flag: 'wx' }));
+      pieces.push([piece, newlines]);
+    }
+    return pieces;
+  } finally {
+    await file.close();
+  }
 }
 
 /** A scanner as a refusal names it: its kind, and its image's name without the digest. */
@@ -465,26 +526,34 @@ function reported(scanner: SecurityScanner, exec: ExecResult): Finding[] | null 
 /**
  * `findings` at the path and line of the file each came from (`placed`). A
  * window's finding on its first line, the runtime's newline, is on the
- * file's first line in the window. A window's finding the file's own read
- * found at the same line is reported once (R94).
+ * file's first line in the window. A file is read three ways: by its own
+ * reads, in R94's windows, and in the pieces of its second reading (R112).
+ * A finding at one path, line and fingerprint is reported as many times as
+ * the one reading that found it most often found it, and never once for
+ * each reading (D-R112-03).
  */
 function ownFindings(findings: readonly Finding[], placed: ReadonlyMap<string, Placed>): Finding[] {
   const key = (f: Finding): string => JSON.stringify([f.location.path, f.location.line, f.fingerprint]);
   const mapped = findings.map((f) => {
     const own = placed.get(f.location.path);
-    if (own === undefined) return { finding: f, window: false };
+    if (own === undefined) return { finding: f, reading: 0 };
     const line = own.lines + (own.window ? Math.max(f.location.line, 2) : f.location.line);
-    return { finding: { ...f, location: { path: own.path, line } }, window: own.window };
+    return { finding: { ...f, location: { path: own.path, line } }, reading: own.second ? 2 : own.window ? 1 : 0 };
   });
-  const read = new Map<string, number>();
-  for (const { finding, window } of mapped) if (!window) read.set(key(finding), (read.get(key(finding)) ?? 0) + 1);
-  return mapped.flatMap(({ finding, window }) => {
-    if (!window) return [finding];
-    const left = read.get(key(finding)) ?? 0;
-    if (left === 0) return [finding];
-    read.set(key(finding), left - 1);
-    return [];
-  });
+  const kept = new Set<number>();
+  const reported = new Map<string, number>();
+  for (const reading of [0, 1, 2]) {
+    // Within a reading every finding is its own; past the readings before it, only what one of them did not already report.
+    const seen = new Map<string, number>();
+    for (const [index, { finding }] of mapped.entries()) {
+      if (mapped[index]?.reading !== reading) continue;
+      const count = (seen.get(key(finding)) ?? 0) + 1;
+      seen.set(key(finding), count);
+      if (count > (reported.get(key(finding)) ?? 0)) kept.add(index);
+    }
+    for (const [found, count] of seen) reported.set(found, Math.max(count, reported.get(found) ?? 0));
+  }
+  return mapped.filter((_, index) => kept.has(index)).map(({ finding }) => finding);
 }
 
 /** The paths at which `findings` hold the proof's own finding, at or past the line `tails` gives the runtime's secret in each. */
@@ -516,6 +585,11 @@ function provedAt(findings: readonly Finding[], proof: Proof, tails: ReadonlyMap
  * content and the scanner never reads, is written first as a file of the
  * runtime's naming, and proved and scanned as any file is.
  *
+ * Once every file is read whole or in windows, each boundary between two
+ * of those reads gets a piece of one read across it (`piecesOf`), proved in
+ * a probe of its own, so a secret the scanner's reads split is whole in a
+ * read it makes (R112). A piece not read is refused naming its file.
+ *
  * Returns the refusal, or every file the runtime named, by the name each
  * now has, with where it came from.
  */
@@ -538,7 +612,7 @@ async function proveEveryPath(runs: Runs, options: Pick<ScanOptions, 'scratch' |
     await changing(scratch.tree, at(SCAN_SET_ASIDE_DIR), () => mkdir(at(SCAN_SET_ASIDE_DIR), { recursive: true }));
     const text = await readlink(at(link.path), { encoding: 'buffer' });
     await changing(scratch.tree, at(name), () => writeFile(at(name), text, { flag: 'wx' }));
-    placed.set(name, { path: link.path, lines: 0, window: false });
+    placed.set(name, readWhole(link.path));
   }
   let held = (await entriesOf(scratch.tree)).filter((entry) => !entry.link).map((entry) => entry.path);
   const first = scanner.defaultConfig ?? rules;
@@ -551,10 +625,11 @@ async function proveEveryPath(runs: Runs, options: Pick<ScanOptions, 'scratch' |
     const name = `${SCAN_SET_ASIDE_DIR}/${numbered(index)}`;
     await changing(scratch.tree, at(SCAN_SET_ASIDE_DIR), () => mkdir(at(SCAN_SET_ASIDE_DIR), { recursive: true }));
     await changing(scratch.tree, at(path), () => rename(at(path), at(name)));
-    placed.set(name, placed.get(path) ?? { path, lines: 0, window: false });
+    placed.set(name, placed.get(path) ?? readWhole(path));
     placed.delete(path);
     moved.push(name);
   }
+  const windowed: string[] = [];
   if (hidden.length > 0 || rules !== first) {
     const gone = new Set(hidden);
     held = [...held.filter((path) => !gone.has(path)), ...moved];
@@ -566,12 +641,13 @@ async function proveEveryPath(runs: Runs, options: Pick<ScanOptions, 'scratch' |
     if (unread.length > 0) {
       const cut = new Set(unread);
       held = held.filter((path) => !cut.has(path));
+      windowed.push(...unread);
       for (const name of unread) {
         // The file stays and is scanned as the scanner reads it; its windows are proved in its place.
-        const own = placed.get(name) ?? { path: name, lines: 0, window: false };
+        const own = placed.get(name) ?? readWhole(name);
         for (const [window, before] of await windowsOf(scratch.tree, name, proof.read)) {
           // A window's first line is the runtime's newline, so its line n is the file's line n - 1 past the newlines before it.
-          placed.set(window, { path: own.path, lines: own.lines + before - 1, window: true });
+          placed.set(window, { path: own.path, lines: own.lines + before - 1, window: true, second: false });
           held.push(window);
         }
       }
@@ -579,14 +655,40 @@ async function proveEveryPath(runs: Runs, options: Pick<ScanOptions, 'scratch' |
       if ('refused' in last) return last;
     }
   }
-  const unable = unableToFind(scanner, last.findings);
-  if (unable !== undefined) return { refused: unable };
-  const shown = last.proved;
   const own = (path: string): string => placed.get(path)?.path ?? path;
-  const unproved = [...new Set(held.filter((path) => !shown.has(path)).map(own))].sort();
-  if (unproved.length > 0) {
+  const unprovedIn = (paths: readonly string[], shown: ReadonlySet<string>, findings: readonly Finding[]): { readonly refused: string } | undefined => {
+    const unable = unableToFind(scanner, findings);
+    if (unable !== undefined) return { refused: unable };
+    const unproved = [...new Set(paths.filter((path) => !shown.has(path)).map(own))].sort();
+    if (unproved.length === 0) return undefined;
     const count = new Set(held.map(own)).size;
     return { refused: `${named(scanner)} did not report the secret the runtime put at ${String(unproved.length)} of the ${String(count)} paths the tree holds, ${unproved[0] ?? ''} among them; a path its rules allow hides each, or the scanner does not read its bytes, and a scan that read part of the tree cannot show the rest holds none` };
+  };
+  const unproved = unprovedIn(held, last.proved, last.findings);
+  if (unproved !== undefined) return unproved;
+
+  // The second reading, once the first is settled: a piece across each boundary of every file's reads, or of its windows (R112, D-R112-04).
+  const pieces: string[] = [];
+  let laid = 0;
+  const next = (): string => `${SCAN_SET_ASIDE_DIR}/piece-${numbered(laid++)}`;
+  const firstReadings: ReadonlyArray<readonly [string, number]> = [
+    ...held.filter((path) => placed.get(path)?.window !== true).map((path) => [path, proof.read] as const),
+    // A window is a newline and `read - 1` of the file's bytes, so its boundaries are that far apart.
+    ...windowed.map((name) => [name, proof.read - 1] as const),
+  ];
+  for (const [name, step] of firstReadings) {
+    const from = placed.get(name) ?? readWhole(name);
+    for (const [piece, before] of await piecesOf(scratch.tree, name, step, proof.read, next)) {
+      // A piece's first line is the runtime's newline, as a window's is.
+      placed.set(piece, { path: from.path, lines: from.lines + before - 1, window: true, second: true });
+      pieces.push(piece);
+    }
+  }
+  if (pieces.length > 0) {
+    const second = await probe('proof-pieces', pieces, rules);
+    if ('refused' in second) return second;
+    const unread = unprovedIn(pieces, second.proved, second.findings);
+    if (unread !== undefined) return unread;
   }
   return { placed };
 }
@@ -719,7 +821,8 @@ async function renamed(scanner: SecurityScanner, tree: string, moves: ReadonlyAr
  * so is one that read part of the tree (R83). Each is held to what the tree
  * holds (R85). A secret scanner is proved at the path, and over the bytes,
  * of every file before the copy is scanned (`proveEveryPath`), and a
- * finding at a file it moved aside, cut into windows, or wrote for a link
+ * finding at a file it moved aside, cut into windows, laid across a read's
+ * end (R112), or wrote for a link
  * is reported at the file's or the link's own path and line (R94). A static-analysis scanner that
  * declares `coverage` runs its language rules and its text rules as two
  * scans, and every source file must be in the first one's account of what
