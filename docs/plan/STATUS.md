@@ -161,3 +161,7 @@ node scripts/unit-status.ts
 | R119 | A finding says where on its line it starts, so two occurrences of one secret are two findings | M2 | R112 | **open** |
 | R120 | The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect | M2 | R107 | **open** |
 | R121 | Two units in flight do not conflict in the status file, the decisions index, or the registry's lists | M2 | R78 | **open** |
+| R122 | A merge decision is recorded for each unit before the maintainer makes it, and the two are compared | M2 | — | **open** |
+| R123 | Pull requests seeded with a known defect measure what the merge decision catches | M2 | R122 | **open** |
+| R124 | What a merged unit let through, what triage rejected, and what a session decided without asking are counted | M2 | — | **open** |
+| R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | **open** |
