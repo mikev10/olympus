@@ -20,9 +20,13 @@
  *   resolve if it ran; and nothing loads a module this check cannot follow;
  * - the CI job that runs it is read as an allow-list: the checkout, the
  *   toolchain with no cache, the install of this package, the reports'
- *   downloads into report directories, each shard's into its own, and the
- *   evaluation last, with no environment, shell, or setting that changes
- *   what runs them.
+ *   downloads into report directories, each shard's into its own, the step
+ *   that reads GitHub's records of the jobs (R108) after every download, and
+ *   the evaluation last, with no environment, shell, or setting that changes
+ *   what runs them. The job's permissions are read-only, and the records
+ *   step alone is given the token;
+ * - the file that step runs imports only Node's own modules, so it loads
+ *   nothing a change to an application package could write either.
  *
  * It is a check on files a change cannot edit without the gate-change label,
  * so what it catches is drift in them, not an attack through them.
@@ -44,6 +48,22 @@ export const REGISTRY_INSTALL = 'pnpm install --frozen-lockfile --filter @olympu
 /** The evaluation command, as the registry job runs it. */
 export const REGISTRY_EVALUATION = `pnpm --filter @olympus-ai/conformance exec vitest run --config ${REGISTRY_CONFIG} --reporter=verbose`;
 
+/** The step that reads GitHub's records of the jobs, before the evaluation (R108). */
+export const REGISTRY_RECORDS = 'node packages/conformance/src/kit/job-records.ts';
+
+/** That file, relative to the conformance package. */
+const RECORDS_SCRIPT = 'src/kit/job-records.ts';
+
+/** The one environment a step may set: the records step's token. */
+const RECORDS_ENV: ReadonlyMap<string, string> = new Map([['GH_TOKEN', '${{ github.token }}']]);
+
+/** The registry job's permissions, exactly: read the code, the runs, and the jobs' annotations. */
+const PERMISSIONS: ReadonlyMap<string, string> = new Map([
+  ['contents', 'read'],
+  ['actions', 'read'],
+  ['checks', 'read'],
+]);
+
 /** The artifact pattern of the shard reports, and where they land. */
 export const SHARD_PATTERN = 'registry-shard-*';
 const SHARD_PATH = 'packages/conformance/.conformance/registry';
@@ -59,8 +79,8 @@ const ACTIONS: ReadonlyArray<{ readonly prefix: string; readonly inputs: readonl
   { prefix: 'actions/download-artifact@', inputs: ['pattern', 'path', 'merge-multiple'] },
 ];
 
-const JOB_KEYS = ['name', 'if', 'needs', 'runs-on', 'timeout-minutes', 'steps'];
-const STEP_KEYS = ['name', 'id', 'if', 'uses', 'with', 'run', 'continue-on-error'];
+const JOB_KEYS = ['name', 'if', 'needs', 'runs-on', 'timeout-minutes', 'permissions', 'steps'];
+const STEP_KEYS = ['name', 'id', 'if', 'uses', 'with', 'env', 'run', 'continue-on-error'];
 const WORKFLOW_KEYS_THAT_RUN = ['env', 'defaults'];
 
 /** The configuration's keys: `test`, and under it the files and the timeouts. */
@@ -97,6 +117,7 @@ export function evaluationProblems(inputs: EvaluationInputs = realInputs()): str
   if (read.include.length === 0) problems.push(`${REGISTRY_CONFIG}: names no test file to include`);
   const roots = [configFile, ...read.include.map((file) => join(inputs.conformanceDir, file))];
   problems.push(...closureProblems(roots, inputs));
+  problems.push(...recordsScriptProblems(join(inputs.conformanceDir, RECORDS_SCRIPT)));
   problems.push(...workflowProblems(inputs.workflowFile));
   return problems;
 }
@@ -208,8 +229,12 @@ interface Load {
   readonly atLoad: boolean;
 }
 
-/** Every module the file can load, with a description of each load this check cannot follow. */
-function loadsOf(file: ts.SourceFile): { loads: Load[]; unreadable: string[] } {
+/**
+ * Every module the file can load, with a description of each load this check
+ * cannot follow. `everywhere` counts a computed `import()` inside a function
+ * too, for a file that may load nothing it has not named.
+ */
+function loadsOf(file: ts.SourceFile, everywhere = false): { loads: Load[]; unreadable: string[] } {
   const loads: Load[] = [];
   const unreadable: string[] = [];
   for (const statement of file.statements) {
@@ -226,6 +251,7 @@ function loadsOf(file: ts.SourceFile): { loads: Load[]; unreadable: string[] } {
       const atLoad = runsAtLoad(node);
       if (argument !== undefined && ts.isStringLiteralLike(argument)) loads.push({ specifier: argument.text, atLoad });
       else if (atLoad) unreadable.push('an import() at load whose specifier is not a string literal');
+      else if (everywhere) unreadable.push('an import() whose specifier is not a string literal');
     }
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require') {
       unreadable.push('a require() call');
@@ -234,6 +260,21 @@ function loadsOf(file: ts.SourceFile): { loads: Load[]; unreadable: string[] } {
   };
   visit(file);
   return { loads, unreadable };
+}
+
+/** The records step's file loads Node's own modules and nothing else, at load or later. */
+function recordsScriptProblems(file: string): string[] {
+  if (!existsSync(file)) return [`${RECORDS_SCRIPT}: not found, and the registry job runs it`];
+  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  // Later as well as at load (codex-3, gemini-5a): the script calls its own functions.
+  const { loads, unreadable } = loadsOf(source, true);
+  const problems = unreadable.map((what) => `${RECORDS_SCRIPT}: ${what}, which this check cannot follow`);
+  for (const { specifier } of loads) {
+    if (!specifier.startsWith('node:') || MODULE_API.includes(specifier)) {
+      problems.push(`${RECORDS_SCRIPT}: imports ${specifier}, and the file the registry job runs before its evaluation may load only Node's own modules`);
+    }
+  }
+  return problems;
 }
 
 /** `./x.js` -> the `.ts` file the kit means, as vitest maps it; a directory -> its index. */
@@ -314,6 +355,7 @@ export function jobLines(workflow: string, job: string): string[] | undefined {
 interface Step {
   readonly keys: Map<string, string>;
   readonly inputs: Map<string, string>;
+  readonly env: Map<string, string>;
 }
 
 /** `key: value` at a given indentation, the value unquoted. */
@@ -335,7 +377,8 @@ function workflowProblems(workflowFile: string): string[] {
   if (lines === undefined) return [...problems, `the workflow has no \`${REGISTRY_JOB}\` job`];
   const job = `the \`${REGISTRY_JOB}\` job`;
   const steps: Step[] = [];
-  let section: 'job' | 'steps' | 'with' = 'job';
+  const permissions = new Map<string, string>();
+  let section: 'job' | 'permissions' | 'steps' | 'with' | 'env' = 'job';
   for (const raw of lines) {
     const line = withoutComment(raw);
     if (line.trim() === '') continue;
@@ -350,19 +393,38 @@ function workflowProblems(workflowFile: string): string[] {
       continue;
     }
     if (indent === 4) {
-      section = pair.key === 'steps' ? 'steps' : 'job';
+      section = pair.key === 'steps' ? 'steps' : pair.key === 'permissions' ? 'permissions' : 'job';
       if (!JOB_KEYS.includes(pair.key)) problems.push(`${job} sets \`${pair.key}\`, which can change what its steps run`);
       else if (pair.key === 'if' && pair.value !== NOT_CANCELLED) problems.push(`${job} carries \`if: ${pair.value}\``);
-    } else if (indent === 6 && line.trimStart().startsWith('- ') && section !== 'job') {
-      steps.push({ keys: new Map([[pair.key, pair.value]]), inputs: new Map() });
-      section = pair.key === 'with' ? 'with' : 'steps';
-    } else if (indent === 8 && steps.length > 0) {
+      else if (pair.key === 'permissions' && pair.value !== '') problems.push(`${job} sets \`permissions: ${pair.value}\`, where it may list only read permissions`);
+    } else if (indent === 6 && section === 'permissions' && !line.trimStart().startsWith('- ')) {
+      permissions.set(pair.key, pair.value);
+    } else if (indent === 6 && line.trimStart().startsWith('- ') && section !== 'job' && section !== 'permissions') {
+      steps.push({ keys: new Map([[pair.key, pair.value]]), inputs: new Map(), env: new Map() });
+      section = pair.key === 'with' ? 'with' : pair.key === 'env' ? 'env' : 'steps';
+    } else if (indent === 8 && steps.length > 0 && section !== 'permissions') {
       steps.at(-1)?.keys.set(pair.key, pair.value);
-      section = pair.key === 'with' ? 'with' : 'steps';
+      section = pair.key === 'with' ? 'with' : pair.key === 'env' ? 'env' : 'steps';
     } else if (indent === 10 && section === 'with') {
       steps.at(-1)?.inputs.set(pair.key, pair.value);
+    } else if (indent === 10 && section === 'env') {
+      steps.at(-1)?.env.set(pair.key, pair.value);
     } else {
       problems.push(`${job} holds a line this check cannot read: ${line.trim()}`);
+    }
+  }
+  const allowed = [...PERMISSIONS].map(([k, v]) => `${k}: ${v}`).join(', ');
+  for (const [key, value] of permissions) {
+    if (PERMISSIONS.get(key) !== value) problems.push(`${job} grants \`${key}: ${value}\`, and it may hold only ${allowed}`);
+  }
+  // Exactly, both ways (codex-6, gemini-5b): a job that lists none takes the
+  // workflow's, and one that drops a read cannot gather the records.
+  // A scalar `permissions:` is already a problem above.
+  if (permissions.size === 0) {
+    if (!problems.some((p) => p.startsWith(`${job} sets \`permissions: `))) problems.push(`${job} lists no permissions, so it takes the workflow's, and it must hold exactly ${allowed}`);
+  } else {
+    for (const [key, value] of PERMISSIONS) {
+      if (!permissions.has(key)) problems.push(`${job} does not grant \`${key}: ${value}\`, and it must hold exactly ${allowed}`);
     }
   }
   problems.push(...stepProblems(job, steps));
@@ -397,12 +459,23 @@ function stepProblems(job: string, steps: readonly Step[]): string[] {
         if (step.inputs.get('merge-multiple') === 'true') problems.push(`${job} merges the shard reports into one directory, where one shard's artifact can replace another's report`);
       }
     }
+    if (step.keys.has('env') && run !== REGISTRY_RECORDS) problems.push(`${job} sets \`env\` on a step that is not the records step`);
+    if (run === REGISTRY_RECORDS) {
+      const env = [...step.env].map(([k, v]) => `${k}=${v}`).join(', ');
+      if (env !== [...RECORDS_ENV].map(([k, v]) => `${k}=${v}`).join(', ')) problems.push(`${job}'s records step sets env ${env === '' ? 'nothing' : env}, where it may set only the token`);
+      if (steps.slice(index + 1).some((later) => later.keys.get('uses')?.startsWith('actions/download-artifact@') === true)) {
+        problems.push(`${job} downloads a report after it reads the jobs' records, so that report is held to none`);
+      }
+    }
     if (run !== undefined) {
       runs.push(run);
-      if (run !== REGISTRY_INSTALL && run !== REGISTRY_EVALUATION) problems.push(`${job} runs \`${run}\`, and only its install and its evaluation may run`);
+      if (run !== REGISTRY_INSTALL && run !== REGISTRY_EVALUATION && run !== REGISTRY_RECORDS) {
+        problems.push(`${job} runs \`${run}\`, and only its install, its records step and its evaluation may run`);
+      }
       if (run === REGISTRY_EVALUATION && index !== steps.length - 1) problems.push(`${job} runs a step after its evaluation`);
     }
   });
+  if (runs.filter((r) => r === REGISTRY_RECORDS).length !== 1) problems.push(`${job} does not read the jobs' records with \`${REGISTRY_RECORDS}\` exactly once`);
   if (!runs.includes(REGISTRY_INSTALL)) problems.push(`${job} does not install with \`${REGISTRY_INSTALL}\``);
   if (runs.filter((r) => r === REGISTRY_INSTALL).length > 1) problems.push(`${job} installs more than once`);
   if (runs.filter((r) => r === REGISTRY_EVALUATION).length !== 1 || runs.at(-1) !== REGISTRY_EVALUATION) {

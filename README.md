@@ -462,8 +462,12 @@ the file: one that allowlists every match, and one whose path allowlist
 hides a file the tree holds, whether by directory, by extension or by name.
 An allowlist of a path the tree holds nothing at is not refused, and
 neither is an allowlist of a value. An allowlist with
-`regexTarget = "line"` is refused at admission: it reads the whole line, so
-text written beside a secret could hide it. A finding the base already had does not
+`regexTarget = "line"` or `regexTarget = "match"` is refused at admission:
+the first reads the whole line and the second the rule's whole match, which
+for a rule like `generic-api-key` holds the key's name, so text written
+beside a secret could hide it. An allowlist with no target, or with
+`regexTarget = "secret"`, reads the secret alone and is admitted; any other
+target is refused. A finding the base already had does not
 fail a run, so a fixture's fake secret needs no path allowlist.
 
 gitleaks' default rules skip some paths of their own accord: `go.sum`,
@@ -479,7 +483,14 @@ file that read is; the runtime lays pieces gitleaks reads beside such a
 file, scans the file and its pieces, and reports each finding once at the
 file's own path and line; a piece gitleaks
 still does not read, such as one whose bytes hold a tar header where
-gitleaks looks for one, is refused naming the file. It also scans the
+gitleaks looks for one, is refused naming the file. gitleaks matches each
+read on its own, so a secret across the end of one read is whole in
+neither. For each such boundary, of a file's own reads or of the pieces
+laid beside it, the runtime lays one more piece of one read across it, the
+4,999 bytes before the boundary and the 5,000 after, proves and scans it as
+any other, and reports what it finds once at the file's own path and line.
+A match of up to 5,000 bytes, its rule's context included, is whole in one
+read or the other. It also scans the
 target text of every link, which git stores as the link's content and
 gitleaks does not read, and reports what it finds at the link's path. A
 tree whose root holds `runtime-scan-proof`,
@@ -524,16 +535,26 @@ What these checks do not show:
 
 - Whether a rule is any good. A rule that reads a file and matches nothing
   passes, and so does an allowlist of a value that is a real secret, or
-  of every value but the one the runtime seeds. An allowlist that reads
-  the rule's whole match (`regexTarget = "match"`) is not refused, though
-  for some rules the match holds text beside the secret.
+  of every value but the one the runtime seeds.
+- A secret only `generic-api-key` reports, under a key whose name fits
+  that rule's own allowlist. The rule ships in gitleaks' default set with
+  an allowlist that reads its whole match, key name included, so
+  `public_key = "…"` or `author_token = "…"` is not reported where
+  `service_token = "…"` is. The runtime cannot reach a default rule's
+  allowlist. A secret that has a rule of its own, such as a GitHub token,
+  is reported under any name.
 - A file in a language the runtime does not know, such as `.rb` or `.sh`,
   is not source, and neither is a file run by naming it to an interpreter
   that has neither a source extension nor a `#!` line.
-- A secret split across two of gitleaks' 10,000-byte reads, or, past the
-  read at which gitleaks stops reading a file, across two of the pieces the
-  runtime lays beside it. gitleaks matches each read on its own, so such a
-  secret is not reported under its own rule.
+- A match longer than 5,000 bytes across one of gitleaks' 10,000-byte
+  reads, or across two of the pieces the runtime lays beside a file gitleaks
+  stops reading. It is whole in no read, so it is not reported under its
+  own rule.
+- The same secret twice on one line of over 5,000 bytes, one found only by
+  the file's own reads and the other only by a piece because it crosses a
+  read, is reported once. A finding carries a line and no column, so two at
+  one line are told apart only within one reading, and a change that adds
+  the second beside a first the base already holds adds no finding (#451).
 
 A finding the change adds fails the run; one the base already had does not.
 

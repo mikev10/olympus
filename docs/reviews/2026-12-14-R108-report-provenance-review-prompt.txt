@@ -1,0 +1,153 @@
+The code under review is in the file
+`2026-12-14-R108-report-provenance-review-bundle.txt` (SHA-256 3093537d3de273d6ce4f3305d499852bc9a5d2e88a7f655acfb271e5eb977141) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the continuous-integration evidence chain of a TypeScript
+project's conformance registry: the code that decides which registered
+assertions count as having run and passed in CI, and the GitHub Actions
+workflow that produces the reports it reads. You have the source and nothing
+else — no design documents, no author reasoning, no prior version, no
+conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project keeps a registry of executable assertions, one or more per design
+invariant. In CI the assertions run in several jobs: four "shard" jobs (a
+matrix) and one "after-reports" job each run a share of the registry's own
+entry files and upload a JSON report of which tests ran and passed; three
+paid suites (two model drivers and a "composed line" suite) and one free
+driver suite each upload their package's report, and the three paid ones may
+instead reuse a report restored from an Actions cache or, on a push to the
+main branch, downloaded from the merged pull request's artifact. One last job,
+`conformance registry`, runs none of the change's code: it downloads every
+report and evaluates the registry once, counting an entry only when a report
+says it ran and passed against the exact tree being evaluated.
+
+This change makes that last job count a report only on GitHub's own records
+of the jobs involved. Each job that hands over a report prints a workflow
+command, `::notice title=conformance report::<artifact> sha256=<digest>`,
+which GitHub stores as an annotation on that job. The registry job runs a new
+script (`packages/conformance/src/kit/job-records.ts`) that reads, through
+GitHub's REST API, every job of this run and of each earlier run a kept report
+names in its `producedBy` field: each job's name, attempt, start and finish
+times, step names and conclusions, and its report annotations. The evaluation
+(`provenance.ts`, `reconcile.ts`, `test/registry.test.ts`) then requires that
+the job of the expected name in this run recorded exactly these bytes, and
+that the job named by `producedBy` ran the step that writes the report and
+recorded the same bytes. It also reads, from the workflow file, which entry
+files each shard job is given, and refuses a shard report that carries an
+entry from another shard's files.
+
+It must hold against a capable, motivated party trying to make the registry's
+summary say an entry ran and passed when it did not — for example by having
+one CI job's code upload an artifact under another job's name, save an Actions
+cache entry under another job's key, or have one shard vouch for another
+shard's entries. Assume no deceptive intent — only that the easiest path gets
+taken.
+
+That party controls the pull request's code outside the protected paths, and
+therefore everything that runs in every CI job except the `conformance
+registry` job: application packages, their tests, their install scripts, and
+any process those start on a job's runner, which has passwordless sudo and
+Docker. It can write any file on those runners, any artifact or cache entry
+the run's runtime token allows, and any text in those jobs' own logs. It does
+not control the workflow file, the conformance package, or the lockfile,
+which are protected paths a maintainer must label before a pull request
+touching them can pass; it does not control GitHub's API, or the `conformance
+registry` job's runner, which runs only code from protected paths.
+
+The invariants at stake:
+
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. Documentation asserting a subsystem is wired is not
+  evidence that it is.
+- An agent may not be judged by an artifact it can write.
+- Fail closed: a missing required check, an absent capability, or a shrunken
+  suite enumeration is a refusal — never a silent degrade, never a warning
+  that lets the run continue.
+
+The mechanisms that matter most:
+
+- The hand-over binding: the latest completed job of the expected name in
+  this run, after resolving a re-run's copy to the job that ran, must have
+  annotated exactly one digest for the artifact, equal to the downloaded
+  file's SHA-256.
+- The producer binding: `producedBy` names a run and attempt; that run must be
+  the workflow file `.github/workflows/ci.yml` and, unless it is this run,
+  have this repository as its head; its job of the expected name must have run
+  (success or failure, not skipped) the step that writes the report, and must
+  have annotated the same digest.
+- The shard assignment parsed from the workflow text, and the refusal of a
+  shard report that carries an entry outside its files.
+- The registry job's allow-list (`evaluation.ts`), extended to admit the
+  records step, its one environment variable, and read-only permissions, and
+  the check that the records script imports only Node's own modules.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+What the registry asserts; the shard layout, which R78 set; R81's hand-over
+and its merge artifacts; the benchmark's results (R71) and its workflow (R86);
+the product's runner (R50).
+
+The R-numbers there name other planned units of work; you do not need them.
+Absent work listed here is not a defect.
+
+THE QUESTION
+
+How would the code running in one CI job get the registry to count an entry
+as run and passed that no job ran and passed — through an artifact, a cache
+entry, a kept report, a re-run, a fork's pull request, the records file, or the
+workflow parser — and which of the new checks would still pass if the
+property it guards were broken? And in the other direction: which ordinary,
+honest CI run would these checks refuse, so that turning them off becomes the
+easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

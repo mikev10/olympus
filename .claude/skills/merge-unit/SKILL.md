@@ -49,7 +49,9 @@ triage report:
 3. **Acceptance passed after the fixes.** The triage report said so in this
    session, or the branch has had no commit since the run that did. If a
    commit has landed since, run the unit's acceptance commands again
-   (ship-unit step 2's exception for paid suites still applies).
+   (ship-unit step 2's exception for paid suites still applies). A merge of
+   `origin/v2` is not such a commit: section 2's "The free jobs" and the
+   labelled run are its acceptance run (D-TOOLING-39).
 4. **The pull request's checks are green**, step 2 below.
 
 Any of 1 to 3 false: name it, and stop without changing anything.
@@ -79,6 +81,29 @@ Adding `run-driver` below starts a new run of every check on the current
 on the pull request and neither line holds, remove it and add it again,
 writing a ledger line first, and read that run. Never merge on a run that
 started before `v2` last moved.
+
+**The free jobs.** A push with no `run-driver` label runs every job that
+spends nothing, on the head merged into the current `v2`, in about 13
+minutes. Nine must be green: `hygiene, typecheck, lint, tooling`,
+`package tests`, `sandbox package tests`, `registry entries (shard-1)` to
+`(shard-4)`, `openai-compatible driver suite`, and
+`false-done benchmark, deterministic tier`. The other six are red only
+because the paid suites have not run: the three suites at a step named
+`… not yet run for this tree`, and `registry entries (after-reports)`,
+`conformance registry` and `typecheck, lint, test, conformance` after them.
+Read the failing step's name (`gh run view <run id> --json jobs`), not the
+job's colour.
+
+**A later id that `v2` has moved under.** After an earlier id merges, a
+later pull request may show `CONFLICTING`. Where every conflict is in
+`docs/plan/STATUS.md`, a decisions index, or a registry list, bring the
+branch up to date as `open-prs` section 4, step 1, does: merge
+`origin/v2`, keep both sides' entries, write the status file with
+`node scripts/unit-status.ts write --done <ID>`, run the preflight, and
+push with the label off. Wait for the free jobs on that push before adding
+`run-driver`, so a merge that broke something costs no paid run. A conflict
+in logic, a test, or a check stops the skill at that id, with the two sides
+quoted. Never run `node scripts/local-check.ts full` for a merge of `v2`.
 
 **The paid suites need `run-driver`.** Without the label, the main job fails
 on stale driver reports (every problem line is an `(external: …)` entry or
