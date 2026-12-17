@@ -645,7 +645,7 @@ order between them is settled before any of them is picked up.
 | R45 | Workspace repositories install ([#138](https://github.com/mikev10/olympus/issues/138)) | M2 | R34, R29 | — |
 | R46 | Release setup for the first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R35, R36b | — |
 | R47 | Security scanning beyond TypeScript ([#120](https://github.com/mikev10/olympus/issues/120), [#97](https://github.com/mikev10/olympus/issues/97)) | M2 | R13a, R17, R29 | — |
-| R48 | Code-scanning alerts as a bug-fix intake source ([#50](https://github.com/mikev10/olympus/issues/50)) | M3 | R16, R22 | — |
+| R48 | Code-scanning alerts as a bug-fix intake source ([#50](https://github.com/mikev10/olympus/issues/50)) | M3 | R16, R22 | `docs/plan/R48-scan-alerts.md` |
 | R49 | The store authenticates its own history ([#96](https://github.com/mikev10/olympus/issues/96)) | M3 | R13a, R41 | — |
 | R50 | A runner the change cannot reach ([#42](https://github.com/mikev10/olympus/issues/42), [#160](https://github.com/mikev10/olympus/issues/160)) | M3 | R15, R29 | `docs/plan/R50-runner.md` |
 | R51 | Adapter sets after Python ([#113](https://github.com/mikev10/olympus/issues/113)) | M3 | R29, R47 | — |
@@ -3726,6 +3726,23 @@ R34 does not install from (`poetry.lock`, `Pipfile.lock` and `pdm.lock` stay
 cover nothing in the tree.
 
 ### R48 — Code-scanning alerts as a bug-fix intake source
+
+**Spec:** `docs/plan/R48-scan-alerts.md` (A-R48-01, drafted on 2026-12-17),
+which holds the unit's deliverables, its contract amendments, its
+out-of-scope list, its gate paths and its done-when. Read against the code
+as it stood on that date, nothing below is contradicted, and the entry
+names no kind, no field, no event and no trust. The spec settles each. A
+new kind, `scan-alert`, is read from GitHub's `code_scanning_alert` event
+by the extractor that reads the others, and its candidate names the alert
+by repository, number, commit and severity, with nothing of the rule, the
+file or the message. Only an alert on the default branch, of a severity
+the subscription lists, becomes a candidate, and none is implied. An alert
+carries no author association, so its trust is `anonymous`, as a push's
+is. `bug-fix` becomes valid on the kind, which amends A-R16-01's "valid on
+`issue` alone", and a run admitted from the candidate is the bug-fix run
+R16 built, with no line of its path changed. A `fixed` alert is read
+nowhere. The unit's fixtures are deliveries captured from GitHub, as R30's
+are, and capturing them is where it starts.
 
 Issue [#50](https://github.com/mikev10/olympus/issues/50). R16 shipped
 without this source. An alert enters as an `UntrustedPayload` with only
