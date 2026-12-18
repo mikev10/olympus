@@ -1,3 +1,41 @@
+# External review of R119, gemini, 2026-12-17
+
+The external review of R119 (a finding says where on its line it starts), from
+the Gemini family. The triage of this review and the Codex family's is
+`2026-12-17-R119-finding-position-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity
+  CLI, signed in to the maintainer's subscription, running
+  `gemini-4-neon-medium` as an agent with no tools and every action denied, in
+  a scratch home that was empty and a scratch work folder holding only the
+  agent definition; the pre-run listing is the manifest's `cleanRoom`.
+  `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. The
+  model name is the one the CLI's own stream gave, checked by the runner
+  against the model asked for, not a name Google's API service reported.
+- **Cross-family agreement:** gemini-1 pairs with codex-1. Raised by gemini
+  alone: gemini-2 to gemini-7. (gemini-2 and codex-3 are two different faults
+  of one branch of `past`.)
+- **Date:** 2026-12-17
+- **Bundle:** `2026-12-17-R119-finding-position-review-bundle.txt`, SHA-256
+  `45183e643d9af59efd275a8ee4b7a97d55a5b13cd7ea6006ae42cbd9e0d9d4f5` (the
+  manifest's `bundleSha256`), base `7ae930cf` (`reviewed/R116`), head
+  `72bead47` (the unit branch as shipped). It held every changed file outside
+  `docs/decisions/`, `docs/reviews/` and `docs/plan/`: new files whole,
+  modified files as function-context diffs. Prompt:
+  `2026-12-17-R119-finding-position-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context
+  and made no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** the findings answer items 1, 2 (gemini-5, on what
+  the assertions leave out) and 4 (gemini-4). Items 3 and 5 (configuration)
+  got no finding of their own. Item 6 named four sound mechanisms. Item 7
+  judged the framing right.
+- **Citations:** line numbers are positions in the bundle's diffs, hints and
+  not repository locations; each was located in the code at triage.
+
+---
+
 reviewed/R116
 72bead47
 packages/vault/test/local.test.ts

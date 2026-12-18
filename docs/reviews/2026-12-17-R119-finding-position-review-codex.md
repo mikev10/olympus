@@ -1,3 +1,39 @@
+# External review of R119, codex, 2026-12-17
+
+The external review of R119 (a finding says where on its line it starts), from
+the Codex family. The triage of this review and the Gemini family's is
+`2026-12-17-R119-finding-position-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under
+  a read-only sandbox, with recorded approval policy `never`, in an empty
+  scratch working directory and a scratch config home holding only
+  `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing
+  of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 pairs with gemini-1. Raised by codex
+  alone: codex-2 and codex-3. (codex-3 and gemini-2 are two different faults
+  of one branch of `past`.)
+- **Date:** 2026-12-17
+- **Bundle:** `2026-12-17-R119-finding-position-review-bundle.txt`, SHA-256
+  `45183e643d9af59efd275a8ee4b7a97d55a5b13cd7ea6006ae42cbd9e0d9d4f5` (the
+  manifest's `bundleSha256`), base `7ae930cf` (`reviewed/R116`), head
+  `72bead47` (the unit branch as shipped). It held every changed file outside
+  `docs/decisions/`, `docs/reviews/` and `docs/plan/`: new files whole,
+  modified files as function-context diffs. Prompt:
+  `2026-12-17-R119-finding-position-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior project
+  context and made no external lookups, and that its environment blocked it
+  from running anything. A self-report, not independently verifiable.
+- **Coverage, and any gap:** the findings answer item 1. Items 2, 3, 4 and 6
+  were answered in prose, item 4 with a cast the Vault's check survives. Item
+  5 (configuration) was not answered. Item 7 judged the framing appropriate
+  and added a question: whether a report identifies one match at all.
+- **Citations:** line numbers are positions in the bundle's diffs, hints and
+  not repository locations; each was located in the code at triage.
+
+---
+
 BASE: reviewed/R116
 HEAD: 72bead47
 packages/vault/test/local.test.ts
