@@ -486,7 +486,10 @@ export async function nightlyAudit(auditor: DependencyAuditor, expected: Expecte
       const record = await recordOn(vault, 'security', '2026-11-02');
       const problems: string[] = [];
       const candidates = (await vault.readTriggerDecisions()).flatMap((e) => (e.decision.source === 'nightly:security' && e.candidate !== null ? [e.candidate.extracted] : []));
-      const log = record.security?.egress.find((e) => e.part === 'dependency-audit')?.log;
+      const logs = (record.security?.egress ?? []).filter((e) => e.part === 'dependency-audit').map((e) => e.log);
+      // One audit is one sandbox and one proxy; a second one's log would be read by nothing below (external review of R120, gemini-3).
+      if (logs.length !== 1) problems.push(`the record holds ${String(logs.length)} proxy logs for the audit, and an audit has one`);
+      const [log] = logs;
       const tunnels = log?.kind === 'proxied' ? log.connections.filter((c) => c.verdict === 'tunnelled' && c.host === auditor.advisoryHost).length : 0;
       const observation = await observed(standIn);
       if (observation.requests.length === 0) problems.push('the stand-in was asked nothing, so the audit was answered by something else');
