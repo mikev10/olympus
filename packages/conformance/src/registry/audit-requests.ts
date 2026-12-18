@@ -108,7 +108,7 @@ export const EXPECTED: Readonly<Record<AuditStack, Expected>> = {
  * How the stand-in answers an advisory request in place of its captured answer, and which requests it does that to:
  * the first alone, every one, or every one after the first. With `redirect` it sends the client to the same path under
  * `MOVED_PATH`, on the same host or on the one named, and a request that arrives there is answered as the one it was
- * moved from. `extra` holds answers given beside the captured ones, by method and path (R120).
+ * moved from, or, by another method, with the 405 both advisory hosts give it (external review of R120, gemini-1). `extra` holds answers given beside the captured ones, by method and path (R120).
  */
 export interface Fault {
   readonly status: number;
@@ -183,8 +183,10 @@ const server = require('node:http2').createSecureServer({ allowHTTP1: true, key:
     const moved = movedFrom.get(q.url);
     const faulted = fault !== null && (fault.requests === 'every' || (fault.requests === 'first' ? id === 1 : id > 1 && moved === undefined));
     const asked = moved || request;
-    const captured = own(answers[host] || {}, asked);
+    const changed = moved !== undefined && !moved.startsWith(q.method + ' ');
+    const captured = changed ? undefined : own(answers[host] || {}, asked);
     const answer = faulted ? { status: fault.status, body: fault.body }
+      : changed ? { status: 405, body: { error: 'Method Not Allowed' } }
       : (fault !== null && own(fault.extra, asked)) || (captured === undefined ? { status: 404, body: { error: 'Not found' } } : { status: 200, body: captured });
     if (faulted && fault.redirect !== 'none') {
       const path = moved === undefined ? '${MOVED_PATH}' + q.url : q.url;

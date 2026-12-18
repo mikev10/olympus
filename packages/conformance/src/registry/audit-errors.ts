@@ -134,7 +134,7 @@ const NPM_CASES: Cases = {
     every: refused(npmBulk.at(307), npmQuick.at(307)),
     later: whole(npmBulk.at(200), DOCUMENT.at(307)),
   },
-  'redirect-to-a-path-as-get': { first: whole(npmBulk.at(302), npmBulk.movedAsGet(200), DOCUMENT.at(200)) },
+  'redirect-to-a-path-as-get': { first: refused(npmBulk.at(302), npmBulk.movedAsGet(405), npmQuick.at(400)) },
   'redirect-to-a-host-as-get': { first: refused(npmBulk.at(302), npmQuick.at(400)) },
 };
 
@@ -157,7 +157,7 @@ const PNPM_CASES: Cases = {
     later: whole(pnpmBulk.at(200), DOCUMENT.at(307), DOCUMENT.moved(200)),
   },
   'redirect-to-a-host': { first: refused(pnpmBulk.at(307)), every: refused(pnpmBulk.at(307)), later: whole(pnpmBulk.at(200), DOCUMENT.at(307)) },
-  'redirect-to-a-path-as-get': { first: whole(pnpmBulk.at(302), pnpmBulk.movedAsGet(200), DOCUMENT.at(200)) },
+  'redirect-to-a-path-as-get': { first: refused(pnpmBulk.at(302), pnpmBulk.movedAsGet(405)) },
   'redirect-to-a-host-as-get': { first: refused(pnpmBulk.at(302)) },
 };
 
@@ -167,7 +167,7 @@ const OSV_REDIRECTS = 9;
 const osvBatch = advisoryRequest('uv');
 const osvLookups = EXPECTED.uv.then.map((request) => asks('GET', request.slice('GET '.length), null));
 const lookups = (status: number, times: Asked['times'] = 1) => osvLookups.map((l) => l.at(status, times));
-/** A request that fails is asked again, the same, up to four times; one that fails four times fails the audit. */
+/** A request that fails is asked again, the same, up to four times; one that fails four times fails the audit, and so does a 405 at once. */
 const OSV_CASES: Cases = {
   'server-error': {
     first: whole(osvBatch.at(500), osvBatch.at(200), ...lookups(200)),
@@ -189,7 +189,7 @@ const OSV_CASES: Cases = {
     every: refused(osvBatch.at(307, OSV_ATTEMPTS)),
     later: refused(osvBatch.at(200), ...lookups(307, 'raced')),
   },
-  'redirect-to-a-path-as-get': { first: whole(osvBatch.at(302), osvBatch.movedAsGet(200), ...lookups(200)) },
+  'redirect-to-a-path-as-get': { first: refused(osvBatch.at(302), osvBatch.movedAsGet(405)) },
   'redirect-to-a-host-as-get': { first: whole(osvBatch.at(302), osvBatch.at(200), ...lookups(200)) },
 };
 
