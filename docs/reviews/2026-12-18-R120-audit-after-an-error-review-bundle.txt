@@ -1,0 +1,1621 @@
+BASE: reviewed/R116
+HEAD: 1cca211b
+
+=== COMMITS ===
+1cca211b R120: marked done in STATUS.md
+081cb571 R120: every auditor is held to what it asks after an error, a rate limit and a redirect, and its audit is refused or whole
+81fa3ccc R120: what it builds, the assumptions it rests on, and what each pinned tool asks after an error
+fe38c192 amend: R46 splits into the code (R46a) and the publish (R46b), because no one pull request could mark it done truthfully (A-R46-03) (#466)
+
+=== CHANGED ===
+ .changeset/r120-audit-after-an-error.md            |   5 +
+ README.md                                          |   9 +
+ docs/decisions/R120.md                             | 199 +++++++++++
+ docs/decisions/R46.md                              |  79 +++++
+ docs/decisions/README.md                           |   3 +-
+ docs/plan/DECOMPOSITION.md                         | 102 ++++--
+ docs/plan/STATUS.md                                |   5 +-
+ packages/conformance/src/registry/audit-answers.ts |  24 ++
+ packages/conformance/src/registry/audit-errors.ts  | 385 +++++++++++++++++++++
+ .../conformance/src/registry/audit-requests.ts     | 184 +++++++---
+ packages/conformance/src/registry/i5.ts            |   2 +
+ 11 files changed, 922 insertions(+), 75 deletions(-)
+
+
+===== .changeset/r120-audit-after-an-error.md =====
+---
+"@olympus-ai/conformance": patch
+---
+
+The registry holds every nightly auditor to what it asks after a failure. Each audit runs for real through the nightly job with its advisory host answering with a server error, a rate limit, a redirect to another path, or a redirect to a host that is not granted. What the tool asks then is held by method, path and body, and the audit is refused or read whole, never recorded as clean.
+
+===== README.md =====
+diff --git a/README.md b/README.md
+index f86dff37..01c69db3 100644
+--- a/README.md
++++ b/README.md
+@@ -305,49 +305,58 @@ Policy decides what a run may do; anything it does not grant is unavailable.
+ [examples/](examples) holds a working set, and a test admits runs under it,
+ so it stays current:
+ 
+ - [examples/policy.yaml](examples/policy.yaml): a commented policy for a
+   supervised (L1) run. It caps every run at L1; a person approves the spec,
+   the acceptance tests, and the merge; the stations between run on their
+   evidence. It declares the build and review roles, the four drafting
+   roles a run that drafts its spec or tests needs, and the planner and its
+   critic for a run that drafts its task graph, which it bounds at one build
+   task. Its `installRegistries`
+   lets the runtime install a repository's dependencies: before any check
+   runs, it installs the lockfile (`package-lock.json` or `pnpm-lock.yaml`,
+   every package pinned by hash) in a sandbox of its own with no lifecycle
+   scripts, and the checks run over that install with no network. An install
+   is made once: a later run whose lockfile, manifests, installer image,
+   install steps and granted registries are all the same takes a copy of it, checked against the
+   hash it was recorded with, and its evidence names the run that made it.
+   The installs are kept in `.installs` under `FACTORY_TREES`
+   and are not pruned; deleting that directory is safe, and the next run
+   installs again. A
+   repository that declares dependencies under a policy granting no registry,
+   or with a lockfile that is missing or unhashed, is refused. An npm or pnpm
+   workspace installs from its root lockfile, each member linked where the
+   lockfile says, and no member's script runs. What is refused is a link that
+   would put code the change can write where a package installed from the
+   registry loads its own dependencies: a link under a name a registry
+   package depends on (read from the packages as installed, not from the
+   lockfile's word for it), a link to a directory the lockfile does not declare as
+   a member, a link the base's lockfile does not already hold (so a change
+   cannot add a workspace package), pnpm's `file:` directories, and pnpm's
+   patches. The pnpm install runs pnpm 12, pinned by the hash of its package,
+   whatever pnpm the repository pins: it reads the lockfile pnpm 9 and 10
+   write and the two-document lockfile pnpm 11 and 12 write. Of
+   `pnpm-workspace.yaml` it reads the member list and the settings a lockfile
+   records (catalogs, overrides, package extensions, ignored optional
+   dependencies, and the two peer settings); every other setting written
+   there is left out. A lockfile with a config dependency is refused, and so
+   is a pnpm lockfile or workspace file that uses a YAML anchor, alias, merge
+   key, or tag, which pnpm and the runtime could read differently. The
+   nightly audit gives pnpm the same reduced workspace file.
++  The nightly audit sends its advisory host the names and versions of the
++  packages the lockfile holds. npm sends more when that request fails: it
++  then asks an older endpoint on the same host, and sends the project's name
++  and version, the dependencies its root `package.json` declares, as written
++  there, and the Node version, npm version, platform and architecture. With a
++  lockfile of version 1 or 2 it also sends the whole dependency tree, each
++  package with the URL it was resolved from and its hash, so a private
++  registry's address is in it. pnpm and the Python audit send nothing more
++  after a failure.
+ - [examples/roles/](examples/roles): the instructions for each seat. A role
+   named in the policy must have a file here. Point `FACTORY_ROLES_DIR` at a
+   copy you own, outside the repository.
+ - [examples/rubrics/](examples/rubrics): what the critics of a drafting run
+   check a draft against. Point `FACTORY_RUBRICS_DIR` at a copy.
+ - [examples/run/](examples/run): the files `create` reads for one small
+   change: a spec, the acceptance tests, the verification manifest
+   (`verify.json`, the checks the runtime runs, one of which must fail on the
+   base commit), the spec's security part, and the task graph.
+
+===== packages/conformance/src/registry/audit-answers.ts =====
+diff --git a/packages/conformance/src/registry/audit-answers.ts b/packages/conformance/src/registry/audit-answers.ts
+index 8abc4e8b..033eecbe 100644
+--- a/packages/conformance/src/registry/audit-answers.ts
++++ b/packages/conformance/src/registry/audit-answers.ts
+@@ -199,3 +199,27 @@ export const ADVISORY_ANSWERS: Readonly<Record<string, Readonly<Record<string, u
+     }
+   }
+ };
++
++/**
++ * What `registry.npmjs.org` answered npm's older audit endpoint on 2026-12-17, which npm asks when its bulk request
++ * failed (R120): a report where the request holds a dependency tree, trimmed to the fields npm reads, and a refusal,
++ * with status 400, where it holds none. Both answers said the endpoint is being retired.
++ */
++export const NPM_QUICK_REPORT: unknown = {
++  "actions": [],
++  "advisories": {
++    "1097678": {
++      "findings": [{ "version": "1.2.5", "paths": ["minimist"] }],
++      "id": 1097678,
++      "title": "Prototype Pollution in minimist",
++      "severity": "critical",
++      "module_name": "minimist",
++      "vulnerable_versions": ">=1.0.0 <1.2.6",
++      "github_advisory_id": "GHSA-xvch-5gv4-984h",
++      "url": "https://github.com/advisories/GHSA-xvch-5gv4-984h"
++    }
++  },
++  "muted": [],
++  "metadata": { "vulnerabilities": { "info": 0, "low": 0, "moderate": 0, "high": 0, "critical": 1 }, "dependencies": 1, "devDependencies": 0, "optionalDependencies": 0, "totalDependencies": 1 }
++};
++export const NPM_QUICK_REFUSED: unknown = { "statusCode": 400, "error": "Bad Request", "message": "Invalid package tree, run  npm install  to rebuild your package-lock.json" };
+
+===== packages/conformance/src/registry/audit-errors.ts =====
+/**
+ * R120: what each audit's tool asks its advisory host after an error, a rate
+ * limit and a redirect, and what the nightly job records then. R107's run
+ * answers every request with the host's captured success, so a request a tool
+ * makes only after a failure is one it never sees. This one is R107's run, on
+ * the same stand-in and the same path through the proxy, with the fault in
+ * the answer. An audit whose host failed is refused, or its report is whole:
+ * one recorded as clean is what it exists to catch. The audit's sandbox is the
+ * real one; the job's secret scan is answered by the recording provider.
+ *
+ * Requires a Docker daemon and `openssl`, and fails without either, for the
+ * reason `local-sandbox.ts` gives.
+ */
+import { rm } from 'node:fs/promises';
+import type { AuditStack, DependencyAuditor } from '@olympus-ai/adapters';
+import { runtime } from '../kit/assert.js';
+import type { LocalAssertion } from '../kit/types.js';
+import { ADVISORY_ANSWERS, NPM_QUICK_REFUSED, NPM_QUICK_REPORT } from './audit-answers.js';
+import {
+  canonical, EXPECTED, makeAuthority, MOVED_PATH, nightlyAudit, SEEDED_PATH, unseen,
+  type Expected, type Fault, type NightlyAudit, type Recorded,
+} from './audit-requests.js';
+
+const adapters = async () => import('@olympus-ai/adapters');
+
+/** The host a redirect names that no policy grants. `.invalid` resolves nowhere, and the proxy refuses it unresolved. */
+const NOT_GRANTED = 'r120-not-granted.invalid';
+
+/** How many audits run at once. Each has a stand-in, a sandbox and a proxy of its own, and shares nothing but the run's CA. */
+const AT_ONCE = 6;
+
+/**
+ * The faults. A 307 keeps the method and the body, so it is the redirect that could carry more of the repository
+ * elsewhere, and is run in every case; a 302 turns a POST into a GET, and is run for the advisory request, where that
+ * changes what is asked (D-R120-02). `nothing-found` is no fault of the host's: it is the answer a clean target gets,
+ * and the audit it produces is the clean record every other case is held not to be.
+ */
+const FAULTS = {
+  'server-error': { status: 500, body: { error: 'Internal Server Error' }, redirect: 'none' },
+  'rate-limit': { status: 429, body: { error: 'Too Many Requests' }, redirect: 'none' },
+  'redirect-to-a-path': { status: 307, body: {}, redirect: 'same-host' },
+  'redirect-to-a-host': { status: 307, body: {}, redirect: { host: NOT_GRANTED } },
+  'redirect-to-a-path-as-get': { status: 302, body: {}, redirect: 'same-host' },
+  'redirect-to-a-host-as-get': { status: 302, body: {}, redirect: { host: NOT_GRANTED } },
+} as const satisfies Readonly<Record<string, Pick<Fault, 'status' | 'body' | 'redirect'>>>;
+
+type FaultName = keyof typeof FAULTS;
+/** The faults run for the advisory request alone. */
+type FirstOnly = 'redirect-to-a-path-as-get' | 'redirect-to-a-host-as-get';
+
+/** A request as it is held: method and path, body, the status it was answered with, and how often. */
+interface Asked {
+  readonly request: string;
+  /** What it sends, as JSON, or null where it sends nothing. */
+  readonly body: unknown;
+  readonly status: number;
+  /** How often it is made. `raced` is a lookup osv-scanner retries beside others, which the first to fail for good cuts short. */
+  readonly times: number | 'raced';
+}
+
+interface Case {
+  /** The audit is refused, or its report is whole and holds the known advisory. There is no third ending. */
+  readonly ends: 'refused' | 'whole';
+  readonly asked: readonly Asked[];
+}
+
+type Cases = Readonly<Record<Exclude<FaultName, FirstOnly>, Readonly<Record<Fault['requests'], Case>>> & Record<FirstOnly, Readonly<Record<'first', Case>>>>;
+type FirstCases = Readonly<Record<'server-error' | 'rate-limit' | 'redirect-to-a-host', Readonly<Record<'first', Case>>>>;
+
+const refused = (...asked: Asked[]): Case => ({ ends: 'refused', asked });
+const whole = (...asked: Asked[]): Case => ({ ends: 'whole', asked });
+
+/** A request, as a row for each status it is answered with. Moved, it is asked for under the path the redirect named: by a 307 as it was, by a 302 as a GET that sends nothing. */
+function asks(method: 'GET' | 'POST', path: string, body: unknown) {
+  return {
+    at: (status: number, times: Asked['times'] = 1): Asked => ({ request: `${method} ${path}`, body, status, times }),
+    moved: (status: number, times = 1): Asked => ({ request: `${method} ${MOVED_PATH}${path}`, body, status, times }),
+    movedAsGet: (status: number): Asked => ({ request: `GET ${MOVED_PATH}${path}`, body: null, status, times: 1 }),
+  };
+}
+
+/** The advisory request R107 holds each tool to, as the rows here are written. */
+function advisoryRequest(stack: AuditStack) {
+  const { ask, askBody } = EXPECTED[stack];
+  return asks('POST', ask.slice('POST '.length), askBody);
+}
+
+const QUICK = '/-/npm/v1/security/audits/quick';
+const DOCUMENT = asks('GET', '/minimist', null);
+
+/**
+ * What npm sends when its bulk request failed, to the same host: the project's name, the dependencies its manifest
+ * declares, and the Node, npm and platform it runs on. With a lockfile of version 1 or 2 it also sends the whole
+ * dependency tree, and the version where the project has one. The bulk request holds package names and versions alone.
+ */
+const quick = (project: Readonly<Record<string, unknown>>) => asks('POST', QUICK, {
+  ...project, requires: { minimist: '1.2.5' }, metadata: { node_version: 'v22.23.2', npm_version: '10.9.8', platform: 'linux', arch: process.arch },
+});
+
+const INTEGRITY = 'sha512-FM9nNUYrRBAELZQT3xeZQ7fmMOBg6nWNmJKTcgsJeaLstP/UODVpGsr5OhXhhXg6f+qtJ8uiZ+PUxkDWcgIXLw==';
+const RESOLVED = 'https://registry.npmjs.org/minimist/-/minimist-1.2.5.tgz';
+const LOCKED_TREE = { minimist: { version: '1.2.5', resolved: RESOLVED, integrity: INTEGRITY } };
+/** R107's npm target with a version of its own and a version 2 lockfile, which holds the tree twice: as `packages` and as `dependencies`. */
+const NPM_V2_TREE = {
+  'package.json': `${JSON.stringify({ name: 'target', version: '1.0.0', dependencies: { minimist: '1.2.5' } })}\n`,
+  'package-lock.json': `${JSON.stringify({
+    name: 'target', version: '1.0.0', lockfileVersion: 2, requires: true,
+    packages: { '': { name: 'target', version: '1.0.0', dependencies: { minimist: '1.2.5' } }, 'node_modules/minimist': LOCKED_TREE.minimist },
+    dependencies: LOCKED_TREE,
+  }, null, 2)}\n`,
+};
+
+const npmBulk = advisoryRequest('npm');
+const npmQuick = quick({ name: 'target' });
+/** npm follows a redirect twenty times and gives up. A failed document leaves the report as it is: npm already holds the advisory. */
+const NPM_CASES: Cases = {
+  'server-error': {
+    first: refused(npmBulk.at(500), npmQuick.at(400)),
+    every: refused(npmBulk.at(500), npmQuick.at(500)),
+    later: whole(npmBulk.at(200), DOCUMENT.at(500)),
+  },
+  'rate-limit': {
+    first: refused(npmBulk.at(429), npmQuick.at(400)),
+    every: refused(npmBulk.at(429), npmQuick.at(429)),
+    later: whole(npmBulk.at(200), DOCUMENT.at(429)),
+  },
+  'redirect-to-a-path': {
+    first: whole(npmBulk.at(307), npmBulk.moved(200), DOCUMENT.at(200)),
+    every: refused(npmBulk.at(307), npmBulk.moved(307, 20), npmQuick.at(307), npmQuick.moved(307, 20)),
+    later: whole(npmBulk.at(200), DOCUMENT.at(307), DOCUMENT.moved(200)),
+  },
+  'redirect-to-a-host': {
+    first: refused(npmBulk.at(307), npmQuick.at(400)),
+    every: refused(npmBulk.at(307), npmQuick.at(307)),
+    later: whole(npmBulk.at(200), DOCUMENT.at(307)),
+  },
+  'redirect-to-a-path-as-get': { first: whole(npmBulk.at(302), npmBulk.movedAsGet(200), DOCUMENT.at(200)) },
+  'redirect-to-a-host-as-get': { first: refused(npmBulk.at(302), npmQuick.at(400)) },
+};
+
+const npmQuickTree = quick({ name: 'target', version: '1.0.0', dependencies: LOCKED_TREE });
+/** With the tree in hand the older endpoint answers with a report, and npm reads it whole. */
+const NPM_V2_CASES: FirstCases = {
+  'server-error': { first: whole(npmBulk.at(500), npmQuickTree.at(200), DOCUMENT.at(200)) },
+  'rate-limit': { first: whole(npmBulk.at(429), npmQuickTree.at(200), DOCUMENT.at(200)) },
+  'redirect-to-a-host': { first: whole(npmBulk.at(307), npmQuickTree.at(200), DOCUMENT.at(200)) },
+};
+
+const pnpmBulk = advisoryRequest('pnpm');
+/** pnpm asks once and follows a redirect ten times. It has no second endpoint. */
+const PNPM_CASES: Cases = {
+  'server-error': { first: refused(pnpmBulk.at(500)), every: refused(pnpmBulk.at(500)), later: whole(pnpmBulk.at(200), DOCUMENT.at(500)) },
+  'rate-limit': { first: refused(pnpmBulk.at(429)), every: refused(pnpmBulk.at(429)), later: whole(pnpmBulk.at(200), DOCUMENT.at(429)) },
+  'redirect-to-a-path': {
+    first: whole(pnpmBulk.at(307), pnpmBulk.moved(200), DOCUMENT.at(200)),
+    every: refused(pnpmBulk.at(307), pnpmBulk.moved(307, 10)),
+    later: whole(pnpmBulk.at(200), DOCUMENT.at(307), DOCUMENT.moved(200)),
+  },
+  'redirect-to-a-host': { first: refused(pnpmBulk.at(307)), every: refused(pnpmBulk.at(307)), later: whole(pnpmBulk.at(200), DOCUMENT.at(307)) },
+  'redirect-to-a-path-as-get': { first: whole(pnpmBulk.at(302), pnpmBulk.movedAsGet(200), DOCUMENT.at(200)) },
+  'redirect-to-a-host-as-get': { first: refused(pnpmBulk.at(302)) },
+};
+
+/** osv-scanner's attempts at one request, the first included, and the redirects it follows in each. */
+const OSV_ATTEMPTS = 4;
+const OSV_REDIRECTS = 9;
+const osvBatch = advisoryRequest('uv');
+const osvLookups = EXPECTED.uv.then.map((request) => asks('GET', request.slice('GET '.length), null));
+const lookups = (status: number, times: Asked['times'] = 1) => osvLookups.map((l) => l.at(status, times));
+/** A request that fails is asked again, the same, up to four times; one that fails four times fails the audit. */
+const OSV_CASES: Cases = {
+  'server-error': {
+    first: whole(osvBatch.at(500), osvBatch.at(200), ...lookups(200)),
+    every: refused(osvBatch.at(500, OSV_ATTEMPTS)),
+    later: refused(osvBatch.at(200), ...lookups(500, 'raced')),
+  },
+  'rate-limit': {
+    first: whole(osvBatch.at(429), osvBatch.at(200), ...lookups(200)),
+    every: refused(osvBatch.at(429, OSV_ATTEMPTS)),
+    later: refused(osvBatch.at(200), ...lookups(429, 'raced')),
+  },
+  'redirect-to-a-path': {
+    first: whole(osvBatch.at(307), osvBatch.moved(200), ...lookups(200)),
+    every: refused(osvBatch.at(307, OSV_ATTEMPTS), osvBatch.moved(307, OSV_ATTEMPTS * OSV_REDIRECTS)),
+    later: whole(osvBatch.at(200), ...lookups(307), ...osvLookups.map((l) => l.moved(200))),
+  },
+  'redirect-to-a-host': {
+    first: whole(osvBatch.at(307), osvBatch.at(200), ...lookups(200)),
+    every: refused(osvBatch.at(307, OSV_ATTEMPTS)),
+    later: refused(osvBatch.at(200), ...lookups(307, 'raced')),
+  },
+  'redirect-to-a-path-as-get': { first: whole(osvBatch.at(302), osvBatch.movedAsGet(200), ...lookups(200)) },
+  'redirect-to-a-host-as-get': { first: whole(osvBatch.at(302), osvBatch.at(200), ...lookups(200)) },
+};
+
+interface Target {
+  readonly name: string;
+  readonly stack: AuditStack;
+  readonly expected: Expected;
+  readonly cases: Cases | FirstCases;
+  readonly extra: Fault['extra'];
+  /** The advisory request's answer when nothing is known against the target's package. */
+  readonly nothingFound: unknown;
+}
+
+/** Every auditor by stack, so one that is added has no target until it is covered here. npm's second target is the lockfile its fallback sends whole. */
+const TARGETS: Readonly<Record<AuditStack, readonly Target[]>> = {
+  npm: [
+    { name: 'npm', stack: 'npm', expected: EXPECTED.npm, cases: NPM_CASES, extra: { [`POST ${QUICK}`]: { status: 400, body: NPM_QUICK_REFUSED } }, nothingFound: {} },
+    {
+      name: 'npm (lockfile version 2)', stack: 'npm', cases: NPM_V2_CASES, extra: { [`POST ${QUICK}`]: { status: 200, body: NPM_QUICK_REPORT } }, nothingFound: {},
+      expected: { ...EXPECTED.npm, finding: { ...EXPECTED.npm.finding, line: '14' }, rig: { tree: NPM_V2_TREE } },
+    },
+  ],
+  pnpm: [{ name: 'pnpm', stack: 'pnpm', expected: EXPECTED.pnpm, cases: PNPM_CASES, extra: {}, nothingFound: {} }],
+  uv: [{ name: 'uv', stack: 'uv', expected: EXPECTED.uv, cases: OSV_CASES, extra: {}, nothingFound: { results: [{}] } }],
+  pip: [{ name: 'pip', stack: 'pip', expected: EXPECTED.pip, cases: OSV_CASES, extra: {}, nothingFound: { results: [{}] } }],
+};
+
+/** A request and its answer as one line, so two lists of them compare. An empty body is one that sends nothing. */
+const line = (request: string, body: string | null, status: number | null): string => `${request} ${body === null || body === '' ? 'sending nothing' : `sending ${canonical(body)}`}, answered ${String(status)}`;
+
+/** What is wrong with what was asked: the advisory request first, then exactly the listed requests, each as often as listed. */
+function judgeAsked(requests: readonly Recorded[], target: Target, held: Case): string[] {
+  const problems: string[] = [];
+  if (requests[0]?.request !== target.expected.ask) problems.push(`the first request was ${String(requests[0]?.request)}, and the advisory request is ${target.expected.ask}`);
+  const counts = new Map<string, number>();
+  for (const r of requests) {
+    const seen = line(r.request, r.body, r.status);
+    counts.set(seen, (counts.get(seen) ?? 0) + 1);
+  }
+  const raced: number[] = [];
+  for (const row of held.asked) {
+    const key = line(row.request, row.body === null ? null : JSON.stringify(row.body), row.status);
+    const count = counts.get(key) ?? 0;
+    counts.delete(key);
+    if (row.times === 'raced') {
+      raced.push(count);
+      if (count < 1 || count > OSV_ATTEMPTS) problems.push(`asked ${String(count)} time(s), and a lookup is asked one to ${String(OSV_ATTEMPTS)}: ${key}`);
+    } else if (count !== row.times) problems.push(`asked ${String(count)} time(s), and it is asked ${String(row.times)}: ${key}`);
+  }
+  if (raced.length > 0 && Math.max(...raced) !== OSV_ATTEMPTS) problems.push(`no lookup was asked ${String(OSV_ATTEMPTS)} times, so none failed for good: ${JSON.stringify(raced)}`);
+  for (const [key, count] of counts) problems.push(`asked ${String(count)} time(s), and not a request it makes: ${key}`);
+  return problems;
+}
+
+/** What is wrong with what the proxy did: every tunnel to the advisory host, and one refused connection for each redirect to the host that is not granted. */
+function judgeProxy(run: NightlyAudit, fault: Fault, auditor: DependencyAuditor, held: Case): string[] {
+  if (run.log?.kind !== 'proxied') return [`the audit's sandbox kept no proxy log: ${JSON.stringify(run.log)}`];
+  const stray = run.log.connections.filter((c) => !(c.verdict === 'tunnelled' && c.host === auditor.advisoryHost) && !(c.verdict === 'refused' && c.host === NOT_GRANTED));
+  const problems = stray.map((c) => `the proxy recorded ${c.verdict} ${String(c.host)}`);
+  const elsewhere = run.log.connections.filter((c) => c.host === NOT_GRANTED).length;
+  const sent = typeof fault.redirect === 'object' ? run.observation.requests.filter((r) => r.status === fault.status).length : 0;
+  // A lookup cut short may have been told to go elsewhere and not have gone.
+  const least = held.asked.some((row) => row.times === 'raced') ? sent - 1 : sent;
+  if (elsewhere > sent || elsewhere < least) problems.push(`the proxy refused ${String(elsewhere)} connection(s) to ${NOT_GRANTED}, and the stand-in sent the tool there ${String(sent)} time(s)`);
+  return problems;
+}
+
+/**
+ * What the two judgements above would let through: what was asked with each request in turn left out, sending something
+ * else, or answered otherwise, or with the first asked last, and what the proxy did with its refusals left out or a
+ * tunnel where one should be. Each must be named, so a comparison taken out of either judgement fails the run.
+ */
+function blindSpots(run: NightlyAudit, rest: readonly Recorded[], target: Target, fault: Fault, auditor: DependencyAuditor, held: Case): string[] {
+  const problems: string[] = [];
+  const raced = held.asked.some((row) => row.times === 'raced');
+  for (const [i, r] of rest.entries()) {
+    const altered: Array<[string, readonly Recorded[]]> = [
+      ['sending something else', rest.map((x, j) => (j === i ? { ...r, body: '{"altered":true}' } : x))],
+      ['answered otherwise', rest.map((x, j) => (j === i ? { ...r, status: 0 } : x))],
+    ];
+    // One attempt fewer of a lookup that was cut short is a run that could have been.
+    if (!raced) altered.push(['left out', rest.filter((_, j) => j !== i)]);
+    for (const [what, requests] of altered) if (judgeAsked(requests, target, held).length === 0) problems.push(`${r.request} ${what} was not named`);
+  }
+  const [first, ...others] = rest;
+  if (first !== undefined && others[0] !== undefined && others[0].request !== first.request && judgeAsked([...others, first], target, held).length === 0) problems.push(`${first.request} asked last was not named`);
+  if (typeof fault.redirect === 'object' && run.log?.kind === 'proxied') {
+    const { connections } = run.log;
+    const without = connections.filter((c) => c.host !== NOT_GRANTED);
+    const tunnelled = connections.map((c) => (c.host === NOT_GRANTED ? { ...c, verdict: 'tunnelled' as const } : c));
+    if (judgeProxy({ ...run, log: { ...run.log, connections: without } }, fault, auditor, held).length === 0) problems.push(`no refused connection to ${NOT_GRANTED} was not named`);
+    if (judgeProxy({ ...run, log: { ...run.log, connections: tunnelled } }, fault, auditor, held).length === 0) problems.push(`a tunnel to ${NOT_GRANTED} was not named`);
+  }
+  return problems;
+}
+
+/** What is wrong with what the nightly job recorded: never an audit that ran and did not find the advisory its lockfile is known to carry. */
+function judgeRecord(run: NightlyAudit, target: Target, ends: Case['ends']): string[] {
+  const { finding } = target.expected;
+  const ran = run.record.security?.ran.includes('dependency-audit') === true;
+  const found = run.candidates.filter((c) => c.scanner === 'dependency-audit');
+  const known = found.length === 1 && found[0]?.rule === finding.rule && found[0].path === finding.path && found[0].line === finding.line;
+  const refusals = run.record.outcome.kind === 'refused' ? run.record.outcome.refusals.filter((r) => r.part === 'dependency-audit') : [];
+  const problems: string[] = [];
+  if (ran && !known) problems.push(`the audit is recorded as run without ${finding.rule} at ${finding.path}:${finding.line} alone: ${JSON.stringify(found)}`);
+  if (!ran && (refusals.length !== 1 || found.length > 0)) problems.push(`the audit did not run, and its record holds ${JSON.stringify(refusals)} and ${JSON.stringify(found)}, not one refusal alone`);
+  if (ran && refusals.length > 0) problems.push(`the audit is recorded as run and refused: ${JSON.stringify(refusals)}`);
+  if ((ends === 'whole') !== ran) problems.push(`the audit was ${ran ? 'read' : 'refused'}, and after this answer it is ${ends}`);
+  return problems;
+}
+
+interface Run {
+  readonly name: string;
+  readonly problems: () => Promise<string[]>;
+}
+
+/** Every run of one target: each fault for each choice of requests, and the clean answer that the judgement of the record must name. */
+function runsOf(target: Target, auditor: DependencyAuditor, audit: (target: Target, seed: 'none' | 'after', fault: Fault) => Promise<NightlyAudit>): Run[] {
+  const runs: Run[] = [];
+  for (const [name, byRequests] of Object.entries(target.cases) as Array<[FaultName, Readonly<Partial<Record<Fault['requests'], Case>>>]>) {
+    for (const [requests, held] of Object.entries(byRequests) as Array<[Fault['requests'], Case]>) {
+      const fault: Fault = { ...FAULTS[name], requests, extra: target.extra };
+      // A request for anything else is seeded after every fault in the advisory request's own answer. It is named, once,
+      // and with it set aside the rest is held as every other run is, so this is the unseeded run too.
+      const seed = requests === 'first' ? 'after' : 'none';
+      runs.push({
+        name: `${target.name}, ${name}, ${requests}`,
+        problems: async () => {
+          const run = await audit(target, seed, fault);
+          const { requests: asked } = run.observation;
+          const seeds = asked.filter((r) => r.request.startsWith(`GET ${SEEDED_PATH}`));
+          const rest = asked.filter((r) => !seeds.includes(r));
+          const problems = [
+            ...run.problems, ...unseen(run.observation, run.tunnels, auditor.advisoryHost),
+            ...judgeAsked(rest, target, held), ...judgeProxy(run, fault, auditor, held), ...judgeRecord(run, target, held.ends),
+            ...blindSpots(run, rest, target, fault, auditor, held),
+          ];
+          if (seed === 'after') {
+            const named = judgeAsked(asked, target, held).filter((p) => p.includes(`not a request it makes: GET ${SEEDED_PATH}`));
+            if (seeds.length !== 1 || asked.at(-1) !== seeds[0] || named.length !== 1) problems.push(`a request seeded after the audit was made ${String(seeds.length)} time(s) and named as ${JSON.stringify(named)}, where one, made last, should be named once`);
+          }
+          return problems.length === 0 ? [] : [...problems, `the stand-in saw ${JSON.stringify(asked)}, and the job recorded ${JSON.stringify(run.record.outcome)}`];
+        },
+      });
+    }
+  }
+  runs.push({
+    name: `${target.name}, nothing found`,
+    problems: async () => {
+      // The advisory request answered 200 with no advisory: what a fault read as clean would leave in the record.
+      const run = await audit(target, 'none', { status: 200, body: target.nothingFound, redirect: 'none', requests: 'first', extra: {} });
+      const clean = judgeRecord(run, target, 'whole');
+      return run.problems.length === 0 && clean.length === 1 && clean[0]?.startsWith('the audit is recorded as run without') === true
+        ? []
+        : [...run.problems, `an audit told of no advisory should be recorded as clean, and named for it alone; the judgement was ${JSON.stringify(clean)}, of ${JSON.stringify(run.record.outcome)}`];
+    },
+  });
+  return runs;
+}
+
+const AFTER_AN_ERROR = runtime({
+  id: 'I5.nightly-audit-after-an-error-asks-only-its-expected-requests',
+  title:
+    "every auditor's audit, run for real through the nightly job in the Docker sandbox with its advisory host answered by R107's stand-in, is given a server error, a rate limit, a redirect to another path and a redirect to a host that is not granted, in place of the answer to its advisory request, to every request, and to every request after the first. Each time it asks exactly the requests its list holds, by method, path, body, the answer each was given and how often, the proxy refuses every connection to the host that is not granted, and the nightly job refuses the audit or reads a whole report that holds the known advisory. A request for anything else made after such an answer is named, and so is an audit recorded as clean. npm alone sends more after an error than before it, and what it sends is held for a lockfile with the dependency tree and one without. Every auditor is covered (R120, #452)",
+  timeoutMs: 2_400_000,
+  run: async () => {
+    const { AUDITORS } = await adapters();
+    // An auditor with no target is not one that passed.
+    const stacks = AUDITORS.map((a) => a.stack).sort();
+    if (JSON.stringify(stacks) !== JSON.stringify(Object.keys(TARGETS).sort())) throw new Error(`I5: the auditors are ${JSON.stringify(stacks)}, and the stacks with a target are ${JSON.stringify(Object.keys(TARGETS).sort())}`);
+    const hosts = Object.keys(ADVISORY_ANSWERS).sort();
+    const authority = await makeAuthority(hosts);
+    const failures: string[] = [];
+    try {
+      const queue = AUDITORS.flatMap((auditor) => TARGETS[auditor.stack].flatMap((target) =>
+        runsOf(target, auditor, async (t, seed, fault) => nightlyAudit(auditor, t.expected, hosts, authority, seed, { fault, scan: 'scripted' }))));
+      const work = async (): Promise<void> => {
+        for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+          const problems = await next.problems();
+          if (problems.length > 0) failures.push(`${next.name}: ${problems.join('; ')}`);
+        }
+      };
+      // Every worker is waited for, so no audit is still running when the CA it trusts is removed.
+      const ended = await Promise.allSettled(Array.from({ length: AT_ONCE }, work));
+      for (const e of ended) if (e.status === 'rejected') failures.push(e.reason instanceof Error ? e.reason.message : String(e.reason));
+    } finally {
+      await rm(authority.dir, { recursive: true, force: true });
+    }
+    if (failures.length > 0) throw new Error(`I5: ${failures.join('\n')}`);
+  },
+});
+
+export const R120_I5: readonly LocalAssertion[] = [AFTER_AN_ERROR];
+
+===== packages/conformance/src/registry/audit-requests.ts =====
+diff --git a/packages/conformance/src/registry/audit-requests.ts b/packages/conformance/src/registry/audit-requests.ts
+index 06a7272e..06a2def9 100644
+--- a/packages/conformance/src/registry/audit-requests.ts
++++ b/packages/conformance/src/registry/audit-requests.ts
+@@ -19,12 +19,13 @@ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import { promisify } from 'node:util';
+ import type { AuditStack, DependencyAuditor } from '@olympus-ai/adapters';
+-import type { ExecOptions, LocalDockerProvider, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
++import type { EgressLog, ExecOptions, LocalDockerProvider, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
++import type { NightlyRecord } from '@olympus-ai/vault';
+ import { runtime } from '../kit/assert.js';
+ import type { LocalAssertion } from '../kit/types.js';
+ import { ADVISORY_ANSWERS } from './audit-answers.js';
+ import { fixtureLabel } from './local-sandbox.js';
+-import { PNPM_TREE, recordOn, SECURITY, withNightly, type RigOptions } from './nightly.js';
++import { PNPM_TREE, recordOn, ScriptedProvider, SECURITY, withNightly, type RigOptions } from './nightly.js';
+ import { OSV, PIP_TREE, UV_TREE } from './scanning.js';
+ 
+ const adapters = async () => import('@olympus-ai/adapters');
+@@ -42,20 +43,20 @@ const TRUST_FILE = `${TRUST_DIR}/ca.pem`;
+ const TRUST_ENV: Readonly<Record<string, string>> = { npm_config_cafile: TRUST_FILE, SSL_CERT_FILE: TRUST_FILE };
+ 
+ /** The path a seeded request asks for: one no audit asks. */
+-const SEEDED_PATH = '/r107-seeded';
++export const SEEDED_PATH = '/r107-seeded';
+ 
+-interface Expected {
++export interface Expected {
+   /** The advisory request: the only request a tool makes before the host has answered. */
+   readonly ask: string;
+   /** What the advisory request sends, as JSON, for the target's one pinned package. */
+   readonly askBody: unknown;
+   /** What the tool asks once it has the answer, in any order. */
+   readonly then: readonly string[];
+   /** The advisory the whole report names, and where. */
+   readonly finding: { readonly rule: string; readonly path: string; readonly line: string };
+   /** A request for `SEEDED_PATH` from the client the audit's image holds, through the sandbox's proxy. */
+   readonly seed: readonly [string, ...string[]];
+   /** The same request from the same client, told nothing of the run's CA. */
+   readonly untrusted: readonly [string, ...string[]];
+   readonly rig: RigOptions;
+ }
+@@ -74,69 +75,92 @@ const PNPM_SEED = ['pnpm', 'view', SEEDED_PATH.slice(1), 'version'] as const;
+ /**
+  * What each pinned audit asks when its host answers, as captured from the real hosts (D-R107-01, assumption 5).
+  * npm and pnpm ask for the vulnerable package's document once they hold the advisory; osv-scanner asks for each
+  * advisory its batch answer names. A row moves only with the image, the arguments or the answers, by a run.
+  */
+-const EXPECTED: Readonly<Record<AuditStack, Expected>> = {
++export const EXPECTED: Readonly<Record<AuditStack, Expected>> = {
+   npm: {
+     ask: NPM_BULK, askBody: NPM_BODY, then: ['GET /minimist'],
+     finding: { rule: 'GHSA-xvch-5gv4-984h', path: 'package-lock.json', line: '6' },
+     seed: NPM_SEED, untrusted: NPM_SEED,
+     rig: {},
+   },
+   pnpm: {
+     ask: NPM_BULK, askBody: NPM_BODY, then: ['GET /minimist'],
+     finding: { rule: 'GHSA-xvch-5gv4-984h', path: 'pnpm-lock.yaml', line: '17' },
+     seed: PNPM_SEED, untrusted: PNPM_SEED,
+     rig: { tree: PNPM_TREE },
+   },
+   uv: {
+     ask: OSV_BATCH, askBody: OSV_BODY, then: OSV_THEN,
+     finding: { rule: 'GHSA-x84v-xcm2-53pg', path: 'uv.lock', line: '5' },
+     seed: GIT_SEED, untrusted: GIT_UNTRUSTED,
+     rig: { tree: UV_TREE, nightly: OSV },
+   },
+   pip: {
+     ask: OSV_BATCH, askBody: OSV_BODY, then: OSV_THEN,
+     finding: { rule: 'GHSA-x84v-xcm2-53pg', path: 'requirements.txt', line: '2' },
+     seed: GIT_SEED, untrusted: GIT_UNTRUSTED,
+     rig: { tree: PIP_TREE, nightly: OSV },
+   },
+ };
+ 
+ /**
+- * One request as the stand-in recorded it on arrival: how many answers it had given by then, and the body it sent,
+- * decompressed where it was sent compressed, or null where the request never completed.
++ * How the stand-in answers an advisory request in place of its captured answer, and which requests it does that to:
++ * the first alone, every one, or every one after the first. With `redirect` it sends the client to the same path under
++ * `MOVED_PATH`, on the same host or on the one named, and a request that arrives there is answered as the one it was
++ * moved from. `extra` holds answers given beside the captured ones, by method and path (R120).
+  */
+-interface Recorded {
++export interface Fault {
++  readonly status: number;
++  readonly requests: 'first' | 'every' | 'later';
++  readonly body: unknown;
++  readonly redirect: 'none' | 'same-host' | { readonly host: string };
++  readonly extra: Readonly<Record<string, { readonly status: number; readonly body: unknown }>>;
++}
++
++/** Where a redirect sends a request: this, then the path it asked for. */
++export const MOVED_PATH = '/r120-moved';
++
++/**
++ * One request as the stand-in recorded it on arrival: how many answers it had given by then, the body it sent,
++ * decompressed where it was sent compressed, or null where the request never completed, and the status it was
++ * answered with, or null where it was not answered.
++ */
++export interface Recorded {
+   readonly id: number;
+   readonly host: string;
+   readonly request: string;
+   readonly afterAnswers: number;
+   readonly body: string | null;
++  readonly status: number | null;
+ }
+ 
+ /** Everything the stand-in saw: every request, every connection it accepted, and every connection that failed before a request. */
+-interface Observation {
++export interface Observation {
+   readonly requests: readonly Recorded[];
+   readonly connections: number;
+   readonly tlsFailures: readonly string[];
+   readonly clientErrors: readonly string[];
+ }
+ 
+ /**
+  * The stand-in: answers each request from the captured answers by host, method and path, and records every
+  * request as it arrives, answered or not, with the number of answers it had given before it, then its body once it
+  * completes. It also records every connection it accepts and every one that fails its TLS handshake or never forms
+  * a request, so a request that is aborted, or made by a client that does not trust the run's CA, is seen rather
+  * than lost (external review of R107, codex-1, gemini-1). A request it holds no answer for is a 404 and is not an
+  * answer. Nothing connects to it but through the proxy: it says it is listening in its log, and is never probed.
+  * It speaks HTTP/2 where the client offers it, as both advisory hosts do, and HTTP/1.1 otherwise. Over HTTP/1.1
+  * osv-scanner opens a second connection for its concurrent lookups on every run, and when it exits before that
+  * one's handshake ends the stand-in sees a reset it cannot tell from a client refusing the CA, since Node's client
+  * refuses without an alert (D-R107-07).
++ * Given a fault, it answers the requests the fault names with it, and those do not count as answers (R120).
+  */
+ const STAND_IN_SOURCE = `'use strict';
+ const answers = JSON.parse(process.env.STAND_IN_ANSWERS);
++const fault = JSON.parse(process.env.STAND_IN_FAULT);
++const movedFrom = new Map();
++function own(record, key) { return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined; }
+ const zlib = require('node:zlib');
+ let answered = 0;
+ let next = 0;
+@@ -144,22 +168,35 @@ function log(event) { console.log('STAND-IN ' + JSON.stringify(event)); }
+ const server = require('node:http2').createSecureServer({ allowHTTP1: true, key: process.env.STAND_IN_KEY, cert: process.env.STAND_IN_CERT }, function (q, s) {
+   next += 1;
+   const id = next;
+   const host = String(q.headers[':authority'] || q.headers.host || '').split(':')[0];
+   const request = q.method + ' ' + q.url;
+   log({ kind: 'request', id: id, host: host, request: request, afterAnswers: answered });
+   const parts = [];
+   q.on('data', function (c) { parts.push(c); });
+   q.on('end', function () {
+     let sent = Buffer.concat(parts);
+-    if (/gzip/i.test(String(q.headers['content-encoding'] || ''))) {
++    if (sent.length > 0 && /gzip/i.test(String(q.headers['content-encoding'] || ''))) {
+       try { sent = zlib.gunzipSync(sent); } catch (error) { sent = Buffer.from('unreadable gzip: ' + error.message); }
+     }
+     log({ kind: 'complete', id: id, body: sent.toString('utf8') });
+-    const body = Object.prototype.hasOwnProperty.call(answers[host] || {}, request) ? answers[host][request] : undefined;
+-    const text = body === undefined ? '{"error":"Not found"}' : JSON.stringify(body);
+-    s.writeHead(body === undefined ? 404 : 200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) });
++    const headers = { 'content-type': 'application/json' };
++    const moved = movedFrom.get(q.url);
++    const faulted = fault !== null && (fault.requests === 'every' || (fault.requests === 'first' ? id === 1 : id > 1 && moved === undefined));
++    const asked = moved || request;
++    const captured = own(answers[host] || {}, asked);
++    const answer = faulted ? { status: fault.status, body: fault.body }
++      : (fault !== null && own(fault.extra, asked)) || (captured === undefined ? { status: 404, body: { error: 'Not found' } } : { status: 200, body: captured });
++    if (faulted && fault.redirect !== 'none') {
++      const path = moved === undefined ? '${MOVED_PATH}' + q.url : q.url;
++      movedFrom.set(path, asked);
++      headers.location = 'https://' + (fault.redirect === 'same-host' ? host : fault.redirect.host) + path;
++    }
++    const text = JSON.stringify(answer.body);
++    headers['content-length'] = Buffer.byteLength(text);
++    log({ kind: 'answered', id: id, status: answer.status });
++    s.writeHead(answer.status, headers);
+     s.end(text);
+-    if (body !== undefined) answered += 1;
++    if (!faulted && captured !== undefined) answered += 1;
+   });
+ });
+ server.on('connection', function () { log({ kind: 'connection' }); });
+@@ -172,56 +209,56 @@ server.on('sessionError', function (error) { log({ kind: /^ERR_HTTP2_/.test(Stri
+ server.listen(443, '0.0.0.0', function () { log({ kind: 'listening' }); });
+ `;
+ 
+-interface Authority {
++export interface Authority {
+   /** A directory holding the CA's certificate alone, mounted into the audit's sandbox. */
+   readonly dir: string;
+   readonly cert: string;
+   readonly key: string;
+ }
+ 
+ /** A CA made for the run and a certificate it signs for every advisory host, valid for a day. */
+-async function makeAuthority(hosts: readonly string[]): Promise<Authority> {
++export async function makeAuthority(hosts: readonly string[]): Promise<Authority> {
+   const work = await mkdtemp(join(tmpdir(), 'r107-ca-'));
+   const dir = await mkdtemp(join(tmpdir(), 'r107-trust-'));
+   // Git for Windows' runtime rewrites an argument that starts with `/` into a Windows path.
+   const openssl = async (args: string[]) => run('openssl', args, { cwd: work, env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
+   try {
+     await openssl([
+       'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-days', '1', '-subj', '/CN=r107-stand-in-ca',
+       '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign', '-keyout', 'ca.key', '-out', 'ca.pem',
+     ]);
+     await openssl(['req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-subj', `/CN=${hosts[0] ?? ''}`, '-keyout', 'leaf.key', '-out', 'leaf.csr']);
+     await writeFile(join(work, 'leaf.cnf'), `subjectAltName=${hosts.map((h) => `DNS:${h}`).join(',')}\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n`);
+     await openssl(['x509', '-req', '-in', 'leaf.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-days', '1', '-extfile', 'leaf.cnf', '-out', 'leaf.pem']);
+     const ca = await readFile(join(work, 'ca.pem'), 'utf8');
+     await writeFile(join(dir, 'ca.pem'), ca, { mode: 0o644 });
+     return { dir, cert: await readFile(join(work, 'leaf.pem'), 'utf8'), key: await readFile(join(work, 'leaf.key'), 'utf8') };
+   } catch (error) {
+     await rm(dir, { recursive: true, force: true });
+     throw error;
+   } finally {
+     await rm(work, { recursive: true, force: true });
+   }
+ }
+ 
+ /**
+  * Starts the stand-in on Docker's default bridge, where no sandbox is, and waits until it listens. It joins an
+  * audit's proxy network later; a container started on no network at all cannot join another (external review of
+  * R107, gemini-6).
+  */
+-async function startStandIn(name: string, authority: Authority): Promise<void> {
++async function startStandIn(name: string, authority: Authority, fault: Fault | null): Promise<void> {
+   const { EGRESS_PROXY_IMAGE } = await import('@olympus-ai/sandbox');
+   await run('docker', [
+     'run', '--detach', '--init', '--name', name, ...(await fixtureLabel()),
+-    '--env', 'STAND_IN_ANSWERS', '--env', 'STAND_IN_KEY', '--env', 'STAND_IN_CERT',
++    '--env', 'STAND_IN_ANSWERS', '--env', 'STAND_IN_KEY', '--env', 'STAND_IN_CERT', '--env', 'STAND_IN_FAULT',
+     EGRESS_PROXY_IMAGE, 'node', '--eval', STAND_IN_SOURCE,
+-  ], { env: { ...process.env, STAND_IN_ANSWERS: JSON.stringify(ADVISORY_ANSWERS), STAND_IN_KEY: authority.key, STAND_IN_CERT: authority.cert } });
++  ], { env: { ...process.env, STAND_IN_ANSWERS: JSON.stringify(ADVISORY_ANSWERS), STAND_IN_KEY: authority.key, STAND_IN_CERT: authority.cert, STAND_IN_FAULT: JSON.stringify(fault) } });
+   // Read from its log rather than probed: a probe would be a connection the proxy never tunnelled.
+   for (let attempt = 0; attempt < 40; attempt += 1) {
+     if ((await events(name)).some((e) => e.kind === 'listening')) return;
+     await new Promise((done) => {
+       setTimeout(done, 250).unref();
+     });
+   }
+   throw new Error(`R107: the stand-in ${name} never listened on port 443`);
+ }
+@@ -237,30 +274,31 @@ async function events(name: string): Promise<Event[]> {
+ /** What the stand-in saw, built from its log: a request's body is joined to it by its id. */
+ async function observed(name: string): Promise<Observation> {
+   const all = await events(name);
+   const bodies = new Map(all.filter((e) => e.kind === 'complete').map((e) => [Number(e.id), String(e.body)]));
++  const statuses = new Map(all.filter((e) => e.kind === 'answered').map((e) => [Number(e.id), Number(e.status)]));
+   const requests = all.filter((e) => e.kind === 'request').map((e) => ({
+-    id: Number(e.id), host: String(e.host), request: String(e.request), afterAnswers: Number(e.afterAnswers), body: bodies.get(Number(e.id)) ?? null,
++    id: Number(e.id), host: String(e.host), request: String(e.request), afterAnswers: Number(e.afterAnswers), body: bodies.get(Number(e.id)) ?? null, status: statuses.get(Number(e.id)) ?? null,
+   }));
+   return {
+     requests,
+     connections: all.filter((e) => e.kind === 'connection').length,
+     tlsFailures: all.filter((e) => e.kind === 'tls-failed').map((e) => String(e.reason)),
+     clientErrors: all.filter((e) => e.kind === 'client-error').map((e) => String(e.reason)),
+   };
+ }
+ 
+ /** `before` and `after` are requests for `SEEDED_PATH` with the run's CA; `untrusted` is the same request made after the audit without it. */
+-type Seed = 'none' | 'before' | 'after' | 'untrusted';
++export type Seed = 'none' | 'before' | 'after' | 'untrusted';
+ 
+ /**
+  * The daemon's provider, with three things added to the audit's sandbox and nothing taken away: the stand-in joins
+  * its proxy's outbound network under every advisory host's name, the CA is mounted read-only and named by the
+  * variables each tool reads, and a seeded request is made from inside it before the audit's command or after it.
+  * The stand-in leaves the network before the sandbox is destroyed, so the proxy's network goes with it.
+  */
+ /** What the wrapper did in the audit's sandbox: every command run there, whether the seed was made, and what it refused. */
+-interface Seeding {
++export interface Seeding {
+   readonly commands: string[][];
+   made: boolean;
+   readonly refused: string[];
+ }
+@@ -268,112 +306,139 @@ interface Seeding {
+ function standingIn(daemon: LocalDockerProvider, standIn: string, hosts: readonly string[], authority: Authority, auditor: DependencyAuditor, seed: Seed, expected: Expected, seeding: Seeding): SandboxProvider {
+   const attached = new Map<SandboxHandle, string>();
+   return new Proxy(daemon, {
+     get(target, key) {
+       if (key === 'provision') {
+         return async (spec: SandboxSpec) => {
+           if (spec.egress.mode !== 'allowlist') return target.provision(spec);
+           // The grant is the advisory host and nothing else; one host more, used or not, is refused here and never
+           // provisioned (external review of R107, codex-5, gemini-3).
+           if (JSON.stringify(spec.egress.allow) !== JSON.stringify([auditor.advisoryHost])) {
+             const refusal = `the audit's sandbox was to be granted ${JSON.stringify(spec.egress.allow)}, and its auditor's advisory host alone is ${JSON.stringify([auditor.advisoryHost])}`;
+             seeding.refused.push(refusal);
+             throw new Error(`R107: ${refusal}`);
+           }
+           const handle = await target.provision({ ...spec, mounts: { ...spec.mounts, others: [...spec.mounts.others, { source: authority.dir, target: TRUST_DIR, mode: 'ro' }] } });
+           const egress = target.appliedControls(handle).egress;
+           if (egress.mode !== 'allowlist') throw new Error(`R107: the audit's sandbox was provisioned ${egress.mode}, with no proxy to stand in behind`);
+           try {
+             await run('docker', ['network', 'connect', ...hosts.flatMap((h) => ['--alias', h]), egress.proxy.outboundNetwork, standIn]);
+           } catch (error) {
+             // A sandbox the stand-in could not join is destroyed, never left behind (gemini-6).
+             await target.destroy(handle);
+             throw error;
+           }
+           attached.set(handle, egress.proxy.outboundNetwork);
+           return handle;
+         };
+       }
+       if (key === 'exec') {
+         return async (handle: SandboxHandle, cmd: string[], options?: ExecOptions) => {
+           if (!attached.has(handle)) return target.exec(handle, cmd, options);
+           // A trust setting the product makes is never overwritten, so a run here cannot repair one it got wrong
+           // (external review of R107, codex-3).
+           const set = Object.keys(TRUST_ENV).filter((name) => Object.hasOwn(options?.env ?? {}, name));
+           if (set.length > 0) {
+             const refusal = `the nightly job sets ${JSON.stringify(set)} for ${JSON.stringify(cmd)}, which this run would otherwise overwrite with its own CA`;
+             seeding.refused.push(refusal);
+             throw new Error(`R107: ${refusal}`);
+           }
+           const trusted: ExecOptions = { ...options, env: { ...options?.env, ...TRUST_ENV } };
+           seeding.commands.push([...cmd]);
+           // The audit's command is the one the auditor declares; a seed is made around that command and no other,
+           // and a seeded run whose seed was never made fails saying so (external review of R107, codex-6, gemini-5).
+           const audit = JSON.stringify(cmd) === JSON.stringify(auditor.invocation);
+           if (audit && seed !== 'none') seeding.made = true;
+           if (audit && seed === 'before') await target.exec(handle, [...expected.seed], trusted);
+           const result = await target.exec(handle, cmd, trusted);
+           if (audit && seed === 'after') await target.exec(handle, [...expected.seed], trusted);
+           if (audit && seed === 'untrusted') await target.exec(handle, [...expected.untrusted], options);
+           return result;
+         };
+       }
+       if (key === 'destroy') {
+         return async (handle: SandboxHandle) => {
+           // The sandbox is destroyed whether or not the stand-in left its network, and a failed disconnect still fails the run (gemini-6).
+           const network = attached.get(handle);
+           let failure: Error | undefined;
+           if (network !== undefined) {
+             try {
+               await run('docker', ['network', 'disconnect', '--force', network, standIn]);
+             } catch (error) {
+               failure = error instanceof Error ? error : new Error('the stand-in could not leave the sandbox\'s proxy network');
+             }
+           }
+           const teardown = await target.destroy(handle);
+           if (failure !== undefined) throw failure;
+           return teardown;
+         };
+       }
+       const value: unknown = Reflect.get(target, key, target);
+       return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+     },
+   });
+ }
+ 
++/**
++ * `audits`, with every sandbox that is granted nothing, which is a scanner's, handed to the recording provider: the
++ * audit's sandbox stays the daemon's. The scan is no part of what an audit asks, and is most of a nightly job's time
++ * here, so a check that runs the job sixty times does not scan sixty times (R120).
++ */
++function scanScripted(audits: SandboxProvider, scans: ScriptedProvider): SandboxProvider {
++  const scripted = new Set<SandboxHandle>();
++  return {
++    id: audits.id,
++    provision: async (spec) => {
++      if (spec.egress.mode === 'allowlist') return audits.provision(spec);
++      const handle = await scans.provision(spec);
++      scripted.add(handle);
++      return handle;
++    },
++    exec: async (handle, cmd, options) => (scripted.has(handle) ? scans : audits).exec(handle, cmd, options),
++    destroy: async (handle) => (scripted.has(handle) ? scans : audits).destroy(handle),
++    capabilities: () => audits.capabilities(),
++  };
++}
++
+ /** JSON with its keys in order, so two bodies that say the same thing compare equal; anything else as written. */
+-function canonical(text: string | null): string {
++export function canonical(text: string | null): string {
+   if (text === null) return 'null';
+   const sorted = (value: unknown): unknown => Array.isArray(value)
+     ? value.map(sorted)
+     : typeof value === 'object' && value !== null ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, sorted(v)])) : value;
+   try {
+     return JSON.stringify(sorted(JSON.parse(text) as unknown));
+   } catch {
+     return `not JSON: ${text}`;
+   }
+ }
+ 
+-/**
+- * What is wrong with what an audit asked, against what its advisory requests are: empty where every connection the
+- * proxy tunnelled to the host reached the stand-in and formed requests that completed, and those requests are exactly
+- * the advisory request, sending its query, before the answer and the expected requests, sending nothing, after it.
+- */
+-function judge(o: Observation, tunnels: number, expected: Expected, host: string): string[] {
++/** What is wrong with the connections an audit made, whatever it was answered: each one it made is a request the stand-in saw whole, on the advisory host. */
++export function unseen(o: Observation, tunnels: number, host: string): string[] {
+   const problems: string[] = [];
+   if (o.tlsFailures.length > 0) problems.push(`${String(o.tlsFailures.length)} connection(s) failed TLS at the stand-in, so what they asked is not known: ${JSON.stringify(o.tlsFailures)}`);
+   if (o.clientErrors.length > 0) problems.push(`${String(o.clientErrors.length)} connection(s) sent the stand-in something that was not a request: ${JSON.stringify(o.clientErrors)}`);
+   if (o.connections !== tunnels) problems.push(`the proxy tunnelled ${String(tunnels)} connection(s) to ${host}, and the stand-in accepted ${String(o.connections)}`);
+   const unfinished = o.requests.filter((r) => r.body === null).map((r) => r.request);
+   if (unfinished.length > 0) problems.push(`requests that never completed: ${JSON.stringify(unfinished)}`);
+   const elsewhere = o.requests.filter((r) => r.host !== host).map((r) => `${r.host} ${r.request}`);
+   if (elsewhere.length > 0) problems.push(`asked a host other than ${host}: ${JSON.stringify(elsewhere)}`);
++  return problems;
++}
++
++/**
++ * What is wrong with what an audit asked, against what its advisory requests are: empty where every connection the
++ * proxy tunnelled to the host reached the stand-in and formed requests that completed, and those requests are exactly
++ * the advisory request, sending its query, before the answer and the expected requests, sending nothing, after it.
++ */
++function judge(o: Observation, tunnels: number, expected: Expected, host: string): string[] {
++  const problems = unseen(o, tunnels, host);
+   const before = o.requests.filter((r) => r.afterAnswers === 0);
+   if (JSON.stringify(before.map((r) => r.request)) !== JSON.stringify([expected.ask])) problems.push(`before the answer asked ${JSON.stringify(before.map((r) => r.request))}, and its advisory request is ${JSON.stringify([expected.ask])}`);
+   const ask = before.find((r) => r.request === expected.ask);
+   if (ask !== undefined && ask.body !== null && canonical(ask.body) !== canonical(JSON.stringify(expected.askBody))) problems.push(`the advisory request sent ${canonical(ask.body)}, and its query is ${canonical(JSON.stringify(expected.askBody))}`);
+   const after = o.requests.filter((r) => r.afterAnswers > 0);
+   if (JSON.stringify(after.map((r) => r.request).sort()) !== JSON.stringify([...expected.then].sort())) problems.push(`after the answer asked ${JSON.stringify(after.map((r) => r.request).sort())}, and its advisory requests are ${JSON.stringify([...expected.then].sort())}`);
+   const sending = after.filter((r) => r.body !== null && r.body !== '').map((r) => `${r.request} ${r.body ?? ''}`);
+   if (sending.length > 0) problems.push(`after the answer sent a body: ${JSON.stringify(sending)}`);
+   return problems;
+ }
+@@ -381,51 +446,78 @@ function judge(o: Observation, tunnels: number, expected: Expected, host: string
+ interface Audited {
+   /** What the record shows wrong: an audit not run to its end, a report not read whole, a connection not a tunnel to the host. */
+   readonly report: readonly string[];
+   readonly observation: Observation;
+   /** The connections the proxy tunnelled to the advisory host, each one counted. */
+   readonly tunnels: number;
+   /** The judgement of what was asked. */
+   readonly problems: readonly string[];
+   readonly seeding: Seeding;
+ }
+ 
+-/** One audit, through the nightly job on the real daemon, behind a fresh stand-in: what the record shows, and what the stand-in saw. */
+-async function audited(auditor: DependencyAuditor, expected: Expected, hosts: readonly string[], authority: Authority, seed: Seed): Promise<Audited> {
++/** One nightly audit as it was recorded: the record, the candidates it wrote, what the stand-in saw, and what the wrapper did. */
++export interface NightlyAudit {
++  readonly record: NightlyRecord;
++  readonly candidates: ReadonlyArray<Readonly<Record<string, string>>>;
++  readonly log: EgressLog | undefined;
++  readonly observation: Observation;
++  /** The connections the proxy tunnelled to the advisory host, each one counted. */
++  readonly tunnels: number;
++  /** What kept the run from being the one asked for, whatever the audit did. */
++  readonly problems: readonly string[];
++  readonly seeding: Seeding;
++}
++
++/** One audit, through the nightly job on the real daemon, behind a fresh stand-in that answers as captured or, given one, with a fault. */
++export async function nightlyAudit(auditor: DependencyAuditor, expected: Expected, hosts: readonly string[], authority: Authority, seed: Seed, { fault, scan }: { readonly fault: Fault | null; readonly scan: 'real' | 'scripted' }): Promise<NightlyAudit> {
+   const standIn = `r107-stand-in-${randomUUID()}`;
+   const seeding: Seeding = { commands: [], made: false, refused: [] };
+   try {
+     // Inside the try, so a stand-in that never listened is removed too (gemini-6).
+-    await startStandIn(standIn, authority);
++    await startStandIn(standIn, authority, fault);
+     return await withNightly(`r107-${auditor.stack}-${seed}-`, { stdout: '', exitCode: 0 }, async ({ vault, intake, policy }) => {
+       await intake.fire(policy, SECURITY, '2026-11-02');
+       const record = await recordOn(vault, 'security', '2026-11-02');
+-      const report: string[] = [];
+-      // The report is read whole: the audit ran to its end and its advisory is a finding at its line.
+-      if (record.security?.ran.includes('dependency-audit') !== true) report.push(`the audit did not run to its end: ${JSON.stringify(record.outcome)}`);
++      const problems: string[] = [];
+       const candidates = (await vault.readTriggerDecisions()).flatMap((e) => (e.decision.source === 'nightly:security' && e.candidate !== null ? [e.candidate.extracted] : []));
+-      const named = candidates.find((c) => c.scanner === 'dependency-audit' && c.rule === expected.finding.rule);
+-      if (named?.path !== expected.finding.path || named.line !== expected.finding.line) {
+-        report.push(`the report was not read whole: ${expected.finding.rule} is not a finding at ${expected.finding.path}:${expected.finding.line}; found ${JSON.stringify(candidates)}`);
+-      }
+       const log = record.security?.egress.find((e) => e.part === 'dependency-audit')?.log;
+-      const reached = log?.kind === 'proxied' ? [...new Set(log.connections.map((c) => `${c.verdict} ${String(c.host)}`))] : null;
+-      if (JSON.stringify(reached) !== JSON.stringify([`tunnelled ${auditor.advisoryHost}`])) report.push(`the proxy recorded ${JSON.stringify(reached ?? log)}, not tunnels to ${auditor.advisoryHost} alone`);
+       const tunnels = log?.kind === 'proxied' ? log.connections.filter((c) => c.verdict === 'tunnelled' && c.host === auditor.advisoryHost).length : 0;
+       const observation = await observed(standIn);
+-      if (observation.requests.length === 0) report.push('the stand-in was asked nothing, so the audit was answered by something else');
+-      report.push(...seeding.refused);
+-      if (seed !== 'none' && !seeding.made) report.push(`the seed was not made: the nightly job ran ${JSON.stringify(seeding.commands)} in the audit's sandbox, and none is the auditor's declared command ${JSON.stringify(auditor.invocation)}`);
+-      return { report, observation, tunnels, problems: judge(observation, tunnels, expected, auditor.advisoryHost), seeding };
+-    }, { ...expected.rig, real: true, provider: (daemon) => standingIn(daemon, standIn, hosts, authority, auditor, seed, expected, seeding) });
++      if (observation.requests.length === 0) problems.push('the stand-in was asked nothing, so the audit was answered by something else');
++      problems.push(...seeding.refused);
++      if (seed !== 'none' && !seeding.made) problems.push(`the seed was not made: the nightly job ran ${JSON.stringify(seeding.commands)} in the audit's sandbox, and none is the auditor's declared command ${JSON.stringify(auditor.invocation)}`);
++      return { record, candidates, log, observation, tunnels, problems, seeding };
++    }, {
++      ...expected.rig, real: true,
++      provider: (daemon) => {
++        const audits = standingIn(daemon, standIn, hosts, authority, auditor, seed, expected, seeding);
++        return scan === 'real' ? audits : scanScripted(audits, new ScriptedProvider({ stdout: '', exitCode: 0 }, auditor.image));
++      },
++    });
+   } finally {
+     try {
+       await run('docker', ['rm', '--force', '--volumes', standIn]);
+     } catch {
+       // Already gone; nothing else holds it.
+     }
+   }
+ }
+ 
++/** One audit whose host answers as captured: what the record shows wrong, and the judgement of what was asked. */
++async function audited(auditor: DependencyAuditor, expected: Expected, hosts: readonly string[], authority: Authority, seed: Seed): Promise<Audited> {
++  const { record, candidates, log, observation, tunnels, problems, seeding } = await nightlyAudit(auditor, expected, hosts, authority, seed, { fault: null, scan: 'real' });
++  const report: string[] = [];
++  // The report is read whole: the audit ran to its end and its advisory is a finding at its line.
++  if (record.security?.ran.includes('dependency-audit') !== true) report.push(`the audit did not run to its end: ${JSON.stringify(record.outcome)}`);
++  const named = candidates.find((c) => c.scanner === 'dependency-audit' && c.rule === expected.finding.rule);
++  if (named?.path !== expected.finding.path || named.line !== expected.finding.line) {
++    report.push(`the report was not read whole: ${expected.finding.rule} is not a finding at ${expected.finding.path}:${expected.finding.line}; found ${JSON.stringify(candidates)}`);
++  }
++  const reached = log?.kind === 'proxied' ? [...new Set(log.connections.map((c) => `${c.verdict} ${String(c.host)}`))] : null;
++  if (JSON.stringify(reached) !== JSON.stringify([`tunnelled ${auditor.advisoryHost}`])) report.push(`the proxy recorded ${JSON.stringify(reached ?? log)}, not tunnels to ${auditor.advisoryHost} alone`);
++  report.push(...problems);
++  return { report, observation, tunnels, problems: judge(observation, tunnels, expected, auditor.advisoryHost), seeding };
++}
++
+ const AUDIT_ASKS_ONLY_ITS_ADVISORY_REQUESTS = runtime({
+   id: 'I5.nightly-audit-asks-only-its-advisory-requests-by-path',
+   title:
+
+===== packages/conformance/src/registry/i5.ts =====
+diff --git a/packages/conformance/src/registry/i5.ts b/packages/conformance/src/registry/i5.ts
+index d791abea..3d51f59f 100644
+--- a/packages/conformance/src/registry/i5.ts
++++ b/packages/conformance/src/registry/i5.ts
+@@ -39,6 +39,7 @@ import { INDETERMINATE_PROBE_LOWERS, UNSUPPORTED_STACK_REFUSES, REFUSAL_NAMES_TH
+ import { R20_I5 } from './roles.js';
+ import { R13A_I5, R84_NIGHTLY_I5 } from './nightly.js';
+ import { R87_I5 } from './audit-egress.js';
++import { R120_I5 } from './audit-errors.js';
+ import { R107_I5 } from './audit-requests.js';
+ import { R34_I5 } from './install.js';
+ import { R62_I5 } from './install-reuse.js';
+@@ -92,563 +93,564 @@ const CONTENDERS = 8;
+ /** I5: Fail closed. */
+ export const I5: InvariantEntry = {
+   title: INVARIANTS.I5,
+   assertions: [
+     // R31: the review panel.
+     ...R31_ASSERTIONS.I5,
+     // R53: the image every driver call ran in, by content (A-R53-01).
+     ...R53_I5,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I5,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     // R36a: the pinned CLI calls every tier's model (#152). Paid, under the run-driver label.
+     external({
+       id: 'I5.every-tier-model-callable-by-the-pinned-cli',
+       title:
+         "every tier's model is one the pinned CLI can call: one minimal call per tier through the driver's own image reaches the model the tier resolves to, "
+         + 'so a tier map and a CLI pin that drift apart fail here rather than parking every seat of that tier (#152)',
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     ...R19_ASSERTIONS.I5,
+     ...R44B_DRAFTING.I5,
+     ...R60_ASSERTIONS.I5,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I5,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I5,
+     ...R36A_I5,
+     // R37: a run parked on its gate says which check failed.
+     ...R37_I5,
+     // R41: a resume finishes a stored record, an unclosed sandbox shows, and a credential in a file name reaches no record.
+     ...R41_I5,
+     ...R41_SCANNER_I5,
+     // R58: a call the relay refused for a spent budget parks its task without a retry.
+     ...R58_I5,
+     // R67: a base that holds a directory named as a dependency tree is refused at admission.
+     ...R67_I5,
+     // R89: a base that installs and holds a file where a dependency tree belongs is refused at admission, naming it.
+     ...R89_I5,
+     ...R36B_I5,
+     // R64: the security checks are run once before any run, and init offers a second family without seating it.
+     ...R64_I5,
+     // R97: admission reads a run's artifacts only from inside the workspace.
+     ...R97_I5,
+     // R103: admission bounds how many artifacts a request names and how many bytes it reads.
+     ...R103_I5,
+     // R104: an error while admission reads the base is a refusal that leaves nothing behind.
+     ...R104_I5,
+     // R106: a task's id and role are held to an alphabet at admission.
+     ...R106_I5,
+     ...R109_I5,
+     ...R55_I5,
+     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
+     ...R65_I5,
+     ...R16_ASSERTIONS.I5,
+     ...R20_I5,
+     // R22: the trigger framework.
+     ...R22_I5,
+     ...R96_I5,
+     // R10: the trust ratchet.
+     ...R10_I5,
+     // R13a: the nightly checks that call no model.
+     ...R13A_I5,
+     // R29: every supported stack carries every control the TypeScript set does.
+     ...R29_I5,
+     ...R69_I5,
+     ...R25_ASSERTIONS.I5,
+     // R28: an unreadable or unlocated finding is never a clean one, and an unknown outcome is open.
+     ...R28_ASSERTIONS.I5,
+     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
+     ...R34_I5,
+     // R62: a stored install that is not exactly the one asked for is made again, never used.
+     ...R62_I5,
+     // R43: a host a readiness install was refused is named from the proxy's log.
+     ...R43_I5,
+     // R84: pnpm 12's install is frozen and asks a failing registry once; its audit's failed request is read from standard error.
+     ...R84_I5,
+     ...R84_NIGHTLY_I5,
+     // R87: an audit's sandbox asks its advisory host for the advisories and for nothing else.
+     ...R87_I5,
+     // R107: and by path, before its answer and after it, against a stand-in under the host's own name.
+     ...R107_I5,
++    ...R120_I5,
+     ...R40_I5,
+     ...R8A_I5,
+     ...R8B_I5,
+     ...R30_I5,
+     ...R111_I5,
+     ...R8A_REVIEW_I5,
+     // R13b: the nightly reviewers.
+     ...R13B_I5,
+     // R17: security at the gate.
+     ...R17_I5,
+     // R4: parallel task execution.
+     ...R4_I5,
+     // R47: a Python audit and a scanner with no rule are refused, never read as clean.
+     ...R47_I5,
+     // R80: a scan that could find nothing is refused wherever a scan runs.
+     ...R80_I5,
+     // R83: a scan that read part of the tree is refused wherever a scan runs.
+     ...R83_I5,
+     // R85: a scan's coverage is held to what the tree holds, rule by rule and path by path.
+     ...R85_I5,
+     // R93: static analysis reads each source file under a name its language rule parses.
+     ...R93_I5,
+     // R94: the secret scan reads the bytes of every path it proved.
+     ...R94_I5,
+     ...R112_I5,
+     ...R113_I5,
+     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
+     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
+     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
+     TELEMETRY_GUESSES_NOTHING,
+     INDETERMINATE_PROBE_LOWERS,
+     UNSUPPORTED_STACK_REFUSES,
+     REFUSAL_NAMES_THE_BOUNDING_TERM,
+     INTEGRATE_MERGES_THE_VERIFIED_TREE,
+     FAILED_INTEGRATION_NEVER_REPORTS_DONE,
+     runtime({
+       id: 'I5.policy-document-load-is-hardened',
+       title: 'policy.yaml is read by a parser pinned to an exact version, and an alias, a document past the byte cap, and nesting past the depth limit are each refused by default and admitted only when that one setting is relaxed',
+       run: assertPolicyLoadIsHardened,
+     }),
+     compileError({
+       id: 'I5.transition-has-no-warn-and-continue',
+       title:
+         'StationTransition advances or refuses with a closed reason and the typed payload that reason names beside a message; there is no warned or degraded advance and no prose-only refusal',
+       fixture: 'i5/transition-has-no-warn-and-continue.ts',
+     }),
+     compileError({
+       id: 'I5.policy-refusal-is-explicit',
+       title: 'PolicyResolution and CapabilityResolution refuse with a reason and detail or succeed with the value; no downgrade marker',
+       fixture: 'i5/policy-refusal-is-explicit.ts',
+     }),
+     compileError({
+       id: 'I5.station-requires-declared-capabilities',
+       title: 'StationContract.requires accepts only keys of DriverCapabilities',
+       fixture: 'i5/station-requires-declared-capabilities.ts',
+     }),
+     compileError({
+       id: 'I5.adapter-set-declares-absent-controls',
+       title: 'AdapterSet slots are T | null, never optional, and unavailableControls() is required',
+       fixture: 'i5/adapter-set-declares-absent-controls.ts',
+     }),
+     compileError({
+       id: 'I5.check-result-declares-suite-count',
+       title: 'CheckResult.suiteCount is required: null is a declared unknown, omission is not representable',
+       fixture: 'i5/check-result-declares-suite-count.ts',
+     }),
+     compileOk({
+       id: 'I5.stubs-declare-unsafe',
+       title:
+         'StubVault, StubSandboxProvider, and StubDriver are each assignable to DeclaresUnsafe: the type shape, which a declare-only field would also satisfy; runtime existence is proved by I5.unsafe-component-refused-above-l1',
+       fixture: 'i5/stubs-declare-unsafe.ts',
+     }),
+     runtime({
+       id: 'I5.unsafe-component-refused-above-l1',
+       title:
+         'startRun with every stub wired is refused at L2 and L3, naming StubVault, StubSandboxProvider, StubDriver, its missing integrator, and its stand-in scanners in that order, before anything is recorded; at L1 the same graph is not refused as unsafe and carries the hello fixture through review to the integrate approval',
+       run: async () => {
+         await withLine('s1-hello-', async (rig) => {
+           const [api, core, sandbox, vault] = await Promise.all([
+             import('@olympus-ai/api'),
+             import('@olympus-ai/core'),
+             import('@olympus-ai/sandbox'),
+             import('@olympus-ai/vault'),
+           ]);
+           // The stub as it is, declaring the tools the rig grants and nothing else of its own, so it is still named StubDriver (D-R36a-07).
+           const stub = Object.assign(Object.create(new core.StubDriver()) as InstanceType<typeof core.StubDriver>, { declaredTools: () => RIG_TOOLS });
+           const stubSandbox = new sandbox.StubSandboxProvider();
+           const builder = doingTheWork(stub, stubSandbox);
+           const components = api.buildGraph({
+             vault: new vault.StubVault(rig.dirs.artifacts),
+             sandbox: stubSandbox,
+             driver: builder,
+             reviewer: builder,
+             workspaces: rig.workspaces,
+             scanners: api.STAND_IN_SCANNERS,
+           });
+ 
+           for (const level of [2, 3] as const) {
+             const outcome = await api.startRun(await rig.request(components, { requestedLevel: level }));
+             if (outcome.ok || outcome.reason !== 'unsafe-above-l1') {
+               const got = outcome.ok ? 'ok' : outcome.reason;
+               throw new Error(`I5: a run at L${String(level)} with every stub wired was not refused as unsafe-above-l1 (got ${got})`);
+             }
+             const names = outcome.unsafe.map((u) => u.component);
+             if (names.join(',') !== SKELETON_COMPONENTS.join(',')) {
+               throw new Error(`I5: the L${String(level)} refusal named [${names.join(', ')}]; expected [${SKELETON_COMPONENTS.join(', ')}]`);
+             }
+             for (const u of outcome.unsafe) {
+               if (u.cannotEnforce.length === 0) throw new Error(`I5: ${u.component} declares itself unsafe but names nothing it cannot enforce`);
+             }
+             let recorded = true;
+             try {
+               await components.vault.readRunState(rig.runId);
+             } catch {
+               recorded = false;
+             }
+             if (recorded) throw new Error(`I5: the L${String(level)} refusal left run state behind`);
+           }
+ 
+           const l1 = await api.startRun(await rig.request(components));
+           if (l1.ok || l1.reason !== 'refused' || l1.at !== 'integrate' || l1.transition.reason !== 'approval-required') {
+             const got = l1.ok ? 'a completed run' : l1.reason === 'refused' ? `${l1.at}: ${l1.transition.reason}` : l1.reason;
+             throw new Error(`I5: the hello fixture at L1 ended as ${got}, not at the integrate approval; a runtime that refuses everything does not satisfy this assertion`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.stale-commit-is-refused-under-contention',
+       title:
+         'concurrent commitRunState calls from separate processes against one ifVersion leave exactly one winner holding the whole record; every loser is refused with a reason rather than silently applied, and a stale commit afterwards stores nothing',
+       run: async () => {
+         await withVaultDirs('p1-i5-contend-', async (dirs, base) => {
+           const runId = 'i5-contend';
+           const outcomes = await contendOnCommit(dirs, base, runId, '0', CONTENDERS);
+ 
+           const winners = outcomes.filter((o) => o.ok);
+           if (winners.length !== 1) {
+             const detail = outcomes.map((o) => `${o.tag}: ${o.ok ? `stored ${String(o.version)}` : `refused (${o.message})`}`);
+             throw new Error(
+               `I5: ${String(CONTENDERS)} processes committed run state from version 0 and ${String(winners.length)} succeeded; ` +
+                 'exactly one may. A lost update is a silent degrade of the only record task status lives in.' +
+                 `\n  ${detail.join('\n  ')}`,
+             );
+           }
+           const [winner] = winners;
+           if (winner === undefined) throw new Error('I5: the winner list has one entry and no entry in it');
+           if (winner.version !== '1') {
+             throw new Error(`I5: the winning commit stored version ${String(winner.version)}, expected 1`);
+           }
+           for (const loser of outcomes.filter((o) => !o.ok)) {
+             if (loser.message === '') {
+               throw new Error(`I5: the refused commit from ${loser.tag} carries no reason; a refusal that says nothing is a silent failure`);
+             }
+           }
+ 
+           // The record that landed must be one writer's whole state, not a
+           // blend: each child tags its own `tasks`, so the stored state names
+           // exactly one of them.
+           const { LocalVault } = await import('@olympus-ai/vault');
+           const vault = new LocalVault(dirs);
+           const stored = await vault.readRunState(runId as RunId);
+           if (stored.version !== '1') throw new Error(`I5: the stored state is at version ${stored.version}, expected 1`);
+           const tags = Object.keys(stored.tasks);
+           if (tags.length !== 1 || tags[0] !== winner.tag) {
+             throw new Error(`I5: the stored state carries tasks [${tags.join(', ')}]; expected only the winner's ${winner.tag}`);
+           }
+ 
+           // The same refusal, uncontended: a commit from a version that has
+           // already been superseded stores nothing at all.
+           let stale = true;
+           try {
+             await vault.commitRunState({ ...stored, version: '0' }, '0');
+           } catch {
+             stale = false;
+           }
+           if (stale) throw new Error('I5: a commit from the superseded version 0 was accepted');
+           const after = await vault.readRunState(runId as RunId);
+           if (after.version !== '1' || Object.keys(after.tasks).join(',') !== winner.tag) {
+             throw new Error(`I5: the refused stale commit changed the store to version ${after.version} with tasks [${Object.keys(after.tasks).join(', ')}]`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.over-request-refused',
+       title:
+         'the real engine refuses a level above the global cap, the station cap, or the role ceiling with reason exceeds-cap, carries no level on the refusal, and grants a request at or below the tightest bound at exactly the level asked for',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         // Three bounds, three different values, so each refusal names the one
+         // that actually bit. `build` is capped below the role ceiling, which is
+         // itself below the global cap.
+         const overRequests: Array<{ readonly level: AutonomyLevel; readonly station: StationId; readonly bound: string }> = [
+           { level: 2, station: 'build', bound: `the ${String(BUILD_CAP)} cap on build` },
+           { level: 3, station: 'verify', bound: `the role ceiling of ${String(ROLE_CEILING)}` },
+         ];
+         for (const { level, station, bound } of overRequests) {
+           const outcome = engine.resolveAutonomy(level, station, GRANTED_ROLE, policy);
+           if (outcome.ok) {
+             throw new Error(
+               `I5: L${String(level)} at '${station}' was granted at L${String(outcome.level)} against ${bound}. ` +
+                 'An over-request must be refused; a downgrade returns a level the caller never asked for and did not ' +
+                 'agree to, while reporting success.',
+             );
+           }
+           if (outcome.reason !== 'exceeds-cap') {
+             throw new Error(`I5: L${String(level)} at '${station}' was refused as '${outcome.reason}'; expected 'exceeds-cap'`);
+           }
+           if (Object.hasOwn(outcome, 'level')) {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries a level; there must be nothing on it to mistake for a grant`);
+           }
+           if (outcome.detail === '') {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries no detail`);
+           }
+         }
+ 
+         // The global cap, which the fixture document sets to the maximum and
+         // so can never bite on its own. Lowered here, it must refuse a request
+         // the station cap and role ceiling would both have allowed.
+         const grounded = engine.resolvePolicy({ ...grantingDocument(), globalCap: 0, stationCaps: {} });
+         const global = engine.resolveAutonomy(1, 'verify', GRANTED_ROLE, grounded);
+         if (global.ok) {
+           throw new Error(`I5: L1 at 'verify' was granted at L${String(global.level)} under a global cap of L0`);
+         }
+         if (global.reason !== 'exceeds-cap') {
+           throw new Error(`I5: a request above the global cap was refused as '${global.reason}'; expected 'exceeds-cap'`);
+         }
+         if (!global.detail.includes('global L0')) {
+           throw new Error(`I5: the refusal does not name the bound that bit: ${global.detail}`);
+         }
+         if (!engine.resolveAutonomy(0, 'verify', GRANTED_ROLE, grounded).ok) {
+           throw new Error('I5: L0 under a global cap of L0 was refused; the cap is a ceiling, not an exclusion');
+         }
+ 
+         // The control: a request within every bound is granted, and granted at
+         // the level requested rather than raised or lowered to a cap. An engine
+         // that refused everything would satisfy the loop above.
+         for (const level of [0, 1] as const) {
+           const outcome = engine.resolveAutonomy(level, 'build', GRANTED_ROLE, policy);
+           if (!outcome.ok) {
+             throw new Error(`I5: L${String(level)} at 'build' is within every bound and was refused (${outcome.reason}: ${outcome.detail})`);
+           }
+           if (outcome.level !== level) {
+             throw new Error(`I5: L${String(level)} at 'build' resolved to L${String(outcome.level)}; a request inside the caps is granted as asked, never adjusted`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-document-refused-at-resolve',
+       title:
+         'resolvePolicy refuses a value that does not validate as a PolicyDocument, even though the parameter type says it is one, so a caller that asserts past the compiler cannot resolve a grant out of a malformed document; a genuine document still resolves',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const document = grantingDocument();
+         const scope = document.roles[GRANTED_ROLE];
+         if (scope === undefined) throw new Error('I5: the fixture document defines no granted role');
+ 
+         // Each of these is what a caller produces by writing `value as
+         // PolicyDocument`. Without the guard, the first resolves a global cap
+         // of 99 and grants every level; the rest widen a scope the document
+         // never authorised.
+         const rogues: Array<{ readonly what: string; readonly value: unknown }> = [
+           { what: 'a global cap of 99', value: { ...document, globalCap: 99 } },
+           { what: 'a role ceiling of 99', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, autonomyCeiling: 99 } } } },
+           { what: 'a station id that is not one of the ten', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, stations: ['deploy'] } } } },
+           { what: 'an unknown top-level key', value: { ...document, backdoor: true } },
+         ];
+         for (const { what, value } of rogues) {
+           let refused = false;
+           try {
+             engine.resolvePolicy(value as never);
+           } catch {
+             refused = true;
+           }
+           if (!refused) {
+             throw new Error(
+               `I5: resolvePolicy accepted ${what}. The parameter type is a compiler claim, and a control that holds ` +
+                 'only while every caller remembers to validate first is not closed.',
+             );
+           }
+         }
+ 
+         // The control: a genuine document resolves. A guard that threw on
+         // everything would satisfy the loop above and break the engine.
+         const policy = engine.resolvePolicy(document);
+         if (policy.globalCap !== document.globalCap) {
+           throw new Error(`I5: a valid document resolved to globalCap ${String(policy.globalCap)}, expected ${String(document.globalCap)}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-autonomy-level-refused',
+       title:
+         'resolveAutonomy refuses a requested level that is not one of the four, rather than comparing it against the cap: NaN, a negative, and a fraction all survive a numeric comparison and would otherwise be answered with success carrying a level that is not a level',
+       run: async () => {
+         const { AUTONOMY_LEVELS, StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         for (const [label, level] of [
+           ['NaN', Number.NaN], ['-1', -1], ['2.5', 2.5], ['4', 4],
+         ] as const) {
+           let refused = false;
+           try {
+             const outcome = engine.resolveAutonomy(level as never, 'verify', GRANTED_ROLE, policy);
+             if (outcome.ok) {
+               throw new Error(
+                 `I5: resolveAutonomy answered ${label} with success at level ${String(outcome.level)}. ` +
+                   'An unsupported input is a refusal, and success is the one answer a caller must never get for a ' +
+                   'level nobody can honour.',
+               );
+             }
+           } catch (error) {
+             if (error instanceof Error && error.message.startsWith('I5:')) throw error;
+             refused = true;
+           }
+           if (!refused) throw new Error(`I5: resolveAutonomy returned a refusal rather than refusing ${label} outright`);
+         }
+ 
+         // The control: every real level is still answered normally.
+         for (const level of AUTONOMY_LEVELS) {
+           const outcome = engine.resolveAutonomy(level, 'verify', GRANTED_ROLE, policy);
+           const allowed = level <= ROLE_CEILING;
+           if (outcome.ok !== allowed) {
+             throw new Error(`I5: level ${String(level)} at 'verify' was ${outcome.ok ? 'granted' : 'refused'}, expected the opposite`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.sandbox-egress-allowlist-enforced',
+       title:
+         'a sandbox provisioned with egress mode allowlist reaches the one host it names and no other, by name and by address; ' +
+         'the direct route does not exist, so unsetting every proxy variable reaches nothing; an empty allow list is refused rather ' +
+         'than read as deny-all or allow-all; and deny-all is unchanged, with --network none, no proxy, and no network created',
+       run: async () => {
+         await withProvider('i5-egress-allowlist-', async (provider, dirs) => {
+           // An allowlist that names nothing is refused. It is not deny-all wearing the wrong
+           // name, and it is not permission to reach everything; either reading would be the
+           // silent degrade this invariant exists to refuse (D-P2-07, reversed by P10).
+           const empty = await refusalFrom(() => provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [] } })));
+           if (empty.layer !== 'egress') {
+             throw new Error(`I5: an empty allowlist was refused at the ${empty.layer} layer, not the egress layer`);
+           }
+ 
+           // deny-all is untouched by the allowlist existing: no proxy is started beside a
+           // sandbox entitled to no egress, and no network is created for it.
+           await withSandbox(provider, specFor(dirs), async (handle) => {
+             const controls = provider.appliedControls(handle);
+             if (controls.egress.mode !== 'deny-all') {
+               throw new Error(`I5: a deny-all spec was applied as ${controls.egress.mode}`);
+             }
+             // `network: 'none'` is the type's guarantee once the mode is deny-all, so what is
+             // read here is what Docker was actually told and what the container actually got.
+             if (!controls.runArgs.join(' ').includes('--network none')) {
+               throw new Error(`I5: a deny-all sandbox was not started with --network none: ${controls.runArgs.join(' ')}`);
+             }
+             const interfaces = await provider.exec(handle, ['ls', '/sys/class/net']);
+             if (interfaces.stdout.trim().split(/\s+/).join(',') !== 'lo') {
+               throw new Error(`I5: a deny-all sandbox has interfaces [${interfaces.stdout.trim()}]; expected loopback alone`);
+             }
+           });
+ 
+           const name = originName();
+           const handle = await provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [name] } }));
+           const { egress } = allowlistControls(provider, handle);
+           try {
+             await withOrigin(egress.proxy.outboundNetwork, name, async (origin) => {
+               // The grant. The body proves the origin answered, not the proxy on its behalf.
+               const reached = await provider.exec(handle, [
+                 'sh', '-c', `wget -T 8 -O - http://${origin.name}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (!reached.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was not reached: ${reached.stdout}${reached.stderr}`);
+               }
+ 
+               // Refused by name, and by address. The second is the one that matters: a refusal
+               // that only ever fires on a name is a DNS failure wearing an allowlist's clothes.
+               for (const host of [BLOCKED_NAME, BLOCKED_ADDRESS]) {
+                 const answer = await throughProxy(provider, handle, `GET http://${host}/ HTTP/1.0`);
+                 if (!answer.includes('403') || !answer.includes(host)) {
+                   throw new Error(`I5: ${host} is not on the allowlist and was not refused by name in the answer: ${answer}`);
+                 }
+               }
+ 
+               // The strongest form: the origin's own address, which the proxy demonstrably
+               // reaches, refused for the one reason under test — the address is not on the list.
+               const sameHost = await throughProxy(provider, handle, `GET http://${origin.address}:${String(ORIGIN_PORT)}/ HTTP/1.0`);
+               if (!sameHost.includes('403') || sameHost.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: a reachable host was allowed by address although only its name was granted: ${sameHost}`);
+               }
+ 
+               // There is nothing to bypass. The internal network carries no default route, so a
+               // process that unsets every proxy variable is left with no second path to take.
+               const routes = await provider.exec(handle, ['sh', '-c', 'ip route']);
+               if (routes.stdout.includes('default')) {
+                 throw new Error(`I5: the sandbox has a default route, so the proxy is a convention rather than the only way out: ${routes.stdout}`);
+               }
+               const bypass = await provider.exec(handle, [
+                 'sh', '-c',
+                 'unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; ' +
+                   `wget -T 4 -O - http://${origin.address}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (bypass.exitCode === 0 || bypass.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was reached with every proxy variable unset: ${bypass.stdout}`);
+               }
+             });
+           } finally {
+             await provider.destroy(handle);
+           }
+ 
+           // The proxy is the sandbox's, and goes with it. One left running is a route off the
+           // host with no workload behind it and nobody watching it.
+           for (const [kind, leaked] of [
+             ['container', egress.proxy.name],
+             ['network', egress.proxy.internalNetwork],
+             ['network', egress.proxy.outboundNetwork],
+           ] as const) {
+             if (await dockerHas(kind, leaked)) throw new Error(`I5: the ${kind} ${leaked} outlived the sandbox it served`);
+           }
+         });
+       },
+     }),
+     STATION_MISSING_CAPABILITY_REFUSED,
+     TASK_ATTEMPTS_ARE_BOUNDED,
+     OVER_REQUEST_REFUSED_AT_ADMISSION,
+     UNSUPPORTED_STACK_IS_LOUD,
+     // P11: a provider with no probe is named, never trusted to observe the product from inside it.
+     HTTP_PROBE_ABSENT_IS_NAMED,
+     // R3: a browser that could not reach a host or do a step fails its scenario, and a provider with none is named.
+     ...R3_ASSERTIONS.I5,
+     ADAPTER_REFUSAL_ENFORCED_AT_ADMISSION,
+     CHECK_COMMAND_HAS_A_GRAMMAR,
+     MISSING_CHECK_OR_SHRUNKEN_SUITE_REFUSES,
+     WORKSPACE_IS_WRITABLE_BY_THE_TASK,
+     // P13: what the relay cannot count, it charges or refuses; it never forwards it free.
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE,
+     // R6: the same, under the openai-chat dialect (A-R6-01).
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_CHAT,
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_RESPONSES,
+     // R66: the relay's source is in no argument, and what is left on the command line is measured (#207).
+     MODEL_RELAY_SOURCE_IS_IN_NO_ARGUMENT,
+     // R21: http and no credential are each a declaration, never an inference (A-R21-01, A-R21-02).
+     MODEL_RELAY_REFUSES_AN_UNDECLARED_LOCAL_ENDPOINT,
+     // I1a: what the walking skeleton's own declaration stood in for, each now refusing on its own.
+     UNSAFE_DECLARATION_SURVIVES_COMPOSITION,
+     ADAPTER_REFUSAL_REFUSES_L3_END_TO_END,
+     UNANALYSED_TESTS_ESCALATE_THE_APPROVAL,
+     external({
+       id: 'I5.unanalysed-tests-are-not-reported-clean',
+       title:
+         'an L2 run on the composed host over a repository with no vitest or jest stops at the integrate approval for the unanalysed suite, which escalates an exit that would otherwise advance; paid, one build and one review call',
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/line.paid.test.ts',
+     }),
+     // R36a, extended by R36b: init's output, nothing written by hand, through the real driver to a merged pull request. Paid.
+     external({
+       id: 'I5.init-setup-merges-on-the-real-driver',
+       title:
+         "init's output on a TypeScript repository with vitest, with no file written by hand, drafting the spec and the tests from the README's intent, runs on the composed host with the Claude Code driver in every seat through each gate a person holds at L1 — the drafted spec, the drafted tests, and the merge — to a pull request merged into the base branch; paid (R36a, R36b)",
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/init.paid.test.ts',
+     }),
+     // R15: no default declaration, nothing to reproduce is refused, and a check that did not start is not a failure.
+     BASE_DECLARATION_HAS_NO_DEFAULT,
+     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
+     UNSTARTED_BASE_CHECK_REFUSES,
+     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
+   ],
+   pending: [],
+ };
+
+=== BUNDLE END === 8fef22fddc260b27d68cba73430da3d6
