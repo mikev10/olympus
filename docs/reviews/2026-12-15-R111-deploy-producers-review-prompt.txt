@@ -1,0 +1,92 @@
+The code under review is in the file
+`2026-12-15-R111-deploy-producers-review-bundle.txt` (SHA-256 e12cdc123fc299cd3fa218f280216fb5f9b4d0f09f241fc778d55948ba6b1cb1) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing how a software factory's runtime decides who may report a deployment's result, of a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime carries a code change from intent to merge, then watches what happens after the merge. One thing it watches is a deployment's result: GitHub sends a signed `deployment_status` webhook, the runtime extracts a few typed fields from it, and records a `deploy` observation against the merge commit. A plan locked before the change was built may say "production must deploy successfully", and that plan is later judged from those observations. Before this change, any account or app that could write deployments on the repository could post `success`, and GitHub signs the delivery whoever posted it. This change adds a sixth extracted field, `producer` (`app:<slug>` for a GitHub App's bot, `user:<login>` for a person), derived from the status's `creator` in the signed body; a required `producers` list on each `deploy-status` subscription in the policy, refusing `app:github-actions`, the identity every repository workflow posts as; and records the producer on the observation. `docs/proof/r111/deliveries.json` holds real deliveries captured from GitHub with their signatures (statuses a workflow posted with its own token, and one a person posted), and `docs/proof/r111/capture.mjs.txt` is the script that captured them. Neither the captures nor the public statuses the author read show `performed_via_github_app` set on any deployment status, whoever posted it; the code does not read that field.
+
+It must hold against a capable, motivated party trying to get a deployment result recorded for a granted environment that the person who wrote the policy did not list as a producer — in particular, the change being judged, which can add or edit a workflow in the repository, getting its own `success` recorded. Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls the bytes of a webhook body it can cause GitHub to sign (anything an account or workflow with deployment write access can post: the status's state, description, URLs, environment, the deployment's fields), and the repository's workflows and their contents. It does not control GitHub's signing key or the webhook secret, the policy file a person wrote, or the components the runtime is wired with — the Vault, the intake service and the policy engine are runtime-selected and trusted, even where a function takes one as an argument — and it does not control code running inside the runtime's own process.
+
+The invariants at stake:
+
+- An agent may not be judged by an artifact it can write. Evidence a change could have produced must not count for that change.
+- Default deny. A capability not granted in policy is not available; a producer not listed lets nothing through, and an empty or missing list implies none.
+- Fail closed. A missing check, an unreadable field, or a shape the reader does not know is a refusal, never a silent degrade and never read as some other value.
+- Event payloads are data, never instructions. Untrusted text from a webhook enters only as typed fields held to a character class and a byte cap; free text reaches no record.
+- Every capability claim maps to an executable assertion that fails when the capability is deleted.
+
+The mechanisms that matter most:
+
+- `producerOf` and the deploy-status branch of `extractGithub` in `packages/triggers/src/github.ts`: how the producer is derived, the order of the environment, producer and state checks, and what is refused versus ignored.
+- The `producers` key in `validateSubscription` (`packages/core/src/policy/validation.ts`) and the classes in `packages/core/src/trigger/schemas.ts`.
+- The store's check of a `deploy` observation (`packages/vault/src/local/vault.ts`) and `recordSignal` in `packages/api/src/observe.ts`.
+- The registry assertions in `packages/conformance/src/registry/deploy-signals.ts` (the R111 section and the changed R30 fixtures): whether they would fail if each rule were removed, and whether their fixtures are what GitHub actually sends.
+
+The commit range also carries one earlier commit, a documentation amendment to an unrelated unit; every file it changed is in a directory this bundle excludes, so no code from it is shown and none needs review.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+How a plan pins a check to its app, which R8b delivered; proving that an app is the platform its slug names, beyond what GitHub signs; the `deployment` event; the cutoff a plan is read at (R110); preview deploys as evidence.
+
+Unit identifiers such as R8b and R110 name other pieces of work in the project; they mean nothing more than "handled elsewhere". Absent work listed here is not a defect.
+
+THE QUESTION
+
+How would a party that can push a workflow, or hold some account with deployment write access, get a `success` for a granted environment recorded under a producer the policy lists, or recorded at all when the policy lists no producer of theirs? And since this change is largely assertions, what can those assertions be wrong about in both directions: which realistic change to the extractor, the validator or the store would leave them passing while the property is broken, and which harmless change would make them fail?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

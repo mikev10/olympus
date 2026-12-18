@@ -99,7 +99,13 @@ must say what supplies the spec when no person wrote an intent.
   `review-feedback` gets none, so it cannot be enabled. R30 added
   `deploy-status` (repository, commit, the deployment's id, its final state,
   and its environment, drawn from an allowlist the subscription names;
-  `docs/plan/R30-deploy-signals.md`).
+  `docs/plan/R30-deploy-signals.md`). R111 added a sixth, `producer`: who
+  posted the status, `app:<slug>` or `user:<login>`, drawn from a second
+  allowlist the subscription names, `producers`, compared without regard to
+  case as GitHub compares logins. The workflow's own app is never let
+  through. A listed producer is only as independent of the change as its
+  credentials: one whose token or private key a repository workflow can
+  read is one the change can post as.
 - **The `issue` kind** (A-R22-01). `TriggerKind` gains `'issue'`, the tracker
   trigger R16 names.
 - **Subscriptions are granted in policy** (D-A-TF-05). `TriggerPolicy` gains
@@ -123,7 +129,9 @@ must say what supplies the spec when no person wrote an intent.
   for `post-merge` (a push to the default branch), `ci-failure` (a completed
   check run whose conclusion is a failure), and `issue` (an issue opened or
   labelled). R30 added `deploy-status` (a deployment status whose state is
-  final, for an environment the subscription lists). Author trust comes from the delivery's `author_association`,
+  final, for an environment the subscription lists), and R111 holds it to a
+  producer the subscription lists, read from the status's creator in the
+  signed body. Author trust comes from the delivery's `author_association`,
   capped by a ceiling the subscription declares; absent or unknown is
   `anonymous`. Each extractor is the only code that reads `raw`, through the
   one cast the cast scan allows.

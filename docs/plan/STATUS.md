@@ -150,7 +150,7 @@ node scripts/unit-status.ts
 | R108 | A registry report is evidence that the change it judges did not write | M3 | R81 | done |
 | R109 | An error late in admission leaves no base behind, and a removal that fails is not silent | M2 | R104 | done |
 | R110 | A plan's reading, its count and its window's close are made at one cutoff | M3 | R8b, R30 | **open** |
-| R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through | M3 | R30 | **open** |
+| R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through | M3 | R30 | done |
 | R112 | A secret that crosses one of the scanner's reads is reported | M2 | R94 | done |
 | R113 | An allowlist cannot be satisfied by text a change writes beside a secret | M2 | R94 | done |
 | R114 | A preview deploy is evidence before a change merges | M3 | R30, R76 | **open** |

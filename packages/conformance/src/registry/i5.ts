@@ -63,7 +63,7 @@ import { R25_ASSERTIONS } from './property.js';
 import { R28_ASSERTIONS } from './findings.js';
 import { R8A_I5 } from './observe.js';
 import { R8B_I5 } from './observe-plan.js';
-import { R30_I5 } from './deploy-signals.js';
+import { R30_I5, R111_I5 } from './deploy-signals.js';
 import { R8A_REVIEW_I5 } from './observe-review.js';
 import { R13B_I5 } from './nightly-review.js';
 import { R22_I5, R96_I5 } from './triggers.js';
@@ -177,6 +177,7 @@ export const I5: InvariantEntry = {
     ...R8A_I5,
     ...R8B_I5,
     ...R30_I5,
+    ...R111_I5,
     ...R8A_REVIEW_I5,
     // R13b: the nightly reviewers.
     ...R13B_I5,

@@ -1,0 +1,126 @@
+// R111 capture: real `deployment_status` deliveries posted by a workflow with its own token, beside one a person posts.
+// Reads CAPTURE_TOKEN and CAPTURE_REPO (owner/name) from the environment; the token is never printed.
+// Adds one webhook that subscribes to `deployment_status` alone, pointed at a host that does not resolve, so the
+// bodies go nowhere: GitHub keeps each delivery's request, and that is what is read back. Pushes one workflow to a
+// branch of its own; the push runs it, and it creates deployments of that commit and posts their statuses with the
+// workflow's GITHUB_TOKEN.
+// A person's token then posts one status on that same deployment, so a body whose deployment one producer created
+// and whose status another posted is held too. Every delivery is read, then the webhook, the branch and the
+// deployments are deleted. The webhook's secret is a phrase made for this capture and for nothing else, so it is
+// kept beside the bodies.
+import { createHmac } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+
+const token = process.env.CAPTURE_TOKEN;
+const repo = process.env.CAPTURE_REPO;
+const out = process.argv[2];
+if (!token || !repo || !/^[\w.-]+\/[\w.-]+$/.test(repo) || !out) {
+  console.error('Set CAPTURE_TOKEN and CAPTURE_REPO (owner/name), and name the output file.');
+  process.exit(2);
+}
+const SECRET = 'r111-capture-phrase-not-a-credential';
+const WORKFLOW = '.github/workflows/r111-capture.yml';
+const BRANCH = 'r111-capture';
+const api = `https://api.github.com/repos/${repo}`;
+const call = async (method, path, body, raw = false) => {
+  const res = await fetch(api + path, {
+    method,
+    headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'r111-capture' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+  if (res.status >= 400) throw new Error(`${method} ${path}: ${String(res.status)} ${json?.message ?? ''}`);
+  return raw ? text : json;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The workflow posts with the token the run is given, and with nothing else. Its states: one deployment that
+// succeeds, one that fails. The description is free text; the marker shows where it lands.
+const workflow = `name: r111-capture
+on:
+  push:
+    branches: [r111-capture]
+permissions:
+  deployments: write
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          set -eu
+          for plan in success failure; do
+            id=$(jq -n --arg sha "$GITHUB_SHA" '{ref: $sha, environment: "production", auto_merge: false, required_contexts: [], description: "R111-MARKER deployment description"}' \\
+              | gh api "repos/$GITHUB_REPOSITORY/deployments" -X POST --input - --jq .id)
+            echo "deployment $id"
+            gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -X POST -f state=in_progress -f description="R111-MARKER status description" -F auto_inactive=false --jq .id
+            sleep 2
+            gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -X POST -f state="$plan" -f description="R111-MARKER status description" -F auto_inactive=false --jq .id
+            sleep 2
+          done
+`;
+
+const info = await call('GET', '');
+const branch = info.default_branch;
+const hook = await call('POST', '/hooks', {
+  name: 'web', active: true, events: ['deployment_status'],
+  config: { url: 'https://r111-capture.invalid/events', content_type: 'json', secret: SECRET, insecure_ssl: '0' },
+});
+let branchMade = false;
+const deploymentIds = new Set();
+const posted = [];
+try {
+  const base = (await call('GET', `/branches/${branch}`)).commit.sha;
+  await call('POST', '/git/refs', { ref: `refs/heads/${BRANCH}`, sha: base });
+  branchMade = true;
+  const put = await call('PUT', `/contents/${WORKFLOW}`, { message: 'r111 capture workflow', content: Buffer.from(workflow).toString('base64'), branch: BRANCH });
+  const head = put.commit.sha;
+  let run = null;
+  for (let i = 0; i < 72; i += 1) {
+    await sleep(5000);
+    const runs = await call('GET', `/actions/runs?branch=${BRANCH}&head_sha=${head}`);
+    run = runs.workflow_runs?.[0] ?? null;
+    if (run && run.status === 'completed') break;
+  }
+  if (!run || run.status !== 'completed') throw new Error('the workflow run did not complete');
+  console.log(`workflow run ${String(run.id)}: ${String(run.conclusion)}`);
+  const deployments = await call('GET', `/deployments?sha=${head}&per_page=100`);
+  for (const d of deployments) deploymentIds.add(d.id);
+  // A person's token posts one status on the deployment the workflow created first.
+  const first = [...deploymentIds].sort((a, b) => a - b)[0];
+  if (first !== undefined) {
+    const s = await call('POST', `/deployments/${String(first)}/statuses`, { state: 'error', description: 'R111-MARKER status description', auto_inactive: false });
+    posted.push({ deployment: first, by: 'person', state: 'error', status: s.id });
+  }
+  await sleep(10000);
+  // A delivery's id is past what a JSON number holds exactly, so the ids are read from the answer's text.
+  const list = [...(await call('GET', `/hooks/${String(hook.id)}/deliveries?per_page=100`, undefined, true)).matchAll(/\{"id":(\d+),/g)].map((m) => ({ id: m[1] }));
+  const deliveries = [];
+  for (const item of list) {
+    const d = await call('GET', `/hooks/${String(hook.id)}/deliveries/${String(item.id)}`);
+    const headers = d.request.headers;
+    const signature = headers['X-Hub-Signature-256'] ?? null;
+    // GitHub answers with the payload parsed. If the compact form of it carries the signature GitHub sent, it is the body GitHub signed, byte for byte.
+    const body = JSON.stringify(d.request.payload);
+    const reproduced = signature === `sha256=${createHmac('sha256', SECRET).update(body).digest('hex')}`;
+    deliveries.push({ event: d.event, action: d.action, deliveredAt: d.delivered_at, guid: d.guid, signature, reproduced, headers, body });
+  }
+  writeFileSync(out, JSON.stringify({ repo, head, workflowRun: run.id, capturedAt: new Date().toISOString(), secret: SECRET, posted, deliveries }, null, 2));
+  console.log(JSON.stringify({ deployments: [...deploymentIds], deliveries: deliveries.map((d) => {
+    const b = JSON.parse(d.body);
+    const s = b.deployment_status ?? {};
+    return { reproduced: d.reproduced, state: s.state ?? null, statusCreator: [s.creator?.login, s.creator?.type], statusApp: s.performed_via_github_app?.slug ?? null, deploymentCreator: [b.deployment?.creator?.login, b.deployment?.creator?.type], deploymentApp: b.deployment?.performed_via_github_app?.slug ?? null, sender: [b.sender?.login, b.sender?.type] };
+  }) }, null, 2));
+} finally {
+  await call('DELETE', `/hooks/${String(hook.id)}`).then(() => console.log('webhook deleted'), (e) => console.error(String(e)));
+  if (branchMade) {
+    await call('DELETE', `/git/refs/heads/${BRANCH}`).then(() => console.log('branch deleted'), (e) => console.error(String(e)));
+  }
+  for (const id of deploymentIds) {
+    await call('POST', `/deployments/${String(id)}/statuses`, { state: 'inactive' }).catch(() => undefined);
+    await call('DELETE', `/deployments/${String(id)}`).then(() => console.log(`deployment ${String(id)} deleted`), (e) => console.error(String(e)));
+  }
+}

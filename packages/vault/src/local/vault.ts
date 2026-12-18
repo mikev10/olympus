@@ -147,6 +147,8 @@ const DEPLOYMENT_ID = /^[1-9][0-9]{0,18}$/;
  */
 export const STORED_ENVIRONMENT = /^[A-Za-z0-9._:/-]{1,100}$/u;
 const isEnvironment = (value: unknown): boolean => typeof value === 'string' && STORED_ENVIRONMENT.test(value);
+/** Who posted a deployment status, as the kind's schema admits one (R111): core's `PRODUCER_CLASS`, written out, and held equal by a test. */
+export const STORED_PRODUCER = /^(?:app|user):[A-Za-z0-9](?:[A-Za-z0-9-]{0,98}[A-Za-z0-9])?$/u;
 
 /** A plan's environment entry: `{ deploy }` and nothing else. */
 function isDeployRef(value: unknown): boolean {
@@ -172,7 +174,8 @@ function signalProblem(signal: Record<string, unknown>): string | undefined {
       return undefined;
     case 'deploy':
       return typeof signal.deployment === 'string' && DEPLOYMENT_ID.test(signal.deployment) && DEPLOY_STATES.has(signal.state) && isEnvironment(signal.environment)
-        ? undefined : 'a deploy signal names its deployment, its state and its environment';
+        && typeof signal.producer === 'string' && STORED_PRODUCER.test(signal.producer)
+        ? undefined : 'a deploy signal names its deployment, its state, its environment and its producer';
     case 'plan-signal': {
       const status = signal.status;
       if ((signal.role !== 'works' && signal.role !== 'regressed') || (status !== 'working' && status !== 'regressed' && status !== 'missing')) return 'a plan signal names its role and status';
