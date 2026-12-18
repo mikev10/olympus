@@ -65,7 +65,8 @@ interface Case {
 }
 
 type Cases = Readonly<Record<Exclude<FaultName, FirstOnly>, Readonly<Record<Fault['requests'], Case>>> & Record<FirstOnly, Readonly<Record<'first', Case>>>>;
-type FirstCases = Readonly<Record<'server-error' | 'rate-limit' | 'redirect-to-a-host', Readonly<Record<'first', Case>>>>;
+/** The cases of a target that differs only in what its fallback sends: each fault in the advisory request, and in the fallback too. */
+type FallbackCases = Readonly<Record<'server-error' | 'rate-limit' | 'redirect-to-a-host', Readonly<Record<'first' | 'every', Case>>> & Record<'redirect-to-a-path', Readonly<Record<'every', Case>>>>;
 
 const refused = (...asked: Asked[]): Case => ({ ends: 'refused', asked });
 const whole = (...asked: Asked[]): Case => ({ ends: 'whole', asked });
@@ -139,11 +140,21 @@ const NPM_CASES: Cases = {
 };
 
 const npmQuickTree = quick({ name: 'target', version: '1.0.0', dependencies: LOCKED_TREE });
-/** With the tree in hand the older endpoint answers with a report, and npm reads it whole. */
-const NPM_V2_CASES: FirstCases = {
-  'server-error': { first: whole(npmBulk.at(500), npmQuickTree.at(200), DOCUMENT.at(200)) },
-  'rate-limit': { first: whole(npmBulk.at(429), npmQuickTree.at(200), DOCUMENT.at(200)) },
-  'redirect-to-a-host': { first: whole(npmBulk.at(307), npmQuickTree.at(200), DOCUMENT.at(200)) },
+/** With the tree in hand the older endpoint answers with a report, and npm reads it whole. Where it fails too, npm asks nothing more. */
+const NPM_V2_CASES: FallbackCases = {
+  'server-error': {
+    first: whole(npmBulk.at(500), npmQuickTree.at(200), DOCUMENT.at(200)),
+    every: refused(npmBulk.at(500), npmQuickTree.at(500)),
+  },
+  'rate-limit': {
+    first: whole(npmBulk.at(429), npmQuickTree.at(200), DOCUMENT.at(200)),
+    every: refused(npmBulk.at(429), npmQuickTree.at(429)),
+  },
+  'redirect-to-a-path': { every: refused(npmBulk.at(307), npmBulk.moved(307, 20), npmQuickTree.at(307), npmQuickTree.moved(307, 20)) },
+  'redirect-to-a-host': {
+    first: whole(npmBulk.at(307), npmQuickTree.at(200), DOCUMENT.at(200)),
+    every: refused(npmBulk.at(307), npmQuickTree.at(307)),
+  },
 };
 
 const pnpmBulk = advisoryRequest('pnpm');
@@ -197,7 +208,7 @@ interface Target {
   readonly name: string;
   readonly stack: AuditStack;
   readonly expected: Expected;
-  readonly cases: Cases | FirstCases;
+  readonly cases: Cases | FallbackCases;
   readonly extra: Fault['extra'];
   /** The advisory request's answer when nothing is known against the target's package. */
   readonly nothingFound: unknown;
