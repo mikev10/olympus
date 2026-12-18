@@ -11,7 +11,9 @@
  * Requires a Docker daemon and `openssl`, and fails without either, for the
  * reason `local-sandbox.ts` gives.
  */
+import { execFile } from 'node:child_process';
 import { rm } from 'node:fs/promises';
+import { promisify } from 'node:util';
 import type { AuditStack, DependencyAuditor } from '@olympus-ai/adapters';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
@@ -22,6 +24,7 @@ import {
 } from './audit-requests.js';
 
 const adapters = async () => import('@olympus-ai/adapters');
+const docker = promisify(execFile);
 
 /** The host a redirect names that no policy grants. `.invalid` resolves nowhere, and the proxy refuses it unresolved. */
 const NOT_GRANTED = 'r120-not-granted.invalid';
@@ -94,8 +97,8 @@ const DOCUMENT = asks('GET', '/minimist', null);
  * declares, and the Node, npm and platform it runs on. With a lockfile of version 1 or 2 it also sends the whole
  * dependency tree, and the version where the project has one. The bulk request holds package names and versions alone.
  */
-const quick = (project: Readonly<Record<string, unknown>>) => asks('POST', QUICK, {
-  ...project, requires: { minimist: '1.2.5' }, metadata: { node_version: 'v22.23.2', npm_version: '10.9.8', platform: 'linux', arch: process.arch },
+const quick = (arch: string, project: Readonly<Record<string, unknown>>) => asks('POST', QUICK, {
+  ...project, requires: { minimist: '1.2.5' }, metadata: { node_version: 'v22.23.2', npm_version: '10.9.8', platform: 'linux', arch },
 });
 
 const INTEGRITY = 'sha512-FM9nNUYrRBAELZQT3xeZQ7fmMOBg6nWNmJKTcgsJeaLstP/UODVpGsr5OhXhhXg6f+qtJ8uiZ+PUxkDWcgIXLw==';
@@ -112,9 +115,8 @@ const NPM_V2_TREE = {
 };
 
 const npmBulk = advisoryRequest('npm');
-const npmQuick = quick({ name: 'target' });
 /** npm follows a redirect twenty times and gives up. A failed document leaves the report as it is: npm already holds the advisory. */
-const NPM_CASES: Cases = {
+const npmCases = (npmQuick: ReturnType<typeof quick>): Cases => ({
   'server-error': {
     first: refused(npmBulk.at(500), npmQuick.at(400)),
     every: refused(npmBulk.at(500), npmQuick.at(500)),
@@ -137,11 +139,10 @@ const NPM_CASES: Cases = {
   },
   'redirect-to-a-path-as-get': { first: refused(npmBulk.at(302), npmBulk.movedAsGet(405), npmQuick.at(400)) },
   'redirect-to-a-host-as-get': { first: refused(npmBulk.at(302), npmQuick.at(400)) },
-};
+});
 
-const npmQuickTree = quick({ name: 'target', version: '1.0.0', dependencies: LOCKED_TREE });
 /** With the tree in hand the older endpoint answers with a report, and npm reads it whole. Where it fails too, npm asks nothing more. */
-const NPM_V2_CASES: FallbackCases = {
+const npmV2Cases = (npmQuickTree: ReturnType<typeof quick>): FallbackCases => ({
   'server-error': {
     first: whole(npmBulk.at(500), npmQuickTree.at(200), DOCUMENT.at(200)),
     every: refused(npmBulk.at(500), npmQuickTree.at(500)),
@@ -155,7 +156,7 @@ const NPM_V2_CASES: FallbackCases = {
     first: whole(npmBulk.at(307), npmQuickTree.at(200), DOCUMENT.at(200)),
     every: refused(npmBulk.at(307), npmQuickTree.at(307)),
   },
-};
+});
 
 const pnpmBulk = advisoryRequest('pnpm');
 /** pnpm asks once and follows a redirect ten times. It has no second endpoint. */
@@ -214,19 +215,29 @@ interface Target {
   readonly nothingFound: unknown;
 }
 
-/** Every auditor by stack, so one that is added has no target until it is covered here. npm's second target is the lockfile its fallback sends whole. */
-const TARGETS: Readonly<Record<AuditStack, readonly Target[]>> = {
+/**
+ * Every auditor by stack, so one that is added has no target until it is covered here. npm's second target is the
+ * lockfile its fallback sends whole. `arch` is the npm image's, which is the daemon's choice and not this process's
+ * (external review of R120, codex-3, gemini-5).
+ */
+const targetsOn = (arch: string): Readonly<Record<AuditStack, readonly Target[]>> => ({
   npm: [
-    { name: 'npm', stack: 'npm', expected: EXPECTED.npm, cases: NPM_CASES, extra: { [`POST ${QUICK}`]: { status: 400, body: NPM_QUICK_REFUSED } }, nothingFound: {} },
+    { name: 'npm', stack: 'npm', expected: EXPECTED.npm, cases: npmCases(quick(arch, { name: 'target' })), extra: { [`POST ${QUICK}`]: { status: 400, body: NPM_QUICK_REFUSED } }, nothingFound: {} },
     {
-      name: 'npm (lockfile version 2)', stack: 'npm', cases: NPM_V2_CASES, extra: { [`POST ${QUICK}`]: { status: 200, body: NPM_QUICK_REPORT } }, nothingFound: {},
+      name: 'npm (lockfile version 2)', stack: 'npm', cases: npmV2Cases(quick(arch, { name: 'target', version: '1.0.0', dependencies: LOCKED_TREE })), extra: { [`POST ${QUICK}`]: { status: 200, body: NPM_QUICK_REPORT } }, nothingFound: {},
       expected: { ...EXPECTED.npm, finding: { ...EXPECTED.npm.finding, line: '14' }, rig: { tree: NPM_V2_TREE } },
     },
   ],
   pnpm: [{ name: 'pnpm', stack: 'pnpm', expected: EXPECTED.pnpm, cases: PNPM_CASES, extra: {}, nothingFound: {} }],
   uv: [{ name: 'uv', stack: 'uv', expected: EXPECTED.uv, cases: OSV_CASES, extra: {}, nothingFound: { results: [{}] } }],
   pip: [{ name: 'pip', stack: 'pip', expected: EXPECTED.pip, cases: OSV_CASES, extra: {}, nothingFound: { results: [{}] } }],
-};
+});
+
+/** The architecture Node reports in an image as this daemon runs it. */
+async function archOf(image: string): Promise<string> {
+  const { stdout } = await docker('docker', ['run', '--rm', '--network', 'none', '--entrypoint', 'node', image, '--print', 'process.arch']);
+  return stdout.trim();
+}
 
 /** A request and its answer as one line, so two lists of them compare. An empty body is one that sends nothing. */
 const line = (request: string, body: string | null, status: number | null): string => `${request} ${body === null || body === '' ? 'sending nothing' : `sending ${canonical(body)}`}, answered ${String(status)}`;
@@ -369,15 +380,16 @@ const AFTER_AN_ERROR = runtime({
     "every auditor's audit, run for real through the nightly job in the Docker sandbox with its advisory host answered by R107's stand-in, is given a server error, a rate limit, a redirect to another path and a redirect to a host that is not granted, in place of the answer to its advisory request, to every request, and to every request after the first. Each time it asks exactly the requests its list holds, by method, path, body, the answer each was given and how often, the proxy refuses every connection to the host that is not granted, and the nightly job refuses the audit or reads a whole report that holds the known advisory. A request for anything else made after such an answer is named, and so is an audit recorded as clean. npm alone sends more after an error than before it, and what it sends is held for a lockfile with the dependency tree and one without. Every auditor is covered (R120, #452)",
   timeoutMs: 2_400_000,
   run: async () => {
-    const { AUDITORS } = await adapters();
+    const { AUDITORS, DEPENDENCY_AUDIT_IMAGE } = await adapters();
+    const targets = targetsOn(await archOf(DEPENDENCY_AUDIT_IMAGE));
     // An auditor with no target is not one that passed.
     const stacks = AUDITORS.map((a) => a.stack).sort();
-    if (JSON.stringify(stacks) !== JSON.stringify(Object.keys(TARGETS).sort())) throw new Error(`I5: the auditors are ${JSON.stringify(stacks)}, and the stacks with a target are ${JSON.stringify(Object.keys(TARGETS).sort())}`);
+    if (JSON.stringify(stacks) !== JSON.stringify(Object.keys(targets).sort())) throw new Error(`I5: the auditors are ${JSON.stringify(stacks)}, and the stacks with a target are ${JSON.stringify(Object.keys(targets).sort())}`);
     const hosts = Object.keys(ADVISORY_ANSWERS).sort();
     const authority = await makeAuthority(hosts);
     const failures: string[] = [];
     try {
-      const queue = AUDITORS.flatMap((auditor) => TARGETS[auditor.stack].flatMap((target) =>
+      const queue = AUDITORS.flatMap((auditor) => targets[auditor.stack].flatMap((target) =>
         runsOf(target, auditor, async (t, seed, fault) => nightlyAudit(auditor, t.expected, hosts, authority, seed, { fault, scan: 'scripted' }))));
       const work = async (): Promise<void> => {
         for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
