@@ -931,7 +931,9 @@ shown (`diffSha256`) and when the view closes at the latest (`closesBy`).
 
 A run has one view at a time. It closes when you close it, when the gate is
 approved, when the run is cancelled, when `maxOpenMs` is up, when the sandbox
-stops, and when the host stops. Its sandbox goes with it.
+stops, and when the host stops. Its sandbox goes with it. If Docker does not
+remove the sandbox, no read is answered from then on, the close answers 500,
+no closing is recorded, and the host tries again until it is gone.
 
 An open is refused, with the reason under `refusal.reason`, when the policy
 grants none (`not-granted`), the run is at no gate
@@ -947,13 +949,20 @@ What a view does not do:
   form cannot be sent and a login cannot be kept.
 - Of the server's headers an answer keeps only the content type and
   encoding. A redirect shows its status and not where it points.
-- Every answer is marked so that a browser runs none of its scripts. A page
-  that is drawn by a script shows without it.
+- Every answer is marked so that a browser runs none of its scripts and
+  loads images, styles, and frames from the view alone. A page that is drawn
+  by a script shows without it, and one that takes a font or an image from
+  another host shows without that.
 - A browser does not send the token by itself. To look at a page in one, use
-  something that adds the header for this address and nothing else. A link
-  that begins with `/` leaves the view's path, and is not rewritten.
-- A read has ten seconds and an answer 10 MiB. Past either, the read answers
-  502 and hands on none of the body.
+  something that adds the header to addresses under this view's path and to
+  nothing else: added to the whole address, it makes every request the
+  browser sends there yours. A link that begins with `/` leaves the view's
+  path, and is not rewritten. A link you follow goes where it points.
+- A read has ten seconds, its wait behind other reads included, and an answer
+  10 MiB. Past either, the read answers 502 and hands on none of the body. At
+  most 32 reads wait at once.
+- It connects to the one port the policy names. What the server there fetches
+  from inside its own sandbox before it answers is the server's doing.
 
 Each view opened, closed, or refused is in the run's enforcement record, with
 who asked and how many reads it answered. What you see in a view is for your

@@ -1,3 +1,38 @@
+# External review of R32, codex, 2026-12-17
+
+A review of the policy-granted view of a run's change. The verdicts are in
+`2026-12-17-R32-sandbox-preview-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under
+  a read-only sandbox, with recorded approval policy `never`, in an empty
+  scratch working directory and a scratch config home holding only
+  `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing
+  of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** gemini also raised findings 3 (its 4, and its 3
+  for the untested bound), 6 (its 7) and 9 (its 6). Findings 1, 2, 4, 5, 7
+  and 8 it raised alone.
+- **Date:** 2026-12-17
+- **Bundle:** `2026-12-17-R32-sandbox-preview-review-bundle.txt`, SHA-256
+  `6e985a7cc9dae8d81a993dc19cf3236e1496ccbc9c705b1ccbb0e5426e9ad6dc`, base
+  `7ae930cf` (`reviewed/R116`), head `4150fadc` (the unit's tip with `v2`
+  merged in). It held every new file in full and every modified file as a
+  function-context diff; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and
+  `pnpm-lock.yaml` were left out. Prompt:
+  `2026-12-17-R32-sandbox-preview-review-prompt.txt`.
+- **Prior context and lookups:** it disclosed no prior context, and one
+  lookup of browser documentation on Content-Security-Policy. This is its own
+  report and cannot be checked independently. It said it ran nothing.
+- **Coverage, and any gap:** items 1, 2, 3, 4, 6 and 7 answered. Item 5, ways
+  the configuration can be satisfied without doing what it appears to do, was
+  not answered by name.
+- **Citations:** line numbers refer to positions in the bundle, not the
+  repository. Each was used as a hint and the construct it describes was
+  opened.
+
+---
+
 BASE: 7ae930cf  
 HEAD: 4150fadc  
 packages/vault/src/types.ts  

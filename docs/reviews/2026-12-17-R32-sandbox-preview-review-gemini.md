@@ -1,3 +1,35 @@
+# External review of R32, gemini, 2026-12-17
+
+A review of the policy-granted view of a run's change. The verdicts are in
+`2026-12-17-R32-sandbox-preview-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API
+  call to `gemini-4-neon`, offering no tools. `cleanRoom` is `null` because an
+  API call loads no local configuration. Two requests at the flex tier were
+  refused with HTTP 503 before the one that answered.
+- **Cross-family agreement:** codex also raised findings 3 (within its 3), 4
+  (its 3), 6 (its 9) and 7 (its 6). Findings 1, 2, 5 and 8 it raised alone.
+- **Date:** 2026-12-17
+- **Bundle:** `2026-12-17-R32-sandbox-preview-review-bundle.txt`, SHA-256
+  `6e985a7cc9dae8d81a993dc19cf3236e1496ccbc9c705b1ccbb0e5426e9ad6dc`, base
+  `7ae930cf` (`reviewed/R116`), head `4150fadc` (the unit's tip with `v2`
+  merged in). It held every new file in full and every modified file as a
+  function-context diff; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and
+  `pnpm-lock.yaml` were left out. Prompt:
+  `2026-12-17-R32-sandbox-preview-review-prompt.txt`.
+- **Prior context and lookups:** it disclosed none of either. This is its own
+  report and cannot be checked independently.
+- **Coverage, and any gap:** items 1, 2, 4, 6 and 7 answered. Item 3,
+  anything that fails open, and item 5, ways the configuration can be
+  satisfied without doing what it appears to do, were not answered by name.
+- **Citations:** line numbers refer to positions in the bundle, not the
+  repository. Each was used as a hint and the construct it describes was
+  opened.
+
+---
+
 7ae930cf
 4150fadc
 packages/vault/src/types.ts
