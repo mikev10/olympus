@@ -4,14 +4,16 @@
  * can meet, and an answer with no body. The provider here opens no container;
  * what one shows, and what it cannot reach, the registry proves on Docker.
  */
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { StubSandboxProvider, type SandboxHandle, type SandboxProvider, type ViewAnswer, type ViewOpening } from '@olympus-ai/sandbox';
-import type { EnforcementDecision } from '@olympus-ai/vault';
+import { hashedLockfile, standInNpmInstaller } from '@olympus-ai/adapters';
+import type { EnforcementDecision, EvidenceBundle } from '@olympus-ai/vault';
 import type { RunId } from '@olympus-ai/core';
 import { answerHeaders } from '../src/preview.js';
-import { createApiServer, startRun, type ApiServer, type BuiltGraph } from '../src/index.js';
-import { makeWorkspace, policy, policyDocument, removeWorkspace, ROLES, runRequest, stubComponents } from './harness.js';
+import { createApiServer, startRun, treePath, type ApiServer, type BuiltGraph } from '../src/index.js';
+import { HELLO_CHECK, makeWorkspace, policy, policyDocument, removeWorkspace, ROLES, runRequest, STATIC_ANALYSIS_CHECK, storeFor, stubComponents, writeChecks } from './harness.js';
 
 const TOKEN = 't'.repeat(40);
 const GRANT = { serve: ['node', 'server.mjs'] as [string, ...string[]], port: 8080, readyWithinMs: 1000, maxOpenMs: 60_000 };
@@ -32,18 +34,30 @@ class FakeViews implements SandboxProvider {
   provisioned = 0;
   answer: ViewAnswer = { kind: 'response', status: 200, headers: { 'content-type': 'text/plain' }, body: Buffer.from('ok') };
   opening: Promise<void> = Promise.resolve();
+  /** Held while a read is being answered. */
+  answering: Promise<void> = Promise.resolve();
+  reads = 0;
+  /** How many destroys fail before one works. */
+  stuck = 0;
   readonly asked = latch();
   stop: (why: string) => void = () => undefined;
 
   capabilities() { return this.#stub.capabilities(); }
   provision(...args: Parameters<SandboxProvider['provision']>) { this.provisioned += 1; return this.#stub.provision(...args); }
   exec() { return Promise.resolve({ exitCode: 0, stdout: '', stderr: '', durationMs: 0 }); }
-  destroy(h: SandboxHandle) { this.destroyed.push(h); return this.#stub.destroy(h); }
+  destroy(h: SandboxHandle) {
+    if (this.stuck > 0) {
+      this.stuck -= 1;
+      return Promise.reject(new Error('the daemon did not remove it'));
+    }
+    this.destroyed.push(h);
+    return this.#stub.destroy(h);
+  }
   async openView(): Promise<ViewOpening> {
     this.asked.open();
     await this.opening;
     const ended = new Promise<string>((resolve) => { this.stop = resolve; });
-    return { ready: true, view: { read: () => Promise.resolve(this.answer), close: () => Promise.resolve(), ended } };
+    return { ready: true, view: { read: async () => { this.reads += 1; await this.answering; return this.answer; }, close: () => Promise.resolve(), ended } };
   }
 }
 
@@ -128,13 +142,77 @@ describe('a view and what can end it', () => {
   });
 });
 
+describe('a view that cannot be closed, and a read that comes too soon or too late', () => {
+  test('a sandbox that could not be removed is not recorded as closed: the close says so, no read is answered, no other view opens, and asking again closes it (codex-2)', async () => {
+    await call('POST', '/preview');
+    views.stuck = 1;
+    const failed = await call('DELETE', '/preview');
+    expect([failed.status, ((await failed.json()) as { message: string }).message]).toEqual([500, expect.stringContaining('could not be removed')]);
+    expect(await recorded()).toEqual(['opened']);
+    expect([(await call('GET', '/preview/')).status, (await call('POST', '/preview')).status]).toEqual([409, 409]);
+    expect((await call('DELETE', '/preview')).status).toBe(200);
+    expect(await recorded()).toEqual(['opened', 'refused:already-open', 'closed:requested:0']);
+    expect((await call('POST', '/preview')).status).toBe(201);
+  });
+
+  test('an open that came to nothing keeps the run\'s place until its sandbox is gone (codex-2)', async () => {
+    views.opening = Promise.reject(new Error('no client'));
+    views.opening.catch(() => undefined);
+    views.stuck = 1;
+    expect((await call('POST', '/preview')).status).toBe(409);
+    views.opening = Promise.resolve();
+    expect(await (await call('POST', '/preview')).json()).toMatchObject({ refusal: { reason: 'already-open' } });
+    expect((await call('DELETE', '/preview')).status).toBe(200);
+    expect((await call('POST', '/preview')).status).toBe(201);
+  });
+
+  test('an answer that arrives once the view is closing is not handed on, and not counted (codex-5)', async () => {
+    await call('POST', '/preview');
+    const gate = latch();
+    views.answering = gate.passed;
+    const reading = call('GET', '/preview/');
+    for (let i = 0; i < 200 && views.reads === 0; i += 1) await new Promise((r) => setTimeout(r, 5));
+    expect((await call('DELETE', '/preview')).status).toBe(200);
+    gate.open();
+    expect((await reading).status).toBe(409);
+    expect(await recorded()).toEqual(['opened', 'closed:requested:0']);
+  });
+});
+
+describe('the accepted tree of a run that installed dependencies (gemini-2)', () => {
+  const INSTALLED = 'r32-installed' as RunId;
+
+  test('opens as verify left it, and not once a file inside a dependency tree has changed', async () => {
+    await writeFile(join(workspace, 'package.json'), JSON.stringify({ name: 'r32', devDependencies: { vitest: '4.1.11' } }));
+    await mkdir(join(workspace, 'node_modules', 'vitest'), { recursive: true });
+    await writeFile(join(workspace, 'node_modules', 'vitest', 'vitest.mjs'), 'process.exit(0)\n');
+    await writeFile(join(workspace, 'package-lock.json'), hashedLockfile('r32', ['node_modules/vitest']));
+    await writeChecks(workspace, [HELLO_CHECK, STATIC_ANALYSIS_CHECK]);
+    const parts = { ...stubComponents(workspace, { vault: components.vault }), installers: [standInNpmInstaller(workspace)] };
+    const outcome = await startRun(runRequest(INSTALLED, workspace, parts, { policy: policy({ preview: GRANT, installRegistries: ['registry.npmjs.org'] }) }));
+    if (outcome.ok || outcome.reason !== 'refused') throw new Error(JSON.stringify(outcome));
+    const [ref] = outcome.state?.evidenceRefs ?? [];
+    if (ref === undefined) throw new Error('the run left no evidence');
+    const bundle = JSON.parse(Buffer.from(await components.vault.read(ref)).toString('utf8')) as EvidenceBundle;
+    expect(bundle.install).not.toBeNull();
+
+    const at = `${url}/runs/${INSTALLED}/preview`;
+    const headers = { authorization: `Bearer ${TOKEN}` };
+    expect((await fetch(at, { method: 'POST', headers })).status).toBe(201);
+    expect((await fetch(at, { method: 'DELETE', headers })).status).toBe(200);
+    await writeFile(join(treePath(storeFor(workspace), INSTALLED, bundle.diffSha256), 'node_modules', 'vitest', 'vitest.mjs'), 'process.exit(1)\n');
+    const refused = await fetch(at, { method: 'POST', headers });
+    expect([refused.status, await refused.json()]).toEqual([409, expect.objectContaining({ refusal: { reason: 'tree-changed', startExitCode: null } })]);
+  });
+});
+
 describe('what an answer carries', () => {
   test.each([[204], [304]])('a %i is handed on with no body and no length', async (status) => {
     views.answer = { kind: 'response', status, headers: {}, body: Buffer.alloc(0) };
     await call('POST', '/preview');
     const answer = await call('GET', '/preview/');
     expect([answer.status, answer.headers.get('content-length'), await answer.text()]).toEqual([status, null, '']);
-    expect(answer.headers.get('content-security-policy')).toBe('sandbox');
+    expect(answer.headers.get('content-security-policy')).toBe(`sandbox; default-src ${url}/runs/${RUN}/preview/ data: 'unsafe-inline'`);
   });
 
   test('a status that is no final answer, no answer, and an oversized one are each 502', async () => {
@@ -152,9 +230,13 @@ describe('what an answer carries', () => {
   });
 
   test('the content type and encoding are the only headers kept, and one that is no header value is dropped', () => {
-    const inert = { 'content-security-policy': 'sandbox', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' };
-    expect(answerHeaders({ 'content-type': 'text/html', 'content-encoding': 'gzip', location: '/x', 'set-cookie': 'a=1', 'content-security-policy': 'none' })).toEqual({ 'content-type': 'text/html', 'content-encoding': 'gzip', ...inert });
-    expect(answerHeaders({ 'content-type': 'text/html\u00e9' })).toEqual(inert);
-    expect(answerHeaders({})).toEqual(inert);
+    const root = '/runs/r/preview/';
+    const inert = { 'content-security-policy': "sandbox; default-src http://127.0.0.1:7300/runs/r/preview/ data: 'unsafe-inline'", 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' };
+    expect(answerHeaders({ 'content-type': 'text/html', 'content-encoding': 'gzip', location: '/x', 'set-cookie': 'a=1', 'content-security-policy': 'none' }, '127.0.0.1:7300', root)).toEqual({ 'content-type': 'text/html', 'content-encoding': 'gzip', ...inert });
+    expect(answerHeaders({ 'content-type': 'text/html\u00e9' }, '127.0.0.1:7300', root)).toEqual(inert);
+    // A host that is no one host names no source, so the page fetches nothing.
+    for (const host of [undefined, '', '*', "a.invalid 'unsafe-eval'", 'a.invalid; script-src *', 'a.invalid/x']) {
+      expect(answerHeaders({}, host, root)['content-security-policy']).toBe("sandbox; default-src data: 'unsafe-inline'");
+    }
   });
 });

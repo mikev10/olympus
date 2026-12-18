@@ -665,6 +665,8 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     return now;
   };
 
+  const viewPath = (runId: RunId): string => `/runs/${encodeURIComponent(runId)}/preview/`;
+
   /** Opens the run's one view of its accepted change, or answers why not, naming the reason the record holds (R32). */
   const openPreview = async (runId: RunId): Promise<PreviewView> => {
     await view(runId);
@@ -675,7 +677,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
       throw new HttpError(ungranted ? 422 : 409, 'refused', `no view was opened: ${opened.message}`, { reason, startExitCode });
     }
     const { preview, port, diffSha256, closesBy } = opened;
-    return { runId, preview, path: `/runs/${encodeURIComponent(runId)}/preview/`, port, diffSha256, closesBy };
+    return { runId, preview, path: viewPath(runId), port, diffSha256, closesBy };
   };
 
   /**
@@ -698,7 +700,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     if (answer.status < 200 || answer.status > 599) throw new HttpError(502, 'no-answer', `the server in the view's sandbox answered with status ${String(answer.status)}`);
     // A body is what this answer holds, so its length is counted here; a HEAD, a 204, and a 304 hold none, and claim none.
     const bodiless = method === 'HEAD' || answer.status === 204 || answer.status === 304;
-    res.writeHead(answer.status, { ...answerHeaders(answer.headers), ...(bodiless ? {} : { 'content-length': String(answer.body.byteLength) }) });
+    res.writeHead(answer.status, { ...answerHeaders(answer.headers, req.headers.host, viewPath(runId)), ...(bodiless ? {} : { 'content-length': String(answer.body.byteLength) }) });
     res.end(bodiless ? undefined : answer.body);
   };
 
@@ -916,7 +918,9 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
         return;
       }
       if (method !== 'DELETE') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}; a read of a view names a path, ${url.pathname}/ being its root`);
-      if (!(await previews.end(runId, 'requested'))) throw new HttpError(404, 'not-found', `run ${runId} has no view open`);
+      const ended = await previews.end(runId, 'requested');
+      if (ended === 'none') throw new HttpError(404, 'not-found', `run ${runId} has no view open`);
+      if (ended === 'left') throw new HttpError(500, 'internal', `run ${runId}'s view answers no more, but its sandbox could not be removed; its closing is not recorded, and the service tries again`);
       const closed: PreviewClosedView = { runId, closed: true };
       send(res, 200, closed);
       return;

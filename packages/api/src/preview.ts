@@ -27,26 +27,39 @@ import { basePath, diffDigest, inDependencyTree, treeDigest, treePath, wholeDiff
 /** The answer headers a view hands on from the sandbox's server; every other is dropped, named here or not (D-R32-04). */
 const CARRIED = ['content-type', 'content-encoding'] as const;
 
+/** A host and port a browser could have reached this service by, and nothing a policy would read as more than one source. */
+const HOST = /^[a-z0-9.-]+(?::[0-9]{1,5})?$/iu;
+
 /**
  * On every answer through a view. `sandbox` with no allowance gives the page
- * an origin of its own and runs none of its scripts, so a page the change
- * serves is never in a position to act as the person judging it.
+ * an origin of its own and runs none of its scripts. `default-src` holds what
+ * the page makes a browser fetch to the view it came from: a page that names
+ * an image on another host would otherwise send that host what it likes, and
+ * one that names another path here would ask this service for it as the person
+ * judging the change. With no host to name, the page fetches nothing.
  */
-const INERT: Readonly<Record<string, string>> = {
-  'content-security-policy': 'sandbox',
-  'x-content-type-options': 'nosniff',
-  'cache-control': 'no-store',
-};
+function inert(host: string | undefined, root: string): Record<string, string> {
+  const own = host !== undefined && HOST.test(host) ? `http://${host}${root} ` : '';
+  return {
+    'content-security-policy': `sandbox; default-src ${own}data: 'unsafe-inline'`,
+    'x-content-type-options': 'nosniff',
+    'cache-control': 'no-store',
+  };
+}
 
-/** The headers one answer carries: what is carried from the server's, and the three that make it inert. Nothing else the server sent. */
-export function answerHeaders(sent: Readonly<Record<string, string>>): Record<string, string> {
+/**
+ * The headers one answer carries: what is carried from the server's, and the
+ * three that make it inert. Nothing else the server sent. `host` is the one
+ * the request named, and `root` the view's own path.
+ */
+export function answerHeaders(sent: Readonly<Record<string, string>>, host: string | undefined, root: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const name of CARRIED) {
     const value = Object.hasOwn(sent, name) ? sent[name] : undefined;
     // A value an HTTP header cannot hold as written is left out rather than failing the answer.
     if (value !== undefined && /^[\t\x20-\x7e]+$/u.test(value)) out[name] = value;
   }
-  return { ...out, ...INERT };
+  return { ...out, ...inert(host, root) };
 }
 
 export interface PreviewOpened {
@@ -64,6 +77,12 @@ export interface PreviewRefused {
   readonly startExitCode: number | null;
   readonly message: string;
 }
+
+/** How an ended view left its sandbox: gone, or still there, and then no closing is recorded and the service goes on trying. */
+export type PreviewEnd = 'none' | 'closed' | 'left';
+
+/** How long after a sandbox could not be removed it is tried again. */
+const RETRY_MS = 30_000;
 
 /** A read of a view that is not there to be read: none is open, or it ended while the read waited. */
 export class PreviewClosed extends Error {
@@ -85,8 +104,8 @@ interface Entry {
   timer: NodeJS.Timeout | null;
   /** Settles when the open has returned or thrown, and whatever it started is gone if it came to nothing. */
   opening: Promise<unknown>;
-  destroying: Promise<void> | null;
-  finishing: Promise<void> | null;
+  destroying: Promise<boolean> | null;
+  finishing: Promise<boolean> | null;
 }
 
 export interface PreviewsOptions {
@@ -223,6 +242,8 @@ export class Previews {
       if (this.#isStopped(entry) || (await settledNow(entry.view.ended))) throw new PreviewClosed(`run ${runId}'s view closed before the read was answered`);
       throw error;
     }
+    // The gate may have been decided, or the view closed, while the sandbox answered. What it said then is not handed on.
+    if (this.#isStopped(entry)) throw new PreviewClosed(`run ${runId}'s view closed before the read was answered`);
     if (answer.kind !== 'no-response') entry.reads += 1;
     return answer;
   }
@@ -230,25 +251,24 @@ export class Previews {
   /**
    * Ends the run's view for `reason`, if it has one, and returns once its
    * sandbox is gone and its closing recorded. An open still under way is
-   * stopped, and waited for. False when there was none. Never throws: a
-   * decision already made is not undone by a view that would not close, so a
-   * failure is logged, and the record is left holding an opening that nothing
-   * closed.
+   * stopped, and waited for. Never throws: a decision already made is not
+   * undone by a view that would not close. From the first call no read is
+   * answered. A sandbox that could not be removed is `left`: the failure is
+   * logged, the record holds an opening that nothing closed, the run's place
+   * stays taken, and the removal is tried again until it is done.
    */
-  async end(runId: RunId, reason: PreviewCloseReason): Promise<boolean> {
+  async end(runId: RunId, reason: PreviewCloseReason): Promise<PreviewEnd> {
     const entry = this.#entries.get(runId);
-    if (entry === undefined) return false;
+    if (entry === undefined) return 'none';
     entry.stopped ??= reason;
-    if (entry.view !== null) {
-      await this.#finish(entry);
-      return true;
+    if (entry.view === null) {
+      // Opening: what it started is destroyed, so what it waits on fails at once, and it returns refused.
+      await this.#destroy(entry);
+      await entry.opening;
+      // It may have been past its last look at `stopped` when this was set, and so have opened and closed.
     }
-    // Opening: what it started is destroyed, so what it waits on fails at once, and it returns refused.
-    await this.#destroy(entry);
-    await entry.opening;
-    // It may have been past its last look at `stopped` when this was set.
-    if (entry.finishing !== null) await entry.finishing;
-    return true;
+    const gone = this.#entries.get(runId) !== entry || (await (entry.view === null ? this.#drop(entry) : this.#finish(entry)));
+    return gone ? 'closed' : 'left';
   }
 
   /** Ends every view, for the service's stop; none can be opened after. */
@@ -274,33 +294,49 @@ export class Previews {
     this.#options.log?.(`run ${entry.runId}: ${what}: ${(error instanceof Error ? error.message : String(error)).replace(/[\r\n]+/gu, ' ')}`);
   }
 
-  /** Destroys the entry's sandbox, once, and its client with it. Never throws. */
-  async #destroy(entry: Entry): Promise<void> {
+  /** Destroys the entry's sandbox and its client with it, and says whether they are gone. One that failed can be asked again. Never throws. */
+  async #destroy(entry: Entry): Promise<boolean> {
     const { handle } = entry;
-    if (handle === null) return;
-    entry.destroying ??= this.#options.components.sandbox.destroy(handle).then(() => undefined, (error: unknown) => {
+    if (handle === null) return true;
+    entry.destroying ??= this.#options.components.sandbox.destroy(handle).then(() => true, (error: unknown) => {
       this.#log(entry, "the view's sandbox could not be destroyed", error);
+      entry.destroying = null;
+      this.#retry(entry);
+      return false;
     });
-    await entry.destroying;
+    return entry.destroying;
   }
 
-  /** An open that came to nothing: what it started goes, and the run's place is free. */
-  async #drop(entry: Entry): Promise<void> {
-    await this.#destroy(entry);
+  /** Tries again later to end a view whose sandbox is still there. A service that is stopping has no later: its containers are the next start's sweep. */
+  #retry(entry: Entry): void {
+    if (entry.timer !== null) clearTimeout(entry.timer);
+    if (this.#stopping) return;
+    entry.timer = setTimeout(() => { void this.end(entry.runId, 'requested'); }, RETRY_MS);
+    entry.timer.unref();
+  }
+
+  /** An open that came to nothing: what it started goes, and then the run's place is free. */
+  async #drop(entry: Entry): Promise<boolean> {
+    if (!(await this.#destroy(entry))) return false;
     if (this.#entries.get(entry.runId) === entry) this.#entries.delete(entry.runId);
+    return true;
   }
 
-  /** Closes an opened view, once: its sandbox goes, then its closing is recorded, then the run may open another. */
-  #finish(entry: Entry): Promise<void> {
+  /** Closes an opened view, once: its sandbox goes, then its closing is recorded, then the run may open another. While the sandbox is there, neither. */
+  #finish(entry: Entry): Promise<boolean> {
     entry.finishing ??= (async () => {
       if (entry.timer !== null) clearTimeout(entry.timer);
-      await this.#destroy(entry);
+      if (!(await this.#destroy(entry))) {
+        entry.finishing = null;
+        return false;
+      }
       try {
         await recordDecision(this.#site(entry), { cause: 'preview-closed', decidedBy: 'preview', preview: entry.id, reason: entry.stopped ?? 'requested', reads: entry.reads });
       } catch (error) {
         this.#log(entry, "the view's closing could not be recorded", error);
       }
       this.#entries.delete(entry.runId);
+      return true;
     })();
     return entry.finishing;
   }
