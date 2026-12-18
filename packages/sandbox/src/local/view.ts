@@ -9,14 +9,14 @@
  * answers one call and exits; this answers until its standard input closes.
  *
  * One line of JSON is a request and one is an answer, the body in base64, so
- * every byte arrives as the server sent it. The client takes the next request
- * only when the last is answered, so answers come in the order reads were
- * asked. It is built from a method and a path alone: nothing else a caller
+ * every byte arrives as the server sent it. The next request is sent only
+ * when the last is answered, so answers come in the order reads were asked. It is built from a method and a path alone: nothing else a caller
  * sends has a field to travel in.
  *
  * A client in a namespace does not end with the sandbox that made it
- * (D-R32-01, assumption 2), so the provider removes it, and it also exits on
- * its own when the host side goes.
+ * (D-R32-01, assumption 2), so the provider watches the sandbox's container,
+ * removes the client when it stops, and the client also exits on its own when
+ * the host side goes.
  */
 import { spawn } from 'node:child_process';
 import type { SandboxView, ViewAnswer, ViewRead, ViewRequest } from '../types.js';
@@ -25,8 +25,11 @@ import { refuse } from './refusal.js';
 /** A body larger than this is reported `oversized`, with none of it. */
 export const VIEW_BODY_LIMIT_BYTES = 10 * 1024 * 1024;
 
-/** How long one read waits for its whole answer, from the moment it is sent. */
+/** How long one read has for its whole answer, from the moment it is asked: its wait behind other reads counts. */
 export const VIEW_RESPONSE_MS = 10_000;
+
+/** The most reads that wait on one view at once, the one being answered among them. One more is told so and not held. */
+export const VIEW_WAITING_MAX = 32;
 
 /** The client's own ceilings: it holds one body at a time, as bytes and as base64. */
 export const VIEW_MEMORY = '256m';
@@ -46,7 +49,6 @@ const net = require('node:net');
 const PORT = Number(process.env.VIEW_PORT);
 const READY_MS = Number(process.env.VIEW_READY_MS);
 const LIMIT = Number(process.env.VIEW_BODY_LIMIT);
-const RESPONSE_MS = Number(process.env.VIEW_RESPONSE_MS);
 
 function fail(message) {
   process.stderr.write('view: ' + message + '\\n');
@@ -106,16 +108,16 @@ function send(host, read) {
     });
     // A timer of its own: a body trickled a byte at a time would keep resetting an idle one.
     deadline = setTimeout(function () {
-      settle({ kind: 'no-response', reason: 'no complete response within ' + RESPONSE_MS + 'ms' });
+      settle({ kind: 'no-response', reason: 'no complete response within ' + read.withinMs + 'ms' });
       req.destroy();
-    }, RESPONSE_MS);
+    }, read.withinMs);
     req.on('error', function (error) { settle({ kind: 'no-response', reason: error.message }); });
     req.end();
   });
 }
 
 async function main() {
-  for (const n of [PORT, READY_MS, LIMIT, RESPONSE_MS]) if (!Number.isInteger(n) || n <= 0) fail('a port or a bound is missing');
+  for (const n of [PORT, READY_MS, LIMIT]) if (!Number.isInteger(n) || n <= 0) fail('a port or a bound is missing');
   const host = await ready();
   say({ ready: host !== null });
   if (host === null) process.exit(0);
@@ -152,7 +154,6 @@ export function viewRunArgs(name: string, sandboxContainer: string, image: strin
     '--env', `VIEW_PORT=${String(request.port)}`,
     '--env', `VIEW_READY_MS=${String(request.readyWithinMs)}`,
     '--env', `VIEW_BODY_LIMIT=${String(VIEW_BODY_LIMIT_BYTES)}`,
-    '--env', `VIEW_RESPONSE_MS=${String(VIEW_RESPONSE_MS)}`,
     '--read-only',
     '--cap-drop', 'ALL',
     '--security-opt', 'no-new-privileges',
@@ -195,6 +196,9 @@ export class ViewClient {
   readonly #waiting: Waiting[] = [];
   readonly ended: Promise<string>;
   #over: string | undefined;
+  /** Settles when the last read asked has its answer. */
+  #turn: Promise<void> = Promise.resolve();
+  #asked = 0;
 
   constructor(executable: string, args: readonly string[]) {
     const child = spawn(executable, [...args], { shell: false, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -244,10 +248,30 @@ export class ViewClient {
     return new Promise((resolve, reject) => { this.#waiting.push({ resolve, reject }); });
   }
 
-  async ask(read: ViewRead): Promise<ViewAnswer> {
-    const answer = this.line();
-    this.#child.stdin.write(`${JSON.stringify({ method: read.method, path: read.path })}\n`);
-    return readViewAnswer(await answer);
+  /**
+   * Asks one read in its turn. One is with the client at a time, so it holds
+   * one body, and each is sent with what is left of its own time: a server
+   * that stalls costs every read waiting on it one wait and not the sum of
+   * them. `sent` is false when the server was never asked.
+   */
+  async ask(read: ViewRead): Promise<{ readonly sent: boolean; readonly answer: ViewAnswer }> {
+    if (this.#asked >= VIEW_WAITING_MAX) return { sent: false, answer: { kind: 'no-response', reason: `${String(VIEW_WAITING_MAX)} reads of the view are waiting already` } };
+    this.#asked += 1;
+    const deadline = Date.now() + VIEW_RESPONSE_MS;
+    const before = this.#turn;
+    let passed: () => void = () => undefined;
+    this.#turn = new Promise((resolve) => { passed = resolve; });
+    try {
+      await before;
+      const withinMs = deadline - Date.now();
+      if (withinMs <= 0 && this.#over === undefined) return { sent: false, answer: { kind: 'no-response', reason: `the reads before it took the ${String(VIEW_RESPONSE_MS)}ms it had` } };
+      const answer = this.line();
+      this.#child.stdin.write(`${JSON.stringify({ method: read.method, path: read.path, withinMs })}\n`);
+      return { sent: true, answer: readViewAnswer(await answer) };
+    } finally {
+      this.#asked -= 1;
+      passed();
+    }
   }
 
   /** Closes the client's input, which ends it, and kills the process that held it. */
@@ -255,6 +279,22 @@ export class ViewClient {
     this.#child.stdin.end();
     this.#child.kill('SIGKILL');
   }
+}
+
+/**
+ * Waits for a container to stop, on a `docker wait` of its own: a client in
+ * its namespace outlives it and has nothing to tell by until it is asked.
+ * `stopped` also settles when the waiting itself ends, so whoever it wakes
+ * asks the daemon what is true.
+ */
+export function watchContainer(executable: string, containerId: string): { readonly stopped: Promise<void>; release(): void } {
+  const child = spawn(executable, ['wait', containerId], { shell: false, stdio: 'ignore', windowsHide: true });
+  child.unref();
+  const stopped = new Promise<void>((resolve) => {
+    child.on('error', () => { resolve(); });
+    child.on('close', () => { resolve(); });
+  });
+  return { stopped, release: () => { child.kill('SIGKILL'); } };
 }
 
 /** The view a provider hands out over `client`. `ask` reads through the provider, which refuses on an ended sandbox; `close` removes the client. */

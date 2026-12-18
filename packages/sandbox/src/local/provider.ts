@@ -23,7 +23,7 @@ import { mountArgument, mountTable, resolveMounts, type ResolvedMount } from './
 import { canCreateIn } from './ownership.js';
 import { checkProbeRequest, probeRunArgs, readProbeOutput } from './probe.js';
 import { imageId } from './image.js';
-import { checkViewRead, checkViewRequest, ViewClient, viewOver, viewRunArgs } from './view.js';
+import { checkViewRead, checkViewRequest, ViewClient, viewOver, viewRunArgs, watchContainer } from './view.js';
 import { BROWSER_IMAGE, browseProgram, browseRunArgs, checkBrowseRequest, readBrowseOutput } from './browse.js';
 import { EGRESS_PROXY_IMAGE, PROXY_ALIAS, PROXY_PORT, readEgress, startProxy, stopProxy, type AppliedProxy, type ProxyOptions } from './proxy.js';
 import { labelArgs, ownerLabelArgs } from './labels.js';
@@ -772,6 +772,7 @@ export class LocalDockerProvider implements SandboxProvider {
       closing ??= (async () => {
         const left = await this.#removeClient(name);
         client.release();
+        await client.ended;
         if (left !== undefined) throw left;
         sandbox.probes.delete(name);
       })();
@@ -791,27 +792,39 @@ export class LocalDockerProvider implements SandboxProvider {
       await close();
       return { ready: false };
     }
+    // The client outlives a container that stopped on its own, and reads it as a server that is not there. The daemon says which (D-R32-03).
+    const endIfStopped = async (): Promise<void> => {
+      if (this.#require(h).ended !== undefined || closing !== undefined) return;
+      if (!(await this.#running(sandbox.controls.containerId).catch(() => false))) await this.#end(sandbox, 'its container stopped');
+    };
+    const watch = watchContainer(this.#executable, sandbox.controls.containerId);
+    // A removal that failed is found again by whoever destroys the sandbox.
+    watch.stopped.then(endIfStopped).catch(() => undefined);
+    void client.ended.then(() => { watch.release(); });
+    const refuseEnded = async (): Promise<void> => {
+      const { ended } = this.#require(h);
+      if (ended === undefined && closing === undefined) return;
+      // Its removal can be told here before the process that held it has closed. Whoever is refused finds `ended` settled.
+      client.release();
+      await client.ended;
+      if (ended !== undefined) refuse('lifetime', `sandbox ${h} has ended: ${ended}`);
+      refuse('view', 'the view has been closed');
+    };
     const read = async (asked: ViewRead): Promise<ViewAnswer> => {
       checkViewRead(asked);
-      const refuseEnded = (): void => {
-        const { ended } = this.#require(h);
-        if (ended !== undefined) refuse('lifetime', `sandbox ${h} has ended: ${ended}`);
-        if (closing !== undefined) refuse('view', 'the view has been closed');
-      };
-      refuseEnded();
-      let answer: ViewAnswer;
+      await refuseEnded();
+      let outcome: Awaited<ReturnType<ViewClient['ask']>>;
       try {
-        answer = await client.ask(asked);
+        outcome = await client.ask(asked);
       } catch (error) {
-        refuseEnded();
+        await refuseEnded();
         throw error;
       }
-      // The client outlives a container that stopped on its own, and reads it as a server that is not there. The daemon says which (D-R32-03).
-      if (answer.kind === 'no-response' && !(await this.#running(sandbox.controls.containerId))) {
-        await this.#end(sandbox, 'its container stopped');
-        refuseEnded();
+      if (outcome.sent && outcome.answer.kind === 'no-response') {
+        await endIfStopped();
+        await refuseEnded();
       }
-      return answer;
+      return outcome.answer;
     };
     return { ready: true, view: viewOver(client, read, close) };
   }
@@ -929,8 +942,14 @@ export class LocalDockerProvider implements SandboxProvider {
     const sandbox = this.#require(h);
     if (sandbox.destroyed === true) refuse('lifetime', `sandbox ${h} has already ended: ${sandbox.ended ?? 'it was destroyed'}`);
     sandbox.destroyed = true;
-    const { removal, reading, egress } = await this.#end(sandbox, 'it was destroyed');
-    if (removal !== undefined) throw removal;
+    const left = (error: unknown): never => {
+      // What is left is still the caller's to remove, so the handle takes another destroy (R32's review, codex-2).
+      sandbox.destroyed = false;
+      sandbox.ending = undefined;
+      throw error;
+    };
+    const { removal, reading, egress } = await this.#end(sandbox, 'it was destroyed').catch(left);
+    if (removal !== undefined) return left(removal);
     if (reading instanceof Error) throw reading;
     if (egress instanceof Error) throw egress;
     return { meter: reading, egress };
@@ -994,7 +1013,8 @@ export class LocalDockerProvider implements SandboxProvider {
     const container = await this.#remove(controls.containerId);
     // And again: a client the daemon was still creating when the first removal ran joined the namespace after it,
     // and a client does not end with its sandbox (D-R32-03).
-    await Promise.all([...probes].map((name) => this.#remove(name)));
+    // One still on the daemon after this is reported: it is a container this sandbox left behind.
+    const [client] = (await Promise.all([...probes].map((name) => this.#removeClient(name)))).filter((left) => left !== undefined);
     const relay = relayOf(controls.egress);
     let reading: MeterReading | Error = { kind: 'unmetered' };
     if (relay !== undefined) {
@@ -1015,7 +1035,7 @@ export class LocalDockerProvider implements SandboxProvider {
       }
     }
     const sidecars = await this.#stopSidecars(controls.egress);
-    return { removal: container ?? sidecars, reading, egress };
+    return { removal: container ?? client ?? sidecars, reading, egress };
   }
 
   /**

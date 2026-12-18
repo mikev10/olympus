@@ -11,11 +11,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { EGRESS_PROXY_IMAGE, LocalDockerProvider, SandboxRefusal, StubSandboxProvider, type SandboxHandle, type SandboxProvider, type SandboxView, type ViewAnswer, type ViewRead, type ViewRequest } from '../src/index.js';
-import { checkViewRead, checkViewRequest, readViewAnswer, VIEW_BODY_LIMIT_BYTES, viewRunArgs } from '../src/local/view.js';
+import { checkViewRead, checkViewRequest, readViewAnswer, VIEW_BODY_LIMIT_BYTES, VIEW_RESPONSE_MS, VIEW_WAITING_MAX, viewRunArgs } from '../src/local/view.js';
 
 const run = promisify(execFile);
 
-/** Answers `/` with every byte value, `/big` over the cap, `/full` at it, `/echo` with the query, and `/cut` by dropping the connection. */
+/** Answers `/` with every byte value, `/big` over the cap, `/full` at it, `/echo` with the query, `/cut` by dropping the connection, and `/trickle` with a byte a second and no end. */
 const SERVER = `
 const every = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
 require('node:http').createServer((req, res) => {
@@ -24,6 +24,7 @@ require('node:http').createServer((req, res) => {
   if (path === '/full') return res.end(Buffer.alloc(${String(VIEW_BODY_LIMIT_BYTES)}, 120));
   if (path === '/echo') return res.end(req.method + ' ' + req.url);
   if (path === '/cut') return req.socket.destroy();
+  if (path === '/trickle') { const t = setInterval(() => res.write('x'), 1000); req.socket.on('close', () => clearInterval(t)); return; }
   res.setHeader('content-type', 'application/octet-stream');
   res.end(every);
 }).listen(8080, '127.0.0.1');
@@ -97,6 +98,45 @@ describe('openView', () => {
     expect(full.kind === 'response' && full.body.byteLength).toBe(VIEW_BODY_LIMIT_BYTES);
     expect(shown(head)).toEqual([200, '']);
   }, 60_000);
+
+  test('an answer that never ends is given up on within the bound, reads waiting behind it are held to the same bound from when they were asked, reads past the most that wait are told so, and the view goes on (codex-3, gemini-3, gemini-4)', async () => {
+    const view = await viewed(await sandbox(true));
+    const asked = Date.now();
+    const first = view.read(get('/trickle'));
+    const behind = Array.from({ length: VIEW_WAITING_MAX - 1 }, () => view.read(get('/echo')));
+    const over = await view.read(get('/echo'));
+    expect(Date.now() - asked).toBeLessThan(VIEW_RESPONSE_MS);
+    const stalled = await first;
+    expect(stalled).toMatchObject({ kind: 'no-response', reason: expect.stringContaining('within') as string });
+    expect(over).toMatchObject({ kind: 'no-response', reason: expect.stringContaining('waiting') as string });
+    // Their time went while they waited, so none is sent: a server that stalls cannot hold a read longer than one that does not.
+    expect((await Promise.all(behind)).map((a) => a.kind)).toEqual(behind.map(() => 'no-response'));
+    const stalls = [view.read(get('/trickle')), view.read(get('/trickle')), view.read(get('/echo'))];
+    const again = Date.now();
+    expect((await Promise.all(stalls)).map((a) => a.kind)).toEqual(['no-response', 'no-response', 'no-response']);
+    expect(Date.now() - again).toBeLessThan(VIEW_RESPONSE_MS + 3000);
+    expect(Date.now() - asked).toBeGreaterThan(VIEW_RESPONSE_MS);
+    expect(shown(await view.read(get('/echo')))).toEqual([200, 'GET /echo']);
+  }, 60_000);
+
+  test('a sandbox whose container stops ends the view with no read to find it, and a read then is refused with the view already ended (codex-4, gemini-1)', async () => {
+    const h = await sandbox(true);
+    const view = await viewed(h);
+    await run('docker', ['kill', h]);
+    await view.ended;
+    expect(await clients(h)).toEqual([]);
+    await expect(view.read(get('/'))).rejects.toThrow(SandboxRefusal);
+  }, 20_000);
+
+  test('a read that finds the sandbox gone is refused only once the view has ended (gemini-1)', async () => {
+    const h = await sandbox(true);
+    const view = await viewed(h);
+    let ended = false;
+    void view.ended.then(() => { ended = true; });
+    await run('docker', ['kill', h]);
+    await expect(view.read(get('/'))).rejects.toThrow(SandboxRefusal);
+    expect(ended).toBe(true);
+  }, 20_000);
 
   test('closing removes the client and leaves the sandbox; a read after it is refused, and a second view opens', async () => {
     const h = await sandbox(true);
