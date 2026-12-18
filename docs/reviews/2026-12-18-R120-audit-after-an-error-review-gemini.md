@@ -1,3 +1,41 @@
+# External review of R120, gemini, 2026-12-18
+
+The external review of R120 (what each audit's tool asks its advisory host
+after an error, a rate limit and a redirect), from the Gemini family. The
+triage of this review and the Codex family's is
+`2026-12-18-R120-audit-after-an-error-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity
+  CLI, signed in to the maintainer's subscription, running
+  `gemini-4-neon-medium` as an agent with no tools and every action denied, in
+  a scratch home that was empty and a scratch work folder holding only the
+  agent definition; the pre-run listing is the manifest's `cleanRoom`.
+  `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. The
+  model name is the one the CLI's own stream gave, checked by the runner
+  against the model asked for, not a name Google's API service reported.
+- **Cross-family agreement:** gemini-5 pairs with codex-3. Raised by gemini
+  alone: gemini-1, gemini-2, gemini-3, gemini-4, gemini-6, gemini-7.
+- **Date:** 2026-12-18
+- **Bundle:** `2026-12-18-R120-audit-after-an-error-review-bundle.txt`, SHA-256
+  `083981145937fdee7bb64fc27a30df8b0ef878259564f46ab1918849480f03c9` (the
+  manifest's `bundleSha256`), base `7ae930cf` (`reviewed/R116`), head
+  `1cca211b` (the unit branch when the review was requested). It held every
+  changed file outside `docs/decisions/`, `docs/reviews/` and `docs/plan/`:
+  new files whole, modified files as function-context diffs. Prompt:
+  `2026-12-18-R120-audit-after-an-error-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context
+  and made no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** findings answer items 1 and 5; items 2, 3 and 4
+  are answered by saying none was found, with what was looked at; item 6
+  named three sound mechanisms; item 7 called the framing right and said the
+  question of what harmless change would fail the run matters as much.
+- **Citations:** line numbers are positions in the bundle, hints and not
+  repository locations; each was located in the code at triage.
+
+---
+
 reviewed/R116
 1cca211b
 packages/conformance/src/registry/i5.ts

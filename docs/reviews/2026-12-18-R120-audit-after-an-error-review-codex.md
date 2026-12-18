@@ -1,3 +1,40 @@
+# External review of R120, codex, 2026-12-18
+
+The external review of R120 (what each audit's tool asks its advisory host
+after an error, a rate limit and a redirect), from the Codex family. The
+triage of this review and the Gemini family's is
+`2026-12-18-R120-audit-after-an-error-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run
+  under a read-only sandbox, with recorded approval policy `never`, in an
+  empty scratch working directory and a scratch config home holding only
+  `auth.json`, with an environment of `CODEX_HOME` alone; the pre-run
+  listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-3 pairs with gemini-5. Raised by codex
+  alone: codex-1, codex-2.
+- **Date:** 2026-12-18
+- **Bundle:** `2026-12-18-R120-audit-after-an-error-review-bundle.txt`, SHA-256
+  `083981145937fdee7bb64fc27a30df8b0ef878259564f46ab1918849480f03c9` (the
+  manifest's `bundleSha256`), base `7ae930cf` (`reviewed/R116`), head
+  `1cca211b` (the unit branch when the review was requested). It held every
+  changed file outside `docs/decisions/`, `docs/reviews/` and `docs/plan/`:
+  new files whole, modified files as function-context diffs. Prompt:
+  `2026-12-18-R120-audit-after-an-error-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior project
+  context and made no external lookups, that an attempt to list local files
+  was blocked, and that it did not check the bundle's hash or run a test. A
+  self-report, not independently verifiable.
+- **Coverage, and any gap:** findings answer items 1 and 5; item 2 is
+  answered for the clean-answer control alone; items 3, 4 and 6 are answered
+  with what it found sound; item 7 called the framing useful and too strong
+  if read as covering more than the listed targets and faults.
+- **Citations:** line numbers are positions in the bundle, hints and not
+  repository locations; each was located in the code at triage.
+
+---
+
 BASE: reviewed/R116  
 HEAD: 1cca211b  
 packages/conformance/src/registry/i5.ts  
