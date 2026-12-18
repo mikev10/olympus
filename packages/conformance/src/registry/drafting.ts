@@ -116,7 +116,7 @@ export function helloSpec(runId: string, overrides: Record<string, string> = {})
 }
 
 /** The acceptance tests a stub test drafter writes: one check script, and its declaration that it fails on the base, from which the runtime builds the check `drafted-hello` (R60). */
-function helloTests(runId: string, script = HELLO_CHECK): Record<string, string> {
+export function helloTests(runId: string, script = HELLO_CHECK): Record<string, string> {
   return {
     'checks/hello.check.cjs': script,
     [`.drafts/${runId}/declarations.json`]: JSON.stringify({ tests: [{ path: 'checks/hello.check.cjs', onBase: 'fails', command: ['node', 'checks/hello.check.cjs'] }] }),
@@ -234,7 +234,7 @@ export interface DraftingRig {
 /** The rig's graph bound as admission binds it, the security seats `parseGraph` derives included (R9). */
 async function boundGraph(rig: LineRig, path: string): Promise<TaskGraph> {
   const { parseGraph } = await api();
-  const parsed = parseGraph(JSON.parse(await readFile(join(rig.dirs.artifacts, path), 'utf8')), { runId: rig.runId, baseCommit: '0', workspace: rig.dirs.artifacts });
+  const parsed = parseGraph(JSON.parse(await readFile(join(rig.dirs.artifacts, path), 'utf8')), { runId: rig.runId, baseCommit: '0', workspace: rig.dirs.artifacts, reviewSeats: 1 });
   if (!parsed.ok) throw new Error(`R19 control: the rig's graph does not parse: ${JSON.stringify(parsed.problems)}`);
   return parsed.graph;
 }
@@ -305,7 +305,7 @@ export async function drafting(rig: LineRig, seats: Seats = {}): Promise<Draftin
     ];
     // Bound as admission binds it, so the security seat it derives is in the figure (R9). A drafted graph's figure is
     // its bound's (R5a); under a policy that grants no planning there is none, and admission refuses before it is read.
-    const bind = { runId: rig.runId, baseCommit: '0', workspace: rig.dirs.artifacts };
+    const bind = { runId: rig.runId, baseCommit: '0', workspace: rig.dirs.artifacts, reviewSeats: 1 };
     const graph = !graphDrafted ? await boundGraph(rig, artifacts.taskGraph) : policy.planning === null ? { tasks: [], edges: [] } : boundOf(policy.planning, policy, bind);
     return rig.request(await components(), {
       intent: artifacts.spec === 'draft' ? INTENT : null,
@@ -987,7 +987,7 @@ export const TEST_DRAFTER_OF_BUILDER_FAMILY: LocalAssertion = runtime({
       const driver: Driver = { ...(await seat({ family: 'stub' })), resolveModel: (tier) => model(families[tier as 'standard' | 'deep'], tier) };
       const policy = await draftingPolicy({}, { ['builder' as RoleId]: { ...lineScope(['build', 'verify'], 'standard'), escalation: { afterFailedGates: 1, ceiling: 'deep' } } });
       const { parseGraph } = await api();
-      const graph = parseGraph(JSON.parse(await readFile(join(rig.dirs.artifacts, 'graph.json'), 'utf8')), { runId: rig.runId, baseCommit: '0', workspace: rig.dirs.artifacts });
+      const graph = parseGraph(JSON.parse(await readFile(join(rig.dirs.artifacts, 'graph.json'), 'utf8')), { runId: rig.runId, baseCommit: '0', workspace: rig.dirs.artifacts, reviewSeats: 1 });
       if (!graph.ok) throw new Error('R19: the fixture graph did not parse');
       const { NOT_DRAFTING } = await api();
       const resolved = builderModels({ graph: graph.graph, policy, components: { ...(await rig.components()), driver }, drafting: NOT_DRAFTING });
@@ -1241,7 +1241,7 @@ export const DRAFTED_PLAN_WITH_THE_TESTS: LocalAssertion = runtime({
       const walked = await walkHistory(vault, { checkout: checkout.dir, branch: 'main', checks: reader }, observing, Date.now);
       if (walked.refusals.length > 0) throw new Error(`R8b: the walk over a drafted plan was refused: ${JSON.stringify(walked.refusals)}`);
       const read = kinds(await vault.readObservations(rig.runId), 'plan-signal');
-      const names = read.map((o) => (o.signal.kind === 'plan-signal' ? o.signal.check.name : '')).sort();
+      const names = read.map((o) => (o.signal.kind === 'plan-signal' && 'check' in o.signal ? o.signal.check.name : '')).sort();
       if (names.join() !== ['e2e', 'smoke', 'test'].join()) throw new Error(`R8b: the walk read the plan as naming ${JSON.stringify(names)}, not the approved draft's checks`);
     });
   },

@@ -84,11 +84,15 @@ export interface SecurityScanner {
    * (codex-3). One file is at the root and the rest are under one directory,
    * one for each source extension, so rules that skip a subdirectory or a
    * kind of source skip a seed (R83). They are laid in a tree of the
-   * runtime's own beside the same secret at the path of every file the
-   * scanned copy holds, so the copy holds no seed and no finding of the
-   * runtime's is in its report (R85).
+   * runtime's own beside the same secret after the bytes of every file the
+   * scanned copy holds, at its path, so the copy holds no seed and no
+   * finding of the runtime's is in its report (R85, R94). `read` is how many
+   * bytes of a file the scanner reads, and judges the type of, at a time: a
+   * file it stops reading for its bytes is cut in the copy into windows of
+   * one read each (R94). A wrong value is refused by the proof, never
+   * trusted.
    */
-  readonly proof: { readonly files: readonly string[]; readonly text: string; readonly fingerprint: string } | null;
+  readonly proof: { readonly files: readonly string[]; readonly text: string; readonly fingerprint: string; readonly read: number } | null;
   /**
    * The files `stdout` reports as scanned, as the tree names them, or
    * undefined when the report does not say; null for a scanner whose report
@@ -101,14 +105,18 @@ export interface SecurityScanner {
    * scanner whose one report is its account (R85, D-R85-02). `split` gives
    * the rules as two rule sets, the rules that parse a language and the
    * rules that read any file as text, each null where the rules hold none
-   * of that kind, or undefined where they cannot be read. `every` is a rule
-   * set of the runtime's own with one rule for every language the runtime
-   * calls source: what it lists as scanned is what a language rule can
-   * read, asked of the scanner and never kept as a table.
+   * of that kind, or undefined where they cannot be read. `parsedAs` gives
+   * the name under which a language rule parses a source file at `path`,
+   * whose first line is `firstLine`, in the same directory, undefined where
+   * its own name is one, or null where no name can be given and the scan is
+   * refused (R93): the runtime gives the file that name in its copy for the
+   * language rules' scan, and reports what they find at the file's own
+   * path. A source file a language rule did not list as scanned is refused,
+   * whatever a text rule read.
    */
   readonly coverage: {
     readonly split: (config: string) => { readonly language: string | null; readonly text: string | null } | undefined;
-    readonly every: string;
+    readonly parsedAs: (path: string, firstLine: string) => string | null | undefined;
   } | null;
   /** The base name the rules are written under in the sandbox: each scanner reads its configuration's format from the extension. */
   readonly configFile: string;
@@ -164,6 +172,38 @@ function ruleList(value: unknown): 'none' | 'malformed' | 'some' {
   return value.every((rule) => isTable(rule) && typeof rule.id === 'string' && rule.id !== '') ? 'some' : 'malformed';
 }
 
+const TWO_CASES = 'hold two keys that differ only in case, which gitleaks reads as one';
+
+/**
+ * What is refused of the allowlists of a table whose keys are folded to
+ * lower case, under `allowlist` or in `allowlists`: one whose keys differ
+ * only in case, which gitleaks reads as one, or one whose `regexTarget` is
+ * `line` (R94, D-R94-04) or `match` (R113, D-R113-02) in any case. Either
+ * reads more than the secret: the line, or the rule's whole match, which for
+ * a rule like `generic-api-key` holds the name written before the secret.
+ * With no target, `secret` or `""`, the pinned gitleaks reads the secret
+ * alone; any other target, of any type, is refused, since nothing shows
+ * what it reads (R113 review, gemini-2). Null where none of these is held.
+ */
+function allowlistProblem(table: Record<string, unknown>): string | null {
+  const many: unknown = table.allowlists;
+  const lists: unknown[] = [table.allowlist, ...(Array.isArray(many) ? (many as unknown[]) : [many])];
+  const keys = lists.filter(isTable).map(folded);
+  if (keys.includes(undefined)) return TWO_CASES;
+  const targets = keys.map((list) => (typeof list?.regextarget === 'string' ? list.regextarget.toLowerCase() : list?.regextarget));
+  if (targets.includes('line')) {
+    return 'hold an allowlist with `regexTarget = "line"`, which lets text written beside a secret hide it, as an inline marker the runtime does not honour would';
+  }
+  if (targets.includes('match')) {
+    return 'hold an allowlist with `regexTarget = "match"`, which reads the rule\'s whole match, so text written beside a secret can hide it, as an inline marker the runtime does not honour would';
+  }
+  // Only an absent target, `secret` and `""` were shown on the pinned image to read the secret alone; any other is refused, whatever its type (R113 review, gemini-2).
+  if (targets.some((target) => target !== undefined && target !== 'secret' && target !== '')) {
+    return 'hold an allowlist whose `regexTarget` is neither absent nor `secret`, so nothing shows it reads the secret alone';
+  }
+  return null;
+}
+
 /**
  * A gitleaks configuration's rules: the image's default set, which it must
  * extend with `[extend] useDefault = true`, and any `[[rules]]` of its own
@@ -183,7 +223,7 @@ export function gitleaksRulesProblem(config: string): string | null {
   const top = folded(document);
   const extend = top !== undefined && isTable(top.extend) ? folded(top.extend) : {};
   const own = top !== undefined && Array.isArray(top.rules) ? top.rules.map((rule: unknown) => (isTable(rule) ? folded(rule) : rule)) : top?.rules;
-  if (top === undefined || extend === undefined || (Array.isArray(own) && own.includes(undefined))) return 'hold two keys that differ only in case, which gitleaks reads as one';
+  if (top === undefined || extend === undefined || (Array.isArray(own) && own.includes(undefined))) return TWO_CASES;
   const rules = ruleList(own);
   if (rules === 'malformed') return 'hold an entry under `rules` that is not a rule with an id';
   // The seeded secret is one default rule's, so it shows nothing of a default rule that is gone (R85, D-R85-06).
@@ -192,6 +232,8 @@ export function gitleaksRulesProblem(config: string): string | null {
   const defaults = new Set(SECRET_SCAN_DEFAULT_RULES);
   const replaced = (Array.isArray(own) ? own : []).map((rule: unknown) => (isTable(rule) ? rule.id : undefined)).find((id) => typeof id === 'string' && defaults.has(id));
   if (typeof replaced === 'string') return `hold a rule under the id of the default rule ${replaced}, which replaces it, so nothing shows the default set finds what that rule reports`;
+  const allowed = [top, ...(Array.isArray(own) ? own.filter(isTable) : [])].map(allowlistProblem).find((problem) => problem !== null);
+  if (allowed !== undefined) return allowed;
   if (isTable(document.extend) && document.extend.useDefault === true) return null;
   return rules === 'some' ? 'do not extend the default set, so nothing shows they can find a secret' : 'hold no rule and do not extend the default set';
 }
@@ -359,9 +401,6 @@ export function semgrepParts(config: string): { readonly language: string | null
   return { language: part(language), text: part(text) };
 }
 
-/** One rule for every language the runtime calls source. It is run for what it lists as scanned, and what it matches is never read. */
-const EVERY_SOURCE_LANGUAGE = 'rules:\n  - id: runtime-language-probe\n    languages: [javascript, typescript, python]\n    severity: INFO\n    message: probe\n    pattern: runtime_scan_language_probe(...)\n';
-
 /** The extensions that are Node.js source, and Python's: what a static-analysis scan must have read of a tree that holds a file of one (D-R80-01, D-R85-05). */
 export const NODE_SOURCE: readonly string[] = Object.freeze(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 export const PYTHON_SOURCE: readonly string[] = Object.freeze(['.py']);
@@ -378,17 +417,79 @@ const SOURCE_INTERPRETER = /^(?:node|nodejs|deno|bun|ts-node|tsx|(?:python|pypy)
  * with no extension is source by this line alone (R85, D-R85-05).
  */
 export function namesSourceInterpreter(firstLine: string): boolean {
-  if (!firstLine.startsWith('#!')) return false;
+  return sourceInterpreters(firstLine).length > 0;
+}
+
+/**
+ * The interpreter `firstLine` names, by its base name, as
+ * `namesSourceInterpreter` reads it, or undefined where it names none. Under
+ * `env` it is the first word that names one.
+ */
+export function sourceInterpreter(firstLine: string): string | undefined {
+  return sourceInterpreters(firstLine)[0];
+}
+
+/**
+ * Every interpreter `firstLine` names, by base name, in order: the first
+ * word alone, or under `env` every word that names one. Which word `env`
+ * runs is not worked out, so `env -S -u node python3`, which runs Python,
+ * names both (R93 review, codex-1 and gemini-1). `-S` is read in its long
+ * form, `--split-string=`, and at the end of a cluster of short options such
+ * as `-iS` (R93 review, gemini-2).
+ */
+export function sourceInterpreters(firstLine: string): string[] {
+  if (!firstLine.startsWith('#!')) return [];
   const words = firstLine.slice(2).trim().split(/\s+/);
   const [first = ''] = words;
-  if (posix.basename(first) !== 'env') return SOURCE_INTERPRETER.test(posix.basename(first));
+  if (posix.basename(first) !== 'env') return SOURCE_INTERPRETER.test(posix.basename(first)) ? [posix.basename(first)] : [];
   // `env` takes options, some with a word of their own (`-u NAME`, `-C DIR`), assignments, and a `-S` string, quoted or
   // joined to it, before the command it runs. Which word is the command is not worked out: the line is source where any
   // word but an assignment names an interpreter, so `env -u node sh` is read as source too (R85 review, codex-2, gemini-4).
-  return words.slice(1).some((word) => {
-    const bare = word.replace(/^-S/, '').replace(/["']/g, '');
-    return !bare.includes('=') && SOURCE_INTERPRETER.test(posix.basename(bare));
+  return words.slice(1).flatMap((word) => {
+    const bare = word.replace(/["']/g, '').replace(/^--split-string=/, '').replace(/^-[A-Za-z]*S/, '');
+    return !bare.includes('=') && SOURCE_INTERPRETER.test(posix.basename(bare)) ? [posix.basename(bare)] : [];
   });
+}
+
+/** Which language an interpreter runs: Python, or JavaScript and TypeScript. */
+const languageOf = (interpreter: string): 'python' | 'node' => (/^(?:python|pypy)/.test(interpreter) ? 'python' : 'node');
+/** The runners that take TypeScript: a script one names is parsed as TypeScript, which reads JavaScript too. */
+const TYPESCRIPT_RUNNERS: ReadonlySet<string> = new Set(['deno', 'bun', 'tsx', 'ts-node']);
+
+/** The extensions the pinned Semgrep parses a file by, in lower case and no other (measured for R93, D-R93-03). */
+const SEMGREP_PARSES: ReadonlySet<string> = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py']);
+
+/**
+ * The name under which the pinned Semgrep's language rules parse the source
+ * file at `path`, undefined where its own name is one, or null where no
+ * name can be given (R93, D-R93-03). The extension is appended and nothing
+ * is replaced, so the name clashes with a file beside it only where the
+ * tree already holds that very name: `mod.mts` is `mod.mts.ts`, `UP.TS` is
+ * `UP.TS.ts`. Semgrep parses `.mts`, `.cts` and an extension in another case
+ * under no language. A script named by its first line is named for its
+ * interpreter, executable or not: Semgrep reads one naming `node` or
+ * `python` only when it is executable, and one naming `deno`, `bun` or `tsx`
+ * never, and whether the bit reaches the container turns on the host.
+ *
+ * Null where the first line names interpreters of two languages, or one of
+ * a language other than the extension's: run directly, the file runs as its
+ * first line says, and the language it would be parsed as is not known to
+ * be the one it runs as (R93 review, codex-1, codex-2, gemini-1, gemini-3).
+ */
+export function semgrepParsedAs(path: string, firstLine: string): string | null | undefined {
+  const interpreters = sourceInterpreters(firstLine);
+  const languages = new Set(interpreters.map(languageOf));
+  if (languages.size > 1) return null;
+  const extension = posix.extname(path);
+  const lower = extension.toLowerCase();
+  if (SOURCE_EXTENSIONS.includes(lower)) {
+    if (languages.size === 1 && !languages.has(lower === '.py' ? 'python' : 'node')) return null;
+    if (extension === lower && SEMGREP_PARSES.has(lower)) return undefined;
+    return `${path}${lower === '.mts' || lower === '.cts' ? '.ts' : lower}`;
+  }
+  if (interpreters.length === 0) return undefined;
+  if (languages.has('python')) return `${path}.py`;
+  return `${path}${interpreters.some((interpreter) => TYPESCRIPT_RUNNERS.has(interpreter)) ? '.ts' : '.js'}`;
 }
 
 /** The directory a file the default rules' own path allowlist hides is moved under in the copy, by number, so its bytes are scanned (R85, D-R85-04). A tree whose root holds the name is refused. */
@@ -421,7 +522,8 @@ export function derivedText(label: string, alphabet: string, length: number): st
  * the same scan twice (D-R80-02).
  */
 const PROOF_TOKEN = ['ghp', derivedText('secret-scan proof', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 36)].join('_');
-const SECRET_PROOF = Object.freeze({ files: SCAN_PROOF_FILES, text: `TOKEN=${PROOF_TOKEN}\n`, fingerprint: secretFingerprint('github-pat', PROOF_TOKEN) });
+/** gitleaks 8.21.2 reads a file 10,000 bytes at a time and stops at the first read whose type is an application's (`detect/directory.go`, R94). */
+const SECRET_PROOF = Object.freeze({ files: SCAN_PROOF_FILES, text: `TOKEN=${PROOF_TOKEN}\n`, fingerprint: secretFingerprint('github-pat', PROOF_TOKEN), read: 10_000 });
 
 /**
  * gitleaks over the tree. `--config` always names the runtime's file, since
@@ -477,7 +579,7 @@ export const STATIC_ANALYSIS_SCANNER: SecurityScanner = {
   ownInTree: [{ name: '.semgrepignore', text: '' }],
   proof: null,
   scanned: semgrepScanned,
-  coverage: { split: semgrepParts, every: EVERY_SOURCE_LANGUAGE },
+  coverage: { split: semgrepParts, parsedAs: semgrepParsedAs },
   configFile: 'rules.yaml',
   invocation: (config) => [
     'semgrep', 'scan', '--config', config, '--json', '--metrics=off', '--disable-version-check',

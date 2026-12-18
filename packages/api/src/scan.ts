@@ -4,8 +4,9 @@
  * The line runs every security check through it, at the base and at
  * `verify`, and records the egress it returns.
  */
-import { cp, mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, extname, join, relative, sep } from 'node:path';
+import { constants } from 'node:fs';
+import { chmod, cp, lstat, mkdir, open, readdir, readlink, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { namesSourceInterpreter, SCAN_SET_ASIDE_DIR, SOURCE_EXTENSIONS, type ScannedSecret, type SecurityScanner } from '@olympus-ai/adapters';
 import type { CheckResult, Finding, SecurityCheckSpec } from '@olympus-ai/integrity';
 import type { EgressLog, ExecResult, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
@@ -50,6 +51,102 @@ function describe(error: unknown): string {
   return typeof error === 'string' ? error : 'unknown error';
 }
 
+/** An error's code where the file system gave one, which names no path of the host's, or else its message. */
+function codeOf(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') return error.code;
+  return describe(error);
+}
+
+/**
+ * A change to the copy that the file system refused (R95, #376): the path
+ * in the copy, from its root, and why. A scan returns it as a refusal and
+ * never throws it: a copy that could not be changed was not scanned as it
+ * must be (I5).
+ */
+class CopyRefused extends Error {
+  readonly reason: string;
+  constructor(tree: string, path: string, error: unknown) {
+    const name = relative(tree, path).split(sep).join('/');
+    const reason = `its copy of the tree could not be changed at ${name === '' ? '.' : name}: ${codeOf(error)}`;
+    super(reason);
+    this.reason = reason;
+  }
+}
+
+/**
+ * Why the copy of `tree` could not be made (R95 review, codex-1): the path
+ * the file system refused, from the tree's root, where it named one inside
+ * the tree, and its code. A file or directory the runtime cannot read stops
+ * the copy, and the scan cannot show what it holds (I5).
+ */
+function notCopied(tree: string, error: unknown): string {
+  const path = typeof error === 'object' && error !== null && 'path' in error && typeof error.path === 'string' ? relative(tree, error.path) : undefined;
+  const inside = path !== undefined && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+  const name = inside ? path.split(sep).join('/') : undefined;
+  return `its copy of the tree could not be made${name === undefined ? '' : ` at ${name === '' ? '.' : name}`}: ${codeOf(error)}`;
+}
+
+/** Makes one change to the copy at `tree`, at `path`, or throws `CopyRefused` naming it. */
+async function changing<T>(tree: string, path: string, change: () => Promise<T>): Promise<T> {
+  try {
+    return await change();
+  } catch (error) {
+    throw new CopyRefused(tree, path, error);
+  }
+}
+
+/** The owner's read, write and search bits, which a rename, a write and an unlink in a directory need. */
+const OWNED = 0o700;
+
+/**
+ * Gives the owner read, write and search on every directory under `root`,
+ * itself included, never following a link (R95, D-R95-02). `fs.cp` gives
+ * a directory of the copy the mode of the tree's own, so a directory the
+ * tree holds read-only is read-only in the copy, and the runtime could not
+ * set aside, move, or write anything in it, nor remove it after. A file's
+ * mode is left: a rename or an unlink is governed by its directory's. The
+ * scanner reads the copy through a read-only mount, so the bit changes
+ * nothing it sees. With `strict`, a directory whose mode cannot be set is
+ * `CopyRefused`; without it, it is passed over, for a removal to report.
+ */
+async function ownDirectories(root: string, strict: boolean): Promise<void> {
+  const visit = async (dir: string): Promise<void> => {
+    const { mode } = await lstat(dir);
+    if ((mode & OWNED) !== OWNED) {
+      try {
+        await changing(root, dir, () => chmod(dir, (mode & 0o7777) | OWNED));
+      } catch (error) {
+        if (strict) throw error;
+        return;
+      }
+    }
+    for (const entry of await readdir(dir, { withFileTypes: true })) if (entry.isDirectory()) await visit(join(dir, entry.name));
+  };
+  await visit(root);
+}
+
+/**
+ * Removes a scan's scratch directory whatever the modes inside it (R95): a
+ * removal refused is tried again once every directory under it is the
+ * runtime's to change. One still refused is thrown, naming the directory: a
+ * removal that fails is not silent, and the scan has no outcome to return
+ * in its place.
+ */
+async function removeScratch(dir: string): Promise<void> {
+  try {
+    await rm(dir, { recursive: true, force: true });
+    return;
+  } catch {
+    // A directory under it the runtime cannot change, such as one an earlier scan copied read-only: made the runtime's below.
+  }
+  try {
+    await ownDirectories(dir, false);
+    await rm(dir, { recursive: true, force: true });
+  } catch (error) {
+    throw new Error(`scan: the scratch directory ${dir} could not be removed: ${codeOf(error)}`, { cause: error });
+  }
+}
+
 /** What an entry the scanner would read as its own configuration is renamed to in the copy. */
 export const SET_ASIDE_SUFFIX = '.scan-set-aside';
 
@@ -71,7 +168,8 @@ async function setAsideNamed(root: string, names: readonly string[]): Promise<st
       let path = join(dir, entry.name);
       if (wanted.has(entry.name.toLowerCase())) {
         if (present.has(`${entry.name}${SET_ASIDE_SUFFIX}`.toLowerCase())) return path;
-        await rename(path, `${path}${SET_ASIDE_SUFFIX}`);
+        const from = path;
+        await changing(root, from, () => rename(from, `${from}${SET_ASIDE_SUFFIX}`));
         path = `${path}${SET_ASIDE_SUFFIX}`;
       }
       if (entry.isDirectory()) {
@@ -166,14 +264,164 @@ async function rootClash(tree: string, paths: readonly string[]): Promise<string
   return [...new Set(paths.map((path) => path.split('/')[0] ?? path))].find((name) => held.has(name.toLowerCase()));
 }
 
-/** A tree of the runtime's own at `root` holding `text` at each of `paths`. */
-async function layProof(root: string, paths: readonly string[], text: string): Promise<void> {
+/**
+ * A tree of the runtime's own at `root`: at each of `seeds`, `text`; at each
+ * path of `copies`, the bytes of the file it names, then a newline and
+ * `text` twice (R94, D-R94-02). A scanner that stops reading the file
+ * anywhere in its bytes stops before the secret, and of two copies a read
+ * boundary can split only one. Each file is the runtime's own, written
+ * whatever the mode of the file it copies.
+ *
+ * Returns the first line of each file at which the secret is the proof's: a
+ * file's own bytes can hold the secret too, and are not the proof (R94).
+ */
+async function layProof(root: string, seeds: readonly string[], copies: ReadonlyArray<readonly [string, string]>, text: string): Promise<Map<string, number>> {
   await rm(root, { recursive: true, force: true });
   await mkdir(root, { recursive: true });
-  for (const file of paths) {
+  const place = async (file: string): Promise<string> => {
     const path = join(root, ...file.split('/'));
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, text, { flag: 'wx' });
+    return path;
+  };
+  const tails = new Map<string, number>();
+  for (const file of seeds) {
+    await writeFile(await place(file), text, { flag: 'wx' });
+    tails.set(file, 1);
+  }
+  for (const [file, from] of copies) {
+    const source = await open(from, 'r');
+    const copy = await open(await place(file), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+    try {
+      const buffer = Buffer.alloc(64 * 1024);
+      let newlines = 0;
+      for (;;) {
+        const { bytesRead } = await source.read(buffer, 0, buffer.length, null);
+        if (bytesRead === 0) break;
+        const bytes = buffer.subarray(0, bytesRead);
+        newlines += bytes.reduce((count, byte) => count + (byte === 0x0a ? 1 : 0), 0);
+        await copy.write(bytes);
+      }
+      await copy.write(`\n${text}${text}`);
+      // The file's own bytes end on line newlines + 1, which the newline before the proof closes.
+      tails.set(file, newlines + 2);
+    } finally {
+      await Promise.all([source.close(), copy.close()]);
+    }
+  }
+  return tails;
+}
+
+/**
+ * Where a file the copy holds under a name of the runtime's came from: its
+ * own path, the lines to add to a finding's line in it, whether it is a
+ * window of the file, whose first line is the runtime's newline, and whether
+ * it is a piece of the file's second reading, which is laid as a window is
+ * (R112).
+ */
+interface Placed {
+  readonly path: string;
+  readonly lines: number;
+  readonly window: boolean;
+  readonly second: boolean;
+}
+
+/** A file the copy holds as the tree's own, read from its first byte. */
+const readWhole = (path: string): Placed => ({ path, lines: 0, window: false, second: false });
+
+/** `index` as the six digits a name the runtime gives in `SCAN_SET_ASIDE_DIR` carries. */
+const numbered = (index: number): string => String(index).padStart(6, '0');
+
+/**
+ * Cuts the file at `name` in the copy at `tree` into windows of `read`
+ * bytes, each a newline and the next `read - 1` bytes of the file, named
+ * after it and laid beside it (R94, D-R94-03). A window is one read of the
+ * scanner, and its first byte is no type's. The file stays, so what the
+ * scanner's own reads of it find is not lost at a window's edge. An empty
+ * file is one window.
+ * Returns each window's name with the newlines of the file before it.
+ */
+async function windowsOf(tree: string, name: string, read: number): Promise<Array<readonly [string, number]>> {
+  const from = join(tree, ...name.split('/'));
+  const windows: Array<readonly [string, number]> = [];
+  const file = await open(from, 'r');
+  try {
+    const buffer = Buffer.alloc(read - 1);
+    let newlines = 0;
+    for (;;) {
+      let filled = 0;
+      for (;;) {
+        const { bytesRead } = await file.read(buffer, filled, buffer.length - filled, null);
+        if (bytesRead === 0) break;
+        filled += bytesRead;
+        if (filled === buffer.length) break;
+      }
+      if (filled === 0 && windows.length > 0) break;
+      const window = `${name}.${numbered(windows.length)}`;
+      const bytes = buffer.subarray(0, filled);
+      const to = join(tree, ...window.split('/'));
+      await changing(tree, to, () => writeFile(to, Buffer.concat([Buffer.from('\n'), bytes]), { flag: 'wx' }));
+      windows.push([window, newlines]);
+      newlines += bytes.reduce((count, byte) => count + (byte === 0x0a ? 1 : 0), 0);
+      if (filled < buffer.length) break;
+    }
+  } finally {
+    await file.close();
+  }
+  return windows;
+}
+
+/** How many newlines `bytes` holds. */
+const newlinesIn = (bytes: Buffer): number => bytes.reduce((count, byte) => count + (byte === 0x0a ? 1 : 0), 0);
+
+/**
+ * The second reading of the file at `name` in the copy at `tree` (R112,
+ * D-R112-02). The scanner matches each of its reads on its own, so a secret
+ * across the end of one is whole in neither. For each boundary of the file's
+ * first reading, every `step` bytes, a piece of one read is laid under
+ * `SCAN_SET_ASIDE_DIR` at the name `next` gives: a newline, the
+ * `(read - 1) / 2` bytes before the boundary, rounded down, and the bytes
+ * after it to one read. A match of up to that many bytes and one that
+ * crosses a boundary is whole in the piece across it. A file of one read or
+ * less has no boundary and no piece.
+ * Returns each piece's name with the newlines of the file before it.
+ */
+async function piecesOf(tree: string, name: string, step: number, read: number, next: () => string): Promise<Array<readonly [string, number]>> {
+  const file = await open(join(tree, ...name.split('/')), 'r');
+  try {
+    const { size } = await file.stat();
+    const bytesAt = async (position: number, length: number): Promise<Buffer> => {
+      const buffer = Buffer.alloc(length);
+      let filled = 0;
+      while (filled < length) {
+        const { bytesRead } = await file.read(buffer, filled, length - filled, position + filled);
+        if (bytesRead === 0) break;
+        filled += bytesRead;
+      }
+      return buffer.subarray(0, filled);
+    };
+    const before = Math.floor((read - 1) / 2);
+    const pieces: Array<readonly [string, number]> = [];
+    let newlines = 0;
+    let counted = 0;
+    for (let boundary = step; boundary < size; boundary += step) {
+      const start = boundary - before;
+      // Pieces follow one another, so the newlines before each are counted once.
+      while (counted < start) {
+        const bytes = await bytesAt(counted, Math.min(64 * 1024, start - counted));
+        if (bytes.length === 0) break;
+        newlines += newlinesIn(bytes);
+        counted += bytes.length;
+      }
+      const piece = next();
+      const to = join(tree, ...piece.split('/'));
+      const bytes = await bytesAt(start, Math.min(size, start + read - 1) - start);
+      await changing(tree, dirname(to), () => mkdir(dirname(to), { recursive: true }));
+      await changing(tree, to, () => writeFile(to, Buffer.concat([Buffer.from('\n'), bytes]), { flag: 'wx' }));
+      pieces.push([piece, newlines]);
+    }
+    return pieces;
+  } finally {
+    await file.close();
   }
 }
 
@@ -275,9 +523,42 @@ function reported(scanner: SecurityScanner, exec: ExecResult): Finding[] | null 
   return scanner.completed.includes(exec.exitCode) ? scanner.parse(exec.stdout) ?? null : null;
 }
 
-/** The paths at which `findings` hold the proof's own finding. */
-function provedAt(findings: readonly Finding[], proof: Proof): Set<string> {
-  return new Set(findings.filter((f) => f.fingerprint === proof.fingerprint).map((f) => f.location.path));
+/**
+ * `findings` at the path and line of the file each came from (`placed`). A
+ * window's finding on its first line, the runtime's newline, is on the
+ * file's first line in the window. A file is read three ways: by its own
+ * reads, in R94's windows, and in the pieces of its second reading (R112).
+ * A finding at one path, line and fingerprint is reported as many times as
+ * the one reading that found it most often found it, and never once for
+ * each reading (D-R112-03).
+ */
+function ownFindings(findings: readonly Finding[], placed: ReadonlyMap<string, Placed>): Finding[] {
+  const key = (f: Finding): string => JSON.stringify([f.location.path, f.location.line, f.fingerprint]);
+  const mapped = findings.map((f) => {
+    const own = placed.get(f.location.path);
+    if (own === undefined) return { finding: f, reading: 0 };
+    const line = own.lines + (own.window ? Math.max(f.location.line, 2) : f.location.line);
+    return { finding: { ...f, location: { path: own.path, line } }, reading: own.second ? 2 : own.window ? 1 : 0 };
+  });
+  const kept = new Set<number>();
+  const reported = new Map<string, number>();
+  for (const reading of [0, 1, 2]) {
+    // Within a reading every finding is its own; past the readings before it, only what one of them did not already report.
+    const seen = new Map<string, number>();
+    for (const [index, { finding }] of mapped.entries()) {
+      if (mapped[index]?.reading !== reading) continue;
+      const count = (seen.get(key(finding)) ?? 0) + 1;
+      seen.set(key(finding), count);
+      if (count > (reported.get(key(finding)) ?? 0)) kept.add(index);
+    }
+    for (const [found, count] of seen) reported.set(found, Math.max(count, reported.get(found) ?? 0));
+  }
+  return mapped.filter((_, index) => kept.has(index)).map(({ finding }) => finding);
+}
+
+/** The paths at which `findings` hold the proof's own finding, at or past the line `tails` gives the runtime's secret in each. */
+function provedAt(findings: readonly Finding[], proof: Proof, tails: ReadonlyMap<string, number>): Set<string> {
+  return new Set(findings.filter((f) => f.fingerprint === proof.fingerprint && f.location.line >= (tails.get(f.location.path) ?? Infinity)).map((f) => f.location.path));
 }
 
 /**
@@ -294,49 +575,122 @@ function provedAt(findings: readonly Finding[], proof: Proof): Set<string> {
  * name included, and the scan is refused naming the file: a scan that read
  * part of the tree cannot show the rest holds no secret (I5).
  *
- * Returns the refusal, or the files it moved, by the name each now has.
+ * The proof at each path is the file's own bytes with the secret after
+ * them, so a file the scanner stops reading for its bytes does not report
+ * it (R94, D-R94-02). The scanner's type check does not read the rules, so
+ * each such file is among those the default rules' proof moved aside; one
+ * the pinned rules' proof does not reach is cut into windows the scanner
+ * reads (`windowsOf`) and proved again, and a window still not read is
+ * refused naming the file. A link's target text, which git stores as its
+ * content and the scanner never reads, is written first as a file of the
+ * runtime's naming, and proved and scanned as any file is.
+ *
+ * Once every file is read whole or in windows, each boundary between two
+ * of those reads gets a piece of one read across it (`piecesOf`), proved in
+ * a probe of its own, so a secret the scanner's reads split is whole in a
+ * read it makes (R112). A piece not read is refused naming its file.
+ *
+ * Returns the refusal, or every file the runtime named, by the name each
+ * now has, with where it came from.
  */
-async function proveEveryPath(runs: Runs, options: Pick<ScanOptions, 'scratch' | 'scanner'>, proof: Proof, rules: string): Promise<{ readonly refused: string } | { readonly aside: ReadonlyMap<string, string> }> {
+async function proveEveryPath(runs: Runs, options: Pick<ScanOptions, 'scratch' | 'scanner'>, proof: Proof, rules: string): Promise<{ readonly refused: string } | { readonly placed: ReadonlyMap<string, Placed> }> {
   const { scratch, scanner } = options;
-  const lay = async (name: string, paths: readonly string[]): Promise<string> => {
+  const at = (path: string): string => join(scratch.tree, ...path.split('/'));
+  const probe = async (name: string, paths: readonly string[], under: string): Promise<{ readonly refused: string } | { readonly findings: Finding[]; readonly proved: Set<string> }> => {
     const root = join(scratch.dir, name);
-    await layProof(root, [...paths, ...proof.files], proof.text);
-    return root;
-  };
-  const probe = async (name: string, paths: readonly string[], under: string): Promise<{ readonly refused: string } | { readonly findings: Finding[] }> => {
-    const ran = await runs.run(await lay(name, paths), under);
+    const tails = await layProof(root, proof.files, paths.map((path) => [path, at(path)] as const), proof.text);
+    const ran = await runs.run(root, under);
     if (!ran.ok) return { refused: ran.reason };
     const findings = reported(scanner, ran.exec);
-    return findings === null ? { refused: `${named(scanner)} wrote no whole report over the runtime's proof (exit ${String(ran.exec.exitCode)}), so nothing shows what it can find` } : { findings };
+    return findings === null ? { refused: `${named(scanner)} wrote no whole report over the runtime's proof (exit ${String(ran.exec.exitCode)}), so nothing shows what it can find` } : { findings, proved: provedAt(findings, proof, tails) };
   };
-  // A link is not listed: the scanner reads a file under its own name, and the copy holds a link as a link.
+  const placed = new Map<string, Placed>();
+  // The copy holds a link as a link, which the scanner does not read; its target text is written beside it (R94).
+  const links = (await entriesOf(scratch.tree)).filter((entry) => entry.link);
+  for (const [index, link] of links.entries()) {
+    const name = `${SCAN_SET_ASIDE_DIR}/link-${numbered(index)}`;
+    await changing(scratch.tree, at(SCAN_SET_ASIDE_DIR), () => mkdir(at(SCAN_SET_ASIDE_DIR), { recursive: true }));
+    const text = await readlink(at(link.path), { encoding: 'buffer' });
+    await changing(scratch.tree, at(name), () => writeFile(at(name), text, { flag: 'wx' }));
+    placed.set(name, readWhole(link.path));
+  }
   let held = (await entriesOf(scratch.tree)).filter((entry) => !entry.link).map((entry) => entry.path);
-  const aside = new Map<string, string>();
   const first = scanner.defaultConfig ?? rules;
   let last = await probe('proof-default', held, first);
   if ('refused' in last) return last;
-  const proved = provedAt(last.findings, proof);
+  const proved = last.proved;
   const hidden = held.filter((path) => !proved.has(path));
+  const moved: string[] = [];
   for (const [index, path] of hidden.entries()) {
-    const name = `${SCAN_SET_ASIDE_DIR}/${String(index).padStart(6, '0')}`;
-    await mkdir(join(scratch.tree, SCAN_SET_ASIDE_DIR), { recursive: true });
-    await rename(join(scratch.tree, ...path.split('/')), join(scratch.tree, ...name.split('/')));
-    aside.set(name, path);
+    const name = `${SCAN_SET_ASIDE_DIR}/${numbered(index)}`;
+    await changing(scratch.tree, at(SCAN_SET_ASIDE_DIR), () => mkdir(at(SCAN_SET_ASIDE_DIR), { recursive: true }));
+    await changing(scratch.tree, at(path), () => rename(at(path), at(name)));
+    placed.set(name, placed.get(path) ?? readWhole(path));
+    placed.delete(path);
+    moved.push(name);
   }
+  const windowed: string[] = [];
   if (hidden.length > 0 || rules !== first) {
-    const moved = new Set(hidden);
-    held = [...held.filter((path) => !moved.has(path)), ...aside.keys()];
+    const gone = new Set(hidden);
+    held = [...held.filter((path) => !gone.has(path)), ...moved];
     last = await probe('proof-pinned', held, rules);
     if ('refused' in last) return last;
+    // A moved file this proof did not reach is hidden by the pinned rules or not read for its bytes; in windows the second ends (D-R94-03).
+    const reached = last.proved;
+    const unread = moved.filter((name) => !reached.has(name));
+    if (unread.length > 0) {
+      const cut = new Set(unread);
+      held = held.filter((path) => !cut.has(path));
+      windowed.push(...unread);
+      for (const name of unread) {
+        // The file stays and is scanned as the scanner reads it; its windows are proved in its place.
+        const own = placed.get(name) ?? readWhole(name);
+        for (const [window, before] of await windowsOf(scratch.tree, name, proof.read)) {
+          // A window's first line is the runtime's newline, so its line n is the file's line n - 1 past the newlines before it.
+          placed.set(window, { path: own.path, lines: own.lines + before - 1, window: true, second: false });
+          held.push(window);
+        }
+      }
+      last = await probe('proof-windows', held, rules);
+      if ('refused' in last) return last;
+    }
   }
-  const unable = unableToFind(scanner, last.findings);
-  if (unable !== undefined) return { refused: unable };
-  const shown = provedAt(last.findings, proof);
-  const unproved = held.filter((path) => !shown.has(path)).map((path) => aside.get(path) ?? path).sort();
-  if (unproved.length > 0) {
-    return { refused: `${named(scanner)} did not report the secret the runtime put at ${String(unproved.length)} of the ${String(held.length)} paths the tree holds, ${unproved[0] ?? ''} among them; a path its rules allow hides each, and a scan that read part of the tree cannot show the rest holds none` };
+  const own = (path: string): string => placed.get(path)?.path ?? path;
+  const unprovedIn = (paths: readonly string[], shown: ReadonlySet<string>, findings: readonly Finding[]): { readonly refused: string } | undefined => {
+    const unable = unableToFind(scanner, findings);
+    if (unable !== undefined) return { refused: unable };
+    const unproved = [...new Set(paths.filter((path) => !shown.has(path)).map(own))].sort();
+    if (unproved.length === 0) return undefined;
+    const count = new Set(held.map(own)).size;
+    return { refused: `${named(scanner)} did not report the secret the runtime put at ${String(unproved.length)} of the ${String(count)} paths the tree holds, ${unproved[0] ?? ''} among them; a path its rules allow hides each, or the scanner does not read its bytes, and a scan that read part of the tree cannot show the rest holds none` };
+  };
+  const unproved = unprovedIn(held, last.proved, last.findings);
+  if (unproved !== undefined) return unproved;
+
+  // The second reading, once the first is settled: a piece across each boundary of every file's reads, or of its windows (R112, D-R112-04).
+  const pieces: string[] = [];
+  let laid = 0;
+  const next = (): string => `${SCAN_SET_ASIDE_DIR}/piece-${numbered(laid++)}`;
+  const firstReadings: ReadonlyArray<readonly [string, number]> = [
+    ...held.filter((path) => placed.get(path)?.window !== true).map((path) => [path, proof.read] as const),
+    // A window is a newline and `read - 1` of the file's bytes, so its boundaries are that far apart.
+    ...windowed.map((name) => [name, proof.read - 1] as const),
+  ];
+  for (const [name, step] of firstReadings) {
+    const from = placed.get(name) ?? readWhole(name);
+    for (const [piece, before] of await piecesOf(scratch.tree, name, step, proof.read, next)) {
+      // A piece's first line is the runtime's newline, as a window's is.
+      placed.set(piece, { path: from.path, lines: from.lines + before - 1, window: true, second: true });
+      pieces.push(piece);
+    }
   }
-  return { aside };
+  if (pieces.length > 0) {
+    const second = await probe('proof-pieces', pieces, rules);
+    if ('refused' in second) return second;
+    const unread = unprovedIn(pieces, second.proved, second.findings);
+    if (unread !== undefined) return unread;
+  }
+  return { placed };
 }
 
 /** A check's result from the runs that made it: the first run's start, the last run's exit, and every run's time and stderr. */
@@ -359,12 +713,14 @@ function resultOf(check: SecurityCheckSpec, ran: ReadonlyArray<Extract<Ran, { ok
 
 /**
  * Why static-analysis reports leave source of the tree uncovered, or
- * undefined where every source file was read by a rule that could (R80, R83,
- * R85, I5). `language` is what the language rules scanned and `text` what
- * the text rules did; `readable` says whether a language rule can read a
- * file, and is asked only of a file the text rules alone read.
+ * undefined where a language rule read every source file (R80, R83, R85,
+ * R93, I5). `language` is what the language rules scanned, by each file's
+ * own path, and `text` what the text rules did. A file the text rules alone
+ * read is refused: each source file is given a name a language rule parses
+ * before the language rules run (`nameForLanguage`), so none is left that
+ * only a text rule can read (D-R93-05).
  */
-async function uncovered(scanner: SecurityScanner, source: readonly string[], language: ReadonlySet<string>, text: ReadonlySet<string>, readable: () => Promise<ReadonlySet<string> | string>): Promise<string | undefined> {
+function uncovered(scanner: SecurityScanner, source: readonly string[], language: ReadonlySet<string>, text: ReadonlySet<string>): string | undefined {
   const unparsed = source.filter((file) => !language.has(file));
   const unread = unparsed.filter((file) => !text.has(file));
   if (unread.length > 0 && unread.length === source.length) {
@@ -374,11 +730,80 @@ async function uncovered(scanner: SecurityScanner, source: readonly string[], la
     return `${named(scanner)} did not scan ${String(unread.length)} of the ${String(source.length)} source files the tree holds, ${unread[0] ?? ''} among them; its rules leave that source unread, and a scan that read part of the tree cannot show the rest holds nothing`;
   }
   if (unparsed.length === 0) return undefined;
-  const can = await readable();
-  if (typeof can === 'string') return can;
-  const held = unparsed.filter((file) => can.has(file));
-  if (held.length === 0) return undefined;
-  return `${named(scanner)} ran no rule of its own language over ${String(held.length)} of the ${String(source.length)} source files the tree holds, ${held[0] ?? ''} among them; a rule that reads every file as text read each, which does not stand in for a rule that parses it, and a scan that read part of the tree cannot show the rest holds nothing`;
+  return `${named(scanner)} ran no rule of its own language over ${String(unparsed.length)} of the ${String(source.length)} source files the tree holds, ${unparsed[0] ?? ''} among them; a rule that reads every file as text read each, which does not stand in for a rule that parses it, and a scan that read part of the tree cannot show the rest holds nothing`;
+}
+
+/** The names `nameForLanguage` gave, each keyed by the name the file has in the copy now and holding its own. */
+type Given = ReadonlyMap<string, string>;
+
+/**
+ * Gives each file of `source` whose own name the scanner's language rules
+ * do not parse the name `parsedAs` says they do, in the copy at `tree`
+ * (R93, D-R93-02 to D-R93-04). A name the file's directory already holds,
+ * by lower case, or one two files would both be given, is refused naming
+ * the file before anything is renamed: there is no safe name to guess, and
+ * a container over a host that folds case reads two such names as one
+ * (gemini-5). A rename the file system refuses is refused naming the file,
+ * never thrown: a copy that could not be changed was not scanned as it
+ * must be (I5).
+ *
+ * `parsedAs` is asked with each file's first line, whatever its name: run
+ * directly, a file runs as that line says (R93 review, codex-2, gemini-3). A
+ * link is asked with none, since the line would be its target's. A file it
+ * can give no name, and a name outside the file's own directory, which the
+ * clash check does not see, are refused naming the file (R93 review,
+ * gemini-7).
+ */
+async function nameForLanguage(scanner: SecurityScanner, tree: string, source: readonly string[], parsedAs: (path: string, firstLine: string) => string | null | undefined): Promise<{ readonly refused: string } | { readonly given: Given }> {
+  const given = new Map<string, string>();
+  // Each directory's names by lower case: the name, and the file given it where the runtime gave it.
+  const held = new Map<string, Map<string, { readonly name: string; readonly to?: string }>>();
+  const heldIn = async (dir: string): Promise<Map<string, { readonly name: string; readonly to?: string }>> => {
+    const names = held.get(dir) ?? new Map((await readdir(join(tree, ...dir.split('/')))).map((name) => [name.toLowerCase(), { name }] as const));
+    held.set(dir, names);
+    return names;
+  };
+  for (const path of source) {
+    const at = join(tree, ...path.split('/'));
+    let line: string;
+    try {
+      line = (await lstat(at)).isSymbolicLink() ? '' : await firstLine(at);
+    } catch (error) {
+      return { refused: `${named(scanner)}'s copy of the tree could not read the first line of ${path}: ${describe(error)}` };
+    }
+    const name = parsedAs(path, line);
+    if (name === undefined) continue;
+    if (name === null) {
+      return { refused: `${named(scanner)} could not give ${path} a name its language rules parse as the language it runs as: its name and its first line name different languages, or its first line names interpreters of more than one` };
+    }
+    const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    if ((name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : '') !== dir) {
+      return { refused: `${named(scanner)}'s copy of the tree could not give ${path} the name ${name}: it is not in the directory that holds the file` };
+    }
+    const base = name.slice(name.lastIndexOf('/') + 1);
+    const names = await heldIn(dir);
+    const clash = names.get(base.toLowerCase());
+    if (clash !== undefined) {
+      const where = dir === '' ? clash.name : `${dir}/${clash.name}`;
+      const why = clash.to === undefined ? `the tree already holds ${where}` : `${clash.to} would be given ${where} too`;
+      return { refused: `${named(scanner)}'s copy of the tree could not give ${path} the name ${name} its language rules parse: ${why}` };
+    }
+    names.set(base.toLowerCase(), { name: base, to: path });
+    given.set(name, path);
+  }
+  return (await renamed(scanner, tree, [...given].map(([name, own]) => [own, name] as const))) ?? { given };
+}
+
+/** Renames each `[from, to]` in the copy at `tree`, or returns the refusal for the first the file system refused. */
+async function renamed(scanner: SecurityScanner, tree: string, moves: ReadonlyArray<readonly [string, string]>): Promise<{ readonly refused: string } | undefined> {
+  for (const [from, to] of moves) {
+    try {
+      await rename(join(tree, ...from.split('/')), join(tree, ...to.split('/')));
+    } catch (error) {
+      return { refused: `${named(scanner)}'s copy of the tree could not name ${from} ${to} for its language rules: ${describe(error)}` };
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -394,24 +819,34 @@ async function uncovered(scanner: SecurityScanner, source: readonly string[], la
  *
  * A scan that could find nothing is refused, never read as clean (R80), and
  * so is one that read part of the tree (R83). Each is held to what the tree
- * holds (R85). A secret scanner is proved at the path of every file before
- * the copy is scanned (`proveEveryPath`), and a finding at a file it moved
- * aside is reported at the file's own path. A static-analysis scanner that
+ * holds (R85). A secret scanner is proved at the path, and over the bytes,
+ * of every file before the copy is scanned (`proveEveryPath`), and a
+ * finding at a file it moved aside, cut into windows, laid across a read's
+ * end (R112), or wrote for a link
+ * is reported at the file's or the link's own path and line (R94). A static-analysis scanner that
  * declares `coverage` runs its language rules and its text rules as two
- * scans: every source file must be in the first one's account of what it
- * scanned, or be one no language rule can read, such as `.mts`, in the
- * second's. Source is named by the file (`sourceIn`).
+ * scans, and every source file must be in the first one's account of what
+ * it scanned. For that scan each source file whose own name the language
+ * rules do not parse, such as `.mts`, is given one they do, and what they
+ * report is read at the file's own path (R93). Source is named by the file
+ * (`sourceIn`).
  */
 export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
   const { scratch, check, scanner } = options;
   const rules = check.config ?? scanner.defaultConfig;
   // Admission refuses a check with no rules for a scanner that has none of its own.
   if (rules === null) throw new Error(`scan: ${check.kind} check ${check.id} pins no rules, and its scanner has none of its own`);
-  await rm(scratch.dir, { recursive: true, force: true });
+  await removeScratch(scratch.dir);
   await mkdir(scratch.config, { recursive: true });
   const runs = new Runs(options);
   try {
-    await copyScanned(options.tree, scratch.tree, options.installed);
+    try {
+      await copyScanned(options.tree, scratch.tree, options.installed);
+    } catch (error) {
+      return runs.refuse(notCopied(options.tree, error));
+    }
+    // Before anything in the copy is moved: a directory the tree holds read-only is copied read-only (R95).
+    await ownDirectories(scratch.tree, true);
     const clash = await setAsideNamed(scratch.tree, scanner.inTreeConfig);
     if (clash !== undefined) {
       const name = relative(scratch.tree, clash).replace(/\\/g, '/');
@@ -421,14 +856,14 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
     const held = proof === null ? undefined : await rootClash(scratch.tree, [...proof.files, SCAN_SET_ASIDE_DIR]);
     if (held !== undefined) return runs.refuse(`its copy of the tree could not hold the runtime's ${held}: the tree already holds one`);
     // After the tree's own were set aside, so each is the only file of its name the scanner reads.
-    for (const own of scanner.ownInTree) await writeFile(join(scratch.tree, own.name), own.text, { flag: 'wx' });
+    for (const file of scanner.ownInTree) await changing(scratch.tree, join(scratch.tree, file.name), () => writeFile(join(scratch.tree, file.name), file.text, { flag: 'wx' }));
     // Before anything of the runtime's is moved in the copy: source is the tree's.
     const source = scanner.scanned === null ? [] : await sourceIn(scratch.tree);
-    let aside: ReadonlyMap<string, string> = new Map();
+    let placed: ReadonlyMap<string, Placed> = new Map();
     if (proof !== null) {
       const proved = await proveEveryPath(runs, options, proof, rules);
       if ('refused' in proved) return runs.refuse(proved.refused);
-      ({ aside } = proved);
+      ({ placed } = proved);
     }
 
     const parts = scanner.coverage === null ? { language: rules, text: null } : scanner.coverage.split(rules);
@@ -438,41 +873,47 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
     let findings: Finding[] | null = [];
     // Rules of neither kind go to the scanner as they are: what it does with none is its own to say (R47).
     const each = parts.language === null && parts.text === null ? [rules, null] : [parts.language, parts.text];
-    for (const part of each) {
+    for (const [index, part] of each.entries()) {
       if (part === null) {
         lists.push(new Set());
         continue;
       }
+      // The language rules read each source file under a name they parse, and the text rules under its own (D-R93-02).
+      let given: Given = new Map();
+      if (index === 0 && scanner.coverage !== null && scanner.scanned !== null) {
+        const naming = await nameForLanguage(scanner, scratch.tree, source, scanner.coverage.parsedAs);
+        if ('refused' in naming) return runs.refuse(naming.refused);
+        ({ given } = naming);
+      }
       const pass = await runs.run(scratch.tree, part);
       if (!pass.ok) return runs.refuse(pass.reason);
       ran.push(pass);
+      // After the language rules' scan the copy's names are the tree's again, for the text rules and for every report.
+      if (given.size > 0) {
+        const back = await renamed(scanner, scratch.tree, [...given]);
+        if (back !== undefined) return runs.refuse(back.refused);
+      }
+      const mapped = (path: string): string => given.get(path) ?? path;
       const found = reported(scanner, pass.exec);
       // A part with no whole report leaves the scan with none.
       if (found === null) return { ok: true, result: resultOf(check, ran, null), egress: runs.egress };
-      findings = [...findings, ...found];
+      findings = [...findings, ...found.map((f) => (mapped(f.location.path) === f.location.path ? f : { ...f, location: { ...f.location, path: mapped(f.location.path) } }))];
       if (scanner.scanned === null) continue;
       const scanned = scanner.scanned(pass.exec.stdout);
       if (scanned === undefined) return runs.refuse(`${named(scanner)} wrote a report that does not say which files it scanned`);
-      lists.push(new Set(scanned));
+      lists.push(new Set(scanned.map(mapped)));
     }
     if (scanner.scanned !== null) {
-      const { coverage, scanned } = scanner;
-      const unable = await uncovered(scanner, source, lists[0] ?? new Set(), lists[1] ?? new Set(), async () => {
-        // A scanner with one account has no rule set to ask, and its account is every rule's.
-        if (coverage === null) return new Set();
-        const pass = await runs.run(scratch.tree, coverage.every);
-        const list = pass.ok && reported(scanner, pass.exec) !== null ? scanned(pass.exec.stdout) : undefined;
-        return list === undefined ? `${named(scanner)} did not say which files a rule of each language reads, so nothing shows the source its text rules read was parsed` : new Set(list);
-      });
+      const unable = uncovered(scanner, source, lists[0] ?? new Set(), lists[1] ?? new Set());
       if (unable !== undefined) return runs.refuse(unable);
     }
-    const mapped = findings.map((f) => {
-      const own = aside.get(f.location.path);
-      return own === undefined ? f : { ...f, location: { ...f.location, path: own } };
-    });
+    const mapped = ownFindings(findings, placed);
     return { ok: true, result: resultOf(check, ran, mapped), egress: runs.egress };
+  } catch (error) {
+    if (error instanceof CopyRefused) return runs.refuse(error.reason);
+    throw error;
   } finally {
-    await rm(scratch.dir, { recursive: true, force: true });
+    await removeScratch(scratch.dir);
   }
 }
 
@@ -509,7 +950,7 @@ export async function scanNames(options: Omit<ScanOptions, 'tree' | 'installed'>
   const rules = check.config ?? scanner.defaultConfig;
   // Admission refuses a check with no rules for a scanner that has none of its own.
   if (rules === null) throw new Error(`scan: ${check.kind} check ${check.id} pins no rules, and its scanner has none of its own`);
-  await rm(scratch.dir, { recursive: true, force: true });
+  await removeScratch(scratch.dir);
   await mkdir(scratch.config, { recursive: true });
   const runs = new Runs(options);
   try {
@@ -528,7 +969,10 @@ export async function scanNames(options: Omit<ScanOptions, 'tree' | 'installed'>
     const secrets = completed && scanner.parse(pass.exec.stdout) !== undefined ? read(pass.exec.stdout) : undefined;
     if (secrets === undefined) return runs.refuse('the scanner wrote no report of the changed paths the runtime could read');
     return { ok: true, secrets, egress: runs.egress };
+  } catch (error) {
+    if (error instanceof CopyRefused) return runs.refuse(error.reason);
+    throw error;
   } finally {
-    await rm(scratch.dir, { recursive: true, force: true });
+    await removeScratch(scratch.dir);
   }
 }

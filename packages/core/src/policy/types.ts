@@ -7,7 +7,7 @@
  * consumes and the Vault stores. PolicyEngine.resolvePolicy is the only way
  * from one to the other.
  */
-import type { Budget } from '../driver/contract.js';
+import type { Budget, ModelFamily } from '../driver/contract.js';
 import type { RunTemplateId, TemplateId } from '../trigger/schemas.js';
 import type {
   AuthorTrust, AutonomyLevel, ModelTier, RoleId, StationId, TriggerKind,
@@ -167,6 +167,19 @@ export interface TriggerSubscription {
   trustCeiling: AuthorTrust;
   /** For an `issue` subscription, the labels an event may carry through; every other label is not extracted. */
   labels: string[];
+  /**
+   * For a `deploy-status` subscription, the environments whose deployments it lets through, at least one; an event
+   * for any other environment is ignored. Empty on every other kind. Absent from a policy file, it is empty (A-R30-04).
+   */
+  environments: string[];
+  /**
+   * For a `deploy-status` subscription, who may report a deployment's result here, at least one: `app:<slug>` or
+   * `user:<login>`, as the signed body names the status's creator; a status from any other is ignored. Never
+   * `app:github-actions`, which every workflow posts as. Empty on every other kind. Absent from a policy file, it is
+   * empty (R111). A listed producer is only as independent of the change as its credentials: one whose token or
+   * private key a repository workflow can read is one the change can post as, and nothing signed tells the two apart.
+   */
+  producers: string[];
 }
 
 /** One daily firing at a UTC time, `HH:MM`, of a registered template (D-A-TF-08). */
@@ -207,6 +220,17 @@ export interface DraftedChecksGrant {
   propertyRuns: number;
 }
 
+/**
+ * The review panel (A-R31-02): one declared model family for each seat at
+ * `review`, seat one first. The host names the driver that fills each seat;
+ * the policy never selects one, and admission refuses a run whose seats
+ * cannot be filled as named (I4, I5). A family is compared as written,
+ * never read from a model's name (I6).
+ */
+export interface ReviewPanelGrant {
+  families: ModelFamily[];
+}
+
 export interface PolicyDocument {
   globalCap: AutonomyLevel;                                    // ships as 2
   stationCaps: Partial<Record<StationId, AutonomyLevel>>;
@@ -243,6 +267,11 @@ export interface PolicyDocument {
    * spelling of absent, as for `planning`.
    */
   draftedChecks?: DraftedChecksGrant | null;
+  /**
+   * Absent or null, `review` seats one reviewer, as before R31. Null is the
+   * resolved form's spelling of absent, as for `planning` (A-R31-02).
+   */
+  reviewPanel?: ReviewPanelGrant | null;
 }
 
 /**
@@ -272,6 +301,8 @@ export interface Policy {
   planning: PlanningGrant | null;
   /** What a drafted check is built with, or null where policy sets none; never undefined (A-R60-01). */
   draftedChecks: DraftedChecksGrant | null;
+  /** The families of the review panel's seats, or null where policy names none; never undefined (A-R31-02). */
+  reviewPanel: ReviewPanelGrant | null;
 }
 
 export interface PolicyRefusal {

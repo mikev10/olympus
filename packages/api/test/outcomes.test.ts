@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelFamily, ModelIdentity, RunId, RunState, StationId, TaskId } from '@olympus-ai/core';
-import { StubVault, type AdmissionRecord, type EnforcementDecision, type IntegrationMerged, type UsageRecord } from '@olympus-ai/vault';
-import { deriveOutcomes, distribution, estimateCost, MIN_ESTIMATE_SAMPLE, failureRate, readRunRecords, successRate, type RunRecords, type TaskRecord } from '../src/index.js';
+import { StubVault, type AdmissionRecord, type EnforcementDecision, type IntegrationMerged, type ObservationRecord, type UsageRecord } from '@olympus-ai/vault';
+import { deriveOutcomes, distribution, flattenFigures, rateDrifts, estimateCost, MIN_ESTIMATE_SAMPLE, failureRate, readRunRecords, successRate, type RunRecords, type TaskRecord } from '../src/index.js';
 
 const MODEL: ModelIdentity = { provider: 'anthropic', family: 'claude' as ModelFamily, model: 'm-standard', version: '1' };
 
@@ -55,6 +55,8 @@ function run(id: string, over: Partial<RunRecords>): RunRecords {
     decisions: [],
     usage: [],
     cost: null,
+    stations: [],
+    endedAt: null,
     ...over,
   };
 }
@@ -315,5 +317,253 @@ describe('readRunRecords', () => {
 
   it('reads a run with no state yet as unfinished', async () => {
     await expect(readRunRecords(new StubVault(process.cwd()), runId)).resolves.toMatchObject({ ending: 'unfinished', tasks: [], usage: [] });
+  });
+});
+
+describe('station flow (R116)', () => {
+  const at = (minutes: number): string => new Date(Date.parse('2026-10-01T00:00:00.000Z') + minutes * 60_000).toISOString();
+  const entries = (...visits: Array<[StationId, number]>): RunRecords['stations'] => visits.map(([station, m]) => ({ station, enteredAt: at(m) }));
+  const asked = (runId: string, m: number, station: StationId, key: string): EnforcementDecision =>
+    decision(runId, at(m), station, { cause: 'station-refused', decidedBy: 'line', refusal: { reason: 'approval-required', key, message: '' } } as unknown as EnforcementDecision['decision']);
+  const granted = (runId: string, m: number, station: StationId, key: string): EnforcementDecision =>
+    decision(runId, at(m), station, { cause: 'approval-granted', decidedBy: 'approval', key, principal: 'p', draft: null } as unknown as EnforcementDecision['decision']);
+  const ms = (m: number): number => m * 60_000;
+
+  it('runs each station to the next entry and the last to the end, with the wait at its station beside it', () => {
+    const merged = run('a', {
+      stations: entries(['intake', 0], ['build', 2], ['integrate', 10], ['observe', 40]),
+      endedAt: at(100),
+      decisions: [asked('a', 12, 'integrate', 'integrate:2'), granted('a', 37, 'integrate', 'integrate:2')],
+    });
+    const { flow } = deriveOutcomes([merged]);
+    expect(flow.timeInStation).toEqual({ build: distribution([ms(8)]), intake: distribution([ms(2)]), integrate: distribution([ms(30)]), observe: distribution([ms(60)]) });
+    expect(flow.waitingInStation).toEqual({ build: distribution([0]), intake: distribution([0]), integrate: distribution([ms(25)]), observe: distribution([0]) });
+    expect(flow).toMatchObject({ inFlight: {}, unrecorded: 0, unended: 0 });
+  });
+
+  it('counts a run parked or halted in a station in that station and not the next, its open request waiting to the end', () => {
+    for (const ending of ['parked', 'halted', 'cancelled'] as const) {
+      const stopped = run('b', { ending, mergedAt: null, stations: entries(['intake', 0], ['plan', 5]), endedAt: at(65), decisions: [asked('b', 15, 'plan', 'plan:2')] });
+      const { flow } = deriveOutcomes([stopped]);
+      expect(flow.timeInStation).toEqual({ intake: distribution([ms(5)]), plan: distribution([ms(60)]) });
+      expect(flow.waitingInStation).toEqual({ intake: distribution([0]), plan: distribution([ms(50)]) });
+    }
+  });
+
+  it('counts an unfinished run in flight where it stands and in no distribution', () => {
+    const waiting = run('c', { ending: 'unfinished', mergedAt: null, stations: entries(['intake', 0], ['integrate', 5]), decisions: [asked('c', 6, 'integrate', 'integrate:2')] });
+    const unstated = run('d', { ending: 'unfinished', mergedAt: null });
+    const { flow } = deriveOutcomes([waiting, unstated]);
+    expect(flow).toEqual({ timeInStation: {}, waitingInStation: {}, inFlight: { integrate: 1, unrecorded: 1 }, unrecorded: 0, unended: 0, unmeasured: 0 });
+  });
+
+  it('sums a station entered twice into one sample, and keeps one sample per run', () => {
+    const back = run('e', { stations: entries(['build', 0], ['verify', 10], ['build', 15], ['verify', 25]), endedAt: at(30) });
+    const other = run('f', { stations: entries(['build', 0], ['verify', 4]), endedAt: at(5) });
+    const { flow } = deriveOutcomes([back, other]);
+    expect(flow.timeInStation.build).toEqual(distribution([ms(20), ms(4)]));
+    expect(flow.timeInStation.verify).toEqual(distribution([ms(10), ms(1)]));
+  });
+
+  it('counts the last station of a run with no end as unended, its earlier stations counted, and a run with no entries as unrecorded', () => {
+    const observing = run('g', { stations: entries(['integrate', 0], ['observe', 10]), endedAt: null });
+    const old = run('h', { ending: 'cancelled', mergedAt: null, stations: [], endedAt: at(5) });
+    const refused = run('i', { ending: 'refused', mergedAt: null });
+    const { flow } = deriveOutcomes([observing, old, refused]);
+    expect(flow.timeInStation).toEqual({ integrate: distribution([ms(10)]) });
+    expect(flow).toMatchObject({ inFlight: {}, unrecorded: 1, unended: 1 });
+  });
+
+  it('drops a run and station whose time is negative, a clock that stepped back, from both distributions', () => {
+    const stepped = run('j', { stations: entries(['build', 10], ['verify', 5]), endedAt: at(20), decisions: [asked('j', 16, 'verify', 'verify:2'), granted('j', 14, 'verify', 'verify:2')] });
+    const { flow } = deriveOutcomes([stepped]);
+    expect(flow.timeInStation).toEqual({});
+    expect(flow.waitingInStation).toEqual({});
+    expect(flow.unmeasured).toBe(2);
+  });
+
+  it('leaves out a station whose last visit has no end, earlier visits and all, and counts the run unended (R116 review, codex-4, gemini-2)', () => {
+    const back = run('m', { ending: 'parked', mergedAt: null, stations: entries(['build', 0], ['verify', 10], ['build', 20]), endedAt: null });
+    const { flow } = deriveOutcomes([back]);
+    expect(flow.timeInStation).toEqual({ verify: distribution([ms(10)]) });
+    expect(flow).toMatchObject({ unended: 1, unmeasured: 0 });
+  });
+
+  it('counts a run and station whose waiting would exceed its time as unmeasured, never clamped (R116 review, codex-3)', () => {
+    // Two requests at one exit under two keys, their waits overlapping: 8 and 6 minutes in a 10-minute visit.
+    const overlapped = run('n', { ending: 'halted', mergedAt: null, stations: entries(['intake', -5], ['integrate', 0]), endedAt: at(10), decisions: [
+      asked('n', 1, 'integrate', 'integrate:2'), asked('n', 2, 'integrate', 'integrate:1'), granted('n', 8, 'integrate', 'integrate:1'), granted('n', 9, 'integrate', 'integrate:2'),
+    ] });
+    const { flow } = deriveOutcomes([overlapped]);
+    expect(flow.timeInStation).toEqual({ intake: distribution([ms(5)]) });
+    expect(flow.unmeasured).toBe(1);
+  });
+
+  it('holds a wait to the visit its request was made in: an open request ends where the run left the station (R116 review, gemini-1)', () => {
+    // Asked at plan under one key, never granted under it, and the run went on: plan waited until it left, not to the run's end.
+    const left = run('o', { ending: 'cancelled', mergedAt: null, stations: entries(['plan', 0], ['build', 10]), endedAt: at(100), decisions: [asked('o', 4, 'plan', 'plan:2')] });
+    // A merged run still observing, its integrate request read without its grant: it waited until it moved on, never zero.
+    const raced = run('p', { stations: entries(['integrate', 0], ['observe', 10]), endedAt: null, decisions: [asked('p', 3, 'integrate', 'integrate:2')] });
+    // A grant recorded after the run had stopped: the run stood there only until it stopped.
+    const late = run('q', { ending: 'cancelled', mergedAt: null, stations: entries(['integrate', 0]), endedAt: at(20), decisions: [asked('q', 5, 'integrate', 'integrate:2'), granted('q', 30, 'integrate', 'integrate:2')] });
+    const { flow } = deriveOutcomes([left, raced, late]);
+    expect(flow.waitingInStation.plan).toEqual(distribution([ms(6)]));
+    expect(flow.waitingInStation.build).toEqual(distribution([0]));
+    expect(flow.waitingInStation.integrate).toEqual(distribution([ms(7), ms(15)]));
+  });
+
+  it('counts a wait whose request no visit holds as unmeasured', () => {
+    const before = run('r', { ending: 'cancelled', mergedAt: null, stations: entries(['intake', 0], ['plan', 10]), endedAt: at(20), decisions: [asked('r', 5, 'plan', 'plan:2')] });
+    const { flow } = deriveOutcomes([before]);
+    expect(flow.timeInStation).toEqual({ intake: distribution([ms(10)]) });
+    expect(flow.unmeasured).toBe(1);
+  });
+
+  it('publishes the median and 90th percentile over many runs, by rank', () => {
+    const runs = Array.from({ length: 10 }, (_, i) => run(`s${String(i)}`, { stations: entries(['build', 0]), endedAt: at(i + 1), ending: 'cancelled', mergedAt: null }));
+    const { flow } = deriveOutcomes(runs);
+    expect(flow.timeInStation.build).toEqual({ kind: 'distribution', sample: 10, median: ms(5), p90: ms(9) });
+    expect(flow.waitingInStation.build).toEqual({ kind: 'distribution', sample: 10, median: 0, p90: 0 });
+  });
+
+  it("ends a merged run's observe where its window closed beside the runs, as R2 counts it closed", () => {
+    const merged = run('t', { mergeCommit: 'c0ffee', stations: entries(['integrate', 0], ['observe', 10]), endedAt: null });
+    const closed = { runId: null, change: 'c0ffee', recordedAt: at(70), collectedBy: 'runtime', signal: { kind: 'window-closed' } } as unknown as ObservationRecord;
+    const { flow } = deriveOutcomes([merged], {}, { observations: [closed] });
+    expect(flow.timeInStation.observe).toEqual(distribution([ms(60)]));
+    expect(flow.unended).toBe(0);
+  });
+
+  it("leaves R2's figures as they were", () => {
+    const runs = [
+      run('k', { stations: entries(['intake', 0], ['integrate', 10], ['observe', 40]), endedAt: at(100), approvalsSpent: 1, decisions: [asked('k', 12, 'integrate', 'integrate:2'), granted('k', 37, 'integrate', 'integrate:2')] }),
+      run('l', { ending: 'unfinished', mergedAt: null, stations: entries(['intake', 0]) }),
+    ];
+    const { flow: _with, ...withFlow } = deriveOutcomes(runs);
+    const { flow: _without, ...withoutFlow } = deriveOutcomes(runs.map((r) => ({ ...r, stations: [], endedAt: null })));
+    expect(withFlow).toEqual(withoutFlow);
+  });
+});
+
+describe('readRunRecords: where the last station ends (D-R116-02, D-R116-03)', () => {
+  const runId = 'flow' as RunId;
+  async function standing(vault: StubVault, over: Partial<RunState>): Promise<void> {
+    const admission = await vault.recordAdmission({ run: { id: runId, requestedLevel: 2, createdAt: '2026-10-01T00:00:00.000Z' }, roles: [], stack: 'vitest@4' } as unknown as AdmissionRecord);
+    await vault.commitRunState({
+      runId, admission, station: 'build', phase: 'working', tasks: {}, attempts: {}, results: {}, evidenceRefs: [],
+      violations: [], approvals: [], reviews: [], usage: [], cancelled: null, halted: null, version: '0',
+      stations: [{ station: 'intake', enteredAt: '2026-10-01T00:00:00.000Z' }, { station: 'build', enteredAt: '2026-10-01T00:05:00.000Z' }],
+      ...over,
+    } as unknown as RunState, '0');
+  }
+  const parkAt = (taskId: string, decidedAt: string): EnforcementDecision => ({
+    runId, taskId: taskId as TaskId, station: 'build', decidedAt, occurrence: decidedAt, collectedBy: 'runtime',
+    decision: { cause: 'station-refused', decidedBy: 'line', refusal: { reason: 'parked', task: taskId, cause: 'iterations-exhausted', limit: 3, message: '' } },
+  } as unknown as EnforcementDecision);
+
+  it('ends a cancelled or halted run at its record, and a passed run at the spent integrate grant', async () => {
+    const cancelled = new StubVault(process.cwd());
+    await standing(cancelled, { cancelled: { by: 'p', at: '2026-10-01T01:00:00.000Z' } });
+    expect(await readRunRecords(cancelled, runId)).toMatchObject({ ending: 'cancelled', endedAt: '2026-10-01T01:00:00.000Z' });
+
+    const halted = new StubVault(process.cwd());
+    await standing(halted, { halted: { at: '2026-10-01T02:00:00.000Z', message: 'x' } });
+    expect(await readRunRecords(halted, runId)).toMatchObject({ ending: 'halted', endedAt: '2026-10-01T02:00:00.000Z' });
+
+    const passed = new StubVault(process.cwd());
+    await standing(passed, { station: 'integrate', approvals: [{ key: 'integrate:2', approvedBy: 'p', approvedAt: '2026-10-01T00:20:00.000Z', usedAt: '2026-10-01T00:21:00.000Z', draft: null }] as unknown as RunState['approvals'] });
+    expect(await readRunRecords(passed, runId)).toMatchObject({ ending: 'passed', endedAt: '2026-10-01T00:21:00.000Z' });
+  });
+
+  it('ends a parked run at its last first park, not at a park a resume recorded again', async () => {
+    const vault = new StubVault(process.cwd());
+    await standing(vault, { tasks: { t1: 'parked', t2: 'parked' } as unknown as RunState['tasks'] });
+    await vault.recordDecision(parkAt('t1', '2026-10-01T00:10:00.000Z'));
+    await vault.recordDecision(parkAt('t2', '2026-10-01T00:12:00.000Z'));
+    await vault.recordDecision(parkAt('t1', '2026-10-02T00:00:00.000Z'));
+    expect(await readRunRecords(vault, runId)).toMatchObject({ ending: 'parked', endedAt: '2026-10-01T00:12:00.000Z' });
+  });
+
+  it("ends a merged run's observe at the decision recorded with its window's close, first in the order recorded, else at the close itself", async () => {
+    const observing = (): Partial<RunState> => ({ station: 'observe', stations: [{ station: 'integrate', enteredAt: '2026-10-01T00:00:00.000Z' }, { station: 'observe', enteredAt: '2026-10-01T00:10:00.000Z' }] as RunState['stations'] });
+    const merge = { runId, kind: 'merged', mergedAt: '2026-10-01T00:09:00.000Z', mergeCommit: 'c0ffee', collectedBy: 'runtime' } as unknown as IntegrationMerged;
+    const closed = (at: string): EnforcementDecision => ({ runId, taskId: null, station: 'observe', decidedAt: at, occurrence: at, collectedBy: 'runtime', decision: { cause: 'observation-closed', decidedBy: 'observe', observation: 'x', windowMs: 1 } } as unknown as EnforcementDecision);
+    const decided = new StubVault(process.cwd());
+    await standing(decided, observing());
+    await decided.recordIntegration(merge);
+    await decided.recordDecision(closed('2026-10-02T00:00:00.000Z'));
+    // Recorded again after the clock stepped back: the first recorded is the close.
+    await decided.recordDecision(closed('2026-10-01T12:00:00.000Z'));
+    expect(await readRunRecords(decided, runId)).toMatchObject({ ending: 'merged', endedAt: '2026-10-02T00:00:00.000Z' });
+
+    const observed = new StubVault(process.cwd());
+    await standing(observed, observing());
+    await observed.recordIntegration(merge);
+    await observed.recordObservation({ runId, change: 'c0ffee', recordedAt: '2026-10-03T00:00:00.000Z', collectedBy: 'runtime', signal: { kind: 'window-closed', at: { at: '2026-10-03T00:00:00.000Z', source: 'runtime' }, windowMs: 1, graceMs: 0, opened: { at: '2026-10-01T00:10:00.000Z', source: 'runtime' }, committedAt: '2026-10-01T00:09:00.000Z', leadTime: null } } as unknown as ObservationRecord);
+    expect(await readRunRecords(observed, runId)).toMatchObject({ ending: 'merged', endedAt: '2026-10-03T00:00:00.000Z' });
+  });
+
+  it("ends a parked run's visit at its parks in that visit, the last first one in the order recorded, or a later call made there", async () => {
+    // A park recorded at another station, or before the last entry, is not this visit's.
+    const vault = new StubVault(process.cwd());
+    await standing(vault, { tasks: { t1: 'parked' } as unknown as RunState['tasks'] });
+    await vault.recordDecision({ ...parkAt('t0', '2026-10-01T00:01:00.000Z'), station: 'intake' });
+    await vault.recordDecision(parkAt('t1', '2026-10-01T00:04:00.000Z'));
+    await vault.recordDecision(parkAt('t1', '2026-10-01T00:20:00.000Z'));
+    await vault.recordDecision(parkAt('t2', '2026-10-01T00:15:00.000Z'));
+    expect(await readRunRecords(vault, runId)).toMatchObject({ ending: 'parked', endedAt: '2026-10-01T00:15:00.000Z' });
+
+    // A task beside it whose call ended after the last park: the run stood there until then.
+    await vault.recordUsage({ ...usage('flow', 't3', 'build', 1), timing: { startedAt: '2026-10-01T00:10:00.000Z', endedAt: '2026-10-01T00:18:00.000Z' } });
+    // One at another station is not this visit's.
+    await vault.recordUsage({ ...usage('flow', 't4', 'review', 1), timing: { startedAt: '2026-10-01T00:10:00.000Z', endedAt: '2026-10-01T00:50:00.000Z' } });
+    expect(await readRunRecords(vault, runId)).toMatchObject({ ending: 'parked', endedAt: '2026-10-01T00:18:00.000Z' });
+
+    // A park from a visit before the last entry is not this visit's, though the same task parks again in it (gemini-3).
+    const again = new StubVault(process.cwd());
+    await standing(again, { tasks: { t1: 'parked' } as unknown as RunState['tasks'] });
+    await again.recordDecision(parkAt('t1', '2026-10-01T00:02:00.000Z'));
+    await again.recordDecision(parkAt('t1', '2026-10-01T00:12:00.000Z'));
+    expect(await readRunRecords(again, runId)).toMatchObject({ ending: 'parked', endedAt: '2026-10-01T00:12:00.000Z' });
+
+    // A rejected draft parks with no task, and is a park all the same.
+    const drafted = new StubVault(process.cwd());
+    await standing(drafted, { drafts: { build: { parked: true, attempts: [], locked: null } } as unknown as RunState['drafts'] });
+    await drafted.recordDecision({ ...parkAt('t1', '2026-10-01T00:30:00.000Z'), taskId: null });
+    expect(await readRunRecords(drafted, runId)).toMatchObject({ ending: 'parked', endedAt: '2026-10-01T00:30:00.000Z' });
+  });
+
+  it('gives a merged run not yet watched at observe, and an unfinished run, no end', async () => {
+    const merged = new StubVault(process.cwd());
+    await standing(merged, { station: 'integrate' });
+    await merged.recordIntegration({ runId, kind: 'merged', mergedAt: '2026-10-01T01:00:00.000Z', collectedBy: 'runtime' } as unknown as IntegrationMerged);
+    expect(await readRunRecords(merged, runId)).toMatchObject({ ending: 'merged', endedAt: null });
+
+    const working = new StubVault(process.cwd());
+    await standing(working, {});
+    expect(await readRunRecords(working, runId)).toMatchObject({ ending: 'unfinished', endedAt: null, stations: [{ station: 'intake' }, { station: 'build' }] });
+  });
+});
+
+describe('the nightly comparison of the station flow (D-R116-05)', () => {
+  const at = (minutes: number): string => new Date(Date.parse('2026-10-01T00:00:00.000Z') + minutes * 60_000).toISOString();
+  const settled = run('u', { ending: 'cancelled', mergedAt: null, stations: [{ station: 'build', enteredAt: at(0) }], endedAt: at(10) });
+  const figures = flattenFigures(deriveOutcomes([settled]));
+  const without = Object.fromEntries(Object.entries(figures).filter(([k]) => !k.startsWith('flow.')));
+
+  it('does not read the flow as drift the night it first appears, and compares every other figure as always', () => {
+    expect(Object.keys(figures).some((k) => k.startsWith('flow.'))).toBe(true);
+    expect(rateDrifts(without, figures)).toEqual([]);
+    const moved = { ...without, 'population.cancelled': '2' };
+    expect(rateDrifts(moved, figures)).toEqual([{ rate: 'population.cancelled', snapshot: '2', observed: '1' }]);
+  });
+
+  it('compares the flow from the first snapshot that holds it', () => {
+    const later = flattenFigures(deriveOutcomes([{ ...settled, endedAt: at(20) }]));
+    const drifts = rateDrifts(figures, later).map((d) => d.rate);
+    expect(drifts).toContain('flow.timeInStation.build.median');
+    // A flow key the prior snapshot lacks, beside others it holds, is drift: only a group wholly absent is new.
+    const { 'flow.unmeasured': _dropped, ...partial } = figures;
+    expect(rateDrifts(partial, figures)).toEqual([{ rate: 'flow.unmeasured', snapshot: 'absent', observed: '0' }]);
   });
 });

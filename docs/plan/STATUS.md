@@ -67,8 +67,8 @@ node scripts/unit-status.ts
 | R26 | Driver: Codex | M2 | P5, P10, P12, P13, R23 | done |
 | R28 | Finding outcomes, derived by the runtime | M2 | P14, R2, R9, R13b, R19, R29 | done |
 | R29 | Adapter sets beyond TypeScript, Python first | M2 | P8, R1, R18, R34 | done |
-| R30 | Hosting-platform integration | M3 | R8a, R8b, R22, P10, P11 | **open** |
-| R31 | Multi-seat review panel | M3 | R9, R14, R20 | **open** |
+| R30 | Hosting-platform integration | M3 | R8a, R8b, R22, P10, P11 | done |
+| R31 | Multi-seat review panel | M3 | R9, R14, R20 | done |
 | R32 | Policy-granted preview of a running sandbox | M3 | P2, P9, P10, P11, P14 | **open** |
 | R33 | Chat as a trigger source | M3 | R22 | **open** |
 | R34 | Dependencies installed by the runtime from the lockfile | M2 | P3, P6, P10, P14, R1, R15 | done |
@@ -128,13 +128,13 @@ node scripts/unit-status.ts
 | R86 | The paid benchmark run takes its harness and its cap from the base branch | M2 | R78 | **open** |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else | M2 | R84 | done |
 | R88 | Hosts a build or a generation step may reach, granted by policy | M2 | R43, R34 | **open** |
-| R89 | The install refuses a file where a dependency tree belongs | M2 | R43 | **open** |
+| R89 | The install refuses a file where a dependency tree belongs | M2 | R43 | done |
 | R90 | The example run grants planning, so `--draft-plan` works on a first run | M2 | R5a, R64 | done |
 | R91 | What the test drafter is told about the repository's checks | M3 | R44b | **open** |
 | R92 | The host can name the identity its commits carry | M2 | R64 | **open** |
-| R93 | Static analysis reads each source file under a name its language rule parses | M2 | R85 | **open** |
-| R94 | The secret scan reads the bytes of every path it proved | M2 | R85 | **open** |
-| R95 | A scan refuses with a reason where its copy cannot be changed | M2 | R85 | **open** |
+| R93 | Static analysis reads each source file under a name its language rule parses | M2 | R85 | done |
+| R94 | The secret scan reads the bytes of every path it proved | M2 | R85 | done |
+| R95 | A scan refuses with a reason where its copy cannot be changed | M2 | R85 | done |
 | R96 | A delivery refused before it is parsed is answered every time | M2 | — | done |
 | R97 | Admission reads a run's artifacts only from inside the workspace | M2 | R64 | done |
 | R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | **open** |
@@ -143,8 +143,25 @@ node scripts/unit-status.ts
 | R101 | The policy names the family that reviews | M2 | R9, R14 | **open** |
 | R102 | Driver: a Google model | M2 | P5, P10, P12, P13, R23 | **open** |
 | R103 | Admission bounds how many artifacts a request names and how many bytes it reads | M2 | R97 | done |
-| R104 | An error while admission reads the base is a refusal that leaves nothing behind | M2 | R67 | **open** |
+| R104 | An error while admission reads the base is a refusal that leaves nothing behind | M2 | R67 | done |
 | R105 | Readiness reports a dependency tree in the commit that `create` will refuse | M2 | R67 | **open** |
-| R106 | A task's id and role are held to an alphabet at admission | M2 | R5a | **open** |
-| R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer | M2 | R87 | **open** |
-| R108 | A registry report is evidence that the change it judges did not write | M3 | R81 | **open** |
+| R106 | A task's id and role are held to an alphabet at admission | M2 | R5a | done |
+| R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer | M2 | R87 | done |
+| R108 | A registry report is evidence that the change it judges did not write | M3 | R81 | done |
+| R109 | An error late in admission leaves no base behind, and a removal that fails is not silent | M2 | R104 | done |
+| R110 | A plan's reading, its count and its window's close are made at one cutoff | M3 | R8b, R30 | **open** |
+| R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through | M3 | R30 | done |
+| R112 | A secret that crosses one of the scanner's reads is reported | M2 | R94 | done |
+| R113 | An allowlist cannot be satisfied by text a change writes beside a secret | M2 | R94 | done |
+| R114 | A preview deploy is evidence before a change merges | M3 | R30, R76 | **open** |
+| R115 | A rollback and an error-rate alert are read from a platform's own events | M3 | R30 | **open** |
+| R116 | The time a run spends in each station is published, with how much of it was waiting | M2 | R2, R12 | done |
+| R117 | A review seat reads a change against the rules its locked spec states | M3 | R9, R17, R31 | **open** |
+| R118 | The shipped rules report a generic secret whatever name a change gives its key | M2 | R113 | **open** |
+| R119 | A finding says where on its line it starts, so two occurrences of one secret are two findings | M2 | R112 | **open** |
+| R120 | The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect | M2 | R107 | **open** |
+| R121 | Two units in flight do not conflict in the status file, the decisions index, or the registry's lists | M2 | R78 | **open** |
+| R122 | A merge decision is recorded for each unit before the maintainer makes it, and the two are compared | M2 | — | **open** |
+| R123 | Pull requests seeded with a known defect measure what the merge decision catches | M2 | R122 | **open** |
+| R124 | What a merged unit let through, what triage rejected, and what a session decided without asking are counted | M2 | — | **open** |
+| R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | **open** |

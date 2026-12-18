@@ -113,6 +113,7 @@ import type {
   TaskConflict,
   TaskGraph,
   TaskId,
+  ModelFamily,
   TaskRequest,
   TaskResult,
   TaskStatus,
@@ -139,6 +140,8 @@ import type { RunOutcome } from './run.js';
 import { acceptedEscalations, analyzeTamper, notCarriedFindings, tamperFindings } from './tamper.js';
 import { prepareProperty, propertyResult, type PreparedProperty } from './property.js';
 import { readSeatFindings } from './findings.js';
+import { combinePanel, panelledReviews, reviewDriverOf, seatFamilyOf } from './panel.js';
+import { reviewSeatsOf } from './validate.js';
 import { checkImageOf, claimEvidenceDiff, commandOf, execCheck, runnerMissing, suiteRunner, suitesRun, taskResultProblems, writesOutsideGrant } from './verification.js';
 import {
   attemptPaths,
@@ -323,6 +326,8 @@ export async function runLine(ctx: LineContext, changed: readonly TamperedPath[]
         const tampered = locksHeldLeaving(step.from) && (await ctx.components.vault.readLocks(ctx.run.id)) !== null ? await tamperedPaths(ctx) : [];
         // Tamper findings escalate the gate `protectedPathPolicy` names, and only that one.
         const escalations = step.from === 'integrate' ? await integrateEscalations(ctx.components.vault, ctx.state, (ref) => readBundle(ctx, ref)) : NO_ESCALATIONS;
+        // The panel's record is the runtime's, combined once every seat has passed; the exit waits for it (R31).
+        const panelsMissing = step.from === 'review' ? await writePanels(ctx) : [];
         const next = transition({
           from: step.from,
           to: step.to,
@@ -332,6 +337,7 @@ export async function runLine(ctx: LineContext, changed: readonly TamperedPath[]
           grants: ctx.state.approvals,
           protectedPathsTouched: escalations.protectedPathsTouched,
           tamperFindings: escalations.tamperFindings,
+          panelsMissing,
           ...(floor === undefined ? {} : { draft: floor }),
         });
         if (floor !== undefined && isDraftStation(step.from)) await recordFloor(ctx, step.from, floor);
@@ -2292,7 +2298,12 @@ export function evidenceFactsOf(bundles: readonly EvidenceBundle[]): string {
  * runs under its own role, with the review contract's grants cut to its own.
  */
 async function review(ctx: LineContext, task: Task): Promise<StationRefusal | undefined> {
-  const { reviewer, vault } = ctx.components;
+  const { vault } = ctx.components;
+  // A panel's later seat runs on the driver the host named for it (R31); admission refused a seat with none.
+  const reviewer = reviewDriverOf(ctx.components, task);
+  if (reviewer === undefined) throw new Error(`line: review task ${task.id} is a panel seat with no driver; admission refuses a panel the host cannot fill`);
+  // The family the policy names for this seat, where it names a panel: held before the seat runs and after (R31, I6).
+  const named = seatFamilyOf(ctx.policy, task);
   const kind = isSecuritySeat(task) ? 'security' : 'review';
   const contract = kind === 'security' ? securitySeatContract(STATION_CONTRACTS.review) : STATION_CONTRACTS.review;
   const role = pinnedRole(ctx, kind === 'security' ? SECURITY_REVIEWER_ROLE : REVIEWER_ROLE);
@@ -2307,7 +2318,9 @@ async function review(ctx: LineContext, task: Task): Promise<StationRefusal | un
   const authored = await Promise.all(reviewed.map((t) => readResult(ctx, t)));
   const authors = await authorsOf(ctx, reviewed, authored);
   const level = levelOf(ctx.run.requestedLevel, ctx.state.narrowed);
-  const planned = seatReviewer(task.id, kind, authors, seatOf(reviewer.resolveModel(tierFor(scopeFor(ctx, task), 'review', attemptsOf(ctx.state, task)))), level);
+  const resolved = reviewer.resolveModel(tierFor(scopeFor(ctx, task), 'review', attemptsOf(ctx.state, task)));
+  if (named !== null && resolved.family !== named.family) return panelSeatFamily(task, named, resolved.family, 'resolves');
+  const planned = seatReviewer(task.id, kind, authors, seatOf(resolved), level);
   if (!planned.ok) return planned;
 
   const spec = await readText(ctx, specArtifacts(ctx));
@@ -2341,6 +2354,8 @@ async function review(ctx: LineContext, task: Task): Promise<StationRefusal | un
   if (problems.length > 0) {
     throw new Error(`line: the reviewer's result for task ${task.id} does not match the TaskResult contract, so it was not recorded: ${problems.join('; ')}`);
   }
+  // A seat that ran as another family than the policy named is not recorded under the family asked for (R31, I6).
+  if (named !== null && ran.result.model.family !== named.family) return panelSeatFamily(task, named, ran.result.model.family, 'reported');
   const seated = seatReviewer(task.id, kind, authors, seatOf(ran.result.model), level);
   if (!seated.ok) return seated;
   // The seat the runtime resolved, at the weaker of the two grades: what the reviewer reports can lower the
@@ -2368,6 +2383,34 @@ async function review(ctx: LineContext, task: Task): Promise<StationRefusal | un
     review: seat,
   });
   return undefined;
+}
+
+/** A panel seat refused for a family the policy did not name for it (R31): what its driver resolved, or what its result reported. */
+function panelSeatFamily(task: Task, named: { readonly seat: number; readonly family: ModelFamily }, family: ModelFamily, how: 'resolves' | 'reported'): StationRefusal {
+  const what = how === 'resolves' ? 'its driver resolves a model of' : 'its result reports a model of';
+  return {
+    ok: false, reason: 'panel-seat-family', task: task.id, seat: named.seat, expected: named.family, family,
+    message: `review panel seat ${String(named.seat)} (${task.id}) is named for the family '${named.family}', and ${what} the family '${family}'; it is not counted, and the run does not advance`,
+  };
+}
+
+/**
+ * The panel record of each review task the policy's panel seats, written at
+ * the exit from `review` where none is held yet, from the seats' findings
+ * records beside their committed results (R31). Returns the review tasks
+ * still without one: a seat whose committed result has no findings record
+ * leaves its panel unwritten, and the exit refuses.
+ */
+async function writePanels(ctx: LineContext): Promise<TaskId[]> {
+  const { vault } = ctx.components;
+  const missing: TaskId[] = [];
+  for (const review of panelledReviews(ctx.policy, graphOf(ctx).tasks)) {
+    if ((await vault.readReviewPanel(ctx.run.id, review)) !== null) continue;
+    const record = await combinePanel(vault, ctx.run.id, review, reviewSeatsOf(ctx.policy), ctx.state.results);
+    if (record === null) missing.push(review);
+    else await vault.recordReviewPanel(record);
+  }
+  return missing;
 }
 
 /**

@@ -124,7 +124,7 @@ function cloneTriggers(triggers: TriggerPolicy): TriggerPolicy {
     maxTriggerDepth: triggers.maxTriggerDepth,
     budgetPerWindow: frozen({ ...triggers.budgetPerWindow }),
     // An absent list is an empty one (D-R22-10), so the resolved policy always carries both.
-    subscriptions: frozenCopy((triggers.subscriptions ?? []).map((s) => frozen({ ...s, labels: frozenCopy(s.labels) }))),
+    subscriptions: frozenCopy((triggers.subscriptions ?? []).map((s) => frozen({ ...s, labels: frozenCopy(s.labels), environments: frozenCopy(s.environments), producers: frozenCopy(s.producers) }))),
     schedules: frozenCopy((triggers.schedules ?? []).map((s) => frozen({ ...s }))),
     ...(triggers.maxDeliveryAgeMs === undefined ? {} : { maxDeliveryAgeMs: triggers.maxDeliveryAgeMs }),
     ...(triggers.candidateExpiryMs === undefined ? {} : { candidateExpiryMs: triggers.candidateExpiryMs }),
@@ -235,6 +235,7 @@ export class StrictPolicyEngine implements PolicyEngine {
       propertyPerAuthorizationRule: valid.propertyPerAuthorizationRule ?? false,
       planning: valid.planning == null ? null : frozen({ maxBuildTasks: valid.planning.maxBuildTasks, roles: frozenCopy(valid.planning.roles) }),
       draftedChecks: valid.draftedChecks == null ? null : frozen({ timeoutMs: valid.draftedChecks.timeoutMs, propertyRuns: valid.draftedChecks.propertyRuns }),
+      reviewPanel: valid.reviewPanel == null ? null : frozen({ families: frozenCopy(valid.reviewPanel.families) }),
     });
   }
 

@@ -407,6 +407,32 @@ each task added raises the figure you approve. A drafted graph past the
 bound, or naming another role, is sent back and never run. A policy with no
 `planning` key refuses `--draft-plan`.
 
+A review can be held by a panel. A `reviewPanel` key names one model family
+for each seat at `review`, two or three of them, seat one first:
+
+```yaml
+reviewPanel: { families: [claude, openai] }
+```
+
+Seat one is the `reviewer` seat. The host names the driver of each later
+seat as it names every other, `reviewer2` and `reviewer3` in
+`FACTORY_CODEX_SEATS` or the endpoint file's `seats`, and Claude Code fills
+any it does not name. `create` refuses a run whose panel the host cannot
+fill as written: a seat whose driver is of another family than the one
+named, or two seats that are one driver at one model. `resume` refuses the
+same, and a seat named for the reviewer that already filled another seat
+before the stop. Each seat reviews
+alone, in a tree of its own, and is graded against every author as the
+reviewer is; a seat whose answer reports another family than its seat's
+stops the run. When every seat has passed, the runtime writes one panel
+record for the review task: an entry for each category, file, and line a
+seat named, linked to every seat that named it, with each finding it
+refused listed and its cause. `review` does not exit without that record.
+The findings do not decide whether the review passes; the person who
+approves the merge reads them. The cost `create` prints counts every seat,
+and the security reviewer stays one seat. Neither the example policy nor the
+one `init` writes names a panel.
+
 Every run is scanned by two security checks the manifest must pin, each with
 the scanner image the runtime declares for it:
 
@@ -439,14 +465,39 @@ first. A config that does not report it at one of them is refused, naming
 the file: one that allowlists every match, and one whose path allowlist
 hides a file the tree holds, whether by directory, by extension or by name.
 An allowlist of a path the tree holds nothing at is not refused, and
-neither is an allowlist of a value. A finding the base already had does not
+neither is an allowlist of a value. An allowlist with
+`regexTarget = "line"` or `regexTarget = "match"` is refused at admission:
+the first reads the whole line and the second the rule's whole match, which
+for a rule like `generic-api-key` holds the key's name, so text written
+beside a secret could hide it. An allowlist with no target, or with
+`regexTarget = "secret"`, reads the secret alone and is admitted; any other
+target is refused. A finding the base already had does not
 fail a run, so a fixture's fake secret needs no path allowlist.
 
 gitleaks' default rules skip some paths of their own accord: `go.sum`,
 lockfiles, `.svg` and `.pdf` files, anything under `node_modules/`, and any
 path that ends in `bin`, among others. The runtime finds which of the
 tree's files they skip, scans each under another name, and reports what it
-finds at the file's own path. A tree whose root holds `runtime-scan-proof`,
+finds at the file's own path. The secret the second tree holds sits after
+a copy of each file's own bytes, so it also shows gitleaks reads each file
+to its end; only the secret found there counts, so a file that already
+holds the seeded secret does not stand in for it. gitleaks reads a file 10,000 bytes at a time and stops at a read
+that starts with an archive's, a PDF's or a font's bytes, wherever in the
+file that read is; the runtime lays pieces gitleaks reads beside such a
+file, scans the file and its pieces, and reports each finding once at the
+file's own path and line; a piece gitleaks
+still does not read, such as one whose bytes hold a tar header where
+gitleaks looks for one, is refused naming the file. gitleaks matches each
+read on its own, so a secret across the end of one read is whole in
+neither. For each such boundary, of a file's own reads or of the pieces
+laid beside it, the runtime lays one more piece of one read across it, the
+4,999 bytes before the boundary and the 5,000 after, proves and scans it as
+any other, and reports what it finds once at the file's own path and line.
+A match of up to 5,000 bytes, its rule's context included, is whole in one
+read or the other. It also scans the
+target text of every link, which git stores as the link's content and
+gitleaks does not read, and reports what it finds at the link's path. A
+tree whose root holds `runtime-scan-proof`,
 `runtime-scan-proof.txt` or `runtime-scan-set-aside` is refused before the
 scan.
 
@@ -456,17 +507,29 @@ files of any size, and its report says which files it scanned. The runtime
 runs the rules that parse a language and the rules that read any file as
 text (`regex`, `generic`) as two scans. Every source file must have been
 read by a language rule, so a `regex` rule that reads every file does not
-cover for a TypeScript rule that skips one. Where no language rule can read
-a file, any rule that read it will do: the pinned Semgrep reads `.mts`,
-`.cts` and an upper-case extension under no language, so a repository that
-holds one needs a rule such as the `regex` rule `init` writes for `.mts`
-and `.cts`. A refusal names a file that was not read.
+cover for a TypeScript rule that skips one. The pinned Semgrep parses no
+`.mts` or `.cts` file, no extension in upper or mixed case, and no script
+named by its first line unless it is executable, and one naming `deno`,
+`bun` or `tsx` never. So for the language rules' scan the runtime gives
+each such file, in its copy, its name with the extension appended that
+Semgrep parses (`mod.mts` as `mod.mts.ts`, `bin/cli` with a `node` line as
+`bin/cli.js`), and reports what they find at the file's own path. The text
+rules read every file under its own name. A language rule's `paths` are
+matched against the name given, so one scoped to `*.mts` reads none, and a
+file no other language rule reads is refused. So is a source file whose
+first line names an interpreter of another language than its extension
+(`tool.js` starting `#!/usr/bin/env python3`), or interpreters of two
+languages (`env -S -u node python3`): run directly, it runs as its first
+line says, and which language that is is not worked out. A tree that already holds the
+name a file would be given, in any case, is refused. A refusal names a file
+that was not read.
 
 Source is every `.ts`, `.js` and `.py` file and their variants, wherever it
 is, whatever the extension's case, and whatever manifest the repository
 has. Any other file is source when its first line is `#!` naming `node`,
 `python`, `deno`, `bun`, `ts-node`, `tsx` or `pypy`, directly or through
-`env`, whether it has no extension or one such as `.dat`. So a
+`env` (its `-S` in any spelling), whether it has no extension or one such
+as `.dat`. So a
 Node.js repository with a helper `.py` script needs rules that read Python,
 and the rules `init` writes read all three languages. A link named as
 source counts as source, and Semgrep follows no link, so a tree that holds
@@ -476,17 +539,26 @@ What these checks do not show:
 
 - Whether a rule is any good. A rule that reads a file and matches nothing
   passes, and so does an allowlist of a value that is a real secret, or
-  of every line but the one the runtime seeds.
+  of every value but the one the runtime seeds.
+- A secret only `generic-api-key` reports, under a key whose name fits
+  that rule's own allowlist. The rule ships in gitleaks' default set with
+  an allowlist that reads its whole match, key name included, so
+  `public_key = "…"` or `author_token = "…"` is not reported where
+  `service_token = "…"` is. The runtime cannot reach a default rule's
+  allowlist. A secret that has a rule of its own, such as a GitHub token,
+  is reported under any name.
 - A file in a language the runtime does not know, such as `.rb` or `.sh`,
   is not source, and neither is a file run by naming it to an interpreter
   that has neither a source extension nor a `#!` line.
-- Semgrep parses a script named by its first line only when it is
-  executable. One that is not is held to any rule that read it, as `.mts`
-  is, so a text rule can be all that read it.
-- The secret scan is proved by path, not by content. gitleaks skips a file
-  whose first bytes are an archive's or a PDF's, whatever its name, and
-  reads no link, so neither those bytes nor a link's own target text is
-  scanned.
+- A match longer than 5,000 bytes across one of gitleaks' 10,000-byte
+  reads, or across two of the pieces the runtime lays beside a file gitleaks
+  stops reading. It is whole in no read, so it is not reported under its
+  own rule.
+- The same secret twice on one line of over 5,000 bytes, one found only by
+  the file's own reads and the other only by a piece because it crosses a
+  read, is reported once. A finding carries a line and no column, so two at
+  one line are told apart only within one reading, and a change that adds
+  the second beside a first the base already holds adds no finding (#451).
 
 A finding the change adds fails the run; one the base already had does not.
 
@@ -559,6 +631,9 @@ answers only for a key it accepts; one it answers for anybody is refused,
 since it would pass any key.
 A file that names none is accepted, and the host prints that
 `FACTORY_ENDPOINT_KEY` is unchecked.
+Before it listens it removes what a refused run left in the workspace store
+because a file there was held open when the run was refused, and prints one
+line for each directory it still cannot remove.
 Once it listens it prints one line, and stays in the foreground until Ctrl+C:
 
 ```text
@@ -617,7 +692,12 @@ olympus-ai --env-file $HOME\.factory\host.env create --workspace C:\path\to\repo
   --level 1 --draft-spec --draft-tests --intent "<what to change>" --manifest .factory/verify.json --graph .factory/graph.json
 ```
 
-That run is given its task graph, the file `init` wrote. To have a planner
+That run is given its task graph, the file `init` wrote. If you edit it, a
+task's id is letters, digits, `.`, `_` and `-`, begins with a letter or a
+digit, and is at most 64 characters; two ids that differ only in case are
+the same id, and a name Windows keeps for a device (`con`, `nul`, `com1`)
+is refused. A task's role is named as its role file is: lowercase words
+joined by hyphens. To have a planner
 draft it instead, put `--draft-plan` in place of `--graph` and its file: the
 policy `init` wrote allows a drafted graph one build task, and the cost to
 approve is higher by the planner and its critic.
@@ -677,6 +757,27 @@ The other commands:
 | `telemetry <run id>...` | A finished run as OTLP/JSON traces and metrics, printed or sent to a collector. |
 | `readiness [--revision <rev>] [--manifest <path>] [--json]` | The autonomy ceiling the repository supports at a commit and what to fix to raise it, and with `--manifest`, whether each security check finishes inside its timeout (see Readiness). |
 
+`outcomes` also says where runs spend their time, under `flow`, per
+station. `timeInStation` is how long a finished run stood in a station:
+from entering it to entering the next, or, for the station it ended in, to
+the record that ended it (a cancellation, a halt, a park, the approval that
+passed it, or the close of a merged run's observation window), one sample
+per run, its median and 90th percentile with the sample size. A run parked
+or halted in a station counts there and not in the next. `waitingInStation`
+is the part of that time it stood at an exit waiting for a person to
+approve, from the request to the approval or to when the run left the
+station, and is shown beside it, never as a ratio. `inFlight` counts the
+unfinished runs by the station each last entered; an unfinished run is in
+no time figure. Each is read from the station entries in run state and the
+approval requests and grants in the decision record, on the runtime's
+clock. They are not pull request or review times on GitHub, which are not
+measured, and not a score: a station with a long time is where to look, not
+a verdict. A merged run still being observed, or a run whose state predates
+station entries, is counted (`unended`, `unrecorded`) rather than read as
+zero, and so is a run whose records cannot measure a station, such as a
+clock that stepped back or waiting longer than the time in the station
+(`unmeasured`).
+
 A run is built over the tree of `--base-commit` as git stores it, never over
 the working copy: nothing uncommitted, untracked, or ignored there (a `.env`,
 `node_modules/`, a build output) reaches a model, and uncommitted changes do
@@ -693,6 +794,13 @@ which names each path. A run replaces every such directory with its own
 install before a check runs, so what the commit holds there would never be
 tested, scanned, or reviewed. Move, rename, or remove it. `readiness` does
 not refuse such a commit: it scans it without those directories.
+
+A commit with a lockfile to install that holds a regular file under a name
+its installer writes a tree under (`node_modules` for npm and pnpm, the
+other three for Python), at any depth, is refused by `create` too, naming
+the first five paths and counting the rest: the install cannot place its
+tree where the file is. `readiness` reports
+`build.install` as absent for the same reason, and installs nothing.
 
 When a model or sandbox call fails, the run retries it, and the failure is
 recorded with the error's first 400 characters: `events` shows each one as it

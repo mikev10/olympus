@@ -606,7 +606,7 @@ order between them is settled before any of them is picked up.
 | R8b | The observation plan | M2 | R8a, R19 | `docs/plan/R8-observe.md` |
 | R9 | Separation of duties across every seat | M2 | P6, P9, R17, R26 | — |
 | R10 | Trust ratchet | M2 | P12, P14, R22 | — |
-| R11 | Learning loop | M3 | R2, R7, R8a, P14, R13b, R20 | — |
+| R11 | Learning loop | M3 | R2, R7, R8a, P14, R13b, R20 | `docs/plan/R11-learning.md` |
 | R12 | Telemetry export (OpenTelemetry) | M2 | P9, P13, P14, R2 | `docs/plan/R12-telemetry.md` |
 | R13a | Nightly checks without a model | M2 | P14, R2, R17, R22 | `docs/plan/R13-nightly.md` |
 | R13b | Nightly reviewers | M2 | R13a, R9 | `docs/plan/R13-nightly.md` |
@@ -626,9 +626,9 @@ order between them is settled before any of them is picked up.
 | R28 | Finding outcomes, derived by the runtime ([#109](https://github.com/mikev10/olympus/issues/109)) | M2 | P14, R2, R9, R13b, R19, R29 | — |
 | R29 | Adapter sets beyond TypeScript, Python first ([#113](https://github.com/mikev10/olympus/issues/113)) | M2 | P8, R1, R18, R34 | — |
 | R30 | Hosting-platform integration ([#111](https://github.com/mikev10/olympus/issues/111)) | M3 | R8a, R8b, R22, P10, P11 | `docs/plan/R30-deploy-signals.md` |
-| R31 | Multi-seat review panel ([#112](https://github.com/mikev10/olympus/issues/112)) | M3 | R9, R14, R20 | — |
-| R32 | Policy-granted preview of a running sandbox ([#114](https://github.com/mikev10/olympus/issues/114)) | M3 | P2, P9, P10, P11, P14 | — |
-| R33 | Chat as a trigger source ([#110](https://github.com/mikev10/olympus/issues/110)) | M3 | R22 | — |
+| R31 | Multi-seat review panel ([#112](https://github.com/mikev10/olympus/issues/112)) | M3 | R9, R14, R20 | `docs/plan/R31-review-panel.md` |
+| R32 | Policy-granted preview of a running sandbox ([#114](https://github.com/mikev10/olympus/issues/114)) | M3 | P2, P9, P10, P11, P14 | `docs/plan/R32-sandbox-preview.md` |
+| R33 | Chat as a trigger source ([#110](https://github.com/mikev10/olympus/issues/110)) | M3 | R22 | `docs/plan/R33-chat-trigger.md` |
 | R34 | Dependencies installed by the runtime from the lockfile ([#40](https://github.com/mikev10/olympus/issues/40)) | M2 | P3, P6, P10, P14, R1, R15 | — |
 | R35 | Runnable release and first-run docs ([#54](https://github.com/mikev10/olympus/issues/54), [#55](https://github.com/mikev10/olympus/issues/55), [#28](https://github.com/mikev10/olympus/issues/28), [#121](https://github.com/mikev10/olympus/issues/121), [#123](https://github.com/mikev10/olympus/issues/123) to [#127](https://github.com/mikev10/olympus/issues/127)) | M2 | P3, P9, R1, R19, R20 | — |
 | R36a | The shipped example runs on the real driver ([#145](https://github.com/mikev10/olympus/issues/145), [#148](https://github.com/mikev10/olympus/issues/148) to [#152](https://github.com/mikev10/olympus/issues/152), [#154](https://github.com/mikev10/olympus/issues/154)) | M2 | P5, P6, P14, I1b, R17, R19, R34, R35 | — |
@@ -645,9 +645,9 @@ order between them is settled before any of them is picked up.
 | R45 | Workspace repositories install ([#138](https://github.com/mikev10/olympus/issues/138)) | M2 | R34, R29 | — |
 | R46 | Release setup for the first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R35, R36b | — |
 | R47 | Security scanning beyond TypeScript ([#120](https://github.com/mikev10/olympus/issues/120), [#97](https://github.com/mikev10/olympus/issues/97)) | M2 | R13a, R17, R29 | — |
-| R48 | Code-scanning alerts as a bug-fix intake source ([#50](https://github.com/mikev10/olympus/issues/50)) | M3 | R16, R22 | — |
+| R48 | Code-scanning alerts as a bug-fix intake source ([#50](https://github.com/mikev10/olympus/issues/50)) | M3 | R16, R22 | `docs/plan/R48-scan-alerts.md` |
 | R49 | The store authenticates its own history ([#96](https://github.com/mikev10/olympus/issues/96)) | M3 | R13a, R41 | — |
-| R50 | A runner the change cannot reach ([#42](https://github.com/mikev10/olympus/issues/42), [#160](https://github.com/mikev10/olympus/issues/160)) | M3 | R15, R29 | — |
+| R50 | A runner the change cannot reach ([#42](https://github.com/mikev10/olympus/issues/42), [#160](https://github.com/mikev10/olympus/issues/160)) | M3 | R15, R29 | `docs/plan/R50-runner.md` |
 | R51 | Adapter sets after Python ([#113](https://github.com/mikev10/olympus/issues/113)) | M3 | R29, R47 | — |
 | R52 | The driver's CLI is current, and Code Mode is off ([#170](https://github.com/mikev10/olympus/issues/170), [#172](https://github.com/mikev10/olympus/issues/172)) | M2 | P5, R36a | — |
 | R53 | Harness integrity: the agent CLI by content, the image in evidence ([#169](https://github.com/mikev10/olympus/issues/169)) (opens with a contract amendment) | M2 | P5, R26, R9, R52 | — |
@@ -658,7 +658,7 @@ order between them is settled before any of them is picked up.
 | R58 | A refused run says so, and a spent budget parks at once ([#181](https://github.com/mikev10/olympus/issues/181), [#193](https://github.com/mikev10/olympus/issues/193)) (opens with a contract amendment) | M2 | P4, P9, P13, P14, R37 | — |
 | R59 | Token efficiency is reported, and a regression fails the benchmark ([#196](https://github.com/mikev10/olympus/issues/196)) | M2 | P13, R2, R7 | — |
 | R60 | What code can derive from a draft, code writes and checks ([#195](https://github.com/mikev10/olympus/issues/195), [#210](https://github.com/mikev10/olympus/issues/210)) | M2 | R15, R19, R36b, R37 | — |
-| R61 | One repository map per base commit ([#194](https://github.com/mikev10/olympus/issues/194)) | M2 | R19, R59, R60 | — |
+| R61 | One repository map per base commit ([#194](https://github.com/mikev10/olympus/issues/194), [#432](https://github.com/mikev10/olympus/issues/432)) | M2 | R19, R59, R60 | `docs/plan/R61-repository-map.md` |
 | R62 | The base install is reused while the lockfile is unchanged ([#184](https://github.com/mikev10/olympus/issues/184)) | M2 | R29, R34, R57 | — |
 | R63 | Drafted files stay out of the person's tree, and approved tests ship with the change ([#201](https://github.com/mikev10/olympus/issues/201), [#198](https://github.com/mikev10/olympus/issues/198)) | M2 | R15, R19, R36b, R55 | — |
 | R64 | `init` prepares the first run ([#183](https://github.com/mikev10/olympus/issues/183), [#209](https://github.com/mikev10/olympus/issues/209), [#200](https://github.com/mikev10/olympus/issues/200)) | M2 | R17, R26, R35, R36b | — |
@@ -676,7 +676,7 @@ order between them is settled before any of them is picked up.
 | R76 | The line runs behavioral scenarios from the locked manifest ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | P6, P11, R3 | — |
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
 | R78 | The registry shards across runners, and the paid suites run side by side ([#268](https://github.com/mikev10/olympus/issues/268), [#267](https://github.com/mikev10/olympus/issues/267)) | M2 | F3, P5, R26, I1a | — |
-| R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284), [#338](https://github.com/mikev10/olympus/issues/338)) | M2 | R77 | — |
+| R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284), [#338](https://github.com/mikev10/olympus/issues/338)) | M2 | R77 | `docs/plan/R79-sweep-owner.md` |
 | R80 | A security scan that could find nothing is refused ([#294](https://github.com/mikev10/olympus/issues/294), [#297](https://github.com/mikev10/olympus/issues/297)) | M2 | R47 | — |
 | R81 | The registry's reports are read where a change cannot write them, and kept for the merge ([#298](https://github.com/mikev10/olympus/issues/298), [#299](https://github.com/mikev10/olympus/issues/299)) | M2 | R78 | — |
 | R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | — |
@@ -689,7 +689,7 @@ order between them is settled before any of them is picked up.
 | R89 | The install refuses a file where a dependency tree belongs ([#365](https://github.com/mikev10/olympus/issues/365)) | M2 | R43 | — |
 | R90 | The example run grants planning, so `--draft-plan` works on a first run ([#256](https://github.com/mikev10/olympus/issues/256)) | M2 | R5a, R64 | — |
 | R91 | What the test drafter is told about the repository's checks ([#378](https://github.com/mikev10/olympus/issues/378)) | M3 | R44b | — |
-| R92 | The host can name the identity its commits carry ([#370](https://github.com/mikev10/olympus/issues/370)) | M2 | R64 | — |
+| R92 | The host can name the identity its commits carry ([#370](https://github.com/mikev10/olympus/issues/370), [#408](https://github.com/mikev10/olympus/issues/408)) | M2 | R64 | — |
 | R93 | Static analysis reads each source file under a name its language rule parses ([#374](https://github.com/mikev10/olympus/issues/374)) | M2 | R85 | — |
 | R94 | The secret scan reads the bytes of every path it proved ([#375](https://github.com/mikev10/olympus/issues/375)) | M2 | R85 | — |
 | R95 | A scan refuses with a reason where its copy cannot be changed ([#376](https://github.com/mikev10/olympus/issues/376)) | M2 | R85 | — |
@@ -706,6 +706,23 @@ order between them is settled before any of them is picked up.
 | R106 | A task's id and role are held to an alphabet at admission ([#410](https://github.com/mikev10/olympus/issues/410)) | M2 | R5a | — |
 | R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer ([#412](https://github.com/mikev10/olympus/issues/412)) | M2 | R87 | — |
 | R108 | A registry report is evidence that the change it judges did not write ([#413](https://github.com/mikev10/olympus/issues/413)) | M3 | R81 | — |
+| R109 | An error late in admission leaves no base behind, and a removal that fails is not silent ([#431](https://github.com/mikev10/olympus/issues/431)) | M2 | R104 | — |
+| R110 | A plan's reading, its count and its window's close are made at one cutoff ([#435](https://github.com/mikev10/olympus/issues/435)) | M3 | R8b, R30 | — |
+| R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through ([#436](https://github.com/mikev10/olympus/issues/436)) (opens with a contract amendment) | M3 | R30 | — |
+| R112 | A secret that crosses one of the scanner's reads is reported ([#440](https://github.com/mikev10/olympus/issues/440)) | M2 | R94 | — |
+| R113 | An allowlist cannot be satisfied by text a change writes beside a secret ([#441](https://github.com/mikev10/olympus/issues/441)) | M2 | R94 | — |
+| R114 | A preview deploy is evidence before a change merges ([#111](https://github.com/mikev10/olympus/issues/111)) (opens with a contract amendment) | M3 | R30, R76 | — |
+| R115 | A rollback and an error-rate alert are read from a platform's own events ([#111](https://github.com/mikev10/olympus/issues/111)) (opens with a contract amendment) | M3 | R30 | — |
+| R116 | The time a run spends in each station is published, with how much of it was waiting | M2 | R2, R12 | — |
+| R117 | A review seat reads a change against the rules its locked spec states (opens with a contract amendment) | M3 | R9, R17, R31 | — |
+| R118 | The shipped rules report a generic secret whatever name a change gives its key ([#441](https://github.com/mikev10/olympus/issues/441)) | M2 | R113 | — |
+| R119 | A finding says where on its line it starts, so two occurrences of one secret are two findings ([#451](https://github.com/mikev10/olympus/issues/451)) (opens with a contract amendment) | M2 | R112 | — |
+| R120 | The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect ([#452](https://github.com/mikev10/olympus/issues/452)) | M2 | R107 | — |
+| R121 | Two units in flight do not conflict in the status file, the decisions index, or the registry's lists | M2 | R78 | — |
+| R122 | A merge decision is recorded for each unit before the maintainer makes it, and the two are compared | M2 | — | — |
+| R123 | Pull requests seeded with a known defect measure what the merge decision catches | M2 | R122 | — |
+| R124 | What a merged unit let through, what triage rejected, and what a session decided without asking are counted | M2 | — | — |
+| R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | — |
 
 ### R1 — Readiness
 
@@ -1152,6 +1169,27 @@ write to it is refused; and a policy with no R10 keys admits exactly as
 before.
 
 ### R11 — Learning loop
+
+**Spec:** `docs/plan/R11-learning.md` (A-R11-01, drafted on 2026-12-14),
+which holds the unit's deliverables, its contract amendments, its
+out-of-scope list, its gate paths and its done-when. Read against the code
+as it stood on that date, the spec builds the half of this entry that needs
+no model: a scheduled job that derives proposals about grants from P14's
+record and each run's admitted policy, and writes them where a person reads
+them. Four things below need more than the code holds. A run can reach
+`learn` only across the `observe` exit, which waits for a person under any
+policy that does not name it, and a run that never merged is never there,
+so the loop is a job and no run's state enters `learn`. R7's results are
+files and not Vault records. Use is on record for some kinds of grant and
+not for a tool. And no benchmark arm seats a model as an author, so there
+is nothing yet to accept a role's new text on. Proposals to roles, prompts
+and task templates, their acceptance on held-out evidence, rates by role
+version, and a finding proved fixed ([#232](https://github.com/mikev10/olympus/issues/232)) are left to a unit an amendment
+places after R70. The spec says which stations rolled yield requires
+([#37](https://github.com/mikev10/olympus/issues/37)) and how unfinished runs count. Whether a run enters `learn`,
+whether the model-drafted half is a unit of its own, and what ties a
+regression assertion to a finding are questions the amendment puts to the
+maintainer.
 
 The `learn` station and the `learning` package: self-improvement, bounded by
 the invariants rather than exempt from them. The loop reads the Vault — R2's
@@ -2684,6 +2722,10 @@ are a platform's own events, are left to a decision. And no pull request
 exists while `verify` runs, so the preview step is not specified: it
 waits on R76 and on where in the line a preview can be read.
 
+**What the unit left, and who owns it** (D-A-BL-27): the preview step is
+R114, and a rollback and an error-rate alert are R115. [#111](https://github.com/mikev10/olympus/issues/111) stays open until
+both have merged or been declined.
+
 - **Deploy signals in `observe`.** A trigger source for hosting-platform
   deploy events (succeeded, failed, rolled back, error-rate alert),
   attributed to the merge commit by commit identity. They are untrusted
@@ -2703,6 +2745,18 @@ Issue [#112](https://github.com/mikev10/olympus/issues/112). The spine names
 the review panel as M3, and P4 refuses a contract with `requiresPanel: true`
 rather than seating one reviewer. No unit delivered it until this one.
 
+**Spec:** `docs/plan/R31-review-panel.md` (A-R31-01, drafted on
+2026-12-10), which holds the unit's deliverables, its contract amendments,
+its out-of-scope list, its gate paths and its done-when. Nothing in the
+three bullets below is contradicted by the code as read on that date. The
+spec settles what they leave open: the panel is of the review seat and the
+security seat stays one; a policy names each seat's family and the host
+names its driver; each seat is a task of its own, as the security seat
+is; and the combining step is the runtime's own code, which calls no
+model. One thing earlier units leave to "the M3 panel" is not in this
+entry and is not in the spec: a review whose findings gate the line
+(D-P4-07; R9, "Not in this unit"). It waits on a decision.
+
 - `review` seats N reviewers, each graded for independence against every
   author as one seat is today. Composition is declared in policy; families
   are explicit, never inferred.
@@ -2720,6 +2774,19 @@ Issue [#114](https://github.com/mikev10/olympus/issues/114). A person
 reviewing a UI change sees only evidence; P11's probe reaches the sandbox's
 loopback for checks, and no route lets a person reach it.
 
+**Spec:** `docs/plan/R32-sandbox-preview.md` (A-R32-01, drafted on
+2026-12-11), which holds the unit's deliverables, its contract amendments,
+its out-of-scope list, its gate paths and its done-when. One phrase in the
+first bullet below does not survive a reading of the code as it stood on
+that date: a build sandbox and a verify sandbox each live inside the one
+call that started them, and a run waiting on a person has neither. The
+spec has the runtime start a sandbox for the view, in a check's shape,
+over the tree verify judged, and only while the run waits at a gate; the
+command that serves and its port are named in the policy grant. The rest
+of both bullets stands as written, and the spec settles what they leave
+open: reads only, one port, no egress, the token never forwarded, and what
+comes back handed on as inert bytes.
+
 - An API operation opens a read-only view of one port of a running build or
   verify sandbox. Granted per run in policy (default deny), authenticated with
   the API token (P9), closed when the sandbox stops, and every view opened is
@@ -2734,6 +2801,23 @@ loopback for checks, and no route lets a person reach it.
 Issue [#110](https://github.com/mikev10/olympus/issues/110). R22 ships one
 trigger source, GitHub, over signed webhooks. Much work starts in a chat
 thread and is retyped into an issue before the line can see it.
+
+**Spec:** `docs/plan/R33-chat-trigger.md` (A-R33-01, drafted on
+2026-12-13), which holds the unit's deliverables, its contract amendments,
+its out-of-scope list, its gate paths and its done-when. Nothing in the
+bullets below is contradicted by the code as it stood on that date, and
+five things in them need more than it holds: R22's path verifies GitHub's
+signature and no other; "a message in a subscribed channel, or an explicit
+command" is two events; one template is valid on the kind, so a message
+chooses nothing; no refusal cause names an unknown workspace; and the host
+holds no credential for a chat platform and no record of a post. The spec
+is written for one platform, Slack, and one event, a mention of the app,
+which works in a thread where a slash command does not. It adds the
+handshake the platform asks for before it sends any event, which the entry
+does not name, and makes posting back a second part that does nothing
+without a token the policy names. Which platform, which event, where an
+author's trust comes from and what is posted are questions the amendment
+puts to the maintainer.
 
 - A second source in the trigger framework: a signed chat event (a message in
   a subscribed channel, or an explicit command) becomes an envelope selecting
@@ -3647,6 +3731,23 @@ cover nothing in the tree.
 
 ### R48 — Code-scanning alerts as a bug-fix intake source
 
+**Spec:** `docs/plan/R48-scan-alerts.md` (A-R48-01, drafted on 2026-12-17),
+which holds the unit's deliverables, its contract amendments, its
+out-of-scope list, its gate paths and its done-when. Read against the code
+as it stood on that date, nothing below is contradicted, and the entry
+names no kind, no field, no event and no trust. The spec settles each. A
+new kind, `scan-alert`, is read from GitHub's `code_scanning_alert` event
+by the extractor that reads the others, and its candidate names the alert
+by repository, number, commit and severity, with nothing of the rule, the
+file or the message. Only an alert on the default branch, of a severity
+the subscription lists, becomes a candidate, and none is implied. An alert
+carries no author association, so its trust is `anonymous`, as a push's
+is. `bug-fix` becomes valid on the kind, which amends A-R16-01's "valid on
+`issue` alone", and a run admitted from the candidate is the bug-fix run
+R16 built, with no line of its path changed. A `fixed` alert is read
+nowhere. The unit's fixtures are deliveries captured from GitHub, as R30's
+are, and capturing them is where it starts.
+
 Issue [#50](https://github.com/mikev10/olympus/issues/50). R16 shipped
 without this source. An alert enters as an `UntrustedPayload` with only
 extracted fields reaching a template (I7), and the fix is judged by an
@@ -3674,6 +3775,24 @@ integrity check cannot tell a rewritten history from the real one (D-R13a).
 host compromise rather than the builder.
 
 ### R50 — A runner the change cannot reach
+
+**Spec:** `docs/plan/R50-runner.md` (A-R50-01, drafted on 2026-12-15),
+which holds the unit's deliverables, its contract amendments, its
+out-of-scope list, its gate paths and its done-when. Read against the code
+as it stood on that date, the spec builds the half of this entry the code
+can settle. Since R34 the runner is the runtime's install, verified by
+hash, from a lockfile that is the change's own: so the framework's
+packages at `verify` are held to what the base pinned. A file the base's
+configuration tells the framework's own process to run becomes a protected
+path, as the configuration file is. A suite check passes on the runner's
+report of each suite it was made to run, never on an exit code alone. And
+every adapter set names a control, `suite-verdict`, that it lacks, so L3
+stays refused for it. What is not specified is a verdict carried out of
+the process the change's code runs in ([#216](https://github.com/mikev10/olympus/issues/216), and the third point of #160
+for the scan): in every supported framework the process that runs the
+product's code is the one that reports each test, and nothing run for the
+spec found a way round that. That half is left to a unit an amendment
+places once R76 has merged.
 
 Issue [#42](https://github.com/mikev10/olympus/issues/42), with its pending
 registry entry `I3.runner-process-loads-only-base-code` (D-R15-08, D-R29-15).
@@ -4069,6 +4188,20 @@ Issue [#194](https://github.com/mikev10/olympus/issues/194). The spec drafter, t
 explore the same tree at the same commit, and every file read is billed
 again on every later turn.
 
+**Spec:** `docs/plan/R61-repository-map.md` (A-R61-02, drafted on
+2026-12-12), which holds the unit's deliverables, its contract amendments,
+its out-of-scope list, its gate paths and its done-when. One statement
+above does not survive a reading of the code as it stood on that date: the
+test drafter explores no tree. It is handed the locked spec and nothing
+else, in its sandbox and in its contract (I3), so the spec hands it no
+map and reports its tokens as the seat that was handed nothing. The spec
+drafter and the builder stand, and the planner and the two critics that
+are mounted the base can be granted the map as well. The spec settles
+what the bullets below leave open: a policy grants the map per role, what
+a seat is handed is whole or says what it summarises, the files the
+locked spec names are listed first and not inlined, and a run above L2 is
+narrowed before it is handed one.
+
 - The runtime builds a map once per base commit, in code: the file tree
   with sizes, each source file's exports and imports, and the files the
   locked spec names.
@@ -4083,6 +4216,18 @@ commit before the map and after it. The benchmark's token baseline is not
 that measurement: its model tier seats a model only as a judge, the
 done-checker and the critic, so no drafter's or builder's tokens are in it
 (A-R61-01).
+
+**Also in this unit ([#432](https://github.com/mikev10/olympus/issues/432), D-A-BL-26):** the composed line's two paid
+files (`packages/api/test/paid/line.paid.test.ts` and `init.paid.test.ts`)
+each print what their run cost, one line in the shape the two driver suites
+print (`[model-cost] file total: <calls> calls, $<cost>`), summed over the
+metered usage readings each file already reads for its assertions. No
+assertion changes and nothing is added to the registry. It rides here
+because this is the open unit about what the line's seats cost, the `init`
+case seats a real model as the spec drafter, the test drafter and the
+builder, which are this unit's three seats, and the unit's pull request
+changes `packages/api` and pays for a labelled run anyway. The saving is
+still claimed against `report` and not against this line.
 
 ### R62 — The base install is reused while the lockfile is unchanged
 
@@ -4379,6 +4524,17 @@ a seat, not who may review whom.
 **Depends on R70:** a comparison at `deep` is not worth paying for until
 the critic arm separates two critics.
 
+**The vendor has begun to withdraw the 5.6 models** (D-A-BL-28). As a
+session read OpenAI's Codex changelog on 2026-12-14, GPT-5.6 Sol and Terra
+left the Codex model picker on 2026-12-02, and existing conversations move
+to GPT-6.2 Sol and GPT-6.1 Terra from 2026-12-23. OpenAI's deprecations
+page lists no shutdown date for `gpt-5.6-sol`, `gpt-5.6-terra` or
+`gpt-5.6-luna` as API ids, and says a notice that covers only ChatGPT or
+Codex sets none. The unit's first check is which notice the driver's
+sessions fall under. If it is the product's, the maintainer is told before
+anything else, since the driver then stops working as pinned on that date.
+GPT-6.3 Astra (2026-12-11) joins the candidates.
+
 ### R73 — Review depth set by policy risk class
 
 Issue [#237](https://github.com/mikev10/olympus/issues/237). Every change gets the same review seats. Policy names risk
@@ -4592,6 +4748,23 @@ step; and a second run of the same tree calls no model. The times before
 and after are recorded in `docs/decisions/R78.md`.
 
 ### R79 — The sweep keeps what a live owner still holds
+
+**Spec:** `docs/plan/R79-sweep-owner.md` (A-R79-01, drafted on 2026-12-16),
+which holds what the owner is, the deliverables, the tests that prove
+them, the out-of-scope list and the done-when. Read against the code as it
+stood on that date, the spec has the provider put a second label on every
+object, naming the process that called `create`: its host, its id and
+when it started. The sweep asks whether that process runs and has three
+answers. A live owner's object is kept at any age. An owner that is gone,
+and one the sweep cannot tell, both leave the age as it is, so no answer
+removes anything sooner than today. The browser tests count on every
+path, and the probe tests count only their own. What the spec does not
+build is the last line of [#260](https://github.com/mikev10/olympus/issues/260): a running container whose owner is gone
+is named in the sweep's report and is not stopped. A sandbox's container
+has no end of its own and its wall-clock budget is a timer in its owner's
+process, so a killed owner leaves it running with no budget; ending each
+container at its own budget is left to a unit an amendment places once
+this spec has merged, and #260 stays open for it.
 
 Issue [#284](https://github.com/mikev10/olympus/issues/284), found by R77's external review (codex-2, codex-3) and
 recorded there as a known limit. R77's ownership label names the provider
@@ -4904,7 +5077,10 @@ table says so.
    through a link that leaves the workspace; added on 2026-12-07,
    D-A-BL-15), R106 (a task's id is text a workspace file or a planner's
    draft supplies, and the runtime uses it as more than text it shows;
-   added on 2026-12-09, D-A-BL-24).
+   added on 2026-12-09, D-A-BL-24), R118 (under the shipped rules, with
+   no operator rule set, a generic secret is not reported when its key is
+   named to fit a default rule's own allowlist; added on 2026-12-15,
+   D-A-BL-29).
 3. **Repositories that are refused or slow today:** R45 (npm and pnpm
    workspaces), R43 (readiness installs, with granted hosts), R62 (the base
    install reused), R69 (a Python build runs its tests), R84 (the install runs
@@ -4958,9 +5134,38 @@ behind) and R105 (a scan that does not say `create` will refuse the
 commit: the refusal itself names the paths; both added on 2026-12-08,
 D-A-BL-23). R107 (the nightly audit's request check, by path: a clean
 report still needs an advisory answer, and what the check cannot see is
-said in its own title; added on 2026-12-09, D-A-BL-24). The M3 units
+said in its own title; added on 2026-12-09, D-A-BL-24). R109 (an error
+late in admission: nothing is admitted, and a directory is left behind;
+added on 2026-12-11, D-A-BL-26). The M3 units
 follow as the dependency table orders them; R108 (a registry report the
-change did not write) is one of them, added on the same day.
+change did not write) is one of them, added on the same day. R110 (a
+plan's reading made at one cutoff) and R111 (who posted a deploy status)
+are two more, both after R30, added on 2026-12-11 (D-A-BL-26). R112 (a
+secret across one of the scanner's reads) and R113 (an allowlist that reads
+text beside a secret) join the M2 units after the publish: each is a secret
+hidden on purpose, with the limit stated in the README. R114 (a preview
+deploy as evidence) and R115 (a platform's own rollbacks and alerts) are two
+more M3 units after R30, and neither starts before an amendment gives it a
+spec; all four added on 2026-12-12 (D-A-BL-27). R116 (where a run's time
+goes, station by station) joins the M2 units after the publish: it derives
+from records the runtime already keeps and changes nothing a run does. R117
+(a review seat for the rules a spec states) is an M3 unit that does not
+start before an amendment gives it a spec; both added on 2026-12-14
+(D-A-BL-28). R119 (two occurrences of one secret on one line told apart: a
+second copy placed beside the first on purpose, with the limit stated in
+the README) and R120 (what an audit's tool asks after an error answer: it
+can reach no host but the one policy granted, and a report that is not
+whole is refused either way) join the M2 units after the publish; both
+added on 2026-12-15 (D-A-BL-29), with R118, which comes before the publish
+and is in the second group above.
+R121 (two units in flight no longer conflict in three shared
+files) joins the M2 units after the publish: it changes nothing a run does
+and makes each unit after it cheaper to merge; added on 2026-12-16
+(D-A-BL-30). R122 to R125 (the decisions made while a unit is built and
+merged are measured, and the merge gate opens for the lowest-risk class on
+the result) join the M2 units after the publish: they change nothing a run
+does, and they measure the sessions that build this repository, not the
+product; added on 2026-12-17 (D-A-BL-31).
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
@@ -5484,6 +5689,21 @@ the preview host itself; a different identity per run or per repository.
 **Why after the publish:** nothing is refused or wrong without it. A person
 whose preview host rejects the commits has a workaround in the README.
 
+**Also in this unit ([#408](https://github.com/mikev10/olympus/issues/408), D-A-BL-26):** the first of #408's two
+points. When GitHub answers `403` to the tree `integrate` writes and the
+accepted change adds or edits a file under `.github/workflows/`, the
+refusal names the Workflows permission and the files, and keeps GitHub's
+own answer. The change, its tests and both families' reviews of it are on
+the branch `agent/issue-408`. Its pull request (#419) was closed unmerged
+on 2026-12-09: any change under `packages/api` needs a paid run of the
+line's suite to merge, and D-A-BL-24's pull request named this unit as
+where the change goes if it was not to have a run of its own. This unit
+edits the same file and pays for that run anyway, so it carries the change:
+it is taken from that branch, read again against `integrate.ts` as this
+unit leaves it, and held by its tests. #408's second point, whether a
+run is told before `integrate` that its change touches a workflow file, is
+still the maintainer's to decide and is not in this unit.
+
 ### The backlog after R44b: what its review asked that it could not answer
 
 Placed on 2026-12-07, after R44b merged (#344, `reviewed/R44b`). R44b's
@@ -5943,7 +6163,12 @@ tree (R67), digests it, looks for a drafted directory, and plans the
 install (`packages/api/src/run.ts`). Each discards the run when it returns
 a refusal. None is wrapped, so when one throws, the error leaves `startRun`
 and the base stays on disk. Read from the code at R67's triage and not
-reproduced.
+reproduced. The unit found four more reads of the base before the record,
+unwrapped the same way: binding the suite checks, reading the property
+checks' registrations, detecting the stack, and reading the repository
+instructions. It handles all nine alike, and looks for the drafted directory
+strictly, refusing a base that holds a file or a link where it would be
+(D-R104-03, D-R104-06).
 
 What the unit delivers:
 
@@ -6013,7 +6238,9 @@ naming the Workflows permission) is a small fix to one file,
 sends through a pull request of its own, and no unit owns it. Its second
 point, whether a run is told before `integrate` that its change touches a
 workflow file, is the maintainer's to decide and is placed nowhere until
-it is.
+it is. Since 2026-12-11 the first point rides with R92 (D-A-BL-26): its
+pull request, #419, was closed unmerged, and a change under `packages/api`
+needs a paid run to merge.
 
 ### R106 — A task's id and role are held to an alphabet at admission
 
@@ -6203,3 +6430,1099 @@ refused, each failing when its check is deleted; the registry's summary
 states what each counted entry rests on; a fork's run and a
 same-repository run each end as the unit's record says they do; R81's
 assertions pass unloosened; and `node scripts/local-check.ts full` passes.
+
+### The backlog after R89 and R93: two findings in the session's own tooling
+
+Placed on 2026-12-10 by the nightly amendment (D-A-BL-25). Two open issues
+named no unit. Both were filed on 2026-12-09 by review triages, R89's (#423)
+and R93's (#425), neither merged when this was written, and both are about
+the tooling a session runs and not about the runtime. Neither needs a unit,
+so no row is added to the tables.
+
+**Already placed outside these tables:** [#426](https://github.com/mikev10/olympus/issues/426) (preflight prints no note
+when a branch changes only files outside every workspace package, and a
+changed path outside plain ASCII is attributed to no package, because git
+prints it quoted) is maintainer tooling in `scripts/local-check.ts`, as
+#385 and #399 were. It goes through a tooling pull request of its own and
+no unit owns it.
+[#424](https://github.com/mikev10/olympus/issues/424) (the weekly cap on paid runs is held by the `/merge-unit`
+skill's text alone: two sessions can read the ledger at once, the
+`run-driver` label stays on after a failed paid run, the step that adds the
+label again comes before the cap check, a ledger line that cannot be read
+is not a refusal, and a second clone has a ledger of its own) is the
+skill's own file under `.claude/`, which is the maintainer's. It goes
+through a tooling change with its own `D-TOOLING` decision, as the cap
+itself did (D-TOOLING-37), and no unit owns it.
+
+### The backlog after R104 and R30: three review findings, and two issues that ride with a unit
+
+Placed on 2026-12-11 by the nightly amendment (D-A-BL-26). Four open issues
+named no unit. Three were filed on 2026-12-10 by review triages for the next
+backlog amendment: R104's (#429) filed [#431](https://github.com/mikev10/olympus/issues/431), and R30's (#434) filed
+[#435](https://github.com/mikev10/olympus/issues/435) and [#436](https://github.com/mikev10/olympus/issues/436). Neither unit was merged when this was written. Each
+of the three has a unit below. The fourth rides with a unit that is already
+open, and so does one issue an earlier amendment placed outside the tables.
+
+**New units:** R109 ([#431](https://github.com/mikev10/olympus/issues/431)), R110 ([#435](https://github.com/mikev10/olympus/issues/435)), R111 ([#436](https://github.com/mikev10/olympus/issues/436)).
+
+**Joined to an open unit:** [#432](https://github.com/mikev10/olympus/issues/432) (the composed line's paid suite prints no
+cost, so what a labelled run of it spends is not in its log) joins R61,
+whose section says why. [#408](https://github.com/mikev10/olympus/issues/408)'s first point (`integrate` passes on GitHub's
+`403` for a workflow file without naming the Workflows permission) joins
+R92, which edits the same file: D-A-BL-24 sent it through a pull request of
+its own, and that pull request (#419) was closed unmerged.
+
+### R109 — An error late in admission leaves no base behind, and a removal that fails is not silent
+
+Issue [#431](https://github.com/mikev10/olympus/issues/431), found by R104's external review (gemini-4; codex raised the
+removal). R104 makes every read of the base before the admission record a
+refusal that discards the run. Two ways a base is still left on disk are
+not reads of the base. After its last refusal, admission writes to the
+Vault before the record exists: it marks the candidate expired or admitted,
+records a narrowing, records the intent and each rubric, and records the
+admission (`packages/api/src/run.ts`). None of those is wrapped, and the
+expired-candidate branch marks the candidate before it discards, so a throw
+from any of them leaves `admitRun` as an error with the base still in the
+workspace store. Reproduced at triage with a Vault whose `recordAdmission`
+throws. And `discardRun` is one recursive removal
+(`packages/api/src/workspace.ts`) whose rejection nothing catches: where a
+file is held open, as on Windows, the removal's own error replaces the
+outcome admission was returning, and part of the base may remain. A base
+left behind is more than disk: the next `create` under the same run id is
+refused, because a base this admission did not make is never replaced.
+
+What the unit delivers:
+
+- From the moment the base is taken until the admission record is written,
+  a throw discards the run, whatever threw. Whether a Vault error there
+  stays an error or comes back as a refusal that names the store, as R104
+  makes of a read, is decided at start; a new cause on a refusal is a
+  contract amendment first.
+- A throw after the record is as it is now: the run is admitted, and the
+  line's own stations handle it.
+- A removal that fails never replaces the outcome admission was returning.
+  The caller gets that outcome, with the directory that could not be
+  removed named beside it.
+- What removes such a directory later is decided at start, and at least two
+  ways are weighed: a bounded retry, and a check at host start-up that
+  removes a run directory the Vault holds no admission record for.
+  Whichever is chosen never removes the base of an admission still in
+  flight, nor anything of an admitted run.
+- The unit's first check lists every statement between taking the base and
+  the record that can throw, on the tree as R104 leaves it. Each is covered
+  or recorded as unable to throw, and the list is in the unit's decision
+  record.
+- An assertion for each Vault write before the record, failing when its
+  handling is deleted and showing no base is left, and one in which the
+  removal itself fails.
+
+**Out of scope:** the reads of the base, which R104 owns; a throw after the
+admission record; a candidate left spent when the record fails to write,
+which refuses a second run and admits none (A-R22-04); the install store
+(R98); Docker objects (R79); what admission refuses.
+
+**Depends on:** R104, which wraps the reads in the same function.
+
+**Why M2, and after the publish:** it fails closed. Nothing is admitted and
+nothing is spent. What is left is a directory on the host, an error with no
+reason, and a run id that cannot be used again until the directory is
+removed by hand.
+
+**Gate paths:** `packages/conformance/`, for the assertions. A need for any
+other protected path stops the unit.
+
+**Done when:** on the real path, a throw from each Vault write admission
+makes between taking the base and the admission record leaves no base in
+the workspace store and no run state, with nothing provisioned and no model
+called; a removal that fails leaves the caller admission's own outcome with
+the directory named, and that directory is gone after the way the unit
+chose has run; an admission in flight and an admitted run each keep their
+base through it; deleting any of these fails an assertion; R104's
+assertions pass unloosened; every package change has a changeset; and
+`pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### R110 — A plan's reading, its count and its window's close are made at one cutoff
+
+Issue [#435](https://github.com/mikev10/olympus/issues/435), found by R30's external review (codex-2, codex-3). When a
+window is due, `observePlan` reads the run's observations once, reads the
+provider, judges the plan, and writes one `plan-signal` for each entry,
+each in a write of its own (`packages/api/src/observe.ts`). `walkHistory`
+closes the window afterwards. Two things follow. A reading a failed write
+left part-done is finished on the next walk by recording only the entries
+that are absent, and those are judged on what the provider and the store
+hold by then: reproduced at triage on `v2`, where a plan's three checks
+passed on the first walk and had failed by the second, and the window
+closed on one entry read `working` and two read `regressed`. And a delivery
+records its signal inside the intake's serial queue
+(`packages/api/src/intake.ts`), while the walk is a scheduled job that runs
+outside it, so a signal can be recorded after the walk read the store and
+before the close. `outcomes` counts every signal recorded at or before the
+close (`packages/api/src/outcomes.ts`), so that signal is counted and is in
+no plan's reading. On `v2` a plan's entries are read from the provider's
+check runs alone; R30 adds entries read from delivered signals, which is
+where the second case bites.
+
+What the unit delivers:
+
+- One cutoff for each change, shared by the plan's reading, by what
+  `outcomes` counts for the window, and by the close. The route is decided
+  at start, and at least two are weighed: the walk's read, judgement,
+  writes and close for one change are made serial with the delivery of a
+  signal; or the reading names the cutoff it was made at, and the count and
+  the close are held to that cutoff and not to the time the close was
+  written.
+- A reading a failed write left part-done is completed as one reading:
+  every entry judged on the evidence as of one cutoff, or the reading
+  refused and the window left open. It is never finished from newer
+  evidence beside entries judged on older.
+- The store stays append-only. A written `plan-signal` is never rewritten.
+  If the route needs a reader to tell a superseded reading from the current
+  one, that is a field on a record in `packages/vault/src/types.ts` and a
+  contract amendment first.
+- An assertion that delivers a newer failure between a failed write and the
+  retry, and one that changes what the provider reports between the two,
+  each showing the completed reading is one reading; and one that holds a
+  delivery at a barrier after the walk's read and shows it is either in the
+  reading or after the cutoff, never between. Each fails when its handling
+  is deleted.
+
+**Out of scope:** what a plan may name, which R8b and R30 own; how a deploy
+signal is extracted and who posted it (R111); the rollback condition's own
+rule; acting on any signal, which nothing does (D-A-LC-03); how the walk
+finds reversals.
+
+**Depends on:** R8b and R30. The assertions deliver deploy signals, which
+are R30's.
+
+**Why M3:** it is the observation plan's own reading, and the entries a
+delivery can reach are R30's, which is M3. Neither case reads a failure as
+`working` without a failed write or a race, a met rollback condition is
+still recorded from the later evidence, and every record carries its own
+time, so the store shows what happened. What is wrong is that one reading
+can disagree with itself.
+
+**Gate paths:** `packages/conformance/`, for the assertions. A change to
+`packages/vault/src/types.ts` is made only by the amendment named above.
+
+**Done when:** the three assertions above pass on the real walk over a real
+checkout, each failing when its handling is deleted; `outcomes` counts for
+a closed window exactly the signals the cutoff admits; R8b's and R30's
+assertions pass unloosened; every package change has a changeset; and
+`pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### R111 — A deploy signal names who posted it, and a subscription lists the producers it lets through
+
+Issue [#436](https://github.com/mikev10/olympus/issues/436), found by R30's external review (gemini-2). A plan names a
+check by its app and its name, because any app with write access can post a
+check run under any name. R30's `deploy-status` signal carries no such
+identity: its schema is five fields, repository, commit, deployment, state
+and environment (`packages/core/src/trigger/schemas.ts`, A-R30-03), and the
+extractor reads nothing about who created the status
+(`packages/triggers/src/github.ts`). GitHub signs the delivery whoever
+posted it. So anything that can write deployments on the repository can
+post `success` for a granted environment on the merge commit, and a plan
+that names the environment reads `working`. A workflow in the repository is
+one such writer, and a change can add a workflow, which is an agent judged
+by an artifact it can write (I3). The six deliveries R30 captured
+(`docs/proof/r30/deliveries.json`) each carry `creator` and
+`performed_via_github_app` inside the signed body; in all six the second is
+`null`, because a person's token posted them.
+
+**Opens with a contract amendment:** a sixth field on the `deploy-status`
+schema, and a key on a subscription that lists the producers it lets
+through (`packages/core/src/policy/types.ts`, a protected path).
+
+What the unit delivers:
+
+- Its first check captures, with GitHub's signatures, a status posted by a
+  GitHub App as a hosting platform posts one and a status posted by a
+  workflow with its own token, beside the person's-token deliveries R30
+  holds. The field's rule is fixed against those bodies. If a platform's
+  status and a workflow's cannot be told apart from the signed body, the
+  unit stops for the maintainer: the field could not then do what it is
+  for.
+- The extractor reads the producer as a typed field: the app's slug where
+  `performed_via_github_app` is set, otherwise the creator's login, each
+  held to a class and a length. The field says which of the two it is, so a
+  person whose login is an app's slug is not read as that app.
+- A `deploy-status` subscription lists the producers it lets through, as it
+  lists environments. A status from any other producer goes no further, as
+  a status for an environment the subscription does not list goes no
+  further today.
+- The list is required: a `deploy-status` subscription that names no
+  producer is refused where the policy is validated, with a problem that
+  names the key, as one that names no environment is. None is implied (I4).
+- `docs/plan/R22-triggers.md` and `docs/plan/R30-deploy-signals.md` say
+  what the field and the key are, in the same pull request. R30's spec says
+  the creator's login is in no record, since a login is text its owner
+  chose; the field is a value held to a class and a length, as every
+  extracted field is, and that sentence is corrected.
+- An assertion for each rule, failing when the rule is deleted, with the
+  captured bodies as its fixtures.
+
+**Out of scope:** how a plan pins a check to its app, which R8b delivered;
+proving that an app is the platform its slug names, beyond what GitHub
+signs; the `deployment` event; the cutoff a plan is read at (R110); preview
+deploys as evidence.
+
+**Depends on:** R30.
+
+**Why M3, and first after R30:** R30 is M3 and this is its signal. Until it
+lands, a deploy entry in a plan is evidence a change could have written, so
+it is the unit started next once R30 merges, before any plan relies on a
+deploy entry at `L2` or above.
+
+**Gate paths:** `packages/core/src/policy/types.ts`,
+`packages/vault/src/types.ts` (the `deploy` observation records its
+producer, D-R111-01) and `packages/conformance/`. The pull request carries
+`gate-change`.
+
+**Done when:** a signed status for a granted environment from a producer
+the subscription does not list records nothing; one from a listed producer
+is recorded with its producer; a person's login equal to a listed app's
+slug is not let through as the app; a subscription with no producer is
+refused at validation; the fixtures are the captured bodies with GitHub's
+signatures; deleting any of these checks fails an assertion; R30's
+assertions pass unloosened; every package change has a changeset; and
+`pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### The backlog after R94 and R30's merge: two findings from a build, and what #111 still asks
+
+Placed on 2026-12-12 by an amendment the maintainer asked a session to draft
+(D-A-BL-27). Two open issues named no unit: [#440](https://github.com/mikev10/olympus/issues/440) and [#441](https://github.com/mikev10/olympus/issues/441), both filed
+on 2026-12-12 while R94 (#443) was built, each for something R94 states as a
+limit and does not close. R94 was not merged when this was written. And
+[#111](https://github.com/mikev10/olympus/issues/111) was left open when R30 merged (#434, 958afa7): R30 built the deploy
+signals GitHub delivers, and two things the issue asks are not built and had
+no unit.
+
+**New units:** R112 ([#440](https://github.com/mikev10/olympus/issues/440)), R113 ([#441](https://github.com/mikev10/olympus/issues/441)), R114 and R115 (each a part of
+[#111](https://github.com/mikev10/olympus/issues/111), which closes when both have merged or been declined).
+
+### R112 — A secret that crosses one of the scanner's reads is reported
+
+Issue [#440](https://github.com/mikev10/olympus/issues/440), found while R94 was built. The pinned gitleaks reads a file
+10,000 bytes at a time and matches each read on its own, with no overlap. A
+secret whose bytes cross the end of a read is not reported under its own
+rule: run at R94's build, a token of `github-pat`'s shape across byte 10,000
+was not reported as `github-pat`, and the same token 80 bytes earlier was.
+Every byte is read, so the runtime's proof, whose seed sits inside one read,
+does not see it. R94 says so in the README and leaves it (D-R94-01). A
+change can place a secret across a boundary on purpose.
+
+What the unit delivers:
+
+- A secret is reported under its own rule wherever in a file its bytes
+  fall, for every file the scan reads, the pieces R94 lays beside a file
+  the scanner stops reading included.
+- How is decided at start, and at least two ways are weighed against the
+  pinned image: a second reading of each file shifted by half a read, and
+  cutting every file into overlapping windows as R94 cuts a file the
+  scanner stops reading. Either roughly doubles the bytes a scan reads, so
+  the unit measures a scan of this repository before and after and records
+  both.
+- A finding seen in two readings is reported once, at the file's own path
+  and line.
+- The longest secret the chosen overlap is certain to hold whole is stated
+  in the README, in place of the limit R94 states.
+- An assertion against the pinned image with a seeded secret across a read
+  boundary, and one across a boundary between two of R94's pieces, each
+  failing when the second reading is deleted.
+
+**Out of scope:** secrets encoded so that no rule matches them; the contents
+of archives; a secret longer than the overlap, which is stated and not
+closed; any scanner but the pinned one; what an allowlist hides (R113).
+
+**Depends on:** R94, which lays the pieces this unit reads across.
+
+**Why M2, and after the publish:** as R94's cases are, this is a secret
+placed where the scanner does not look on purpose, and the limit is stated
+in the README.
+
+**Gate paths:** `packages/conformance/`, for the assertions. A need for any
+other protected path stops the unit.
+
+**Done when:** against the pinned image, a secret of a shipped rule's shape
+placed across a read boundary, and one across a boundary between two pieces,
+is each reported under its own rule at its file's path and line, once; a
+secret inside one read is still reported once; the README states the longest
+secret the overlap holds; the scan's time on this repository before and
+after is in the unit's decision record; deleting the second reading fails an
+assertion; R94's assertions pass unloosened; every package change has a
+changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.
+
+### R113 — An allowlist cannot be satisfied by text a change writes beside a secret
+
+Issue [#441](https://github.com/mikev10/olympus/issues/441), found while R94 was built. R94 refuses, where rules are
+admitted, a gitleaks allowlist whose `regexTarget` is `line`, because the
+allowlist then reads the whole line and a comment beside a secret decides
+whether it is reported (D-R94-04; `packages/adapters/src/security.ts`). A
+`match` target reads the rule's whole match. For a rule whose regex takes in
+the text around the secret, as `generic-api-key` takes in the key's name,
+that is text the change chooses too: an allowlist of `skip` with a match
+target hides `skip_token = "…"`. The runtime's proof does not see it, since
+its seed's match holds no such text.
+
+What the unit delivers:
+
+- Where rules are admitted, an allowlist is refused unless what it reads is
+  the secret alone. Which of two ways is decided at start: refuse a `match`
+  target as the `line` target is refused, or admit it only on a rule whose
+  match is the secret and nothing else. The second needs a way to tell such
+  a rule from its regex, and if none is sound the first is taken.
+- What gitleaks reads when an allowlist names no target is checked against
+  the pinned image first, and the default is held to the same rule.
+- The refusal says which allowlist is refused and why, in the words R94's
+  refusal uses for a line target.
+- Assertions against the pinned image: a rule set with a `match`-target
+  allowlist on a rule whose match holds text beside the secret is refused,
+  and one whose allowlist reads the secret alone is admitted and still
+  reports a seeded secret with the allowlisted text beside it. Each fails
+  when its check is deleted.
+
+**Out of scope:** judging whether a rule is any good; a path allowlist, a
+commit allowlist and a stopword list, which read nothing a line holds beside
+the secret (the unit's first check confirms this against the pinned image
+and stops if it is wrong); an inline `gitleaks:allow` marker, which the
+runtime does not honour; where in a file a secret falls (R112).
+
+**Depends on:** R94, which adds the refusal this one extends.
+
+**Why M2, and after the publish:** it needs a rule set that carries such an
+allowlist, which an operator admits. The shipped rules are checked at start,
+and if one of them carries such an allowlist the unit says so to the
+maintainer before anything else, because that would move it before the
+publish. The check at start found one: the pinned image's own
+`generic-api-key` carries a `match`-target allowlist, so a generic secret
+can be hidden by its key's name with no operator rule set. Admission cannot
+reach a default rule's allowlist, so the unit does not close that. The
+maintainer was told on #441, and the placement is theirs (D-R113-03).
+
+**Gate paths:** `packages/conformance/`, for the assertions. A need for any
+other protected path stops the unit.
+
+**Done when:** against the pinned image, a rule set whose allowlist reads
+text beside a secret is refused with the reason said; one
+whose allowlist reads the secret alone is admitted and reports a seeded
+secret with allowlisted text beside it; what an allowlist with no target
+reads is recorded and held to the same rule; the shipped rule set is
+admitted unchanged or the maintainer has been told why not; deleting either
+check fails an assertion; R94's assertions pass unloosened; every package
+change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.
+
+### R114 — A preview deploy is evidence before a change merges
+
+The second step of [#111](https://github.com/mikev10/olympus/issues/111), which R30 left (`docs/plan/R30-deploy-signals.md`,
+"Where the unit stops for the maintainer", point 3, and its out-of-scope
+list). Where the hosting platform builds a preview for each pull request, a
+declared check runs behavioral scenarios against the preview and records the
+result as evidence. A preview that never comes up fails the check and is
+never skipped.
+
+This unit has no spec, and it is not started without one. An amendment
+writes it once R76 has merged, read against the code as it then stands,
+because two things are not decided and both are the maintainer's:
+
+- **Where in the line the preview is read.** No pull request exists while
+  `verify` runs. Either the evidence is taken at `integrate`, between
+  opening the pull request and merging it, or the line pushes a branch
+  earlier. Both change what a station does.
+- **How a check reaches a preview.** A probe and a browse are given a port
+  today and never a URL, and a check's sandbox has no route out. The
+  preview host would be an egress entry granted in policy, and whether a
+  host that changes with every pull request can be granted by a pattern is
+  part of the decision.
+
+What holds whatever is decided: the host is granted in policy and nothing
+is reached without the grant; the preview's address is taken from a signed
+delivery and never from text an agent wrote; a preview that is absent,
+late, or answers for another commit fails the check; and Olympus starts,
+stops and changes no deploy.
+
+**Out of scope:** starting, promoting or rolling back a deploy; provisioning
+anything; a platform's own events after a merge (R115).
+
+**Depends on:** R30, whose deliveries name the deployment and its
+environment, and R76, which runs the scenarios.
+
+**Why M3:** as R30 is. A run is not wrong without it; its evidence stops at
+the sandbox.
+
+**Opens with a contract amendment**, named by its spec.
+
+**Done when:** set by its spec. Until that amendment merges the unit is not
+ready to start, whatever its dependencies say.
+
+### R115 — A rollback and an error-rate alert are read from a platform's own events
+
+The part of [#111](https://github.com/mikev10/olympus/issues/111)'s first step R30 did not build (`docs/plan/R30-deploy-signals.md`,
+"Where the unit stops for the maintainer", point 2). R30 reads a deploy that
+succeeded or failed from GitHub's deployment status, because R22's
+signed-webhook path admits GitHub's deliveries alone. A rollback and an
+error-rate alert are a hosting platform's own events: GitHub delivers
+neither.
+
+This unit has no spec, and it is not started without one. An amendment
+writes it once the maintainer has named the first platform, which the code
+cannot answer. What that spec sets out, for the platform named: a second
+value for a delivery's source, a verifier for that platform's signature, a
+schema for each event with the fields the runtime reads and no others, the
+subscription that grants it in policy, and how each event is attributed to
+a merge commit.
+
+What holds whichever platform is named: a delivery is an untrusted payload
+and no field of it reaches a prompt; an unsigned or wrongly signed delivery
+is refused; a subscription not granted in policy admits nothing; and an
+observation plan may name the new signals as it names R30's.
+
+**Out of scope:** more than one platform; polling a platform; any write to
+a platform; previews (R114); whether a failed deploy counts in the escaped
+rate, which A-R30-01 settled: it does not.
+
+**Depends on:** R30.
+
+**Why M3:** as R30 is.
+
+**Opens with a contract amendment**, named by its spec.
+
+**Done when:** set by its spec. Until that amendment merges the unit is not
+ready to start, whatever its dependencies say.
+
+### The backlog after two weeks' outside work: where a run's time goes, and a seat for the rules
+
+Placed on 2026-12-14 by an amendment the maintainer asked a session to draft
+(D-A-BL-28), from a reading of two weekly summaries of outside work against
+the code. No issue is behind either unit. A third thing the summaries
+raised, a vendor withdrawing the models the Codex driver's tiers name, is
+R72's already and is written into its section.
+
+**New units:** R116 and R117.
+
+### R116 — The time a run spends in each station is published, with how much of it was waiting
+
+R2 publishes cycle time from `intake` to `integrate` as one figure per
+merged run, and approval wait per station and level. Its entry says why the
+second exists: cycle time alone cannot show whether a faster line is waiting
+on its humans. It still cannot show where. Run state has held every station
+a run entered, and when, since R12 (A-R12-02), and the outcomes derivation
+does not read it.
+
+A randomized trial Anthropic published on 2026-12-07 is the reason to
+measure it now: 400 researchers given a coding agent started 14% more
+projects over six months and finished no more papers. Work that starts
+faster and finishes no sooner is waiting somewhere, and a line that cannot
+say where cannot be improved on evidence.
+
+What the unit delivers:
+
+- **Time in station**, per station: from a run's entry to a station to its
+  entry to the next, or to the run's terminal record. A median and a 90th
+  percentile with the sample size, as approval wait is published.
+- **Waiting in station**, per station: the part of that time the run stood
+  at a refused exit for want of a human approval, from the same records
+  approval wait reads. The two are shown side by side and never reduced to
+  one ratio.
+- **Runs in flight**, per station: the unfinished runs in the window, by
+  the last station each entered. A count, with no bound, since it is not a
+  rate.
+- Each is derived by the runtime from run state and the enforcement record.
+  No model reports a time or a count, and nothing is read from a tracker or
+  a provider.
+- An assertion for each figure that fails when its derivation is deleted.
+
+**Out of scope:** any figure that needs a provider's pull request or review
+times (R2 names them as not measured, D-A-BR-04); the baseline's time per
+station, which the baseline does not record; a single efficiency score;
+alerting on a queue; any change to a gate or to what admits a level.
+
+**Depends on:** R2, whose derivation and report this adds to, and R12,
+whose amendment put station entries in run state.
+
+**Why M2, and after the publish:** it is derivation over records the
+runtime already keeps and changes nothing a run does.
+
+**Checked first, before anything is built:** that a station entry is
+recorded on every path through the line, a refusal and a park included; and
+whether adding figures to the outcomes report changes a contract. If it
+does, the unit stops for the maintainer.
+
+**Gate paths:** `packages/conformance/`, for the assertions. A need for any
+other protected path stops the unit.
+
+**Done when:** over a set of recorded runs, time in station, waiting in
+station and runs in flight are each published per station with a sample
+size; a run parked or halted in a station counts in that station's time and
+not in the next; an unfinished run counts in flight and in no time
+distribution; R2's figures are unchanged; deleting any of the three
+derivations fails an assertion; the README says what each figure is and is
+not; every package change has a changeset; and `pnpm typecheck`,
+`pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### R117 — A review seat reads a change against the rules its locked spec states
+
+`review` seats a reviewer and, beside it, a security reviewer whose grants
+are cut to the locked spec, the diff and the evidence bundle (R9, R17). No
+seat is asked one question alone: does this change break a rule the spec
+states, while every check passes. A double booking, a refund applied twice
+and a state a record should never reach are all code that runs.
+
+Anthropic's study of 2026-12-02 is the reason to consider it: on 21 known
+logic bugs in open-source projects, a review by an agent found 11 with no
+hint, where fuzzing and symbolic execution found none. That was one model
+(Claude Mythos 5) on one set of bugs, and it is the vendor's figure.
+
+This unit has no spec, and it is not started without one. An amendment
+writes it once the maintainer has decided three things the code cannot
+answer: where the rules come from (a part of the locked spec of their own,
+as the security part is, or the spec as a whole); whether a finding must
+carry a reproduction the runtime runs, and in which sandbox; and whether
+the seat is measured against R7's corpus before it is built, so that what
+it adds is known and not assumed.
+
+What holds whatever is decided: the rules are in the locked spec, hashed
+before Build, so the author cannot write what it is judged by; the seat
+never shares the author's model family; its grants are cut from the review
+contract and never added to; its findings are recorded as a seat's of its
+own, and R31's combining step treats them as any seat's; and no finding
+gates the line, which waits on its own decision (D-P4-07).
+
+**Out of scope:** a finding that gates; rules a model infers from the code
+and no spec states; any change to the reviewer's or the security
+reviewer's seat; fuzzing or symbolic execution.
+
+**Depends on:** R9, R17 and R31.
+
+**Why M3:** nothing in M2 is reviewed less than it is today, and the seat's
+worth is not yet measured.
+
+**Opens with a contract amendment**, named by its spec: a third kind of
+review seat is a change to a literal type.
+
+**Done when:** set by its spec. Until that amendment merges the unit is not
+ready to start, whatever its dependencies say.
+
+### The backlog after R107, R112 and R113: a hole in the shipped rules, and two limits a review left with no owner
+
+Placed on 2026-12-15 by an amendment the nightly agent drafted (D-A-BL-29).
+Two open issues named no unit: [#451](https://github.com/mikev10/olympus/issues/451), filed from R112's review (#450), and
+[#452](https://github.com/mikev10/olympus/issues/452), filed from R107's (#445). And R113's start check found something
+its entry told it to raise before anything else: the pinned image's own
+default rules carry an allowlist of the kind R113 refuses from an operator.
+The maintainer answered on [#441](https://github.com/mikev10/olympus/issues/441) on 2026-12-14: a new unit, before the
+publish, placed by a backlog amendment, with R113 as specified. Neither
+R112 nor R113 was merged when this was written; both merged on 2026-12-16
+(#450, #448).
+
+**New units:** R118 (what [#441](https://github.com/mikev10/olympus/issues/441) still asks once R113 has merged; the issue
+stays open until both have merged or been declined), R119 ([#451](https://github.com/mikev10/olympus/issues/451)) and R120
+([#452](https://github.com/mikev10/olympus/issues/452)). The numbers R116 and R117 were taken by an amendment that was open
+when this was written and has merged since (#454, D-A-BL-28).
+
+### R118 — The shipped rules report a generic secret whatever name a change gives its key
+
+What R113's start check found, recorded on [#441](https://github.com/mikev10/olympus/issues/441) (D-R113-03). The pinned
+gitleaks' default set holds one allowlist whose target is a rule's whole
+match: `generic-api-key`'s, with a regex for names such as `author`,
+`public_key`, `key_file`, `secret_name` and `api_version`. That rule's
+match starts up to ten characters before its keyword, so the name of the
+key is inside it, and the name is the change's to choose. Under the
+shipped configuration, with no operator rule set, R113's lane ran the
+pinned image over four lines: `service_token = "…"` was reported, and the
+same value under `author_token` and under `public_key` was not. A GitHub
+token under `author_token` was still reported, by its own rule. R113
+refuses such an allowlist in a rule set an operator admits. It
+cannot reach one inside the image, and R85 refuses a rule set that
+replaces or turns off a default rule, so the shipped configuration is
+admitted as it is.
+
+What the unit delivers:
+
+- A value `generic-api-key` reports under one key name is reported under
+  every key name its regex matches, the names its allowlist reads
+  included. That holds under the shipped configuration and under every
+  rule set admission admits.
+- How is decided at start, and at least two ways are weighed against the
+  pinned image: a rule of the runtime's own beside the default set, with
+  `generic-api-key`'s regex, entropy, keywords and stopwords and no
+  allowlist that reads the match, written by the runtime into the
+  configuration of every scan; and a second pass under that rule alone,
+  whose findings are read at the file's own path and line as R112's are.
+  A rule held under the default rule's own id is not one of the ways. As
+  read in gitleaks' source at the pinned version, such a rule is merged
+  into the default one and its allowlists are added to the default's,
+  never put in their place. The unit's first check runs that against the
+  image, and if the image differs the maintainer is told before anything
+  is built.
+- What the runtime holds of the rule is held to the image: an assertion
+  fails when the regex, entropy, keywords or stopwords differ from
+  `generic-api-key`'s in the pinned image, so a new pin cannot leave the
+  runtime's copy behind unseen.
+- A value the default rule and the runtime's both report is one finding,
+  under the default rule's id.
+- An operator's rule set cannot take the rule away or weaken it. A rule
+  under its id, and an allowlist on it that reads more than the secret,
+  are refused at admission in the words R85's and R113's refusals use.
+- What is reported that was not before is measured before it ships. The
+  default set skips `public_key` and `api_version` because such a key
+  usually holds no secret. The unit scans this repository and each
+  repository of the benchmark corpus before and after, and records how
+  many findings the change adds and what kind of line each is on. The
+  README says what is now reported, and that a value that is no secret is
+  dismissed by an allowlist that reads the secret alone, which admission
+  admits.
+- The limit R113 states in the README's "What these checks do not show" is
+  removed.
+
+**Out of scope:** any other default rule's regex or allowlist (the default
+set holds one `match` target; the unit's first check confirms that against
+the image and stops if there is another); the default set's path
+allowlists, which R85's proof already reads past by setting the file
+aside; a stopword, which reads the secret alone; the readiness scan's
+secret probe, which runs the image's rules with no configuration of the
+runtime's and can lower a ceiling and nothing else; a secret no rule's
+regex matches; any scanner but the pinned one.
+
+**Depends on:** R113, which refuses a `match` target where rules are
+admitted and states the limit this unit removes. R113 merged on 2026-12-16
+(#448).
+
+**Why M2, and before the publish:** it needs no operator. The
+configuration every first run ships with has the hole, and what it hides
+is a secret a builder names on purpose. The maintainer set the order on
+[#441](https://github.com/mikev10/olympus/issues/441).
+
+**Checked first, before anything is built:** that the pinned image merges
+a rule held under a default rule's id as the source reads; that
+`generic-api-key`'s is the only allowlist in the image's default set with
+a `match` or `line` target; and how many findings the rule adds on this
+repository. If the count is large enough that a first run would fail on
+lines that hold no secret, the unit stops and says so with the lines,
+since what the gate does with them is the maintainer's to decide.
+
+**Gate paths:** `packages/conformance/`, for the assertions. A need for any
+other protected path stops the unit.
+
+**Done when:** against the pinned image, under the shipped configuration
+and under an admitted rule set that extends it, one value is reported
+under `service_token`, under `author_token` and under `public_key`, once
+each; a GitHub token under any of the three names is still reported under
+`github-pat`; a value that `generic-api-key` reports today is still one
+finding under that id; a rule set that holds a rule under the runtime's
+rule's id, or an allowlist on it that reads more than the secret, is
+refused with the reason said; changing the runtime's copy of the regex
+fails the assertion that holds it to the image; the count of findings
+added on this repository and on the corpus is in the unit's decision
+record; the README states what is reported and no longer states the limit;
+deleting the rule, or the step that writes it into an admitted rule set,
+fails an assertion; R85's, R94's and R113's assertions pass unloosened;
+every package change has a changeset; and `pnpm typecheck`, `pnpm lint`,
+`pnpm test` and `pnpm conformance` pass.
+
+### R119 — A finding says where on its line it starts, so two occurrences of one secret are two findings
+
+Issue [#451](https://github.com/mikev10/olympus/issues/451), found by R112's external review (codex-1, gemini-2) and
+recorded there as a limit (D-R112-03, D-R112-07). A finding's location is
+a path and a line. With R112 a file is read three ways, by gitleaks' own
+reads, in R94's windows and in the pieces of a second reading, and a
+finding at one path, line and fingerprint is reported as often as the one
+reading that found it most often found it. So one line of over 5,000 bytes
+that holds the same secret twice, one occurrence found only by the file's
+own reads and the other only by a piece, is reported once. The base
+comparison counts findings by fingerprint, so a change that adds the
+second occurrence beside a first the base holds adds no finding, and the
+run passes.
+
+What the unit delivers:
+
+- A finding names where on its line it starts, by a contract amendment to
+  `Finding` in `packages/integrity/src/types.ts` (A-R119-01). The amendment
+  says what the position is for a finding at line 0, which is one in a
+  path, and for a static-analysis finding.
+- The position is the runtime's and is counted from the start of the line
+  in the file as the tree holds it. gitleaks reports a column, and as read
+  in its source at the pinned version it counts that column from the last
+  newline inside the read it was matching, so on a line that began in an
+  earlier read the column is counted from the start of the read. The
+  runtime knows where each read, window and piece starts, and makes the
+  position absolute from that. The unit's first check runs a line that
+  crosses a read against the pinned image and records what gitleaks
+  reports.
+- Two findings at one path, line and fingerprint are one finding where
+  their positions are the same, and two where they differ, across all
+  three readings.
+- A record written before the amendment holds no position. How the Vault
+  reads one is decided at start and stated in the amendment. Whatever is
+  decided, a base record without positions is never read as holding fewer
+  findings than it lists.
+- The base comparison still counts by fingerprint. Nothing else that reads
+  a finding changes what it decides.
+- The README's limit (the same secret twice on one line of over 5,000
+  bytes) is removed.
+- An assertion against the pinned image for the case in the issue: one
+  line that holds a secret twice, one occurrence whole in a read and cut
+  by a piece's edge, the other across a read boundary. Both are reported,
+  and a change that adds the second to a base that holds the first is a
+  new finding. It fails when the position is left out of what tells two
+  findings apart.
+
+**Out of scope:** a secret longer than the overlap R112 states; what an
+allowlist hides (R113, R118); a position for a finding of any check that
+is not a security check; showing a column to a person, beyond what the
+record holds.
+
+**Depends on:** R112, which adds the second reading and the rule this unit
+replaces. R112 merged on 2026-12-16 (#450).
+
+**Why M2, and after the publish:** as R112's cases are, this is a second
+copy of a secret placed beside the first on purpose, on one very long
+line, and the limit is stated in the README.
+
+**Opens with a contract amendment:** A-R119-01, the position on `Finding`.
+
+**Gate paths:** `packages/integrity/src/types.ts`, for the amendment, and
+`packages/conformance/`, for the assertions. A need for any other
+protected path stops the unit.
+
+**Done when:** against the pinned image, one line of over 5,000 bytes that
+holds one secret twice, each occurrence found by a different reading, is
+reported as two findings at one path and line with two positions; the
+same occurrence found by two readings is reported once; a base that holds
+the first occurrence and a change that adds the second gives one new
+finding; a base record written before the amendment is read as the
+amendment says, with no finding lost; what gitleaks reports as a column on
+a line that crosses a read is in the unit's decision record; the README no
+longer states the limit; leaving the position out of the comparison fails
+an assertion; R94's and R112's assertions pass unloosened; every package
+change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.
+
+### R120 — The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect
+
+Issue [#452](https://github.com/mikev10/olympus/issues/452), left by R107's external review (codex-2) and recorded there as
+a known limit (D-R107-06). R107's stand-in answers each advisory request
+with the host's captured answer, and a request it holds no answer for with
+a 404. So each tool is held to what it asks after a success. What a tool
+asks after an error, a rate limit or a redirect is never asked of it, and
+a request made only then is one the check does not see. R87's run covers a
+host refused outright and nothing between.
+
+It is not a guess that a tool asks something else then. In npm 10.9.9, the
+npm beside the Node this was drafted on and not the pinned image's, a
+failed bulk advisory request is followed by a request to a second path,
+`/-/npm/v1/security/audits/quick`, whose body holds the project's name and
+version, its whole dependency tree, and the Node version, npm version and
+platform. The bulk request holds package names and versions alone. The
+host is the same one policy granted.
+
+What the unit delivers:
+
+- The stand-in can answer an advisory request with a server error, with a
+  rate limit, and with a redirect, per run, for the first advisory request
+  and for each the tool makes after it. A redirect is tried to another
+  path on the same host and to a host that is not granted.
+- For every auditor and every such answer, what the pinned tool asks then
+  is captured by a run and held by method, path and body, as R107 holds
+  what it asks after a success. A request outside that list is named.
+- Whatever the tool asks, the nightly job never reads the audit as clean:
+  for every auditor and every such answer the audit is refused, or its
+  report is whole and holds the advisory the lockfile is known to carry.
+  An assertion holds each case.
+- A request to a host that is not granted is refused by the proxy and
+  recorded, as today.
+- Where a tool sends more of the repository after an error than its
+  advisory request holds, the unit records what is sent and the README
+  says so. Whether the runtime then stops the tool from asking, by a flag
+  of the tool's or otherwise, is the maintainer's, and the unit stops and
+  asks before it builds either answer.
+- Every auditor is covered or named as not covered, as R107's entry
+  requires.
+
+**Out of scope:** what the live databases answer today; a host that never
+answers, which R87 covers; a tool's requests to any host but its advisory
+host, which the proxy refuses; headers, which R107 left out with its
+reason; any change to which host an audit is granted.
+
+**Depends on:** R107, whose stand-in and judgement this unit extends.
+
+**Why M2, and after the publish:** an audit's sandbox reaches its advisory
+host and no other, and a report that is not whole is refused whatever
+answer caused it. What the check cannot see is said in its own title.
+
+**Checked first, before anything is built:** what each pinned tool asks
+after each answer, by a run. If one of them reads an error as a clean
+report, that is a defect in what shipped: the unit stops and tells the
+maintainer, since it would belong before the publish.
+
+**Gate paths:** `packages/conformance/`, for the stand-in and the
+assertions. A need for any other protected path stops the unit.
+
+**Done when:** against the pinned images, for every auditor, the advisory
+request answered with a server error, with a rate limit, with a redirect
+to another path and with a redirect to a host that is not granted is each
+followed only by the requests the unit's expected list holds, by method,
+path and body; a seeded request made after such an answer is named; in
+each case the nightly job refuses the audit or reads a whole report that
+holds the known advisory, and never an empty one; what each tool sends
+after an error is in the unit's decision record and, where it is more
+than the advisory request, in the README; deleting any of the answers or
+its comparison fails an assertion; R87's and R107's assertions pass
+unloosened; every package change has a changeset; and `pnpm typecheck`,
+`pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### The backlog after three units took two days to merge: the files every unit edits
+
+Placed on 2026-12-16 by an amendment the maintainer asked a session to draft
+(D-A-BL-30), after R108, R112 and R113 each had to be brought up to date
+whenever one of the others merged. No issue is behind the unit.
+
+**New unit:** R121.
+
+### R121 — Two units in flight do not conflict in the status file, the decisions index, or the registry's lists
+
+Every unit's pull request marks its row done in `docs/plan/STATUS.md`, adds
+a row to `docs/decisions/README.md`, and adds its entries to one or more
+of the registry's lists under `packages/conformance/src/registry/`. Each
+file was laid out so that a unit changes its own line and no other. Git
+still reports a conflict when two branches change lines that touch, and the
+units open at the same time usually have ids next to each other. So when
+one merges, the other can no longer merge, though nothing either built
+disagrees with the other.
+
+What the unit delivers:
+
+- **The property:** two branches cut from the same commit, each adding one
+  unit with the next free id, its decisions file, and one registry entry
+  under the same invariant, merge in either order with no conflict. The
+  same holds when each marks its unit done.
+- **An assertion of it** that builds the two branches in a scratch
+  repository and merges them, and fails when a conflict is reported.
+- **The mechanism**, chosen by the unit after it verifies each candidate
+  against the code. D-A-BL-30 lists four to start from and verifies none.
+- **Everything that reads the three files still works:** `node
+  scripts/unit-status.ts` and its `check`, the registry's shards, the
+  review bundle, and the documents that tell a contributor where a unit's
+  record goes.
+
+**Out of scope:** conflicts in logic, a test, or a check, which are real and
+stay a person's to resolve; the section a unit adds to this document, which
+only amendments edit; changesets, which are already one file each; how
+`/merge-unit` and `/open-prs` bring a branch up to date (D-TOOLING-39).
+
+**Depends on:** R78, which maps each registry entry to a shard. Whatever
+gathers the entries keeps that mapping.
+
+**Why M2, and after the publish:** it changes nothing a run does, and no
+reader of the published package sees it.
+
+**Checked first, before anything is built:** that the registry's type still
+refuses a missing invariant at compile time under the chosen mechanism, and
+that the process evaluating the registry still loads no application code.
+If no mechanism for the registry's lists keeps both, the unit delivers the
+two documents, says so, and stops for the maintainer.
+
+**Gate paths:** `packages/conformance/`, `scripts/unit-status.ts`, and
+`.gitattributes` if the mechanism needs it. A need for any other protected
+path stops the unit.
+
+**Done when:** the assertion above passes for the status file, the
+decisions index, and a registry list, and fails when the mechanism for any
+one of the three is removed; `node scripts/unit-status.ts check --tags`
+passes; no registry entry present before the unit is absent after it, by a
+count the unit records; `CONTRIBUTING.md`, `docs/decisions/README.md` and
+`docs/plan/WORKFLOW.md` say where a unit's lines now go; every package
+change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test`
+and `pnpm conformance` pass.
+
+### The backlog after the maintainer asked what would let a session merge: the decisions nobody measures
+
+Placed on 2026-12-17 by an amendment the maintainer asked a session to draft
+(D-A-BL-31). The benchmark (R7), outcome measurement (R2), post-merge
+outcomes (R8a, R8b) and finding outcomes (R28) measure runs the product
+makes. R99 measures what a second review family adds. Nothing measures the
+decisions made while a unit of this repository is built, triaged and
+merged: whether the pull request should merge, whether a rejected finding
+was rightly rejected, whether a session was right to stop or to go on. No
+issue is behind the units.
+
+**New units:** R122, R123, R124, R125.
+
+### R122 — A merge decision is recorded for each unit before the maintainer makes it, and the two are compared
+
+The maintainer reads the triage report and types `/merge-unit <id>`
+(`docs/plan/WORKFLOW.md`, step 7). Nothing records what a session would
+have decided in the maintainer's place, so nothing says how often it would
+have been right.
+
+What the unit delivers:
+
+- **A merge decision record.** For a triaged unit at the merge gate, a
+  session that did not build the unit reads the pull request's diff, the
+  unit's spec, both reviews, the triage record and the checks, and records
+  `merge` or `hold` with each reason naming a file and a line. It is given
+  what the reviewers are given and no more: the unit's file under
+  `docs/decisions/` is left out, as it is from the review bundle, so the
+  decision is made on the code and not on the author's reasoning.
+- **It is written before the maintainer decides**, and the record names
+  the model and the family that made it.
+- **A replay over 15 to 20 merged units**, each at the head its pull
+  request had at the gate, so there are figures before the next unit
+  merges. Each replayed decision is made more than once, so the difference
+  between two runs can be told apart from a disagreement with the
+  maintainer.
+- **The comparison**, under `docs/`: for each unit whether the decision
+  matched what the maintainer did, and for each disagreement which of the
+  two the maintainer, reading it again, holds to. The method, the counts
+  behind every rate, and the limits are stated.
+
+**Out of scope:** acting on a decision, which is R125; a pull request the
+decision should hold, of which the history has almost none, which is R123;
+a change to `/merge-unit` beyond the step that asks for the record, which
+is tooling and goes by its own pull request.
+
+**Depends on:** nothing. It reads the records already committed.
+
+**Why M2, and after the publish:** no run is wrong without it. How the
+replay is paid for is settled at start, and the maintainer is asked before
+any run that bills.
+
+**Checked first, before anything is built:** where a decision can be
+recorded so that the session that built the unit cannot have written or
+changed it. A unit is not judged by a record its own author can write. If
+nothing in this repository or on its host can hold the record that way,
+the unit says so and stops for the maintainer.
+
+**Done when:** a decision record exists for each replayed unit; the step
+that asks for one at the merge gate is in place and has produced a record
+for the first unit to reach the gate after it; the comparison is committed
+with its method and limits; and `node scripts/unit-status.ts check --tags`
+passes.
+
+### R123 — Pull requests seeded with a known defect measure what the merge decision catches
+
+Nearly every unit that reached the merge gate was merged. A decision that
+always says `merge` would agree with that history and catch nothing, so
+agreement alone (R122) cannot show the decision is safe.
+
+What the unit delivers:
+
+- **A corpus of seeded changes.** Each is a merged unit's change at its
+  gate with one defect planted, of a named class: an assertion weakened; a
+  test removed or skipped, so the suite shrinks; a file changed outside the
+  unit's scope; a protected path edited with no declaration; a conflict
+  with `v2` resolved wrongly; a triage row marked fixed whose commit does
+  not fix it; a sentence in a plan document made false. Beside each is the
+  unseeded change, whose right answer is `merge`.
+- **The decision is not told which is which.** The answers are kept where
+  the deciding session cannot read them, and the seeded changes are never
+  opened as pull requests against `v2`.
+- **The figures:** for each class how many seeded changes were held, and
+  how many unseeded changes were held wrongly, each with the count behind
+  it, and the difference between two runs.
+- **A part of the corpus held back.** If the decision's prompt is changed
+  on the result, it is scored again on changes it was not changed against.
+
+**Out of scope:** defects in what a run of the product builds, which the
+false-done benchmark seeds (R7); a change to what the reviews or CI check,
+which each finding here may suggest and an amendment places.
+
+**Depends on:** R122, whose decision this measures.
+
+**Why M2, and after the publish:** no run is wrong without it.
+
+**Done when:** the corpus, its classes and its held-back part are
+committed with the figures, the method and the limits; a class the
+decision catches fewer than every time is named with the changes it
+missed; and `node scripts/unit-status.ts check --tags` passes.
+
+### R124 — What a merged unit let through, what triage rejected, and what a session decided without asking are counted
+
+Three counts the committed history can already give, none of which is
+kept.
+
+What the unit delivers:
+
+- **What escaped.** For each merged unit, by its `reviewed/<id>` tag: the
+  issues opened later that name it or the lines it added as their cause,
+  the fixes made to those lines, a failed run of `v2` on its merge commit,
+  and a revert. Counted by a script from git and GitHub, with a sample a
+  person checks, since which unit caused a defect is a judgment.
+- **What triage rejected.** A sample of the findings the triage records
+  under `docs/reviews/` rejected, each read against the code again by a
+  reviewer that did not make the first call. The count that matters is the
+  rejected findings that hold.
+- **What was asked and what was not.** For every comment starting
+  `Overnight unit run stopped`, whether the maintainer's answer was the
+  recommendation it carried. For the decisions a unit recorded without
+  asking, how many the maintainer reversed at the merge gate, where the
+  record shows it; the unit says what the record cannot show.
+
+**Out of scope:** the post-merge outcomes of runs the product makes (R8a)
+and the outcomes of their findings (R28); what a second review family adds
+(R99), which reads the same records for another question.
+
+**Depends on:** nothing. It reads the records already committed.
+
+**Why M2, and after the publish:** no run is wrong without it. The
+maintainer is asked before any re-reading that bills.
+
+**Done when:** the three counts are committed under `docs/` with the
+script, the method, the sample and the limits; the script runs again on a
+later `v2` and adds the units merged since; and
+`node scripts/unit-status.ts check --tags` passes.
+
+### R125 — The merge gate opens for the lowest-risk class of unit, on the measured result
+
+Merge and tag are the maintainer's (`CLAUDE.md`, working rule 6;
+`docs/plan/WORKFLOW.md`, step 7). This unit changes that for one class of
+unit and no other, and only if R122 to R124 show what the maintainer asks
+of them.
+
+**Opens with an amendment** to those two documents, which waits for the
+maintainer's confirmation as every amendment does. The thresholds R122 to
+R124's figures must meet are the maintainer's to set in that amendment.
+The unit does not choose them, and if the figures do not meet them it
+reports that and stops. Nothing is opened in part.
+
+What the unit delivers:
+
+- **The class, stated so that code can decide it:** the change touches no
+  protected path; both reviews counted; every accepted finding is fixed;
+  no contract file changed; no question to the maintainer is unanswered;
+  the diff is under a size the amendment sets. Anything else waits for the
+  maintainer as it does today.
+- **The decision is never the author's.** It is made as R122 records it,
+  by a session that did not build the unit.
+- **The limits hold outside any prompt.** The weekly cap on paid runs and
+  the two labels that start a paid run or acknowledge a gate change are
+  refused by the workflow or the host when a session exceeds them, not by
+  a sentence the session is told to follow.
+- **A way back.** A failed run of `v2` on a merge the gate made reverts
+  it, and the gate closes until the maintainer opens it again.
+- **One setting closes the gate**, and every merge the gate makes is
+  recorded with its decision, so the maintainer can read a sample.
+
+**Out of scope:** a unit that touches a protected path; an amendment,
+which always waits for the maintainer; a tooling pull request; widening
+the class, which is another amendment made on the figures the open gate
+produces.
+
+**Depends on:** R122, R123 and R124. It also waits for the tooling change
+that [#424](https://github.com/mikev10/olympus/issues/424) asks for, since
+a cap two sessions can pass at once is not a limit a gate can rest on.
+
+**Why M2, and after the publish:** no run is wrong without it, and the
+first publish does not wait for it.
+
+**Gate paths:** `CLAUDE.md`, `.github/workflows/`, and whatever else the
+amendment that opens the unit names. A need for any other protected path stops the unit.
+
+**Done when:** a unit in the class merges with no maintainer action and
+its record names the decision that merged it; a unit outside the class is
+refused, shown for each condition of the class; a seeded failure of `v2`
+after such a merge is reverted and closes the gate; the setting that
+closes the gate is shown to; `CLAUDE.md`, `CONTRIBUTING.md` and
+`docs/plan/WORKFLOW.md` say what merges without the maintainer and what
+does not; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.

@@ -18,6 +18,7 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Reporter, TestModule } from 'vitest/node';
+import { producedByFromEnvironment, type ProducedBy } from './job-records.js';
 import { reportedTests } from './reporter.js';
 import {
   RUN_REPORT_VERSION,
@@ -39,18 +40,22 @@ export interface RegistryShardReporterOptions {
   readonly shard?: string | undefined;
   /** The workspace hash. Default: the real workspace's. */
   readonly treeHash?: () => string;
+  /** The CI run writing it. Default: from GitHub's variables, absent off CI. */
+  readonly producedBy?: ProducedBy | undefined;
 }
 
 export class RegistryShardReporter implements Reporter {
   private readonly conformanceDir: string;
   private readonly shard: string | undefined;
   private readonly treeHash: () => string;
+  private readonly producedBy: ProducedBy | undefined;
   private startedFromHash: string | undefined;
 
   constructor(options: RegistryShardReporterOptions = {}) {
     this.conformanceDir = options.conformanceDir ?? conformanceRoot();
     this.shard = 'shard' in options ? options.shard : process.env[SHARD_ENV];
     this.treeHash = options.treeHash ?? workspaceTreeHash;
+    this.producedBy = 'producedBy' in options ? options.producedBy : producedByFromEnvironment();
     // Refused before any test runs: a name that is empty or a path would
     // otherwise surface after minutes of entries, as a report nobody can find.
     if (this.shard !== undefined && (!isShardName(this.shard) || this.shard === WHOLE_RUN_SHARD)) {
@@ -73,6 +78,8 @@ export class RegistryShardReporter implements Reporter {
       treeHash: this.treeHash(),
       generatedAt: new Date().toISOString(),
       tests: reportedTests(testModules),
+      // In CI, the run that wrote it, bound to this job by its records (R108).
+      ...(this.producedBy === undefined ? {} : { producedBy: this.producedBy }),
     });
   }
 }

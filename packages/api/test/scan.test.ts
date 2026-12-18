@@ -4,7 +4,7 @@
  * dependency tree are escalated and never carried into the tree the checks
  * judge (D-R15-05), so a dependency tree is the install's, never the change's.
  */
-import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SCAN_PROOF_DIR, SCAN_PROOF_FILE, SCAN_PROOF_FILES, SCAN_SET_ASIDE_DIR, STAND_IN_SECRET_SCANNER, STAND_IN_STATIC_ANALYSIS_SCANNER, type SecurityScanner } from '@olympus-ai/adapters';
@@ -335,34 +335,88 @@ test('a name the file was moved to that the rules still hide is refused, naming 
 });
 
 // R85, #350: language rules and text rules are two scans, and each source file is held to a rule of its own language.
-const SPLIT = { split: () => ({ language: 'language rules', text: 'text rules' }), every: 'every language' };
-/** A static-analysis stand-in whose runs list `lists` in turn: the language rules', the text rules', and what a language rule can read. */
+// R93: a stand-in for what the language rules parse: a `.mts` file is read under the name with `.ts` appended.
+const SPLIT = { split: () => ({ language: 'language rules', text: 'text rules' }), parsedAs: (path: string) => (path.endsWith('.mts') ? `${path}.ts` : undefined) };
+/** A static-analysis stand-in whose runs list `lists` in turn: the language rules', then the text rules'. */
 function staged(coverage: SecurityScanner['coverage'], ...lists: string[][]): SecurityScanner {
   let run = 0;
   return { ...STAND_IN_STATIC_ANALYSIS_SCANNER, coverage, scanned: () => lists[run++] };
 }
 const TWO = { 'src/a.ts': 'export {};\n', 'src/b.ts': 'export {};\n' };
 
-test('a source file only a text rule read, which a language rule can read, is refused naming the scanner and the file', async () => {
-  const { outcome, rules } = await scanWith(TWO, staged(SPLIT, ['src/a.ts'], ['src/a.ts', 'src/b.ts'], ['src/a.ts', 'src/b.ts']), RULES);
+test('a source file only a text rule read is refused naming the scanner and the file', async () => {
+  const { outcome, rules } = await scanWith(TWO, staged(SPLIT, ['src/a.ts'], ['src/a.ts', 'src/b.ts']), RULES);
   expect(outcome).toMatchObject({ ok: false, at: 'exec' });
   if (!outcome.ok) expect(outcome.reason).toContain('the static-analysis scanner stand-in/static-analysis ran no rule of its own language over 1 of the 2 source files the tree holds, src/b.ts among them');
-  expect(rules).toEqual(['language rules', 'text rules', 'every language']);
+  expect(rules).toEqual(['language rules', 'text rules']);
 });
 
-test('a source file no language rule can read is held to any rule that read it', async () => {
-  const files = { 'src/a.ts': 'export {};\n', 'src/c.mts': 'export {};\n' };
-  const { outcome, rules } = await scanWith(files, staged(SPLIT, ['src/a.ts'], ['src/c.mts'], ['src/a.ts']), RULES);
-  expect(outcome.ok, JSON.stringify(outcome)).toBe(true);
-  expect(rules).toEqual(['language rules', 'text rules', 'every language']);
+// R93, #374: the text-rule exception of D-R85-02 ends.
+test('a source file the language rules do not parse under its own name is scanned by them under one they do, and reported at its own path', async () => {
+  const files = { 'src/a.ts': 'export {};\n', 'src/c.mts': 'eval(x)\n' };
+  const { outcome, rules, trees } = await scanWith(files, staged(SPLIT, ['src/a.ts', 'src/c.mts.ts'], ['src/a.ts', 'src/c.mts']), RULES);
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(rules).toEqual(['language rules', 'text rules']);
+  // The language rules read the new name, and the text rules the file's own.
+  expect(trees).toEqual([['src/a.ts', 'src/c.mts.ts'], ['src/a.ts', 'src/c.mts']]);
+  // The stand-in reads no rule, so each of the two scans reports the one sink, and both at the file's own path.
+  expect(outcome.result.findings?.map((f) => f.location.path)).toEqual(['src/c.mts', 'src/c.mts']);
+  expect(JSON.stringify(outcome.result)).not.toContain('c.mts.ts');
   await fresh();
-  // Read by neither kind of rule, it is unread whatever could have read it.
-  const unread = await scanWith(files, staged(SPLIT, ['src/a.ts'], []), RULES);
+  // Not parsed under the name it was given either, it is refused whatever a text rule read.
+  const unparsed = await scanWith(files, staged(SPLIT, ['src/a.ts'], ['src/a.ts', 'src/c.mts']), RULES);
+  expect(unparsed.outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!unparsed.outcome.ok) expect(unparsed.outcome.reason).toContain('ran no rule of its own language over 1 of the 2 source files the tree holds, src/c.mts among them');
+  await fresh();
+  // Read by neither kind of rule, it is unread.
+  const unread = await scanWith(files, staged(SPLIT, ['src/a.ts'], ['src/a.ts']), RULES);
   expect(unread.outcome).toMatchObject({ ok: false, at: 'exec' });
   if (!unread.outcome.ok) expect(unread.outcome.reason).toContain('did not scan 1 of the 2 source files the tree holds, src/c.mts among them');
 });
 
-test('the findings of both scans are joined, and what a language rule can read is asked only when a text rule alone read a source file', async () => {
+test('a name the copy already holds, in any case, or that two files would both be given, is refused naming the file before any scan', async () => {
+  for (const held of ['src/c.mts.ts', 'src/C.MTS.TS']) {
+    const { outcome, trees } = await scanWith({ 'src/c.mts': 'x\n', [held]: 'x\n' }, staged(SPLIT, [], []), RULES);
+    expect(outcome).toMatchObject({ ok: false, at: 'provision' });
+    if (!outcome.ok) expect(outcome.reason).toContain(`could not give src/c.mts the name src/c.mts.ts its language rules parse: the tree already holds ${held}`);
+    expect(trees).toEqual([]);
+    await fresh();
+  }
+  const both = { ...SPLIT, parsedAs: (path: string) => (path.endsWith('.mts') || path.endsWith('.cts') ? `${path.slice(0, -4)}.ts` : undefined) };
+  const { outcome } = await scanWith({ 'src/x.cts': 'x\n', 'src/x.mts': 'x\n' }, staged(both, [], []), RULES);
+  expect(outcome).toMatchObject({ ok: false, at: 'provision' });
+  if (!outcome.ok) expect(outcome.reason).toContain('could not give src/x.mts the name src/x.ts its language rules parse: src/x.cts would be given src/x.ts too');
+});
+
+test('a name the file system will not give is refused naming the file, never thrown', async () => {
+  // Longer than any file system takes for one name.
+  const long = { ...SPLIT, parsedAs: (path: string) => (path.endsWith('.mts') ? `${path}${'x'.repeat(300)}.ts` : undefined) };
+  const { outcome } = await scanWith({ 'src/c.mts': 'x\n' }, staged(long, [], []), RULES);
+  expect(outcome).toMatchObject({ ok: false, at: 'provision' });
+  if (!outcome.ok) expect(outcome.reason).toContain('could not name src/c.mts src/c.mts');
+});
+
+// R93 review, codex-1, codex-2, gemini-1, gemini-3: a file whose language the runtime cannot name is refused.
+test('a source file the scanner can give no name is refused naming the file, and each is asked with its first line', async () => {
+  const asked: Array<readonly [string, string]> = [];
+  const none = { ...SPLIT, parsedAs: (path: string, line: string) => { asked.push([path, line]); return path.endsWith('.js') ? null : undefined; } };
+  const { outcome, trees } = await scanWith({ 'src/a.ts': 'export {};\n', 'tool.js': '#!/usr/bin/env python3\neval(input())\n' }, staged(none, [], []), RULES);
+  expect(outcome).toMatchObject({ ok: false, at: 'provision' });
+  if (!outcome.ok) expect(outcome.reason).toContain('could not give tool.js a name its language rules parse as the language it runs as');
+  expect(trees).toEqual([]);
+  // A file named as source by its extension is asked with its first line too, and the refusal is at the first it cannot name.
+  expect(asked).toEqual([['src/a.ts', 'export {};'], ['tool.js', '#!/usr/bin/env python3']]);
+});
+
+// R93 review, gemini-7: the clash check is of the file's own directory, so a name in another is refused.
+test("a name outside the file's own directory is refused naming the file", async () => {
+  const elsewhere = { ...SPLIT, parsedAs: (path: string) => (path.endsWith('.mts') ? `other/${path}.ts` : undefined) };
+  const { outcome } = await scanWith({ 'src/c.mts': 'x\n' }, staged(elsewhere, [], []), RULES);
+  expect(outcome).toMatchObject({ ok: false, at: 'provision' });
+  if (!outcome.ok) expect(outcome.reason).toContain('could not give src/c.mts the name other/src/c.mts.ts: it is not in the directory that holds the file');
+});
+
+test('the findings of both scans are joined', async () => {
   const { outcome, rules } = await scanWith({ ...TWO, 'src/a.ts': 'eval(x)\n' }, staged(SPLIT, ['src/a.ts', 'src/b.ts'], ['src/a.ts', 'src/b.ts']), RULES);
   if (!outcome.ok) throw new Error(outcome.reason);
   expect(rules).toEqual(['language rules', 'text rules']);
@@ -375,10 +429,11 @@ test('rules of one kind are one scan, rules of neither go to the scanner whole, 
   expect(languageOnly.outcome.ok, JSON.stringify(languageOnly.outcome)).toBe(true);
   expect(languageOnly.rules).toEqual(['language rules']);
   await fresh();
-  // Text rules alone over source a language rule can read.
-  const textOnly = await scanWith(TWO, staged({ ...SPLIT, split: () => ({ language: null, text: 'text rules' }) }, ['src/a.ts', 'src/b.ts'], ['src/a.ts', 'src/b.ts']), RULES);
+  // Text rules alone over source, under the files' own names: nothing is renamed for a text rule.
+  const textOnly = await scanWith({ ...TWO, 'src/c.mts': 'x\n' }, staged({ ...SPLIT, split: () => ({ language: null, text: 'text rules' }) }, ['src/a.ts', 'src/b.ts', 'src/c.mts']), RULES);
   expect(textOnly.outcome).toMatchObject({ ok: false, at: 'exec' });
-  if (!textOnly.outcome.ok) expect(textOnly.outcome.reason).toContain('ran no rule of its own language over 2 of the 2 source files the tree holds, src/a.ts among them');
+  if (!textOnly.outcome.ok) expect(textOnly.outcome.reason).toContain('ran no rule of its own language over 3 of the 3 source files the tree holds, src/a.ts among them');
+  expect(textOnly.trees).toEqual([['src/a.ts', 'src/b.ts', 'src/c.mts']]);
   await fresh();
   const neither = await scanWith(TWO, staged({ ...SPLIT, split: () => ({ language: null, text: null }) }), RULES);
   // What a scanner does with no rule is its own to say (R47): the rules are run as they are.
@@ -387,12 +442,6 @@ test('rules of one kind are one scan, rules of neither go to the scanner whole, 
   const unsplit = await scanWith(TWO, staged({ ...SPLIT, split: () => undefined }), RULES);
   expect(unsplit.outcome).toMatchObject({ ok: false, at: 'provision' });
   if (!unsplit.outcome.ok) expect(unsplit.outcome.reason).toContain('could not be read as the rules that parse a language and the rules that read text');
-});
-
-test('a scanner that does not say what a language rule reads is refused where the answer is needed', async () => {
-  const { outcome } = await scanWith(TWO, staged(SPLIT, ['src/a.ts'], ['src/a.ts', 'src/b.ts']), RULES);
-  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
-  if (!outcome.ok) expect(outcome.reason).toContain('did not say which files a rule of each language reads');
 });
 
 // R83 review, gemini-6, asked that a manifest under a directory the install made name no stack. No manifest names one now (R85): what holds is that the install's own files are not source.
@@ -438,4 +487,244 @@ test('gemini-4: a link with a source extension is a source file the scan must ha
   const { outcome } = await scanWith({ ...NODE, 'src/payload.txt': 'eval(x)\n' }, reads('src/app.js', 'src/payload.txt'), RULES);
   expect(outcome).toMatchObject({ ok: false, at: 'exec' });
   if (!outcome.ok) expect(outcome.reason).toContain('src/linked.js among them');
+});
+
+// R94: a stand-in that reads as the pinned gitleaks does: 10,000 bytes at a time, matched one read at a time, and a file is not
+// read past a read that starts with an archive's bytes (`detect/directory.go` at v8.21.2). `anywhere` skips a read that holds them anywhere;
+// `spaced` is a rule whose match may start on the whitespace before the secret, and reports the line the match starts on; `also` adds alternatives to the rule (R112).
+function chunked(anywhere = false, spaced = false, also = ''): SecurityScanner {
+  const script = [
+    "const fs = require('node:fs'); const path = require('node:path');",
+    `const pattern = /${spaced ? '\\s?' : ''}(SEEDED-SECRET-[A-Z0-9]{20}${also})/g; const zip = Buffer.from([0x50, 0x4b, 3, 4]); const found = [];`,
+    'const walk = (dir) => {',
+    '  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {',
+    '    const file = path.join(dir, entry.name);',
+    '    if (entry.isDirectory()) { walk(file); continue; }',
+    '    if (!entry.isFile()) continue;',
+    "    const rel = path.relative('.', file).split(path.sep).join('/'); const bytes = fs.readFileSync(file); let lines = 0;",
+    '    for (let at = 0; at < bytes.length; at += 10000) {',
+    '      const read = bytes.subarray(at, at + 10000);',
+    `      if (${anywhere ? 'read.includes(zip)' : 'read.subarray(0, 4).equals(zip)'}) break;`,
+    "      const text = read.toString('latin1');",
+    "      for (const m of text.matchAll(pattern)) found.push({ RuleID: 'seeded-secret', File: rel, StartLine: lines + text.slice(0, m.index).split('\\n').length, Secret: m[1] });",
+    "      lines += text.split('\\n').length - 1;",
+    '    }',
+    '  }',
+    '};',
+    "walk('.');",
+    'process.stdout.write(JSON.stringify(found));',
+  ].join('\n');
+  return { ...STAND_IN_SECRET_SCANNER, invocation: () => ['node', '-e', script] };
+}
+const ZIP = 'PK\u0003\u0004';
+
+test('a file the scanner stops reading for its bytes is read in windows, and its findings are reported at its own path and line', async () => {
+  const late = `${'a'.repeat(9_999)}\n${ZIP}\nline three\n${SECRET}\n`;
+  const files = { 'a.txt': 'x\n', 'docs/archive.dat': `${ZIP}\n${SECRET}\n`, 'notes/late.txt': late, 'b.txt': `one\n${SECRET}\n` };
+  const { outcome, trees } = await scanWith(files, chunked());
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(outcome.result.findings?.map((f) => `${f.location.path}:${String(f.location.line)}`).sort()).toEqual(['b.txt:2', 'docs/archive.dat:2', 'notes/late.txt:4']);
+  expect(JSON.stringify(outcome.result)).not.toContain(SCAN_SET_ASIDE_DIR);
+  // Proved under the default rules, moved aside, proved under the pinned rules, cut into windows and proved again, its second reading proved (R112), then scanned.
+  expect(trees).toHaveLength(5);
+  expect(trees[4]).toEqual(['a.txt', 'b.txt', `${SCAN_SET_ASIDE_DIR}/000000`, `${SCAN_SET_ASIDE_DIR}/000000.000000`, `${SCAN_SET_ASIDE_DIR}/000001`, `${SCAN_SET_ASIDE_DIR}/000001.000000`, `${SCAN_SET_ASIDE_DIR}/000001.000001`, `${SCAN_SET_ASIDE_DIR}/piece-000000`]);
+});
+
+test('without the windows, a file the scanner stops reading for its bytes is refused naming it, never read as clean', async () => {
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'notes/late.txt': `${'a'.repeat(30_000)}${ZIP}${'b'.repeat(25_000)}\n${SECRET}\n` }, chunked(true));
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) {
+    expect(outcome.reason).toContain('did not report the secret the runtime put at 1 of the 2 paths the tree holds, notes/late.txt among them');
+    expect(outcome.reason).not.toContain(SCAN_SET_ASIDE_DIR);
+  }
+});
+
+test("a link's target text is scanned, and its finding is reported at the link's path", async () => {
+  await mkdir(join(root, 'tree', 'conf'), { recursive: true });
+  await symlink(`TOKEN=${SECRET}`, join(root, 'tree', 'conf', 'key'), 'file');
+  const { outcome, trees } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(outcome.result.findings?.map((f) => `${f.location.path}:${String(f.location.line)}`)).toEqual(['conf/key:1']);
+  expect(JSON.stringify(outcome.result)).not.toContain(SCAN_SET_ASIDE_DIR);
+  expect(trees.at(-1)).toEqual(['a.txt', 'conf/key', `${SCAN_SET_ASIDE_DIR}/link-000000`]);
+});
+
+test("a link's text the rules hide is refused naming the link", async () => {
+  await mkdir(join(root, 'tree'), { recursive: true });
+  await symlink('elsewhere.txt', join(root, 'tree', 'key'), 'file');
+  const { outcome } = await scanWith({ 'a.txt': 'x\n' }, hiding((path) => path.startsWith(SCAN_SET_ASIDE_DIR)), PINNED);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) expect(outcome.reason).toContain('at 1 of the 2 paths the tree holds, key among them');
+});
+
+// R94 review, codex-1 and gemini-2: the seed in the file's own bytes is not the proof, which is the seed after them.
+test("a file that holds the seed in its own bytes before a read the scanner stops at is still read to its end", async () => {
+  const seed = STAND_IN_SECRET_SCANNER.proof?.text ?? '';
+  const trap = `${seed}${'a'.repeat(10_000 - seed.length)}${ZIP}\n${SECRET}\n`;
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'trap.txt': trap }, chunked());
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(outcome.result.findings?.map((f) => `${f.location.path}:${String(f.location.line)}`)).toContain('trap.txt:3');
+});
+
+// R94 review, codex-2 and gemini-1: a window boundary must not lose what the scanner's own reads found.
+test('a secret the scanner reads whole before it stops is still reported once the file is cut into windows', async () => {
+  const edge = `${'a'.repeat(10_000 - SECRET.length)}${SECRET}${ZIP}\n${SECRET}\n`;
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'edge.dat': edge }, chunked());
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(outcome.result.findings?.map((f) => `${f.location.path}:${String(f.location.line)}`).sort()).toEqual(['edge.dat:1', 'edge.dat:2']);
+});
+
+// R94 review, gemini-3: the proof is the runtime's own file, whatever the mode of the file it copies.
+test('a read-only file is proved and scanned, never thrown on', async () => {
+  const tree = join(root, 'tree');
+  await mkdir(tree, { recursive: true });
+  await writeFile(join(tree, 'locked.txt'), `${SECRET}\n`);
+  await chmod(join(tree, 'locked.txt'), 0o444);
+  const { outcome } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+  await chmod(join(tree, 'locked.txt'), 0o644);
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(outcome.result.findings?.map((f) => f.location.path)).toEqual(['locked.txt']);
+});
+
+// R94 review, gemini-5: a match that starts on a window's own leading newline is on the file's first line, never line 0.
+test("a finding on a window's leading newline is reported at a line of the file", async () => {
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'z.dat': `${ZIP}${'a'.repeat(9_999 - ZIP.length)}${SECRET}\n` }, chunked(false, true));
+  if (!outcome.ok) throw new Error(outcome.reason);
+  expect(outcome.result.findings?.map((f) => `${f.location.path}:${String(f.location.line)}`)).toEqual(['z.dat:1']);
+});
+
+// R95, #376: a directory's mode governs a rename and an unlink in it on Linux, and no mode refuses root, so these run where it does.
+const MODES_GOVERN = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+/** Makes each of `dirs` under `tree` mode `mode`, deepest first. */
+async function modes(tree: string, dirs: readonly string[], mode: number): Promise<void> {
+  for (const dir of [...dirs].reverse()) await chmod(join(tree, ...dir.split('/')), mode);
+}
+
+test.skipIf(!MODES_GOVERN)('a directory the tree holds read-only is set aside in, moved from and removed in the copy, and the tree keeps its mode', async () => {
+  const tree = join(root, 'tree');
+  const dirs = ['locked', 'locked/node_modules', 'locked/node_modules/pkg'];
+  await mkdir(join(tree, 'locked', 'node_modules', 'pkg'), { recursive: true });
+  // The scanner's in-tree file is set aside by a rename, and a file its default rules hide is moved by one (R85).
+  await writeFile(join(tree, 'locked', '.gitleaksignore'), 'nothing\n');
+  await writeFile(join(tree, 'locked', 'node_modules', 'pkg', 'index.js'), `const t = '${SECRET}';\n`);
+  await modes(tree, dirs, 0o555);
+  try {
+    const { outcome } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+    if (!outcome.ok) throw new Error(outcome.reason);
+    expect(outcome.result.findings?.map((f) => f.location.path)).toEqual(['locked/node_modules/pkg/index.js']);
+    // The scratch directory is gone, and the person's tree is as it was.
+    expect(await readdir(root)).toEqual(['tree']);
+    expect((await stat(join(tree, 'locked'))).mode & 0o777).toBe(0o555);
+  } finally {
+    await chmod(join(tree, 'locked'), 0o755);
+    await modes(tree, dirs.slice(1), 0o755);
+  }
+});
+
+test.skipIf(!MODES_GOVERN)('a scratch directory an earlier scan left with a read-only directory in it is removed, and the scan runs', async () => {
+  const left = join(root, 'scratch', 'tree', 'locked');
+  await mkdir(left, { recursive: true });
+  await writeFile(join(left, 'a.txt'), 'x\n');
+  await chmod(left, 0o555);
+  try {
+    const { outcome } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+    if (!outcome.ok) throw new Error(outcome.reason);
+    expect(await readdir(root)).toEqual(['tree']);
+  } finally {
+    await chmod(left, 0o755).catch(() => undefined);
+  }
+});
+
+// R95 review, codex-1, gemini framing: a file of the tree the runtime cannot read stops the copy, which is a refusal naming it.
+test.skipIf(!MODES_GOVERN)('a file of the tree the runtime cannot read is a refusal naming it, before any sandbox, and the scratch directory is removed', async () => {
+  const tree = join(root, 'tree');
+  await mkdir(join(tree, 'src'), { recursive: true });
+  await writeFile(join(tree, 'src', 'sealed.txt'), `${SECRET}\n`);
+  await chmod(join(tree, 'src', 'sealed.txt'), 0o000);
+  try {
+    const { outcome, trees } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+    expect(outcome).toEqual({ ok: false, at: 'provision', reason: 'its copy of the tree could not be made at src/sealed.txt: EACCES' });
+    expect(trees).toEqual([]);
+    expect(await readdir(root)).toEqual(['tree']);
+  } finally {
+    await chmod(join(tree, 'src', 'sealed.txt'), 0o644);
+  }
+});
+
+// R95 review, gemini-4: the walk that makes the copy the runtime's never follows a link out of it.
+test.skipIf(process.platform === 'win32')('a link in the tree to a read-only directory outside it leaves that directory as it was', async () => {
+  const outside = join(root, 'outside');
+  await mkdir(outside, { recursive: true });
+  await writeFile(join(outside, 'kept.txt'), 'x\n');
+  await chmod(outside, 0o555);
+  const tree = join(root, 'tree');
+  await mkdir(tree, { recursive: true });
+  await symlink(outside, join(tree, 'out'));
+  try {
+    const { outcome } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+    if (!outcome.ok) throw new Error(outcome.reason);
+    expect((await stat(outside)).mode & 0o777).toBe(0o555);
+    expect(await readdir(outside)).toEqual(['kept.txt']);
+  } finally {
+    await chmod(outside, 0o755);
+  }
+});
+
+// R112: the scanner matches each read on its own, so a secret across a read's end is whole in neither read. A second reading covers each boundary.
+/** A file whose secret starts `before` bytes ahead of byte `boundary`: `head`, filler to the line before it, then the secret's line. */
+const across = (head: string, boundary: number, before: number): string => `${head}${'b'.repeat(boundary - before - 1 - head.length)}\n${SECRET}\n`;
+const at = (outcome: Awaited<ReturnType<typeof scanWith>>['outcome']): string[] => {
+  if (!outcome.ok) throw new Error(outcome.reason);
+  return (outcome.result.findings ?? []).map((f) => `${f.location.path}:${String(f.location.line)}`).sort();
+};
+
+test("a secret across the end of one of the scanner's reads of a file is reported once at the file's own path and line", async () => {
+  const files = { 'a.txt': 'x\n', 'first.txt': across('', 10_000, 10), 'second.txt': across(`one\ntwo\n`, 20_000, 30), 'third.txt': `${across('', 30_000, 1)}${'c'.repeat(12_000)}\n` };
+  const { outcome, trees } = await scanWith(files, chunked());
+  expect(at(outcome)).toEqual(['first.txt:2', 'second.txt:4', 'third.txt:2']);
+  expect(JSON.stringify(outcome)).not.toContain(SCAN_SET_ASIDE_DIR);
+  // The default rules' proof, then the pieces' proof, then the scan: one piece for each boundary of each file over one read.
+  expect(trees).toHaveLength(3);
+  expect(trees[2]?.filter((name) => name.startsWith(SCAN_SET_ASIDE_DIR))).toHaveLength(1 + 2 + 4);
+});
+
+test("a secret across the boundary between two of a file's windows is reported once at the file's own path and line", async () => {
+  const files = { 'a.txt': 'x\n', 'first.dat': across(ZIP, 9_999, 12), 'second.dat': across(`${ZIP}\n`, 19_998, 3) };
+  expect(at((await scanWith(files, chunked())).outcome)).toEqual(['first.dat:2', 'second.dat:3']);
+});
+
+test('a secret whole in both readings, or in a read and a window, is reported once', async () => {
+  // In the first read of a file over one read, and in the piece across its boundary.
+  const both = `${'a'.repeat(7_000)}\n${SECRET}\n${'b'.repeat(8_000)}\n`;
+  // Whole in the file's first read, across the end of its first window, before the read at which the scanner stops.
+  const edge = `${'a'.repeat(10_000 - SECRET.length)}${SECRET}${ZIP}\n${SECRET}\n`;
+  // The same secret twice on one line, both inside one read.
+  const twice = `${'a'.repeat(9_000)}\n${SECRET} ${SECRET}\n${'b'.repeat(5_000)}\n`;
+  expect(at((await scanWith({ 'a.txt': 'x\n', 'both.txt': both, 'edge.dat': edge, 'twice.txt': twice }, chunked())).outcome)).toEqual(['both.txt:2', 'edge.dat:1', 'edge.dat:2', 'twice.txt:2', 'twice.txt:2']);
+});
+
+test('a piece the scanner does not report is refused naming the file, never read as clean', async () => {
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'big.txt': `${'a'.repeat(15_000)}\n` }, hiding((path) => path.startsWith(`${SCAN_SET_ASIDE_DIR}/piece-`)), PINNED);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) {
+    expect(outcome.reason).toContain('at 1 of the 2 paths the tree holds, big.txt among them');
+    expect(outcome.reason).not.toContain(SCAN_SET_ASIDE_DIR);
+  }
+});
+
+// R112, D-R112-02: the README's limit. A match of 5,000 bytes across a boundary is whole in the piece across it at either edge; one of 5,001 is not.
+test('a match of up to 5,000 bytes across a boundary is reported, at either edge of the piece across it', async () => {
+  const scanner = chunked(false, false, '|L{5001}|K{5000}');
+  const shift = (head: number, match: string): string => `${'a'.repeat(head - 1)}\n${match}\n${'b'.repeat(12_000)}\n`;
+  const files = {
+    'a.txt': 'x\n',
+    // Its first byte is the piece's first byte past the newline, and its last is the first past the boundary.
+    'low.txt': shift(10_000 - 4_999, 'K'.repeat(5_000)),
+    // Its first byte is the last before the boundary.
+    'high.txt': shift(10_000 - 1, 'K'.repeat(5_000)),
+    // One byte more is whole in neither reading: the limit is stated, not closed.
+    'over.txt': shift(10_000 - 5_000, 'L'.repeat(5_001)),
+  };
+  expect(at((await scanWith(files, scanner)).outcome)).toEqual(['high.txt:2', 'low.txt:2']);
 });

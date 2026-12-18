@@ -1,3 +1,4 @@
+import { R31_ASSERTIONS } from './panel.js';
 import type { AutonomyLevel, RunId, StationId } from '@olympus-ai/core';
 import { compileError, compileOk, external, runtime } from '../kit/assert.js';
 import { ADAPTER_REFUSAL_REFUSES_L3_END_TO_END, UNANALYSED_TESTS_ESCALATE_THE_APPROVAL, UNSAFE_DECLARATION_SURVIVES_COMPOSITION } from './composition.js';
@@ -38,6 +39,7 @@ import { INDETERMINATE_PROBE_LOWERS, UNSUPPORTED_STACK_REFUSES, REFUSAL_NAMES_TH
 import { R20_I5 } from './roles.js';
 import { R13A_I5, R84_NIGHTLY_I5 } from './nightly.js';
 import { R87_I5 } from './audit-egress.js';
+import { R107_I5 } from './audit-requests.js';
 import { R34_I5 } from './install.js';
 import { R62_I5 } from './install-reuse.js';
 import { R43_I5 } from './readiness-install.js';
@@ -48,17 +50,21 @@ import { R40_I5 } from './admission-readiness.js';
 import { R37_I5 } from './gate-retry.js';
 import { R41_I5 } from './enforcement-record.js';
 import { R58_I5 } from './refusals.js';
-import { R67_I5 } from './committed-trees.js';
+import { R67_I5, R89_I5 } from './committed-trees.js';
 import { R36B_I5 } from './init.js';
 import { R64_I5 } from './first-run-ready.js';
 import { R97_I5 } from './admission-reads.js';
 import { R103_I5 } from './admission-bounds.js';
+import { R104_I5 } from './base-reads.js';
+import { R106_I5 } from './task-ids.js';
+import { R109_I5 } from './late-admission.js';
 import { R55_I5, R65_I5 } from './startup-key.js';
 import { R29_I5, R69_I5 } from './stacks.js';
 import { R25_ASSERTIONS } from './property.js';
 import { R28_ASSERTIONS } from './findings.js';
 import { R8A_I5 } from './observe.js';
 import { R8B_I5 } from './observe-plan.js';
+import { R30_I5, R111_I5 } from './deploy-signals.js';
 import { R8A_REVIEW_I5 } from './observe-review.js';
 import { R13B_I5 } from './nightly-review.js';
 import { R22_I5, R96_I5 } from './triggers.js';
@@ -72,6 +78,9 @@ import { R24_I5 } from './repo-instructions.js';
 import { R53_I5 } from './harness-image.js';
 import { R83_I5 } from './scan-coverage.js';
 import { R85_I5 } from './scan-held.js';
+import { R93_I5 } from './scan-named.js';
+import { R113_I5, R94_I5 } from './scan-bytes.js';
+import { R112_I5 } from './scan-overlap.js';
 import { R80_I5 } from './scan-reach.js';
 import { R47_I5 } from './scanning.js';
 
@@ -85,6 +94,8 @@ const CONTENDERS = 8;
 export const I5: InvariantEntry = {
   title: INVARIANTS.I5,
   assertions: [
+    // R31: the review panel.
+    ...R31_ASSERTIONS.I5,
     // R53: the image every driver call ran in, by content (A-R53-01).
     ...R53_I5,
     // R24: the target repository's instructions as granted context.
@@ -118,6 +129,8 @@ export const I5: InvariantEntry = {
     ...R58_I5,
     // R67: a base that holds a directory named as a dependency tree is refused at admission.
     ...R67_I5,
+    // R89: a base that installs and holds a file where a dependency tree belongs is refused at admission, naming it.
+    ...R89_I5,
     ...R36B_I5,
     // R64: the security checks are run once before any run, and init offers a second family without seating it.
     ...R64_I5,
@@ -125,6 +138,11 @@ export const I5: InvariantEntry = {
     ...R97_I5,
     // R103: admission bounds how many artifacts a request names and how many bytes it reads.
     ...R103_I5,
+    // R104: an error while admission reads the base is a refusal that leaves nothing behind.
+    ...R104_I5,
+    // R106: a task's id and role are held to an alphabet at admission.
+    ...R106_I5,
+    ...R109_I5,
     ...R55_I5,
     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
     ...R65_I5,
@@ -154,9 +172,13 @@ export const I5: InvariantEntry = {
     ...R84_NIGHTLY_I5,
     // R87: an audit's sandbox asks its advisory host for the advisories and for nothing else.
     ...R87_I5,
+    // R107: and by path, before its answer and after it, against a stand-in under the host's own name.
+    ...R107_I5,
     ...R40_I5,
     ...R8A_I5,
     ...R8B_I5,
+    ...R30_I5,
+    ...R111_I5,
     ...R8A_REVIEW_I5,
     // R13b: the nightly reviewers.
     ...R13B_I5,
@@ -172,6 +194,12 @@ export const I5: InvariantEntry = {
     ...R83_I5,
     // R85: a scan's coverage is held to what the tree holds, rule by rule and path by path.
     ...R85_I5,
+    // R93: static analysis reads each source file under a name its language rule parses.
+    ...R93_I5,
+    // R94: the secret scan reads the bytes of every path it proved.
+    ...R94_I5,
+    ...R112_I5,
+    ...R113_I5,
     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.

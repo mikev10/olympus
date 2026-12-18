@@ -141,7 +141,7 @@ describe('a review seat\'s findings, read strictly (R28)', () => {
 describe('finding rates (R28)', () => {
   const run = (over: Partial<RunRecords>): RunRecords => ({
     runId: 'r' as RunId, ending: 'merged', requestedLevel: 2, stack: 's', startedAt: null, mergedAt: null, mergeCommit: null, approvalsSpent: 0,
-    tasks: [], decisions: [], usage: [], cost: null, reviewGrade: 'different-family', critiques: [], observations: [], lineCoverage: false, ...over,
+    tasks: [], decisions: [], usage: [], cost: null, reviewGrade: 'different-family', critiques: [], observations: [], lineCoverage: false, stations: [], endedAt: null, ...over,
   });
   const f = (seat: string, family: string, code: boolean, outcome: FindingInput['outcome']): FindingInput => ({ seat, family, code, outcome });
 

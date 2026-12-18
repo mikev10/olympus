@@ -1,0 +1,140 @@
+The code under review is in the file
+`2026-12-10-issue-426-preflight-quoted-paths-review-bundle.txt` (SHA-256 153916cb7762962e5f9bfcc6fc55aed530a2b4a60d91cdc73bac2063476b939d) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a change to the local pre-push check script of a TypeScript
+project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+`scripts/local-check.ts` is a script a contributor (often an automated coding
+agent) runs before pushing. Its `preflight` command reads the files the branch
+changed since its merge base with the target branch (tracked changes, and
+files git neither tracks nor ignores), maps them to workspace packages by
+directory prefix, runs typecheck, lint, the tests of each changed package, and
+then a step that chooses the conformance-registry entries the change can
+affect, which prints a note saying what it chose and what it did not run.
+This change does three things. It reads the changed paths with git's `-z`
+option, from standard output alone and decoded once the output is whole,
+where it previously read standard output and standard error together, split
+on line ends: without `-z`, git prints a path outside plain ASCII in double
+quotes with octal escapes, so such a file was attributed to no package and
+its package's tests and entries were silently skipped. It runs the choosing
+step when the only changed files are outside every workspace package (a root
+manifest, a script, a document), where it previously skipped the step and
+printed nothing about them. And it adds to the step's note a count of the
+changed files outside every package, naming the first five, and a wording
+for the case where no package changed at all. What the step refuses is meant
+to be unchanged: a file outside every package adds to the note and never
+refuses.
+
+It must hold against a capable, motivated party trying to get preflight to pass,
+or to read as having checked a change, when the change was not checked by the
+tests and entries that would catch a defect in it. Assume no deceptive intent —
+only that the easiest path gets taken.
+
+That party controls which files it changes and what they are named, which
+registry ids it names on the command line, whether it passes the option that
+runs every reached entry, and what it reads from the step's printed note. It
+does not control the script itself, git or its configuration, the package
+manager, the registry's own list of ids, or the workspace's package list.
+
+The invariants at stake:
+
+- Fail closed. A missing check, a missing capability, an unsupported stack, or a
+  shrunken test suite is a refusal. Never degrade silently, never
+  warn-and-continue.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+- No Greek mythological names appear in code — not in types, paths, config
+  keys, or policy fields.
+
+The mechanisms that matter most:
+
+- `gitPaths` and `changedPaths`: whether every path git reports as changed or
+  untracked reaches `changedPackages` exactly as it names a file on disk, for
+  any name git can hold, and whether a git failure or unexpected output can
+  yield a shorter list rather than a refusal.
+- The `stdout` field added to `run`: whether standard output alone, decoded
+  once whole, is what `gitPaths` reads in every case, and whether other
+  callers of `run` are affected.
+- `outsidePackages` and `choosingFor`: whether a file is counted as outside
+  every package exactly when no package's directory holds it, and whether the
+  step now runs for every change it should.
+- `choiceNote` with the new `own` and `outside` fields: whether every branch
+  says what was and was not run, and whether any input, including those that
+  omit the new optional fields, yields a note that reads as more coverage than
+  was run.
+
+EXPLICITLY OUT OF SCOPE FOR THIS CHANGE
+
+Making a change outside every package refuse the step, rather than add to its
+note, is not part of this change. The helper `git()` still reads standard
+output and standard error as one for its other callers (the merge base and a
+listing of tracked files under one directory); changing that is not part of
+this change. Testing `preflight` end to end against a real registry run is not
+part of it. Preflight is not the merge gate; a separate full run of every
+entry is, and it is not in this bundle. Absent work listed here is not a
+defect.
+
+THE QUESTION
+
+How would a changed file get through preflight without the tests and entries
+that would catch a defect in it being run, and without the note saying so?
+In particular: which file names, git configurations, or git outputs would
+still make a changed path reach `changedPackages` as something other than the
+path of the file, or not reach it at all? And for the new tests: which
+realistic edit to the reader, to `choosingFor`, or to `choiceNote` would break
+what #426 fixed while every test still passes, and which harmless edit would
+make a test fail, so that weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

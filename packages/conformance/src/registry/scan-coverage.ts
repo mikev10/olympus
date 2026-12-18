@@ -47,7 +47,7 @@ function leftUnread(reason: string | undefined, file: string): boolean {
 const UNREAD_SOURCE_IS_REFUSED = runtime({
   id: 'I5.static-analysis-that-left-a-source-file-unread-is-refused',
   title:
-    "the pinned Semgrep, run by the runtime with rules that read some of a tree's source and leave one source file out of what it scanned, is refused naming the scanner and a file it did not read: rules for TypeScript over a tree that also holds a .js file, rules for Node.js over a tree that also declares Python, a rule whose own paths exclude a file, .mts and .cts files under language rules alone, an extension in another case, and Python source under a manifest in a subdirectory; each of those trees under rules that read every source file is not refused, the rule set init writes over the .mts and .cts tree among them, where it reports eval in both (needs Docker)",
+    "the pinned Semgrep, run by the runtime with rules that read some of a tree's source and leave one source file out of what it scanned, is refused naming the scanner and a file it did not read: rules for TypeScript over a tree that also holds a .js file, rules for Node.js over a tree that also declares Python, a rule whose own paths exclude a file, and Python source under a manifest in a subdirectory; each of those trees under rules that read every source file is not refused, and neither are rules for Node.js over .mts and .cts files or over an extension in another case, which they read under a name they parse (R93), nor the rule set init writes over the .mts and .cts tree, where it reports eval in each (needs Docker)",
   timeoutMs: 1_800_000,
   run: async () => {
     const { stackManifest } = await api();
@@ -81,17 +81,18 @@ const UNREAD_SOURCE_IS_REFUSED = runtime({
         ['rules for every language over the same tree', 'service', EVERY_LANGUAGE, null],
                 ['a rule whose paths exclude one file', 'excluded', ONE_FILE_EXCLUDED, 'src/b.ts'],
         ['typescript rules over the same tree', 'excluded', TYPESCRIPT, null],
-        ['node rules over .mts and .cts files', 'module', NODE_LANGUAGES, 'legacy.cts'],
+        ['node rules over .mts and .cts files', 'module', NODE_LANGUAGES, null],
         ["init's rules over the same tree", 'module', initRules, null],
-        ['node rules over an extension in another case', 'cased', NODE_LANGUAGES, 'src/UP.TS'],
+        ['node rules over an extension in another case', 'cased', NODE_LANGUAGES, null],
       ];
       for (const [index, [label, tree, rules, unread]] of cases.entries()) {
         const outcome = await scan(provider, join(base, `scratch-${String(index)}`), root(tree), 'static-analysis', rules);
         if (outcome.ok !== (unread === null)) throw new Error(`I5: ${label} was ${outcome.ok ? 'read as a scan' : `refused: ${outcome.reason}`}`);
         if (!outcome.ok && unread !== null && !leftUnread(outcome.reason, unread)) throw new Error(`I5: the refusal of ${label} does not name the scanner and ${unread}: ${outcome.reason}`);
-        if (outcome.ok && rules === initRules && JSON.stringify(outcome.paths) !== '["legacy.cts","src/app.ts","src/mod.mts","vitest.config.mts"]') {
-          throw new Error(`I5: init's rules reported eval at ${JSON.stringify(outcome.paths)}, not in the .ts, .mts and .cts files`);
+        if (outcome.ok && tree === 'module' && JSON.stringify(outcome.paths) !== '["legacy.cts","src/app.ts","src/mod.mts","vitest.config.mts"]') {
+          throw new Error(`I5: ${label} reported eval at ${JSON.stringify(outcome.paths)}, not in the .ts, .mts and .cts files`);
         }
+        if (outcome.ok && tree === 'cased' && JSON.stringify(outcome.paths) !== '["src/UP.TS","src/app.ts"]') throw new Error(`I5: ${label} reported eval at ${JSON.stringify(outcome.paths)}, not at src/UP.TS`);
       }
     });
   },

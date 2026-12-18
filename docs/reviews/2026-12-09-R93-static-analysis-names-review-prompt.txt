@@ -1,0 +1,99 @@
+The code under review is in the file
+`2026-12-09-R93-static-analysis-names-review-bundle.txt` (SHA-256 60fcbcf6be9c7c9dca47cbb2d72f4074b37743083321d53c41bf011ac3b93a60) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the static-analysis security check of a TypeScript runtime that carries AI-written code changes through a fixed line of gates. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+Before a change is accepted, the runtime copies the workspace and runs a pinned Semgrep image over the copy, in a sandbox with no network, with rules the operator pinned before the change was written. Semgrep's report lists every file it scanned, and the runtime refuses a scan that left a source file of the tree (a .ts/.js/.py file or a variant of one, in any case, or a file whose first `#!` line names node, python, deno, bun, ts-node, tsx or pypy) unread by a rule of its own language. This change makes the runtime give each source file that the pinned Semgrep does not parse under its own name (`.mts`, `.cts`, an extension in another case, a script named by its first line) a name it does parse, in the copy, for the scan by the language rules only. It then names the file back for the scan by the text rules (`regex`, `generic`), and reports every finding and every scanned path at the file's own path. A source file that only a text rule read is now refused. The scanner declaration's `coverage.parsedAs` (packages/adapters/src/security.ts) decides the name, and `scanTree`/`nameForLanguage` (packages/api/src/scan.ts) apply it.
+
+It must hold against a capable, motivated party trying to get a change accepted whose source holds code the pinned rules would report, without the scan reporting it and without the scan being refused. Assume no deceptive intent — only
+that the easiest path gets taken.
+
+That party controls every file in the workspace: their names, case, modes, contents, first lines, links, and the directories that hold them. It does not control the pinned Semgrep image or the rules, which were locked before it wrote anything, and it does not control the runtime's copy of the tree after the copy is made.
+It does not control the components the runtime is wired with — the Vault, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running inside
+the runtime's own process.
+
+The invariants at stake:
+
+Fail closed. A missing required check, an absent capability, an unsupported stack, or a shrunken suite is a refusal: never a silent degrade, and never a warning that lets the run continue.
+
+An agent may not be judged by an artifact it can write. The rules and the scanner image are locked before the change is built, and the change cannot alter what judges it.
+
+Every capability claim maps to an executable assertion that fails when the capability is deleted. A test that would still pass with the renaming removed does not count as evidence of it.
+
+The mechanisms that matter most:
+
+- `semgrepParsedAs` and `sourceInterpreter` (packages/adapters/src/security.ts): which files get which name, and which keep their own.
+- `nameForLanguage` and `renamed` (packages/api/src/scan.ts): the clash check, compared in lower case, before anything is renamed; the renaming before the language pass; the renaming back after it.
+- How `scanTree` maps the language pass's scanned list and findings back to the original paths, and `uncovered`, which now refuses any source file missing from the language pass's list.
+- The conformance assertion in packages/conformance/src/registry/scan-named.ts, and the edits to the two existing assertions in scan-coverage.ts and scan-held.ts.
+
+Two other changes merged into the base branch ride in this range. Review each as if it were the unit:
+
+- scripts/local-check.ts and scripts/test/local-check.test.ts: a local developer check picks which conformance entries to run from the packages and files a branch changed, and now prints a note naming any changed package for which it chose no entry. Ask whether a branch can lead the choosing step to run fewer entries than the change can affect, with no note saying so.
+- .claude/skills/merge-unit/SKILL.md: the instructions an operator's agent follows at merge, now with a weekly spending cap on paid CI runs. Ask whether the cap, as written, can be exceeded or bypassed by following the text literally.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+languages no adapter supports; a file run by naming it to an interpreter that has neither a source extension nor a `#!` line; judging whether a rule is any good.
+
+These are deliberate limits of this change. Absent work listed here is not a defect.
+
+THE QUESTION
+
+How would a party that controls the workspace's file names, modes, contents and layout get source code past the language rules, so that it is read by no language rule or by one that does not parse it, without the scan being refused? How would it make a finding be reported at a path other than the file that holds it? Where can the copy's renaming fail, partly succeed, or leave a name behind so that the scan is read as clean? And for the assertion: which realistic change to the renaming would leave it passing while the property is broken, and which harmless change would make it fail?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

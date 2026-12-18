@@ -10,7 +10,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Intake, NightlyJobs } from '@olympus-ai/api';
 import type { Policy, RunId, TriggerSchedule } from '@olympus-ai/core';
-import type { EgressLog, ExecOptions, ExecResult, SandboxHandle, SandboxProvider, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
+import type { EgressLog, ExecOptions, ExecResult, LocalDockerProvider, SandboxHandle, SandboxProvider, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
 import type { NightlyRecord, Vault } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
@@ -119,7 +119,8 @@ export class ScriptedProvider implements SandboxProvider {
    * The scripted report, or over a tree that holds the secret the runtime
    * proves a scanner with, a finding at each file that holds it, as the real
    * scanner reports them (R80, R83, R85): the proof is a tree of its own,
-   * laid at every path the scanned copy holds. Any text that is not a
+   * laid at every path the scanned copy holds, after the bytes of the file
+   * there (R94), each at the line it starts on. Any text that is not a
    * gitleaks report is returned as it stands.
    */
   async #withProof(report: string, tree: string | undefined): Promise<string> {
@@ -133,16 +134,20 @@ export class ScriptedProvider implements SandboxProvider {
     const { SECRET_SCANNER } = await adapters();
     const proof = SECRET_SCANNER.proof;
     if (proof === null) return report;
-    const seeded: string[] = [];
+    const seeded: Array<{ readonly file: string; readonly line: number }> = [];
     const walk = async (dir: string, prefix: string): Promise<void> => {
       for (const entry of await readdir(dir, { withFileTypes: true })) {
         if (entry.isDirectory()) await walk(join(dir, entry.name), `${prefix}${entry.name}/`);
-        else if (entry.isFile() && (await readFile(join(dir, entry.name), 'utf8')) === proof.text) seeded.push(`${prefix}${entry.name}`);
+        if (!entry.isFile()) continue;
+        const text = await readFile(join(dir, entry.name), 'utf8');
+        for (let at = text.indexOf(proof.text); at !== -1; at = text.indexOf(proof.text, at + proof.text.length)) {
+          seeded.push({ file: `${prefix}${entry.name}`, line: text.slice(0, at).split('\n').length });
+        }
       }
     };
     await walk(tree, '');
     if (seeded.length === 0) return report;
-    return JSON.stringify(seeded.map((file) => ({ RuleID: 'github-pat', File: file, StartLine: 1, Secret: proof.text.trim().split('=').at(-1) })));
+    return JSON.stringify(seeded.map(({ file, line }) => ({ RuleID: 'github-pat', File: file, StartLine: line, Secret: proof.text.trim().split('=').at(-1) })));
   }
   destroy(h: SandboxHandle): Promise<Teardown> {
     return Promise.resolve({ meter: { kind: 'unmetered' }, egress: this.#images.get(h) === this.auditImage ? this.auditEgress : { kind: 'none' } });
@@ -201,6 +206,8 @@ export interface RigOptions {
    * granted, so every request the audit's sandbox makes is refused and logged (R87).
    */
   readonly refuseEgress?: boolean;
+  /** With `real`: the provider the job is given, made from the daemon's, in place of it (R107). */
+  readonly provider?: (daemon: LocalDockerProvider) => SandboxProvider;
 }
 
 /** This process's uid where the host has uids, so a real container can read the copy the runtime made. */
@@ -218,8 +225,10 @@ export async function withNightly<T>(prefix: string, audit: { stdout: string; ex
     const target = join(base, 'target');
     await checkout(target, options.files, options.tree);
     const sandbox = new ScriptedProvider(audit, options.auditImage ?? declared, options.auditEgress, options.scanReport);
+    // A provider of the rig's own replaces the daemon's, so it cannot also be told to refuse egress (external review of R107, gemini-7).
+    if (options.provider !== undefined && options.refuseEgress === true) throw new Error('withNightly: a rig names a provider of its own or refuses egress, not both');
     const daemon = options.real === true ? await (await import('@olympus-ai/sandbox')).LocalDockerProvider.create({ vaultPaths: [dirs.store] }) : null;
-    const real = daemon !== null && options.refuseEgress === true ? refusing(daemon) : daemon;
+    const real = daemon === null ? null : options.provider !== undefined ? options.provider(daemon) : options.refuseEgress === true ? refusing(daemon) : daemon;
     const jobs = new Jobs({
       vault, sandbox: real ?? sandbox, workspaces: { root: join(base, 'trees'), user: real === null ? { uid: 1000, gid: 1000 } : HOST_USER },
       limits: real === null ? null : { cpus: 1, memoryMb: 1024, pids: 256 }, scanners: SCANNERS,

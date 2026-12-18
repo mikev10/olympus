@@ -315,10 +315,12 @@ export type RecordedReadiness =
 /**
  * The admission checks a resume repeats before the line runs, refused there
  * (D-P14-11), and the one only a resume makes: a call whose cost was lost is
- * not replayed on top of it (A-I1a-06).
+ * not replayed on top of it (A-I1a-06). A review panel the host cannot fill, or
+ * one a resume would seat one reviewer in twice, is refused as admission
+ * refuses it (R31).
  */
 export type ResumeRefusal =
-  | Extract<AdmissionRefusal, { reason: 'unsafe-above-l1' | 'refused' }>
+  | Extract<AdmissionRefusal, { reason: 'unsafe-above-l1' | 'refused' | 'policy-refused' }>
   | { readonly reason: 'meter-lost'; readonly tasks: readonly TaskId[] };
 
 /**
@@ -604,14 +606,27 @@ export interface CheckRef {
 }
 
 /**
- * The observation plan (R8b, D-A-OB-11): the checks that show a change
- * working once merged, the checks that show it regressed, and the condition
- * that calls for a rollback, which is recorded and never acted on
+ * An environment a plan names (R30, A-R30-06): the change is seen working
+ * there when the last deploy signal recorded for its merge commit in that
+ * environment is a success. The name is compared byte for byte with the one
+ * a `deploy-status` subscription lists.
+ */
+export interface DeployRef {
+  readonly deploy: string;
+}
+
+/** One entry of a plan: a check, or an environment. */
+export type PlanEntry = CheckRef | DeployRef;
+
+/**
+ * The observation plan (R8b, D-A-OB-11): the checks and environments that
+ * show a change working once merged, those that show it regressed, and the
+ * condition that calls for a rollback, which is recorded and never acted on
  * (D-A-LC-03). `rollback.regressed` indexes `regressed`.
  */
 export interface ObservationPlan {
-  readonly works: readonly CheckRef[];
-  readonly regressed: readonly CheckRef[];
+  readonly works: readonly PlanEntry[];
+  readonly regressed: readonly PlanEntry[];
   readonly rollback: { readonly regressed: readonly number[]; readonly consecutive: number };
 }
 
@@ -1181,6 +1196,9 @@ export type LeadTime =
   | { readonly kind: 'measured'; readonly ms: number; readonly source: 'committer-claimed' }
   | { readonly kind: 'not-measurable'; readonly why: 'one-parent' };
 
+/** How a deployment ended: the three final states GitHub relays (R30). */
+export type DeployState = 'success' | 'failure' | 'error';
+
 /**
  * What one signal showed about one change (R8a). `rollback`: a later
  * first-parent commit whose patch id is the change's inverse.
@@ -1188,7 +1206,9 @@ export type LeadTime =
  * all, never counted as a rollback (D-A-OB-04). `check-failure`: a failed
  * check on the change's merge commit, known by its run id alone (D-A-OB-05).
  * `pushed`: the commit landed on the default branch at a provider-reported
- * time (D-R8a-08). `window-closed`: the runtime closed the change's window.
+ * time (D-R8a-08). `deploy`: how a deployment of the commit to one
+ * environment ended, as the platform told GitHub and GitHub signed it; the
+ * deployment is known by its id alone (R30, A-R30-05). `window-closed`: the runtime closed the change's window.
  */
 export type ObservationSignal =
   /**
@@ -1200,6 +1220,8 @@ export type ObservationSignal =
   | { readonly kind: 'partial-reversal'; readonly commit: string; readonly at: SourcedTime; readonly hunks: number; readonly of: number }
   | { readonly kind: 'check-failure'; readonly commit: string; readonly at: SourcedTime; readonly checkRun: string; readonly conclusion: string }
   | { readonly kind: 'pushed'; readonly commit: string; readonly at: SourcedTime }
+  /** A deployment's result, and `producer`, who posted it: `app:<slug>` or `user:<login>`, one the subscription listed (R111). */
+  | { readonly kind: 'deploy'; readonly commit: string; readonly at: SourcedTime; readonly deployment: string; readonly state: DeployState; readonly environment: string; readonly producer: string }
   /**
    * One check the run's plan named, as the runtime judged it when the window
    * closed (R8b, D-A-OB-11). `check` is the plan's locked name, never the
@@ -1220,8 +1242,26 @@ export type ObservationSignal =
       /** How many first-parent commits the check was read on, and on how many a success or failure was reported (triage D). */
       readonly coverage: { readonly commits: number; readonly decided: number };
     }
-  /** The plan's rollback condition held: every check it names failed on each of `commits`, consecutive first parents. Never acted on (D-A-LC-03). */
-  | { readonly kind: 'rollback-condition-met'; readonly commit: string; readonly at: SourcedTime; readonly checks: readonly CheckRef[]; readonly commits: readonly string[] }
+  /**
+   * One environment the run's plan named, judged when the window closed from
+   * the `deploy` signals the store held for the merge commit and from nothing
+   * fetched (R30, A-R30-05). `environment` is the plan's locked name.
+   * `deployment`, `state`, and a `provider-reported` `at` come from the last
+   * signal; for `missing` they are null and `at` is the runtime's.
+   */
+  | {
+      readonly kind: 'plan-signal';
+      readonly role: 'works' | 'regressed';
+      readonly environment: string;
+      readonly status: 'working' | 'regressed' | 'missing';
+      readonly commit: string;
+      readonly deployment: string | null;
+      readonly state: DeployState | null;
+      readonly at: SourcedTime;
+      readonly coverage: { readonly commits: number; readonly decided: number };
+    }
+  /** The plan's rollback condition held: every entry it names failed on each of `commits`, consecutive first parents. Never acted on (D-A-LC-03). */
+  | { readonly kind: 'rollback-condition-met'; readonly commit: string; readonly at: SourcedTime; readonly checks: readonly PlanEntry[]; readonly commits: readonly string[] }
   | {
       readonly kind: 'window-closed';
       readonly at: SourcedTime;
@@ -1391,6 +1431,55 @@ export interface FindingRef {
   readonly index: number;
 }
 
+/** One seat of a review panel, by its task and the findings record its committed result was read into (R31). */
+export interface PanelSeat {
+  readonly task: TaskId;
+  /** The seat's findings record, of kind `review-findings`. */
+  readonly findings: VaultRef;
+  /** Copied from that record: false is a seat whose result could not be read as findings, never one that found none (I5). */
+  readonly readable: boolean;
+}
+
+/**
+ * One problem as the panel's seats located it: a category, a path and a
+ * line, linked to every seat finding that named exactly those (R31). Two
+ * findings that differ in any of the three are two entries; grouping them
+ * would be a judgement, and the runtime makes none.
+ */
+export interface PanelEntry {
+  readonly category: TreeCategory | ReviewCategory;
+  readonly path: string;
+  readonly line: number;
+  /** Never empty, each of kind `review`, each naming a located finding in one of the panel's seats' records. */
+  readonly links: readonly FindingRef[];
+}
+
+/** A seat finding the runtime refused, listed with the cause it was refused for (R31). */
+export interface PanelRefusedFinding {
+  readonly finding: FindingRef;
+  readonly cause: 'unlocated' | 'unrecordable';
+}
+
+/**
+ * The record a review panel's seats combine into, written by the runtime
+ * once every seat of review task `taskId` has passed (A-R31-04). It names
+ * each seat with its findings record, holds one entry for each distinct
+ * category, path and line, and lists every refused finding with its cause.
+ * No model writes or summarises it, and it adds and drops nothing: the
+ * Vault refuses one that does not account for every seat finding exactly
+ * once (I2). The review task's status never reads it (D-P4-07).
+ */
+export interface ReviewPanelRecord {
+  readonly runId: RunId;
+  /** The review task the panel seats: seat one's id. */
+  readonly taskId: TaskId;
+  /** Seat one first, in the order the policy names the seats. */
+  readonly seats: readonly PanelSeat[];
+  readonly entries: readonly PanelEntry[];
+  readonly refused: readonly PanelRefusedFinding[];
+  readonly collectedBy: 'runtime';
+}
+
 /**
  * Why a finding is addressed, from the runtime's own records only (R28, A-R28-02, I2):
  * a runtime-observed change reached the place it cites. Never proof that the
@@ -1552,6 +1641,19 @@ export interface Vault {
   recordReviewFindings(r: ReviewFindingsRecord): Promise<VaultRef>;
   /** Every review findings record of a run, in no promised order; empty for a run with none. */
   readReviewFindings(runId: RunId): Promise<readonly VaultRef[]>;
+  /**
+   * A review panel's record, once per run and review task (A-R31-04),
+   * returning its hash. Refused unless `collectedBy` is `'runtime'`, it has
+   * two seats or more, each seat's findings record is this run's and that
+   * seat's task's with the `readable` it copies, every located finding of
+   * every seat is linked exactly once from an entry with its category, path
+   * and line, no entry is unlinked or repeated, and every refused finding is
+   * listed once with its cause. The same record again returns its hash, so a
+   * resume can finish; any other for that task is refused.
+   */
+  recordReviewPanel(r: ReviewPanelRecord): Promise<string>;
+  /** The panel record of review task `taskId`, or null where none is held. */
+  readReviewPanel(runId: RunId, taskId: TaskId): Promise<ReviewPanelRecord | null>;
   /** An approved draft as it was written into the artifact root and locked; once per run and station (R19). */
   recordDraftLock(r: DraftLockRecord): Promise<VaultRef>;
   /** The run's lock manifest as it stands, or null when nothing is locked: read, never written, here (R19). */

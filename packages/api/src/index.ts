@@ -16,6 +16,7 @@ export * from './safety.js';
 export * from './run.js';
 export * from './tamper.js';
 export * from './validate.js';
+export * from './panel.js';
 export * from './verification.js';
 export * from './policy-file.js';
 export * from './report.js';
@@ -32,9 +33,11 @@ export {
   installStorePath,
   localWorkspaceStore,
   ownDiff,
+  removeDiscarded,
   treeDigest,
   within,
   type ContainerUser,
+  type LeftBehind,
   type WorkspaceStore,
 } from './workspace.js';
 export { boundTo, egressFor, evidenceFactsOf, integrateEscalations, readIntegration, taskGraphGrant, UNANALYSED_TESTS, unreferencedEvidence, type GateFailedCheck, type GateFailure, type LineArtifacts } from './line.js';
@@ -69,10 +72,10 @@ export {
 } from './security.js';
 export { Intake, utcHour, type DeliveryOutcome, type IntakeOptions, type SecretSource } from './intake.js';
 export { firingTime, lastCovered, missedDates, startSchedules, utcDate, type Scheduler } from './schedule.js';
-export { NightlyJobs, SETTLED, flattenFigures, settledForRates, type NightlyOptions, type NightlyTarget } from './nightly.js';
+export { ADDED_FIGURE_GROUPS, NightlyJobs, SETTLED, flattenFigures, rateDrifts, settledForRates, type NightlyOptions, type NightlyTarget } from './nightly.js';
 export { planOf, recordSignal, walkHistory, type ObserveTarget, type RunPlan, type Walked } from './observe.js';
 export {
-  FAILING_CONCLUSIONS, decidingRun, judgePlan, parsePlan, planDraftPath,
+  FAILING_CONCLUSIONS, decidingDeploy, decidingRun, isDeployRef, judgePlan, ungrantedEnvironments, type JudgedDeploy, parsePlan, planDraftPath,
   MAX_REPORTED_CHECKS, renderReportedChecks, reportedChecks, unreportedChecks, type CheckReader, type CheckRun, type Judged, type JudgedCheck, type ParsedPlan, type PlanProblem, type Verdict,
 } from './observation-plan.js';
 export { GitHubCheckReader, type GitHubCheckReaderOptions } from './checks.js';

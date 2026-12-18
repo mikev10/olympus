@@ -1,3 +1,4 @@
+import { R31_ASSERTIONS } from './panel.js';
 import { compileError } from '../kit/assert.js';
 import { INVARIANTS, type InvariantEntry } from '../kit/types.js';
 import { REVIEW_SEAT_FAMILY_CHECK, REVIEWER_RECEIVES_NO_AUTHOR_MATERIAL } from './line-assertions.js';
@@ -14,6 +15,8 @@ import { R13B_I6 } from './nightly-review.js';
 export const I6: InvariantEntry = {
   title: INVARIANTS.I6,
   assertions: [
+    // R31: the review panel.
+    ...R31_ASSERTIONS.I6,
     // R19: drafting at spec and test-design.
     ...R19_ASSERTIONS.I6,
     // R5a: drafting at plan.

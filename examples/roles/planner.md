@@ -23,13 +23,17 @@ Write exactly one file, at the path under `.drafts/` that your request names:
 ] }
 ```
 
-- `id`: a short name, unique in the graph. Not `review`, and nothing ending
-  in `.security`: the runtime adds the review itself.
+- `id`: a short name, unique in the graph. Use only letters, digits, `.`,
+  `_` and `-`, begin with a letter or a digit, and use at most 64
+  characters. Two ids that differ only in case are the same id. Not
+  `review`, and nothing ending in `.security`: the runtime adds the review
+  itself. Not a name Windows keeps for a device, such as `con`, `nul` or
+  `com1`, before the first `.`.
 - `station`: always `build`. You plan the building. You do not plan the
   review.
 - `role`: the role that builds the task. Your request names the roles you may
   use and how many tasks the graph may hold. Use no other role, and no more
-  tasks.
+  tasks. Write the role exactly as the request names it.
 - `dependsOn`: the ids of the tasks whose work this task needs in place
   first. Leave it empty when the task needs none. Tasks that do not depend on
   each other are built at the same time, so two of them must never need to

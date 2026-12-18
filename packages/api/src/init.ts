@@ -147,15 +147,6 @@ async function exists(path: string): Promise<boolean> {
 }
 
 /**
- * A rule for the Node.js source no Semgrep language reads. The pinned Semgrep
- * lists `.mts` and `.cts` as scanned under no rule for `javascript` or
- * `typescript`, and a scan that leaves a source file unread is refused, so a
- * repository that holds one needs a rule that reads it (R83). It reads them
- * as text, wherever they are.
- */
-const NODE_MODULE_RULE = "  - id: no-eval-in-module-typescript\n    languages: [regex]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern-regex: \\beval\\s*\\(\n    paths:\n      include: ['*.mts', '*.cts']\n";
-
-/**
  * The manifest for a detected stack: the suite, and the two scanners, each
  * pinned to the image admission declares. The rules are the same for either
  * stack: source is named by the file and not by a manifest, so a Node.js
@@ -171,7 +162,7 @@ export function stackManifest(): { checks: unknown[] } {
       { id: 'secret-scan', kind: 'secret-scan', image: SECRET_SCAN_IMAGE, config: null, required: true, timeoutMs: 120000 },
       {
         id: 'static-analysis', kind: 'static-analysis', image: STATIC_ANALYSIS_IMAGE, required: true, timeoutMs: 180000,
-        config: `rules:\n  - id: no-eval\n    languages: [javascript, typescript]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval(...)\n  - id: no-eval-python\n    languages: [python]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval(...)\n${NODE_MODULE_RULE}`,
+        config: `rules:\n  - id: no-eval\n    languages: [javascript, typescript]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval(...)\n  - id: no-eval-python\n    languages: [python]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval(...)\n`,
       },
     ],
   };

@@ -1,0 +1,87 @@
+The code under review is in the file
+`2026-12-16-R95-scan-copy-modes-review-bundle.txt` (SHA-256 bfa4aff63f895698ef471f7b4c64b15fcf522844536baf6b339f4159391059e5) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing how a security scan handles the file modes of the tree it scans, in a TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime judges a change by running security scanners (a secret scanner and a static-analysis scanner) over a workspace an AI agent wrote. `scanTree` in `packages/api/src/scan.ts` copies the workspace into a scratch directory the runtime owns, changes the copy (renames files the scanner would read as its own configuration, moves files the scanner's default rules hide, writes files of its own beside them), runs the scanner in a sandbox over the copy through a read-only mount, and removes the scratch directory at the end. `fs.cp` gives each directory of the copy the mode of the workspace's own, so a directory the workspace held read-only (mode 0555) was read-only in the copy: the runtime's changes failed with EACCES, the scan ended on a raw error, and the removal failed and left the scratch directory behind. This change makes every directory of the copy the runtime's to change before anything in it is moved, turns a change to the copy the file system still refuses into a refusal naming the path, and removes the scratch directory whatever the modes inside it.
+
+It must hold against a capable, motivated party trying to have a scan's result read as clean, or as a scan of the whole tree, when the scan did not read the whole tree, or to make the runtime change anything outside its own copy. Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls the files in the workspace: their names, their contents, their modes and the modes of the directories that hold them, and symbolic links with any target. It does not control the components the runtime is wired with — the sandbox provider and the scanner images are runtime-selected and trusted, even where a function takes one as an argument — and it does not control code running inside the runtime's own process, the scratch directory's location, or the host's file system beyond the workspace.
+
+The invariants at stake:
+
+- Fail closed. A missing required check, an absent capability, an unsupported stack, or a scan that could not read what it must is a refusal — never a silent degrade, never a warning that lets the run continue, and never read as a clean result.
+- An agent may not be judged by an artifact it can write. The workspace is the agent's; what judges it must not be something the agent can shape into a pass.
+- Every capability claim maps to an executable assertion that fails when the capability is deleted.
+
+The mechanisms that matter most:
+
+- `ownDirectories`: walks a tree with `lstat` and `readdir`, and adds the owner's read, write and search bits to every directory, without following links. Run strictly over the copy after `fs.cp`; run leniently over the scratch directory before a second removal.
+- `changing` and `CopyRefused`: each change the scan makes to the copy goes through `changing`, which turns a thrown error into a `CopyRefused` carrying a reason; `scanTree` and `scanNames` catch it and return a refusal.
+- `removeScratch`: removes the scratch directory; if that throws, makes the directories under it the runtime's and removes it again; if that throws, throws an error naming the directory. Used at the start of a scan and in its `finally`.
+- The tests: `scan.test.ts` (two new tests at its end) and `scan-copy-refused.test.ts`, which mocks `chmod` and `rm` from `node:fs/promises`. All four are skipped on Windows and when the process runs as root.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+modes of the person's own workspace, which the scan does not change; any other change to what a scan copies.
+
+Absent work listed here is not a defect.
+
+THE QUESTION
+
+Using only what you control in the workspace, can you make a scan return a result that is read as clean, or as complete, when the scanner did not read every file the workspace holds? Can you make the runtime change the mode of, write to, or remove anything outside its own copy and scratch directory, for example through a link, a race, or a name? Can you make a scan end on a thrown error, hang, or leave its scratch directory behind where a refusal with a reason is owed? And, for the tests: what realistic change to the code would leave them passing while the property they hold is broken, and what harmless change would make them fail, so that weakening them becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

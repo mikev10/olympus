@@ -244,9 +244,9 @@ export interface LineRig {
 /** The worst-case figure for the graph file as it stands, or null when the graph does not resolve under the policy. */
 async function approvedFigure(req: RunRequest): Promise<number | null> {
   try {
-    const { parseGraph, worstCaseCost } = await import('@olympus-ai/api');
+    const { parseGraph, reviewSeatsOf, worstCaseCost } = await import('@olympus-ai/api');
     // Bound as admission binds it, so the security seats it derives are in the figure (R9).
-    const parsed = parseGraph(JSON.parse(await readFile(join(req.workspace, req.artifacts.taskGraph), 'utf8')), { runId: req.runId, baseCommit: req.baseCommit, workspace: req.workspace });
+    const parsed = parseGraph(JSON.parse(await readFile(join(req.workspace, req.artifacts.taskGraph), 'utf8')), { runId: req.runId, baseCommit: req.baseCommit, workspace: req.workspace, reviewSeats: reviewSeatsOf(req.policy) });
     return parsed.ok ? worstCaseCost(parsed.graph, req.policy).usd : null;
   } catch {
     return null;

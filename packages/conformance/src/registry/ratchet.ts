@@ -41,7 +41,7 @@ const SECOND = 'second' as TaskRequest['taskId'];
 const SECOND_INPUT = 'r10-second-input-from-another-source';
 
 /** What a role keeps once narrowed: read only, no network, at most `ceiling`. */
-function narrowTo(ceiling: 0 | 1 | 2): NarrowedScope {
+export function narrowTo(ceiling: 0 | 1 | 2): NarrowedScope {
   return { tools: ['Read'], network: { egress: 'none' }, autonomyCeiling: ceiling };
 }
 
@@ -59,7 +59,7 @@ function roles(narrowed: { builder: NarrowedScope | null; reviewer: NarrowedScop
 }
 
 /** `issuePolicy`'s roles listing `issue`, made wide and narrowable. */
-async function candidatePolicy(narrowed: { builder: NarrowedScope | null; reviewer: NarrowedScope | null }, narrowBelow: Policy['triggers']['narrowBelow']): Promise<Policy> {
+export async function candidatePolicy(narrowed: { builder: NarrowedScope | null; reviewer: NarrowedScope | null }, narrowBelow: Policy['triggers']['narrowBelow']): Promise<Policy> {
   const base = await issuePolicy({ narrowBelow });
   const { StrictPolicyEngine } = await core();
   return new StrictPolicyEngine().resolvePolicy({

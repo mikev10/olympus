@@ -223,9 +223,15 @@ export function buildGraph(parts: GraphParts): BuiltGraph {
   }
   // Each drafting seat's driver is attested as the build driver is, unless it is one already attested (R19).
   const drafting = components.drafting ?? null;
-  if (drafting !== null) {
+  const panel = components.panel ?? [];
+  // And each later review panel seat's, named by its host seat (R31).
+  const seated: Array<[string, ComponentGraph['driver']]> = [
+    ...(drafting === null ? [] : Object.entries(drafting) as Array<[string, ComponentGraph['driver']]>),
+    ...panel.map((driver, i): [string, ComponentGraph['driver']] => [`reviewer${String(i + 2)}`, driver]),
+  ];
+  {
     const seen = new Set<object>([components.driver, components.reviewer]);
-    for (const [seat, driver] of Object.entries(drafting) as Array<[string, ComponentGraph['driver']]>) {
+    for (const [seat, driver] of seated) {
       if (seen.has(driver)) continue;
       seen.add(driver);
       const declared = attest('driver', driver);
@@ -242,7 +248,7 @@ export function buildGraph(parts: GraphParts): BuiltGraph {
   if (scanning !== undefined) declarations.push(scanning);
   const installing = unattestedInstallers(installers ?? INSTALLERS);
   if (installing !== undefined) declarations.push(installing);
-  const graph = Object.freeze({ ...components, drafting: drafting === null ? null : Object.freeze({ ...drafting }), integrator: components.integrator ?? null, checks: components.checks ?? null, profile: profile ?? null, scanners: scanners ?? SCANNERS, installers: Object.freeze([...(installers ?? INSTALLERS)]) }) as BuiltGraph;
+  const graph = Object.freeze({ ...components, drafting: drafting === null ? null : Object.freeze({ ...drafting }), panel: Object.freeze([...panel]), integrator: components.integrator ?? null, checks: components.checks ?? null, profile: profile ?? null, scanners: scanners ?? SCANNERS, installers: Object.freeze([...(installers ?? INSTALLERS)]) }) as BuiltGraph;
   provenance.set(graph, Object.freeze(declarations));
   return graph;
 }

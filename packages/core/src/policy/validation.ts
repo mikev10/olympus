@@ -20,7 +20,7 @@
  * Where the bytes came from is not this module's concern: it takes a parsed
  * value. The YAML loader and its hardening are owed to P9 (D-P3-01).
  */
-import type { Budget } from '../driver/contract.js';
+import type { Budget, ModelFamily } from '../driver/contract.js';
 import type {
   AuthorTrust, AutonomyLevel, ModelTier, RoleId, StationId, TriggerKind,
 } from '../run/types.js';
@@ -31,11 +31,11 @@ import {
 import type {
   ApprovalKey, ApprovalOutcome, CapabilityScope, EscalationGrant, PolicyDocument, TriggerPolicy,
   NightlyPolicy, NightlyScanner, ObservePolicy, TriggerSchedule, TriggerSubscription,
-  DraftedChecksGrant, NarrowedScope, PlanningGrant, SensitiveClass,
+  DraftedChecksGrant, NarrowedScope, PlanningGrant, ReviewPanelGrant, SensitiveClass,
 } from './types.js';
 import { REVIEWING_ROLES } from '../station/contracts.js';
 import {
-  BUG_FIX_KINDS, CHAR_CLASSES, LABEL_CLASS, SIGNAL_KINDS, TEMPLATE_IDS, hasFieldSchema, isJobTemplate, isObserveTemplate, isRunTemplate, isSignalTemplate, isTemplateId,
+  BUG_FIX_KINDS, CHAR_CLASSES, ENVIRONMENT_CLASS, LABEL_CLASS, PRODUCER_CLASS, WORKFLOW_PRODUCER, producerKey, SIGNAL_KINDS, SIGNAL_ONLY_KINDS, TEMPLATE_IDS, hasFieldSchema, isJobTemplate, isObserveTemplate, isRunTemplate, isSignalTemplate, isTemplateId,
   type RunTemplateId, type TemplateId,
 } from '../trigger/schemas.js';
 
@@ -65,7 +65,7 @@ export type DocumentValidation =
 const DOCUMENT_KEYS: Readonly<Record<keyof PolicyDocument, true>> = {
   globalCap: true, stationCaps: true, approvals: true, roles: true,
   protectedPaths: true, sensitivePaths: true, triggers: true, concurrency: true, installRegistries: true,
-  propertyPerAuthorizationRule: true, planning: true, draftedChecks: true,
+  propertyPerAuthorizationRule: true, planning: true, draftedChecks: true, reviewPanel: true,
 };
 
 const SCOPE_KEYS: Readonly<Record<keyof CapabilityScope, true>> = {
@@ -117,7 +117,7 @@ const NIGHTLY_SCANNER_KEYS: Readonly<Record<'kind' | 'config', true>> = { kind: 
 export const ADVISORY_HOSTS: readonly string[] = Object.freeze(['registry.npmjs.org', 'api.osv.dev']);
 
 const SUBSCRIPTION_KEYS: Readonly<Record<keyof TriggerSubscription, true>> = {
-  id: true, kind: true, source: true, transport: true, secret: true, trustCeiling: true, labels: true,
+  id: true, kind: true, source: true, transport: true, secret: true, trustCeiling: true, labels: true, environments: true, producers: true,
 };
 
 const SCHEDULE_KEYS: Readonly<Record<keyof TriggerSchedule, true>> = { id: true, template: true, at: true };
@@ -143,6 +143,23 @@ const CONCURRENCY_KEYS: Readonly<Record<keyof PolicyDocument['concurrency'], tru
 };
 
 const DRAFTED_CHECKS_KEYS: Readonly<Record<keyof DraftedChecksGrant, true>> = { timeoutMs: true, propertyRuns: true };
+
+const REVIEW_PANEL_KEYS: Readonly<Record<keyof ReviewPanelGrant, true>> = { families: true };
+
+/**
+ * The most seats a review panel may name (A-R31-02, D-R31-01): the host
+ * builds three drivers, so a fourth seat could only repeat a driver at one
+ * model, which admission refuses as one reviewer seated twice.
+ */
+export const REVIEW_PANEL_MAX_SEATS = 3;
+
+/** A model family as a driver declares one: the endpoint file's alphabet, compared as written (I6). */
+const MODEL_FAMILY = /^[a-z0-9][a-z0-9._-]*$/u;
+
+/** Whether `value` is a model family a driver could declare. */
+export function isModelFamily(value: unknown): value is ModelFamily {
+  return typeof value === 'string' && MODEL_FAMILY.test(value);
+}
 
 const PLANNING_KEYS: Readonly<Record<keyof PlanningGrant, true>> = {
   maxBuildTasks: true, roles: true,
@@ -678,9 +695,17 @@ function validateSubscription(value: unknown, path: string, defects: PolicyDefec
   const secret = read(record, 'secret', path, `the name of a host variable starting ${WEBHOOK_SECRET_PREFIX}`, (v): v is string => typeof v === 'string' && SECRET_NAME.test(v), defects);
   const trustCeiling = read<AuthorTrust>(record, 'trustCeiling', path, 'an author trust level', isAuthorTrust, defects);
   const labels = readArray<string>(record, 'labels', path, 'a label of at most 50 characters with no space or comma', (v): v is string => typeof v === 'string' && LABEL_CLASS.test(v), defects);
+  // Absent, a subscription lists no environment, which grants none (A-R30-04, D-R30-01).
+  const environments = Object.hasOwn(record, 'environments')
+    ? readArray<string>(record, 'environments', path, 'an environment of at most 100 characters with no space', (v): v is string => typeof v === 'string' && ENVIRONMENT_CLASS.test(v), defects)
+    : [];
+  // Absent, a subscription lists no producer, which lets none through (R111).
+  const producers = Object.hasOwn(record, 'producers')
+    ? readArray<string>(record, 'producers', path, "'app:<slug>' or 'user:<login>', of at most 100 characters after the colon", (v): v is string => typeof v === 'string' && PRODUCER_CLASS.test(v), defects)
+    : [];
   if (
     id === undefined || kind === undefined || source === undefined || transport === undefined
-    || secret === undefined || trustCeiling === undefined || labels === undefined
+    || secret === undefined || trustCeiling === undefined || labels === undefined || environments === undefined || producers === undefined
   ) return undefined;
   if (kind === 'human' || kind === 'scheduled') {
     defects.push({ path: child(path, 'kind'), problem: `'${kind}' is not delivered by a webhook; a subscription is for a kind a source sends` });
@@ -690,7 +715,39 @@ function validateSubscription(value: unknown, path: string, defects: PolicyDefec
     defects.push({ path: child(path, 'labels'), problem: `only an 'issue' subscription carries labels` });
     return undefined;
   }
-  return { id, kind, source, transport, secret, trustCeiling, labels };
+  if (environments.length > 0 && kind !== 'deploy-status') {
+    defects.push({ path: child(path, 'environments'), problem: `only a 'deploy-status' subscription lists environments` });
+    return undefined;
+  }
+  // No environment is implied: a deploy subscription that lists none would let none through, or all (I4, I5).
+  if (kind === 'deploy-status' && environments.length === 0) {
+    defects.push({ path: child(path, 'environments'), problem: `a 'deploy-status' subscription lists at least one environment; none is implied` });
+    return undefined;
+  }
+  if (new Set(environments).size !== environments.length) {
+    defects.push({ path: child(path, 'environments'), problem: 'the same environment appears more than once' });
+    return undefined;
+  }
+  if (producers.length > 0 && kind !== 'deploy-status') {
+    defects.push({ path: child(path, 'producers'), problem: `only a 'deploy-status' subscription lists producers` });
+    return undefined;
+  }
+  // No producer is implied: a deploy subscription that lists none would let anyone who can write deployments report a result (I4, R111).
+  if (kind === 'deploy-status' && producers.length === 0) {
+    defects.push({ path: child(path, 'producers'), problem: `a 'deploy-status' subscription lists at least one producer; none is implied` });
+    return undefined;
+  }
+  // Every workflow posts as this app, and a change can add a workflow: the change being judged could write the status (I3).
+  if (producers.some((p) => producerKey(p) === producerKey(WORKFLOW_PRODUCER))) {
+    defects.push({ path: child(path, 'producers'), problem: `'${WORKFLOW_PRODUCER}' is the app every workflow posts as, and a change can add a workflow, so it cannot be listed` });
+    return undefined;
+  }
+  // GitHub holds a login unique without regard to case, so two spellings of one are one producer.
+  if (new Set(producers.map(producerKey)).size !== producers.length) {
+    defects.push({ path: child(path, 'producers'), problem: 'the same producer appears more than once' });
+    return undefined;
+  }
+  return { id, kind, source, transport, secret, trustCeiling, labels, environments, producers };
 }
 
 function validateSchedule(value: unknown, path: string, defects: PolicyDefect[]): TriggerSchedule | undefined {
@@ -761,6 +818,10 @@ function routeDefects(triggers: TriggerPolicy, path: string, defects: PolicyDefe
     // A signal is attributed by the commit its event names, so only the two kinds that name one can carry it (D-A-OB-02).
     if (isSignalTemplate(template) && !SIGNAL_KINDS.some((k) => k === kind)) {
       defects.push({ path: child(child(path, 'taskTemplate'), kind), problem: `'${template}' is valid only on ${SIGNAL_KINDS.map((k) => `'${k}'`).join(' and ')}` });
+    }
+    // A deploy's result is a signal and nothing else: it records no candidate, starts no run and seats no model (R30).
+    if (SIGNAL_ONLY_KINDS.some((k) => k === kind) && !isSignalTemplate(template)) {
+      defects.push({ path: child(child(path, 'taskTemplate'), kind), problem: `'${kind}' takes 'observe-signal' and no other template` });
     }
     // A bug fix is drafted from a report a person read, and only a tracker's issue is one (A-R16-01).
     if (isRunTemplate(template) && !BUG_FIX_KINDS.some((k) => k === kind)) {
@@ -898,7 +959,9 @@ export function validatePolicyDocument(input: unknown): DocumentValidation {
   const planning = Object.hasOwn(record, 'planning') && record.planning !== null ? validatePlanning(record.planning, roles, defects) : null;
   // Absent or null in a document written before R60: no run drafts its tests under it, and admission says so (A-R60-01, I5).
   const draftedChecks = Object.hasOwn(record, 'draftedChecks') && record.draftedChecks !== null ? validateDraftedChecks(record.draftedChecks, defects) : null;
-  if (defects.length > 0 || planning === undefined || draftedChecks === undefined) return { ok: false, defects };
+  // Absent or null in a document written before R31: `review` seats one reviewer (A-R31-02).
+  const reviewPanel = Object.hasOwn(record, 'reviewPanel') && record.reviewPanel !== null ? validateReviewPanel(record.reviewPanel, defects) : null;
+  if (defects.length > 0 || planning === undefined || draftedChecks === undefined || reviewPanel === undefined) return { ok: false, defects };
   return {
     ok: true,
     document: {
@@ -908,8 +971,32 @@ export function validatePolicyDocument(input: unknown): DocumentValidation {
       propertyPerAuthorizationRule,
       ...(planning === null ? {} : { planning }),
       ...(draftedChecks === null ? {} : { draftedChecks }),
+      ...(reviewPanel === null ? {} : { reviewPanel }),
     },
   };
+}
+
+/**
+ * The review panel (A-R31-02): two seats at least, since a panel of one
+ * reviewer is not a panel, and no more than `REVIEW_PANEL_MAX_SEATS`, each a
+ * family in a driver's alphabet. A family may repeat: two seats of one
+ * family on different drivers or models are two reviewers, and admission
+ * refuses two that resolve to one.
+ */
+function validateReviewPanel(value: unknown, defects: PolicyDefect[]): ReviewPanelGrant | undefined {
+  const record = shape(value, 'reviewPanel', keysOf(REVIEW_PANEL_KEYS), defects);
+  if (record === undefined) return undefined;
+  const families = readArray<ModelFamily>(record, 'families', 'reviewPanel', "a model family of lower-case letters, digits, '.', '_' and '-'", isModelFamily, defects);
+  if (families === undefined) return undefined;
+  if (families.length < 2) {
+    defects.push({ path: 'reviewPanel.families', problem: `names ${String(families.length)} seat${families.length === 1 ? '' : 's'}; a panel of one reviewer is not a panel, and a policy that wants one reviewer names no panel` });
+    return undefined;
+  }
+  if (families.length > REVIEW_PANEL_MAX_SEATS) {
+    defects.push({ path: 'reviewPanel.families', problem: `names ${String(families.length)} seats, over the ${String(REVIEW_PANEL_MAX_SEATS)} a panel may hold; the host builds three drivers, so a further seat could only repeat one` });
+    return undefined;
+  }
+  return { families };
 }
 
 /** What a drafted check is built with (A-R60-01): a timeout and a case count, each a positive integer. */
