@@ -15,6 +15,7 @@ import { stat } from 'node:fs/promises';
 import { resolve as resolvePath } from 'node:path';
 import type {
   BrowseRequest, BrowseResult, EgressLog, ExecOptions, ExecResult, MeterReading, ProbeRequest, ProbeResult, RelayCallRequest, RelayCallResult, SandboxCapabilities, SandboxHandle, SandboxProvider, SandboxSpec, Teardown,
+  ViewAnswer, ViewOpening, ViewRead, ViewRequest,
 } from '../types.js';
 import { CliOutputExceeded, CliTimeout, dockerCli, probeDaemon, type DaemonFacts } from './docker.js';
 import { checkEgress, type EgressPlan } from './egress.js';
@@ -22,6 +23,7 @@ import { mountArgument, mountTable, resolveMounts, type ResolvedMount } from './
 import { canCreateIn } from './ownership.js';
 import { checkProbeRequest, probeRunArgs, readProbeOutput } from './probe.js';
 import { imageId } from './image.js';
+import { checkViewRead, checkViewRequest, ViewClient, viewOver, viewRunArgs } from './view.js';
 import { BROWSER_IMAGE, browseProgram, browseRunArgs, checkBrowseRequest, readBrowseOutput } from './browse.js';
 import { EGRESS_PROXY_IMAGE, PROXY_ALIAS, PROXY_PORT, readEgress, startProxy, stopProxy, type AppliedProxy, type ProxyOptions } from './proxy.js';
 import { labelArgs, ownerLabelArgs } from './labels.js';
@@ -751,6 +753,93 @@ export class LocalDockerProvider implements SandboxProvider {
   }
 
   /**
+   * Opens a view of one port of the sandbox's loopback (A-R32-03). The client
+   * is one container for the life of the view, in the sandbox's network
+   * namespace and in nothing else of it. It is named among the sandbox's
+   * probes, so ending the sandbox removes it, and the sandbox's own wall
+   * clock is the longest a view can last.
+   */
+  async openView(h: SandboxHandle, request: ViewRequest): Promise<ViewOpening> {
+    const sandbox = this.#require(h);
+    if (sandbox.ended !== undefined) refuse('lifetime', `sandbox ${h} has ended: ${sandbox.ended}`);
+    checkViewRequest(request);
+    await this.#remaining(sandbox, h);
+    const name = `view-${randomUUID()}`;
+    sandbox.probes.add(name);
+    const client = new ViewClient(this.#executable, viewRunArgs(name, sandbox.controls.containerId, this.#proxyImage, this.#labels, request));
+    let closing: Promise<void> | undefined;
+    const close = (): Promise<void> => {
+      closing ??= (async () => {
+        const left = await this.#removeClient(name);
+        client.release();
+        if (left !== undefined) throw left;
+        sandbox.probes.delete(name);
+      })();
+      return closing;
+    };
+    let ready: boolean;
+    try {
+      const said: unknown = JSON.parse(await client.line());
+      ready = typeof said === 'object' && said !== null && (said as { ready?: unknown }).ready === true;
+    } catch (error) {
+      const { ended } = this.#require(h);
+      await close();
+      if (ended !== undefined) refuse('lifetime', `sandbox ${h} has ended: ${ended}`);
+      throw error;
+    }
+    if (!ready) {
+      await close();
+      return { ready: false };
+    }
+    const read = async (asked: ViewRead): Promise<ViewAnswer> => {
+      checkViewRead(asked);
+      const refuseEnded = (): void => {
+        const { ended } = this.#require(h);
+        if (ended !== undefined) refuse('lifetime', `sandbox ${h} has ended: ${ended}`);
+        if (closing !== undefined) refuse('view', 'the view has been closed');
+      };
+      refuseEnded();
+      let answer: ViewAnswer;
+      try {
+        answer = await client.ask(asked);
+      } catch (error) {
+        refuseEnded();
+        throw error;
+      }
+      // The client outlives a container that stopped on its own, and reads it as a server that is not there. The daemon says which (D-R32-03).
+      if (answer.kind === 'no-response' && !(await this.#running(sandbox.controls.containerId))) {
+        await this.#end(sandbox, 'its container stopped');
+        refuseEnded();
+      }
+      return answer;
+    };
+    return { ready: true, view: viewOver(client, read, close) };
+  }
+
+  /**
+   * Removes a view's client and does not return until it is gone. A client
+   * that exited is being removed by the daemon already, which refuses a second
+   * removal while the first runs, so what is asked is whether it is still
+   * there, and not whether this removal was the one that did it.
+   */
+  async #removeClient(name: string): Promise<Error | undefined> {
+    const failed = await this.#remove(name);
+    if (failed === undefined) return undefined;
+    for (let i = 0; i < 50; i += 1) {
+      const held = await dockerCli(this.#executable, ['ps', '--all', '--quiet', '--filter', `name=^/?${name}$`], { timeoutMs: LIFECYCLE_TIMEOUT_MS });
+      if (held.exitCode === 0 && held.stdout.trim() === '') return undefined;
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+    }
+    return failed;
+  }
+
+  /** Whether the daemon holds this container and says it is running. */
+  async #running(containerId: string): Promise<boolean> {
+    const said = await dockerCli(this.#executable, ['inspect', '--format', '{{.State.Running}}', containerId], { timeoutMs: LIFECYCLE_TIMEOUT_MS });
+    return said.exitCode === 0 && said.stdout.trim() === 'true';
+  }
+
+  /**
    * Posts one request to the sandbox's relay from inside the relay container
    * (A-R6-05): read-only, with no capabilities, and out of the sandbox's
    * filesystem and process tree, so nothing the task wrote answers in the
@@ -903,6 +992,9 @@ export class LocalDockerProvider implements SandboxProvider {
     // Then the container: a network still holding an endpoint cannot be removed, and a meter read
     // while the sandbox runs can be overtaken by a process still calling the relay (D-P13-07).
     const container = await this.#remove(controls.containerId);
+    // And again: a client the daemon was still creating when the first removal ran joined the namespace after it,
+    // and a client does not end with its sandbox (D-R32-03).
+    await Promise.all([...probes].map((name) => this.#remove(name)));
     const relay = relayOf(controls.egress);
     let reading: MeterReading | Error = { kind: 'unmetered' };
     if (relay !== undefined) {

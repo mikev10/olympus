@@ -546,6 +546,9 @@ const DECIDERS: Readonly<Record<DecisionCause['cause'], readonly string[]>> = {
   'draft-floor-applied': ['line'],
   'record-drift': ['nightly'],
   'observation-closed': ['observe'],
+  'preview-opened': ['preview'],
+  'preview-closed': ['preview'],
+  'preview-refused': ['preview'],
 };
 
 function isNullableString(r: Record<string, unknown>, key: string): boolean {
