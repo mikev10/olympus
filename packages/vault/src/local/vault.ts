@@ -577,7 +577,7 @@ function decisionProblem(d: unknown): string | undefined {
 /** A security check's finding as the runtime fingerprinted it: the base set every later finding is judged against, so a malformed one is refused (R17). */
 function isFinding(f: unknown): boolean {
   return isRecord(f) && hasString(f, 'rule') && hasString(f, 'fingerprint') && /^[0-9a-f]{64}$/.test(f.fingerprint as string) &&
-    isRecord(f.location) && hasString(f.location, 'path') && Number.isInteger(f.location.line) &&
+    isRecord(f.location) && hasString(f.location, 'path') && Number.isInteger(f.location.line) && (f.location.line as number) >= 0 &&
     // A-R119-01: where it starts on its line, from 1; null for one in a path itself, at line 0, and for no other. Only a record written before the field holds none, and none is written now.
     (f.location.line === 0 ? f.location.column === null : Number.isInteger(f.location.column) && (f.location.column as number) >= 1);
 }

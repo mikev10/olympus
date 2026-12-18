@@ -239,9 +239,12 @@ export type ExpectationOutcome =
  * count then runs on past the line's end; a static-analysis finding starts
  * where the code its rule matched does. It is what tells two occurrences of
  * one secret on one line apart, and no comparison against the base reads it.
- * Null for a finding at line 0, which is in no line. A finding in a record
- * written before the field holds none, and is read as null: its place was
- * not recorded, and it counts as any other does.
+ * Null for a finding at line 0, which is in no line; and where a secret's
+ * match holds its text more than once, the last of them, since the scanner
+ * does not say which it meant. A finding in a record written before the field
+ * has no `column` there at all, whatever this type says of one the runtime
+ * makes: its place was not recorded, and it counts as any other does. Nothing
+ * reads the column of a recorded finding; whoever first does allows for that.
  */
 export interface Finding {
   readonly rule: string;
