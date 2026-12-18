@@ -401,14 +401,19 @@ function scanScripted(audits: SandboxProvider, scans: ScriptedProvider): Sandbox
   };
 }
 
-/** JSON with its keys in order, so two bodies that say the same thing compare equal; anything else as written. */
+/**
+ * JSON with its keys in order, so two bodies that say the same thing compare equal; anything else as written. A key
+ * written twice is read as its last value alone, so a body longer than what was read of it is as written too: the tools
+ * write no spaces, and what they send is compared whole (external review of R120, codex-1).
+ */
 export function canonical(text: string | null): string {
   if (text === null) return 'null';
   const sorted = (value: unknown): unknown => Array.isArray(value)
     ? value.map(sorted)
     : typeof value === 'object' && value !== null ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, sorted(v)])) : value;
   try {
-    return JSON.stringify(sorted(JSON.parse(text) as unknown));
+    const read = JSON.parse(text) as unknown;
+    return JSON.stringify(read).length === text.length ? JSON.stringify(sorted(read)) : `JSON sending more than it says: ${text}`;
   } catch {
     return `not JSON: ${text}`;
   }

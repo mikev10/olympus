@@ -270,6 +270,8 @@ function blindSpots(run: NightlyAudit, rest: readonly Recorded[], target: Target
       ['sending something else', rest.map((x, j) => (j === i ? { ...r, body: '{"altered":true}' } : x))],
       ['answered otherwise', rest.map((x, j) => (j === i ? { ...r, status: 0 } : x))],
     ];
+    // A key written twice parses to its last value, and the first is sent all the same.
+    if (r.body?.startsWith('{"') === true) altered.push(['sending more under a key written twice', rest.map((x, j) => (j === i ? { ...r, body: `{${JSON.stringify(Object.keys(JSON.parse(r.body ?? '') as object)[0])}:"more",${(r.body ?? '').slice(1)}` } : x))]);
     // One attempt fewer of a lookup that was cut short is a run that could have been.
     if (!raced) altered.push(['left out', rest.filter((_, j) => j !== i)]);
     for (const [what, requests] of altered) if (judgeAsked(requests, target, held).length === 0) problems.push(`${r.request} ${what} was not named`);
