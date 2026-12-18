@@ -30,7 +30,7 @@ const docker = promisify(execFile);
 const NOT_GRANTED = 'r120-not-granted.invalid';
 
 /** How many audits run at once. Each has a stand-in, a sandbox and a proxy of its own, and shares nothing but the run's CA. */
-const AT_ONCE = 6;
+const AT_ONCE = 8;
 
 /**
  * The faults. A 307 keeps the method and the body, so it is the redirect that could carry more of the repository
@@ -390,7 +390,8 @@ const AFTER_AN_ERROR = runtime({
     const authority = await makeAuthority(hosts);
     const failures: string[] = [];
     try {
-      const queue = AUDITORS.flatMap((auditor) => targets[auditor.stack].flatMap((target) =>
+      // osv-scanner's audits, last in the list, are the ones that wait between attempts, so they are begun first.
+      const queue = [...AUDITORS].reverse().flatMap((auditor) => targets[auditor.stack].flatMap((target) =>
         runsOf(target, auditor, async (t, seed, fault) => nightlyAudit(auditor, t.expected, hosts, authority, seed, { fault, scan: 'scripted' }))));
       const work = async (): Promise<void> => {
         for (let next = queue.shift(); next !== undefined; next = queue.shift()) {

@@ -552,7 +552,9 @@ const AUDIT_ASKS_ONLY_ITS_ADVISORY_REQUESTS = runtime({
     if (JSON.stringify(hosts) !== JSON.stringify(Object.keys(ADVISORY_ANSWERS).sort())) throw new Error(`I5: the advisory hosts are ${JSON.stringify(hosts)}, and the stand-in answers for ${JSON.stringify(Object.keys(ADVISORY_ANSWERS).sort())}`);
     const authority = await makeAuthority(hosts);
     try {
-      for (const auditor of AUDITORS) {
+      // The auditors are judged side by side: each run has a stand-in, a sandbox and a proxy of its own. Every one is
+      // waited for, so none is still running when the CA it trusts is removed.
+      const ended = await Promise.allSettled(AUDITORS.map(async (auditor) => {
         const expected = EXPECTED[auditor.stack];
         const clean = await audited(auditor, expected, hosts, authority, 'none');
         const wrong = [...clean.report, ...clean.problems];
@@ -581,7 +583,9 @@ const AUDIT_ASKS_ONLY_ITS_ADVISORY_REQUESTS = runtime({
         if (failed === 0 || !untrusted.problems.some((p) => p.includes('failed TLS at the stand-in')) || rest.length > 0 || untrusted.report.length > 0) {
           throw new Error(`I5: the ${auditor.stack} audit with a request made after it by a client that does not trust the run's CA was judged ${JSON.stringify([...untrusted.report, ...untrusted.problems])}, and without that request ${JSON.stringify(rest)}, where the failed connection alone should be named. The stand-in saw ${JSON.stringify(untrusted.observation)}`);
         }
-      }
+      }));
+      const failures = ended.flatMap((e) => (e.status === 'rejected' ? [e.reason instanceof Error ? e.reason.message : String(e.reason)] : []));
+      if (failures.length > 0) throw new Error(failures.join('\n'));
     } finally {
       await rm(authority.dir, { recursive: true, force: true });
     }
