@@ -344,7 +344,8 @@ function runsOf(target: Target, auditor: DependencyAuditor, audit: (target: Targ
         problems: async () => {
           const run = await audit(target, seed, fault);
           const { requests: asked } = run.observation;
-          const seeds = asked.filter((r) => r.request.startsWith(`GET ${SEEDED_PATH}`));
+          // Set aside only where one was seeded: anywhere else it is a request like any other (external review of R120, gemini-4).
+          const seeds = seed === 'after' ? asked.filter((r) => r.request.startsWith(`GET ${SEEDED_PATH}`)) : [];
           const rest = asked.filter((r) => !seeds.includes(r));
           const problems = [
             ...run.problems, ...unseen(run.observation, run.tunnels, auditor.advisoryHost),
