@@ -107,6 +107,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R46.md](R46.md) | A-R46-01: one version for everything published, and a rehearsal before `5.0.0`<br>A-R46-02: one public package, because the scope belongs to someone else<br>A-R46-03: R46 splits into the code and the publish |
 | [R47.md](R47.md) | A-R47-01: what R47 builds, and the contract changes it opens with |
 | [R48.md](R48.md) | A-R48-01: what R48 builds, and what proves it done |
+| [R49.md](R49.md) | A-R49-01: what R49 builds, and what proves it done |
 | [R50.md](R50.md) | A-R50-01: what R50 builds, and what proves it done |
 | [R52.md](R52.md) | R52: The driver's CLI is current, and Code Mode is off |
 | [R53.md](R53.md) | R53: Harness integrity: the agent CLI by content, the image in evidence<br>A-R53-02: one build of a tag at a time (#231) |
