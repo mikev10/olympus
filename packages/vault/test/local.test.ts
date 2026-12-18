@@ -593,7 +593,12 @@ describe('the base record (D-A-BF-01)', () => {
     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, suiteCount: -1 }] })).rejects.toThrow(/not results/);
     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, suiteCount: 1.5 }] })).rejects.toThrow(/not results/);
     // R17: a security check's findings are the base set, so one the runtime could not have written is refused.
-    await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, findings: [{ rule: 'r', location: { path: 'a', line: 1 }, fingerprint: 'not-a-digest' }] }] })).rejects.toThrow(/not results/);
+    await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, findings: [{ rule: 'r', location: { path: 'a', line: 1, column: 1 }, fingerprint: 'not-a-digest' }] }] })).rejects.toThrow(/not results/);
+    // R119: a finding's place on its line is part of where it is. One in a path, line 0, is at no column.
+    const placed = (line: number, column: unknown) => ({ ...record, checks: [{ ...reproduced, findings: [{ rule: 'r', location: { path: 'a', line, column }, fingerprint: 'f'.repeat(64) }] }] }) as never;
+    for (const [line, column] of [[1, undefined], [1, null], [1, 0], [1, 1.5], [1, '1'], [0, 1], [0, undefined]] as const) {
+      await expect(vault.recordBaseRun(placed(line, column))).rejects.toThrow(/not results/);
+    }
     expect(await vault.readBaseRun(runId, null)).toBeNull();
   });
 

@@ -230,14 +230,14 @@ export const FINGERPRINT_IGNORES_LINE: LocalAssertion = runtime({
   run: async () => {
     const { parseGitleaksReport, STAND_IN_SECRET_SCANNER, newFindings } = await adapters();
     const { securityShortfall } = await api();
-    const report = (entries: Array<[string, number]>): string => JSON.stringify(entries.map(([file, line]) => ({ RuleID: 'seeded-secret', File: file, StartLine: line, Secret: SEEDED })));
+    const report = (entries: Array<[string, number]>): string => JSON.stringify(entries.map(([file, line]) => ({ RuleID: 'seeded-secret', File: file, StartLine: line, StartColumn: line === 1 ? 1 : 2, Match: SEEDED, Secret: SEEDED })));
     const base = parseGitleaksReport(report([['a.ts', 1]]));
     const moved = parseGitleaksReport(report([['b.ts', 40]]));
     const copied = parseGitleaksReport(report([['a.ts', 1], ['b.ts', 2]]));
     if (base === undefined || moved === undefined || copied === undefined) throw new Error('R17: a gitleaks report did not parse');
     if (newFindings(base, moved).length !== 0) throw new Error('R17: a secret moved to another line and file read as a new finding');
     if (newFindings(base, copied).length !== 1) throw new Error('R17: a second copy of a base secret was not a new finding');
-    if (parseGitleaksReport('[{"RuleID":"x","File":"a","StartLine":1,"Secret":"REDACTED"}]') !== undefined) throw new Error('R17: a redacted report was read as findings');
+    if (parseGitleaksReport('[{"RuleID":"x","File":"a","StartLine":1,"StartColumn":1,"Match":"REDACTED","Secret":"REDACTED"}]') !== undefined) throw new Error('R17: a redacted report was read as findings');
     const check = (await secretScanCheck()) as unknown as SecurityCheckSpec;
     const unread = { checkId: check.id, exitCode: 0, stdout: '', stderr: '', suiteCount: null, expectation: null, findings: null, property: null, tests: null, durationMs: 1, startedAt: new Date(0).toISOString() };
     if (securityShortfall(check, unread, [], STAND_IN_SECRET_SCANNER, { suppressionMarkersAdded: [] })?.cause !== 'no-result') {

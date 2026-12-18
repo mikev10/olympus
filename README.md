@@ -490,7 +490,11 @@ laid beside it, the runtime lays one more piece of one read across it, the
 4,999 bytes before the boundary and the 5,000 after, proves and scans it as
 any other, and reports what it finds once at the file's own path and line.
 A match of up to 5,000 bytes, its rule's context included, is whole in one
-read or the other. It also scans the
+read or the other.
+Each finding holds the column it starts at, in bytes from the start of its
+line in the file, so one secret twice on one line is two findings whichever
+read held each. A scan whose report does not match the bytes it read is
+refused naming the file. It also scans the
 target text of every link, which git stores as the link's content and
 gitleaks does not read, and reports what it finds at the link's path. A
 tree whose root holds `runtime-scan-proof`,
@@ -550,11 +554,6 @@ What these checks do not show:
   reads, or across two of the pieces the runtime lays beside a file gitleaks
   stops reading. It is whole in no read, so it is not reported under its
   own rule.
-- The same secret twice on one line of over 5,000 bytes, one found only by
-  the file's own reads and the other only by a piece because it crosses a
-  read, is reported once. A finding carries a line and no column, so two at
-  one line are told apart only within one reading, and a change that adds
-  the second beside a first the base already holds adds no finding (#451).
 
 A finding the change adds fails the run; one the base already had does not.
 

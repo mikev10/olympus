@@ -172,7 +172,7 @@ test('the scanner\'s own in-tree file replaces the tree\'s, which is set aside a
 test('codex-3: a finding at the seeded file that is not the seeded secret does not prove the scanner', async () => {
   const other: SecurityScanner = {
     ...STAND_IN_SECRET_SCANNER,
-    parse: () => [{ rule: 'token-label', location: { path: SCAN_PROOF_FILE, line: 1 }, fingerprint: 'f'.repeat(64) }],
+    parse: () => [{ rule: 'token-label', location: { path: SCAN_PROOF_FILE, line: 1, column: null }, fingerprint: 'f'.repeat(64) }],
   };
   const { outcome } = await scanWith({ 'a.txt': 'x\n' }, other);
   expect(outcome).toMatchObject({ ok: false, at: 'exec' });
@@ -491,11 +491,11 @@ test('gemini-4: a link with a source extension is a source file the scan must ha
 
 // R94: a stand-in that reads as the pinned gitleaks does: 10,000 bytes at a time, matched one read at a time, and a file is not
 // read past a read that starts with an archive's bytes (`detect/directory.go` at v8.21.2). `anywhere` skips a read that holds them anywhere;
-// `spaced` is a rule whose match may start on the whitespace before the secret, and reports the line the match starts on; `also` adds alternatives to the rule (R112).
+// `spaced` is a rule whose match may start on the newline before the secret, reported as gitleaks does: at column 1 of the line after it, without the newline (R119); `also` adds alternatives to the rule (R112).
 function chunked(anywhere = false, spaced = false, also = ''): SecurityScanner {
   const script = [
     "const fs = require('node:fs'); const path = require('node:path');",
-    `const pattern = /${spaced ? '\\s?' : ''}(SEEDED-SECRET-[A-Z0-9]{20}${also})/g; const zip = Buffer.from([0x50, 0x4b, 3, 4]); const found = [];`,
+    `const pattern = /${spaced ? '\\n?' : ''}(SEEDED-SECRET-[A-Z0-9]{20}${also})/g; const zip = Buffer.from([0x50, 0x4b, 3, 4]); const found = [];`,
     'const walk = (dir) => {',
     '  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {',
     '    const file = path.join(dir, entry.name);',
@@ -506,7 +506,10 @@ function chunked(anywhere = false, spaced = false, also = ''): SecurityScanner {
     '      const read = bytes.subarray(at, at + 10000);',
     `      if (${anywhere ? 'read.includes(zip)' : 'read.subarray(0, 4).equals(zip)'}) break;`,
     "      const text = read.toString('latin1');",
-    "      for (const m of text.matchAll(pattern)) found.push({ RuleID: 'seeded-secret', File: rel, StartLine: lines + text.slice(0, m.index).split('\\n').length, Secret: m[1] });",
+    '      for (const m of text.matchAll(pattern)) {',
+    "        const start = m.index + (m[0].startsWith('\\n') ? 1 : 0); const newline = start === 0 ? -1 : text.lastIndexOf('\\n', start - 1);",
+    "        found.push({ RuleID: 'seeded-secret', File: rel, StartLine: lines + text.slice(0, start).split('\\n').length, StartColumn: newline === -1 ? start + 1 : m.index - newline + 1, Match: m[0].trim(), Secret: m[1] });",
+    '      }',
     "      lines += text.split('\\n').length - 1;",
     '    }',
     '  }',
@@ -727,4 +730,60 @@ test('a match of up to 5,000 bytes across a boundary is reported, at either edge
     'over.txt': shift(10_000 - 5_000, 'L'.repeat(5_001)),
   };
   expect(at((await scanWith(files, scanner)).outcome)).toEqual(['high.txt:2', 'low.txt:2']);
+});
+
+// R119, #451: each copy of a secret in the file is a finding, wherever on a line it is and whichever reading found it.
+const placesOf = (outcome: Awaited<ReturnType<typeof scanWith>>['outcome']): string[] => {
+  if (!outcome.ok) throw new Error(outcome.reason);
+  return (outcome.result.findings ?? []).map((f) => `${f.location.path}:${String(f.location.line)}:${String(f.location.column)}`).sort();
+};
+/** One line of `length` bytes with the secret at each of `starts`, after `head`. */
+const line = (length: number, starts: readonly number[], head = ''): string => {
+  const bytes = Buffer.alloc(length, 'a');
+  for (const start of starts) bytes.write(SECRET, start);
+  return `${head}${bytes.toString()}\n`;
+};
+
+test('#451: the same secret twice on one line is two findings, one seen only in a read and one only across a boundary', async () => {
+  const files = {
+    'a.txt': 'x\n',
+    // One whole in the first read and outside the piece, one across the boundary: each reading holds one.
+    'issue.txt': line(16_000, [100, 9_990]),
+    // At one column of two reads, so the report gives both the same line and column.
+    'same.txt': line(30_000, [100, 10_100]),
+    // One in the file's own read and the piece both, after another line: one finding.
+    'once.txt': line(16_000, [7_000], 'one\n'),
+  };
+  expect(placesOf((await scanWith(files, chunked())).outcome)).toEqual(['issue.txt:1:101', 'issue.txt:1:9991', 'once.txt:2:7001', 'same.txt:1:101', 'same.txt:1:10101']);
+});
+
+test('#451: in a file read in windows, each copy on a line is one finding at its place in the file', async () => {
+  // In the first window; across its end; in the second window and the piece across its start; in the third window.
+  const text = `${ZIP}${line(30_000, [200, 9_990, 14_000, 25_000])}`;
+  const expected: string[] = [];
+  for (let found = text.indexOf(SECRET); found !== -1; found = text.indexOf(SECRET, found + 1)) expected.push(`w.dat:1:${String(found + 1)}`);
+  expect(expected).toHaveLength(4);
+  expect(placesOf((await scanWith({ 'a.txt': 'x\n', 'w.dat': text }, chunked())).outcome)).toEqual([...expected].sort());
+});
+
+test('a file named after the secret it holds is at one redacted path, whichever reading found the secret', async () => {
+  // One copy whole in the first read, one only in the piece across its end.
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', [`${SECRET}.txt`]: line(16_000, [100, 9_990]) }, chunked());
+  if (!outcome.ok) throw new Error(outcome.reason);
+  const [finding] = outcome.result.findings ?? [];
+  const path = `[redacted:${finding?.fingerprint ?? ''}].txt`;
+  expect(placesOf(outcome)).toEqual([`${path}:1:101`, `${path}:1:9991`]);
+  expect(JSON.stringify(outcome)).not.toContain(SECRET);
+});
+
+test('a finding whose text is not in the bytes at the place the scanner gives refuses the scan, naming the file and not the secret', async () => {
+  const scanner = chunked();
+  const script = scanner.invocation(null).at(-1) ?? '';
+  const shifted: SecurityScanner = { ...scanner, invocation: () => ['node', '-e', script.replace('process.stdout.write(JSON.stringify(found));', "process.stdout.write(JSON.stringify(found.map((f) => f.File === 'b.txt' ? { ...f, StartColumn: f.StartColumn + 3 } : f)));")] };
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'b.txt': `key ${SECRET}\n` }, shifted);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) {
+    expect(outcome.reason).toContain('reported a secret in b.txt that the runtime could not find in the bytes it scanned');
+    expect(outcome.reason).not.toContain(SECRET);
+  }
 });
