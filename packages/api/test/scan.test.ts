@@ -766,6 +766,47 @@ test('#451: in a file read in windows, each copy on a line is one finding at its
   expect(placesOf((await scanWith({ 'a.txt': 'x\n', 'w.dat': text }, chunked())).outcome)).toEqual([...expected].sort());
 });
 
+// R119 review, codex-1 and gemini-1, codex-2, codex-3, gemini-2.
+/** The stand-in that reads as gitleaks does, under the rule `pattern`, whose first group is the secret. */
+function ruled(pattern: string): SecurityScanner {
+  const script = chunked().invocation('').at(-1) ?? '';
+  const other = script.replace(/const pattern = .*?\/g;/, () => `const pattern = /${pattern}/g;`);
+  expect(other).not.toBe(script);
+  return { ...STAND_IN_SECRET_SCANNER, invocation: () => ['node', '-e', other] };
+}
+/** One line of `length` bytes with each text at its offset, between characters no rule here reads as part of a word. */
+const among = (length: number, texts: Readonly<Record<number, string>>): string => {
+  const bytes = Buffer.alloc(length, '.');
+  for (const [start, text] of Object.entries(texts)) bytes.write(text, Number(start));
+  return `${bytes.toString()}\n`;
+};
+
+test('codex-1, gemini-1: text the rule did not match, at the column of one it did, is never counted as a second finding', async () => {
+  const bounded = ruled('\\b(SEEDED-SECRET-[A-Z0-9]{20})\\b');
+  const both = await scanWith({ 'a.txt': 'x\n', 'b.txt': among(13_000, { 100: SECRET, 10_100: SECRET }) }, bounded);
+  expect(placesOf(both.outcome)).toEqual(['b.txt:1:101', 'b.txt:1:10101']);
+  await fresh();
+  // The second is inside a word, so the scanner reports the column once and two reads hold the text at it.
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'b.txt': among(13_000, { 100: SECRET, 10_099: `a${SECRET}` }) }, bounded);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) {
+    expect(outcome.reason).toContain('reported a secret at line 1 of b.txt');
+    expect(outcome.reason).not.toContain(SECRET);
+  }
+});
+
+test('codex-2: two reports that may be of two copies, one inside the match of the other, are never taken for one', async () => {
+  const repeated = ruled(`(${SECRET.slice(0, 14)}[A-Z0-9]{20})(?: end ${SECRET})?`);
+  const pair = `${SECRET} end ${SECRET}`;
+  // Only the file's own read holds either copy, so there is one report and nothing to tell it from.
+  expect((placesOf((await scanWith({ 'a.txt': 'x\n', 'b.txt': among(13_000, { 100: pair }) }, repeated)).outcome))).toHaveLength(1);
+  await fresh();
+  // The piece across byte 10,000 starts at 5,001, inside the first copy, and reports the second alone.
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'b.txt': among(13_000, { 4_990: pair }) }, repeated);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) expect(outcome.reason).toContain('reported a secret at line 1 of b.txt');
+});
+
 test('a file named after the secret it holds is at one redacted path, whichever reading found the secret', async () => {
   // One copy whole in the first read, one only in the piece across its end.
   const { outcome } = await scanWith({ 'a.txt': 'x\n', [`${SECRET}.txt`]: line(16_000, [100, 9_990]) }, chunked());
@@ -783,7 +824,7 @@ test('a finding whose text is not in the bytes at the place the scanner gives re
   const { outcome } = await scanWith({ 'a.txt': 'x\n', 'b.txt': `key ${SECRET}\n` }, shifted);
   expect(outcome).toMatchObject({ ok: false, at: 'exec' });
   if (!outcome.ok) {
-    expect(outcome.reason).toContain('reported a secret in b.txt that the runtime could not find in the bytes it scanned');
+    expect(outcome.reason).toContain('reported a secret at line 1 of b.txt that the runtime could not find in the bytes it scanned');
     expect(outcome.reason).not.toContain(SECRET);
   }
 });

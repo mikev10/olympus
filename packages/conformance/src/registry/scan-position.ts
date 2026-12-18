@@ -97,6 +97,78 @@ const TOLD_APART = runtime({
   },
 });
 
+/** Rules whose reports are the hard ones to place, each with a token no other rule reads. `bounded` turns on the character beside its match. */
+const HARD_RULES = `${DEFAULT}
+[[rules]]
+id = "bounded"
+regex = '''\\b(BOUND-[0-9]{12})\\b'''
+[[rules]]
+id = "repeated"
+regex = '''(TWICE-[0-9]{12})(?: end TWICE-[0-9]{12})?'''
+[[rules]]
+id = "prefixed"
+regex = '''(?:label-)?(PREFIXED-[0-9]{12})'''
+[[rules]]
+id = "any-two"
+regex = '''mark=(..)'''
+[[rules]]
+id = "led"
+regex = '''\\s*(LED-[0-9]{12})'''
+`;
+const HARD_IDS = new Set(['bounded', 'repeated', 'prefixed', 'any-two', 'led']);
+const DIGITS = '123456789012';
+
+/** One line of 13,000 bytes holding each of `texts` at its offset, between characters that are part of no word. */
+function among(texts: Readonly<Record<number, string | Buffer>>): Buffer {
+  const bytes = Buffer.alloc(13_000, '.');
+  for (const [offset, text] of Object.entries(texts)) Buffer.from(text).copy(bytes, Number(offset));
+  return Buffer.concat([bytes, Buffer.from('\n')]);
+}
+
+const PLACED_OR_REFUSED = runtime({
+  id: 'I5.secret-scan-report-it-cannot-place-is-refused',
+  title:
+    "the pinned gitleaks, run by the runtime under rules whose matches are hard to place, has each finding placed at its own byte or the scan refused, never a guess: a match that begins on the newline before its line, one whose first characters a piece cuts off, one that holds bytes that are no character beside one at the same column of another read that holds a character of the same length, and one a read's end cuts inside a character are each one finding; and where one read holds a match and another the same text at the same column that the rule did not match, or where a piece reports a second copy that lies inside a read's own match, the scan is refused naming the file and the line and not the secret (needs Docker)",
+  timeoutMs: 900_000,
+  run: async () => {
+    await withProvider('conformance-r119-place-', async (provider, _dirs, base) => {
+      const over = async (name: string, files: Readonly<Record<string, Buffer>>) => {
+        const tree = await lay(join(base, name), { 'a.txt': 'x\n' });
+        for (const [file, bytes] of Object.entries(files)) await writeFile(join(tree, file), bytes);
+        return scan(provider, join(base, `scratch-${name}`), tree, 'secret-scan', HARD_RULES);
+      };
+      const bound = `BOUND-${DIGITS}`;
+      const twice = `TWICE-${DIGITS}`;
+      const placed = await over('placed', {
+        'both.txt': among({ 100: bound, 10_100: bound }),
+        // Bytes that are no character, and at the same column of the next read a character of two bytes.
+        'bytes.txt': among({ 100: Buffer.from([...Buffer.from('mark='), 0xff, 0xff]), 10_100: 'mark=\u00e9!' }),
+        // The character starts at byte 9,999, the read's last.
+        'cut.txt': among({ 9_993: 'mark=a\ufffd' }),
+        'led.txt': Buffer.from(`one\nLED-${DIGITS}\n`),
+        // The piece across byte 10,000 starts at 5,001, inside the label.
+        'prefixed.txt': among({ 4_998: `label-PREFIXED-${DIGITS}` }),
+      });
+      if (!placed.ok) throw new Error(`I5: a tree whose every finding has one place was refused: ${placed.reason}`);
+      const { findings } = JSON.parse(placed.stored) as { findings: readonly Finding[] };
+      const found = findings.filter((f) => HARD_IDS.has(f.rule)).map((f) => `${f.location.path}:${String(f.location.line)}:${String(f.location.column)}`).sort();
+      const expected = ['both.txt:1:101', 'both.txt:1:10101', 'bytes.txt:1:106', 'bytes.txt:1:10106', 'cut.txt:1:9999', 'led.txt:2:1', 'prefixed.txt:1:5005'].sort();
+      if (JSON.stringify(found) !== JSON.stringify(expected)) throw new Error(`I5: the findings were placed at ${JSON.stringify(found)}, not at ${JSON.stringify(expected)}`);
+
+      const refused: ReadonlyArray<readonly [string, string, string, Buffer]> = [
+        ['word.txt', bound, 'text the rule did not match, at the column of a match in another read,', among({ 100: bound, 10_099: `a${bound}` })],
+        ['inside.txt', twice, "a copy of a secret inside another report's match", among({ 4_990: `${twice} end ${twice}` })],
+      ];
+      for (const [file, secret, what, bytes] of refused) {
+        const outcome = await over(file.replace('.txt', ''), { [file]: bytes });
+        if (outcome.ok) throw new Error(`I5: ${what} was counted by a guess: ${JSON.stringify(outcome.at)}`);
+        if (!outcome.reason.includes(`reported a secret at line 1 of ${file}`)) throw new Error(`I5: the refusal does not say where: ${outcome.reason}`);
+        if (outcome.reason.includes(secret)) throw new Error('I5: the refusal holds the secret');
+      }
+    });
+  },
+});
+
 const HASH = 'a'.repeat(64);
 
 /** A secret check's result over a base, holding `findings`. */
@@ -168,4 +240,4 @@ async function storedAt(store: string, hash: string): Promise<{ readonly file: s
   throw new Error(`I5 control: the store holds no base record ${hash} under its hash and its name: ${files.join(', ')}`);
 }
 
-export const R119_I5: readonly LocalAssertion[] = [TOLD_APART, OLD_RECORD_LOSES_NOTHING];
+export const R119_I5: readonly LocalAssertion[] = [TOLD_APART, PLACED_OR_REFUSED, OLD_RECORD_LOSES_NOTHING];

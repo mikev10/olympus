@@ -493,8 +493,8 @@ A match of up to 5,000 bytes, its rule's context included, is whole in one
 read or the other.
 Each finding holds the column it starts at, in bytes from the start of its
 line in the file, so one secret twice on one line is two findings whichever
-read held each. A scan whose report does not match the bytes it read is
-refused naming the file. It also scans the
+read held each. A scan whose report does not settle which bytes a finding
+is at is refused naming the file and the line. It also scans the
 target text of every link, which git stores as the link's content and
 gitleaks does not read, and reports what it finds at the link's path. A
 tree whose root holds `runtime-scan-proof`,

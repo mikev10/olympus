@@ -5,7 +5,7 @@
  */
 import type { ReportedMatch } from '@olympus-ai/adapters';
 import { describe, expect, test } from 'vitest';
-import { scannedBytes, secretStarts } from '../src/positions.js';
+import { placesOf, scannedBytes, type Scanned } from '../src/positions.js';
 
 const SECRET = 'SECRET-VALUE';
 /** A match whose text starts `fromRead` into a read, or `fromLine` past its line's start. */
@@ -19,6 +19,9 @@ function laid(length: number, texts: Readonly<Record<number, string | Buffer>>):
   for (const [at, text] of Object.entries(texts)) Buffer.from(text as string).copy(bytes, Number(at));
   return bytes;
 }
+
+/** Where the secret starts at each place `found` can be at, where the match holds it once. */
+const secretStarts = (file: Scanned, read: number, line: number, found: ReportedMatch): number[] => placesOf(file, read, line, found).flatMap((place) => place.secret);
 
 describe('the place of a match (R119)', () => {
   test('is counted from the start of the line where the line starts inside the read', () => {
@@ -52,6 +55,11 @@ describe('the place of a match (R119)', () => {
     expect(secretStarts(file, 100, 1, match(6, 5, whole.slice(6)))).toEqual([13]);
   });
 
+  test('codex-2: is each place in the match that holds the secret, since the report does not say which the rule captured', () => {
+    const file = scannedBytes(Buffer.from(`${SECRET} end ${SECRET}\n`));
+    expect(placesOf(file, 100, 1, match(0, -1, `${SECRET} end ${SECRET}`))).toEqual([{ match: 0, secret: [0, 17] }]);
+  });
+
   test('is past a newline the match begins with, which the report leaves out', () => {
     const file = scannedBytes(Buffer.from(`one\n${SECRET}\n`));
     expect(secretStarts(file, 100, 2, match(0, -1))).toEqual([4]);
@@ -61,6 +69,15 @@ describe('the place of a match (R119)', () => {
     const invalid = Buffer.concat([Buffer.from('k'), Buffer.from([0xff, 0xe9]), Buffer.from(`=${SECRET}\n`)]);
     expect(secretStarts(scannedBytes(invalid), 100, 1, match(0, -1, `k\ufffd\ufffd=${SECRET}`))).toEqual([4]);
     expect(secretStarts(scannedBytes(Buffer.from(`k\ufffd=${SECRET}\n`)), 100, 1, match(0, -1, `k\ufffd=${SECRET}`))).toEqual([5]);
+    // codex-3: the bytes of a whole character are never written as one, or as two.
+    const accent = Buffer.concat([Buffer.from('k'), Buffer.from([0xc3, 0xa9]), Buffer.from(`=${SECRET}\n`)]);
+    expect(secretStarts(scannedBytes(accent), 100, 1, match(0, -1, `k\ufffd\ufffd=${SECRET}`))).toEqual([]);
+    expect(secretStarts(scannedBytes(accent), 100, 1, match(0, -1, `k\u00e9=${SECRET}`))).toEqual([4]);
+    // gemini-2: a character the read's end cuts is the bytes of it the read holds, each written as one.
+    const cut = scannedBytes(Buffer.concat([Buffer.from(`${SECRET}k`), Buffer.from([0xef, 0xbf, 0xbd]), Buffer.from('more\n')]));
+    expect(secretStarts(cut, 14, 1, match(0, -1, `${SECRET}k\ufffd`))).toEqual([0]);
+    expect(secretStarts(cut, 15, 1, match(0, -1, `${SECRET}k\ufffd\ufffd`))).toEqual([0]);
+    expect(secretStarts(cut, 16, 1, match(0, -1, `${SECRET}k\ufffd`))).toEqual([0]);
     // An ASCII byte is never written as one.
     expect(secretStarts(scannedBytes(Buffer.from(`kx=${SECRET}\n`)), 100, 1, match(0, -1, `k\ufffd=${SECRET}`))).toEqual([]);
   });

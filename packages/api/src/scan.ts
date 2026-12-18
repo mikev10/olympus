@@ -10,7 +10,7 @@ import { dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { namesSourceInterpreter, SCAN_SET_ASIDE_DIR, SOURCE_EXTENSIONS, type ReportedMatch, type ScannedSecret, type SecurityScanner } from '@olympus-ai/adapters';
 import type { CheckResult, Finding, SecurityCheckSpec } from '@olympus-ai/integrity';
 import type { EgressLog, ExecResult, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
-import { scannedBytes, secretStarts, type Scanned } from './positions.js';
+import { placesOf, scannedBytes, type Place, type Scanned } from './positions.js';
 import { redact } from './redaction.js';
 import { renderFindings } from './security.js';
 
@@ -536,6 +536,14 @@ function reported(scanner: SecurityScanner, exec: ExecResult): Finding[] | null 
 /** A secret scan's findings where each is in the tree's own files, or why the runtime could not say. */
 type Located = { readonly findings: Finding[] } | { readonly refused: string };
 
+/** A report of one match, and how many times the scanner gave it: the same text at the same line and column, in as many of its reads. */
+interface Reported {
+  readonly match: ReportedMatch;
+  readonly own: Placed;
+  readonly order: number;
+  times: number;
+}
+
 /**
  * `findings`, which `stdout` reports over the copy at `tree`, each at the
  * path and line of the file it came from (`placed`) and at its place on that
@@ -549,9 +557,13 @@ type Located = { readonly findings: Finding[] } | { readonly refused: string };
  * are one, reported at the line the first of those readings gave; two that
  * start at different offsets are two, on one line or not (D-R119-03).
  *
- * A scan is refused where what it reports is not in the bytes it read: the
- * runtime then cannot say where the finding is, nor whether it is one it
- * already has (I5).
+ * A scan is refused where the bytes do not settle what a report is of, since
+ * a guess either way makes a count the base comparison cannot use (I5,
+ * D-R119-08): where the text is in none of the scanner's reads; where it is
+ * in more of them at that column than the scanner reported, so one holds text
+ * the rule did not match; and where a match holds the secret's text more than
+ * once and another reading reports one of those, so the two may be one copy
+ * or two.
  */
 async function ownFindings(
   scanner: SecurityScanner, stdout: string, findings: readonly Finding[], tree: string, placed: ReadonlyMap<string, Placed>,
@@ -562,18 +574,22 @@ async function ownFindings(
   const secrets = matches.map((m) => ({ rule: m.finding.rule, secret: m.secret, fingerprint: m.finding.fingerprint }));
   const key = (f: Finding): string => JSON.stringify([f.location.path, f.location.line, f.fingerprint]);
   const unfound = new Set(findings.map(key));
-  const lost = (path: string): Located => ({
-    refused: `${named(scanner)} reported a secret in ${redact(path, secrets)} that the runtime could not find in the bytes it scanned, so nothing shows where it is or whether another finding is the same one`,
+  const refused = (path: string, line: number, why: string): Located => ({
+    refused: `${named(scanner)} reported a secret at line ${String(line)} of ${redact(path, secrets)} ${why}, so nothing shows where it is or whether another finding is the same one`,
   });
+  const NOT_HELD = 'that the runtime could not find in the bytes it scanned';
   // By the file in the copy each match's bytes are the tree's in, so a file's bytes are held while its own matches are placed and no longer.
-  const byFile = new Map<string, Array<{ readonly match: ReportedMatch; readonly own: Placed; readonly order: number }>>();
+  const byFile = new Map<string, Map<string, Reported>>();
   for (const [order, match] of matches.entries()) {
     if (!unfound.has(key(match.finding))) continue;
     const own = placed.get(match.file) ?? readWhole(match.finding.location.path);
-    const file = own.cut?.from ?? match.file;
-    const held = byFile.get(file);
-    if (held === undefined) byFile.set(file, [{ match, own, order }]);
-    else held.push({ match, own, order });
+    const name = own.cut?.from ?? match.file;
+    const held = byFile.get(name) ?? new Map<string, Reported>();
+    byFile.set(name, held);
+    const report = JSON.stringify([match.file, match.finding.location.line, match.fromRead, match.finding.fingerprint, match.text]);
+    const before = held.get(report);
+    if (before === undefined) held.set(report, { match, own, order, times: 1 });
+    else before.times += 1;
   }
   const bytesOf = async (name: string): Promise<Scanned> => scannedBytes(await readFile(join(tree, ...name.split('/'))));
   const reading = (own: Placed): number => (own.second ? 2 : own.window ? 1 : 0);
@@ -581,29 +597,36 @@ async function ownFindings(
   for (const [name, held] of byFile) {
     const file = await bytesOf(name);
     const read = scanner.proof?.read ?? file.bytes.length + 1;
-    const seen = new Set<string>();
-    for (const { match, own, order } of [...held].sort((a, b) => reading(a.own) - reading(b.own) || a.order - b.order)) {
+    /** What is already reported at each offset a secret of a fingerprint may start at. */
+    const seen = new Map<string, { readonly place: Place; readonly text: string }>();
+    for (const { match, own, order, times } of [...held.values()].sort((a, b) => reading(a.own) - reading(b.own) || a.order - b.order)) {
       const { finding } = match;
       const { cut } = own;
-      const starts = cut === null
-        ? secretStarts(file, read, finding.location.line, match)
-        // Past the runtime's newline, which the cut's first byte is.
-        : secretStarts(await bytesOf(match.file), read, finding.location.line, match).map((at) => cut.start + Math.max(at, 1) - 1);
+      // Past the runtime's newline, which a cut's first byte is.
+      const inFile = (at: number): number => (cut === null ? at : cut.start + Math.max(at, 1) - 1);
+      const places = placesOf(cut === null ? file : await bytesOf(match.file), read, finding.location.line, match);
       const line = own.lines + (own.window ? Math.max(finding.location.line, 2) : finding.location.line);
       const lineStart = file.lines[line - 1];
-      if (starts.length === 0 || lineStart === undefined) return lost(own.path);
+      if (places.length === 0 || lineStart === undefined) return refused(own.path, line, NOT_HELD);
+      if (places.length !== times) return refused(own.path, line, 'whose text more of its reads hold there than it reported');
       unfound.delete(key(finding));
-      for (const start of starts) {
-        const occurrence = `${finding.fingerprint}@${String(start)}`;
-        if (seen.has(occurrence)) continue;
-        seen.add(occurrence);
+      for (const { match: from, secret } of places) {
+        const place: Place = { match: inFile(from), secret: secret.map(inFile) };
+        const at = (start: number): string => `${finding.fingerprint}@${String(start)}`;
+        const others = place.secret.flatMap((start) => seen.get(at(start)) ?? []);
+        const same = (other: { readonly place: Place; readonly text: string }): boolean =>
+          (place.secret.length === 1 && other.place.secret.length === 1) || (other.place.match === place.match && other.text === match.text);
+        if (!others.every(same)) return refused(own.path, line, 'in a match that holds its text more than once, one of which it reported by itself');
+        const start = place.secret.at(-1);
+        if (others.length > 0 || start === undefined) continue;
+        for (const one of place.secret) seen.set(at(one), { place, text: match.text });
         located.push({ finding: { ...finding, location: { path: redact(own.path, secrets), line, column: start - lineStart + 1 } }, order });
       }
     }
   }
   // Each finding is one of the report's matches, so one left over is a finding whose place nothing gives.
   const [left] = findings.filter((f) => unfound.has(key(f)));
-  if (left !== undefined) return lost(placed.get(left.location.path)?.path ?? left.location.path);
+  if (left !== undefined) return refused(placed.get(left.location.path)?.path ?? left.location.path, left.location.line, NOT_HELD);
   return { findings: located.sort((a, b) => a.order - b.order).map(({ finding }) => finding) };
 }
 
