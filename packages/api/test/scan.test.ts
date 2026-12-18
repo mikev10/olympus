@@ -778,7 +778,7 @@ test('a file named after the secret it holds is at one redacted path, whichever 
 
 test('a finding whose text is not in the bytes at the place the scanner gives refuses the scan, naming the file and not the secret', async () => {
   const scanner = chunked();
-  const script = scanner.invocation(null).at(-1) ?? '';
+  const script = scanner.invocation('').at(-1) ?? '';
   const shifted: SecurityScanner = { ...scanner, invocation: () => ['node', '-e', script.replace('process.stdout.write(JSON.stringify(found));', "process.stdout.write(JSON.stringify(found.map((f) => f.File === 'b.txt' ? { ...f, StartColumn: f.StartColumn + 3 } : f)));")] };
   const { outcome } = await scanWith({ 'a.txt': 'x\n', 'b.txt': `key ${SECRET}\n` }, shifted);
   expect(outcome).toMatchObject({ ok: false, at: 'exec' });
