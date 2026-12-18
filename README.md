@@ -342,6 +342,15 @@ so it stays current:
   is a pnpm lockfile or workspace file that uses a YAML anchor, alias, merge
   key, or tag, which pnpm and the runtime could read differently. The
   nightly audit gives pnpm the same reduced workspace file.
+  The nightly audit sends its advisory host the names and versions of the
+  packages the lockfile holds. npm sends more when that request fails: it
+  then asks an older endpoint on the same host, and sends the project's name
+  and version, the dependencies its root `package.json` declares, as written
+  there, and the Node version, npm version, platform and architecture. With a
+  lockfile of version 1 or 2 it also sends the whole dependency tree, each
+  package with the URL it was resolved from and its hash, so a private
+  registry's address is in it. pnpm and the Python audit send nothing more
+  after a failure.
 - [examples/roles/](examples/roles): the instructions for each seat. A role
   named in the policy must have a file here. Point `FACTORY_ROLES_DIR` at a
   copy you own, outside the repository.

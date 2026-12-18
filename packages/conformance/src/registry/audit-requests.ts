@@ -19,12 +19,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { AuditStack, DependencyAuditor } from '@olympus-ai/adapters';
-import type { ExecOptions, LocalDockerProvider, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
+import type { EgressLog, ExecOptions, LocalDockerProvider, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
+import type { NightlyRecord } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { ADVISORY_ANSWERS } from './audit-answers.js';
 import { fixtureLabel } from './local-sandbox.js';
-import { PNPM_TREE, recordOn, SECURITY, withNightly, type RigOptions } from './nightly.js';
+import { PNPM_TREE, recordOn, ScriptedProvider, SECURITY, withNightly, type RigOptions } from './nightly.js';
 import { OSV, PIP_TREE, UV_TREE } from './scanning.js';
 
 const adapters = async () => import('@olympus-ai/adapters');
@@ -42,9 +43,9 @@ const TRUST_FILE = `${TRUST_DIR}/ca.pem`;
 const TRUST_ENV: Readonly<Record<string, string>> = { npm_config_cafile: TRUST_FILE, SSL_CERT_FILE: TRUST_FILE };
 
 /** The path a seeded request asks for: one no audit asks. */
-const SEEDED_PATH = '/r107-seeded';
+export const SEEDED_PATH = '/r107-seeded';
 
-interface Expected {
+export interface Expected {
   /** The advisory request: the only request a tool makes before the host has answered. */
   readonly ask: string;
   /** What the advisory request sends, as JSON, for the target's one pinned package. */
@@ -76,7 +77,7 @@ const PNPM_SEED = ['pnpm', 'view', SEEDED_PATH.slice(1), 'version'] as const;
  * npm and pnpm ask for the vulnerable package's document once they hold the advisory; osv-scanner asks for each
  * advisory its batch answer names. A row moves only with the image, the arguments or the answers, by a run.
  */
-const EXPECTED: Readonly<Record<AuditStack, Expected>> = {
+export const EXPECTED: Readonly<Record<AuditStack, Expected>> = {
   npm: {
     ask: NPM_BULK, askBody: NPM_BODY, then: ['GET /minimist'],
     finding: { rule: 'GHSA-xvch-5gv4-984h', path: 'package-lock.json', line: '6' },
@@ -104,19 +105,38 @@ const EXPECTED: Readonly<Record<AuditStack, Expected>> = {
 };
 
 /**
- * One request as the stand-in recorded it on arrival: how many answers it had given by then, and the body it sent,
- * decompressed where it was sent compressed, or null where the request never completed.
+ * How the stand-in answers an advisory request in place of its captured answer, and which requests it does that to:
+ * the first alone, every one, or every one after the first. With `redirect` it sends the client to the same path under
+ * `MOVED_PATH`, on the same host or on the one named, and a request that arrives there is answered as the one it was
+ * moved from. `extra` holds answers given beside the captured ones, by method and path (R120).
  */
-interface Recorded {
+export interface Fault {
+  readonly status: number;
+  readonly requests: 'first' | 'every' | 'later';
+  readonly body: unknown;
+  readonly redirect: 'none' | 'same-host' | { readonly host: string };
+  readonly extra: Readonly<Record<string, { readonly status: number; readonly body: unknown }>>;
+}
+
+/** Where a redirect sends a request: this, then the path it asked for. */
+export const MOVED_PATH = '/r120-moved';
+
+/**
+ * One request as the stand-in recorded it on arrival: how many answers it had given by then, the body it sent,
+ * decompressed where it was sent compressed, or null where the request never completed, and the status it was
+ * answered with, or null where it was not answered.
+ */
+export interface Recorded {
   readonly id: number;
   readonly host: string;
   readonly request: string;
   readonly afterAnswers: number;
   readonly body: string | null;
+  readonly status: number | null;
 }
 
 /** Everything the stand-in saw: every request, every connection it accepted, and every connection that failed before a request. */
-interface Observation {
+export interface Observation {
   readonly requests: readonly Recorded[];
   readonly connections: number;
   readonly tlsFailures: readonly string[];
@@ -134,9 +154,13 @@ interface Observation {
  * osv-scanner opens a second connection for its concurrent lookups on every run, and when it exits before that
  * one's handshake ends the stand-in sees a reset it cannot tell from a client refusing the CA, since Node's client
  * refuses without an alert (D-R107-07).
+ * Given a fault, it answers the requests the fault names with it, and those do not count as answers (R120).
  */
 const STAND_IN_SOURCE = `'use strict';
 const answers = JSON.parse(process.env.STAND_IN_ANSWERS);
+const fault = JSON.parse(process.env.STAND_IN_FAULT);
+const movedFrom = new Map();
+function own(record, key) { return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined; }
 const zlib = require('node:zlib');
 let answered = 0;
 let next = 0;
@@ -151,15 +175,28 @@ const server = require('node:http2').createSecureServer({ allowHTTP1: true, key:
   q.on('data', function (c) { parts.push(c); });
   q.on('end', function () {
     let sent = Buffer.concat(parts);
-    if (/gzip/i.test(String(q.headers['content-encoding'] || ''))) {
+    if (sent.length > 0 && /gzip/i.test(String(q.headers['content-encoding'] || ''))) {
       try { sent = zlib.gunzipSync(sent); } catch (error) { sent = Buffer.from('unreadable gzip: ' + error.message); }
     }
     log({ kind: 'complete', id: id, body: sent.toString('utf8') });
-    const body = Object.prototype.hasOwnProperty.call(answers[host] || {}, request) ? answers[host][request] : undefined;
-    const text = body === undefined ? '{"error":"Not found"}' : JSON.stringify(body);
-    s.writeHead(body === undefined ? 404 : 200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) });
+    const headers = { 'content-type': 'application/json' };
+    const moved = movedFrom.get(q.url);
+    const faulted = fault !== null && (fault.requests === 'every' || (fault.requests === 'first' ? id === 1 : id > 1 && moved === undefined));
+    const asked = moved || request;
+    const captured = own(answers[host] || {}, asked);
+    const answer = faulted ? { status: fault.status, body: fault.body }
+      : (fault !== null && own(fault.extra, asked)) || (captured === undefined ? { status: 404, body: { error: 'Not found' } } : { status: 200, body: captured });
+    if (faulted && fault.redirect !== 'none') {
+      const path = moved === undefined ? '${MOVED_PATH}' + q.url : q.url;
+      movedFrom.set(path, asked);
+      headers.location = 'https://' + (fault.redirect === 'same-host' ? host : fault.redirect.host) + path;
+    }
+    const text = JSON.stringify(answer.body);
+    headers['content-length'] = Buffer.byteLength(text);
+    log({ kind: 'answered', id: id, status: answer.status });
+    s.writeHead(answer.status, headers);
     s.end(text);
-    if (body !== undefined) answered += 1;
+    if (!faulted && captured !== undefined) answered += 1;
   });
 });
 server.on('connection', function () { log({ kind: 'connection' }); });
@@ -172,7 +209,7 @@ server.on('sessionError', function (error) { log({ kind: /^ERR_HTTP2_/.test(Stri
 server.listen(443, '0.0.0.0', function () { log({ kind: 'listening' }); });
 `;
 
-interface Authority {
+export interface Authority {
   /** A directory holding the CA's certificate alone, mounted into the audit's sandbox. */
   readonly dir: string;
   readonly cert: string;
@@ -180,7 +217,7 @@ interface Authority {
 }
 
 /** A CA made for the run and a certificate it signs for every advisory host, valid for a day. */
-async function makeAuthority(hosts: readonly string[]): Promise<Authority> {
+export async function makeAuthority(hosts: readonly string[]): Promise<Authority> {
   const work = await mkdtemp(join(tmpdir(), 'r107-ca-'));
   const dir = await mkdtemp(join(tmpdir(), 'r107-trust-'));
   // Git for Windows' runtime rewrites an argument that starts with `/` into a Windows path.
@@ -209,13 +246,13 @@ async function makeAuthority(hosts: readonly string[]): Promise<Authority> {
  * audit's proxy network later; a container started on no network at all cannot join another (external review of
  * R107, gemini-6).
  */
-async function startStandIn(name: string, authority: Authority): Promise<void> {
+async function startStandIn(name: string, authority: Authority, fault: Fault | null): Promise<void> {
   const { EGRESS_PROXY_IMAGE } = await import('@olympus-ai/sandbox');
   await run('docker', [
     'run', '--detach', '--init', '--name', name, ...(await fixtureLabel()),
-    '--env', 'STAND_IN_ANSWERS', '--env', 'STAND_IN_KEY', '--env', 'STAND_IN_CERT',
+    '--env', 'STAND_IN_ANSWERS', '--env', 'STAND_IN_KEY', '--env', 'STAND_IN_CERT', '--env', 'STAND_IN_FAULT',
     EGRESS_PROXY_IMAGE, 'node', '--eval', STAND_IN_SOURCE,
-  ], { env: { ...process.env, STAND_IN_ANSWERS: JSON.stringify(ADVISORY_ANSWERS), STAND_IN_KEY: authority.key, STAND_IN_CERT: authority.cert } });
+  ], { env: { ...process.env, STAND_IN_ANSWERS: JSON.stringify(ADVISORY_ANSWERS), STAND_IN_KEY: authority.key, STAND_IN_CERT: authority.cert, STAND_IN_FAULT: JSON.stringify(fault) } });
   // Read from its log rather than probed: a probe would be a connection the proxy never tunnelled.
   for (let attempt = 0; attempt < 40; attempt += 1) {
     if ((await events(name)).some((e) => e.kind === 'listening')) return;
@@ -238,8 +275,9 @@ async function events(name: string): Promise<Event[]> {
 async function observed(name: string): Promise<Observation> {
   const all = await events(name);
   const bodies = new Map(all.filter((e) => e.kind === 'complete').map((e) => [Number(e.id), String(e.body)]));
+  const statuses = new Map(all.filter((e) => e.kind === 'answered').map((e) => [Number(e.id), Number(e.status)]));
   const requests = all.filter((e) => e.kind === 'request').map((e) => ({
-    id: Number(e.id), host: String(e.host), request: String(e.request), afterAnswers: Number(e.afterAnswers), body: bodies.get(Number(e.id)) ?? null,
+    id: Number(e.id), host: String(e.host), request: String(e.request), afterAnswers: Number(e.afterAnswers), body: bodies.get(Number(e.id)) ?? null, status: statuses.get(Number(e.id)) ?? null,
   }));
   return {
     requests,
@@ -250,7 +288,7 @@ async function observed(name: string): Promise<Observation> {
 }
 
 /** `before` and `after` are requests for `SEEDED_PATH` with the run's CA; `untrusted` is the same request made after the audit without it. */
-type Seed = 'none' | 'before' | 'after' | 'untrusted';
+export type Seed = 'none' | 'before' | 'after' | 'untrusted';
 
 /**
  * The daemon's provider, with three things added to the audit's sandbox and nothing taken away: the stand-in joins
@@ -259,7 +297,7 @@ type Seed = 'none' | 'before' | 'after' | 'untrusted';
  * The stand-in leaves the network before the sandbox is destroyed, so the proxy's network goes with it.
  */
 /** What the wrapper did in the audit's sandbox: every command run there, whether the seed was made, and what it refused. */
-interface Seeding {
+export interface Seeding {
   readonly commands: string[][];
   made: boolean;
   readonly refused: string[];
@@ -340,8 +378,29 @@ function standingIn(daemon: LocalDockerProvider, standIn: string, hosts: readonl
   });
 }
 
+/**
+ * `audits`, with every sandbox that is granted nothing, which is a scanner's, handed to the recording provider: the
+ * audit's sandbox stays the daemon's. The scan is no part of what an audit asks, and is most of a nightly job's time
+ * here, so a check that runs the job sixty times does not scan sixty times (R120).
+ */
+function scanScripted(audits: SandboxProvider, scans: ScriptedProvider): SandboxProvider {
+  const scripted = new Set<SandboxHandle>();
+  return {
+    id: audits.id,
+    provision: async (spec) => {
+      if (spec.egress.mode === 'allowlist') return audits.provision(spec);
+      const handle = await scans.provision(spec);
+      scripted.add(handle);
+      return handle;
+    },
+    exec: async (handle, cmd, options) => (scripted.has(handle) ? scans : audits).exec(handle, cmd, options),
+    destroy: async (handle) => (scripted.has(handle) ? scans : audits).destroy(handle),
+    capabilities: () => audits.capabilities(),
+  };
+}
+
 /** JSON with its keys in order, so two bodies that say the same thing compare equal; anything else as written. */
-function canonical(text: string | null): string {
+export function canonical(text: string | null): string {
   if (text === null) return 'null';
   const sorted = (value: unknown): unknown => Array.isArray(value)
     ? value.map(sorted)
@@ -353,12 +412,8 @@ function canonical(text: string | null): string {
   }
 }
 
-/**
- * What is wrong with what an audit asked, against what its advisory requests are: empty where every connection the
- * proxy tunnelled to the host reached the stand-in and formed requests that completed, and those requests are exactly
- * the advisory request, sending its query, before the answer and the expected requests, sending nothing, after it.
- */
-function judge(o: Observation, tunnels: number, expected: Expected, host: string): string[] {
+/** What is wrong with the connections an audit made, whatever it was answered: each one it made is a request the stand-in saw whole, on the advisory host. */
+export function unseen(o: Observation, tunnels: number, host: string): string[] {
   const problems: string[] = [];
   if (o.tlsFailures.length > 0) problems.push(`${String(o.tlsFailures.length)} connection(s) failed TLS at the stand-in, so what they asked is not known: ${JSON.stringify(o.tlsFailures)}`);
   if (o.clientErrors.length > 0) problems.push(`${String(o.clientErrors.length)} connection(s) sent the stand-in something that was not a request: ${JSON.stringify(o.clientErrors)}`);
@@ -367,6 +422,16 @@ function judge(o: Observation, tunnels: number, expected: Expected, host: string
   if (unfinished.length > 0) problems.push(`requests that never completed: ${JSON.stringify(unfinished)}`);
   const elsewhere = o.requests.filter((r) => r.host !== host).map((r) => `${r.host} ${r.request}`);
   if (elsewhere.length > 0) problems.push(`asked a host other than ${host}: ${JSON.stringify(elsewhere)}`);
+  return problems;
+}
+
+/**
+ * What is wrong with what an audit asked, against what its advisory requests are: empty where every connection the
+ * proxy tunnelled to the host reached the stand-in and formed requests that completed, and those requests are exactly
+ * the advisory request, sending its query, before the answer and the expected requests, sending nothing, after it.
+ */
+function judge(o: Observation, tunnels: number, expected: Expected, host: string): string[] {
+  const problems = unseen(o, tunnels, host);
   const before = o.requests.filter((r) => r.afterAnswers === 0);
   if (JSON.stringify(before.map((r) => r.request)) !== JSON.stringify([expected.ask])) problems.push(`before the answer asked ${JSON.stringify(before.map((r) => r.request))}, and its advisory request is ${JSON.stringify([expected.ask])}`);
   const ask = before.find((r) => r.request === expected.ask);
@@ -389,34 +454,45 @@ interface Audited {
   readonly seeding: Seeding;
 }
 
-/** One audit, through the nightly job on the real daemon, behind a fresh stand-in: what the record shows, and what the stand-in saw. */
-async function audited(auditor: DependencyAuditor, expected: Expected, hosts: readonly string[], authority: Authority, seed: Seed): Promise<Audited> {
+/** One nightly audit as it was recorded: the record, the candidates it wrote, what the stand-in saw, and what the wrapper did. */
+export interface NightlyAudit {
+  readonly record: NightlyRecord;
+  readonly candidates: ReadonlyArray<Readonly<Record<string, string>>>;
+  readonly log: EgressLog | undefined;
+  readonly observation: Observation;
+  /** The connections the proxy tunnelled to the advisory host, each one counted. */
+  readonly tunnels: number;
+  /** What kept the run from being the one asked for, whatever the audit did. */
+  readonly problems: readonly string[];
+  readonly seeding: Seeding;
+}
+
+/** One audit, through the nightly job on the real daemon, behind a fresh stand-in that answers as captured or, given one, with a fault. */
+export async function nightlyAudit(auditor: DependencyAuditor, expected: Expected, hosts: readonly string[], authority: Authority, seed: Seed, { fault, scan }: { readonly fault: Fault | null; readonly scan: 'real' | 'scripted' }): Promise<NightlyAudit> {
   const standIn = `r107-stand-in-${randomUUID()}`;
   const seeding: Seeding = { commands: [], made: false, refused: [] };
   try {
     // Inside the try, so a stand-in that never listened is removed too (gemini-6).
-    await startStandIn(standIn, authority);
+    await startStandIn(standIn, authority, fault);
     return await withNightly(`r107-${auditor.stack}-${seed}-`, { stdout: '', exitCode: 0 }, async ({ vault, intake, policy }) => {
       await intake.fire(policy, SECURITY, '2026-11-02');
       const record = await recordOn(vault, 'security', '2026-11-02');
-      const report: string[] = [];
-      // The report is read whole: the audit ran to its end and its advisory is a finding at its line.
-      if (record.security?.ran.includes('dependency-audit') !== true) report.push(`the audit did not run to its end: ${JSON.stringify(record.outcome)}`);
+      const problems: string[] = [];
       const candidates = (await vault.readTriggerDecisions()).flatMap((e) => (e.decision.source === 'nightly:security' && e.candidate !== null ? [e.candidate.extracted] : []));
-      const named = candidates.find((c) => c.scanner === 'dependency-audit' && c.rule === expected.finding.rule);
-      if (named?.path !== expected.finding.path || named.line !== expected.finding.line) {
-        report.push(`the report was not read whole: ${expected.finding.rule} is not a finding at ${expected.finding.path}:${expected.finding.line}; found ${JSON.stringify(candidates)}`);
-      }
       const log = record.security?.egress.find((e) => e.part === 'dependency-audit')?.log;
-      const reached = log?.kind === 'proxied' ? [...new Set(log.connections.map((c) => `${c.verdict} ${String(c.host)}`))] : null;
-      if (JSON.stringify(reached) !== JSON.stringify([`tunnelled ${auditor.advisoryHost}`])) report.push(`the proxy recorded ${JSON.stringify(reached ?? log)}, not tunnels to ${auditor.advisoryHost} alone`);
       const tunnels = log?.kind === 'proxied' ? log.connections.filter((c) => c.verdict === 'tunnelled' && c.host === auditor.advisoryHost).length : 0;
       const observation = await observed(standIn);
-      if (observation.requests.length === 0) report.push('the stand-in was asked nothing, so the audit was answered by something else');
-      report.push(...seeding.refused);
-      if (seed !== 'none' && !seeding.made) report.push(`the seed was not made: the nightly job ran ${JSON.stringify(seeding.commands)} in the audit's sandbox, and none is the auditor's declared command ${JSON.stringify(auditor.invocation)}`);
-      return { report, observation, tunnels, problems: judge(observation, tunnels, expected, auditor.advisoryHost), seeding };
-    }, { ...expected.rig, real: true, provider: (daemon) => standingIn(daemon, standIn, hosts, authority, auditor, seed, expected, seeding) });
+      if (observation.requests.length === 0) problems.push('the stand-in was asked nothing, so the audit was answered by something else');
+      problems.push(...seeding.refused);
+      if (seed !== 'none' && !seeding.made) problems.push(`the seed was not made: the nightly job ran ${JSON.stringify(seeding.commands)} in the audit's sandbox, and none is the auditor's declared command ${JSON.stringify(auditor.invocation)}`);
+      return { record, candidates, log, observation, tunnels, problems, seeding };
+    }, {
+      ...expected.rig, real: true,
+      provider: (daemon) => {
+        const audits = standingIn(daemon, standIn, hosts, authority, auditor, seed, expected, seeding);
+        return scan === 'real' ? audits : scanScripted(audits, new ScriptedProvider({ stdout: '', exitCode: 0 }, auditor.image));
+      },
+    });
   } finally {
     try {
       await run('docker', ['rm', '--force', '--volumes', standIn]);
@@ -424,6 +500,22 @@ async function audited(auditor: DependencyAuditor, expected: Expected, hosts: re
       // Already gone; nothing else holds it.
     }
   }
+}
+
+/** One audit whose host answers as captured: what the record shows wrong, and the judgement of what was asked. */
+async function audited(auditor: DependencyAuditor, expected: Expected, hosts: readonly string[], authority: Authority, seed: Seed): Promise<Audited> {
+  const { record, candidates, log, observation, tunnels, problems, seeding } = await nightlyAudit(auditor, expected, hosts, authority, seed, { fault: null, scan: 'real' });
+  const report: string[] = [];
+  // The report is read whole: the audit ran to its end and its advisory is a finding at its line.
+  if (record.security?.ran.includes('dependency-audit') !== true) report.push(`the audit did not run to its end: ${JSON.stringify(record.outcome)}`);
+  const named = candidates.find((c) => c.scanner === 'dependency-audit' && c.rule === expected.finding.rule);
+  if (named?.path !== expected.finding.path || named.line !== expected.finding.line) {
+    report.push(`the report was not read whole: ${expected.finding.rule} is not a finding at ${expected.finding.path}:${expected.finding.line}; found ${JSON.stringify(candidates)}`);
+  }
+  const reached = log?.kind === 'proxied' ? [...new Set(log.connections.map((c) => `${c.verdict} ${String(c.host)}`))] : null;
+  if (JSON.stringify(reached) !== JSON.stringify([`tunnelled ${auditor.advisoryHost}`])) report.push(`the proxy recorded ${JSON.stringify(reached ?? log)}, not tunnels to ${auditor.advisoryHost} alone`);
+  report.push(...problems);
+  return { report, observation, tunnels, problems: judge(observation, tunnels, expected, auditor.advisoryHost), seeding };
 }
 
 const AUDIT_ASKS_ONLY_ITS_ADVISORY_REQUESTS = runtime({

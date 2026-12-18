@@ -39,6 +39,7 @@ import { INDETERMINATE_PROBE_LOWERS, UNSUPPORTED_STACK_REFUSES, REFUSAL_NAMES_TH
 import { R20_I5 } from './roles.js';
 import { R13A_I5, R84_NIGHTLY_I5 } from './nightly.js';
 import { R87_I5 } from './audit-egress.js';
+import { R120_I5 } from './audit-errors.js';
 import { R107_I5 } from './audit-requests.js';
 import { R34_I5 } from './install.js';
 import { R62_I5 } from './install-reuse.js';
@@ -173,6 +174,7 @@ export const I5: InvariantEntry = {
     ...R87_I5,
     // R107: and by path, before its answer and after it, against a stand-in under the host's own name.
     ...R107_I5,
+    ...R120_I5,
     ...R40_I5,
     ...R8A_I5,
     ...R8B_I5,
