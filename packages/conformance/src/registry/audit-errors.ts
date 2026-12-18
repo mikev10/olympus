@@ -367,7 +367,7 @@ function runsOf(target: Target, auditor: DependencyAuditor, audit: (target: Targ
       // The advisory request answered 200 with no advisory: what a fault read as clean would leave in the record.
       const run = await audit(target, 'none', { status: 200, body: target.nothingFound, redirect: 'none', requests: 'first', extra: {} });
       const clean = judgeRecord(run, target, 'whole');
-      return run.problems.length === 0 && clean.length === 1 && clean[0]?.startsWith('the audit is recorded as run without') === true
+      return run.problems.length === 0 && clean.length === 1 && clean[0]?.startsWith('the audit is recorded as run without') === true && clean[0].endsWith(' alone: []')
         ? []
         : [...run.problems, `an audit told of no advisory should be recorded as clean, and named for it alone; the judgement was ${JSON.stringify(clean)}, of ${JSON.stringify(run.record.outcome)}`];
     },
