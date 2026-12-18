@@ -643,7 +643,8 @@ order between them is settled before any of them is picked up.
 | R44a | What a drafted check may be judged by ([#286](https://github.com/mikev10/olympus/issues/286), [#67](https://github.com/mikev10/olympus/issues/67), [#72](https://github.com/mikev10/olympus/issues/72), [#66](https://github.com/mikev10/olympus/issues/66)) | M2 | P7, R19, R60 | — |
 | R44b | What the critic and the test drafter are told ([#103](https://github.com/mikev10/olympus/issues/103)) | M2 | R7, R8b, R19 | — |
 | R45 | Workspace repositories install ([#138](https://github.com/mikev10/olympus/issues/138)) | M2 | R34, R29 | — |
-| R46 | Release setup for the first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R35, R36b | — |
+| R46a | One package that can be published, and the workflow that publishes it ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R35, R36b | — |
+| R46b | The first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R46a | — |
 | R47 | Security scanning beyond TypeScript ([#120](https://github.com/mikev10/olympus/issues/120), [#97](https://github.com/mikev10/olympus/issues/97)) | M2 | R13a, R17, R29 | — |
 | R48 | Code-scanning alerts as a bug-fix intake source ([#50](https://github.com/mikev10/olympus/issues/50)) | M3 | R16, R22 | `docs/plan/R48-scan-alerts.md` |
 | R49 | The store authenticates its own history ([#96](https://github.com/mikev10/olympus/issues/96)) | M3 | R13a, R41 | — |
@@ -3205,7 +3206,7 @@ record says so.
 **Suggested order** after R36b: R38 and R39 first, because every merge pays
 for a paid run that an intermittent failure can turn red, and a test that
 passes by accident hides the failures the rest depend on. Then R40, R41,
-R42, R43, R44a, R44b, R45, R46, R47. The M3 units R48 to R51 wait for M2.
+R42, R43, R44a, R44b, R45, R46a, R46b, R47. The M3 units R48 to R51 wait for M2.
 
 ### R38 — Paid driver evidence that does not flake
 
@@ -3645,10 +3646,15 @@ this repository after it.
 **Why M2:** a refused workspace cannot use the line at all, and R36b's
 fresh-clone claim should not exclude them.
 
-### R46 — Release setup for the first v2 publish
+### R46a — One package that can be published, and the workflow that publishes it
 
 Issue [#115](https://github.com/mikev10/olympus/issues/115), which absorbed
-#54. The CLI still carries v1's version, `4.5.16`, the other packages are
+#54. R46 was one unit until A-R46-03 split it: its done-when held one clause
+true only before a version is written and two true only after a publish,
+which follows a merge, so no one pull request could mark it done truthfully.
+R46a is everything that is code. It writes no version and publishes nothing.
+
+The CLI still carries v1's version, `4.5.16`, the other packages are
 `@olympus-ai/*` at `0.0.0`, and the `@olympus-ai` npm scope belongs to
 someone else: an unrelated maintainer publishes `@olympus-ai/sdk` there, and
 no `@olympus-ai/*` name can be published by this project (A-R46-02). R35
@@ -3662,35 +3668,78 @@ delivered the build and a CI-tested local install, not the publish.
   `private`. The published manifest names no `@olympus-ai/*` dependency, and
   an assertion in CI fails when it does: a name in that scope would be
   resolved from a registry scope a third party controls.
-- **One version for every package** (A-R46-01). `olympus-ai` and every
-  `@olympus-ai/*` package carry the same version, starting at `5.0.0`, as
-  one fixed group in `.changeset/config.json`. Left as it is, the release
-  tool computes `olympus-ai@5.0.0` beside `@olympus-ai/*@0.1.0`.
-- **The pending changesets are made releasable first.** On `v2` at 0bfec26
+- **One version group** (A-R46-01). `olympus-ai` and every `@olympus-ai/*`
+  package are one fixed group in `.changeset/config.json`, so that when
+  R46b writes a version it writes the same one into all of them. Left as it
+  is, the release tool computes `olympus-ai@5.0.0` beside
+  `@olympus-ai/*@0.1.0`.
+- **The pending changesets are made releasable.** On `v2` at 0bfec26
   `changeset status` refuses them, so no version can be computed: a
   changeset names a private package beside a public one, and four name
   `@olympus-ai/cli`, which is not a package.
-- **Published from CI, on a tag the maintainer creates, with provenance.**
-  Nothing publishes on a push or a merge.
-- **A rehearsal before `5.0.0`.** `5.0.0-rc.0` is published first, under the
-  `rc` tag, installed from the registry into an empty directory, and driven
-  the way R35's test drives the packed tarballs. `5.0.0` follows only when
-  that passes. A published version can never be replaced, and `latest` for
-  `olympus-ai` stays on v1's `4.5.16` until `5.0.0` itself.
+- **A workflow that publishes from CI, on a tag the maintainer creates, with
+  provenance.** Nothing publishes on a push or a merge. After it publishes,
+  it installs that version from the registry into an empty directory and
+  drives it the way R35's test drives the packed tarballs. The workflow is
+  delivered here and first run by R46b: nothing can run it until a tag is
+  pushed.
+
+**Done when:** the registry entry for the packed install passes against the
+one tarball, with both executables started from its installed `bin`; the
+manifest assertion fails when an `@olympus-ai/*` dependency is put back; and
+`changeset status` exits 0.
+
+**Out of scope:** writing a version into any manifest, pushing a tag, and
+any publish (R46b); a release cadence; a scope of this project's own, and
+publishing any package for others to depend on.
+
+**Why M2:** a fresh clone is the only way to install v2 until R46b ships,
+and R46b cannot start without this.
+
+### R46b — The first v2 publish
+
+Issue [#115](https://github.com/mikev10/olympus/issues/115). The second
+half of R46 (A-R46-03): the steps that happen on `v2` and on npm, after
+R46a's code has been reviewed and merged. Every publish is made by R46a's
+workflow, from a commit on `v2`, on a tag the maintainer pushes.
+
+- **A rehearsal before `5.0.0`** (A-R46-01). `5.0.0-rc.0` is published
+  first, under the `rc` tag, installed from the registry into an empty
+  directory, and driven the way R35's test drives the packed tarballs.
+  `5.0.0` follows only when that passes. A published version can never be
+  replaced, and `latest` for `olympus-ai` stays on v1's `4.5.16` until
+  `5.0.0` itself.
+- **Each version reaches `v2` in a pull request of its own**, one for
+  `5.0.0-rc.0` and one for `5.0.0`, holding what the release tool writes
+  (the versions, the changelogs, the changesets it consumes) and nothing
+  written by hand. The maintainer merges it and pushes the tag. These come
+  before the unit's own pull request, because the workflow refuses a commit
+  that is not on `v2`.
+- **A fault the rehearsal finds is fixed before `5.0.0`**, in this unit
+  where the fix is to the release code, and the rehearsal is repeated as
+  `5.0.0-rc.1`. A fault anywhere else becomes an issue and holds `5.0.0`
+  until it is placed.
 - **After `5.0.0`:** `olympus-ai@"<=4.5.16"` is deprecated on npm with a
   message that matches v1's README banner, and the README, the release
   notes and the getting-started documents call the product Olympus 5. `v2`
   stays the branch and the planning name.
+- **The unit's own pull request comes last.** It holds the documents and
+  marks the unit done, when what the done-when says is already true.
 
-**Done when:** the registry entry for the packed install passes against the
-one tarball, with both executables started from its installed `bin`; the
-manifest assertion fails when an `@olympus-ai/*` dependency is put back;
-`changeset status` exits 0; `olympus-ai@5.0.0-rc.0`, installed from the
-registry into an empty directory, passes the same drive; and
-`olympus-ai@5.0.0` is `latest`, published by the workflow with provenance.
+**Needs the maintainer:** npm's trusted publishing configured for
+`olympus-ai` on npmjs.com before the rehearsal; each tag; the deprecation,
+which runs under the maintainer's npm account. The issue policy allows no
+open `bug` at a publish except those placed after it, and that is checked
+when each tag is asked for.
 
-**Out of scope:** a release cadence; a scope of this project's own, and
-publishing any package for others to depend on.
+**Done when:** `olympus-ai@5.0.0-rc.0` (or the last rehearsal, if one was
+repeated), installed from the registry into an empty directory, passes the
+drive; `olympus-ai@5.0.0` is `latest`, published by the workflow with
+provenance; `npm view olympus-ai@4.5.16 deprecated` prints the message; and
+the README and the getting-started documents say Olympus 5.
+
+**Out of scope:** a release cadence, and any version after `5.0.0`; a scope
+of this project's own, and publishing any package for others to depend on.
 
 **Why M2:** a fresh clone is the only way to install v2 until this ships.
 
@@ -5044,7 +5093,7 @@ operator's rule set covering less than it appears to.
 
 ### The order to daily use
 
-Set on 2026-11-28 (D-A-DU-01). "Daily use" is the first v2 publish, R46: a
+Set on 2026-11-28 (D-A-DU-01). "Daily use" is the first v2 publish, R46b: a
 person installs from npm, runs `init`, and uses the line on their own
 repository every day. Twenty-one M2 units were open on that date. Seventeen
 come before the publish and four after it. No milestone changes: this is an
@@ -5089,7 +5138,8 @@ table says so.
    asked; added on 2026-12-06, D-A-BL-12).
 4. **The first run, then the publish:** R64 (`init`), R90 (the example run
    grants planning; added on 2026-12-07, D-A-BL-15), R42 (getting-started
-   documents, written last so they describe what ships), R46 (the publish).
+   documents, written last so they describe what ships), R46a and R46b (the
+   publish; one unit, R46, until A-R46-03).
 
 **R84 is the next unit started** (set on 2026-12-06, D-A-BL-09). R45
 merged on 2026-12-06 and installs workspaces with pnpm 10; this repository's
