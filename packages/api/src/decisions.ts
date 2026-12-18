@@ -36,14 +36,7 @@ export async function recordDecision(site: DecisionSite, decision: DecisionCause
  * view opened, read, or refused changes no rate, report, or trace (I2).
  */
 export function isPreviewDecision(decision: DecisionCause): boolean {
-  switch (decision.cause) {
-    case 'preview-opened':
-    case 'preview-closed':
-    case 'preview-refused':
-      return true;
-    default:
-      return false;
-  }
+  return decision.cause === 'preview-opened' || decision.cause === 'preview-closed' || decision.cause === 'preview-refused';
 }
 
 /** Each problem's path and code; the message is not kept, because it can quote what the caller sent (D-P14-06). */

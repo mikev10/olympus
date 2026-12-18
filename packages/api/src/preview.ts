@@ -214,7 +214,7 @@ export class Previews {
   /** Forwards one read through the run's open view. */
   async read(runId: RunId, asked: ViewRead): Promise<ViewAnswer> {
     const entry = this.#entries.get(runId);
-    if (entry === undefined || entry.view === null || entry.stopped !== null) throw new PreviewClosed(`run ${runId} has no view open`);
+    if (entry?.view == null || entry.stopped !== null) throw new PreviewClosed(`run ${runId} has no view open`);
     let answer: ViewAnswer;
     try {
       answer = await entry.view.read(asked);

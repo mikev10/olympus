@@ -429,6 +429,23 @@ approves the merge reads them. The cost `create` prints counts every seat,
 and the security reviewer stays one seat. Neither the example policy nor the
 one `init` writes names a panel.
 
+A person deciding a gate can be let see the change running. A `preview` key
+names the command that serves it, with each argument written out, and the
+one port it listens on:
+
+```yaml
+preview: { serve: [node, server.mjs], port: 8080, readyWithinMs: 30000, maxOpenMs: 600000 }
+```
+
+The command runs as it is written here, without a shell, over the accepted
+change and whatever the runtime installed for it. `readyWithinMs` is how
+long it has to accept a connection, at most five minutes, and must be less
+than `maxOpenMs`, how long a view can stay open, at most one hour. A run is
+held to the grant in the policy it was admitted with, so adding the key does
+not open a run already created. Without the key no view opens. Neither the
+example policy nor the one `init` writes sets it. [Viewing a change at a
+gate](#viewing-a-change-at-a-gate) says how to open one.
+
 Every run is scanned by two security checks the manifest must pin, each with
 the scanner image the runtime declares for it:
 
@@ -881,6 +898,69 @@ submodule, which no run can be built over. This reports and gates nothing: no ru
 refused and no ceiling lowered by it. Without the flag the command says the
 security checks were not run.
 
+### Viewing a change at a gate
+
+Where the policy has a `preview` key, a run waiting for your approval can be
+opened and looked at. The view is part of the API and not of the command
+line. Every request takes the API's token in the `Authorization` header:
+
+```bash
+auth="Authorization: Bearer $FACTORY_API_TOKEN"
+run=http://127.0.0.1:7300/runs/<run id>
+curl --request POST --header "$auth" "$run/preview"               # open it
+curl --header "$auth" "$run/preview/"                             # read the page at /
+curl --header "$auth" "$run/preview/app.css?v=2"                  # read any other path
+curl --request DELETE --header "$auth" "$run/preview"             # close it
+```
+
+```powershell
+$auth = "Authorization: Bearer $env:FACTORY_API_TOKEN"
+$run = "http://127.0.0.1:7300/runs/<run id>"
+curl.exe --request POST --header $auth "$run/preview"             # open it
+curl.exe --header $auth "$run/preview/"                           # read the page at /
+curl.exe --header $auth "$run/preview/app.css?v=2"                # read any other path
+curl.exe --request DELETE --header $auth "$run/preview"           # close it
+```
+
+Opening starts a new sandbox over the tree the run's latest passing evidence
+names, after checking that the tree is still that one, and runs the policy's
+command in it. The tree is mounted read-only, so a server that must write
+beside its source has nowhere to; `/tmp` is writable. The sandbox has no
+network and publishes no port. The answer to the open says which change is
+shown (`diffSha256`) and when the view closes at the latest (`closesBy`).
+
+A run has one view at a time. It closes when you close it, when the gate is
+approved, when the run is cancelled, when `maxOpenMs` is up, when the sandbox
+stops, and when the host stops. Its sandbox goes with it.
+
+An open is refused, with the reason under `refusal.reason`, when the policy
+grants none (`not-granted`), the run is at no gate
+(`not-awaiting-approval`), no task has passed yet (`nothing-accepted`), the
+accepted tree is not what its evidence names (`tree-changed`), a view is
+already open (`already-open`), or nothing listened on the port in time
+(`never-listened`, with the exit code the command's start gave).
+
+What a view does not do:
+
+- It forwards `GET` and `HEAD` alone, with the path and the query. No body,
+  no header of yours, and no upgrade to a WebSocket reaches the server, so a
+  form cannot be sent and a login cannot be kept.
+- Of the server's headers an answer keeps only the content type and
+  encoding. A redirect shows its status and not where it points.
+- Every answer is marked so that a browser runs none of its scripts. A page
+  that is drawn by a script shows without it.
+- A browser does not send the token by itself. To look at a page in one, use
+  something that adds the header for this address and nothing else. A link
+  that begins with `/` leaves the view's path, and is not rewritten.
+- A read has ten seconds and an answer 10 MiB. Past either, the read answers
+  502 and hands on none of the body.
+
+Each view opened, closed, or refused is in the run's enforcement record, with
+who asked and how many reads it answered. What you see in a view is for your
+own judgement: nothing read through it is kept, and it changes no check,
+figure, or report. It is served by the change itself, so a page that says
+its tests pass is not evidence that they do.
+
 ### Hosted previews
 
 A host that builds a preview for each pull request, such as Vercel, may
@@ -894,6 +974,9 @@ project collaboration check did exactly this to the pull request of this
 project's own proof run. Adding the token's account to the team does not
 change it, and the identity is not configurable today.
 
+A [view at a gate](#viewing-a-change-at-a-gate) is not a hosted preview: it
+has no address of its own, runs no scripts in a browser, and takes no form.
+
 What works today, when you want to try a change before approving the merge
 at `integrate`:
 
@@ -906,7 +989,7 @@ at `integrate`:
 
 The preview host's own page on the check is the reference for what it
 allows; for Vercel, see "Troubleshoot project collaboration" in its
-documentation. Nothing in a run depends on a preview: the gate at
+documentation. Nothing in a run depends on a hosted preview: the gate at
 `integrate` waits for a person's approval whether or not one was built.
 
 ## Contributing

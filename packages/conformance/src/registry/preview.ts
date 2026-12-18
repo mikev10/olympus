@@ -419,7 +419,7 @@ export const PREVIEW_SANDBOX_MOUNTS_THE_TREE_READ_ONLY: LocalAssertion = runtime
       const [spec] = gate.asked.specs;
       const { treePath } = await api();
       const tree = treePath(gate.rig.workspaces, gate.rig.runId, await acceptedDiff(gate));
-      if (spec === undefined || spec.mounts.others.length !== 0 || spec.mounts.workspace.mode !== 'ro' || spec.mounts.workspace.source !== tree) {
+      if (spec?.mounts.others.length !== 0 || spec.mounts.workspace.mode !== 'ro' || spec.mounts.workspace.source !== tree) {
         throw new Error(`I1: the view's sandbox was asked for ${JSON.stringify(spec?.mounts)}, not the accepted tree read-only and nothing else`);
       }
       if (spec.egress.mode !== 'deny-all' || spec.egress.allow.length !== 0) throw new Error(`I1: the view's sandbox was asked for the egress ${JSON.stringify(spec.egress)}`);
