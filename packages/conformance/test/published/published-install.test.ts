@@ -1,5 +1,5 @@
 /**
- * The drive over a published version (R46). Not part of any suite: the
+ * The drive over a published version (R46a). Not part of any suite: the
  * release workflow runs it, after it publishes, under
  * `vitest.config.published.ts`, with the version in `RELEASE_VERSION`. A run
  * with no version fails; it never passes having installed nothing.

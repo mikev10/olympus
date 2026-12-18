@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 import { conformanceAliases } from './src/kit/paths.js';
 
 /**
- * The drive over a published version (R46), which the release workflow runs
+ * The drive over a published version (R46a), which the release workflow runs
  * after it publishes and nothing else runs: it installs from the registry.
  */
 export default defineConfig({

@@ -1,5 +1,5 @@
 /**
- * The one package the release publishes (R46, A-R46-02). The npm scope the
+ * The one package the release publishes (R46a, A-R46-02). The npm scope the
  * workspace packages are named under belongs to someone else, so none of
  * them can be published, and a published manifest that named one would have
  * every install resolve it from a scope a third party controls. So the CLI's

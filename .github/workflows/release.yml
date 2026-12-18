@@ -1,4 +1,4 @@
-# Publishes the one package (R46). It runs on a pushed tag and on nothing
+# Publishes the one package (R46a). It runs on a pushed tag and on nothing
 # else: no push to a branch, no merge, and no manual run publishes.
 #
 # A published version can never be replaced, so everything that can be

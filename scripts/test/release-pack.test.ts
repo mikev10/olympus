@@ -1,5 +1,5 @@
 /**
- * The one published manifest (R46, A-R46-02): what it is written from, and
+ * The one published manifest (R46a, A-R46-02): what it is written from, and
  * what the check on it refuses. The npm scope the workspace packages are
  * named under is a third party's, so a name in it must never be published.
  */

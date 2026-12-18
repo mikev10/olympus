@@ -1,7 +1,7 @@
 /**
  * The one supported way to run Olympus from a checkout (R35, #55): build every
  * released package to JavaScript, pack the one package the release publishes
- * (R46, `scripts/release-pack.ts`), and install that tarball into an empty
+ * (R46a, `scripts/release-pack.ts`), and install that tarball into an empty
  * directory. The result is what a user gets from the registry:
  * `node_modules/.bin/factory-host` and `node_modules/.bin/olympus-ai`, both
  * JavaScript, neither reaching back into the checkout.

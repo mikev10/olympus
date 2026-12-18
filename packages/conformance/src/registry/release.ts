@@ -2,11 +2,11 @@
  * `I9.packaged-host-runs` (R35, #55): the one supported way to run, tested as
  * a user runs it. `scripts/local-release.ts` builds every released package,
  * packs the one package the release publishes, which carries the others
- * (R46), and installs that tarball into an empty directory. Then, from that
+ * (R46a), and installs that tarball into an empty directory. Then, from that
  * install and nothing in the checkout:
  *
  * - the install holds no package in the workspace's scope beside the one
- *   package, and the manifest it installed names none (R46);
+ *   package, and the manifest it installed names none (R46a);
  * - both commands are the one package's own `bin`, and each names JavaScript
  *   the tarball holds;
  * - `factory-host`, started from its `bin` with nothing set, refuses with
@@ -179,7 +179,7 @@ const REGISTRY_TRIES = 10;
 const REGISTRY_WAIT_MS = 30_000;
 
 /**
- * The drive over a published version (R46): the one package, installed by
+ * The drive over a published version (R46a): the one package, installed by
  * name and exact version from the registry into an empty directory, with
  * nothing from the checkout in it. It must be the version asked for, and
  * the registry must hold a provenance statement for it.
@@ -381,11 +381,11 @@ export async function assertManifestCheckRefuses(): Promise<void> {
   }
 }
 
-/** R46: nothing in the workspace's scope reaches a published manifest. */
-export const R46_I5 = [
+/** R46a: nothing in the workspace's scope reaches a published manifest. */
+export const R46A_I5 = [
   runtime({
     id: 'I5.release-refuses-a-workspace-dependency',
-    title: "the release's manifest check, run by its command as the workflow runs it on the manifest read back out of the tarball, passes a manifest with exact third-party dependencies and refuses one that names a package in the workspace's scope under any dependency field or behind an alias, a range or a path, a scoped name of its own, or an install script; the npm scope is a third party's, so a name in it would be fetched from them (R46, A-R46-02)",
+    title: "the release's manifest check, run by its command as the workflow runs it on the manifest read back out of the tarball, passes a manifest with exact third-party dependencies and refuses one that names a package in the workspace's scope under any dependency field or behind an alias, a range or a path, a scoped name of its own, or an install script; the npm scope is a third party's, so a name in it would be fetched from them (R46a, A-R46-02)",
     run: assertManifestCheckRefuses,
   }),
 ];
