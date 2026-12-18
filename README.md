@@ -753,6 +753,27 @@ The other commands:
 | `telemetry <run id>...` | A finished run as OTLP/JSON traces and metrics, printed or sent to a collector. |
 | `readiness [--revision <rev>] [--manifest <path>] [--json]` | The autonomy ceiling the repository supports at a commit and what to fix to raise it, and with `--manifest`, whether each security check finishes inside its timeout (see Readiness). |
 
+`outcomes` also says where runs spend their time, under `flow`, per
+station. `timeInStation` is how long a finished run stood in a station:
+from entering it to entering the next, or, for the station it ended in, to
+the record that ended it (a cancellation, a halt, a park, the approval that
+passed it, or the close of a merged run's observation window), one sample
+per run, its median and 90th percentile with the sample size. A run parked
+or halted in a station counts there and not in the next. `waitingInStation`
+is the part of that time it stood at an exit waiting for a person to
+approve, from the request to the approval or to when the run left the
+station, and is shown beside it, never as a ratio. `inFlight` counts the
+unfinished runs by the station each last entered; an unfinished run is in
+no time figure. Each is read from the station entries in run state and the
+approval requests and grants in the decision record, on the runtime's
+clock. They are not pull request or review times on GitHub, which are not
+measured, and not a score: a station with a long time is where to look, not
+a verdict. A merged run still being observed, or a run whose state predates
+station entries, is counted (`unended`, `unrecorded`) rather than read as
+zero, and so is a run whose records cannot measure a station, such as a
+clock that stepped back or waiting longer than the time in the station
+(`unmeasured`).
+
 A run is built over the tree of `--base-commit` as git stores it, never over
 the working copy: nothing uncommitted, untracked, or ignored there (a `.env`,
 `node_modules/`, a build output) reaches a model, and uncommitted changes do
