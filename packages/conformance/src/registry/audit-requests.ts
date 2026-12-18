@@ -155,6 +155,9 @@ export interface Observation {
  * one's handshake ends the stand-in sees a reset it cannot tell from a client refusing the CA, since Node's client
  * refuses without an alert (D-R107-07).
  * Given a fault, it answers the requests the fault names with it, and those do not count as answers (R120).
+ * Every answer after the first is held for a moment, and then until no handshake is open. pnpm speaks HTTP/1.1 alone,
+ * and now and then opens a spare connection as it asks again; answered at once it exits before that handshake ends,
+ * which is the same reset. Held, the handshake ends, and one that fails is still named (D-R120-06).
  */
 const STAND_IN_SOURCE = `'use strict';
 const answers = JSON.parse(process.env.STAND_IN_ANSWERS);
@@ -164,6 +167,7 @@ function own(record, key) { return Object.prototype.hasOwnProperty.call(record, 
 const zlib = require('node:zlib');
 let answered = 0;
 let next = 0;
+let handshakes = 0;
 function log(event) { console.log('STAND-IN ' + JSON.stringify(event)); }
 const server = require('node:http2').createSecureServer({ allowHTTP1: true, key: process.env.STAND_IN_KEY, cert: process.env.STAND_IN_CERT }, function (q, s) {
   next += 1;
@@ -195,14 +199,20 @@ const server = require('node:http2').createSecureServer({ allowHTTP1: true, key:
     }
     const text = JSON.stringify(answer.body);
     headers['content-length'] = Buffer.byteLength(text);
-    log({ kind: 'answered', id: id, status: answer.status });
-    s.writeHead(answer.status, headers);
-    s.end(text);
-    if (!faulted && captured !== undefined) answered += 1;
+    const until = Date.now() + 5000;
+    function give() {
+      if (handshakes > 0 && Date.now() < until) { setTimeout(give, 10); return; }
+      log({ kind: 'answered', id: id, status: answer.status });
+      s.writeHead(answer.status, headers);
+      s.end(text);
+      if (!faulted && captured !== undefined) answered += 1;
+    }
+    if (id === 1) give(); else setTimeout(give, 250);
   });
 });
-server.on('connection', function () { log({ kind: 'connection' }); });
-server.on('tlsClientError', function (error) { log({ kind: 'tls-failed', reason: String(error.code || error.message) }); });
+server.on('connection', function () { handshakes += 1; log({ kind: 'connection' }); });
+server.on('secureConnection', function () { handshakes -= 1; });
+server.on('tlsClientError', function (error) { handshakes -= 1; log({ kind: 'tls-failed', reason: String(error.code || error.message) }); });
 // Node reports here a failed handshake, which tlsClientError has recorded, and a client hanging up, whose cut-short
 // request is already one that never completed; only bytes the HTTP parser refused (HPE_) are not a request.
 server.on('clientError', function (error, socket) { log({ kind: /^HPE_/.test(String(error.code)) ? 'client-error' : 'socket-error', reason: String(error.code || error.message) }); socket.destroy(); });
