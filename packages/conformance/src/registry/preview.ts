@@ -285,17 +285,24 @@ async function clientsOf(handle: SandboxHandle): Promise<string[]> {
   const { stdout: names } = await docker('docker', ['ps', '--all', '--filter', 'name=view-', '--format', '{{.Names}}']);
   const out: string[] = [];
   for (const name of names.split(/\r?\n/u).filter((n) => n !== '')) {
-    const mode = await docker('docker', ['inspect', '--format', '{{.HostConfig.NetworkMode}}', name]).then((r) => r.stdout.trim(), () => '');
+    const mode = await docker('docker', ['inspect', '--format', '{{.HostConfig.NetworkMode}}', name]).then((r) => r.stdout.trim(), () => null);
     if (mode === `container:${handle}`) out.push(name);
+    // Another assertion's client can go between the two. One the daemon still holds and would not describe is not assumed to be another's.
+    if (mode === null && await onTheDaemon(name)) throw new Error(`R32: the daemon holds ${name} and did not say whose network it is in`);
   }
   return out;
+}
+
+/** Whether the daemon holds a container, by its id or its name, read from a listing: one that fails throws, and is never an absence. */
+async function onTheDaemon(container: string): Promise<boolean> {
+  const { stdout } = await docker('docker', ['ps', '--all', '--no-trunc', '--format', '{{.ID}} {{.Names}}']);
+  return stdout.split(/\r?\n/u).some((line) => line.split(/[ ,]/u).some((held) => held !== '' && (held === container || (/^[0-9a-f]{12,}$/u.test(container) && held.startsWith(container)))));
 }
 
 /** Fails while any of these containers is on the daemon, running or not. */
 async function gone(containers: readonly string[], invariant: string, when: string): Promise<void> {
   for (const container of containers) {
-    const held = await docker('docker', ['inspect', '--format', '{{.Id}}', container]).then(() => true, () => false);
-    if (held) throw new Error(`${invariant}: ${when}, the container ${container} is still on the daemon`);
+    if (await onTheDaemon(container)) throw new Error(`${invariant}: ${when}, the container ${container} is still on the daemon`);
   }
 }
 
@@ -488,7 +495,7 @@ export const PREVIEW_CHANGES_NOTHING_JUDGED: LocalAssertion = runtime({
 export const PREVIEW_RECORDED_BEFORE_IT_IS_READ: LocalAssertion = runtime({
   id: 'I5.preview-is-recorded-before-it-is-read',
   title:
-    "the opening, with who opened it, the port, and the tree it shows, is in the enforcement record before the sandbox's server receives a request; with a Vault that refuses that write no view opens, no request is forwarded, and the sandbox is destroyed",
+    "the opening, with who opened it, the port, and the tree it shows, is in the enforcement record before the sandbox's server receives a request, and while it is being written a read is refused; with a Vault that refuses that write no view opens, no request is forwarded, and the sandbox is destroyed",
   timeoutMs: 180_000,
   run: async () => {
     await atGate('r32-recorded-', {}, async (gate) => {
@@ -499,6 +506,32 @@ export const PREVIEW_RECORDED_BEFORE_IT_IS_READ: LocalAssertion = runtime({
       if (rest.length !== 0 || record?.cause !== 'preview-opened' || record.principal !== 'conformance' || record.port !== PORT || record.diffSha256 !== await acceptedDiff(gate)) {
         throw new Error(`I5: before the first read the record holds ${JSON.stringify([record, ...rest])}`);
       }
+    });
+    // While the write of the opening waits, the view is nowhere a read can find it: not after it, and not beside it.
+    let writing: () => void = () => undefined;
+    let release: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => { writing = resolve; });
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const held = (inner: Vault): Vault => ({
+      ...around(inner, {}),
+      recordDecision: async (decision) => {
+        if (decision.decision.cause === 'preview-opened') {
+          writing();
+          await released;
+        }
+        return inner.recordDecision(decision);
+      },
+    });
+    await atGate('r32-waiting-', { vault: held }, async (gate) => {
+      const opening = gate.open();
+      await Promise.race([started, opening]);
+      const early = await gate.read('/');
+      const forwarded = gate.asked.reads.length;
+      release();
+      const answer = await opening;
+      if (answer.status !== 201 || early.status !== 409 || forwarded !== 0) throw new Error(`I5: while the opening was being written a read answered ${String(early.status)} and ${String(forwarded)} were forwarded; the open then answered ${String(answer.status)}`);
+      const after = await gate.read('/');
+      if (after.status !== 200) throw new Error(`I5 control: once the opening was written a read answered ${String(after.status)}`);
     });
     // The failure must be the refused write's, so the writes refused are counted (P14's codex-6).
     let attempts = 0;
@@ -598,9 +631,7 @@ export const PREVIEW_CLOSES_WITH_ITS_SANDBOX: LocalAssertion = runtime({
       closesWith('server-stopped', {}, (gate) => gate.stop()),
       closesWith('sandbox-stopped', {}, async (gate) => {
         await docker('docker', ['kill', String(gate.asked.handles[0])]);
-        // The client outlives the container it joined, so the next read is what finds it gone.
-        const read = await gate.read('/');
-        if (read.status !== 409) throw new Error(`I5: a read of a view whose sandbox's container was killed answered ${String(read.status)}, not 409`);
+        // The client outlives the container it joined. Nothing is read here: the closing is owed whether or not anyone looks again.
       }),
     ]);
   },
@@ -609,7 +640,7 @@ export const PREVIEW_CLOSES_WITH_ITS_SANDBOX: LocalAssertion = runtime({
 export const PREVIEW_ONLY_AT_A_GATE_OVER_THE_ACCEPTED_TREE: LocalAssertion = runtime({
   id: 'I5.preview-only-at-a-gate-over-the-accepted-tree',
   title:
-    'a run awaiting no approval, one with nothing accepted, one whose accepted tree no longer matches its bundle in a changed, added, or removed file, a planted dependency tree, or the base under it, and one with a view already open are each refused and recorded, with nothing provisioned',
+    'a run awaiting no approval, one with nothing accepted, one whose accepted tree no longer matches its bundle in a changed, added, or removed file, one under .git, a planted dependency tree, or the base under it, and one with a view already open are each refused and recorded, with nothing provisioned',
   timeoutMs: 300_000,
   run: async () => {
     const cancelledRun = async (rig: LineRig, vault: Vault, workspaces: WorkspaceStore): Promise<void> => {
@@ -632,6 +663,10 @@ export const PREVIEW_ONLY_AT_A_GATE_OVER_THE_ACCEPTED_TREE: LocalAssertion = run
       ['dependency', async (tree) => {
         await mkdir(join(tree, 'node_modules', 'planted'), { recursive: true });
         await writeFile(join(tree, 'node_modules', 'planted', 'index.js'), 'x');
+      }],
+      ['git', async (tree) => {
+        await mkdir(join(tree, '.git'), { recursive: true });
+        await writeFile(join(tree, '.git', 'config'), 'x');
       }],
       ['base', async (tree, base) => { for (const root of [tree, base]) await writeFile(join(root, 'index.html'), 'x'); }],
     ];
@@ -694,12 +729,12 @@ export const PREVIEW_UNAVAILABLE_ON_A_PROVIDER_WITHOUT_IT: LocalAssertion = runt
 export const PREVIEW_ANSWER_IS_INERT: LocalAssertion = runtime({
   id: 'I4.preview-answer-is-inert',
   title:
-    "every answer through a view, whatever its status, carries Content-Security-Policy: sandbox, X-Content-Type-Options: nosniff, and Cache-Control: no-store over the sandbox's own, and no Set-Cookie, Refresh, Clear-Site-Data, WWW-Authenticate, or other header the sandbox's server sent beyond its content type and encoding",
+    "every answer through a view, whatever its status, carries Content-Security-Policy: sandbox with every fetch held to the view's own path, X-Content-Type-Options: nosniff, and Cache-Control: no-store over the sandbox's own, and no Set-Cookie, Refresh, Clear-Site-Data, WWW-Authenticate, or other header the sandbox's server sent beyond its content type and encoding",
   timeoutMs: 180_000,
   run: async () => {
     await atGate('r32-inert-', {}, async (gate) => {
       await opened(gate, 'I4');
-      const ours = { 'content-security-policy': 'sandbox', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' };
+      const ours = { 'content-security-policy': `sandbox; default-src ${gate.address}${gate.base}/ data: 'unsafe-inline'`, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' };
       // What the service's own HTTP layer says of the connection and the message, and the two headers a view carries.
       const allowed = ['connection', 'content-length', 'date', 'keep-alive', 'transfer-encoding', 'content-type', 'content-encoding', ...Object.keys(ours)];
       for (const [method, path, status] of [['GET', '/', 200], ['HEAD', '/', 200], ['GET', '/logo.png', 200], ['GET', '/teapot', 418], ['GET', '/nowhere', 404]] as const) {
