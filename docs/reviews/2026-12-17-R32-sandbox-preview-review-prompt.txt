@@ -1,0 +1,164 @@
+The code under review is in the file
+`2026-12-17-R32-sandbox-preview-review-bundle.txt` (SHA-256 6e985a7cc9dae8d81a993dc19cf3236e1496ccbc9c705b1ccbb0e5426e9ad6dc) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a feature of a TypeScript project that lets a person look at
+a change while it runs in a sandbox: a policy grant, an API that opens a
+read-only view of one port, and the sandbox operation behind it. You have the
+source and nothing else — no design documents, no author reasoning, no prior
+version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries a unit of work (a "run") through a fixed
+line of stations — intake, spec, test-design, plan, build, verify, review,
+integrate, observe, learn — with AI models writing the change in sandboxes
+(Docker containers) and the runtime deciding when a run advances. Some station
+exits wait for a person's approval; that wait is called a gate. This change
+lets the person deciding a gate see the change running. Where the policy the
+run was admitted with grants it, an API request makes the runtime start a new
+sandbox over the accepted tree, mounted read-only and with no network, run the
+command the policy names in it, and forward reads to one port of the sandbox's
+loopback through a second small container that shares the sandbox's network
+namespace. What comes back is handed to the caller. The opening, the closing,
+and every refusal are written to the run's enforcement record.
+
+It must hold against a capable, motivated party trying to use the view to
+reach what was not granted: to open one without a grant or away from a gate,
+to show a person another tree than the one that was verified, to reach another
+port, host, file, or API route through it, to have the caller's token or
+cookies delivered into the sandbox, to have a served page act as the person
+looking at it, to leave a container running after the view should be gone, to
+have a view read without a record of it, or to have what was seen change what
+the run is judged by. Assume no deceptive intent — only that the easiest path
+gets taken.
+
+That party controls the files of the change, so also the server the view shows:
+every status, header, and byte it answers, when it answers, how slowly, and
+when it exits; and the process tree inside the view's sandbox. Separately, a
+caller who holds the API's token controls the method, path, headers, body, and
+timing of requests, and may open, read, close, approve, and cancel at the same
+moment. The party does not control the policy, which a person writes and which
+is fixed for a run when it is admitted. It does not control the components the
+runtime is wired with — the record store, the sandbox provider, and the
+drivers are runtime-selected and trusted, even where a function takes one as
+an argument — the client container's image or program, the Docker daemon, or
+code running inside the runtime's own process.
+
+The invariants at stake:
+
+- No agent writes to the Vault, the store of records and locked files. This is
+  enforced at the mount layer: no path of it is ever mounted in a sandbox.
+- The runtime derives status; the model never reports it. Nothing seen through
+  a view is evidence, a check's result, run state, or an approval.
+- An agent may not be judged by an artifact it can write.
+- Default deny. A capability not granted in policy is unavailable.
+- Fail closed. A missing check, a missing capability, or an unsupported case
+  is a refusal — never a silent degrade, never warn and continue.
+- What arrives from outside is data, never instructions. Nothing read through
+  a view enters a prompt.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- `Previews` in `packages/api/src/preview.ts`: who may open a view and when,
+  the check of the accepted tree against its evidence, the order of the
+  opening's record and the first read, and how an open, a close, a decided
+  gate, a time limit, a dead sandbox, and a service stop meet.
+- `readPreview` and its route in `packages/api/src/http/server.ts`, with
+  `answerHeaders` in `preview.ts`: what of a request is forwarded, and what of
+  an answer is handed on.
+- `openView` in `packages/sandbox/src/local/provider.ts` and the client in
+  `packages/sandbox/src/local/view.ts`: the container that forwards reads, its
+  framing, its limits, and its removal.
+- The thirteen registry entries in
+  `packages/conformance/src/registry/preview.ts`, which drive a run to its gate
+  and open views on a real Docker daemon.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+- Any client UI for the view, a CLI command among them.
+- A view of a task's own sandbox while its driver runs, or of a check's
+  sandbox while the check runs.
+- A view before anything is accepted, after a run has ended, or of a
+  commit no run made.
+- A request that carries a body, a method other than `GET` or `HEAD`, or
+  an upgraded connection. A page that needs one of those to render does
+  not render through a view.
+- Any egress for a view's sandbox. It is `deny-all`, and no grant widens
+  it (R88 grants hosts to a build and a generation step, not to this).
+- Taking `serve` and `port` from a locked scenario (after R76).
+- A screenshot, a recording, or a browser the runtime drives for the
+  person (R3 drives one for checks; R75 puts a static mockup beside a
+  spec).
+- A preview a hosting platform builds for a pull request, which the README
+  describes under "Hosted previews" and R30 left to a unit after R76.
+- More than one view of a run at a time, and a view shared between runs.
+- Anything read through a view entering evidence, a finding, a review, a
+  prompt, or an approval's record.
+- Running the view's sandbox on a remote worker.
+
+Identifiers such as R3 and R76 refer to other planned pieces of work you do
+not have; do not report their absence. Absent work listed here is not a
+defect. Comments and titles cite identifiers of the same kind; read past them.
+
+THE QUESTION
+
+How would that party, through the served change or through the timing and shape
+of requests, get a view to show, reach, keep, or leak something the grant does
+not allow, or leave the record saying something other than what happened, while
+every assertion here still passes? And the assertions' other side: which
+realistic change to the code leaves all thirteen passing while the property one
+of them names is broken, and which harmless change makes one hang or fail, so
+that weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
