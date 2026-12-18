@@ -4,7 +4,7 @@
  * dependency tree are escalated and never carried into the tree the checks
  * judge (D-R15-05), so a dependency tree is the install's, never the change's.
  */
-import { chmod, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SCAN_PROOF_DIR, SCAN_PROOF_FILE, SCAN_PROOF_FILES, SCAN_SET_ASIDE_DIR, STAND_IN_SECRET_SCANNER, STAND_IN_STATIC_ANALYSIS_SCANNER, type SecurityScanner } from '@olympus-ai/adapters';
@@ -591,6 +591,84 @@ test("a finding on a window's leading newline is reported at a line of the file"
   const { outcome } = await scanWith({ 'a.txt': 'x\n', 'z.dat': `${ZIP}${'a'.repeat(9_999 - ZIP.length)}${SECRET}\n` }, chunked(false, true));
   if (!outcome.ok) throw new Error(outcome.reason);
   expect(outcome.result.findings?.map((f) => `${f.location.path}:${String(f.location.line)}`)).toEqual(['z.dat:1']);
+});
+
+// R95, #376: a directory's mode governs a rename and an unlink in it on Linux, and no mode refuses root, so these run where it does.
+const MODES_GOVERN = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+/** Makes each of `dirs` under `tree` mode `mode`, deepest first. */
+async function modes(tree: string, dirs: readonly string[], mode: number): Promise<void> {
+  for (const dir of [...dirs].reverse()) await chmod(join(tree, ...dir.split('/')), mode);
+}
+
+test.skipIf(!MODES_GOVERN)('a directory the tree holds read-only is set aside in, moved from and removed in the copy, and the tree keeps its mode', async () => {
+  const tree = join(root, 'tree');
+  const dirs = ['locked', 'locked/node_modules', 'locked/node_modules/pkg'];
+  await mkdir(join(tree, 'locked', 'node_modules', 'pkg'), { recursive: true });
+  // The scanner's in-tree file is set aside by a rename, and a file its default rules hide is moved by one (R85).
+  await writeFile(join(tree, 'locked', '.gitleaksignore'), 'nothing\n');
+  await writeFile(join(tree, 'locked', 'node_modules', 'pkg', 'index.js'), `const t = '${SECRET}';\n`);
+  await modes(tree, dirs, 0o555);
+  try {
+    const { outcome } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+    if (!outcome.ok) throw new Error(outcome.reason);
+    expect(outcome.result.findings?.map((f) => f.location.path)).toEqual(['locked/node_modules/pkg/index.js']);
+    // The scratch directory is gone, and the person's tree is as it was.
+    expect(await readdir(root)).toEqual(['tree']);
+    expect((await stat(join(tree, 'locked'))).mode & 0o777).toBe(0o555);
+  } finally {
+    await chmod(join(tree, 'locked'), 0o755);
+    await modes(tree, dirs.slice(1), 0o755);
+  }
+});
+
+test.skipIf(!MODES_GOVERN)('a scratch directory an earlier scan left with a read-only directory in it is removed, and the scan runs', async () => {
+  const left = join(root, 'scratch', 'tree', 'locked');
+  await mkdir(left, { recursive: true });
+  await writeFile(join(left, 'a.txt'), 'x\n');
+  await chmod(left, 0o555);
+  try {
+    const { outcome } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+    if (!outcome.ok) throw new Error(outcome.reason);
+    expect(await readdir(root)).toEqual(['tree']);
+  } finally {
+    await chmod(left, 0o755).catch(() => undefined);
+  }
+});
+
+// R95 review, codex-1, gemini framing: a file of the tree the runtime cannot read stops the copy, which is a refusal naming it.
+test.skipIf(!MODES_GOVERN)('a file of the tree the runtime cannot read is a refusal naming it, before any sandbox, and the scratch directory is removed', async () => {
+  const tree = join(root, 'tree');
+  await mkdir(join(tree, 'src'), { recursive: true });
+  await writeFile(join(tree, 'src', 'sealed.txt'), `${SECRET}\n`);
+  await chmod(join(tree, 'src', 'sealed.txt'), 0o000);
+  try {
+    const { outcome, trees } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+    expect(outcome).toEqual({ ok: false, at: 'provision', reason: 'its copy of the tree could not be made at src/sealed.txt: EACCES' });
+    expect(trees).toEqual([]);
+    expect(await readdir(root)).toEqual(['tree']);
+  } finally {
+    await chmod(join(tree, 'src', 'sealed.txt'), 0o644);
+  }
+});
+
+// R95 review, gemini-4: the walk that makes the copy the runtime's never follows a link out of it.
+test.skipIf(process.platform === 'win32')('a link in the tree to a read-only directory outside it leaves that directory as it was', async () => {
+  const outside = join(root, 'outside');
+  await mkdir(outside, { recursive: true });
+  await writeFile(join(outside, 'kept.txt'), 'x\n');
+  await chmod(outside, 0o555);
+  const tree = join(root, 'tree');
+  await mkdir(tree, { recursive: true });
+  await symlink(outside, join(tree, 'out'));
+  try {
+    const { outcome } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+    if (!outcome.ok) throw new Error(outcome.reason);
+    expect((await stat(outside)).mode & 0o777).toBe(0o555);
+    expect(await readdir(outside)).toEqual(['kept.txt']);
+  } finally {
+    await chmod(outside, 0o755);
+  }
 });
 
 // R112: the scanner matches each read on its own, so a secret across a read's end is whole in neither read. A second reading covers each boundary.

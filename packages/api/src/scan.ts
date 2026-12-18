@@ -5,8 +5,8 @@
  * `verify`, and records the egress it returns.
  */
 import { constants } from 'node:fs';
-import { cp, lstat, mkdir, open, readdir, readlink, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, extname, join, relative, sep } from 'node:path';
+import { chmod, cp, lstat, mkdir, open, readdir, readlink, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { namesSourceInterpreter, SCAN_SET_ASIDE_DIR, SOURCE_EXTENSIONS, type ScannedSecret, type SecurityScanner } from '@olympus-ai/adapters';
 import type { CheckResult, Finding, SecurityCheckSpec } from '@olympus-ai/integrity';
 import type { EgressLog, ExecResult, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
@@ -51,6 +51,102 @@ function describe(error: unknown): string {
   return typeof error === 'string' ? error : 'unknown error';
 }
 
+/** An error's code where the file system gave one, which names no path of the host's, or else its message. */
+function codeOf(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') return error.code;
+  return describe(error);
+}
+
+/**
+ * A change to the copy that the file system refused (R95, #376): the path
+ * in the copy, from its root, and why. A scan returns it as a refusal and
+ * never throws it: a copy that could not be changed was not scanned as it
+ * must be (I5).
+ */
+class CopyRefused extends Error {
+  readonly reason: string;
+  constructor(tree: string, path: string, error: unknown) {
+    const name = relative(tree, path).split(sep).join('/');
+    const reason = `its copy of the tree could not be changed at ${name === '' ? '.' : name}: ${codeOf(error)}`;
+    super(reason);
+    this.reason = reason;
+  }
+}
+
+/**
+ * Why the copy of `tree` could not be made (R95 review, codex-1): the path
+ * the file system refused, from the tree's root, where it named one inside
+ * the tree, and its code. A file or directory the runtime cannot read stops
+ * the copy, and the scan cannot show what it holds (I5).
+ */
+function notCopied(tree: string, error: unknown): string {
+  const path = typeof error === 'object' && error !== null && 'path' in error && typeof error.path === 'string' ? relative(tree, error.path) : undefined;
+  const inside = path !== undefined && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+  const name = inside ? path.split(sep).join('/') : undefined;
+  return `its copy of the tree could not be made${name === undefined ? '' : ` at ${name === '' ? '.' : name}`}: ${codeOf(error)}`;
+}
+
+/** Makes one change to the copy at `tree`, at `path`, or throws `CopyRefused` naming it. */
+async function changing<T>(tree: string, path: string, change: () => Promise<T>): Promise<T> {
+  try {
+    return await change();
+  } catch (error) {
+    throw new CopyRefused(tree, path, error);
+  }
+}
+
+/** The owner's read, write and search bits, which a rename, a write and an unlink in a directory need. */
+const OWNED = 0o700;
+
+/**
+ * Gives the owner read, write and search on every directory under `root`,
+ * itself included, never following a link (R95, D-R95-02). `fs.cp` gives
+ * a directory of the copy the mode of the tree's own, so a directory the
+ * tree holds read-only is read-only in the copy, and the runtime could not
+ * set aside, move, or write anything in it, nor remove it after. A file's
+ * mode is left: a rename or an unlink is governed by its directory's. The
+ * scanner reads the copy through a read-only mount, so the bit changes
+ * nothing it sees. With `strict`, a directory whose mode cannot be set is
+ * `CopyRefused`; without it, it is passed over, for a removal to report.
+ */
+async function ownDirectories(root: string, strict: boolean): Promise<void> {
+  const visit = async (dir: string): Promise<void> => {
+    const { mode } = await lstat(dir);
+    if ((mode & OWNED) !== OWNED) {
+      try {
+        await changing(root, dir, () => chmod(dir, (mode & 0o7777) | OWNED));
+      } catch (error) {
+        if (strict) throw error;
+        return;
+      }
+    }
+    for (const entry of await readdir(dir, { withFileTypes: true })) if (entry.isDirectory()) await visit(join(dir, entry.name));
+  };
+  await visit(root);
+}
+
+/**
+ * Removes a scan's scratch directory whatever the modes inside it (R95): a
+ * removal refused is tried again once every directory under it is the
+ * runtime's to change. One still refused is thrown, naming the directory: a
+ * removal that fails is not silent, and the scan has no outcome to return
+ * in its place.
+ */
+async function removeScratch(dir: string): Promise<void> {
+  try {
+    await rm(dir, { recursive: true, force: true });
+    return;
+  } catch {
+    // A directory under it the runtime cannot change, such as one an earlier scan copied read-only: made the runtime's below.
+  }
+  try {
+    await ownDirectories(dir, false);
+    await rm(dir, { recursive: true, force: true });
+  } catch (error) {
+    throw new Error(`scan: the scratch directory ${dir} could not be removed: ${codeOf(error)}`, { cause: error });
+  }
+}
+
 /** What an entry the scanner would read as its own configuration is renamed to in the copy. */
 export const SET_ASIDE_SUFFIX = '.scan-set-aside';
 
@@ -72,7 +168,8 @@ async function setAsideNamed(root: string, names: readonly string[]): Promise<st
       let path = join(dir, entry.name);
       if (wanted.has(entry.name.toLowerCase())) {
         if (present.has(`${entry.name}${SET_ASIDE_SUFFIX}`.toLowerCase())) return path;
-        await rename(path, `${path}${SET_ASIDE_SUFFIX}`);
+        const from = path;
+        await changing(root, from, () => rename(from, `${from}${SET_ASIDE_SUFFIX}`));
         path = `${path}${SET_ASIDE_SUFFIX}`;
       }
       if (entry.isDirectory()) {
@@ -261,7 +358,8 @@ async function windowsOf(tree: string, name: string, read: number): Promise<Arra
       if (filled === 0 && windows.length > 0) break;
       const window = `${name}.${numbered(windows.length)}`;
       const bytes = buffer.subarray(0, filled);
-      await writeFile(join(tree, ...window.split('/')), Buffer.concat([Buffer.from('\n'), bytes]), { flag: 'wx' });
+      const to = join(tree, ...window.split('/'));
+      await changing(tree, to, () => writeFile(to, Buffer.concat([Buffer.from('\n'), bytes]), { flag: 'wx' }));
       windows.push([window, newlines]);
       newlines += bytes.reduce((count, byte) => count + (byte === 0x0a ? 1 : 0), 0);
       if (filled < buffer.length) break;
@@ -315,8 +413,10 @@ async function piecesOf(tree: string, name: string, step: number, read: number, 
         counted += bytes.length;
       }
       const piece = next();
-      await mkdir(dirname(join(tree, ...piece.split('/'))), { recursive: true });
-      await writeFile(join(tree, ...piece.split('/')), Buffer.concat([Buffer.from('\n'), await bytesAt(start, Math.min(size, start + read - 1) - start)]), { flag: 'wx' });
+      const to = join(tree, ...piece.split('/'));
+      const bytes = await bytesAt(start, Math.min(size, start + read - 1) - start);
+      await changing(tree, dirname(to), () => mkdir(dirname(to), { recursive: true }));
+      await changing(tree, to, () => writeFile(to, Buffer.concat([Buffer.from('\n'), bytes]), { flag: 'wx' }));
       pieces.push([piece, newlines]);
     }
     return pieces;
@@ -509,8 +609,9 @@ async function proveEveryPath(runs: Runs, options: Pick<ScanOptions, 'scratch' |
   const links = (await entriesOf(scratch.tree)).filter((entry) => entry.link);
   for (const [index, link] of links.entries()) {
     const name = `${SCAN_SET_ASIDE_DIR}/link-${numbered(index)}`;
-    await mkdir(at(SCAN_SET_ASIDE_DIR), { recursive: true });
-    await writeFile(at(name), await readlink(at(link.path), { encoding: 'buffer' }), { flag: 'wx' });
+    await changing(scratch.tree, at(SCAN_SET_ASIDE_DIR), () => mkdir(at(SCAN_SET_ASIDE_DIR), { recursive: true }));
+    const text = await readlink(at(link.path), { encoding: 'buffer' });
+    await changing(scratch.tree, at(name), () => writeFile(at(name), text, { flag: 'wx' }));
     placed.set(name, readWhole(link.path));
   }
   let held = (await entriesOf(scratch.tree)).filter((entry) => !entry.link).map((entry) => entry.path);
@@ -522,8 +623,8 @@ async function proveEveryPath(runs: Runs, options: Pick<ScanOptions, 'scratch' |
   const moved: string[] = [];
   for (const [index, path] of hidden.entries()) {
     const name = `${SCAN_SET_ASIDE_DIR}/${numbered(index)}`;
-    await mkdir(at(SCAN_SET_ASIDE_DIR), { recursive: true });
-    await rename(at(path), at(name));
+    await changing(scratch.tree, at(SCAN_SET_ASIDE_DIR), () => mkdir(at(SCAN_SET_ASIDE_DIR), { recursive: true }));
+    await changing(scratch.tree, at(path), () => rename(at(path), at(name)));
     placed.set(name, placed.get(path) ?? readWhole(path));
     placed.delete(path);
     moved.push(name);
@@ -735,11 +836,17 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
   const rules = check.config ?? scanner.defaultConfig;
   // Admission refuses a check with no rules for a scanner that has none of its own.
   if (rules === null) throw new Error(`scan: ${check.kind} check ${check.id} pins no rules, and its scanner has none of its own`);
-  await rm(scratch.dir, { recursive: true, force: true });
+  await removeScratch(scratch.dir);
   await mkdir(scratch.config, { recursive: true });
   const runs = new Runs(options);
   try {
-    await copyScanned(options.tree, scratch.tree, options.installed);
+    try {
+      await copyScanned(options.tree, scratch.tree, options.installed);
+    } catch (error) {
+      return runs.refuse(notCopied(options.tree, error));
+    }
+    // Before anything in the copy is moved: a directory the tree holds read-only is copied read-only (R95).
+    await ownDirectories(scratch.tree, true);
     const clash = await setAsideNamed(scratch.tree, scanner.inTreeConfig);
     if (clash !== undefined) {
       const name = relative(scratch.tree, clash).replace(/\\/g, '/');
@@ -749,7 +856,7 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
     const held = proof === null ? undefined : await rootClash(scratch.tree, [...proof.files, SCAN_SET_ASIDE_DIR]);
     if (held !== undefined) return runs.refuse(`its copy of the tree could not hold the runtime's ${held}: the tree already holds one`);
     // After the tree's own were set aside, so each is the only file of its name the scanner reads.
-    for (const own of scanner.ownInTree) await writeFile(join(scratch.tree, own.name), own.text, { flag: 'wx' });
+    for (const file of scanner.ownInTree) await changing(scratch.tree, join(scratch.tree, file.name), () => writeFile(join(scratch.tree, file.name), file.text, { flag: 'wx' }));
     // Before anything of the runtime's is moved in the copy: source is the tree's.
     const source = scanner.scanned === null ? [] : await sourceIn(scratch.tree);
     let placed: ReadonlyMap<string, Placed> = new Map();
@@ -802,8 +909,11 @@ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
     }
     const mapped = ownFindings(findings, placed);
     return { ok: true, result: resultOf(check, ran, mapped), egress: runs.egress };
+  } catch (error) {
+    if (error instanceof CopyRefused) return runs.refuse(error.reason);
+    throw error;
   } finally {
-    await rm(scratch.dir, { recursive: true, force: true });
+    await removeScratch(scratch.dir);
   }
 }
 
@@ -840,7 +950,7 @@ export async function scanNames(options: Omit<ScanOptions, 'tree' | 'installed'>
   const rules = check.config ?? scanner.defaultConfig;
   // Admission refuses a check with no rules for a scanner that has none of its own.
   if (rules === null) throw new Error(`scan: ${check.kind} check ${check.id} pins no rules, and its scanner has none of its own`);
-  await rm(scratch.dir, { recursive: true, force: true });
+  await removeScratch(scratch.dir);
   await mkdir(scratch.config, { recursive: true });
   const runs = new Runs(options);
   try {
@@ -859,7 +969,10 @@ export async function scanNames(options: Omit<ScanOptions, 'tree' | 'installed'>
     const secrets = completed && scanner.parse(pass.exec.stdout) !== undefined ? read(pass.exec.stdout) : undefined;
     if (secrets === undefined) return runs.refuse('the scanner wrote no report of the changed paths the runtime could read');
     return { ok: true, secrets, egress: runs.egress };
+  } catch (error) {
+    if (error instanceof CopyRefused) return runs.refuse(error.reason);
+    throw error;
   } finally {
-    await rm(scratch.dir, { recursive: true, force: true });
+    await removeScratch(scratch.dir);
   }
 }
