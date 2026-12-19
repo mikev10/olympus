@@ -33,7 +33,7 @@
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -153,6 +153,20 @@ const ONE_PACKAGE = 'olympus-ai';
 /** The directory an install would hold a package of the workspace's scope in, were one fetched by name. */
 const SCOPE_DIRECTORY = '@olympus-ai/'.slice(0, -1);
 
+/**
+ * What five carried packages ship beside their code and find by path from it.
+ * Written out here and not read from their manifests: a directory dropped
+ * from a package's `files` is dropped from the tarball without a word, and
+ * nothing the drive below starts reads these (review: codex-5, gemini-7).
+ */
+const SHIPPED_BESIDE_CODE: ReadonlyArray<readonly [string, string]> = [
+  ['api', 'rubrics'],
+  ['api', 'setup'],
+  ['compiler', 'roles'],
+  ['driver-claude-code', 'image'],
+  ['driver-codex', 'image'],
+];
+
 /** npm, which on Windows is a `.cmd` shim only a shell starts. No argument here carries a shell character. */
 function npm(args: readonly string[], cwd: string, timeoutMs: number): Promise<Ran> {
   return process.platform === 'win32'
@@ -224,6 +238,10 @@ async function drivePackagedInstall(root: string, dir: string, install: string):
     if (existsSync(join(install, 'node_modules', SCOPE_DIRECTORY))) throw new Error(`I9: the install holds node_modules/${SCOPE_DIRECTORY}, so a workspace package was installed beside the one package`);
     const checked = await run(process.execPath, [join(root, 'scripts', 'release-pack.ts'), '--check-manifest', join(install, 'node_modules', ONE_PACKAGE, 'package.json')], { cwd: root, timeoutMs: 60_000 });
     if (checked.code !== 0) throw new Error(`I9: the installed manifest is not one the release may publish\n${checked.stderr}`);
+    for (const [name, directory] of SHIPPED_BESIDE_CODE) {
+      const shipped = join(install, 'node_modules', ONE_PACKAGE, 'dist', 'node_modules', SCOPE_DIRECTORY, name, directory);
+      if (!existsSync(shipped) || readdirSync(shipped).length === 0) throw new Error(`I9: the install holds no ${directory} for ${name}, which that package ships beside its code and reads from there`);
+    }
     const hostBin = installedBin(install, ONE_PACKAGE, 'factory-host');
     const cliBin = installedBin(install, ONE_PACKAGE, ONE_PACKAGE);
     if (hostBin.startsWith(root) || cliBin.startsWith(root)) throw new Error('I9: an installed bin resolves into the checkout');
@@ -352,6 +370,11 @@ const UNPUBLISHABLE: ReadonlyArray<{ readonly what: string; readonly change: Rec
   { what: 'a path', change: { dependencies: { yaml: 'file:../yaml' } }, says: 'not one exact version' },
   { what: 'a scoped name for the package itself', change: { name: '@olympus-ai/api' }, says: 'only an unscoped name' },
   { what: 'an install script', change: { scripts: { postinstall: 'node x.js' } }, says: 'scripts' },
+  // npm builds a binding.gyp at a package's root on install, with no script asking, and packs whatever main names (review: codex-2, gemini-2).
+  { what: 'a main outside its build', change: { main: './binding.gyp' }, says: 'not a file under ./dist/' },
+  { what: 'a command outside its build', change: { bin: { [ONE_PACKAGE]: './install.js' } }, says: 'not a file under ./dist/' },
+  { what: 'a field that asks npm for a native build', change: { gypfile: true }, says: 'gypfile' },
+  { what: 'files beyond its build', change: { files: ['dist', 'binding.gyp'] }, says: 'files' },
 ];
 
 /**
