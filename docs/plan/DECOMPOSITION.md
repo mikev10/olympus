@@ -6253,9 +6253,18 @@ What the unit delivers:
 
 - `readiness` reports the paths `create` would refuse, from the same walk
   and the same names, and its result says a run on this commit will be
-  refused. Whether that is a probe's outcome, a lower ceiling, or a line of
-  its own in the report is decided at start against the report's contract;
-  a change to a contract file is an amendment first.
+  refused. The paths are a field of their own on `ReadinessReport`
+  (A-R105-01): sorted, walked with `isDependencyTree` over the scan's copy
+  before anything is removed from it, and empty when the commit holds no
+  such directory or link. The names are `create`'s, every supported
+  stack's in any case, and not the shorter list of the installers the host
+  runs. Where the field is not empty, the first line `renderReport` prints
+  and the report's summary say a run on this commit will be refused, and
+  name the paths.
+- The ceiling is derived as it is today, and the field lowers nothing. A
+  ceiling says which level the repository supports, `create` refuses such a
+  commit at every level, and L0 is the lowest a ceiling can say, so a
+  lowered ceiling would read as "an L0 run is fine" when none is admitted.
 - An assertion that fails when the report is removed, and one that holds
   the two lists equal for the same commit.
 
@@ -6267,6 +6276,23 @@ owns.
 
 **Why M2, and after the publish:** nothing unsafe follows. The refusal at
 `create` names every path and the README says `readiness` does not refuse.
+
+**Gate paths:** `packages/readiness/src/types.ts`, for the field, and
+`packages/conformance/`, for the assertion that holds the two lists equal
+(A-R105-01). The first is not a contract file: R43 changed it the same way
+(A-R43-01).
+
+**Done when:** `pnpm --filter @olympus-ai/readiness test` holds a scan of a
+commit with `node_modules/`, `pkg/.venv/` and a link named `__pycache__`,
+whose report names all three, sorted, and whose rendered first line says a
+run will be refused, and the test fails when the field is removed; a
+conformance entry scans one commit and runs `create` on it, and holds the
+report's paths equal to the paths in `create`'s `dependency-tree` refusal,
+with a tree named for a stack whose installer the host does not run among
+them; a commit with no such tree reports none, and its report is otherwise
+byte for byte what `v2` produced before the unit; every package change has a
+changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.
 
 ### The backlog after R42 and R87: five issues no unit named
 
