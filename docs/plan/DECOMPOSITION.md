@@ -6257,9 +6257,18 @@ What the unit delivers:
 
 - `readiness` reports the paths `create` would refuse, from the same walk
   and the same names, and its result says a run on this commit will be
-  refused. Whether that is a probe's outcome, a lower ceiling, or a line of
-  its own in the report is decided at start against the report's contract;
-  a change to a contract file is an amendment first.
+  refused. The paths are a field of their own on `ReadinessReport`
+  (A-R105-01): sorted, walked with `isDependencyTree` over the scan's copy
+  before anything is removed from it, and empty when the commit holds no
+  such directory or link. The names are `create`'s, every supported
+  stack's in any case, and not the shorter list of the installers the host
+  runs. Where the field is not empty, the first line `renderReport` prints
+  and the report's summary say a run on this commit will be refused, and
+  name the paths.
+- The ceiling is derived as it is today, and the field lowers nothing. A
+  ceiling says which level the repository supports, `create` refuses such a
+  commit at every level, and L0 is the lowest a ceiling can say, so a
+  lowered ceiling would read as "an L0 run is fine" when none is admitted.
 - An assertion that fails when the report is removed, and one that holds
   the two lists equal for the same commit.
 
@@ -6271,6 +6280,23 @@ owns.
 
 **Why M2, and after the publish:** nothing unsafe follows. The refusal at
 `create` names every path and the README says `readiness` does not refuse.
+
+**Gate paths:** `packages/readiness/src/types.ts`, for the field, and
+`packages/conformance/`, for the assertion that holds the two lists equal
+(A-R105-01). The first is not a contract file: R43 changed it the same way
+(A-R43-01).
+
+**Done when:** `pnpm --filter @olympus-ai/readiness test` holds a scan of a
+commit with `node_modules/`, `pkg/.venv/` and a link named `__pycache__`,
+whose report names all three, sorted, and whose rendered first line says a
+run will be refused, and the test fails when the field is removed; a
+conformance entry scans one commit and runs `create` on it, and holds the
+report's paths equal to the paths in `create`'s `dependency-tree` refusal,
+with a tree named for a stack whose installer the host does not run among
+them; a commit with no such tree reports none, and its report is otherwise
+byte for byte what `v2` produced before the unit; every package change has a
+changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.
 
 ### The backlog after R42 and R87: five issues no unit named
 
@@ -6619,20 +6645,34 @@ where the second case bites.
 What the unit delivers:
 
 - One cutoff for each change, shared by the plan's reading, by what
-  `outcomes` counts for the window, and by the close. The route is decided
-  at start, and at least two are weighed: the walk's read, judgement,
-  writes and close for one change are made serial with the delivery of a
-  signal; or the reading names the cutoff it was made at, and the count and
-  the close are held to that cutoff and not to the time the close was
-  written.
+  `outcomes` counts for the window, and by the close. The reading names
+  the cutoff it was made at (A-R110-01): every record of one reading and
+  the close carry the same cutoff, the runtime's time and the head the
+  walk read. The walk's read of the store and its stamp of the cutoff run
+  inside the intake's serial queue, so no delivery is recorded at or
+  before the cutoff after the walk has read. `outcomes` counts for the
+  window what the cutoff admits, and not what was recorded before the
+  close was written.
 - A reading a failed write left part-done is completed as one reading:
   every entry judged on the evidence as of one cutoff, or the reading
   refused and the window left open. It is never finished from newer
-  evidence beside entries judged on older.
+  evidence beside entries judged on older. The retry reads the cutoff the
+  written entries carry and judges the absent ones on the evidence as of
+  it: check runs the provider reports completed by that time on first
+  parents up to that head, superseded runs included, and deploy signals
+  recorded by that time. Where that evidence cannot be read, or a written
+  entry carries no cutoff because it was written before this unit, the
+  reading is refused and the window stays open.
 - The store stays append-only. A written `plan-signal` is never rewritten.
-  If the route needs a reader to tell a superseded reading from the current
-  one, that is a field on a record in `packages/vault/src/types.ts` and a
-  contract amendment first.
+- **Contract amendment, landed in this unit's pull request (A-R110-01):**
+  `cutoff?: { at: string; head: string }` on both `plan-signal` variants,
+  on `rollback-condition-met` and on `window-closed`, in
+  `packages/vault/src/types.ts`. The runtime writes it on every such
+  record from this unit on, and it is absent only on a record written
+  before. A `window-closed` record with no cutoff is counted as it is
+  today, by the time it was written. No other field and no other record
+  changes, and no reader of `plan-signal` has to tell one reading from
+  another.
 - An assertion that delivers a newer failure between a failed write and the
   retry, and one that changes what the provider reports between the two,
   each showing the completed reading is one reading; and one that holds a
@@ -6655,12 +6695,15 @@ still recorded from the later evidence, and every record carries its own
 time, so the store shows what happened. What is wrong is that one reading
 can disagree with itself.
 
-**Gate paths:** `packages/conformance/`, for the assertions. A change to
-`packages/vault/src/types.ts` is made only by the amendment named above.
+**Gate paths:** `packages/conformance/`, for the assertions, and
+`packages/vault/src/types.ts`, for the one field A-R110-01 names and
+nothing else.
 
 **Done when:** the three assertions above pass on the real walk over a real
 checkout, each failing when its handling is deleted; `outcomes` counts for
-a closed window exactly the signals the cutoff admits; R8b's and R30's
+a closed window exactly the signals the cutoff admits; a part-done reading
+whose written entries carry no cutoff is refused with its window left
+open; R8b's and R30's
 assertions pass unloosened; every package change has a changeset; and
 `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.
 
