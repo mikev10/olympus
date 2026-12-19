@@ -171,20 +171,21 @@ function carriedAt(name: string): string {
  * every carried package, and the third-party dependencies of all of them.
  * A carried package that depends on a scoped one not carried, two packages
  * that want different versions of one name, or two that name the same
- * command, each refuse. So does a carried package at another version than
- * the CLI's, and a version other than `options.version` where one is given:
- * packing runs each package's own scripts, so what was packed is compared
- * with what the tag was checked against, after the packing.
+ * command, each refuse. Where `options.version` is given, so does any
+ * package, the CLI or a carried one, packed at another version: packing runs
+ * each package's own scripts, so what was packed is compared with what the
+ * tag was checked against, after the packing. A pack that is not a release
+ * is given none, and the workspace's packages need not agree before the
+ * first release writes their versions.
  */
 export function publishedManifest(cli: PackedManifest, carried: readonly PackedManifest[], options: { readonly repository?: string; readonly version?: string } = {}): Record<string, unknown> & { readonly bin: Readonly<Record<string, string>> } {
   const { repository } = options;
-  if (options.version !== undefined && cli.version !== options.version) throw new Error(`release: ${cli.name} was packed at ${cli.version}, and ${options.version} was asked for`);
   const names = new Set([cli.name, ...carried.map((p) => p.name)]);
   const dependencies: Record<string, string> = {};
   const bin: Record<string, string> = {};
   for (const pkg of [cli, ...carried]) {
     if (pkg !== cli && !pkg.name.startsWith(SCOPE)) throw new Error(`release: ${pkg.name} is not in the workspace's scope, so it has no place to be carried`);
-    if (pkg.version !== cli.version) throw new Error(`release: ${pkg.name} is at ${pkg.version} and the one package at ${cli.version}; every package carries one version`);
+    if (options.version !== undefined && pkg.version !== options.version) throw new Error(`release: ${pkg.name} was packed at ${pkg.version}, and ${options.version} was asked for`);
     for (const [dependency, spec] of Object.entries(pkg.dependencies)) {
       if (dependency.startsWith(SCOPE)) {
         if (!names.has(dependency)) throw new Error(`release: ${pkg.name} depends on ${dependency}, which is not a released package and would not be in the tarball`);

@@ -38,8 +38,13 @@ describe('publishedManifest', () => {
   });
 
   // review: codex-4. The version that is published is the one the tag was checked against, in every package.
-  test('refuses a carried package at another version than the one published', () => {
-    expect(() => publishedManifest(cli, [api, { ...core, version: '5.0.1' }])).toThrow(/core is at 5\.0\.1 and the one package at 5\.0\.0/u);
+  test('refuses a carried package packed at another version than the one it was asked to publish', () => {
+    expect(() => publishedManifest(cli, [api, { ...core, version: '5.0.1' }], { version: '5.0.0' })).toThrow(/core was packed at 5\.0\.1, and 5\.0\.0 was asked for/u);
+  });
+
+  test('a pack that is not a release is asked for no version, and holds its packages to none', () => {
+    expect(publishedManifest(cli, [api, { ...core, version: '0.0.0' }]).version).toBe('5.0.0');
+    expect(publishedManifest(cli, [api, core], { version: '5.0.0' }).version).toBe('5.0.0');
   });
 
   test('refuses a packed version that is not the one it was asked to publish', () => {
