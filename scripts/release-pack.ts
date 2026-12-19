@@ -14,7 +14,7 @@
  * - `npm pack` makes one tarball, which is then unpacked again and checked:
  *   the manifest it holds, and that it holds every file that was staged.
  *
- *     node scripts/release-pack.ts <directory> [--repository <url>]
+ *     node scripts/release-pack.ts <directory> [--repository <url>] [--version <version>]
  *     node scripts/release-pack.ts --check-manifest <package.json>
  *     node scripts/release-pack.ts --check-tag <tag>
  *
@@ -22,6 +22,7 @@
  * tarball this makes.
  */
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,12 +82,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** The fields of the CLI's packed manifest the published one keeps. Everything else is written here or left out. */
+const KEPT_FIELDS = ['name', 'version', 'description', 'license', 'type', 'main', 'types', 'sideEffects', 'engines'];
+
+/** Every field a published manifest may have: the kept ones, and the four this script writes. */
+const WRITTEN_FIELDS = new Set([...KEPT_FIELDS, 'bin', 'files', 'repository', 'dependencies']);
+
+/** A file of the package's own build: under `dist`, and not climbing out of it. */
+function insideDist(path: unknown): path is string {
+  return typeof path === 'string' && path.startsWith('./dist/') && !path.split(/[\\/]/u).includes('..');
+}
+
 /**
  * What a published manifest must be, checked on the manifest read back out
  * of the tarball. A name in the workspace's scope, in any dependency field
  * or behind an alias, is refused: it would be fetched from a scope this
  * project does not own. So is anything this script does not write: a second
- * kind of dependency, a range, a script that would run on install.
+ * kind of dependency, a range, a script that would run on install, any other
+ * field, and a `main`, `types` or command outside `dist`. npm packs the file
+ * `main` or a command names whatever `files` says, and builds a `binding.gyp`
+ * at a package's root on install with no script asking it to.
  */
 export function assertPublishedManifest(manifest: unknown): void {
   if (!isRecord(manifest)) throw new Error('release: the published manifest is not an object');
@@ -98,10 +113,22 @@ export function assertPublishedManifest(manifest: unknown): void {
   for (const field of OTHER_DEPENDENCY_FIELDS) {
     if (manifest[field] !== undefined) throw new Error(`release: the published manifest has ${field}; it may have dependencies and no other kind`);
   }
+  for (const field of Object.keys(manifest)) {
+    if (!WRITTEN_FIELDS.has(field)) throw new Error(`release: the published manifest has ${field}, which the release does not write`);
+  }
+  for (const field of ['main', 'types']) {
+    if (manifest[field] !== undefined && !insideDist(manifest[field])) throw new Error(`release: the published manifest's ${field} is ${JSON.stringify(manifest[field])}, which is not a file under ./dist/`);
+  }
+  if (!isRecord(manifest.bin)) throw new Error('release: the published manifest has no bin, and the one package is its two commands');
+  for (const [command, target] of Object.entries(manifest.bin)) {
+    if (!insideDist(target)) throw new Error(`release: the published manifest's bin.${command} is ${JSON.stringify(target)}, which is not a file under ./dist/`);
+  }
+  if (JSON.stringify(manifest.files) !== JSON.stringify(['dist'])) throw new Error(`release: the published manifest's files are ${JSON.stringify(manifest.files)}, and the one package ships dist and nothing else`);
   if (dependencies === undefined) return;
   if (!isRecord(dependencies)) throw new Error('release: the published manifest\'s dependencies are not an object');
   for (const [dependency, spec] of Object.entries(dependencies)) {
-    if (dependency.startsWith(SCOPE)) throw new Error(`release: the published manifest depends on ${dependency}, which an install would fetch from a scope this project does not own`);
+    // npm folds a name's case when it resolves one, so the scope is refused however it is spelled.
+    if (dependency.toLowerCase().startsWith(SCOPE)) throw new Error(`release: the published manifest depends on ${dependency}, which an install would fetch from a scope this project does not own`);
     if (typeof spec !== 'string' || !EXACT.test(spec)) throw new Error(`release: the published manifest depends on ${dependency} at ${JSON.stringify(spec)}, which is not one exact version`);
   }
 }
@@ -125,7 +152,7 @@ function strings(value: unknown, what: string): Record<string, string> {
   return out;
 }
 
-function readPacked(file: string): PackedManifest {
+export function readPacked(file: string): PackedManifest {
   const raw: unknown = JSON.parse(readFileSync(file, 'utf8'));
   if (!isRecord(raw) || typeof raw.name !== 'string' || typeof raw.version !== 'string') throw new Error(`release: ${file} has no name or no version`);
   for (const field of ['peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies']) {
@@ -133,9 +160,6 @@ function readPacked(file: string): PackedManifest {
   }
   return { name: raw.name, version: raw.version, dependencies: strings(raw.dependencies, `${raw.name}'s dependencies`), bin: strings(raw.bin, `${raw.name}'s bin`), raw };
 }
-
-/** The fields of the CLI's packed manifest the published one keeps. Everything else is written here or left out. */
-const KEPT_FIELDS = ['name', 'version', 'description', 'license', 'type', 'main', 'types', 'sideEffects', 'engines'];
 
 /** Where a carried package sits inside the one package. */
 function carriedAt(name: string): string {
@@ -147,14 +171,20 @@ function carriedAt(name: string): string {
  * every carried package, and the third-party dependencies of all of them.
  * A carried package that depends on a scoped one not carried, two packages
  * that want different versions of one name, or two that name the same
- * command, each refuse.
+ * command, each refuse. So does a carried package at another version than
+ * the CLI's, and a version other than `options.version` where one is given:
+ * packing runs each package's own scripts, so what was packed is compared
+ * with what the tag was checked against, after the packing.
  */
-export function publishedManifest(cli: PackedManifest, carried: readonly PackedManifest[], repository?: string): Record<string, unknown> {
+export function publishedManifest(cli: PackedManifest, carried: readonly PackedManifest[], options: { readonly repository?: string; readonly version?: string } = {}): Record<string, unknown> & { readonly bin: Readonly<Record<string, string>> } {
+  const { repository } = options;
+  if (options.version !== undefined && cli.version !== options.version) throw new Error(`release: ${cli.name} was packed at ${cli.version}, and ${options.version} was asked for`);
   const names = new Set([cli.name, ...carried.map((p) => p.name)]);
   const dependencies: Record<string, string> = {};
   const bin: Record<string, string> = {};
   for (const pkg of [cli, ...carried]) {
     if (pkg !== cli && !pkg.name.startsWith(SCOPE)) throw new Error(`release: ${pkg.name} is not in the workspace's scope, so it has no place to be carried`);
+    if (pkg.version !== cli.version) throw new Error(`release: ${pkg.name} is at ${pkg.version} and the one package at ${cli.version}; every package carries one version`);
     for (const [dependency, spec] of Object.entries(pkg.dependencies)) {
       if (dependency.startsWith(SCOPE)) {
         if (!names.has(dependency)) throw new Error(`release: ${pkg.name} depends on ${dependency}, which is not a released package and would not be in the tarball`);
@@ -180,18 +210,37 @@ export function publishedManifest(cli: PackedManifest, carried: readonly PackedM
   if (repository !== undefined) manifest.repository = { type: 'git', url: repository };
   manifest.dependencies = Object.fromEntries(Object.entries(dependencies).sort(([a], [b]) => (a < b ? -1 : 1)));
   assertPublishedManifest(manifest);
-  return manifest;
+  return { ...manifest, bin };
 }
 
-/** Every file under `dir`, as a path from it with forward slashes. */
-function filesUnder(dir: string, prefix = ''): string[] {
-  const out: string[] = [];
+/** Every file under `dir`, as a path from it with forward slashes, with the SHA-256 of its bytes. */
+function filesUnder(dir: string, prefix = '', out = new Map<string, string>()): Map<string, string> {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
-    if (entry.isDirectory()) out.push(...filesUnder(join(dir, entry.name), path));
-    else out.push(path);
+    if (entry.isDirectory()) filesUnder(join(dir, entry.name), path, out);
+    else if (entry.isFile()) out.set(path, createHash('sha256').update(readFileSync(join(dir, entry.name))).digest('hex'));
+    else throw new Error(`release: ${path} is neither a file nor a directory, and the one package holds nothing else`);
   }
   return out;
+}
+
+/** What the one package holds at its root: its manifest, what the registry shows beside it, and its build. */
+const ROOT_ENTRIES = new Set(['package.json', 'README.md', 'LICENSE', 'dist']);
+
+/**
+ * The tarball is what was staged: the same files, each with the same bytes,
+ * and nothing at its root but what the release put there. Each argument maps
+ * a path to the SHA-256 of the file's contents.
+ */
+export function assertSamePackage(staged: ReadonlyMap<string, string>, held: ReadonlyMap<string, string>): void {
+  const stray = [...new Set([...staged.keys(), ...held.keys()].map((file) => file.split('/')[0] ?? file))].filter((entry) => !ROOT_ENTRIES.has(entry));
+  if (stray.length > 0) throw new Error(`release: the one package would hold ${stray.join(', ')} at its root, where only ${[...ROOT_ENTRIES].join(', ')} belong`);
+  const lost = [...staged.keys()].filter((file) => !held.has(file));
+  const added = [...held.keys()].filter((file) => !staged.has(file));
+  const changed = [...staged.keys()].filter((file) => held.has(file) && held.get(file) !== staged.get(file));
+  if (lost.length > 0 || added.length > 0 || changed.length > 0) {
+    throw new Error(`release: the tarball is not what was staged; ${String(lost.length)} missing (${lost.slice(0, 5).join(', ')}), ${String(added.length)} unexpected (${added.slice(0, 5).join(', ')}), ${String(changed.length)} changed (${changed.slice(0, 5).join(', ')})`);
+  }
 }
 
 /** Unpacks a tarball named relative to `work` into a new directory under it, and returns the `package` directory npm tarballs hold. */
@@ -217,8 +266,9 @@ export interface PackedRelease {
  * Builds every released package and writes the one tarball into `directory`.
  * `repository` is the URL the manifest names as its source; without it the
  * tarball installs and runs the same and cannot be published with provenance.
+ * `version` is the version it must come out at, and it refuses at any other.
  */
-export function packRelease(directory: string, options: { readonly root?: string; readonly repository?: string } = {}): PackedRelease {
+export function packRelease(directory: string, options: { readonly root?: string; readonly repository?: string; readonly version?: string } = {}): PackedRelease {
   const root = options.root ?? ROOT;
   const dest = resolve(directory);
   const packages = releasedPackages(root);
@@ -259,13 +309,13 @@ export function packRelease(directory: string, options: { readonly root?: string
       renameSync(unpacked, target);
       carried.push(manifest);
     });
-    const manifest = publishedManifest(cli, carried, options.repository);
+    const manifest = publishedManifest(cli, carried, { ...(options.repository === undefined ? {} : { repository: options.repository }), ...(options.version === undefined ? {} : { version: options.version }) });
     writeFileSync(join(stage, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     // What the registry shows beside the package, and the terms it is offered under.
     for (const file of ['README.md', 'LICENSE']) copyFileSync(join(root, file), join(stage, file));
-    const staged = filesUnder(stage).sort();
-    for (const bin of Object.values(manifest.bin as Record<string, string>)) {
-      if (!staged.includes(bin.replace(/^\.\//u, ''))) throw new Error(`release: the manifest's bin names ${bin}, which is not staged`);
+    const staged = filesUnder(stage);
+    for (const bin of Object.values(manifest.bin)) {
+      if (!staged.has(bin.replace(/^\.\//u, ''))) throw new Error(`release: the manifest's bin names ${bin}, which is not staged`);
     }
     const before = new Set(readdirSync(dest));
     run('npm', ['pack', '--pack-destination', dest, '--loglevel=error'], stage);
@@ -277,12 +327,7 @@ export function packRelease(directory: string, options: { readonly root?: string
     const verified: unknown = JSON.parse(readFileSync(join(verify, 'package.json'), 'utf8'));
     assertPublishedManifest(verified);
     if (JSON.stringify(verified) !== JSON.stringify(manifest)) throw new Error('release: the tarball\'s manifest is not the one that was written');
-    const held = new Set(filesUnder(verify));
-    const lost = staged.filter((f) => !held.has(f));
-    const added = [...held].filter((f) => !staged.includes(f));
-    if (lost.length > 0 || added.length > 0) {
-      throw new Error(`release: the tarball is not what was staged; ${String(lost.length)} missing (${lost.slice(0, 5).join(', ')}), ${String(added.length)} unexpected (${added.slice(0, 5).join(', ')})`);
-    }
+    assertSamePackage(staged, filesUnder(verify));
     return { file: join(dest, made[0]), name: cli.name, version: cli.version, carried: carried.map((p) => p.name) };
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -316,8 +361,22 @@ export function releaseTag(tag: string, root: string = ROOT): ReleaseTag {
   return { version, distTag: match[2] ?? 'latest' };
 }
 
+/** `--repository <url>` and `--version <version>`, each once at most and with a value; anything else is not a flag of the pack. */
+function packFlags(args: readonly string[]): { repository?: string; version?: string } | undefined {
+  const out: { repository?: string; version?: string } = {};
+  for (let i = 0; i < args.length; i += 2) {
+    const flag = args[i];
+    const value = args[i + 1];
+    if (value === undefined || value === '') return undefined;
+    if (flag === '--repository' && out.repository === undefined) out.repository = value;
+    else if (flag === '--version' && out.version === undefined) out.version = value;
+    else return undefined;
+  }
+  return out;
+}
+
 function main(args: readonly string[]): void {
-  const [first, second, third, fourth] = args;
+  const [first, second, third] = args;
   if (first === '--check-manifest' && second !== undefined && third === undefined) {
     assertPublishedManifest(JSON.parse(readFileSync(second, 'utf8')));
     process.stdout.write(`${second} names no dependency in the workspace's scope\n`);
@@ -328,12 +387,13 @@ function main(args: readonly string[]): void {
     process.stdout.write(`version=${version}\ndist-tag=${distTag}\n`);
     return;
   }
-  if (first !== undefined && first !== '' && !first.startsWith('--') && (second === undefined || (second === '--repository' && third !== undefined && third !== '' && fourth === undefined))) {
-    const packed = packRelease(first, third === undefined ? {} : { repository: third });
+  const flags = packFlags(args.slice(1));
+  if (first !== undefined && first !== '' && !first.startsWith('--') && flags !== undefined) {
+    const packed = packRelease(first, flags);
     process.stdout.write(`${packed.file}\n`);
     return;
   }
-  process.stderr.write('usage: node scripts/release-pack.ts <directory> [--repository <url>]\n       node scripts/release-pack.ts --check-manifest <package.json>\n       node scripts/release-pack.ts --check-tag <tag>\n');
+  process.stderr.write('usage: node scripts/release-pack.ts <directory> [--repository <url>] [--version <version>]\n       node scripts/release-pack.ts --check-manifest <package.json>\n       node scripts/release-pack.ts --check-tag <tag>\n');
   process.exitCode = 2;
 }
 
