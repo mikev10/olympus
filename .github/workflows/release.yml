@@ -12,11 +12,16 @@
 #   which belongs to someone else (A-R46-02). `scripts/release-pack.ts` reads
 #   the manifest back out of the tarball it made and refuses there.
 #
+# These checks stop a mistake, not a person who can push a tag. A tag runs
+# the copy of this file in the commit it names, so a tag on a commit that is
+# not on v2 can carry a copy with every check above taken out. What stands
+# between that tag and a publish is outside this file: who may push to this
+# repository at all, and the `npm` environment, where the maintainer requires
+# their own approval and approves only a commit they have found on v2.
+#
 # It holds no npm token. npm trusts this repository, this file's name, and
 # the `npm` environment (trusted publishing), and the registry records where
-# the tarball was built (provenance). The `npm` environment is where the
-# maintainer requires their own approval, so a tag pushed by anyone else
-# waits there.
+# the tarball was built (provenance).
 #
 # A prerelease is published under its own name (`v5.0.0-rc.0` under `rc`),
 # so `latest` moves only for a version with no prerelease part.
@@ -106,9 +111,12 @@ jobs:
 
       - name: Build and pack the one package
         id: pack
+        env:
+          # Packing runs each package's own scripts, so the version that came out is held to the one the tag was checked against.
+          VERSION: ${{ steps.tag.outputs.version }}
         run: |
           set -euo pipefail
-          tarball="$(node scripts/release-pack.ts "$RUNNER_TEMP/release" --repository "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" | tail -n 1)"
+          tarball="$(node scripts/release-pack.ts "$RUNNER_TEMP/release" --repository "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" --version "$VERSION" | tail -n 1)"
           test -f "$tarball"
           echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
 
