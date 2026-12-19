@@ -109,6 +109,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R47.md](R47.md) | A-R47-01: what R47 builds, and the contract changes it opens with |
 | [R48.md](R48.md) | A-R48-01: what R48 builds, and what proves it done |
 | [R50.md](R50.md) | A-R50-01: what R50 builds, and what proves it done |
+| [R51.md](R51.md) | A-R51-01: what R51 builds, and what proves it done |
 | [R52.md](R52.md) | R52: The driver's CLI is current, and Code Mode is off |
 | [R53.md](R53.md) | R53: Harness integrity: the agent CLI by content, the image in evidence<br>A-R53-02: one build of a tag at a time (#231) |
 | [R54.md](R54.md) | R54: The `deep` tier's model, chosen by the benchmark |
