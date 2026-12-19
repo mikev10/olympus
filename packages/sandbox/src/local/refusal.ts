@@ -35,6 +35,8 @@ export type RefusalLayer =
   | 'probe'
   /** A browse request this provider cannot carry out as written: a port, a wait, or a step it cannot read. */
   | 'browse'
+  /** A view this provider cannot open or read as asked: a port, a wait, or a path it cannot read, or a view already closed. */
+  | 'view'
   /** A command printed more than the provider's output cap; the sandbox was ended and nothing it printed is returned (D-P8-15). */
   | 'output';
 

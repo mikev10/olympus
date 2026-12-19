@@ -985,7 +985,7 @@ export function egressFor(network: { egress: 'none' | string[] }): EgressPolicy 
  * (D-I1a-01); a graph built with none — the stub sandbox's — names no image,
  * and a provider that runs images refuses it.
  */
-function workspaceOnly(ctx: LineContext, source: string, mode: 'rw' | 'ro', egress: EgressPolicy, image: Driver | 'check', wallClockMs: number, stackImage: string | null = null): SandboxSpec {
+function workspaceOnly(ctx: SandboxedBy, source: string, mode: 'rw' | 'ro', egress: EgressPolicy, image: Driver | 'check', wallClockMs: number, stackImage: string | null = null): SandboxSpec {
   const { profile } = ctx.components;
   return {
     // A stack whose install is bound to its image runs every check in that image, never the profile's (A-R29-01).
@@ -997,9 +997,19 @@ function workspaceOnly(ctx: LineContext, source: string, mode: 'rw' | 'ro', egre
   };
 }
 
+/** What shapes a sandbox over one of the runtime's trees: the host's profile, and who the store made the tree readable by. */
+interface SandboxedBy {
+  readonly components: Pick<BuiltGraph, 'profile' | 'workspaces'>;
+}
+
+/** A verified tree read-only and nothing else, with no network, in the image its checks run in: a check's sandbox, and a view's (R32). */
+export function verifiedTreeSandbox(ctx: SandboxedBy, tree: string, wallClockMs: number, stackImage: string | null): SandboxSpec {
+  return workspaceOnly(ctx, tree, 'ro', { mode: 'deny-all', allow: [] }, 'check', wallClockMs, stackImage);
+}
+
 /** One check's sandbox: the verified tree read-only, no network, and the check's own timeout as its wall clock. */
 function checkSandbox(ctx: LineContext, tree: string, check: CheckSpec, stackImage: string | null, prepared: PreparedProperty | null = null): SandboxSpec {
-  const spec = workspaceOnly(ctx, tree, 'ro', { mode: 'deny-all', allow: [] }, 'check', check.timeoutMs, stackImage);
+  const spec = verifiedTreeSandbox(ctx, tree, check.timeoutMs, stackImage);
   // A property check's preload is the runtime's, on a read-only mount of its own beside the tree (R25).
   return prepared === null ? spec : { ...spec, mounts: { ...spec.mounts, others: [...spec.mounts.others, { ...prepared.mount }] } };
 }
@@ -1512,9 +1522,13 @@ export const UNANALYSED_TESTS = 'test analysis did not run: the adapter set has 
 
 /** A bundle read back from the Vault, checked for the fields the line builds on. */
 async function readBundle(ctx: LineContext, ref: VaultRef): Promise<EvidenceBundle> {
-  const bundle = JSON.parse(decode(await ctx.components.vault.read(ref))) as Partial<EvidenceBundle>;
+  return bundleAt(ctx.components.vault, ctx.run.id, ref);
+}
+
+async function bundleAt(vault: Vault, runId: RunId, ref: VaultRef): Promise<EvidenceBundle> {
+  const bundle = JSON.parse(decode(await vault.read(ref))) as Partial<EvidenceBundle>;
   if (typeof bundle.taskId !== 'string' || !Array.isArray(bundle.diff) || typeof bundle.diffSha256 !== 'string') {
-    throw new Error(`line: an evidence bundle in run ${ctx.run.id} does not hold a task and a diff`);
+    throw new Error(`line: an evidence bundle in run ${runId} does not hold a task and a diff`);
   }
   return bundle as EvidenceBundle;
 }
@@ -1530,22 +1544,28 @@ interface Accepted {
  * What the run has accepted so far, derived from the Vault: the last bundle
  * of each task, of the tasks run state records as passed, whichever was
  * written last. Diffs are cumulative, so the latest one names the whole
- * accepted tree.
+ * accepted tree. Null when no task has passed.
  */
-async function accepted(ctx: LineContext): Promise<Accepted> {
+export async function latestPassed(vault: Vault, state: RunState): Promise<EvidenceBundle | null> {
   const last = new Map<TaskId, { bundle: EvidenceBundle; at: number }>();
-  for (const [at, ref] of ctx.state.evidenceRefs.entries()) {
-    const bundle = await readBundle(ctx, ref);
+  for (const [at, ref] of state.evidenceRefs.entries()) {
+    const bundle = await bundleAt(vault, state.runId, ref);
     last.set(bundle.taskId, { bundle, at });
   }
   let latest: { bundle: EvidenceBundle; at: number } | undefined;
   for (const [taskId, entry] of last) {
-    const passed = Object.hasOwn(ctx.state.tasks, taskId) && ctx.state.tasks[taskId] === 'passed';
+    const passed = Object.hasOwn(state.tasks, taskId) && state.tasks[taskId] === 'passed';
     if (passed && (latest === undefined || entry.at > latest.at)) latest = entry;
   }
+  return latest?.bundle ?? null;
+}
+
+/** That bundle as the line builds on it: its diff and the tree it was verified over. */
+async function accepted(ctx: LineContext): Promise<Accepted> {
   const { workspaces } = ctx.components;
-  if (latest === undefined) return { diff: [], tree: basePath(workspaces, ctx.run.id) };
-  return { diff: latest.bundle.diff, tree: treePath(workspaces, ctx.run.id, latest.bundle.diffSha256) };
+  const latest = await latestPassed(ctx.components.vault, ctx.state);
+  if (latest === null) return { diff: [], tree: basePath(workspaces, ctx.run.id) };
+  return { diff: latest.diff, tree: treePath(workspaces, ctx.run.id, latest.diffSha256) };
 }
 
 /**

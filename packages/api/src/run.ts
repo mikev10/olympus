@@ -1926,7 +1926,7 @@ export function lineArtifactsOf(artifacts: AdmissionRecord['artifacts']): LineAr
  * The admission record, read back and checked in full: a record that does not
  * hold what the line reads is refused, not trusted (D-P1-12).
  */
-async function readAdmission(vault: Vault, state: RunState): Promise<{ record: AdmissionRecord; policy: Policy }> {
+export async function readAdmission(vault: Vault, state: RunState): Promise<{ record: AdmissionRecord; policy: Policy }> {
   const parsed = parseJson(await vault.read(state.admission));
   const r = (typeof parsed === 'object' && parsed !== null ? parsed : {}) as Partial<Record<keyof AdmissionRecord, unknown>>;
   const run = r.run as Partial<Run> | undefined;

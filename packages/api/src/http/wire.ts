@@ -121,7 +121,33 @@ export type ErrorCode =
   | 'conflict'
   /** A run whose records may still change is not exported (D-R12-04). */
   | 'not-finished'
+  /** The server in a view's sandbox gave no answer a view can hand on: none in time, or one past the cap (R32). */
+  | 'no-answer'
   | 'internal';
+
+/**
+ * 201 from `POST /runs/:id/preview`: a view of the run's accepted change is
+ * open (R32). A read is a `GET` or a `HEAD` of `path` followed by the path
+ * asked of the server in the sandbox; `DELETE /runs/:id/preview` closes it.
+ */
+export interface PreviewView {
+  readonly runId: RunId;
+  /** The id the enforcement record names the view by. */
+  readonly preview: string;
+  readonly path: string;
+  /** The one port of the sandbox's loopback the view reaches, as the policy grants it. */
+  readonly port: number;
+  /** The accepted diff whose tree it shows, as the evidence bundle names it. */
+  readonly diffSha256: string;
+  /** The latest the view can stay open. A decided gate, a close, or the server's stop ends it sooner. */
+  readonly closesBy: string;
+}
+
+/** 200 from `DELETE /runs/:id/preview`. */
+export interface PreviewClosedView {
+  readonly runId: RunId;
+  readonly closed: true;
+}
 
 /** Every non-2xx body. `refusal` carries the runtime's typed outcome where there is one, so a client reads fields, never prose. */
 export interface ErrorBody {
