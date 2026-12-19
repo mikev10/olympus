@@ -1,3 +1,40 @@
+# External review of R46a, codex, 2026-12-18
+
+The external review of R46a (one package that can be published, and the
+workflow that publishes it), from the Codex family. The triage of this review
+and the Gemini family's is `2026-12-18-R46a-one-package-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under
+  a read-only sandbox, with recorded approval policy `never`, in an empty
+  scratch working directory and a scratch config home holding only
+  `auth.json`, with an environment of `CODEX_HOME` alone; the pre-run listing
+  of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 pairs with gemini-5; codex-2 with
+  gemini-2; codex-3 with gemini-1; codex-5 with gemini-7. Raised by codex
+  alone: codex-4, codex-6, codex-7.
+- **Date:** 2026-12-18
+- **Bundle:** `2026-12-18-R46a-one-package-review-bundle.txt`, SHA-256
+  `8978d9ca193eeefb187d38665456e8f1be508abde091ac442385face488b875a` (the
+  manifest's `bundleSha256`), base `7ae930cf` (`reviewed/R116`), head
+  `31144ec0` (the unit branch after v2 was merged into it). It held every
+  changed file outside `docs/decisions/`, `docs/reviews/` and `docs/plan/`,
+  and not `pnpm-lock.yaml`: new files whole, modified files as
+  function-context diffs. The range also carries what merged to `v2` since
+  that tag. Prompt: `2026-12-18-R46a-one-package-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior project
+  context, that it consulted npm's official documentation for packaging and
+  lifecycle behaviour, and that it did not search for the project or its
+  author. A self-report, not independently verifiable.
+- **Coverage, and any gap:** all seven numbered items of the prompt were
+  answered, item 7 (whether the framing was right) among them. None came
+  back empty.
+- **Citations:** line numbers are positions in the bundle's diffs and files,
+  not located in the repository. The triage found each construct by name.
+
+---
+
 BASE: reviewed/R116  
 HEAD: 31144ec0  
 scripts/test/release-pack.test.ts  

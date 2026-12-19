@@ -1,3 +1,41 @@
+# External review of R46a, gemini, 2026-12-18
+
+The external review of R46a (one package that can be published, and the
+workflow that publishes it), from the Gemini family. The triage of this
+review and the Codex family's is `2026-12-18-R46a-one-package-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity
+  CLI, signed in to the maintainer's subscription, running
+  `gemini-4-neon-medium` as an agent with no tools and every action denied, in
+  a scratch home that was empty and a scratch work folder holding only the
+  agent definition; the pre-run listing is the manifest's `cleanRoom`.
+  `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. The
+  model name is the one the CLI's own stream gave, checked by the runner
+  against the model asked for, not a name Google's API service reported.
+- **Cross-family agreement:** gemini-1 pairs with codex-3; gemini-2 with
+  codex-2; gemini-5 with codex-1; gemini-7 with codex-5. Raised by gemini
+  alone: gemini-3, gemini-4, gemini-6, gemini-8.
+- **Date:** 2026-12-18
+- **Bundle:** `2026-12-18-R46a-one-package-review-bundle.txt`, SHA-256
+  `8978d9ca193eeefb187d38665456e8f1be508abde091ac442385face488b875a` (the
+  manifest's `bundleSha256`), base `7ae930cf` (`reviewed/R116`), head
+  `31144ec0` (the unit branch after v2 was merged into it). It held every
+  changed file outside `docs/decisions/`, `docs/reviews/` and `docs/plan/`,
+  and not `pnpm-lock.yaml`: new files whole, modified files as
+  function-context diffs. The range also carries what merged to `v2` since
+  that tag. Prompt: `2026-12-18-R46a-one-package-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context
+  and made no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** all seven numbered items of the prompt were
+  answered, item 7 (whether the framing was right) among them. None came
+  back empty.
+- **Citations:** line numbers are positions in the bundle's diffs and files,
+  not located in the repository. The triage found each construct by name.
+
+---
+
 reviewed/R116
 31144ec0
 scripts/test/release-pack.test.ts
