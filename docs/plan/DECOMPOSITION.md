@@ -6641,20 +6641,34 @@ where the second case bites.
 What the unit delivers:
 
 - One cutoff for each change, shared by the plan's reading, by what
-  `outcomes` counts for the window, and by the close. The route is decided
-  at start, and at least two are weighed: the walk's read, judgement,
-  writes and close for one change are made serial with the delivery of a
-  signal; or the reading names the cutoff it was made at, and the count and
-  the close are held to that cutoff and not to the time the close was
-  written.
+  `outcomes` counts for the window, and by the close. The reading names
+  the cutoff it was made at (A-R110-01): every record of one reading and
+  the close carry the same cutoff, the runtime's time and the head the
+  walk read. The walk's read of the store and its stamp of the cutoff run
+  inside the intake's serial queue, so no delivery is recorded at or
+  before the cutoff after the walk has read. `outcomes` counts for the
+  window what the cutoff admits, and not what was recorded before the
+  close was written.
 - A reading a failed write left part-done is completed as one reading:
   every entry judged on the evidence as of one cutoff, or the reading
   refused and the window left open. It is never finished from newer
-  evidence beside entries judged on older.
+  evidence beside entries judged on older. The retry reads the cutoff the
+  written entries carry and judges the absent ones on the evidence as of
+  it: check runs the provider reports completed by that time on first
+  parents up to that head, superseded runs included, and deploy signals
+  recorded by that time. Where that evidence cannot be read, or a written
+  entry carries no cutoff because it was written before this unit, the
+  reading is refused and the window stays open.
 - The store stays append-only. A written `plan-signal` is never rewritten.
-  If the route needs a reader to tell a superseded reading from the current
-  one, that is a field on a record in `packages/vault/src/types.ts` and a
-  contract amendment first.
+- **Contract amendment, landed in this unit's pull request (A-R110-01):**
+  `cutoff?: { at: string; head: string }` on both `plan-signal` variants,
+  on `rollback-condition-met` and on `window-closed`, in
+  `packages/vault/src/types.ts`. The runtime writes it on every such
+  record from this unit on, and it is absent only on a record written
+  before. A `window-closed` record with no cutoff is counted as it is
+  today, by the time it was written. No other field and no other record
+  changes, and no reader of `plan-signal` has to tell one reading from
+  another.
 - An assertion that delivers a newer failure between a failed write and the
   retry, and one that changes what the provider reports between the two,
   each showing the completed reading is one reading; and one that holds a
@@ -6677,12 +6691,15 @@ still recorded from the later evidence, and every record carries its own
 time, so the store shows what happened. What is wrong is that one reading
 can disagree with itself.
 
-**Gate paths:** `packages/conformance/`, for the assertions. A change to
-`packages/vault/src/types.ts` is made only by the amendment named above.
+**Gate paths:** `packages/conformance/`, for the assertions, and
+`packages/vault/src/types.ts`, for the one field A-R110-01 names and
+nothing else.
 
 **Done when:** the three assertions above pass on the real walk over a real
 checkout, each failing when its handling is deleted; `outcomes` counts for
-a closed window exactly the signals the cutoff admits; R8b's and R30's
+a closed window exactly the signals the cutoff admits; a part-done reading
+whose written entries carry no cutoff is refused with its window left
+open; R8b's and R30's
 assertions pass unloosened; every package change has a changeset; and
 `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.
 
