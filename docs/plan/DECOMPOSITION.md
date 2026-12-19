@@ -916,7 +916,11 @@ through R5a. Binding:
 differ, the spec is the one verified against the code. It adds what the
 entry left open: the decomposition holds the child specs themselves, children
 run one at a time because integration refuses a moved base, and a child that
-does not merge leaves its dependents unstarted.
+does not merge leaves its dependents unstarted. Amended on 2026-12-18
+(A-R5b-07 to A-R5b-09) after the unit stopped before code: a goal's seats
+are metered and its gate's decisions recorded in goal records of their own,
+the integrator brings each merge into the checkout before the next child,
+and a child's spec is the four files a spec draft holds.
 
 ### R6 — Driver: any OpenAI-compatible endpoint
 
