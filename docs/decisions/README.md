@@ -108,7 +108,9 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R46a.md](R46a.md) | D-R46a-01: the unit's start as R46a<br>D-R46a-02: what the two reviews changed, and what they left with R46b<br>D-R46-01: the unit's start<br>D-R46-02: how the packages are carried<br>D-R46-03: what publishes, and when it refuses<br>D-R46-04: the version is not written by this pull request<br>D-R46-05: what was decided while building |
 | [R47.md](R47.md) | A-R47-01: what R47 builds, and the contract changes it opens with |
 | [R48.md](R48.md) | A-R48-01: what R48 builds, and what proves it done |
+| [R49.md](R49.md) | A-R49-01: what R49 builds, and what proves it done |
 | [R50.md](R50.md) | A-R50-01: what R50 builds, and what proves it done |
+| [R51.md](R51.md) | A-R51-01: what R51 builds, and what proves it done |
 | [R52.md](R52.md) | R52: The driver's CLI is current, and Code Mode is off |
 | [R53.md](R53.md) | R53: Harness integrity: the agent CLI by content, the image in evidence<br>A-R53-02: one build of a tag at a time (#231) |
 | [R54.md](R54.md) | R54: The `deep` tier's model, chosen by the benchmark |
@@ -172,6 +174,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-placement-2026-12-12.md](amendment-placement-2026-12-12.md) | Amendment: the backlog after R94 and R30's merge |
 | [amendment-placement-2026-12-14.md](amendment-placement-2026-12-14.md) | Amendment: two units from a reading of two weeks' outside work |
 | [amendment-nightly-placement-2026-12-15.md](amendment-nightly-placement-2026-12-15.md) | Amendment: the backlog after R107, R112 and R113 |
+| [amendment-nightly-placement-2026-12-19.md](amendment-nightly-placement-2026-12-19.md) | Amendment: the backlog after R46a |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |
