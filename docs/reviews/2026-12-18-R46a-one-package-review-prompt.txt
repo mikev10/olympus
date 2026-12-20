@@ -1,0 +1,138 @@
+The code under review is in the file
+`2026-12-18-R46a-one-package-review-bundle.txt` (SHA-256 8978d9ca193eeefb187d38665456e8f1be508abde091ac442385face488b875a) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the release packaging and the publishing workflow of a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a pnpm monorepo of fifteen packages. One of them, named
+`olympus-ai`, is the only one ever published to npm; the others are named
+`@olympus-ai/*`, and that npm scope belongs to an unrelated third party, so a
+published manifest that named one of them as a dependency would have it
+resolved from a registry scope someone else controls. This change makes the
+release one tarball: a script builds and packs every released package, puts
+twelve of them whole inside the `olympus-ai` tarball under a nested
+`node_modules`, writes the published manifest itself, and reads that manifest
+back out of the tarball to check it. A GitHub Actions workflow publishes that
+tarball when a `v*` tag is pushed, without a token (npm trusted publishing,
+with provenance), and then installs the published version from the registry
+and drives both of its executables. This change writes no version and
+publishes nothing; the workflow has never run.
+
+It must hold against a capable, motivated party trying to get something
+published that was not reviewed and merged, or to get a published package that
+installs code from outside this repository and its pinned third-party
+dependencies. Assume no deceptive intent — only that the easiest path gets
+taken.
+
+That party controls the contents of a pull request before it is reviewed: the
+package manifests, the changesets, the source of any package, and the name and
+target of a tag if they can push one. It does not control the default branch
+`v2` except through a reviewed merge, the repository's settings, the `npm`
+deployment environment and who may approve it, npm's own configuration of the
+trusted publisher, or the GitHub Actions runner. It does not control the
+components the runtime is wired with — the Vault, the sandbox provider, and
+the drivers are runtime-selected and trusted, even where a function takes one
+as an argument — and it does not control code running inside the runtime's own
+process.
+
+The invariants at stake:
+
+- Fail closed. A missing required check, an absent capability, an unsupported
+  input, or a shrunken enumeration is a refusal — never a silent degrade, never
+  a warning that lets the work continue.
+- Default deny. A capability not granted is not available.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. Documentation asserting something is wired is not
+  evidence that it is.
+- The runtime is a service and the CLI is a client: the two executables are
+  separate processes, and the packaged install must start them that way.
+
+The mechanisms that matter most:
+
+- `scripts/release-pack.ts` writes the published manifest from a fixed list of
+  fields and the union of the carried packages' third-party dependencies, and
+  refuses a range, two versions of one name, a dependency field other than
+  `dependencies`, `scripts`, `private`, and any name in the workspace's scope.
+- The same script reads the manifest back out of the tarball it made and checks
+  that every staged file is in the tarball.
+- `.github/workflows/release.yml` refuses a tag whose commit is not on `v2`,
+  whose commit's CI gate did not conclude `success`, or whose name is not `v`
+  plus the version every released manifest carries; it derives the npm
+  dist-tag from the version.
+- Two conformance registry entries: one installs the tarball into an empty
+  directory and starts both executables from its installed `bin`; the other
+  holds the manifest check to its refusals.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Writing a version into any manifest, pushing a tag, and any publish (R46b); a
+release cadence; a scope of this project's own, and publishing any package for
+others to depend on.
+
+"R46b" is the project's name for a later piece of work and means nothing more
+here. Absent work listed above is not a defect.
+
+THE QUESTION
+
+How would a change that passes these checks still lead to a publish of code
+that was not reviewed and merged, or to a published package whose install
+fetches or runs something this repository did not pin — a workspace-scoped
+name, an unpinned version, a lifecycle script, a file the packer added or
+dropped? And for the two registry entries and the tooling test, which add
+assertions rather than controls: which realistic change to the packaging
+leaves them passing while the property is broken, and which harmless change
+makes them fail or hang, so that weakening them becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
