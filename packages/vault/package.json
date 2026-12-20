@@ -1,6 +1,7 @@
 {
   "name": "@olympus-ai/vault",
   "version": "0.0.0",
+  "private": true,
   "description": "Vault contract: locked artifacts, evidence bundles, integrity violations, run state",
   "license": "MIT",
   "type": "module",

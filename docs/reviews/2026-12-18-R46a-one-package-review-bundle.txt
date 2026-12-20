@@ -1,0 +1,2572 @@
+BASE: reviewed/R116
+HEAD: 31144ec0
+
+=== COMMITS ===
+31144ec0 R46a: marked done
+6abeb5fb R46a: the unit's name in comments and the registry export follows the split
+d6455e05 R46a: the unit's start as R46a, recorded before any further code, with R46's decisions moved here (A-R46-03)
+a96ad19c Merge remote-tracking branch 'origin/v2' into unit/r46a
+fe38c192 amend: R46 splits into the code (R46a) and the publish (R46b), because no one pull request could mark it done truthfully (A-R46-03) (#466)
+1f27a572 Merge remote-tracking branch 'origin/v2' into unit/r46
+73a7c72f R46: decisions made while building
+2c6c441d R46: one published package that carries the rest, a manifest check that refuses a workspace dependency, releasable changesets, and a release workflow
+994f4cb5 R46: the unit's start, recorded before any code
+
+=== CHANGED ===
+ .changeset/a-r28-02-addressed.md                   |   2 +-
+ .changeset/cli-cost-breakdown-before-approval.md   |   2 +-
+ .changeset/config.json                             |  13 +-
+ .changeset/r46-one-package.md                      |   5 +
+ .changeset/r5a-drafting-at-plan.md                 |   2 +-
+ .changeset/r9-separation-of-duties.md              |   2 +-
+ .github/workflows/release.yml                      | 172 ++++++++++
+ CONTRIBUTING.md                                    |   6 +-
+ README.md                                          |  12 +-
+ docs/decisions/R46.md                              |  79 +++++
+ docs/decisions/R46a.md                             | 263 ++++++++++++++++
+ docs/decisions/README.md                           |   3 +-
+ docs/plan/DECOMPOSITION.md                         | 102 ++++--
+ docs/plan/STATUS.md                                |   3 +-
+ packages/adapters/package.json                     |   1 +
+ packages/api/package.json                          |   1 +
+ packages/cli/package.json                          |   8 +-
+ packages/compiler/package.json                     |   1 +
+ packages/conformance/src/registry/i5.ts            |   3 +
+ packages/conformance/src/registry/i9.ts            |   2 +-
+ packages/conformance/src/registry/release.ts       | 145 ++++++++-
+ .../test/published/published-install.test.ts       |  14 +
+ packages/conformance/tsconfig.json                 |   2 +-
+ packages/conformance/vitest.config.published.ts    |  18 ++
+ packages/conformance/vitest.config.ts              |   4 +-
+ packages/core/package.json                         |   1 +
+ packages/drivers/claude-code/package.json          |   1 +
+ packages/drivers/codex/package.json                |   1 +
+ packages/drivers/openai-compatible/package.json    |   1 +
+ packages/integrity/package.json                    |   1 +
+ packages/readiness/package.json                    |   1 +
+ packages/sandbox/package.json                      |   1 +
+ packages/triggers/package.json                     |   1 +
+ packages/vault/package.json                        |   1 +
+ scripts/local-release.ts                           |  87 ++----
+ scripts/release-pack.ts                            | 347 +++++++++++++++++++++
+ scripts/test/release-pack.test.ts                  |  95 ++++++
+ 37 files changed, 1284 insertions(+), 119 deletions(-)
+
+
+===== .changeset/a-r28-02-addressed.md =====
+---
+"@olympus-ai/vault": minor
+"@olympus-ai/api": minor
+"olympus-ai": patch
+"@olympus-ai/conformance": minor
+---
+
+A finding's outcome is named for what the runtime proves (A-R28-02). `FindingOutcome`'s `resolved` is now `addressed`, and R2's per-seat and per-family `resolved` rate is now `addressed`: a runtime-observed change reached the cited place, never proof that the cited problem is fixed. A record still saying `resolved` is refused. The assertions that said `resolved` say `addressed`.
+
+===== .changeset/cli-cost-breakdown-before-approval.md =====
+---
+"olympus-ai": patch
+---
+
+`create` prints each task's share of the worst-case cost before approval: the task, its station and role, its call ceiling, the cost ceiling per call, and the total (#144). The figure to approve is unchanged.
+
+===== .changeset/config.json =====
+{
+  "$schema": "https://unpkg.com/@changesets/config@4.0.0/schema.json",
+  "changelog": "@changesets/cli/changelog",
+  "commit": false,
+  "fixed": [
+    [
+      "olympus-ai",
+      "@olympus-ai/*"
+    ]
+  ],
+  "linked": [],
+  "access": "public",
+  "baseBranch": "v2",
+  "updateInternalDependencies": "patch",
+  "ignore": [],
+  "privatePackages": {
+    "version": true,
+    "tag": false
+  }
+}
+
+===== .changeset/r46-one-package.md =====
+---
+"olympus-ai": patch
+---
+
+The release is one package. `olympus-ai` carries every other released package inside its tarball and installs both commands, `olympus-ai` and `factory-host`; the `@olympus-ai/*` packages are private and are never published, because that npm scope belongs to someone else.
+
+===== .changeset/r5a-drafting-at-plan.md =====
+---
+"@olympus-ai/core": minor
+"@olympus-ai/vault": minor
+"@olympus-ai/api": minor
+"olympus-ai": minor
+"@olympus-ai/compiler": minor
+"@olympus-ai/benchmark": patch
+"@olympus-ai/conformance": minor
+---
+
+Drafting at `plan` (R5a, A-R5a-01 to A-R5a-06). A run admitted with `'draft'` for its task graph seats a planner at `plan`, under the role `planner`, with a critic under `plan-critic` and the rubric `plan.md`. The planner reads the locked spec and the repository, never the intent, and writes `.drafts/<run id>/graph.json`: build tasks only, each stating its `objective`. The runtime adds one review task over all of them, and the draft goes through `plan`'s gate under the drafted floor. The approved bytes are locked before any task exists.
+
+- core: `DraftStation` and `AgentStation` gain `plan`, with rows in `STATION_CONTRACTS`, `CRITIC_CONTRACTS`, `DRAFT_ROLES`, `DRAFT_STATIONS` and `SEAT_TASK_IDS`. `Task` gains `objective: string | null`. `PolicyDocument` gains `planning?: { maxBuildTasks, roles }` and the resolved `Policy.planning` is that or `null`; validation refuses zero tasks, an empty or repeated role list, a role with no scope at `build`, and a reviewing role. A rejection at `plan` carries notes, as at `spec`.
+- vault: `AdmissionRecord.artifacts.taskGraph` is `{ source: 'supplied', file }` or `{ source: 'drafted', bound }`. A record written before this holds the bare file and is read as supplied. Draft, critic, lock and rubric records accept `plan`.
+- api: `RequestedArtifacts.taskGraph` takes `'draft'`, refused under a policy with no `planning`. Admission reads the bound instead of a graph: every allowed role must be compiled, scoped at `build`, and admitted for the trigger, and the worst-case cost is the bound's, which is the figure approval is compared with. `DraftingDrivers` gains `planner` and `planCritic`, and the host's endpoint seats gain both. A builder is given its own task's objective and those of the tasks it depends on. The report shows each drafted task's objective. `parseDraftedGraph`, `boundGraph`, `graphDraftPath`, `taskGraphGrant` and `OBJECTIVE_MAX_BYTES` are exported.
+- cli: `create --draft-plan`, in place of `--graph`. `draft <run id> plan` prints the drafted graph.
+- compiler: the roles `planner` and `plan-critic` ship beside the others.
+- conformance: sixteen entries in `registry/planning.ts`, each shown failing with what it guards removed.
+
+===== .changeset/r9-separation-of-duties.md =====
+---
+"@olympus-ai/core": minor
+"@olympus-ai/vault": minor
+"@olympus-ai/api": minor
+"@olympus-ai/compiler": minor
+"@olympus-ai/conformance": minor
+"olympus-ai": patch
+"@olympus-ai/benchmark": patch
+---
+
+Separation of duties across every seat (R9, A-R9-01).
+
+- `core`: `SeatRole`, `SeatIdentity`, and `ReviewSeatKind`; `ReviewSeat` carries a `kind` and records identities, role, driver, and model. `seatReviewer` takes the seat's kind and identities, refuses a reviewer that is an author's identity or whose role or driver was not recorded, and grades families as before. `REVIEWER_ROLE`, `SECURITY_REVIEWER_ROLE`, `securitySeatId`, `isSecuritySeat`, and `securitySeatContract`.
+- `vault`: `UsageRecord.driver`, refused when absent; a seat and a usage record committed before R9 read as not recorded.
+- `api`: `parseGraph` derives a security seat beside every review task and refuses a build task under a reviewing role; the line seats it under `security-reviewer` with the locked spec, the diff, and the evidence bundle alone; every usage record names its driver; the host seats the Codex driver where `FACTORY_CODEX_SEATS` names it, in its own image.
+- `compiler`: the `security-reviewer` role ships with the defaults.
+- `conformance`: five R9 assertions, one per new row of the matrix.
+- `cli`: tests follow the figure the extra seat adds. Test only.
+- `benchmark`: the approved figure is computed from the graph as admission binds it, so the security seat is counted; the deterministic result is unchanged.
+
+===== .github/workflows/release.yml =====
+# Publishes the one package (R46a). It runs on a pushed tag and on nothing
+# else: no push to a branch, no merge, and no manual run publishes.
+#
+# A published version can never be replaced, so everything that can be
+# checked is checked before `npm publish`, and each check refuses:
+#
+# - the tagged commit is on v2, so what is published was reviewed and merged;
+# - CI's gate passed on that commit;
+# - the tag is `v` plus the version every released manifest already carries,
+#   so a version is written by a pull request and never by a tag's name;
+# - the tarball's manifest names no package in the workspace's npm scope,
+#   which belongs to someone else (A-R46-02). `scripts/release-pack.ts` reads
+#   the manifest back out of the tarball it made and refuses there.
+#
+# It holds no npm token. npm trusts this repository, this file's name, and
+# the `npm` environment (trusted publishing), and the registry records where
+# the tarball was built (provenance). The `npm` environment is where the
+# maintainer requires their own approval, so a tag pushed by anyone else
+# waits there.
+#
+# A prerelease is published under its own name (`v5.0.0-rc.0` under `rc`),
+# so `latest` moves only for a version with no prerelease part.
+#
+# The second job installs what was published, from the registry, into an
+# empty directory, and drives it as `I9.packaged-host-runs` drives the
+# packed tarball. A failure there is a published version that does not
+# work: the fix is a new version, since this one cannot be withdrawn.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+# Two tags are published one after the other, never side by side, and a
+# release that has started is never cancelled halfway.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: publish the one package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: npm
+    permissions:
+      contents: read
+      # To read the gate's result for the tagged commit.
+      checks: read
+      # To ask GitHub for the identity npm trusts in place of a token.
+      id-token: write
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      dist-tag: ${{ steps.tag.outputs.dist-tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: The tagged commit is on v2
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin v2
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/v2; then
+            echo "::error::${GITHUB_REF_NAME} names ${GITHUB_SHA}, which is not on v2. A release is published from merged code."
+            exit 1
+          fi
+
+      - name: CI's gate passed on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          conclusion="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?per_page=100" --paginate \
+            --jq '.check_runs[] | select(.name == "typecheck, lint, test, conformance" and .app.slug == "github-actions") | .conclusion // "pending"' | sort -u | tr '\n' ' ')"
+          if [ "$conclusion" != "success " ]; then
+            echo "::error::CI's gate on ${GITHUB_SHA} is '${conclusion}', not 'success'. Publish the commit CI passed, or run this again when it has."
+            exit 1
+          fi
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+          # A release is built from the lockfile and the registry, never from a cache an earlier run wrote.
+          package-manager-cache: false
+
+      # Trusted publishing needs npm 11.5.1 or later. Pinned, so the client that publishes is a known one.
+      - name: The npm that publishes
+        run: |
+          set -euo pipefail
+          npm install --global npm@11.21.3
+          test "$(npm --version)" = "11.21.3"
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: The tag is the version the manifests carry
+        id: tag
+        run: node scripts/release-pack.ts --check-tag "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Build and pack the one package
+        id: pack
+        run: |
+          set -euo pipefail
+          tarball="$(node scripts/release-pack.ts "$RUNNER_TEMP/release" --repository "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" | tail -n 1)"
+          test -f "$tarball"
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+
+      # The tarball's own manifest, once more, by the command the conformance registry holds to its refusals
+      # (I5.release-refuses-a-workspace-dependency): the last thing read before the publish.
+      - name: The tarball's manifest names no workspace package
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/read-back"
+          tar -xzf "$TARBALL" -C "$RUNNER_TEMP/read-back" package/package.json
+          node scripts/release-pack.ts --check-manifest "$RUNNER_TEMP/read-back/package/package.json"
+
+      # No token: npm exchanges the workflow's identity for the right to publish this one package.
+      # --provenance is asked for by name so that a publish that could not record its origin fails.
+      - name: Publish
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+          DIST_TAG: ${{ steps.tag.outputs.dist-tag }}
+        run: npm publish "$TARBALL" --tag "$DIST_TAG" --access public --provenance
+
+  installed:
+    name: the published version, installed from the registry, runs
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - run: pnpm install --frozen-lockfile
+
+      # The configured host composes its sandbox, which needs a daemon; one that is missing fails here, by name.
+      - name: Docker daemon
+        run: docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+
+      - name: Install from the registry into an empty directory and drive both commands
+        env:
+          RELEASE_VERSION: ${{ needs.publish.outputs.version }}
+        run: pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.published.ts
+
+      - name: The registry's tags are what this release meant them to be
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+          DIST_TAG: ${{ needs.publish.outputs.dist-tag }}
+        run: |
+          set -euo pipefail
+          tags="$(npm view olympus-ai dist-tags --json)"
+          echo "$tags"
+          test "$(echo "$tags" | jq -r --arg tag "$DIST_TAG" '.[$tag]')" = "$VERSION"
+          if [ "$DIST_TAG" != "latest" ] && [ "$(echo "$tags" | jq -r '.latest')" = "$VERSION" ]; then
+            echo "::error::${VERSION} is a prerelease and the registry serves it as latest"
+            exit 1
+          fi
+
+===== CONTRIBUTING.md =====
+diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md
+index d1241b48..e43a5146 100644
+--- a/CONTRIBUTING.md
++++ b/CONTRIBUTING.md
+@@ -226,80 +226,84 @@ adding it to the `InvariantId` type; the registry is a total record over that
+ type, so omitting one is a compile error.
+ 
+ ## Conventions
+ 
+ - TypeScript strict, with the flags in `tsconfig.base.json`. No `any`. No
+   non-null assertion without a comment naming the invariant that guarantees
+   it.
+ - Never import from a sibling package's `src/`. Import its published name.
+ - Branded types (`RunId`, `UntrustedPayload`, `SandboxHandle`,
+   `ModelFamily`) are load-bearing. Do not widen them to `string`.
+ - Literal types encode invariants (`vault: 'never'`, `collectedBy:
+   'runtime'`). Do not generalize them.
+ - Greek names never appear in code: not in identifiers, file paths, config
+   keys, or policy fields. The npm scope is the one exemption. Documentation
+   and CLI output may use them.
+ - Never reintroduce the retired v1 vocabulary for what a run produces or
+   passes through: Unit (now Spec), Bolt (now Task), Inception, Construction,
+   Operations (now stations), or a status token a model emits to declare
+   itself done. "Unit" in this document means a unit of contribution, never a
+   type.
+ - One ESLint configuration governs the workspace (`eslint.config.js`). Three
+   typed rules are load-bearing for I7 and the registry asserts they stay
+   active: `restrict-plus-operands`, `restrict-template-expressions`, and
+   `no-base-to-string`. No package source outside a `fixtures/` directory may
+   carry an `eslint-disable` comment that names one of them or names no rule,
+   nor an inline `/* eslint ... */` configuration comment that names one; the
+   registry fails on any. If you need the rule off, the answer is a
+   configuration change behind the `gate-change` label, not a comment.
+ - The manifests and the test and compiler configuration CI reads (root and
+   per-package `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, per-package
+   `tsconfig.json`, any `vitest.config.*`) are protected paths: a change to
+   them needs the `gate-change` label, like a change to the workflows or the
+   conformance package.
+-- Every package change gets a changeset (`pnpm changeset`).
++- Every package change gets a changeset (`pnpm changeset`). Every package
++  carries one version, and only `olympus-ai` is published: a release is the
++  tarball `scripts/release-pack.ts` makes, published by
++  `.github/workflows/release.yml` when the maintainer pushes a tag. Never
++  run `npm publish` or `changeset publish` in a package directory.
+ 
+ ## Pull requests
+ 
+ - One unit per pull request. Stay inside its scope; file an issue for
+   anything adjacent.
+ - CI runs `pnpm typecheck`, `pnpm lint`, the tests, and `pnpm conformance`,
+   with the tests split across jobs (the sandbox package, the other packages,
+   each suite that writes a run report, and the registry's entries across
+   four runners), and the tooling's own `pnpm typecheck:tooling` and
+   `pnpm test:tooling`. All of them must pass. Run them locally first; they need Node 22, pnpm 12, and
+   a Docker daemon. `node scripts/local-check.ts preflight` runs typecheck,
+   lint, the tests of the packages your branch changed, and the registry entries
+   whose own file names one of those packages, in minutes for most packages
+   (D-TOOLING-32). It says how many more entries reach the change through
+   another file or package and were not run, and `--reached` runs those too
+   (D-TOOLING-33);
+   `node scripts/local-check.ts full` runs every package's tests and the
+   registry last, as CI orders them. It names the entries only CI's paid
+   suites can prove as `NOT RUN HERE`, never as passed.
+ - **Keep the documents current in the same pull request.** A change that
+   makes a sentence in the README, this file, or `docs/plan/` false corrects
+   that sentence. A unit's pull request also marks the unit done:
+   `node scripts/unit-status.ts write --done <id>` regenerates
+   [STATUS.md](docs/plan/STATUS.md), and a test fails when that file is not
+   what the decomposition derives.
+ - **Docker is required, and its absence fails the suite rather than skipping
+   it.** The sandbox package and the I1 registry assertions provision real
+   Linux containers, because the mount layer is where I1 is enforced and there
+   is no way to observe an enforcement with no container to enforce it in. A
+   suite that skipped itself on a host without containers would report green
+   having proved nothing about the substrate everything else's safety rests on,
+   which is the failure I5 exists to refuse. Any daemon serving Linux
+   containers on a local socket or pipe works.
+ - **CI on a fork.** A first-time contributor's workflow run waits until a
+   maintainer approves it, so a pull request with no checks yet is expected.
+   The CI job and the protected-paths `guard` must pass before `v2` takes a
+   merge, and every merge is a squash.
+ - **The paid driver tests are the maintainer's.** The drivers' tests that
+   call a real model run only under the `run-driver` label, which a
+   maintainer adds, and a fork's run has no credential for them. The driver
+   tests that call no model still run on every pull request.
+ - Record any decision the unit's description did not settle in
+   `docs/decisions/<unit>.md`: what was unclear, what you chose, why, and how to
+   reverse it.
+ - Stop where the unit says stop. A maintainer reviews before the next unit
+   starts.
+
+===== README.md =====
+diff --git a/README.md b/README.md
+index f86dff37..e2415045 100644
+--- a/README.md
++++ b/README.md
+@@ -204,8 +204,8 @@ line is a client of that API and nothing more.
+ 
+ ### Install
+ 
+-Neither package is published to npm yet. From a checkout, build, pack, and
+-install both executables into an empty directory:
++v2 is not published to npm yet; `olympus-ai` there is still v1. From a
++checkout, build, pack, and install both executables into an empty directory:
+ 
+ ```bash
+ pnpm install
+@@ -221,9 +221,13 @@ node scripts/local-release.ts $HOME\olympus
+ $env:Path = "$HOME\olympus\node_modules\.bin;$env:Path"
+ ```
+ 
+-This is the path CI tests: it installs the same tarballs npm would publish,
+-then starts `factory-host` and drives it with `olympus-ai`.
++This is the path CI tests: it installs the one tarball a release publishes,
++then starts `factory-host` and drives it with `olympus-ai`. That tarball is
++the `olympus-ai` package, and it carries every other package inside it and
++installs both commands. The `@olympus-ai/*` packages are never published: the
++npm scope of that name is not this project's, so the published package names
++none of them as a dependency, and CI fails if one is put back.
+ 
+ ### Configure the host
+ 
+ `factory-host` reads these variables and no others, from its environment and
+
+===== packages/adapters/package.json =====
+diff --git a/packages/adapters/package.json b/packages/adapters/package.json
+index 1c778b4b..8f142e86 100644
+--- a/packages/adapters/package.json
++++ b/packages/adapters/package.json
+@@ -1,40 +1,41 @@
+ {
+   "name": "@olympus-ai/adapters",
+   "version": "0.0.0",
++  "private": true,
+   "description": "Stack adapter contracts: test framework, coverage, mutation, behavioral, manifest",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/index.ts",
+   "types": "./src/index.ts",
+   "files": [
+     "dist"
+   ],
+   "publishConfig": {
+     "access": "public",
+     "main": "./dist/index.js",
+     "types": "./dist/index.d.ts"
+   },
+   "sideEffects": false,
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint .",
+     "test": "vitest run"
+   },
+   "dependencies": {
+     "@lezer/common": "1.5.5",
+     "@lezer/python": "1.1.19",
+     "@olympus-ai/core": "workspace:*",
+     "@olympus-ai/integrity": "workspace:*",
+     "@olympus-ai/sandbox": "workspace:*",
+     "picomatch": "4.0.7",
+     "smol-toml": "1.9.1",
+     "tinyglobby": "0.2.17",
+     "typescript": "6.0.3",
+     "yaml": "2.9.1"
+   },
+   "devDependencies": {
+     "@types/picomatch": "^4.0.3",
+     "vitest": "^4.1.11"
+   }
+ }
+
+===== packages/api/package.json =====
+diff --git a/packages/api/package.json b/packages/api/package.json
+index 2f2d9c22..0506c36e 100644
+--- a/packages/api/package.json
++++ b/packages/api/package.json
+@@ -1,51 +1,52 @@
+ {
+   "name": "@olympus-ai/api",
+   "version": "0.0.0",
++  "private": true,
+   "description": "The runtime as a service: the programmatic entry point that carries a run through the line",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/index.ts",
+   "types": "./src/index.ts",
+   "files": [
+     "dist",
+     "rubrics",
+     "setup"
+   ],
+   "publishConfig": {
+     "access": "public",
+     "main": "./dist/index.js",
+     "types": "./dist/index.d.ts",
+     "bin": {
+       "factory-host": "./dist/host/main.js"
+     }
+   },
+   "sideEffects": false,
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint .",
+     "test": "vitest run"
+   },
+   "dependencies": {
+     "@olympus-ai/adapters": "workspace:*",
+     "@olympus-ai/compiler": "workspace:*",
+     "@olympus-ai/core": "workspace:*",
+     "@olympus-ai/driver-claude-code": "workspace:*",
+     "@olympus-ai/driver-codex": "workspace:*",
+     "@olympus-ai/driver-openai-compatible": "workspace:*",
+     "@olympus-ai/integrity": "workspace:*",
+     "@olympus-ai/readiness": "workspace:*",
+     "@olympus-ai/sandbox": "workspace:*",
+     "@olympus-ai/triggers": "workspace:*",
+     "@olympus-ai/vault": "workspace:*",
+     "picomatch": "4.0.7",
+     "yaml": "2.9.1"
+   },
+   "devDependencies": {
+     "@types/picomatch": "^4.0.3",
+     "@olympus-ai/conformance": "workspace:*"
+   },
+   "bin": {
+     "factory-host": "./src/host/main.ts"
+   }
+ }
+
+===== packages/cli/package.json =====
+diff --git a/packages/cli/package.json b/packages/cli/package.json
+index 2b654774..31c3556d 100644
+--- a/packages/cli/package.json
++++ b/packages/cli/package.json
+@@ -1,36 +1,40 @@
+ {
+   "name": "olympus-ai",
+   "version": "4.5.16",
+-  "description": "The command line: a client of the runtime's HTTP API, and nothing more. Version 4.5.16 is v1's last release; v2 releases as 5.0.0 (a pending major changeset), so nothing here is 4.x",
++  "description": "Olympus: the command line, and the runtime host it talks to. Published as one package that carries both executables; version 4.5.16 is v1's last release, and v2 releases as 5.0.0",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/cli.ts",
+   "types": "./src/cli.ts",
+   "files": [
+     "dist"
+   ],
+   "publishConfig": {
+     "access": "public",
+     "main": "./dist/cli.js",
+     "types": "./dist/cli.d.ts",
+     "bin": {
+       "olympus-ai": "./dist/main.js"
+     }
+   },
+   "bin": {
+     "olympus-ai": "./src/main.ts"
+   },
+   "sideEffects": false,
++  "engines": {
++    "node": ">=22"
++  },
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint .",
+-    "test": "vitest run"
++    "test": "vitest run",
++    "prepublishOnly": "node -e \"console.error('this directory is never published: the release workflow publishes the one tarball scripts/release-pack.ts makes');process.exit(1)\""
+   },
+   "devDependencies": {
+     "@olympus-ai/api": "workspace:*",
+     "@olympus-ai/core": "workspace:*",
+     "@olympus-ai/sandbox": "workspace:*",
+     "@olympus-ai/vault": "workspace:*"
+   }
+ }
+
+===== packages/compiler/package.json =====
+diff --git a/packages/compiler/package.json b/packages/compiler/package.json
+index 2ae37daf..e81f5d2e 100644
+--- a/packages/compiler/package.json
++++ b/packages/compiler/package.json
+@@ -1,31 +1,32 @@
+ {
+   "name": "@olympus-ai/compiler",
+   "version": "0.0.0",
++  "private": true,
+   "description": "Role compiler: reads the roles directory a person wrote and compiles each role file into the instructions a seat runs under, versioned by hash",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/index.ts",
+   "types": "./src/index.ts",
+   "files": [
+     "dist",
+     "roles"
+   ],
+   "publishConfig": {
+     "access": "public",
+     "main": "./dist/index.js",
+     "types": "./dist/index.d.ts"
+   },
+   "sideEffects": false,
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint .",
+     "test": "vitest run"
+   },
+   "dependencies": {
+     "@olympus-ai/core": "workspace:*"
+   },
+   "devDependencies": {
+     "vitest": "^4.1.11"
+   }
+ }
+
+===== packages/conformance/src/registry/i5.ts =====
+diff --git a/packages/conformance/src/registry/i5.ts b/packages/conformance/src/registry/i5.ts
+index d791abea..acc2e9c8 100644
+--- a/packages/conformance/src/registry/i5.ts
++++ b/packages/conformance/src/registry/i5.ts
+@@ -44,6 +44,7 @@ import { R34_I5 } from './install.js';
+ import { R62_I5 } from './install-reuse.js';
+ import { R43_I5 } from './readiness-install.js';
+ import { R84_I5 } from './pnpm-install.js';
++import { R46A_I5 } from './release.js';
+ import { R36A_I5 } from './first-run.js';
+ import { R40_I5 } from './admission-readiness.js';
+ import { R37_I5 } from './gate-retry.js';
+@@ -92,563 +93,565 @@ const CONTENDERS = 8;
+ /** I5: Fail closed. */
+ export const I5: InvariantEntry = {
+   title: INVARIANTS.I5,
+   assertions: [
+     // R31: the review panel.
+     ...R31_ASSERTIONS.I5,
+     // R53: the image every driver call ran in, by content (A-R53-01).
+     ...R53_I5,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I5,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     // R36a: the pinned CLI calls every tier's model (#152). Paid, under the run-driver label.
+     external({
+       id: 'I5.every-tier-model-callable-by-the-pinned-cli',
+       title:
+         "every tier's model is one the pinned CLI can call: one minimal call per tier through the driver's own image reaches the model the tier resolves to, "
+         + 'so a tier map and a CLI pin that drift apart fail here rather than parking every seat of that tier (#152)',
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     ...R19_ASSERTIONS.I5,
+     ...R44B_DRAFTING.I5,
+     ...R60_ASSERTIONS.I5,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I5,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I5,
+     ...R36A_I5,
+     // R37: a run parked on its gate says which check failed.
+     ...R37_I5,
+     // R41: a resume finishes a stored record, an unclosed sandbox shows, and a credential in a file name reaches no record.
+     ...R41_I5,
+     ...R41_SCANNER_I5,
+     // R58: a call the relay refused for a spent budget parks its task without a retry.
+     ...R58_I5,
+     // R67: a base that holds a directory named as a dependency tree is refused at admission.
+     ...R67_I5,
+     // R89: a base that installs and holds a file where a dependency tree belongs is refused at admission, naming it.
+     ...R89_I5,
+     ...R36B_I5,
+     // R64: the security checks are run once before any run, and init offers a second family without seating it.
+     ...R64_I5,
+     // R97: admission reads a run's artifacts only from inside the workspace.
+     ...R97_I5,
+     // R103: admission bounds how many artifacts a request names and how many bytes it reads.
+     ...R103_I5,
+     // R104: an error while admission reads the base is a refusal that leaves nothing behind.
+     ...R104_I5,
+     // R106: a task's id and role are held to an alphabet at admission.
+     ...R106_I5,
+     ...R109_I5,
+     ...R55_I5,
+     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
+     ...R65_I5,
+     ...R16_ASSERTIONS.I5,
+     ...R20_I5,
+     // R22: the trigger framework.
+     ...R22_I5,
+     ...R96_I5,
+     // R10: the trust ratchet.
+     ...R10_I5,
+     // R13a: the nightly checks that call no model.
+     ...R13A_I5,
+     // R29: every supported stack carries every control the TypeScript set does.
+     ...R29_I5,
+     ...R69_I5,
+     ...R25_ASSERTIONS.I5,
+     // R28: an unreadable or unlocated finding is never a clean one, and an unknown outcome is open.
+     ...R28_ASSERTIONS.I5,
+     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
+     ...R34_I5,
+     // R62: a stored install that is not exactly the one asked for is made again, never used.
+     ...R62_I5,
+     // R43: a host a readiness install was refused is named from the proxy's log.
+     ...R43_I5,
+     // R84: pnpm 12's install is frozen and asks a failing registry once; its audit's failed request is read from standard error.
+     ...R84_I5,
+     ...R84_NIGHTLY_I5,
+     // R87: an audit's sandbox asks its advisory host for the advisories and for nothing else.
+     ...R87_I5,
+     // R107: and by path, before its answer and after it, against a stand-in under the host's own name.
+     ...R107_I5,
+     ...R40_I5,
+     ...R8A_I5,
+     ...R8B_I5,
+     ...R30_I5,
+     ...R111_I5,
+     ...R8A_REVIEW_I5,
+     // R13b: the nightly reviewers.
+     ...R13B_I5,
+     // R17: security at the gate.
+     ...R17_I5,
+     // R4: parallel task execution.
+     ...R4_I5,
+     // R47: a Python audit and a scanner with no rule are refused, never read as clean.
+     ...R47_I5,
+     // R80: a scan that could find nothing is refused wherever a scan runs.
+     ...R80_I5,
+     // R83: a scan that read part of the tree is refused wherever a scan runs.
+     ...R83_I5,
+     // R85: a scan's coverage is held to what the tree holds, rule by rule and path by path.
+     ...R85_I5,
+     // R93: static analysis reads each source file under a name its language rule parses.
+     ...R93_I5,
+     // R94: the secret scan reads the bytes of every path it proved.
+     ...R94_I5,
+     ...R112_I5,
+     ...R113_I5,
+     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
+     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
+     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
+     TELEMETRY_GUESSES_NOTHING,
+     INDETERMINATE_PROBE_LOWERS,
+     UNSUPPORTED_STACK_REFUSES,
+     REFUSAL_NAMES_THE_BOUNDING_TERM,
+     INTEGRATE_MERGES_THE_VERIFIED_TREE,
+     FAILED_INTEGRATION_NEVER_REPORTS_DONE,
+     runtime({
+       id: 'I5.policy-document-load-is-hardened',
+       title: 'policy.yaml is read by a parser pinned to an exact version, and an alias, a document past the byte cap, and nesting past the depth limit are each refused by default and admitted only when that one setting is relaxed',
+       run: assertPolicyLoadIsHardened,
+     }),
+     compileError({
+       id: 'I5.transition-has-no-warn-and-continue',
+       title:
+         'StationTransition advances or refuses with a closed reason and the typed payload that reason names beside a message; there is no warned or degraded advance and no prose-only refusal',
+       fixture: 'i5/transition-has-no-warn-and-continue.ts',
+     }),
+     compileError({
+       id: 'I5.policy-refusal-is-explicit',
+       title: 'PolicyResolution and CapabilityResolution refuse with a reason and detail or succeed with the value; no downgrade marker',
+       fixture: 'i5/policy-refusal-is-explicit.ts',
+     }),
+     compileError({
+       id: 'I5.station-requires-declared-capabilities',
+       title: 'StationContract.requires accepts only keys of DriverCapabilities',
+       fixture: 'i5/station-requires-declared-capabilities.ts',
+     }),
+     compileError({
+       id: 'I5.adapter-set-declares-absent-controls',
+       title: 'AdapterSet slots are T | null, never optional, and unavailableControls() is required',
+       fixture: 'i5/adapter-set-declares-absent-controls.ts',
+     }),
+     compileError({
+       id: 'I5.check-result-declares-suite-count',
+       title: 'CheckResult.suiteCount is required: null is a declared unknown, omission is not representable',
+       fixture: 'i5/check-result-declares-suite-count.ts',
+     }),
+     compileOk({
+       id: 'I5.stubs-declare-unsafe',
+       title:
+         'StubVault, StubSandboxProvider, and StubDriver are each assignable to DeclaresUnsafe: the type shape, which a declare-only field would also satisfy; runtime existence is proved by I5.unsafe-component-refused-above-l1',
+       fixture: 'i5/stubs-declare-unsafe.ts',
+     }),
+     runtime({
+       id: 'I5.unsafe-component-refused-above-l1',
+       title:
+         'startRun with every stub wired is refused at L2 and L3, naming StubVault, StubSandboxProvider, StubDriver, its missing integrator, and its stand-in scanners in that order, before anything is recorded; at L1 the same graph is not refused as unsafe and carries the hello fixture through review to the integrate approval',
+       run: async () => {
+         await withLine('s1-hello-', async (rig) => {
+           const [api, core, sandbox, vault] = await Promise.all([
+             import('@olympus-ai/api'),
+             import('@olympus-ai/core'),
+             import('@olympus-ai/sandbox'),
+             import('@olympus-ai/vault'),
+           ]);
+           // The stub as it is, declaring the tools the rig grants and nothing else of its own, so it is still named StubDriver (D-R36a-07).
+           const stub = Object.assign(Object.create(new core.StubDriver()) as InstanceType<typeof core.StubDriver>, { declaredTools: () => RIG_TOOLS });
+           const stubSandbox = new sandbox.StubSandboxProvider();
+           const builder = doingTheWork(stub, stubSandbox);
+           const components = api.buildGraph({
+             vault: new vault.StubVault(rig.dirs.artifacts),
+             sandbox: stubSandbox,
+             driver: builder,
+             reviewer: builder,
+             workspaces: rig.workspaces,
+             scanners: api.STAND_IN_SCANNERS,
+           });
+ 
+           for (const level of [2, 3] as const) {
+             const outcome = await api.startRun(await rig.request(components, { requestedLevel: level }));
+             if (outcome.ok || outcome.reason !== 'unsafe-above-l1') {
+               const got = outcome.ok ? 'ok' : outcome.reason;
+               throw new Error(`I5: a run at L${String(level)} with every stub wired was not refused as unsafe-above-l1 (got ${got})`);
+             }
+             const names = outcome.unsafe.map((u) => u.component);
+             if (names.join(',') !== SKELETON_COMPONENTS.join(',')) {
+               throw new Error(`I5: the L${String(level)} refusal named [${names.join(', ')}]; expected [${SKELETON_COMPONENTS.join(', ')}]`);
+             }
+             for (const u of outcome.unsafe) {
+               if (u.cannotEnforce.length === 0) throw new Error(`I5: ${u.component} declares itself unsafe but names nothing it cannot enforce`);
+             }
+             let recorded = true;
+             try {
+               await components.vault.readRunState(rig.runId);
+             } catch {
+               recorded = false;
+             }
+             if (recorded) throw new Error(`I5: the L${String(level)} refusal left run state behind`);
+           }
+ 
+           const l1 = await api.startRun(await rig.request(components));
+           if (l1.ok || l1.reason !== 'refused' || l1.at !== 'integrate' || l1.transition.reason !== 'approval-required') {
+             const got = l1.ok ? 'a completed run' : l1.reason === 'refused' ? `${l1.at}: ${l1.transition.reason}` : l1.reason;
+             throw new Error(`I5: the hello fixture at L1 ended as ${got}, not at the integrate approval; a runtime that refuses everything does not satisfy this assertion`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.stale-commit-is-refused-under-contention',
+       title:
+         'concurrent commitRunState calls from separate processes against one ifVersion leave exactly one winner holding the whole record; every loser is refused with a reason rather than silently applied, and a stale commit afterwards stores nothing',
+       run: async () => {
+         await withVaultDirs('p1-i5-contend-', async (dirs, base) => {
+           const runId = 'i5-contend';
+           const outcomes = await contendOnCommit(dirs, base, runId, '0', CONTENDERS);
+ 
+           const winners = outcomes.filter((o) => o.ok);
+           if (winners.length !== 1) {
+             const detail = outcomes.map((o) => `${o.tag}: ${o.ok ? `stored ${String(o.version)}` : `refused (${o.message})`}`);
+             throw new Error(
+               `I5: ${String(CONTENDERS)} processes committed run state from version 0 and ${String(winners.length)} succeeded; ` +
+                 'exactly one may. A lost update is a silent degrade of the only record task status lives in.' +
+                 `\n  ${detail.join('\n  ')}`,
+             );
+           }
+           const [winner] = winners;
+           if (winner === undefined) throw new Error('I5: the winner list has one entry and no entry in it');
+           if (winner.version !== '1') {
+             throw new Error(`I5: the winning commit stored version ${String(winner.version)}, expected 1`);
+           }
+           for (const loser of outcomes.filter((o) => !o.ok)) {
+             if (loser.message === '') {
+               throw new Error(`I5: the refused commit from ${loser.tag} carries no reason; a refusal that says nothing is a silent failure`);
+             }
+           }
+ 
+           // The record that landed must be one writer's whole state, not a
+           // blend: each child tags its own `tasks`, so the stored state names
+           // exactly one of them.
+           const { LocalVault } = await import('@olympus-ai/vault');
+           const vault = new LocalVault(dirs);
+           const stored = await vault.readRunState(runId as RunId);
+           if (stored.version !== '1') throw new Error(`I5: the stored state is at version ${stored.version}, expected 1`);
+           const tags = Object.keys(stored.tasks);
+           if (tags.length !== 1 || tags[0] !== winner.tag) {
+             throw new Error(`I5: the stored state carries tasks [${tags.join(', ')}]; expected only the winner's ${winner.tag}`);
+           }
+ 
+           // The same refusal, uncontended: a commit from a version that has
+           // already been superseded stores nothing at all.
+           let stale = true;
+           try {
+             await vault.commitRunState({ ...stored, version: '0' }, '0');
+           } catch {
+             stale = false;
+           }
+           if (stale) throw new Error('I5: a commit from the superseded version 0 was accepted');
+           const after = await vault.readRunState(runId as RunId);
+           if (after.version !== '1' || Object.keys(after.tasks).join(',') !== winner.tag) {
+             throw new Error(`I5: the refused stale commit changed the store to version ${after.version} with tasks [${Object.keys(after.tasks).join(', ')}]`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.over-request-refused',
+       title:
+         'the real engine refuses a level above the global cap, the station cap, or the role ceiling with reason exceeds-cap, carries no level on the refusal, and grants a request at or below the tightest bound at exactly the level asked for',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         // Three bounds, three different values, so each refusal names the one
+         // that actually bit. `build` is capped below the role ceiling, which is
+         // itself below the global cap.
+         const overRequests: Array<{ readonly level: AutonomyLevel; readonly station: StationId; readonly bound: string }> = [
+           { level: 2, station: 'build', bound: `the ${String(BUILD_CAP)} cap on build` },
+           { level: 3, station: 'verify', bound: `the role ceiling of ${String(ROLE_CEILING)}` },
+         ];
+         for (const { level, station, bound } of overRequests) {
+           const outcome = engine.resolveAutonomy(level, station, GRANTED_ROLE, policy);
+           if (outcome.ok) {
+             throw new Error(
+               `I5: L${String(level)} at '${station}' was granted at L${String(outcome.level)} against ${bound}. ` +
+                 'An over-request must be refused; a downgrade returns a level the caller never asked for and did not ' +
+                 'agree to, while reporting success.',
+             );
+           }
+           if (outcome.reason !== 'exceeds-cap') {
+             throw new Error(`I5: L${String(level)} at '${station}' was refused as '${outcome.reason}'; expected 'exceeds-cap'`);
+           }
+           if (Object.hasOwn(outcome, 'level')) {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries a level; there must be nothing on it to mistake for a grant`);
+           }
+           if (outcome.detail === '') {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries no detail`);
+           }
+         }
+ 
+         // The global cap, which the fixture document sets to the maximum and
+         // so can never bite on its own. Lowered here, it must refuse a request
+         // the station cap and role ceiling would both have allowed.
+         const grounded = engine.resolvePolicy({ ...grantingDocument(), globalCap: 0, stationCaps: {} });
+         const global = engine.resolveAutonomy(1, 'verify', GRANTED_ROLE, grounded);
+         if (global.ok) {
+           throw new Error(`I5: L1 at 'verify' was granted at L${String(global.level)} under a global cap of L0`);
+         }
+         if (global.reason !== 'exceeds-cap') {
+           throw new Error(`I5: a request above the global cap was refused as '${global.reason}'; expected 'exceeds-cap'`);
+         }
+         if (!global.detail.includes('global L0')) {
+           throw new Error(`I5: the refusal does not name the bound that bit: ${global.detail}`);
+         }
+         if (!engine.resolveAutonomy(0, 'verify', GRANTED_ROLE, grounded).ok) {
+           throw new Error('I5: L0 under a global cap of L0 was refused; the cap is a ceiling, not an exclusion');
+         }
+ 
+         // The control: a request within every bound is granted, and granted at
+         // the level requested rather than raised or lowered to a cap. An engine
+         // that refused everything would satisfy the loop above.
+         for (const level of [0, 1] as const) {
+           const outcome = engine.resolveAutonomy(level, 'build', GRANTED_ROLE, policy);
+           if (!outcome.ok) {
+             throw new Error(`I5: L${String(level)} at 'build' is within every bound and was refused (${outcome.reason}: ${outcome.detail})`);
+           }
+           if (outcome.level !== level) {
+             throw new Error(`I5: L${String(level)} at 'build' resolved to L${String(outcome.level)}; a request inside the caps is granted as asked, never adjusted`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-document-refused-at-resolve',
+       title:
+         'resolvePolicy refuses a value that does not validate as a PolicyDocument, even though the parameter type says it is one, so a caller that asserts past the compiler cannot resolve a grant out of a malformed document; a genuine document still resolves',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const document = grantingDocument();
+         const scope = document.roles[GRANTED_ROLE];
+         if (scope === undefined) throw new Error('I5: the fixture document defines no granted role');
+ 
+         // Each of these is what a caller produces by writing `value as
+         // PolicyDocument`. Without the guard, the first resolves a global cap
+         // of 99 and grants every level; the rest widen a scope the document
+         // never authorised.
+         const rogues: Array<{ readonly what: string; readonly value: unknown }> = [
+           { what: 'a global cap of 99', value: { ...document, globalCap: 99 } },
+           { what: 'a role ceiling of 99', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, autonomyCeiling: 99 } } } },
+           { what: 'a station id that is not one of the ten', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, stations: ['deploy'] } } } },
+           { what: 'an unknown top-level key', value: { ...document, backdoor: true } },
+         ];
+         for (const { what, value } of rogues) {
+           let refused = false;
+           try {
+             engine.resolvePolicy(value as never);
+           } catch {
+             refused = true;
+           }
+           if (!refused) {
+             throw new Error(
+               `I5: resolvePolicy accepted ${what}. The parameter type is a compiler claim, and a control that holds ` +
+                 'only while every caller remembers to validate first is not closed.',
+             );
+           }
+         }
+ 
+         // The control: a genuine document resolves. A guard that threw on
+         // everything would satisfy the loop above and break the engine.
+         const policy = engine.resolvePolicy(document);
+         if (policy.globalCap !== document.globalCap) {
+           throw new Error(`I5: a valid document resolved to globalCap ${String(policy.globalCap)}, expected ${String(document.globalCap)}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-autonomy-level-refused',
+       title:
+         'resolveAutonomy refuses a requested level that is not one of the four, rather than comparing it against the cap: NaN, a negative, and a fraction all survive a numeric comparison and would otherwise be answered with success carrying a level that is not a level',
+       run: async () => {
+         const { AUTONOMY_LEVELS, StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         for (const [label, level] of [
+           ['NaN', Number.NaN], ['-1', -1], ['2.5', 2.5], ['4', 4],
+         ] as const) {
+           let refused = false;
+           try {
+             const outcome = engine.resolveAutonomy(level as never, 'verify', GRANTED_ROLE, policy);
+             if (outcome.ok) {
+               throw new Error(
+                 `I5: resolveAutonomy answered ${label} with success at level ${String(outcome.level)}. ` +
+                   'An unsupported input is a refusal, and success is the one answer a caller must never get for a ' +
+                   'level nobody can honour.',
+               );
+             }
+           } catch (error) {
+             if (error instanceof Error && error.message.startsWith('I5:')) throw error;
+             refused = true;
+           }
+           if (!refused) throw new Error(`I5: resolveAutonomy returned a refusal rather than refusing ${label} outright`);
+         }
+ 
+         // The control: every real level is still answered normally.
+         for (const level of AUTONOMY_LEVELS) {
+           const outcome = engine.resolveAutonomy(level, 'verify', GRANTED_ROLE, policy);
+           const allowed = level <= ROLE_CEILING;
+           if (outcome.ok !== allowed) {
+             throw new Error(`I5: level ${String(level)} at 'verify' was ${outcome.ok ? 'granted' : 'refused'}, expected the opposite`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.sandbox-egress-allowlist-enforced',
+       title:
+         'a sandbox provisioned with egress mode allowlist reaches the one host it names and no other, by name and by address; ' +
+         'the direct route does not exist, so unsetting every proxy variable reaches nothing; an empty allow list is refused rather ' +
+         'than read as deny-all or allow-all; and deny-all is unchanged, with --network none, no proxy, and no network created',
+       run: async () => {
+         await withProvider('i5-egress-allowlist-', async (provider, dirs) => {
+           // An allowlist that names nothing is refused. It is not deny-all wearing the wrong
+           // name, and it is not permission to reach everything; either reading would be the
+           // silent degrade this invariant exists to refuse (D-P2-07, reversed by P10).
+           const empty = await refusalFrom(() => provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [] } })));
+           if (empty.layer !== 'egress') {
+             throw new Error(`I5: an empty allowlist was refused at the ${empty.layer} layer, not the egress layer`);
+           }
+ 
+           // deny-all is untouched by the allowlist existing: no proxy is started beside a
+           // sandbox entitled to no egress, and no network is created for it.
+           await withSandbox(provider, specFor(dirs), async (handle) => {
+             const controls = provider.appliedControls(handle);
+             if (controls.egress.mode !== 'deny-all') {
+               throw new Error(`I5: a deny-all spec was applied as ${controls.egress.mode}`);
+             }
+             // `network: 'none'` is the type's guarantee once the mode is deny-all, so what is
+             // read here is what Docker was actually told and what the container actually got.
+             if (!controls.runArgs.join(' ').includes('--network none')) {
+               throw new Error(`I5: a deny-all sandbox was not started with --network none: ${controls.runArgs.join(' ')}`);
+             }
+             const interfaces = await provider.exec(handle, ['ls', '/sys/class/net']);
+             if (interfaces.stdout.trim().split(/\s+/).join(',') !== 'lo') {
+               throw new Error(`I5: a deny-all sandbox has interfaces [${interfaces.stdout.trim()}]; expected loopback alone`);
+             }
+           });
+ 
+           const name = originName();
+           const handle = await provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [name] } }));
+           const { egress } = allowlistControls(provider, handle);
+           try {
+             await withOrigin(egress.proxy.outboundNetwork, name, async (origin) => {
+               // The grant. The body proves the origin answered, not the proxy on its behalf.
+               const reached = await provider.exec(handle, [
+                 'sh', '-c', `wget -T 8 -O - http://${origin.name}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (!reached.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was not reached: ${reached.stdout}${reached.stderr}`);
+               }
+ 
+               // Refused by name, and by address. The second is the one that matters: a refusal
+               // that only ever fires on a name is a DNS failure wearing an allowlist's clothes.
+               for (const host of [BLOCKED_NAME, BLOCKED_ADDRESS]) {
+                 const answer = await throughProxy(provider, handle, `GET http://${host}/ HTTP/1.0`);
+                 if (!answer.includes('403') || !answer.includes(host)) {
+                   throw new Error(`I5: ${host} is not on the allowlist and was not refused by name in the answer: ${answer}`);
+                 }
+               }
+ 
+               // The strongest form: the origin's own address, which the proxy demonstrably
+               // reaches, refused for the one reason under test — the address is not on the list.
+               const sameHost = await throughProxy(provider, handle, `GET http://${origin.address}:${String(ORIGIN_PORT)}/ HTTP/1.0`);
+               if (!sameHost.includes('403') || sameHost.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: a reachable host was allowed by address although only its name was granted: ${sameHost}`);
+               }
+ 
+               // There is nothing to bypass. The internal network carries no default route, so a
+               // process that unsets every proxy variable is left with no second path to take.
+               const routes = await provider.exec(handle, ['sh', '-c', 'ip route']);
+               if (routes.stdout.includes('default')) {
+                 throw new Error(`I5: the sandbox has a default route, so the proxy is a convention rather than the only way out: ${routes.stdout}`);
+               }
+               const bypass = await provider.exec(handle, [
+                 'sh', '-c',
+                 'unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; ' +
+                   `wget -T 4 -O - http://${origin.address}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (bypass.exitCode === 0 || bypass.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was reached with every proxy variable unset: ${bypass.stdout}`);
+               }
+             });
+           } finally {
+             await provider.destroy(handle);
+           }
+ 
+           // The proxy is the sandbox's, and goes with it. One left running is a route off the
+           // host with no workload behind it and nobody watching it.
+           for (const [kind, leaked] of [
+             ['container', egress.proxy.name],
+             ['network', egress.proxy.internalNetwork],
+             ['network', egress.proxy.outboundNetwork],
+           ] as const) {
+             if (await dockerHas(kind, leaked)) throw new Error(`I5: the ${kind} ${leaked} outlived the sandbox it served`);
+           }
+         });
+       },
+     }),
+     STATION_MISSING_CAPABILITY_REFUSED,
+     TASK_ATTEMPTS_ARE_BOUNDED,
+     OVER_REQUEST_REFUSED_AT_ADMISSION,
+     UNSUPPORTED_STACK_IS_LOUD,
+     // P11: a provider with no probe is named, never trusted to observe the product from inside it.
+     HTTP_PROBE_ABSENT_IS_NAMED,
+     // R3: a browser that could not reach a host or do a step fails its scenario, and a provider with none is named.
+     ...R3_ASSERTIONS.I5,
+     ADAPTER_REFUSAL_ENFORCED_AT_ADMISSION,
+     CHECK_COMMAND_HAS_A_GRAMMAR,
+     MISSING_CHECK_OR_SHRUNKEN_SUITE_REFUSES,
+     WORKSPACE_IS_WRITABLE_BY_THE_TASK,
+     // P13: what the relay cannot count, it charges or refuses; it never forwards it free.
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE,
+     // R6: the same, under the openai-chat dialect (A-R6-01).
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_CHAT,
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_RESPONSES,
+     // R66: the relay's source is in no argument, and what is left on the command line is measured (#207).
+     MODEL_RELAY_SOURCE_IS_IN_NO_ARGUMENT,
+     // R21: http and no credential are each a declaration, never an inference (A-R21-01, A-R21-02).
+     MODEL_RELAY_REFUSES_AN_UNDECLARED_LOCAL_ENDPOINT,
+     // I1a: what the walking skeleton's own declaration stood in for, each now refusing on its own.
+     UNSAFE_DECLARATION_SURVIVES_COMPOSITION,
+     ADAPTER_REFUSAL_REFUSES_L3_END_TO_END,
+     UNANALYSED_TESTS_ESCALATE_THE_APPROVAL,
+     external({
+       id: 'I5.unanalysed-tests-are-not-reported-clean',
+       title:
+         'an L2 run on the composed host over a repository with no vitest or jest stops at the integrate approval for the unanalysed suite, which escalates an exit that would otherwise advance; paid, one build and one review call',
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/line.paid.test.ts',
+     }),
+     // R36a, extended by R36b: init's output, nothing written by hand, through the real driver to a merged pull request. Paid.
+     external({
+       id: 'I5.init-setup-merges-on-the-real-driver',
+       title:
+         "init's output on a TypeScript repository with vitest, with no file written by hand, drafting the spec and the tests from the README's intent, runs on the composed host with the Claude Code driver in every seat through each gate a person holds at L1 — the drafted spec, the drafted tests, and the merge — to a pull request merged into the base branch; paid (R36a, R36b)",
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/init.paid.test.ts',
+     }),
+     // R15: no default declaration, nothing to reproduce is refused, and a check that did not start is not a failure.
+     BASE_DECLARATION_HAS_NO_DEFAULT,
+     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
+     UNSTARTED_BASE_CHECK_REFUSES,
+     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
++    // R46a: the one published manifest names no workspace package, and the check that holds it there refuses.
++    ...R46A_I5,
+   ],
+   pending: [],
+ };
+
+===== packages/conformance/src/registry/i9.ts =====
+diff --git a/packages/conformance/src/registry/i9.ts b/packages/conformance/src/registry/i9.ts
+index 6a10149b..926e3bbc 100644
+--- a/packages/conformance/src/registry/i9.ts
++++ b/packages/conformance/src/registry/i9.ts
+@@ -121,48 +121,48 @@ function assertHostLogsFailedAttempts(): void {
+ /** I9: The runtime is a service; the CLI is a client. */
+ export const I9: InvariantEntry = {
+   title: INVARIANTS.I9,
+   assertions: [
+     runtime({
+       id: 'I9.core-never-touches-a-terminal',
+       title: 'no file in core imports a terminal module or touches process streams, argv, exit, isTTY, or console, and every .ts under its src is in the scanned program',
+       run: () => {
+         assertNeverTouchesATerminal('@olympus-ai/core');
+       },
+     }),
+     runtime({
+       id: 'I9.api-never-touches-a-terminal',
+       title: 'no file in api imports a terminal module or touches process streams, argv, exit, isTTY, or console, by spelling or by binding, and every .ts under its src is in the scanned program; the one exception is the host executable\'s entry, which exports nothing and may only read its arguments (--env-file), write to stderr (its refusal, the line it prints once listening, and each failed-attempt line the service hands it), and set its exit code (A-HS-01, A-HS-03, D-R36b-05)',
+       run: () => {
+         assertNeverTouchesATerminal('@olympus-ai/api', HOST_ENTRY);
+       },
+     }),
+     runtime({
+       id: 'I9.host-logs-failed-attempts',
+       title: 'the host executable hands the service a log that writes each failed-attempt line to stderr, so an attempt that fails is printed by the process running it (A-HS-03, #149)',
+       run: assertHostLogsFailedAttempts,
+     }),
+     runtime({
+       id: 'I9.api-runs-headless',
+       title: 'the API process, spawned with stdin closed and no TTY, serves a run from create to passed, and the CLI, a separate process given only a URL and a token, drives every step over HTTP',
+       run: assertApiRunsHeadless,
+     }),
+     runtime({
+       id: 'I9.packaged-host-runs',
+-      title: 'the packed packages install into an empty directory; factory-host, started from its installed bin, refuses an empty environment with every required variable in one list and no stack frame, and configured from the shipped examples refuses a model key the provider rejects (R55) and otherwise listens headless, having first said on stderr that an endpoint key with no declared check is unchecked (R65); the CLI, from its own installed bin, reaches it over HTTP (R35)',
++      title: 'the one package the release publishes, which carries every other released package, installs from its tarball into an empty directory with no package of the workspace\'s scope beside it and none named in its manifest (R46a); both commands are its own bin; factory-host, started from its installed bin, refuses an empty environment with every required variable in one list and no stack frame, and configured from the shipped examples refuses a model key the provider rejects (R55) and otherwise listens headless, having first said on stderr that an endpoint key with no declared check is unchecked (R65); the CLI, from its own installed bin, reaches it over HTTP (R35)',
+       run: assertPackagedHostRuns,
+       // Builds, packs, installs, and composes the host, which builds the driver image on a cold Docker cache.
+       timeoutMs: 1_200_000,
+     }),
+     ...R55_I9,
+     // R42: readiness as what to fix, and the model each task of a refused create starts on.
+     ...R42_I9,
+     compileError({
+       id: 'I9.no-dom-in-lib',
+       title: 'the compiler lib has no DOM: document, window, navigator, localStorage, and addEventListener are unknown names',
+       fixture: 'i9/core-has-no-dom.ts',
+     }),
+     // R14: what a command prints is bounded while it is read, so a check cannot exhaust the runtime's host (D-P8-15).
+     SANDBOX_OUTPUT_IS_BOUNDED,
+   ],
+   pending: [],
+ };
+
+===== packages/conformance/src/registry/release.ts =====
+diff --git a/packages/conformance/src/registry/release.ts b/packages/conformance/src/registry/release.ts
+index 8846000b..ff7948e9 100644
+--- a/packages/conformance/src/registry/release.ts
++++ b/packages/conformance/src/registry/release.ts
+@@ -1,28 +1,35 @@
+ /**
+  * `I9.packaged-host-runs` (R35, #55): the one supported way to run, tested as
+  * a user runs it. `scripts/local-release.ts` builds every released package,
+- * packs each as npm would publish it, and installs the tarballs into an empty
+- * directory. Then, from that install and nothing in the checkout:
++ * packs the one package the release publishes, which carries the others
++ * (R46a), and installs that tarball into an empty directory. Then, from that
++ * install and nothing in the checkout:
+  *
+- * - every installed `bin` names JavaScript the tarball holds;
++ * - the install holds no package in the workspace's scope beside the one
++ *   package, and the manifest it installed names none (R46a);
++ * - both commands are the one package's own `bin`, and each names JavaScript
++ *   the tarball holds;
+  * - `factory-host`, started from its `bin` with nothing set, refuses with
+  *   every required variable in one list, no stack frame, and a non-zero exit,
+  *   before it listens (I5);
+  * - `factory-host`, configured with the shipped examples, listens, headless,
+  *   and `olympus-ai`, started from its own `bin` as a separate process, reaches
+  *   it over HTTP and nothing else (I9);
+  * - `factory-host`, with everything else valid, refuses a model key the
+  *   provider rejects, before it listens (I5, R55).
+  *
+  * The key here is not a real one, and start-up asks the provider about it
+  * (R55). So the configured host is started with a module preloaded through
+  * `NODE_OPTIONS` that answers that one request, and passes every other to
+  * the real `fetch`. The host is the installed one and its start-up path is
+  * its own: nothing in the product reads these variables or can skip the check.
+  *
+  * A `bin` pointing at TypeScript, a missing shebang, a file the tarball does
+  * not ship, an install that reaches back into the checkout, or a refusal that
+  * prints a stack fails here.
++ *
++ * `assertPublishedInstallRuns` is the same drive over what the registry
++ * serves for one version, which the release workflow runs after it publishes.
+  */
+ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+ import { randomBytes } from 'node:crypto';
+@@ -32,6 +39,7 @@ import { createServer } from 'node:net';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import { pathToFileURL } from 'node:url';
++import { runtime } from '../kit/assert.js';
+ import { workspaceRoot } from '../kit/workspace.js';
+ 
+ const BUILD_MS = 600_000;
+@@ -139,120 +147,245 @@ async function git(cwd: string, ...args: string[]): Promise<void> {
+   if (ran.code !== 0) throw new Error(`I9: git ${args.join(' ')} exited ${String(ran.code)}: ${ran.stderr}`);
+ }
+ 
++/** The one package the release publishes, and the command it is named for. */
++const ONE_PACKAGE = 'olympus-ai';
++
++/** The directory an install would hold a package of the workspace's scope in, were one fetched by name. */
++const SCOPE_DIRECTORY = '@olympus-ai/'.slice(0, -1);
++
++/** npm, which on Windows is a `.cmd` shim only a shell starts. No argument here carries a shell character. */
++function npm(args: readonly string[], cwd: string, timeoutMs: number): Promise<Ran> {
++  return process.platform === 'win32'
++    ? run(['npm', ...args].map((a) => `"${a}"`).join(' '), [], { cwd, timeoutMs, shell: true })
++    : run('npm', args, { cwd, timeoutMs });
++}
++
+ export async function assertPackagedHostRuns(): Promise<void> {
+   const root = workspaceRoot();
+   const dir = await mkdtemp(join(tmpdir(), 'r35-release-'));
+-  let host: ChildProcess | undefined;
+   try {
+     const install = join(dir, 'install');
+     const released = await run(process.execPath, [join(root, 'scripts', 'local-release.ts'), install], { cwd: root, env: { ...baseEnv() }, timeoutMs: BUILD_MS });
+     if (released.code !== 0) throw new Error(`I9: the local release failed\n${released.stderr}`);
+-    const hostBin = installedBin(install, '@olympus-ai/api', 'factory-host');
+-    const cliBin = installedBin(install, 'olympus-ai', 'olympus-ai');
++    await drivePackagedInstall(root, dir, install);
++  } finally {
++    await rm(dir, { recursive: true, force: true });
++  }
++}
++
++const VERSION = /^\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?$/u;
++/** A version published a moment ago may not be served yet: this many tries, this far apart. */
++const REGISTRY_TRIES = 10;
++const REGISTRY_WAIT_MS = 30_000;
++
++/**
++ * The drive over a published version (R46a): the one package, installed by
++ * name and exact version from the registry into an empty directory, with
++ * nothing from the checkout in it. It must be the version asked for, and
++ * the registry must hold a provenance statement for it.
++ */
++export async function assertPublishedInstallRuns(version: string): Promise<void> {
++  if (!VERSION.test(version)) throw new Error(`I9: ${JSON.stringify(version)} is not a version this drive can install`);
++  const root = workspaceRoot();
++  const dir = await mkdtemp(join(tmpdir(), 'r46-published-'));
++  try {
++    const install = join(dir, 'install');
++    await mkdir(install);
++    await writeFile(join(install, 'package.json'), `${JSON.stringify({ name: 'factory-published-release', private: true, dependencies: { [ONE_PACKAGE]: version } }, null, 2)}\n`);
++    for (let attempt = 1; ; attempt += 1) {
++      const installed = await npm(['install', '--no-audit', '--no-fund', '--loglevel=error'], install, BUILD_MS);
++      if (installed.code === 0) break;
++      if (attempt === REGISTRY_TRIES) throw new Error(`I9: ${ONE_PACKAGE}@${version} did not install from the registry in ${String(REGISTRY_TRIES)} tries\n${installed.stderr}`);
++      await new Promise((r) => setTimeout(r, REGISTRY_WAIT_MS));
++    }
++    const held = (JSON.parse(readFileSync(join(install, 'node_modules', ONE_PACKAGE, 'package.json'), 'utf8')) as { version?: unknown }).version;
++    if (held !== version) throw new Error(`I9: the registry install holds ${JSON.stringify(held)}, not ${version}`);
++    const statement = await npm(['view', `${ONE_PACKAGE}@${version}`, 'dist.attestations.provenance.predicateType'], install, 120_000);
++    if (statement.code !== 0 || !statement.stdout.includes('slsa.dev/provenance')) {
++      throw new Error(`I9: the registry holds no provenance statement for ${ONE_PACKAGE}@${version}\n${statement.stdout}${statement.stderr}`);
++    }
++    // The signatures and the statement, verified by npm against what was installed.
++    const audited = await npm(['audit', 'signatures'], install, 300_000);
++    if (audited.code !== 0) throw new Error(`I9: npm could not verify the signatures of the registry install\n${audited.stdout}${audited.stderr}`);
++    await drivePackagedInstall(root, dir, install);
++  } finally {
++    await rm(dir, { recursive: true, force: true });
++  }
++}
++
++/**
++ * What both drives share: `install` holds the one package, however it got
++ * there, and `dir` is a scratch directory beside it that the caller removes.
++ */
++async function drivePackagedInstall(root: string, dir: string, install: string): Promise<void> {
++  let host: ChildProcess | undefined;
++  try {
++    // Fetched by name, a workspace package would come from a scope a third party controls (A-R46-02).
++    if (existsSync(join(install, 'node_modules', SCOPE_DIRECTORY))) throw new Error(`I9: the install holds node_modules/${SCOPE_DIRECTORY}, so a workspace package was installed beside the one package`);
++    const checked = await run(process.execPath, [join(root, 'scripts', 'release-pack.ts'), '--check-manifest', join(install, 'node_modules', ONE_PACKAGE, 'package.json')], { cwd: root, timeoutMs: 60_000 });
++    if (checked.code !== 0) throw new Error(`I9: the installed manifest is not one the release may publish\n${checked.stderr}`);
++    const hostBin = installedBin(install, ONE_PACKAGE, 'factory-host');
++    const cliBin = installedBin(install, ONE_PACKAGE, ONE_PACKAGE);
+     if (hostBin.startsWith(root) || cliBin.startsWith(root)) throw new Error('I9: an installed bin resolves into the checkout');
+     // Each command is then run as the README says to, from node_modules/.bin, never as node <file> (review: codex-2, gemini-4).
+     const hostCmd = linkedBin(install, 'factory-host');
+     const cliCmd = linkedBin(install, 'olympus-ai');
+     const runLinked = (linked: Linked, args: readonly string[], env: Record<string, string>): Promise<Ran> => {
+       const call = invoke(linked, args);
+       return run(call.command, call.args, { cwd: dir, env, timeoutMs: 60_000, shell: call.shell });
+     };
+ 
+     // Nothing set: one refusal naming every required variable, no frame, a non-zero exit.
+     const refused = await runLinked(hostCmd, [], baseEnv());
+     if (refused.code === 0) throw new Error('I9: factory-host started with nothing set');
+     const missing = REQUIRED.filter((name) => !refused.stderr.includes(`${name} is not set`));
+     if (missing.length > 0) throw new Error(`I9: the refusal does not name ${missing.join(', ')}\n${refused.stderr}`);
+     if (/^\s+at /mu.test(refused.stderr)) throw new Error(`I9: the refusal prints a stack trace\n${refused.stderr}`);
+     // The executable prints the list itself (A-HS-01): its first line is the refusal, not Node's report of an uncaught throw.
+     if (!refused.stderr.startsWith('factory-host: not started;') || refused.stderr.includes('node:internal')) {
+       throw new Error(`I9: the refusal is not printed by the executable as one list\n${refused.stderr}`);
+     }
+     if (!refused.stderr.includes('.env.example')) throw new Error(`I9: the refusal does not say where the variables are described\n${refused.stderr}`);
+ 
+     // Configured from the shipped examples: the host listens and the CLI reaches it.
+     const repository = join(dir, 'repo');
+     await mkdir(repository);
+     await git(repository, 'init', '--quiet', '--initial-branch=main');
+     await writeFile(join(repository, 'README.md'), 'a repository for the packaged-host assertion\n');
+     await git(repository, 'add', 'README.md');
+     await git(repository, 'commit', '--quiet', '-m', 'base');
+     await cp(join(root, 'examples', 'roles'), join(dir, 'roles'), { recursive: true });
+     const token = randomBytes(24).toString('hex');
+     const standIn = join(dir, 'provider-stand-in.mjs');
+     await writeFile(standIn, PROVIDER_STAND_IN);
+     const { MODEL_KEY_PROBE_URL } = await import('@olympus-ai/api');
+     const port = await freePort();
+     const env: Record<string, string> = {
+       ...baseEnv(),
+       FACTORY_API_TOKEN: token, FACTORY_LISTEN_PORT: String(port), FACTORY_POLICY_FILE: join(root, 'examples', 'policy.yaml'),
+       FACTORY_ROLES_DIR: join(dir, 'roles'), FACTORY_VAULT_STORE: join(dir, 'store'), FACTORY_REPOSITORY: repository, FACTORY_TREES: join(dir, 'trees'),
+       ANTHROPIC_API_KEY: MADE_UP_KEY, FACTORY_GIT_REPOSITORY: 'example/unused', FACTORY_GIT_BASE_BRANCH: 'main', FACTORY_GIT_TOKEN: 'unused',
+       // A host with no uids names who sandboxes run as (D-I1b-10); one with them derives it.
+       ...(process.getuid === undefined ? { FACTORY_CONTAINER_UID: '1000', FACTORY_CONTAINER_GID: '1000' } : {}),
+       // The provider accepts the key, as far as this host can tell (R55).
+       NODE_OPTIONS: `--import ${pathToFileURL(standIn).href}`, CONFORMANCE_KEY_PROBE_URL: MODEL_KEY_PROBE_URL, CONFORMANCE_KEY_PROBE_STATUS: '200',
+     };
+     let hostErr = '';
+     // Trees under a regular file cannot hold a link: start-up must refuse there, with everything else valid, so a
+     // host whose start-up skipped the probe fails here (review: codex-3).
+     const blocker = join(dir, 'a-file');
+     await writeFile(blocker, 'not a directory');
+     const unlinkable = await runLinked(hostCmd, [], { ...env, FACTORY_TREES: join(blocker, 'trees') });
+     if (unlinkable.code === 0 || !unlinkable.stderr.includes('cannot hold a symbolic link')) {
+       throw new Error(`I9: factory-host did not refuse trees that cannot hold a symbolic link\n${unlinkable.stderr}`);
+     }
+     // A key the provider rejects: start-up must refuse there, with everything else valid, naming the variable and
+     // never its value, so an installed host whose start-up skipped the check fails here (R55, #176).
+     const rejected = await runLinked(hostCmd, [], { ...env, CONFORMANCE_KEY_PROBE_STATUS: '401' });
+     if (rejected.code === 0 || !rejected.stderr.includes('ANTHROPIC_API_KEY was rejected') || rejected.stderr.includes(MADE_UP_KEY)) {
+       throw new Error(`I9: factory-host did not refuse a model key the provider rejects
+ ${rejected.stderr}`);
+     }
+     // The host that listens holds an endpoint key its file declares no check for: the installed executable must say
+     // so on stderr before it says it listens, so one that dropped the line fails here (R65, review: codex-4, gemini-3).
+     const endpointFile = join(dir, 'endpoint.json');
+     const price = { inputPerMTok: 1, outputPerMTok: 1, cacheReadPerMTok: 1, cacheWritePerMTok: 0, cacheWrite1hPerMTok: 0 };
+     await writeFile(endpointFile, JSON.stringify({
+       upstream: 'https://models.invalid', path: '/v1/chat/completions', header: 'authorization', scheme: 'bearer',
+       provider: 'example', family: 'example-family', version: '1', models: { fast: 'm', standard: 'm', deep: 'm' }, prices: { m: price },
+       maxOutputTokens: 1024, ceilingField: 'max_tokens', parallelism: 1, maxTurns: 10, seats: ['reviewer'],
+     }));
+     const listening = { ...env, FACTORY_ENDPOINT_CONFIG: endpointFile, FACTORY_ENDPOINT_KEY: MADE_UP_ENDPOINT_KEY };
+     const launch = invoke(hostCmd, []);
+     const started = spawn(launch.command, launch.args, { cwd: dir, env: listening, stdio: ['ignore', 'ignore', 'pipe'], shell: launch.shell });
+     host = started;
+     started.stderr.on('data', (chunk: Buffer) => { hostErr += chunk.toString('utf8'); });
+     const url = `http://127.0.0.1:${String(port)}`;
+     const cli = (...args: string[]): Promise<Ran> => runLinked(cliCmd, [...args, '--url', url, '--token', token], baseEnv());
+     const deadline = Date.now() + LISTEN_MS;
+     for (;;) {
+       if (started.exitCode !== null) throw new Error(`I9: the configured factory-host exited ${String(started.exitCode)}\n${hostErr}`);
+       const ran = await cli('outcomes');
+       if (ran.code === 0) {
+         JSON.parse(ran.stdout);
+         break;
+       }
+       if (Date.now() > deadline) throw new Error(`I9: factory-host did not answer within ${String(LISTEN_MS)} ms\n${ran.stderr}\n${hostErr}`);
+       await new Promise((r) => setTimeout(r, 1000));
+     }
+     const { ENDPOINT_KEY_UNCHECKED } = await import('@olympus-ai/api');
+     const said = hostErr.indexOf(`factory-host: ${ENDPOINT_KEY_UNCHECKED}\n`);
+     const listened = hostErr.indexOf('factory-host: listening on ');
+     if (said === -1 || listened === -1 || said > listened || hostErr.includes(MADE_UP_ENDPOINT_KEY)) {
+       throw new Error(`I9: the installed factory-host did not say, before it listened and without printing the key, that its endpoint key is unchecked\n${hostErr.replaceAll(MADE_UP_ENDPOINT_KEY, '<the key>')}`);
+     }
+     const unknown = await cli('status', 'no-such-run');
+     if (unknown.code !== 1 || !unknown.stderr.includes('error 404')) throw new Error(`I9: the CLI did not report the host's 404 for an unknown run\n${unknown.stderr}`);
+     const help = await runLinked(cliCmd, ['create', '--help'], baseEnv());
+     if (help.code !== 0 || !help.stdout.includes('--workspace')) throw new Error(`I9: the installed CLI's create --help failed\n${help.stderr}`);
+   } finally {
+     if (host?.exitCode === null) {
+       const exited = new Promise((r) => host?.once('exit', r));
+       // Under a shell (Windows), the child is cmd.exe; the host is its child, so the whole tree is stopped.
+       stop(host);
+       await exited;
+     }
++  }
++}
++
++/** A manifest the release may publish, as `scripts/release-pack.ts` writes one. */
++function publishable(): Record<string, unknown> {
++  return { name: ONE_PACKAGE, version: '5.0.0', type: 'module', bin: { [ONE_PACKAGE]: './dist/main.js' }, files: ['dist'], dependencies: { yaml: '2.9.1' } };
++}
++
++/** The ways a workspace package, or anything else an install would fetch or run unasked, gets back into a manifest. */
++const UNPUBLISHABLE: ReadonlyArray<{ readonly what: string; readonly change: Record<string, unknown>; readonly says: string }> = [
++  { what: 'a workspace package under dependencies', change: { dependencies: { yaml: '2.9.1', '@olympus-ai/api': '5.0.0' } }, says: '@olympus-ai/api' },
++  { what: 'a workspace package behind an alias', change: { dependencies: { api: 'npm:@olympus-ai/api@5.0.0' } }, says: 'not one exact version' },
++  { what: 'a workspace package under devDependencies', change: { devDependencies: { '@olympus-ai/core': '5.0.0' } }, says: 'devDependencies' },
++  { what: 'a workspace package under peerDependencies', change: { peerDependencies: { '@olympus-ai/core': '5.0.0' } }, says: 'peerDependencies' },
++  { what: 'a workspace package under optionalDependencies', change: { optionalDependencies: { '@olympus-ai/core': '5.0.0' } }, says: 'optionalDependencies' },
++  { what: 'a bundled workspace package', change: { bundleDependencies: ['@olympus-ai/core'] }, says: 'bundleDependencies' },
++  { what: 'a bundled workspace package, in the other spelling', change: { bundledDependencies: ['@olympus-ai/core'] }, says: 'bundledDependencies' },
++  { what: 'an override', change: { overrides: { yaml: 'npm:@olympus-ai/core@5.0.0' } }, says: 'overrides' },
++  { what: 'a range', change: { dependencies: { yaml: '^2.9.1' } }, says: 'not one exact version' },
++  { what: 'a path', change: { dependencies: { yaml: 'file:../yaml' } }, says: 'not one exact version' },
++  { what: 'a scoped name for the package itself', change: { name: '@olympus-ai/api' }, says: 'only an unscoped name' },
++  { what: 'an install script', change: { scripts: { postinstall: 'node x.js' } }, says: 'scripts' },
++];
++
++/**
++ * The check the release runs on the manifest it read back out of its tarball,
++ * driven as the workflow and `I9.packaged-host-runs` drive it: by its command.
++ * A manifest as the release writes one passes; each way of putting a workspace
++ * package back is refused, with a non-zero exit and what was found.
++ */
++export async function assertManifestCheckRefuses(): Promise<void> {
++  const root = workspaceRoot();
++  const dir = await mkdtemp(join(tmpdir(), 'r46-manifest-'));
++  try {
++    const check = async (manifest: Record<string, unknown>): Promise<Ran> => {
++      const file = join(dir, 'package.json');
++      await writeFile(file, JSON.stringify(manifest));
++      return run(process.execPath, [join(root, 'scripts', 'release-pack.ts'), '--check-manifest', file], { cwd: root, timeoutMs: 60_000 });
++    };
++    const passed = await check(publishable());
++    if (passed.code !== 0) throw new Error(`I5: the release's manifest check refused a manifest with one exact third-party dependency\n${passed.stderr}`);
++    for (const { what, change, says } of UNPUBLISHABLE) {
++      const refused = await check({ ...publishable(), ...change });
++      if (refused.code === 0) throw new Error(`I5: the release's manifest check passed a manifest with ${what}`);
++      if (!refused.stderr.includes(says)) throw new Error(`I5: the release's manifest check refused ${what} without naming it\n${refused.stderr}`);
++    }
++  } finally {
+     await rm(dir, { recursive: true, force: true });
+   }
+ }
++
++/** R46a: nothing in the workspace's scope reaches a published manifest. */
++export const R46A_I5 = [
++  runtime({
++    id: 'I5.release-refuses-a-workspace-dependency',
++    title: "the release's manifest check, run by its command as the workflow runs it on the manifest read back out of the tarball, passes a manifest with exact third-party dependencies and refuses one that names a package in the workspace's scope under any dependency field or behind an alias, a range or a path, a scoped name of its own, or an install script; the npm scope is a third party's, so a name in it would be fetched from them (R46a, A-R46-02)",
++    run: assertManifestCheckRefuses,
++  }),
++];
+
+===== packages/conformance/test/published/published-install.test.ts =====
+/**
+ * The drive over a published version (R46a). Not part of any suite: the
+ * release workflow runs it, after it publishes, under
+ * `vitest.config.published.ts`, with the version in `RELEASE_VERSION`. A run
+ * with no version fails; it never passes having installed nothing.
+ */
+import { test } from 'vitest';
+import { assertPublishedInstallRuns } from '../../src/registry/release.js';
+
+test('the published version, installed from the registry into an empty directory, runs as the packed tarball does', async () => {
+  const version = process.env.RELEASE_VERSION;
+  if (version === undefined || version === '') throw new Error('RELEASE_VERSION is not set, so there is no published version to install');
+  await assertPublishedInstallRuns(version);
+}, 1_800_000);
+
+===== packages/conformance/tsconfig.json =====
+diff --git a/packages/conformance/tsconfig.json b/packages/conformance/tsconfig.json
+index 801ed204..a516f06d 100644
+--- a/packages/conformance/tsconfig.json
++++ b/packages/conformance/tsconfig.json
+@@ -1,29 +1,29 @@
+ {
+   "extends": "../../tsconfig.base.json",
+   "compilerOptions": {
+     // The kit has no package.json dependency on any sibling, so a Phase 2
+     // package can devDepend on the kit without forming a workspace cycle.
+     // Fixtures still need the sibling contracts, so each package name maps to
+     // its published entry (the `types` field of its package.json). The
+     // registry asserts that this map and those fields agree.
+     "paths": {
+       "@olympus-ai/core": ["../core/src/index.ts"],
+       "@olympus-ai/vault": ["../vault/src/index.ts"],
+       "@olympus-ai/integrity": ["../integrity/src/index.ts"],
+       "@olympus-ai/sandbox": ["../sandbox/src/index.ts"],
+       "@olympus-ai/triggers": ["../triggers/src/index.ts"],
+       "@olympus-ai/adapters": ["../adapters/src/index.ts"],
+       "@olympus-ai/readiness": ["../readiness/src/index.ts"],
+       "@olympus-ai/benchmark": ["../benchmark/src/index.ts"],
+       "@olympus-ai/compiler": ["../compiler/src/index.ts"],
+       "@olympus-ai/api": ["../api/src/index.ts"],
+       "@olympus-ai/driver-claude-code": ["../drivers/claude-code/src/index.ts"],
+       "@olympus-ai/driver-openai-compatible": ["../drivers/openai-compatible/src/index.ts"],
+       "@olympus-ai/driver-codex": ["../drivers/codex/src/index.ts"],
+       "olympus-ai": ["../cli/src/cli.ts"]
+     }
+   },
+   // fixtures/types is deliberately absent: those files fail to compile by
+   // design and are compiled one at a time by the fixture compiler.
+-  "include": ["src", "test", "fixtures/lint", "vitest.config.ts", "vitest.config.entries.ts", "vitest.config.registry.ts"]
++  "include": ["src", "test", "fixtures/lint", "vitest.config.ts", "vitest.config.entries.ts", "vitest.config.registry.ts", "vitest.config.published.ts"]
+ }
+
+===== packages/conformance/vitest.config.published.ts =====
+import { defineConfig } from 'vitest/config';
+import { conformanceAliases } from './src/kit/paths.js';
+
+/**
+ * The drive over a published version (R46a), which the release workflow runs
+ * after it publishes and nothing else runs: it installs from the registry.
+ */
+export default defineConfig({
+  resolve: {
+    alias: conformanceAliases(),
+  },
+  test: {
+    // Before any test, what a killed run left on the shared daemon is removed (#260).
+    globalSetup: ['../sandbox/test/sweep-setup.ts'],
+    include: ['test/published/*.test.ts'],
+    reporters: ['verbose'],
+  },
+});
+
+===== packages/conformance/vitest.config.ts =====
+diff --git a/packages/conformance/vitest.config.ts b/packages/conformance/vitest.config.ts
+index b8224e88..40c6be01 100644
+--- a/packages/conformance/vitest.config.ts
++++ b/packages/conformance/vitest.config.ts
+@@ -4,21 +4,23 @@ import { conformanceAliases } from './src/kit/paths.js';
+ export default defineConfig({
+   resolve: {
+     // One map, two readers: the tsconfig `paths` the fixtures typecheck
+     // against also decides what a runtime assertion's import() resolves to,
+     // so `import('@olympus-ai/api')` reaches the published entry without a
+     // package.json dependency and so without a workspace cycle (D-F3-04).
+     alias: conformanceAliases(),
+   },
+   test: {
+     // Before any test, what a killed run left on the shared daemon is removed (#260).
+     globalSetup: ['../sandbox/test/sweep-setup.ts'],
+     include: ['test/**/*.test.ts'],
+     // The registry's own entries run under vitest.config.entries.ts, which writes
+     // the shard report test/registry.test.ts reads (R78), and that file runs
+     // under vitest.config.registry.ts, which loads no application code (R81).
+-    exclude: [...configDefaults.exclude, 'test/registry/**', 'test/registry.test.ts'],
++    // The drive over a published version installs from the registry and runs under
++    // vitest.config.published.ts, from the release workflow alone (R46a).
++    exclude: [...configDefaults.exclude, 'test/registry/**', 'test/registry.test.ts', 'test/published/**'],
+     // Fixture compilation loads @types/node once per worker; allow for it.
+     testTimeout: 60_000,
+     hookTimeout: 60_000,
+   },
+ });
+
+===== packages/core/package.json =====
+diff --git a/packages/core/package.json b/packages/core/package.json
+index 64c63422..d25bcf8c 100644
+--- a/packages/core/package.json
++++ b/packages/core/package.json
+@@ -1,27 +1,28 @@
+ {
+   "name": "@olympus-ai/core",
+   "version": "0.0.0",
++  "private": true,
+   "description": "Runtime contracts: runs, tasks, the driver contract, policy, and stations",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/index.ts",
+   "types": "./src/index.ts",
+   "files": [
+     "dist"
+   ],
+   "publishConfig": {
+     "access": "public",
+     "main": "./dist/index.js",
+     "types": "./dist/index.d.ts"
+   },
+   "sideEffects": false,
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint .",
+     "test": "vitest run"
+   },
+   "dependencies": {
+     "@olympus-ai/sandbox": "workspace:*"
+   }
+ }
+
+===== packages/drivers/claude-code/package.json =====
+diff --git a/packages/drivers/claude-code/package.json b/packages/drivers/claude-code/package.json
+index 71969058..d55ce07f 100644
+--- a/packages/drivers/claude-code/package.json
++++ b/packages/drivers/claude-code/package.json
+@@ -1,32 +1,33 @@
+ {
+   "name": "@olympus-ai/driver-claude-code",
+   "version": "0.0.0",
++  "private": true,
+   "description": "Driver: the Claude Code CLI, run inside a provisioned sandbox",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/index.ts",
+   "types": "./src/index.ts",
+   "files": [
+     "dist",
+     "image"
+   ],
+   "publishConfig": {
+     "access": "public",
+     "main": "./dist/index.js",
+     "types": "./dist/index.d.ts"
+   },
+   "sideEffects": false,
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint .",
+     "test": "vitest run"
+   },
+   "dependencies": {
+     "@olympus-ai/core": "workspace:*",
+     "@olympus-ai/sandbox": "workspace:*"
+   },
+   "devDependencies": {
+     "@olympus-ai/conformance": "workspace:*"
+   }
+ }
+
+===== packages/drivers/codex/package.json =====
+diff --git a/packages/drivers/codex/package.json b/packages/drivers/codex/package.json
+index 8d87f983..322f635c 100644
+--- a/packages/drivers/codex/package.json
++++ b/packages/drivers/codex/package.json
+@@ -1,32 +1,33 @@
+ {
+   "name": "@olympus-ai/driver-codex",
+   "version": "0.0.0",
++  "private": true,
+   "description": "Driver: the Codex CLI, run inside a provisioned sandbox",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/index.ts",
+   "types": "./src/index.ts",
+   "files": [
+     "dist",
+     "image"
+   ],
+   "publishConfig": {
+     "access": "public",
+     "main": "./dist/index.js",
+     "types": "./dist/index.d.ts"
+   },
+   "sideEffects": false,
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint .",
+     "test": "vitest run"
+   },
+   "dependencies": {
+     "@olympus-ai/core": "workspace:*",
+     "@olympus-ai/sandbox": "workspace:*"
+   },
+   "devDependencies": {
+     "@olympus-ai/conformance": "workspace:*"
+   }
+ }
+
+===== packages/drivers/openai-compatible/package.json =====
+diff --git a/packages/drivers/openai-compatible/package.json b/packages/drivers/openai-compatible/package.json
+index c90c63f7..79766a60 100644
+--- a/packages/drivers/openai-compatible/package.json
++++ b/packages/drivers/openai-compatible/package.json
+@@ -1,31 +1,32 @@
+ {
+   "name": "@olympus-ai/driver-openai-compatible",
+   "version": "0.0.0",
++  "private": true,
+   "description": "Driver: any OpenAI-compatible chat endpoint, with the agent loop on the host and every tool inside a provisioned sandbox",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/index.ts",
+   "types": "./src/index.ts",
+   "files": [
+     "dist"
+   ],
+   "publishConfig": {
+     "access": "public",
+     "main": "./dist/index.js",
+     "types": "./dist/index.d.ts"
+   },
+   "sideEffects": false,
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint .",
+     "test": "vitest run"
+   },
+   "dependencies": {
+     "@olympus-ai/core": "workspace:*",
+     "@olympus-ai/sandbox": "workspace:*"
+   },
+   "devDependencies": {
+     "@olympus-ai/conformance": "workspace:*"
+   }
+ }
+
+===== packages/integrity/package.json =====
+diff --git a/packages/integrity/package.json b/packages/integrity/package.json
+index 6472e9d7..c0df78dc 100644
+--- a/packages/integrity/package.json
++++ b/packages/integrity/package.json
+@@ -1,26 +1,27 @@
+ {
+   "name": "@olympus-ai/integrity",
+   "version": "0.0.0",
++  "private": true,
+   "description": "Integrity contract: verification manifests, check results, tamper reports, gate results",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/index.ts",
+   "types": "./src/index.ts",
+   "files": [
+     "dist"
+   ],
+   "publishConfig": {
+     "access": "public",
+     "main": "./dist/index.js",
+     "types": "./dist/index.d.ts"
+   },
+   "sideEffects": false,
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint ."
+   },
+   "dependencies": {
+     "@olympus-ai/core": "workspace:*"
+   }
+ }
+
+===== packages/readiness/package.json =====
+diff --git a/packages/readiness/package.json b/packages/readiness/package.json
+index 10d810fe..a6e51149 100644
+--- a/packages/readiness/package.json
++++ b/packages/readiness/package.json
+@@ -1,34 +1,35 @@
+ {
+   "name": "@olympus-ai/readiness",
+   "version": "0.0.0",
++  "private": true,
+   "description": "Readiness: derives the autonomy ceiling a repository can support from probes that executed",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/index.ts",
+   "types": "./src/index.ts",
+   "files": [
+     "dist"
+   ],
+   "publishConfig": {
+     "access": "public",
+     "main": "./dist/index.js",
+     "types": "./dist/index.d.ts"
+   },
+   "sideEffects": false,
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint .",
+     "test": "vitest run"
+   },
+   "dependencies": {
+     "@olympus-ai/adapters": "workspace:*",
+     "@olympus-ai/core": "workspace:*",
+     "@olympus-ai/sandbox": "workspace:*",
+     "picomatch": "4.0.7"
+   },
+   "devDependencies": {
+     "@types/picomatch": "^4.0.3",
+     "vitest": "^4.1.11"
+   }
+ }
+
+===== packages/sandbox/package.json =====
+diff --git a/packages/sandbox/package.json b/packages/sandbox/package.json
+index b3d0aac7..6da02789 100644
+--- a/packages/sandbox/package.json
++++ b/packages/sandbox/package.json
+@@ -1,24 +1,25 @@
+ {
+   "name": "@olympus-ai/sandbox",
+   "version": "0.0.0",
++  "private": true,
+   "description": "Sandbox contract: mount tables, egress policy, and the provider interface",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/index.ts",
+   "types": "./src/index.ts",
+   "files": [
+     "dist"
+   ],
+   "publishConfig": {
+     "access": "public",
+     "main": "./dist/index.js",
+     "types": "./dist/index.d.ts"
+   },
+   "sideEffects": false,
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint .",
+     "test": "vitest run"
+   }
+ }
+
+===== packages/triggers/package.json =====
+diff --git a/packages/triggers/package.json b/packages/triggers/package.json
+index 127f46f7..26bdfc5c 100644
+--- a/packages/triggers/package.json
++++ b/packages/triggers/package.json
+@@ -1,26 +1,27 @@
+ {
+   "name": "@olympus-ai/triggers",
+   "version": "0.0.0",
++  "private": true,
+   "description": "Trigger contract: the untrusted payload envelope, lineage, and trigger policy",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/index.ts",
+   "types": "./src/index.ts",
+   "files": [
+     "dist"
+   ],
+   "publishConfig": {
+     "access": "public",
+     "main": "./dist/index.js",
+     "types": "./dist/index.d.ts"
+   },
+   "sideEffects": false,
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint ."
+   },
+   "dependencies": {
+     "@olympus-ai/core": "workspace:*"
+   }
+ }
+
+===== packages/vault/package.json =====
+diff --git a/packages/vault/package.json b/packages/vault/package.json
+index c0176a31..1dde71c1 100644
+--- a/packages/vault/package.json
++++ b/packages/vault/package.json
+@@ -1,29 +1,30 @@
+ {
+   "name": "@olympus-ai/vault",
+   "version": "0.0.0",
++  "private": true,
+   "description": "Vault contract: locked artifacts, evidence bundles, integrity violations, run state",
+   "license": "MIT",
+   "type": "module",
+   "main": "./src/index.ts",
+   "types": "./src/index.ts",
+   "files": [
+     "dist"
+   ],
+   "publishConfig": {
+     "access": "public",
+     "main": "./dist/index.js",
+     "types": "./dist/index.d.ts"
+   },
+   "sideEffects": false,
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "lint": "eslint .",
+     "test": "vitest run"
+   },
+   "dependencies": {
+     "@olympus-ai/core": "workspace:*",
+     "@olympus-ai/integrity": "workspace:*",
+     "@olympus-ai/sandbox": "workspace:*"
+   }
+ }
+
+===== scripts/local-release.ts =====
+diff --git a/scripts/local-release.ts b/scripts/local-release.ts
+index e9e90b6b..31c9b4dc 100644
+--- a/scripts/local-release.ts
++++ b/scripts/local-release.ts
+@@ -1,89 +1,38 @@
+ /**
+  * The one supported way to run Olympus from a checkout (R35, #55): build every
+- * released package to JavaScript, pack each as npm would publish it, and
+- * install the tarballs into an empty directory. The result is what a user
+- * gets from the registry: `node_modules/.bin/factory-host` and
+- * `node_modules/.bin/olympus-ai`, both JavaScript, neither reaching back into
+- * the checkout.
++ * released package to JavaScript, pack the one package the release publishes
++ * (R46a, `scripts/release-pack.ts`), and install that tarball into an empty
++ * directory. The result is what a user gets from the registry:
++ * `node_modules/.bin/factory-host` and `node_modules/.bin/olympus-ai`, both
++ * JavaScript, neither reaching back into the checkout.
+  *
+  *     node scripts/local-release.ts <empty directory>
+  *
+  * The conformance assertion `I9.packaged-host-runs` runs this script and then
+  * the two executables it installed, so the path a user follows is the path
+- * that is tested. Publishing to npm is the maintainer's and is not done here.
++ * that is tested. Publishing to npm is the release workflow's, on a tag the
++ * maintainer creates, and is not done here.
+  */
+-import { spawnSync } from 'node:child_process';
+-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+-import { dirname, join, resolve } from 'node:path';
++import { existsSync, readdirSync, writeFileSync } from 'node:fs';
++import { basename, join, resolve } from 'node:path';
+ import { fileURLToPath } from 'node:url';
++import { ROOT, packRelease, run } from './release-pack.ts';
+ 
+-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+-
+-export interface ReleasedPackage {
+-  readonly name: string;
+-  readonly dir: string;
+-}
+-
+-/** Every workspace package with a `build` script: the packages the release ships. */
+-export function releasedPackages(root: string = ROOT): ReleasedPackage[] {
+-  const out: ReleasedPackage[] = [];
+-  for (const parent of [join(root, 'packages'), join(root, 'packages', 'drivers')]) {
+-    for (const entry of readdirSync(parent, { withFileTypes: true })) {
+-      const file = join(parent, entry.name, 'package.json');
+-      if (!entry.isDirectory() || !existsSync(file)) continue;
+-      const pkg = JSON.parse(readFileSync(file, 'utf8')) as { name?: unknown; scripts?: Record<string, unknown> };
+-      if (typeof pkg.name === 'string' && typeof pkg.scripts?.build === 'string') out.push({ name: pkg.name, dir: join(parent, entry.name) });
+-    }
+-  }
+-  return out;
+-}
+-
+-/** Characters cmd.exe gives a meaning inside or around a double-quoted argument. */
+-const CMD_META = /["%^&|<>!\r\n]/u;
+-
+-export function run(command: string, args: readonly string[], cwd: string): string {
+-  let result;
+-  if (process.platform === 'win32') {
+-    // pnpm and npm are .cmd shims on Windows, which only a shell starts. An argument cmd.exe would
+-    // interpret is refused rather than escaped: there is no quoting it honours in every position.
+-    const bad = [cwd, ...args].find((a) => CMD_META.test(a));
+-    if (bad !== undefined) throw new Error(`local-release: ${JSON.stringify(bad)} holds a character the Windows shell interprets; use a path without ${CMD_META.source}`);
+-    result = spawnSync([command, ...args.map((a) => `"${a}"`)].join(' '), { cwd, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+-  } else {
+-    // No shell anywhere else: each argument reaches the program as given, so nothing in a path is expanded.
+-    result = spawnSync(command, [...args], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+-  }
+-  if (result.status !== 0) {
+-    throw new Error(`local-release: ${command} ${args.join(' ')} exited ${String(result.status)} in ${cwd}\n${result.stdout}${result.stderr}`);
+-  }
+-  return result.stdout;
+-}
++export { releasedPackages, run, type ReleasedPackage } from './release-pack.ts';
+ 
+ /**
+  * Builds, packs, and installs into `target`, which must be absent or empty:
+- * a directory that already holds an install could hide a file the tarballs
+- * lack. Every workspace package is installed from its tarball by `overrides`,
+- * so none is looked up on the registry by name (D-R35-05).
++ * a directory that already holds an install could hide a file the tarball
++ * lacks. The one tarball is installed by path. It names no workspace package,
++ * so none is looked up on the registry; third-party dependencies come from it
++ * as a user's install would.
+  */
+ export function localRelease(target: string, root: string = ROOT): void {
+   const dest = resolve(target);
+   if (existsSync(dest) && readdirSync(dest).length > 0) throw new Error(`local-release: ${dest} is not empty`);
+-  const packages = releasedPackages(root);
+-  if (packages.length === 0) throw new Error('local-release: no workspace package has a build script');
+-  // A file deleted from src/ must not survive in dist/ from an earlier build.
+-  for (const pkg of packages) rmSync(join(pkg.dir, 'dist'), { recursive: true, force: true });
+-  run('pnpm', ['build'], root);
+-  const tarballs = join(dest, 'tarballs');
+-  mkdirSync(tarballs, { recursive: true });
+-  const deps: Record<string, string> = {};
+-  for (const pkg of packages) {
+-    const before = new Set(readdirSync(tarballs));
+-    run('pnpm', ['pack', '--pack-destination', tarballs], pkg.dir);
+-    const made = readdirSync(tarballs).filter((f) => !before.has(f));
+-    if (made.length !== 1 || made[0] === undefined) throw new Error(`local-release: packing ${pkg.name} made ${String(made.length)} tarballs`);
+-    deps[pkg.name] = `file:./tarballs/${made[0]}`;
+-  }
+-  writeFileSync(join(dest, 'package.json'), `${JSON.stringify({ name: 'factory-local-release', private: true, dependencies: deps, overrides: deps }, null, 2)}\n`);
++  const packed = packRelease(join(dest, 'tarballs'), { root });
++  const dependencies = { [packed.name]: `file:./tarballs/${basename(packed.file)}` };
++  writeFileSync(join(dest, 'package.json'), `${JSON.stringify({ name: 'factory-local-release', private: true, dependencies }, null, 2)}\n`);
+   run('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error'], dest);
+ }
+ 
+
+===== scripts/release-pack.ts =====
+/**
+ * The one package the release publishes (R46a, A-R46-02). The npm scope the
+ * workspace packages are named under belongs to someone else, so none of
+ * them can be published, and a published manifest that named one would have
+ * every install resolve it from a scope a third party controls. So the CLI's
+ * package carries the others:
+ *
+ * - every released package is built and packed as before;
+ * - the CLI's tarball is unpacked, and each other package is put, whole,
+ *   under `dist/node_modules/<its name>`, where Node resolves it for the
+ *   code beside it and for nothing outside the package;
+ * - the manifest is written from a fixed list of fields, with the carried
+ *   packages' third-party dependencies and every carried `bin`;
+ * - `npm pack` makes one tarball, which is then unpacked again and checked:
+ *   the manifest it holds, and that it holds every file that was staged.
+ *
+ *     node scripts/release-pack.ts <directory> [--repository <url>]
+ *     node scripts/release-pack.ts --check-manifest <package.json>
+ *     node scripts/release-pack.ts --check-tag <tag>
+ *
+ * Nothing here publishes. `.github/workflows/release.yml` does, from the
+ * tarball this makes.
+ */
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+/** The scope the workspace packages are named under, and no published manifest may name. */
+export const SCOPE = '@olympus-ai/';
+
+export interface ReleasedPackage {
+  readonly name: string;
+  readonly dir: string;
+}
+
+/** Every workspace package with a `build` script: the packages the release ships. */
+export function releasedPackages(root: string = ROOT): ReleasedPackage[] {
+  const out: ReleasedPackage[] = [];
+  for (const parent of [join(root, 'packages'), join(root, 'packages', 'drivers')]) {
+    for (const entry of readdirSync(parent, { withFileTypes: true })) {
+      const file = join(parent, entry.name, 'package.json');
+      if (!entry.isDirectory() || !existsSync(file)) continue;
+      const pkg = JSON.parse(readFileSync(file, 'utf8')) as { name?: unknown; scripts?: Record<string, unknown> };
+      if (typeof pkg.name === 'string' && typeof pkg.scripts?.build === 'string') out.push({ name: pkg.name, dir: join(parent, entry.name) });
+    }
+  }
+  return out;
+}
+
+/** Characters cmd.exe gives a meaning inside or around a double-quoted argument. */
+const CMD_META = /["%^&|<>!\r\n]/u;
+
+export function run(command: string, args: readonly string[], cwd: string): string {
+  let result;
+  if (process.platform === 'win32') {
+    // pnpm and npm are .cmd shims on Windows, which only a shell starts. An argument cmd.exe would
+    // interpret is refused rather than escaped: there is no quoting it honours in every position.
+    const bad = [cwd, ...args].find((a) => CMD_META.test(a));
+    if (bad !== undefined) throw new Error(`release: ${JSON.stringify(bad)} holds a character the Windows shell interprets; use a path without ${CMD_META.source}`);
+    result = spawnSync([command, ...args.map((a) => `"${a}"`)].join(' '), { cwd, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  } else {
+    // No shell anywhere else: each argument reaches the program as given, so nothing in a path is expanded.
+    result = spawnSync(command, [...args], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  }
+  if (result.status !== 0) {
+    throw new Error(`release: ${command} ${args.join(' ')} exited ${String(result.status)} in ${cwd}\n${result.stdout}${result.stderr}`);
+  }
+  return result.stdout;
+}
+
+/** One exact version: no range, no tag, no alias, no path, no URL. */
+const EXACT = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
+
+/** Every field through which a manifest can make an install fetch or keep another package. */
+const OTHER_DEPENDENCY_FIELDS = ['devDependencies', 'peerDependencies', 'peerDependenciesMeta', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies', 'overrides', 'resolutions'];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * What a published manifest must be, checked on the manifest read back out
+ * of the tarball. A name in the workspace's scope, in any dependency field
+ * or behind an alias, is refused: it would be fetched from a scope this
+ * project does not own. So is anything this script does not write: a second
+ * kind of dependency, a range, a script that would run on install.
+ */
+export function assertPublishedManifest(manifest: unknown): void {
+  if (!isRecord(manifest)) throw new Error('release: the published manifest is not an object');
+  const { name, version, dependencies } = manifest;
+  if (typeof name !== 'string' || name === '' || name.startsWith('@')) throw new Error(`release: the published manifest is named ${JSON.stringify(name)}, and only an unscoped name is this project's to publish`);
+  if (typeof version !== 'string' || !EXACT.test(version)) throw new Error(`release: the published manifest's version is ${JSON.stringify(version)}`);
+  if (manifest.private !== undefined) throw new Error('release: the published manifest is marked private');
+  if (manifest.scripts !== undefined) throw new Error('release: the published manifest has scripts, and one could run on the host that installs it');
+  for (const field of OTHER_DEPENDENCY_FIELDS) {
+    if (manifest[field] !== undefined) throw new Error(`release: the published manifest has ${field}; it may have dependencies and no other kind`);
+  }
+  if (dependencies === undefined) return;
+  if (!isRecord(dependencies)) throw new Error('release: the published manifest\'s dependencies are not an object');
+  for (const [dependency, spec] of Object.entries(dependencies)) {
+    if (dependency.startsWith(SCOPE)) throw new Error(`release: the published manifest depends on ${dependency}, which an install would fetch from a scope this project does not own`);
+    if (typeof spec !== 'string' || !EXACT.test(spec)) throw new Error(`release: the published manifest depends on ${dependency} at ${JSON.stringify(spec)}, which is not one exact version`);
+  }
+}
+
+interface PackedManifest {
+  readonly name: string;
+  readonly version: string;
+  readonly dependencies: Readonly<Record<string, string>>;
+  readonly bin: Readonly<Record<string, string>>;
+  readonly raw: Readonly<Record<string, unknown>>;
+}
+
+function strings(value: unknown, what: string): Record<string, string> {
+  if (value === undefined) return {};
+  if (!isRecord(value)) throw new Error(`release: ${what} is not an object`);
+  const out: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item !== 'string') throw new Error(`release: ${what}.${key} is not a string`);
+    out[key] = item;
+  }
+  return out;
+}
+
+function readPacked(file: string): PackedManifest {
+  const raw: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  if (!isRecord(raw) || typeof raw.name !== 'string' || typeof raw.version !== 'string') throw new Error(`release: ${file} has no name or no version`);
+  for (const field of ['peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies']) {
+    if (raw[field] !== undefined) throw new Error(`release: ${raw.name} declares ${field}, which the one package has no way to carry`);
+  }
+  return { name: raw.name, version: raw.version, dependencies: strings(raw.dependencies, `${raw.name}'s dependencies`), bin: strings(raw.bin, `${raw.name}'s bin`), raw };
+}
+
+/** The fields of the CLI's packed manifest the published one keeps. Everything else is written here or left out. */
+const KEPT_FIELDS = ['name', 'version', 'description', 'license', 'type', 'main', 'types', 'sideEffects', 'engines'];
+
+/** Where a carried package sits inside the one package. */
+function carriedAt(name: string): string {
+  return `dist/node_modules/${name}`;
+}
+
+/**
+ * The manifest of the one package: the CLI's own fields, every `bin` of
+ * every carried package, and the third-party dependencies of all of them.
+ * A carried package that depends on a scoped one not carried, two packages
+ * that want different versions of one name, or two that name the same
+ * command, each refuse.
+ */
+export function publishedManifest(cli: PackedManifest, carried: readonly PackedManifest[], repository?: string): Record<string, unknown> {
+  const names = new Set([cli.name, ...carried.map((p) => p.name)]);
+  const dependencies: Record<string, string> = {};
+  const bin: Record<string, string> = {};
+  for (const pkg of [cli, ...carried]) {
+    if (pkg !== cli && !pkg.name.startsWith(SCOPE)) throw new Error(`release: ${pkg.name} is not in the workspace's scope, so it has no place to be carried`);
+    for (const [dependency, spec] of Object.entries(pkg.dependencies)) {
+      if (dependency.startsWith(SCOPE)) {
+        if (!names.has(dependency)) throw new Error(`release: ${pkg.name} depends on ${dependency}, which is not a released package and would not be in the tarball`);
+        continue;
+      }
+      const held = dependencies[dependency];
+      if (held !== undefined && held !== spec) throw new Error(`release: ${dependency} is wanted at ${held} and at ${spec}; the one package installs one version`);
+      dependencies[dependency] = spec;
+    }
+    for (const [command, target] of Object.entries(pkg.bin)) {
+      if (bin[command] !== undefined) throw new Error(`release: two packages name the command ${command}`);
+      const inside = target.replace(/^\.\//u, '');
+      bin[command] = pkg === cli ? `./${inside}` : `./${carriedAt(pkg.name)}/${inside}`;
+    }
+  }
+  const manifest: Record<string, unknown> = {};
+  for (const field of KEPT_FIELDS) {
+    if (cli.raw[field] !== undefined) manifest[field] = cli.raw[field];
+  }
+  manifest.bin = bin;
+  manifest.files = ['dist'];
+  // npm checks this against the repository a provenance statement names, so only the workflow, which knows it, gives it.
+  if (repository !== undefined) manifest.repository = { type: 'git', url: repository };
+  manifest.dependencies = Object.fromEntries(Object.entries(dependencies).sort(([a], [b]) => (a < b ? -1 : 1)));
+  assertPublishedManifest(manifest);
+  return manifest;
+}
+
+/** Every file under `dir`, as a path from it with forward slashes. */
+function filesUnder(dir: string, prefix = ''): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) out.push(...filesUnder(join(dir, entry.name), path));
+    else out.push(path);
+  }
+  return out;
+}
+
+/** Unpacks a tarball named relative to `work` into a new directory under it, and returns the `package` directory npm tarballs hold. */
+function unpack(work: string, tarball: string, into: string): string {
+  mkdirSync(join(work, into), { recursive: true });
+  // Relative names only: a tar that reads `C:` as a remote host never sees a drive letter.
+  run('tar', ['-xzf', tarball, '-C', into], work);
+  const unpacked = join(work, into, 'package');
+  if (!existsSync(join(unpacked, 'package.json'))) throw new Error(`release: ${tarball} holds no package/package.json`);
+  return unpacked;
+}
+
+export interface PackedRelease {
+  /** The tarball, inside the directory it was asked for in. */
+  readonly file: string;
+  readonly name: string;
+  readonly version: string;
+  /** The names of the packages carried inside it. */
+  readonly carried: readonly string[];
+}
+
+/**
+ * Builds every released package and writes the one tarball into `directory`.
+ * `repository` is the URL the manifest names as its source; without it the
+ * tarball installs and runs the same and cannot be published with provenance.
+ */
+export function packRelease(directory: string, options: { readonly root?: string; readonly repository?: string } = {}): PackedRelease {
+  const root = options.root ?? ROOT;
+  const dest = resolve(directory);
+  const packages = releasedPackages(root);
+  const unscoped = packages.filter((p) => !p.name.startsWith(SCOPE));
+  const [cliPackage] = unscoped;
+  if (unscoped.length !== 1 || cliPackage === undefined) throw new Error(`release: ${String(unscoped.length)} released packages are outside the workspace's scope; exactly one is published`);
+  mkdirSync(dest, { recursive: true });
+  const work = join(dest, 'work');
+  if (existsSync(work)) throw new Error(`release: ${work} exists; it is this script's own and is removed when it finishes`);
+  // A file deleted from src/ must not survive in dist/ from an earlier build.
+  for (const pkg of packages) rmSync(join(pkg.dir, 'dist'), { recursive: true, force: true });
+  run('pnpm', ['build'], root);
+  try {
+    mkdirSync(join(work, 'tarballs'), { recursive: true });
+    const packed = new Map<string, string>();
+    for (const pkg of packages) {
+      const before = new Set(readdirSync(join(work, 'tarballs')));
+      run('pnpm', ['pack', '--pack-destination', join(work, 'tarballs')], pkg.dir);
+      const made = readdirSync(join(work, 'tarballs')).filter((f) => !before.has(f));
+      if (made.length !== 1 || made[0] === undefined) throw new Error(`release: packing ${pkg.name} made ${String(made.length)} tarballs`);
+      packed.set(pkg.name, `tarballs/${made[0]}`);
+    }
+    const tarballOf = (name: string): string => {
+      const tarball = packed.get(name);
+      if (tarball === undefined) throw new Error(`release: ${name} was not packed`);
+      return tarball;
+    };
+    const stage = unpack(work, tarballOf(cliPackage.name), 'stage');
+    const cli = readPacked(join(stage, 'package.json'));
+    const carried: PackedManifest[] = [];
+    packages.filter((p) => p !== cliPackage).forEach((pkg, index) => {
+      const unpacked = unpack(work, tarballOf(pkg.name), `carried-${String(index)}`);
+      const manifest = readPacked(join(unpacked, 'package.json'));
+      if (manifest.name !== pkg.name) throw new Error(`release: ${pkg.name}'s tarball holds ${manifest.name}`);
+      const target = join(stage, ...carriedAt(pkg.name).split('/'));
+      if (existsSync(target)) throw new Error(`release: ${carriedAt(pkg.name)} is already in the CLI's tarball`);
+      mkdirSync(dirname(target), { recursive: true });
+      renameSync(unpacked, target);
+      carried.push(manifest);
+    });
+    const manifest = publishedManifest(cli, carried, options.repository);
+    writeFileSync(join(stage, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    // What the registry shows beside the package, and the terms it is offered under.
+    for (const file of ['README.md', 'LICENSE']) copyFileSync(join(root, file), join(stage, file));
+    const staged = filesUnder(stage).sort();
+    for (const bin of Object.values(manifest.bin as Record<string, string>)) {
+      if (!staged.includes(bin.replace(/^\.\//u, ''))) throw new Error(`release: the manifest's bin names ${bin}, which is not staged`);
+    }
+    const before = new Set(readdirSync(dest));
+    run('npm', ['pack', '--pack-destination', dest, '--loglevel=error'], stage);
+    const made = readdirSync(dest).filter((f) => !before.has(f));
+    if (made.length !== 1 || made[0] === undefined) throw new Error(`release: packing the one package made ${String(made.length)} tarballs`);
+    // What was made is what is trusted: the manifest and the file list are read back out of the tarball.
+    copyFileSync(join(dest, made[0]), join(work, 'made.tgz'));
+    const verify = unpack(work, 'made.tgz', 'verify');
+    const verified: unknown = JSON.parse(readFileSync(join(verify, 'package.json'), 'utf8'));
+    assertPublishedManifest(verified);
+    if (JSON.stringify(verified) !== JSON.stringify(manifest)) throw new Error('release: the tarball\'s manifest is not the one that was written');
+    const held = new Set(filesUnder(verify));
+    const lost = staged.filter((f) => !held.has(f));
+    const added = [...held].filter((f) => !staged.includes(f));
+    if (lost.length > 0 || added.length > 0) {
+      throw new Error(`release: the tarball is not what was staged; ${String(lost.length)} missing (${lost.slice(0, 5).join(', ')}), ${String(added.length)} unexpected (${added.slice(0, 5).join(', ')})`);
+    }
+    return { file: join(dest, made[0]), name: cli.name, version: cli.version, carried: carried.map((p) => p.name) };
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+export interface ReleaseTag {
+  readonly version: string;
+  /** The dist-tag the version is published under: a prerelease's own identifier, or `latest`. */
+  readonly distTag: string;
+}
+
+const TAG = /^v(\d+\.\d+\.\d+)(?:-([a-z]+)\.\d+)?$/u;
+
+/**
+ * What a pushed tag releases. The tag must be `v` and the version every
+ * released package's manifest already carries: the workflow publishes a
+ * version a pull request wrote, never one a tag's name supplied.
+ */
+export function releaseTag(tag: string, root: string = ROOT): ReleaseTag {
+  const match = TAG.exec(tag);
+  if (match === null) throw new Error(`release: ${JSON.stringify(tag)} is not v<major>.<minor>.<patch> or v<major>.<minor>.<patch>-<name>.<n>`);
+  if (match[2] === 'latest') throw new Error('release: a prerelease cannot be named latest');
+  const version = tag.slice(1);
+  const packages = releasedPackages(root);
+  if (packages.length === 0) throw new Error('release: no workspace package has a build script');
+  for (const pkg of packages) {
+    const held = (JSON.parse(readFileSync(join(pkg.dir, 'package.json'), 'utf8')) as { version?: unknown }).version;
+    if (held !== version) throw new Error(`release: the tag is ${tag} and ${pkg.name} is at ${JSON.stringify(held)}; the version is written by a pull request before it is tagged`);
+  }
+  return { version, distTag: match[2] ?? 'latest' };
+}
+
+function main(args: readonly string[]): void {
+  const [first, second, third, fourth] = args;
+  if (first === '--check-manifest' && second !== undefined && third === undefined) {
+    assertPublishedManifest(JSON.parse(readFileSync(second, 'utf8')));
+    process.stdout.write(`${second} names no dependency in the workspace's scope\n`);
+    return;
+  }
+  if (first === '--check-tag' && second !== undefined && third === undefined) {
+    const { version, distTag } = releaseTag(second);
+    process.stdout.write(`version=${version}\ndist-tag=${distTag}\n`);
+    return;
+  }
+  if (first !== undefined && first !== '' && !first.startsWith('--') && (second === undefined || (second === '--repository' && third !== undefined && third !== '' && fourth === undefined))) {
+    const packed = packRelease(first, third === undefined ? {} : { repository: third });
+    process.stdout.write(`${packed.file}\n`);
+    return;
+  }
+  process.stderr.write('usage: node scripts/release-pack.ts <directory> [--repository <url>]\n       node scripts/release-pack.ts --check-manifest <package.json>\n       node scripts/release-pack.ts --check-tag <tag>\n');
+  process.exitCode = 2;
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 1;
+  }
+}
+
+===== scripts/test/release-pack.test.ts =====
+/**
+ * The one published manifest (R46a, A-R46-02): what it is written from, and
+ * what the check on it refuses. The npm scope the workspace packages are
+ * named under is a third party's, so a name in it must never be published.
+ */
+import { describe, expect, test } from 'vitest';
+import { assertPublishedManifest, publishedManifest, releaseTag, releasedPackages, SCOPE } from '../release-pack.ts';
+
+const CLI_NAME = 'olympus-ai';
+
+function packed(name: string, extra: { dependencies?: Record<string, string>; bin?: Record<string, string>; raw?: Record<string, unknown> } = {}): Parameters<typeof publishedManifest>[0] {
+  return { name, version: '5.0.0', dependencies: extra.dependencies ?? {}, bin: extra.bin ?? {}, raw: { name, version: '5.0.0', type: 'module', devDependencies: { [`${SCOPE}api`]: '5.0.0' }, publishConfig: { access: 'public' }, ...extra.raw } };
+}
+
+const cli = packed(CLI_NAME, { bin: { [CLI_NAME]: './dist/main.js' } });
+const api = packed(`${SCOPE}api`, { dependencies: { [`${SCOPE}core`]: '5.0.0', yaml: '2.9.1' }, bin: { 'factory-host': './dist/host/main.js' } });
+const core = packed(`${SCOPE}core`, { dependencies: { picomatch: '4.0.7' } });
+
+describe('publishedManifest', () => {
+  test('names the third-party dependencies of every carried package, and no workspace package', () => {
+    const manifest = publishedManifest(cli, [api, core]);
+    expect(manifest.dependencies).toEqual({ picomatch: '4.0.7', yaml: '2.9.1' });
+    expect(JSON.stringify(manifest)).not.toContain(SCOPE.slice(0, -1) + '/core"');
+    expect(manifest.devDependencies).toBeUndefined();
+    expect(manifest.publishConfig).toBeUndefined();
+  });
+
+  test('exposes every carried command from where the package is carried', () => {
+    expect(publishedManifest(cli, [api, core]).bin).toEqual({ [CLI_NAME]: './dist/main.js', 'factory-host': `./dist/node_modules/${SCOPE}api/dist/host/main.js` });
+  });
+
+  test('names the source repository only when it is given one', () => {
+    expect(publishedManifest(cli, [api, core]).repository).toBeUndefined();
+    expect(publishedManifest(cli, [api, core], 'https://example.invalid/a/b').repository).toEqual({ type: 'git', url: 'https://example.invalid/a/b' });
+  });
+
+  test('refuses a carried package that depends on a workspace package not carried', () => {
+    expect(() => publishedManifest(cli, [api])).toThrow(/core, which is not a released package/u);
+  });
+
+  test('refuses two versions of one dependency', () => {
+    expect(() => publishedManifest(cli, [api, packed(`${SCOPE}core`, { dependencies: { yaml: '2.9.0' } })])).toThrow(/yaml is wanted at 2\.9\.1 and at 2\.9\.0/u);
+  });
+
+  test('refuses a range in a carried package', () => {
+    expect(() => publishedManifest(cli, [api, packed(`${SCOPE}core`, { dependencies: { picomatch: '^4.0.7' } })])).toThrow(/not one exact version/u);
+  });
+
+  test('refuses two packages naming one command', () => {
+    expect(() => publishedManifest(cli, [api, packed(`${SCOPE}core`, { bin: { 'factory-host': './dist/x.js' } })])).toThrow(/two packages name the command factory-host/u);
+  });
+
+  test('refuses to carry a package from outside the workspace scope', () => {
+    expect(() => publishedManifest(cli, [packed('left-pad')])).toThrow(/no place to be carried/u);
+  });
+});
+
+describe('assertPublishedManifest', () => {
+  const good = { name: CLI_NAME, version: '5.0.0-rc.0', dependencies: { yaml: '2.9.1' } };
+
+  test('passes a manifest with exact third-party dependencies', () => {
+    expect(() => { assertPublishedManifest(good); }).not.toThrow();
+  });
+
+  test.each([
+    ['dependencies', { dependencies: { [`${SCOPE}api`]: '5.0.0' } }, /scope this project does not own/u],
+    ['an alias', { dependencies: { api: `npm:${SCOPE}api@5.0.0` } }, /not one exact version/u],
+    ['devDependencies', { devDependencies: { [`${SCOPE}api`]: '5.0.0' } }, /devDependencies/u],
+    ['peerDependencies', { peerDependencies: { [`${SCOPE}api`]: '5.0.0' } }, /peerDependencies/u],
+    ['optionalDependencies', { optionalDependencies: { [`${SCOPE}api`]: '5.0.0' } }, /optionalDependencies/u],
+    ['bundleDependencies', { bundleDependencies: [`${SCOPE}api`] }, /bundleDependencies/u],
+    ['overrides', { overrides: { yaml: '2.9.0' } }, /overrides/u],
+    ['a workspace protocol', { dependencies: { yaml: 'workspace:*' } }, /not one exact version/u],
+    ['a scoped name', { name: `${SCOPE}api` }, /only an unscoped name/u],
+    ['scripts', { scripts: { install: 'node x.js' } }, /scripts/u],
+    ['private', { private: true }, /private/u],
+  ])('refuses a workspace package put back through %s', (_name, change, message) => {
+    expect(() => { assertPublishedManifest({ ...good, ...change }); }).toThrow(message);
+  });
+});
+
+describe('the workspace as it stands', () => {
+  test('exactly one released package is outside the workspace scope, and it is the one published', () => {
+    expect(releasedPackages().map((p) => p.name).filter((name) => !name.startsWith(SCOPE))).toEqual([CLI_NAME]);
+  });
+
+  test.each(['5.0.0', 'v5', 'v5.0', 'v5.0.0-rc', 'v5.0.0-RC.0', 'v5.0.0-latest.0 ', 'v5.0.0+build', 'release-5.0.0'])('a tag that is not a version is refused: %s', (tag) => {
+    expect(() => releaseTag(tag)).toThrow(/is not v<major>/u);
+  });
+
+  test('a tag for a version the manifests do not carry is refused', () => {
+    expect(() => releaseTag('v999.0.0')).toThrow(/the version is written by a pull request before it is tagged/u);
+    expect(() => releaseTag('v999.0.0-rc.0')).toThrow(/the version is written by a pull request before it is tagged/u);
+  });
+});
+
+=== BUNDLE END === c351b8eafee9713203e08930443821bb
