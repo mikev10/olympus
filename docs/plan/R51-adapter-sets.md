@@ -53,7 +53,7 @@ Paths are under `packages/`.
 | The runtime writes an empty `.semgrepignore` of its own | `security.ts:576-579` | what makes Semgrep read `_test.go` files: run 18 |
 | Readiness probes a tree as Python's or as Node.js's, by the adapter's class and the files at the root | `readiness/src/scan.ts:167-190`, `:262-266`, `:543-569`, `:620-624` | a third branch for each probe |
 | `init` writes a policy for `'node' \| 'python'`, and its refusal lists the supported stacks | `api/src/init.ts:180-187`, `:216-218` | a third |
-| The stack kit is a table of two rows that five entries run over, with four entries that are Python's own | `conformance/src/registry/stacks.ts:85-152`, `:171-180`, `:182`, `:202`, `:221`, `:244`, `:273`; `:294`, `:349`, `:432`, `:469` | a third row, and the Go entries beside Python's |
+| The stack kit is a table of two rows that four entries run over; a fifth, on dependency trees, holds a fixed list of paths and the two Python installers by name and does not read the table (`:272-291`); four more entries are Python's own | `conformance/src/registry/stacks.ts:85-152`, `:171-180`, `:182`, `:202`, `:221`, `:244`, `:273`; `:294`, `:349`, `:432`, `:469` | a third row, and the Go entries beside Python's |
 | The dependency audit is declared for four stacks, and the Vault's record of one names the same four | `adapters/src/audit.ts:348`; `types.ts:169`; `vault/src/types.ts:1143` | not this unit's: run 17 |
 | Each driver's image copies the Python check image's interpreter, by digest, so a builder can run the locked tests | `drivers/claude-code/src/image.ts:38`; `drivers/codex/src/image.ts:38`; `api/src/line.ts:1716-1730` | not this unit's |
 | A drafted behavioral command may start with `node`, `python`, `python3`, `sh` or `bash` | `api/src/declarations.ts:64` | not this unit's; a drafted Go test with no command is an ordinary suite check |
@@ -375,11 +375,16 @@ one stops the unit.
 Each entry is in `packages/conformance/`, shown failing first where it
 holds new behaviour. Those that start a container need a Docker daemon.
 
-- **The kit's third row.** `STACKS` gains Go, and the five entries that
+- **The kit's third row.** `STACKS` gains Go, and the four entries that
   run over every stack pass for it unchanged in their assertions:
   controls, tampering reported (an assertion weakened, a test skipped, a
-  case deleted), changed lines measured and reported, and no dependency
-  tree carried.
+  case deleted), and changed lines measured and reported.
+- **`I3.no-stack-dependency-tree-is-carried` gains Go.** It does not run
+  over the table: it holds a fixed list of paths and names the Python
+  installers. So a third row leaves it untouched, and it would pass with
+  Go's tree carried. The unit adds a path under Go's tree to the paths it
+  holds as dependency-tree writes, and the Go installer to the installers
+  whose trees it checks, shown failing before Go's tree is named.
 - **`I5.unsupported-stack-refuses`** still holds for a tree of no stack,
   and a tree declaring Go and one other is refused.
 - **The host runs nothing.** `I1.adapters-execute-nothing-on-the-host`
