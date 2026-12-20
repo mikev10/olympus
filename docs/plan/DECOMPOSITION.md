@@ -647,7 +647,7 @@ order between them is settled before any of them is picked up.
 | R46b | The first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R46a | — |
 | R47 | Security scanning beyond TypeScript ([#120](https://github.com/mikev10/olympus/issues/120), [#97](https://github.com/mikev10/olympus/issues/97)) | M2 | R13a, R17, R29 | — |
 | R48 | Code-scanning alerts as a bug-fix intake source ([#50](https://github.com/mikev10/olympus/issues/50)) | M3 | R16, R22 | `docs/plan/R48-scan-alerts.md` |
-| R49 | The store authenticates its own history ([#96](https://github.com/mikev10/olympus/issues/96)) | M3 | R13a, R41 | — |
+| R49 | The store authenticates its own history ([#96](https://github.com/mikev10/olympus/issues/96)) | M3 | R13a, R41 | `docs/plan/R49-store-history.md` |
 | R50 | A runner the change cannot reach ([#42](https://github.com/mikev10/olympus/issues/42), [#160](https://github.com/mikev10/olympus/issues/160)) | M3 | R15, R29 | `docs/plan/R50-runner.md` |
 | R51 | Adapter sets after Python ([#113](https://github.com/mikev10/olympus/issues/113)) | M3 | R29, R47 | — |
 | R52 | The driver's CLI is current, and Code Mode is off ([#170](https://github.com/mikev10/olympus/issues/170), [#172](https://github.com/mikev10/olympus/issues/172)) | M2 | P5, R36a | — |
@@ -3816,6 +3816,28 @@ raised it.
 trigger path; this is one more source.
 
 ### R49 — The store authenticates its own history
+
+**Spec:** `docs/plan/R49-store-history.md` (A-R49-01, drafted on 2026-12-18),
+which holds the unit's deliverables, its contract amendments, its
+out-of-scope list, its gate paths and its done-when. Read against the code
+as it stood on that date, one sentence below says more than the code
+shows: the nightly check does find a partly rewritten history, and what it
+cannot find is a store rewritten together with the firings that vouch for
+it. The entry names no anchor, no place for one and no field, and the spec
+settles each. The host may name an anchor, a log outside the store that
+holds the SHA-256 of each night's integrity record, and the first kind is
+a file. Where one is named, the nightly job takes its baseline from the
+anchor and never from the store's own firings, and a record the anchor
+names that the store does not hold is a refusal, as is an anchor that
+cannot be read and a store that is ahead of it. A host that names none
+runs as it does today, and its record says so. Against a host compromise,
+which the entry gives as the reason for the unit, a file is worth what the
+operator's protection of it is worth, and the spec states that as a limit.
+An evidence bundle's attempt is the task's `starts` count, the number its
+build call's usage record already holds, and a resume adopts a bundle only
+for that attempt. The spec does not take #96's second limit, that an
+audit's report is trusted as its image printed it, and says what is
+recommended for it.
 
 Issue [#96](https://github.com/mikev10/olympus/issues/96). The nightly
 integrity check cannot tell a rewritten history from the real one (D-R13a).
