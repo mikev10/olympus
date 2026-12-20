@@ -3730,9 +3730,14 @@ workflow, from a commit on `v2`, on a tag the maintainer pushes.
 - **The unit's own pull request comes last.** It holds the documents and
   marks the unit done, when what the done-when says is already true.
 
-**Needs the maintainer:** npm's trusted publishing configured for
-`olympus-ai` on npmjs.com before the rehearsal; each tag; the deprecation,
-which runs under the maintainer's npm account. The issue policy allows no
+**Needs the maintainer:** two repository settings, both before trusted
+publishing is configured, because they and not the workflow's own steps
+decide who can publish (A-R46-04): an environment named `npm` with the
+maintainer as its required reviewer, and a ruleset over `v*` tags that lets
+only the maintainer create, move or delete one. Then npm's trusted
+publishing configured for `olympus-ai` on npmjs.com, naming that
+environment, before the rehearsal; each tag; the deprecation, which runs
+under the maintainer's npm account. The issue policy allows no
 open `bug` at a publish except those placed after it, and that is checked
 when each tag is asked for.
 
