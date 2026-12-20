@@ -204,8 +204,8 @@ line is a client of that API and nothing more.
 
 ### Install
 
-Neither package is published to npm yet. From a checkout, build, pack, and
-install both executables into an empty directory:
+v2 is not published to npm yet; `olympus-ai` there is still v1. From a
+checkout, build, pack, and install both executables into an empty directory:
 
 ```bash
 pnpm install
@@ -221,8 +221,12 @@ node scripts/local-release.ts $HOME\olympus
 $env:Path = "$HOME\olympus\node_modules\.bin;$env:Path"
 ```
 
-This is the path CI tests: it installs the same tarballs npm would publish,
-then starts `factory-host` and drives it with `olympus-ai`.
+This is the path CI tests: it installs the one tarball a release publishes,
+then starts `factory-host` and drives it with `olympus-ai`. That tarball is
+the `olympus-ai` package, and it carries every other package inside it and
+installs both commands. The `@olympus-ai/*` packages are never published: the
+npm scope of that name is not this project's, so the published package names
+none of them as a dependency, and CI fails if one is put back.
 
 ### Configure the host
 
