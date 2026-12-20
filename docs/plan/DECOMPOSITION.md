@@ -649,7 +649,7 @@ order between them is settled before any of them is picked up.
 | R48 | Code-scanning alerts as a bug-fix intake source ([#50](https://github.com/mikev10/olympus/issues/50)) | M3 | R16, R22 | `docs/plan/R48-scan-alerts.md` |
 | R49 | The store authenticates its own history ([#96](https://github.com/mikev10/olympus/issues/96)) | M3 | R13a, R41 | `docs/plan/R49-store-history.md` |
 | R50 | A runner the change cannot reach ([#42](https://github.com/mikev10/olympus/issues/42), [#160](https://github.com/mikev10/olympus/issues/160)) | M3 | R15, R29 | `docs/plan/R50-runner.md` |
-| R51 | Adapter sets after Python ([#113](https://github.com/mikev10/olympus/issues/113)) | M3 | R29, R47 | — |
+| R51 | Adapter sets after Python ([#113](https://github.com/mikev10/olympus/issues/113)) | M3 | R29, R47 | `docs/plan/R51-adapter-sets.md` |
 | R52 | The driver's CLI is current, and Code Mode is off ([#170](https://github.com/mikev10/olympus/issues/170), [#172](https://github.com/mikev10/olympus/issues/172)) | M2 | P5, R36a | — |
 | R53 | Harness integrity: the agent CLI by content, the image in evidence ([#169](https://github.com/mikev10/olympus/issues/169)) (opens with a contract amendment) | M2 | P5, R26, R9, R52 | — |
 | R54 | The `deep` tier's model, chosen by the benchmark ([#171](https://github.com/mikev10/olympus/issues/171)) | M2 | R7, R14, P13, R52 | — |
@@ -3892,6 +3892,30 @@ this unit as its owner. The runner this unit builds is the one the scan's
 test probes use (D-A-BL-16).
 
 ### R51 — Adapter sets after Python
+
+**Spec:** `docs/plan/R51-adapter-sets.md` (A-R51-01, drafted on 2026-12-19),
+which holds the unit's deliverables, its contract amendments, its
+out-of-scope list, its gate paths and its done-when. The entry below leaves
+the stack to the unit's start, and the spec takes Go: `go test` and the
+standard `testing` package, installed from `go.mod` and `go.sum`. It is one
+stack and not several, as R29's entry said each later stack would be. Read
+against the code as it stood on that date, it delivers what R29 delivered
+for Python: the set, its install, its check image, its reporter, its place
+in the scan's proof, and readiness and `init` for it. What R47, R69 and R45
+added to Python afterwards (a dependency audit, a builder that runs the
+tests in its own sandbox, workspaces) is out of its scope, each as a limit
+the README states. Three things the runs behind the spec found shape it.
+With no checksum host asked, a Go install writes a module `go.sum` holds
+no hash for and nothing in the toolchain refuses, so the runtime holds
+what was written to `go.sum` itself. A tree's own `vendor` directory,
+`go.work` or `go` line redirects what a test is built from, or fetches
+another toolchain, unless the check is started under variables the adapter
+contract has no place for, so the unit's pull request carries a contract
+amendment. And a Go test process prints its own report, which the spec
+states as a limit with [#216](https://github.com/mikev10/olympus/issues/216)
+and does not close. The spec's section "What every stack supplies" holds
+whichever stack is taken; an answer other than Go replaces what follows it
+by an amendment before the unit starts.
 
 Issue [#113](https://github.com/mikev10/olympus/issues/113). R29 delivered
 Python; the issue's other stacks remain. Which stack is next is decided when
