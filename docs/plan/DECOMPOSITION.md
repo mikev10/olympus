@@ -644,10 +644,10 @@ order between them is settled before any of them is picked up.
 | R44b | What the critic and the test drafter are told ([#103](https://github.com/mikev10/olympus/issues/103)) | M2 | R7, R8b, R19 | — |
 | R45 | Workspace repositories install ([#138](https://github.com/mikev10/olympus/issues/138)) | M2 | R34, R29 | — |
 | R46a | One package that can be published, and the workflow that publishes it ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R35, R36b | — |
-| R46b | The first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R46a | — |
+| R46b | The first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R46a, R126 | — |
 | R47 | Security scanning beyond TypeScript ([#120](https://github.com/mikev10/olympus/issues/120), [#97](https://github.com/mikev10/olympus/issues/97)) | M2 | R13a, R17, R29 | — |
 | R48 | Code-scanning alerts as a bug-fix intake source ([#50](https://github.com/mikev10/olympus/issues/50)) | M3 | R16, R22 | `docs/plan/R48-scan-alerts.md` |
-| R49 | The store authenticates its own history ([#96](https://github.com/mikev10/olympus/issues/96)) | M3 | R13a, R41 | — |
+| R49 | The store authenticates its own history ([#96](https://github.com/mikev10/olympus/issues/96)) | M3 | R13a, R41 | `docs/plan/R49-store-history.md` |
 | R50 | A runner the change cannot reach ([#42](https://github.com/mikev10/olympus/issues/42), [#160](https://github.com/mikev10/olympus/issues/160)) | M3 | R15, R29 | `docs/plan/R50-runner.md` |
 | R51 | Adapter sets after Python ([#113](https://github.com/mikev10/olympus/issues/113)) | M3 | R29, R47 | `docs/plan/R51-adapter-sets.md` |
 | R52 | The driver's CLI is current, and Code Mode is off ([#170](https://github.com/mikev10/olympus/issues/170), [#172](https://github.com/mikev10/olympus/issues/172)) | M2 | P5, R36a | — |
@@ -724,6 +724,7 @@ order between them is settled before any of them is picked up.
 | R123 | Pull requests seeded with a known defect measure what the merge decision catches | M2 | R122 | — |
 | R124 | What a merged unit let through, what triage rejected, and what a session decided without asking are counted | M2 | — | — |
 | R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | — |
+| R126 | The published package installs the dependency tree this repository's lockfile holds ([#475](https://github.com/mikev10/olympus/issues/475)) | M2 | R46a | — |
 
 ### R1 — Readiness
 
@@ -3730,9 +3731,14 @@ workflow, from a commit on `v2`, on a tag the maintainer pushes.
 - **The unit's own pull request comes last.** It holds the documents and
   marks the unit done, when what the done-when says is already true.
 
-**Needs the maintainer:** npm's trusted publishing configured for
-`olympus-ai` on npmjs.com before the rehearsal; each tag; the deprecation,
-which runs under the maintainer's npm account. The issue policy allows no
+**Needs the maintainer:** two repository settings, both before trusted
+publishing is configured, because they and not the workflow's own steps
+decide who can publish (A-R46-04): an environment named `npm` with the
+maintainer as its required reviewer, and a ruleset over `v*` tags that lets
+only the maintainer create, move or delete one. Then npm's trusted
+publishing configured for `olympus-ai` on npmjs.com, naming that
+environment, before the rehearsal; each tag; the deprecation, which runs
+under the maintainer's npm account. The issue policy allows no
 open `bug` at a publish except those placed after it, and that is checked
 when each tag is asked for.
 
@@ -3811,6 +3817,28 @@ raised it.
 trigger path; this is one more source.
 
 ### R49 — The store authenticates its own history
+
+**Spec:** `docs/plan/R49-store-history.md` (A-R49-01, drafted on 2026-12-18),
+which holds the unit's deliverables, its contract amendments, its
+out-of-scope list, its gate paths and its done-when. Read against the code
+as it stood on that date, one sentence below says more than the code
+shows: the nightly check does find a partly rewritten history, and what it
+cannot find is a store rewritten together with the firings that vouch for
+it. The entry names no anchor, no place for one and no field, and the spec
+settles each. The host may name an anchor, a log outside the store that
+holds the SHA-256 of each night's integrity record, and the first kind is
+a file. Where one is named, the nightly job takes its baseline from the
+anchor and never from the store's own firings, and a record the anchor
+names that the store does not hold is a refusal, as is an anchor that
+cannot be read and a store that is ahead of it. A host that names none
+runs as it does today, and its record says so. Against a host compromise,
+which the entry gives as the reason for the unit, a file is worth what the
+operator's protection of it is worth, and the spec states that as a limit.
+An evidence bundle's attempt is the task's `starts` count, the number its
+build call's usage record already holds, and a resume adopts a bundle only
+for that attempt. The spec does not take #96's second limit, that an
+audit's report is trusted as its image printed it, and says what is
+recommended for it.
 
 Issue [#96](https://github.com/mikev10/olympus/issues/96). The nightly
 integrity check cannot tell a rewritten history from the real one (D-R13a).
@@ -5167,7 +5195,10 @@ table says so.
 4. **The first run, then the publish:** R64 (`init`), R90 (the example run
    grants planning; added on 2026-12-07, D-A-BL-15), R42 (getting-started
    documents, written last so they describe what ships), R46a and R46b (the
-   publish; one unit, R46, until A-R46-03).
+   publish; one unit, R46, until A-R46-03), with R126 between them (the
+   tree an install of the published package holds is the lockfile's: a
+   published version can never be replaced, and R46b's rehearsal is where
+   it is first seen from the registry; added on 2026-12-19, D-A-BL-32).
 
 **R84 is the next unit started** (set on 2026-12-06, D-A-BL-09). R45
 merged on 2026-12-06 and installs workspaces with pnpm 10; this repository's
@@ -7647,3 +7678,138 @@ closes the gate is shown to; `CLAUDE.md`, `CONTRIBUTING.md` and
 `docs/plan/WORKFLOW.md` say what merges without the maintainer and what
 does not; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
 `pnpm conformance` pass.
+
+### The backlog after R46a: the tree under the published package's dependencies
+
+Placed on 2026-12-19 by an amendment the nightly agent drafted (D-A-BL-32).
+One open issue named no unit: [#475](https://github.com/mikev10/olympus/issues/475), filed from R46a's review (#471).
+Both families raised it (codex-1, gemini-5), and the triage recorded it as
+true and not that unit's to fix: R46a's entry asks for a manifest that
+names no `@olympus-ai/*` dependency, not for a pinned tree.
+
+**New unit:** R126 ([#475](https://github.com/mikev10/olympus/issues/475)). R46b's row gains it as a dependency, so the
+first publish waits for it.
+
+### R126 — The published package installs the dependency tree this repository's lockfile holds
+
+Issue [#475](https://github.com/mikev10/olympus/issues/475). The published manifest names each third-party dependency
+at one exact version, and `assertPublishedManifest` refuses a range. What
+those dependencies depend on is named nowhere in the tarball. On `v2` at
+3616b74 the released packages name seven third-party dependencies, and two
+of them have dependencies of their own, by range: `@lezer/python` asks for
+`@lezer/common` `^1.2.0`, `@lezer/lr` `^1.0.0` and `@lezer/highlight`
+`^1.0.0`, and `tinyglobby` for `fdir` `^6.5.0` and `picomatch` `^4.0.4`.
+`pnpm-lock.yaml` holds ten packages for that tree, each at one version with
+its integrity. An install of the published package resolves the three the
+manifest does not name (`@lezer/highlight`, `@lezer/lr`, `fdir`) from those
+ranges on the day it runs, so it can hold a version this repository's
+lockfile never held and CI never ran. The three are loaded in the host's
+own process, when it lists a repository's test files and when it parses
+Python source. None of today's ten declares an install script or holds a
+native build. A later version of one could.
+
+What the unit delivers:
+
+- An install of the published package from a registry holds every
+  third-party package at the version and integrity `pnpm-lock.yaml` holds
+  for it, and no package the lockfile does not hold.
+- How is decided at start, and two ways are weighed against the npm the
+  release workflow pins. The first is an `npm-shrinkwrap.json` at the
+  tarball's root, which the issue asks for. The second is the third-party
+  packages carried inside the tarball, as the workspace packages already
+  are under `dist/node_modules`, with a manifest that names no dependency.
+  What was run when this was drafted, by npm 10.9.9 and by 11.21.3, the
+  version the workflow pins, against a registry stand-in on the loopback:
+  npm installs a package's shrinkwrapped tree only when the registry's
+  document for that version says `_hasShrinkwrap: true`. The same tarball
+  under a document that says `false`, and the same tarball installed by
+  path, are installed with the tree resolved from ranges, and pnpm resolves
+  from ranges even under a document that says `true`. So the first way
+  holds for npm installing from a registry that marks the version, and for
+  nothing else. The second holds for every package manager and for an
+  install by path, and CI's packed install then runs the bytes a user gets.
+  It costs a tarball about 26 MB larger unpacked, 24 of them TypeScript,
+  and a manifest check and a carried layout that change.
+- Whichever is taken, the tree is derived from `pnpm-lock.yaml` when the
+  package is packed, and no copy of it is committed. A lockfile change is a
+  different tree at the next pack, with no second file to keep in step.
+- Every entry of the tree is held to the lockfile when the package is
+  packed, and again on the tarball read back. A package at a version or
+  with an integrity the lockfile does not hold is refused with its name,
+  and so is a package the lockfile reaches from the published dependencies
+  that the tree leaves out.
+- The checks that refuse the fix today are changed for it and for nothing
+  else. `assertPublishedManifest` holds `files` to exactly `['dist']`, and
+  with that list npm leaves a shrinkwrap at the package's root out of the
+  tarball (run at both versions). It also refuses `bundleDependencies`.
+  `assertSamePackage` refuses anything at the tarball's root but four
+  names. What the unit lets through is the one file or the one layout its
+  way needs.
+- An assertion that runs on a pull request, with no publish. The packed
+  tarball is served by a registry stand-in on the loopback, which also
+  offers, for one package of the tree, a later version that its
+  dependent's range accepts. The pinned npm installs the one package by
+  name into an empty directory, and the install holds the lockfile's
+  version. It fails when the tree is left out of the tarball.
+- The drive over a published version (`assertPublishedInstallRuns`) holds
+  what the real registry served to the same thing: the installed tree
+  against the lockfile of the commit it runs from, and, where the first way
+  was taken, the registry's document for the version marking the
+  shrinkwrap. Nothing can run it until a version is published, so it is
+  delivered here and first run by R46b's rehearsal, as R46a's workflow is.
+  That npmjs.com marks a version whose tarball holds a shrinkwrap is not
+  verified and can be seen only there. A rehearsal that fails on it is a
+  fault the rehearsal found, which R46b's entry already says is fixed
+  before `5.0.0`.
+- The README says what an install holds and which installs that is not
+  true of. Under the first way those are an install by a package manager
+  that is not npm, an install of the tarball by path, and a registry or
+  mirror that does not mark the version.
+
+**Out of scope:** writing a version, pushing a tag, and any publish (R46b);
+the checkout's own install, which CI makes from the frozen lockfile; a
+change to any dependency's version, and dropping a dependency; the
+workspace packages the tarball carries (R46a); a mirror or a private
+registry of an operator's own, beyond what the README says of one; a
+release cadence.
+
+**Depends on:** R46a, which delivered the pack, the manifest check and both
+drives. It merged on 2026-12-18 (#471).
+
+**Why M2, and before the publish:** a published version can never be
+replaced, so `5.0.0` published over a tree no file names stays that way.
+What installs beside the host is code the host runs in its own process, on
+the machine that holds the keys. And part of the proof needs a version on
+the registry: R46b's rehearsal is the one place it is seen before `5.0.0`.
+R46b's row names this unit for that reason. If the maintainer would rather
+publish first, R126 is struck from R46b's row and its clause in "The order
+to daily use" moves to the units after the publish.
+
+**Checked first, before anything is built:** the runs above, repeated by
+the unit; what yarn does with a dependency's shrinkwrap; and, for the
+second way, that Node resolves each of the ten from `dist/node_modules` for
+every carried package that imports it. If neither way can be proved on a
+pull request, the unit stops and says so.
+
+**Gate paths:** `packages/conformance/`, for the stand-in, the assertion
+and the drive. `.github/workflows/release.yml`, only if the tree's check
+before the publish is a step of its own there. A need for any other
+protected path stops the unit.
+
+**Done when:** the packed tarball, served by a registry stand-in that also
+offers a later version of one package of the tree, and installed by name by
+the pinned npm into an empty directory, holds every third-party package at
+the version and integrity `pnpm-lock.yaml` holds, and no other; a tree
+entry changed to a version or an integrity the lockfile does not hold is
+refused at the pack and on the tarball read back, with the package named;
+a package the lockfile reaches that the tree leaves out is refused the
+same way; a lockfile whose version of one such package is changed gives a
+different tree at the next pack, and no copy of the tree is committed;
+the drive over a published version fails on a seeded install whose tree
+differs from the lockfile's; the README states what an install holds and
+which installs it does not hold for; deleting the step that writes the
+tree, or either check of it, fails an assertion;
+`I9.packaged-host-runs` and `I5.release-refuses-a-workspace-dependency`
+pass unloosened; every package change has a changeset; and
+`pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm conformance` and
+`pnpm test:tooling` pass.
