@@ -134,13 +134,34 @@ Then carry out exactly what was chosen, nothing inferred:
 
 - A label: `gh pr edit <n> --add-label gate-change`. If the session is
   refused, print the command for the maintainer to run with `!`.
-- An amendment or tooling merge: checks green on the current `v2` (the rule in
-  `merge-unit` section 2), then
+- An amendment or tooling merge: checks green on a run that tested the tree
+  the merge lands (the rule in `merge-unit` section 2), then
   `gh pr merge <n> --squash --delete-branch`, with
   `--body "Gate-Change: acknowledged"` when it is labelled `gate-change`.
-  After each, `git fetch` and re-read `mergeable` on the others: two
-  amendments often edit the same plan files, and the second then goes back
-  through section 4, step 1, before its own merge.
+  After each, `git fetch` and apply that rule to the next.
+
+  **Two or more picked: stack them first** (D-TOOLING-40), so their checks
+  run side by side and not one after another. Take the picked pull requests
+  in number order. Bring the first up to date with `origin/v2` as section
+  4, step 1, does. Into each later branch merge the branch before it
+  (`git merge origin/<the earlier branch>`), never `origin/v2` by itself, so
+  each head holds `v2` and every picked change before its own. Run the
+  preflight on each. Re-read each pull request (open, no `run-driver`), then
+  push them all. Every run starts on the same `v2` and they finish together.
+
+  Then merge in the same order. After each merge, the next pull request's
+  run counts only if the tree comparison in `merge-unit` section 2 holds,
+  and GitHub shows it `MERGEABLE`. It holds where the later change touches
+  no line the earlier one touched. Where it does not hold, that pull
+  request leaves the stack: merge `origin/v2` into it as section 4, step 1,
+  does, push, and wait for that run. The ones after it are compared again
+  once it has merged.
+
+  A stacked pull request shows the earlier ones' changes in its diff until
+  they merge. If an earlier one's checks fail or the maintainer's choice
+  changes, every later branch holds a change that will not land: stop on
+  those, say which, and do not merge them. Never stack a `unit/*` branch,
+  and never stack a pull request that was not picked.
 - An answer to a stopped run: post it as a comment on that pull request or
   issue, in the maintainer's words.
 
