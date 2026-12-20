@@ -643,7 +643,8 @@ order between them is settled before any of them is picked up.
 | R44a | What a drafted check may be judged by ([#286](https://github.com/mikev10/olympus/issues/286), [#67](https://github.com/mikev10/olympus/issues/67), [#72](https://github.com/mikev10/olympus/issues/72), [#66](https://github.com/mikev10/olympus/issues/66)) | M2 | P7, R19, R60 | — |
 | R44b | What the critic and the test drafter are told ([#103](https://github.com/mikev10/olympus/issues/103)) | M2 | R7, R8b, R19 | — |
 | R45 | Workspace repositories install ([#138](https://github.com/mikev10/olympus/issues/138)) | M2 | R34, R29 | — |
-| R46 | Release setup for the first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R35, R36b | — |
+| R46a | One package that can be published, and the workflow that publishes it ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R35, R36b | — |
+| R46b | The first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R46a | — |
 | R47 | Security scanning beyond TypeScript ([#120](https://github.com/mikev10/olympus/issues/120), [#97](https://github.com/mikev10/olympus/issues/97)) | M2 | R13a, R17, R29 | — |
 | R48 | Code-scanning alerts as a bug-fix intake source ([#50](https://github.com/mikev10/olympus/issues/50)) | M3 | R16, R22 | `docs/plan/R48-scan-alerts.md` |
 | R49 | The store authenticates its own history ([#96](https://github.com/mikev10/olympus/issues/96)) | M3 | R13a, R41 | — |
@@ -915,7 +916,11 @@ through R5a. Binding:
 differ, the spec is the one verified against the code. It adds what the
 entry left open: the decomposition holds the child specs themselves, children
 run one at a time because integration refuses a moved base, and a child that
-does not merge leaves its dependents unstarted.
+does not merge leaves its dependents unstarted. Amended on 2026-12-18
+(A-R5b-07 to A-R5b-09) after the unit stopped before code: a goal's seats
+are metered and its gate's decisions recorded in goal records of their own,
+the integrator brings each merge into the checkout before the next child,
+and a child's spec is the four files a spec draft holds.
 
 ### R6 — Driver: any OpenAI-compatible endpoint
 
@@ -3205,7 +3210,7 @@ record says so.
 **Suggested order** after R36b: R38 and R39 first, because every merge pays
 for a paid run that an intermittent failure can turn red, and a test that
 passes by accident hides the failures the rest depend on. Then R40, R41,
-R42, R43, R44a, R44b, R45, R46, R47. The M3 units R48 to R51 wait for M2.
+R42, R43, R44a, R44b, R45, R46a, R46b, R47. The M3 units R48 to R51 wait for M2.
 
 ### R38 — Paid driver evidence that does not flake
 
@@ -3645,10 +3650,15 @@ this repository after it.
 **Why M2:** a refused workspace cannot use the line at all, and R36b's
 fresh-clone claim should not exclude them.
 
-### R46 — Release setup for the first v2 publish
+### R46a — One package that can be published, and the workflow that publishes it
 
 Issue [#115](https://github.com/mikev10/olympus/issues/115), which absorbed
-#54. The CLI still carries v1's version, `4.5.16`, the other packages are
+#54. R46 was one unit until A-R46-03 split it: its done-when held one clause
+true only before a version is written and two true only after a publish,
+which follows a merge, so no one pull request could mark it done truthfully.
+R46a is everything that is code. It writes no version and publishes nothing.
+
+The CLI still carries v1's version, `4.5.16`, the other packages are
 `@olympus-ai/*` at `0.0.0`, and the `@olympus-ai` npm scope belongs to
 someone else: an unrelated maintainer publishes `@olympus-ai/sdk` there, and
 no `@olympus-ai/*` name can be published by this project (A-R46-02). R35
@@ -3662,35 +3672,83 @@ delivered the build and a CI-tested local install, not the publish.
   `private`. The published manifest names no `@olympus-ai/*` dependency, and
   an assertion in CI fails when it does: a name in that scope would be
   resolved from a registry scope a third party controls.
-- **One version for every package** (A-R46-01). `olympus-ai` and every
-  `@olympus-ai/*` package carry the same version, starting at `5.0.0`, as
-  one fixed group in `.changeset/config.json`. Left as it is, the release
-  tool computes `olympus-ai@5.0.0` beside `@olympus-ai/*@0.1.0`.
-- **The pending changesets are made releasable first.** On `v2` at 0bfec26
+- **One version group** (A-R46-01). `olympus-ai` and every `@olympus-ai/*`
+  package are one fixed group in `.changeset/config.json`, so that when
+  R46b writes a version it writes the same one into all of them. Left as it
+  is, the release tool computes `olympus-ai@5.0.0` beside
+  `@olympus-ai/*@0.1.0`.
+- **The pending changesets are made releasable.** On `v2` at 0bfec26
   `changeset status` refuses them, so no version can be computed: a
   changeset names a private package beside a public one, and four name
   `@olympus-ai/cli`, which is not a package.
-- **Published from CI, on a tag the maintainer creates, with provenance.**
-  Nothing publishes on a push or a merge.
-- **A rehearsal before `5.0.0`.** `5.0.0-rc.0` is published first, under the
-  `rc` tag, installed from the registry into an empty directory, and driven
-  the way R35's test drives the packed tarballs. `5.0.0` follows only when
-  that passes. A published version can never be replaced, and `latest` for
-  `olympus-ai` stays on v1's `4.5.16` until `5.0.0` itself.
+- **A workflow that publishes from CI, on a tag the maintainer creates, with
+  provenance.** Nothing publishes on a push or a merge. After it publishes,
+  it installs that version from the registry into an empty directory and
+  drives it the way R35's test drives the packed tarballs. The workflow is
+  delivered here and first run by R46b: nothing can run it until a tag is
+  pushed.
+
+**Done when:** the registry entry for the packed install passes against the
+one tarball, with both executables started from its installed `bin`; the
+manifest assertion fails when an `@olympus-ai/*` dependency is put back; and
+`changeset status` exits 0.
+
+**Out of scope:** writing a version into any manifest, pushing a tag, and
+any publish (R46b); a release cadence; a scope of this project's own, and
+publishing any package for others to depend on.
+
+**Why M2:** a fresh clone is the only way to install v2 until R46b ships,
+and R46b cannot start without this.
+
+### R46b — The first v2 publish
+
+Issue [#115](https://github.com/mikev10/olympus/issues/115). The second
+half of R46 (A-R46-03): the steps that happen on `v2` and on npm, after
+R46a's code has been reviewed and merged. Every publish is made by R46a's
+workflow, from a commit on `v2`, on a tag the maintainer pushes.
+
+- **A rehearsal before `5.0.0`** (A-R46-01). `5.0.0-rc.0` is published
+  first, under the `rc` tag, installed from the registry into an empty
+  directory, and driven the way R35's test drives the packed tarballs.
+  `5.0.0` follows only when that passes. A published version can never be
+  replaced, and `latest` for `olympus-ai` stays on v1's `4.5.16` until
+  `5.0.0` itself.
+- **Each version reaches `v2` in a pull request of its own**, one for
+  `5.0.0-rc.0` and one for `5.0.0`, holding what the release tool writes
+  (the versions, the changelogs, the changesets it consumes) and nothing
+  written by hand. The maintainer merges it and pushes the tag. These come
+  before the unit's own pull request, because the workflow refuses a commit
+  that is not on `v2`.
+- **A fault the rehearsal finds is fixed before `5.0.0`**, in this unit
+  where the fix is to the release code, and the rehearsal is repeated as
+  `5.0.0-rc.1`. A fault anywhere else becomes an issue and holds `5.0.0`
+  until it is placed.
 - **After `5.0.0`:** `olympus-ai@"<=4.5.16"` is deprecated on npm with a
   message that matches v1's README banner, and the README, the release
   notes and the getting-started documents call the product Olympus 5. `v2`
   stays the branch and the planning name.
+- **The unit's own pull request comes last.** It holds the documents and
+  marks the unit done, when what the done-when says is already true.
 
-**Done when:** the registry entry for the packed install passes against the
-one tarball, with both executables started from its installed `bin`; the
-manifest assertion fails when an `@olympus-ai/*` dependency is put back;
-`changeset status` exits 0; `olympus-ai@5.0.0-rc.0`, installed from the
-registry into an empty directory, passes the same drive; and
-`olympus-ai@5.0.0` is `latest`, published by the workflow with provenance.
+**Needs the maintainer:** two repository settings, both before trusted
+publishing is configured, because they and not the workflow's own steps
+decide who can publish (A-R46-04): an environment named `npm` with the
+maintainer as its required reviewer, and a ruleset over `v*` tags that lets
+only the maintainer create, move or delete one. Then npm's trusted
+publishing configured for `olympus-ai` on npmjs.com, naming that
+environment, before the rehearsal; each tag; the deprecation, which runs
+under the maintainer's npm account. The issue policy allows no
+open `bug` at a publish except those placed after it, and that is checked
+when each tag is asked for.
 
-**Out of scope:** a release cadence; a scope of this project's own, and
-publishing any package for others to depend on.
+**Done when:** `olympus-ai@5.0.0-rc.0` (or the last rehearsal, if one was
+repeated), installed from the registry into an empty directory, passes the
+drive; `olympus-ai@5.0.0` is `latest`, published by the workflow with
+provenance; `npm view olympus-ai@4.5.16 deprecated` prints the message; and
+the README and the getting-started documents say Olympus 5.
+
+**Out of scope:** a release cadence, and any version after `5.0.0`; a scope
+of this project's own, and publishing any package for others to depend on.
 
 **Why M2:** a fresh clone is the only way to install v2 until this ships.
 
@@ -5044,7 +5102,7 @@ operator's rule set covering less than it appears to.
 
 ### The order to daily use
 
-Set on 2026-11-28 (D-A-DU-01). "Daily use" is the first v2 publish, R46: a
+Set on 2026-11-28 (D-A-DU-01). "Daily use" is the first v2 publish, R46b: a
 person installs from npm, runs `init`, and uses the line on their own
 repository every day. Twenty-one M2 units were open on that date. Seventeen
 come before the publish and four after it. No milestone changes: this is an
@@ -5089,7 +5147,8 @@ table says so.
    asked; added on 2026-12-06, D-A-BL-12).
 4. **The first run, then the publish:** R64 (`init`), R90 (the example run
    grants planning; added on 2026-12-07, D-A-BL-15), R42 (getting-started
-   documents, written last so they describe what ships), R46 (the publish).
+   documents, written last so they describe what ships), R46a and R46b (the
+   publish; one unit, R46, until A-R46-03).
 
 **R84 is the next unit started** (set on 2026-12-06, D-A-BL-09). R45
 merged on 2026-12-06 and installs workspaces with pnpm 10; this repository's
@@ -6203,9 +6262,18 @@ What the unit delivers:
 
 - `readiness` reports the paths `create` would refuse, from the same walk
   and the same names, and its result says a run on this commit will be
-  refused. Whether that is a probe's outcome, a lower ceiling, or a line of
-  its own in the report is decided at start against the report's contract;
-  a change to a contract file is an amendment first.
+  refused. The paths are a field of their own on `ReadinessReport`
+  (A-R105-01): sorted, walked with `isDependencyTree` over the scan's copy
+  before anything is removed from it, and empty when the commit holds no
+  such directory or link. The names are `create`'s, every supported
+  stack's in any case, and not the shorter list of the installers the host
+  runs. Where the field is not empty, the first line `renderReport` prints
+  and the report's summary say a run on this commit will be refused, and
+  name the paths.
+- The ceiling is derived as it is today, and the field lowers nothing. A
+  ceiling says which level the repository supports, `create` refuses such a
+  commit at every level, and L0 is the lowest a ceiling can say, so a
+  lowered ceiling would read as "an L0 run is fine" when none is admitted.
 - An assertion that fails when the report is removed, and one that holds
   the two lists equal for the same commit.
 
@@ -6217,6 +6285,23 @@ owns.
 
 **Why M2, and after the publish:** nothing unsafe follows. The refusal at
 `create` names every path and the README says `readiness` does not refuse.
+
+**Gate paths:** `packages/readiness/src/types.ts`, for the field, and
+`packages/conformance/`, for the assertion that holds the two lists equal
+(A-R105-01). The first is not a contract file: R43 changed it the same way
+(A-R43-01).
+
+**Done when:** `pnpm --filter @olympus-ai/readiness test` holds a scan of a
+commit with `node_modules/`, `pkg/.venv/` and a link named `__pycache__`,
+whose report names all three, sorted, and whose rendered first line says a
+run will be refused, and the test fails when the field is removed; a
+conformance entry scans one commit and runs `create` on it, and holds the
+report's paths equal to the paths in `create`'s `dependency-tree` refusal,
+with a tree named for a stack whose installer the host does not run among
+them; a commit with no such tree reports none, and its report is otherwise
+byte for byte what `v2` produced before the unit; every package change has a
+changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.
 
 ### The backlog after R42 and R87: five issues no unit named
 
@@ -6565,20 +6650,34 @@ where the second case bites.
 What the unit delivers:
 
 - One cutoff for each change, shared by the plan's reading, by what
-  `outcomes` counts for the window, and by the close. The route is decided
-  at start, and at least two are weighed: the walk's read, judgement,
-  writes and close for one change are made serial with the delivery of a
-  signal; or the reading names the cutoff it was made at, and the count and
-  the close are held to that cutoff and not to the time the close was
-  written.
+  `outcomes` counts for the window, and by the close. The reading names
+  the cutoff it was made at (A-R110-01): every record of one reading and
+  the close carry the same cutoff, the runtime's time and the head the
+  walk read. The walk's read of the store and its stamp of the cutoff run
+  inside the intake's serial queue, so no delivery is recorded at or
+  before the cutoff after the walk has read. `outcomes` counts for the
+  window what the cutoff admits, and not what was recorded before the
+  close was written.
 - A reading a failed write left part-done is completed as one reading:
   every entry judged on the evidence as of one cutoff, or the reading
   refused and the window left open. It is never finished from newer
-  evidence beside entries judged on older.
+  evidence beside entries judged on older. The retry reads the cutoff the
+  written entries carry and judges the absent ones on the evidence as of
+  it: check runs the provider reports completed by that time on first
+  parents up to that head, superseded runs included, and deploy signals
+  recorded by that time. Where that evidence cannot be read, or a written
+  entry carries no cutoff because it was written before this unit, the
+  reading is refused and the window stays open.
 - The store stays append-only. A written `plan-signal` is never rewritten.
-  If the route needs a reader to tell a superseded reading from the current
-  one, that is a field on a record in `packages/vault/src/types.ts` and a
-  contract amendment first.
+- **Contract amendment, landed in this unit's pull request (A-R110-01):**
+  `cutoff?: { at: string; head: string }` on both `plan-signal` variants,
+  on `rollback-condition-met` and on `window-closed`, in
+  `packages/vault/src/types.ts`. The runtime writes it on every such
+  record from this unit on, and it is absent only on a record written
+  before. A `window-closed` record with no cutoff is counted as it is
+  today, by the time it was written. No other field and no other record
+  changes, and no reader of `plan-signal` has to tell one reading from
+  another.
 - An assertion that delivers a newer failure between a failed write and the
   retry, and one that changes what the provider reports between the two,
   each showing the completed reading is one reading; and one that holds a
@@ -6601,12 +6700,15 @@ still recorded from the later evidence, and every record carries its own
 time, so the store shows what happened. What is wrong is that one reading
 can disagree with itself.
 
-**Gate paths:** `packages/conformance/`, for the assertions. A change to
-`packages/vault/src/types.ts` is made only by the amendment named above.
+**Gate paths:** `packages/conformance/`, for the assertions, and
+`packages/vault/src/types.ts`, for the one field A-R110-01 names and
+nothing else.
 
 **Done when:** the three assertions above pass on the real walk over a real
 checkout, each failing when its handling is deleted; `outcomes` counts for
-a closed window exactly the signals the cutoff admits; R8b's and R30's
+a closed window exactly the signals the cutoff admits; a part-done reading
+whose written entries carry no cutoff is refused with its window left
+open; R8b's and R30's
 assertions pass unloosened; every package change has a changeset; and
 `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.
 

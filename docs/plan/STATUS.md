@@ -85,7 +85,8 @@ node scripts/unit-status.ts
 | R44a | What a drafted check may be judged by | M2 | P7, R19, R60 | done |
 | R44b | What the critic and the test drafter are told | M2 | R7, R8b, R19 | done |
 | R45 | Workspace repositories install | M2 | R34, R29 | done |
-| R46 | Release setup for the first v2 publish | M2 | R35, R36b | **open** |
+| R46a | One package that can be published, and the workflow that publishes it | M2 | R35, R36b | done |
+| R46b | The first v2 publish | M2 | R46a | **open** |
 | R47 | Security scanning beyond TypeScript | M2 | R13a, R17, R29 | done |
 | R48 | Code-scanning alerts as a bug-fix intake source | M3 | R16, R22 | **open** |
 | R49 | The store authenticates its own history | M3 | R13a, R41 | **open** |
