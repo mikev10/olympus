@@ -30,6 +30,7 @@ import { R25_ASSERTIONS } from './property.js';
 import { R28_ASSERTIONS } from './findings.js';
 import { R58_I2 } from './refusals.js';
 import { R41_I2 } from './enforcement-record.js';
+import { PREVIEW_CHANGES_NOTHING_JUDGED } from './preview.js';
 
 /** I2: The runtime derives status; the model never reports it. */
 export const I2: InvariantEntry = {
@@ -147,6 +148,8 @@ export const I2: InvariantEntry = {
     RESUME_READS_THE_BASE_RECORD,
     // R41: the latest decision is the last recorded, and the record is read whole, referenced or not.
     ...R41_I2,
+    // R32: a person's read-only view of a run's change, at a gate.
+    PREVIEW_CHANGES_NOTHING_JUDGED,
   ],
   pending: [],
 };

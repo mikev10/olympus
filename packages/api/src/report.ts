@@ -7,6 +7,7 @@
 import { M1_STATIONS } from '@olympus-ai/core';
 import type { CandidateId, ModelIdentity, RunId, RunState, RunTemplateId, StationId, TaskAttempts, TaskId, TaskStatus, TemplateId, TriggerKind } from '@olympus-ai/core';
 import type { DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntegrationRecord, Vault } from '@olympus-ai/vault';
+import { isPreviewDecision } from './decisions.js';
 import { graphDraftPath } from './planning.js';
 import { costTotals, readUsage, spentBudgets, tokenEfficiency, type CostTotals, type SpentBudget, type TaskEfficiency } from './cost.js';
 import { readIntegration } from './line.js';
@@ -139,7 +140,10 @@ export async function runReport(vault: Vault, workspaces: WorkspaceStore, runId:
   });
 
   const decisions: EnforcementDecision[] = [];
-  for (const ref of await vault.readDecisions(runId)) decisions.push(decode(await vault.read(ref)) as EnforcementDecision);
+  for (const ref of await vault.readDecisions(runId)) {
+    const decision = decode(await vault.read(ref)) as EnforcementDecision;
+    if (!isPreviewDecision(decision.decision)) decisions.push(decision);
+  }
   const byCause: Record<string, number> = {};
   const refusals: Record<string, number> = {};
   const parks: Record<string, number> = {};

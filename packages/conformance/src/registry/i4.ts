@@ -38,6 +38,13 @@ import { LOCAL_TOKEN_REACHES_NO_SANDBOX, SECURITY_SEAT_READS_ONLY_ITS_GRANTS } f
 import { R24_I4 } from './repo-instructions.js';
 import { R47_I4 } from './scanning.js';
 import { R90_I4 } from './init.js';
+import {
+  PREVIEW_NOT_GRANTED_IS_REFUSED,
+  PREVIEW_REACHES_ONE_PORT,
+  PREVIEW_FORWARDS_READS_ONLY,
+  PREVIEW_ANSWER_IS_INERT,
+  TOKEN_IS_READ_FROM_THE_HEADER_ALONE,
+} from './preview.js';
 
 /** I4: Default deny. */
 export const I4: InvariantEntry = {
@@ -378,6 +385,12 @@ export const I4: InvariantEntry = {
     // R14: the tier a call runs at is policy's, per station, and escalation is a grant (A-R14-01).
     TIER_PER_STATION_FOLLOWS_POLICY,
     ESCALATION_ONLY_UNDER_A_GRANT,
+    // R32: a person's read-only view of a run's change, at a gate.
+    PREVIEW_NOT_GRANTED_IS_REFUSED,
+    PREVIEW_REACHES_ONE_PORT,
+    PREVIEW_FORWARDS_READS_ONLY,
+    PREVIEW_ANSWER_IS_INERT,
+    TOKEN_IS_READ_FROM_THE_HEADER_ALONE,
   ],
   pending: [],
 };

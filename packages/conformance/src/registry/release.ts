@@ -198,6 +198,14 @@ const VERSION = /^\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?$/u;
 /** A version published a moment ago may not be served yet: this many tries, this far apart. */
 const REGISTRY_TRIES = 10;
 const REGISTRY_WAIT_MS = 30_000;
+/**
+ * The registry serves a package's version list with `max-age=300`, and
+ * `npm install` answers from its cache while that holds. Without
+ * `--prefer-online` every try after a first that missed the new version reads
+ * the same cached list, so ten tries 30 seconds apart ask the registry once
+ * (5.0.0-rc.0's first drive, run 50871152805). `npm view` asks every time.
+ */
+export const REGISTRY_INSTALL_ARGS: readonly string[] = ['install', '--prefer-online', '--no-audit', '--no-fund', '--loglevel=error'];
 
 /**
  * The drive over a published version (R46a): the one package, installed by
@@ -214,7 +222,7 @@ export async function assertPublishedInstallRuns(version: string): Promise<void>
     await mkdir(install);
     await writeFile(join(install, 'package.json'), `${JSON.stringify({ name: 'factory-published-release', private: true, dependencies: { [ONE_PACKAGE]: version } }, null, 2)}\n`);
     for (let attempt = 1; ; attempt += 1) {
-      const installed = await npm(['install', '--no-audit', '--no-fund', '--loglevel=error'], install, BUILD_MS);
+      const installed = await npm(REGISTRY_INSTALL_ARGS, install, BUILD_MS);
       if (installed.code === 0) break;
       if (attempt === REGISTRY_TRIES) throw new Error(`I9: ${ONE_PACKAGE}@${version} did not install from the registry in ${String(REGISTRY_TRIES)} tries\n${installed.stderr}`);
       await new Promise((r) => setTimeout(r, REGISTRY_WAIT_MS));

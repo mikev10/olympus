@@ -33,7 +33,8 @@ import { outcomes, type OutcomeWindow } from '../outcomes.js';
 import { removeDiscarded, type LeftBehind } from '../workspace.js';
 import { dismissFinding, listFindings } from '../findings.js';
 import { telemetryOf, type TelemetryExport } from '../telemetry.js';
-import type { ApproveBody, BugFixIntentBody, CandidateSummary, CandidateView, CreateRunBody, DismissBody, CreatedRun, DeliveryAnswer, DraftView, DriveEnd, ErrorBody, ErrorCode, ReadinessBody, RejectBody, RunEvent, RunView } from './wire.js';
+import { answerHeaders, PreviewClosed, Previews } from '../preview.js';
+import type { ApproveBody, BugFixIntentBody, CandidateSummary, CandidateView, CreateRunBody, DismissBody, CreatedRun, DeliveryAnswer, DraftView, DriveEnd, ErrorBody, ErrorCode, PreviewClosedView, PreviewView, ReadinessBody, RejectBody, RunEvent, RunView } from './wire.js';
 
 export interface ApiServerOptions {
   readonly components: BuiltGraph;
@@ -460,6 +461,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
   const { components, principal } = options;
   const runs = new Map<RunId, Tracked>();
   const open = new Set<ServerResponse>();
+  const previews = new Previews({ components, principal, log: options.log });
   // The nightly jobs are given the sandbox, the scanners, and the Vault, and no builder or integrator (I2). The two
   // reviewer jobs seat the reviewer driver, under the roles runs are admitted with (R13b, D-R13b-03, D-R13b-07).
   const jobs = new NightlyJobs({
@@ -623,6 +625,8 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     await view(runId);
     const outcome = await approveStation({ runId, key: body.key, draft: body.draft ?? null, approvedBy: principal, vault: components.vault, workspaces: components.workspaces });
     if (!outcome.ok) throw new HttpError(outcome.reason === 'invalid-request' ? 400 : 409, 'refused', outcome.message, outcome);
+    // The judgement the view was opened for is made, so it closes before the run goes on (D-R32-08).
+    await previews.end(runId, 'approved');
     drive(runId, (hooks) => resumeRun({ runId, components }, hooks));
     return view(runId);
   };
@@ -633,6 +637,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     await view(runId);
     const outcome = await rejectDraft({ runId, key: body.key, draft: body.draft, notes: body.notes ?? null, reason: body.reason ?? null, rejectedBy: principal, vault: components.vault, workspaces: components.workspaces });
     if (!outcome.ok) throw new HttpError(outcome.reason === 'invalid-request' ? 400 : 409, 'refused', outcome.message, outcome);
+    await previews.end(runId, 'rejected');
     // A draft sent back is drafted again; a parked run is driven only to record where it stopped.
     drive(runId, (hooks) => resumeRun({ runId, components }, hooks));
     return view(runId);
@@ -653,10 +658,50 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     }
     const outcome = await cancelRun({ runId, by: principal, vault: components.vault, workspaces: components.workspaces });
     if (!outcome.ok) throw new HttpError(outcome.reason === 'finished' ? 409 : 400, 'refused', outcome.message, outcome);
+    await previews.end(runId, 'cancelled');
     const now = await view(runId);
     publish(entry, { event: 'state', data: now.state });
     publish(entry, { event: 'standing', data: now.standing });
     return now;
+  };
+
+  const viewPath = (runId: RunId): string => `/runs/${encodeURIComponent(runId)}/preview/`;
+
+  /** Opens the run's one view of its accepted change, or answers why not, naming the reason the record holds (R32). */
+  const openPreview = async (runId: RunId): Promise<PreviewView> => {
+    await view(runId);
+    const opened = await previews.open(runId, () => (runs.get(runId)?.drive ?? null) !== null);
+    if (!opened.ok) {
+      const { reason, startExitCode } = opened;
+      const ungranted = reason === 'not-granted' || reason === 'unavailable';
+      throw new HttpError(ungranted ? 422 : 409, 'refused', `no view was opened: ${opened.message}`, { reason, startExitCode });
+    }
+    const { preview, port, diffSha256, closesBy } = opened;
+    return { runId, preview, path: viewPath(runId), port, diffSha256, closesBy };
+  };
+
+  /**
+   * One read through the run's open view. The sandbox's server is sent the
+   * method, the path and the query; a body, another method, and an upgrade
+   * are refused here, and no header of the caller's goes further (R32, I4).
+   * The answer carries what `answerHeaders` allows and nothing else.
+   */
+  const readPreview = async (runId: RunId, path: string, req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const { method } = req;
+    if (method !== 'GET' && method !== 'HEAD') throw new HttpError(405, 'method-not-allowed', `a view is read with GET or HEAD, not ${String(method)}`);
+    if (req.headers.upgrade !== undefined) throw new HttpError(400, 'bad-request', 'a view does not upgrade a connection');
+    if (req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? '0') !== 0) throw new HttpError(400, 'bad-request', 'a read through a view carries no body');
+    const answer = await previews.read(runId, { method, path }).catch((error: unknown) => {
+      throw error instanceof PreviewClosed ? new HttpError(409, 'conflict', error.message) : error;
+    });
+    if (answer.kind === 'no-response') throw new HttpError(502, 'no-answer', `the server in the view's sandbox gave no answer: ${answer.reason}`);
+    if (answer.kind === 'oversized') throw new HttpError(502, 'no-answer', `the answer passed the ${String(answer.limitBytes)} bytes a view carries, and none of it is handed on`);
+    // Three digits is all the client's parser asks of a status; one no final answer has is not handed on as one.
+    if (answer.status < 200 || answer.status > 599) throw new HttpError(502, 'no-answer', `the server in the view's sandbox answered with status ${String(answer.status)}`);
+    // A body is what this answer holds, so its length is counted here; a HEAD, a 204, and a 304 hold none, and claim none.
+    const bodiless = method === 'HEAD' || answer.status === 204 || answer.status === 304;
+    res.writeHead(answer.status, { ...answerHeaders(answer.headers, req.headers.host, viewPath(runId)), ...(bodiless ? {} : { 'content-length': String(answer.body.byteLength) }) });
+    res.end(bodiless ? undefined : answer.body);
   };
 
   const events = async (runId: RunId, res: ServerResponse): Promise<void> => {
@@ -849,6 +894,11 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
       await readiness(url.searchParams.get('revision') ?? 'HEAD', null, res);
       return;
     }
+    const read = /^\/runs\/([^/]+)\/preview(\/.*)$/u.exec(url.pathname);
+    if (read !== null) {
+      await readPreview(decodeURIComponent(read[1] ?? '') as RunId, `${read[2] ?? '/'}${url.search}`, req, res);
+      return;
+    }
     if (parts[0] !== 'runs' || parts.length > 3) throw new HttpError(404, 'not-found', `no route ${url.pathname}`);
     if (parts.length === 1) {
       if (method !== 'POST') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
@@ -860,6 +910,19 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     if (action === undefined) {
       if (method !== 'GET') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
       send(res, 200, await view(runId));
+      return;
+    }
+    if (action === 'preview') {
+      if (method === 'POST') {
+        send(res, 201, await openPreview(runId));
+        return;
+      }
+      if (method !== 'DELETE') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}; a read of a view names a path, ${url.pathname}/ being its root`);
+      const ended = await previews.end(runId, 'requested');
+      if (ended === 'none') throw new HttpError(404, 'not-found', `run ${runId} has no view open`);
+      if (ended === 'left') throw new HttpError(500, 'internal', `run ${runId}'s view answers no more, but its sandbox could not be removed; its closing is not recorded, and the service tries again`);
+      const closed: PreviewClosedView = { runId, closed: true };
+      send(res, 200, closed);
       return;
     }
     if (action === 'draft') {
@@ -941,6 +1004,8 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
         server.close(() => { done(); });
         server.closeAllConnections();
       });
+      // Before the drives are waited for: a view holds a container, and nobody is left to read it.
+      await previews.endAll();
       await Promise.all([...runs.values()].flatMap((entry) => (entry.drive === null ? [] : [entry.drive])));
     },
   };

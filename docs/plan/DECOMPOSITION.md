@@ -2777,8 +2777,8 @@ entry and is not in the spec: a review whose findings gate the line
 ### R32 — Policy-granted preview of a running sandbox
 
 Issue [#114](https://github.com/mikev10/olympus/issues/114). A person
-reviewing a UI change sees only evidence; P11's probe reaches the sandbox's
-loopback for checks, and no route lets a person reach it.
+reviewing a UI change saw only evidence before this unit; P11's probe reached
+the sandbox's loopback for checks, and no route let a person reach it.
 
 **Spec:** `docs/plan/R32-sandbox-preview.md` (A-R32-01, drafted on
 2026-12-11), which holds the unit's deliverables, its contract amendments,

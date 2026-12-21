@@ -26,7 +26,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  dependencyTrees, inputFiles, linksOf, lockedPackages, placeDependencyTrees, planInstall, removeDependencyTrees, runInstall, treeNamer,
+  dependencyTrees, inputFiles, isDependencyTree, linksOf, lockedPackages, placeDependencyTrees, planInstall, removeDependencyTrees, runInstall, treeNamer,
   type DependencyInstaller, type InstallPlan, type LockedPackage,
 } from '@olympus-ai/adapters';
 import type { Policy, Run, StationId, TaskId } from '@olympus-ai/core';
@@ -82,6 +82,17 @@ async function installedDigest(dir: string, trees: readonly string[]): Promise<s
   const hash = createHash('sha256');
   for (const path of trees) hash.update(`${path}\0${await treeDigest(join(dir, ...path.split('/')))}\n`);
   return hash.digest('hex');
+}
+
+/**
+ * Whether the dependency trees in `tree` are the ones `install` records, or,
+ * where nothing was installed, whether there are none (R32): what verify ran
+ * its checks over, held to the bundle that records it.
+ */
+export async function installedIntact(tree: string, install: Pick<InstallRecord, 'installedTreeSha256'> | null): Promise<boolean> {
+  const trees = await dependencyTrees(tree, isDependencyTree);
+  if (install === null) return trees.length === 0;
+  return (await installedDigest(tree, trees)) === install.installedTreeSha256;
 }
 
 /** Where an install the run already made keeps what it recorded, beside the trees it wrote. */
