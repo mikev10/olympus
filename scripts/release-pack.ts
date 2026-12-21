@@ -9,23 +9,31 @@
  * - the CLI's tarball is unpacked, and each other package is put, whole,
  *   under `dist/node_modules/<its name>`, where Node resolves it for the
  *   code beside it and for nothing outside the package;
- * - the manifest is written from a fixed list of fields, with the carried
- *   packages' third-party dependencies and every carried `bin`;
+ * - every third-party package the released packages run is carried under
+ *   `dist/node_modules/<its name>` too, at the version and with the bytes
+ *   `pnpm-lock.yaml` holds, so the manifest names no dependency
+ *   (`scripts/release-tree.ts`, R126);
+ * - the manifest is written from a fixed list of fields, with every carried
+ *   `bin`;
  * - `npm pack` makes one tarball, which is then unpacked again and checked:
- *   the manifest it holds, and that it holds every file that was staged.
+ *   the manifest it holds, that it holds every file that was staged, and
+ *   that the third-party packages it carries are the lockfile's tree.
  *
  *     node scripts/release-pack.ts <directory> [--repository <url>] [--version <version>]
  *     node scripts/release-pack.ts --check-manifest <package.json>
  *     node scripts/release-pack.ts --check-tag <tag>
+ *     node scripts/release-pack.ts --check-tree <install directory>
  *
  * Nothing here publishes. `.github/workflows/release.yml` does, from the
  * tarball this makes.
  */
-import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertCarriedTree, assertInstalledTree, carryTree, expectedTree, filesUnder, npmFetch, run, type Fetcher, type LockedEntry, type TreeRoots } from './release-tree.ts';
+
+export { run } from './release-tree.ts';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -49,27 +57,6 @@ export function releasedPackages(root: string = ROOT): ReleasedPackage[] {
     }
   }
   return out;
-}
-
-/** Characters cmd.exe gives a meaning inside or around a double-quoted argument. */
-const CMD_META = /["%^&|<>!\r\n]/u;
-
-export function run(command: string, args: readonly string[], cwd: string): string {
-  let result;
-  if (process.platform === 'win32') {
-    // pnpm and npm are .cmd shims on Windows, which only a shell starts. An argument cmd.exe would
-    // interpret is refused rather than escaped: there is no quoting it honours in every position.
-    const bad = [cwd, ...args].find((a) => CMD_META.test(a));
-    if (bad !== undefined) throw new Error(`release: ${JSON.stringify(bad)} holds a character the Windows shell interprets; use a path without ${CMD_META.source}`);
-    result = spawnSync([command, ...args.map((a) => `"${a}"`)].join(' '), { cwd, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  } else {
-    // No shell anywhere else: each argument reaches the program as given, so nothing in a path is expanded.
-    result = spawnSync(command, [...args], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  }
-  if (result.status !== 0) {
-    throw new Error(`release: ${command} ${args.join(' ')} exited ${String(result.status)} in ${cwd}\n${result.stdout}${result.stderr}`);
-  }
-  return result.stdout;
 }
 
 /** One exact version: no range, no tag, no alias, no path, no URL. */
@@ -167,11 +154,12 @@ function carriedAt(name: string): string {
 }
 
 /**
- * The manifest of the one package: the CLI's own fields, every `bin` of
- * every carried package, and the third-party dependencies of all of them.
- * A carried package that depends on a scoped one not carried, two packages
- * that want different versions of one name, or two that name the same
- * command, each refuse. Where `options.version` is given, so does any
+ * The manifest of the one package: the CLI's own fields and every `bin` of
+ * every carried package. It names no dependency: the third-party packages
+ * are carried too (R126). A carried package that depends on a scoped one not
+ * carried, a third-party dependency at anything but one exact version, two
+ * packages that want different versions of one name, or two that name the
+ * same command, each refuse. Where `options.version` is given, so does any
  * package, the CLI or a carried one, packed at another version: packing runs
  * each package's own scripts, so what was packed is compared with what the
  * tag was checked against, after the packing. A pack that is not a release
@@ -191,6 +179,7 @@ export function publishedManifest(cli: PackedManifest, carried: readonly PackedM
         if (!names.has(dependency)) throw new Error(`release: ${pkg.name} depends on ${dependency}, which is not a released package and would not be in the tarball`);
         continue;
       }
+      if (!EXACT.test(spec)) throw new Error(`release: ${pkg.name} depends on ${dependency} at ${JSON.stringify(spec)}, which is not one exact version`);
       const held = dependencies[dependency];
       if (held !== undefined && held !== spec) throw new Error(`release: ${dependency} is wanted at ${held} and at ${spec}; the one package installs one version`);
       dependencies[dependency] = spec;
@@ -209,20 +198,8 @@ export function publishedManifest(cli: PackedManifest, carried: readonly PackedM
   manifest.files = ['dist'];
   // npm checks this against the repository a provenance statement names, so only the workflow, which knows it, gives it.
   if (repository !== undefined) manifest.repository = { type: 'git', url: repository };
-  manifest.dependencies = Object.fromEntries(Object.entries(dependencies).sort(([a], [b]) => (a < b ? -1 : 1)));
   assertPublishedManifest(manifest);
   return { ...manifest, bin };
-}
-
-/** Every file under `dir`, as a path from it with forward slashes, with the SHA-256 of its bytes. */
-function filesUnder(dir: string, prefix = '', out = new Map<string, string>()): Map<string, string> {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
-    if (entry.isDirectory()) filesUnder(join(dir, entry.name), path, out);
-    else if (entry.isFile()) out.set(path, createHash('sha256').update(readFileSync(join(dir, entry.name))).digest('hex'));
-    else throw new Error(`release: ${path} is neither a file nor a directory, and the one package holds nothing else`);
-  }
-  return out;
 }
 
 /** What the one package holds at its root: its manifest, what the registry shows beside it, and its build. */
@@ -261,6 +238,19 @@ export interface PackedRelease {
   readonly version: string;
   /** The names of the packages carried inside it. */
   readonly carried: readonly string[];
+  /** The third-party packages it carries, as read back out of the tarball and held to `pnpm-lock.yaml`. */
+  readonly tree: readonly LockedEntry[];
+}
+
+/** Each released package's lockfile importer, and the third-party packages its manifest names, each at its exact version. */
+export function treeRoots(root: string = ROOT): TreeRoots {
+  const roots = new Map<string, Record<string, string>>();
+  for (const pkg of releasedPackages(root)) {
+    const { dependencies } = readPacked(join(pkg.dir, 'package.json'));
+    const thirdParty = Object.fromEntries(Object.entries(dependencies).filter(([name]) => !name.startsWith(SCOPE)));
+    roots.set(relative(root, pkg.dir).split(/[\\/]/u).join('/'), thirdParty);
+  }
+  return roots;
 }
 
 /**
@@ -269,7 +259,7 @@ export interface PackedRelease {
  * tarball installs and runs the same and cannot be published with provenance.
  * `version` is the version it must come out at, and it refuses at any other.
  */
-export function packRelease(directory: string, options: { readonly root?: string; readonly repository?: string; readonly version?: string } = {}): PackedRelease {
+export function packRelease(directory: string, options: { readonly root?: string; readonly repository?: string; readonly version?: string; readonly fetch?: Fetcher } = {}): PackedRelease {
   const root = options.root ?? ROOT;
   const dest = resolve(directory);
   const packages = releasedPackages(root);
@@ -310,6 +300,9 @@ export function packRelease(directory: string, options: { readonly root?: string
       renameSync(unpacked, target);
       carried.push(manifest);
     });
+    // The third-party tree, from the lockfile, each tarball held to its integrity before a byte is carried (R126).
+    const tree = expectedTree(root, treeRoots(root), join(work, 'tree'), options.fetch ?? npmFetch);
+    carryTree(stage, tree);
     const manifest = publishedManifest(cli, carried, { ...(options.repository === undefined ? {} : { repository: options.repository }), ...(options.version === undefined ? {} : { version: options.version }) });
     writeFileSync(join(stage, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     // What the registry shows beside the package, and the terms it is offered under.
@@ -329,7 +322,8 @@ export function packRelease(directory: string, options: { readonly root?: string
     assertPublishedManifest(verified);
     if (JSON.stringify(verified) !== JSON.stringify(manifest)) throw new Error('release: the tarball\'s manifest is not the one that was written');
     assertSamePackage(staged, filesUnder(verify));
-    return { file: join(dest, made[0]), name: cli.name, version: cli.version, carried: carried.map((p) => p.name) };
+    const carriedTree = assertCarriedTree(verify, tree, SCOPE);
+    return { file: join(dest, made[0]), name: cli.name, version: cli.version, carried: carried.map((p) => p.name), tree: carriedTree };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -376,6 +370,28 @@ function packFlags(args: readonly string[]): { repository?: string; version?: st
   return out;
 }
 
+/**
+ * The install at `install` holds the one package and the tree
+ * `pnpm-lock.yaml` at `root` holds for it, and nothing else. The tree's
+ * tarballs are fetched into a directory of their own, removed after.
+ */
+export function checkInstalledTree(install: string, root: string = ROOT, fetch: Fetcher = npmFetch): LockedEntry[] {
+  const unscoped = releasedPackages(root).filter((p) => !p.name.startsWith(SCOPE));
+  const [one] = unscoped;
+  if (unscoped.length !== 1 || one === undefined) throw new Error(`release: ${String(unscoped.length)} released packages are outside the workspace's scope; exactly one is published`);
+  const work = mkdtempSync(join(tmpdir(), 'release-tree-'));
+  try {
+    return assertInstalledTree(resolve(install), one.name, expectedTree(root, treeRoots(root), work, fetch), SCOPE);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+/** One line per carried third-party package, as the pack and the install check print them. */
+function carries(tree: readonly LockedEntry[]): string {
+  return tree.map((e) => `carries ${e.name}@${e.version} ${e.integrity}\n`).join('');
+}
+
 function main(args: readonly string[]): void {
   const [first, second, third] = args;
   if (first === '--check-manifest' && second !== undefined && third === undefined) {
@@ -388,13 +404,18 @@ function main(args: readonly string[]): void {
     process.stdout.write(`version=${version}\ndist-tag=${distTag}\n`);
     return;
   }
+  if (first === '--check-tree' && second !== undefined && third === undefined) {
+    process.stdout.write(carries(checkInstalledTree(second)));
+    return;
+  }
   const flags = packFlags(args.slice(1));
   if (first !== undefined && first !== '' && !first.startsWith('--') && flags !== undefined) {
     const packed = packRelease(first, flags);
-    process.stdout.write(`${packed.file}\n`);
+    // The tarball's path is the last line: the release workflow reads it with `tail -n 1`.
+    process.stdout.write(`${carries(packed.tree)}${packed.file}\n`);
     return;
   }
-  process.stderr.write('usage: node scripts/release-pack.ts <directory> [--repository <url>] [--version <version>]\n       node scripts/release-pack.ts --check-manifest <package.json>\n       node scripts/release-pack.ts --check-tag <tag>\n');
+  process.stderr.write('usage: node scripts/release-pack.ts <directory> [--repository <url>] [--version <version>]\n       node scripts/release-pack.ts --check-manifest <package.json>\n       node scripts/release-pack.ts --check-tag <tag>\n       node scripts/release-pack.ts --check-tree <install directory>\n');
   process.exitCode = 2;
 }
 
