@@ -31,7 +31,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertCarriedTree, assertInstalledTree, ROOT_ENTRIES, carryTree, expectedTree, filesUnder, npmFetch, run, type Fetcher, type LockedEntry, type TreeRoots } from './release-tree.ts';
+import { assertCarriedTree, assertInstalledTree, ROOT_ENTRIES, carryTree, expectedTree, filesUnder, npmFetch, run, type Fetcher, type LockedEntry, type TreeRoots, type Workspace } from './release-tree.ts';
 
 export { run } from './release-tree.ts';
 
@@ -57,6 +57,11 @@ export function releasedPackages(root: string = ROOT): ReleasedPackage[] {
     }
   }
   return out;
+}
+
+/** The workspace's scope, and the released packages in it: what the one package carries of the workspace's own. */
+export function workspace(root: string = ROOT): Workspace {
+  return { scope: SCOPE, released: releasedPackages(root).map((p) => p.name).filter((name) => name.startsWith(SCOPE)).sort() };
 }
 
 /** One exact version: no range, no tag, no alias, no path, no URL. */
@@ -338,7 +343,7 @@ export function packRelease(directory: string, options: { readonly root?: string
     assertPublishedManifest(verified);
     if (JSON.stringify(verified) !== JSON.stringify(manifest)) throw new Error('release: the tarball\'s manifest is not the one that was written');
     assertSamePackage(staged, filesUnder(verify));
-    const carriedTree = assertCarriedTree(verify, tree, SCOPE);
+    const carriedTree = assertCarriedTree(verify, tree, { scope: SCOPE, released: carried.map((p) => p.name) });
     return { file: join(dest, made[0]), name: cli.name, version: cli.version, carried: carried.map((p) => p.name), tree: carriedTree };
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -397,7 +402,7 @@ export function checkInstalledTree(install: string, root: string = ROOT, fetch: 
   if (unscoped.length !== 1 || one === undefined) throw new Error(`release: ${String(unscoped.length)} released packages are outside the workspace's scope; exactly one is published`);
   const work = mkdtempSync(join(tmpdir(), 'release-tree-'));
   try {
-    return assertInstalledTree(resolve(install), one.name, expectedTree(root, treeRoots(root), work, fetch), SCOPE);
+    return assertInstalledTree(resolve(install), one.name, expectedTree(root, treeRoots(root), work, fetch), workspace(root));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

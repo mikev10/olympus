@@ -270,6 +270,12 @@ export const npmFetch: Fetcher = (name, version, dir) => {
   return join(dir, made[0]);
 };
 
+/** The workspace's scope (`@name/`), and the names of its packages the release carries. */
+export interface Workspace {
+  readonly scope: string;
+  readonly released: readonly string[];
+}
+
 export interface FetchedEntry {
   readonly entry: LockedEntry;
   /** The unpacked package, whose contents are carried. */
@@ -364,12 +370,20 @@ function nestedModules(dir: string, prefix = ''): string | undefined {
  * The one package at `packageDir` carries the tree and no other third-party
  * package: each entry under `dist/node_modules`, at the lockfile's version,
  * with exactly the files of the tarball whose integrity the lockfile holds.
- * `scope` is the workspace's (`@name/`), whose packages R46a carries and
- * checks. Returns what was found, which is the tree.
+ * `workspace.scope` is the workspace's (`@name/`), whose packages R46a
+ * carries: exactly `workspace.released`, no more and no fewer. Returns what
+ * was found, which is the tree.
  */
-export function assertCarriedTree(packageDir: string, tree: ReadonlyMap<string, FetchedEntry>, scope: string): LockedEntry[] {
+export function assertCarriedTree(packageDir: string, tree: ReadonlyMap<string, FetchedEntry>, workspace: Workspace): LockedEntry[] {
+  const { scope, released } = workspace;
   const modules = join(packageDir, 'dist', 'node_modules');
   const carried = existsSync(modules) ? packagesIn(modules) : [];
+  // The workspace's own packages are the released set: one added or one dropped is a package nobody released (R126 review: gemini-2).
+  const scoped = carried.filter((name) => name.startsWith(scope));
+  const unreleased = scoped.filter((name) => !released.includes(name));
+  if (unreleased.length > 0) throw new Error(`release: the one package carries ${unreleased.join(', ')}, in the workspace's scope but not a released package`);
+  const dropped = released.filter((name) => !scoped.includes(name));
+  if (dropped.length > 0) throw new Error(`release: the one package leaves out ${dropped.join(', ')}, which the release carries`);
   // No carried package, the workspace's own included, holds packages of its own: Node would find them before the tree.
   for (const name of carried) {
     const nested = nestedModules(join(modules, ...name.split('/')));
@@ -408,14 +422,14 @@ const NPM_BOOKKEEPING = new Set(['.bin', '.package-lock.json']);
  * carried tree is the lockfile's, and Node resolves every dependency each
  * carried package declares to the copy carried beside it.
  */
-export function assertInstalledTree(install: string, onePackage: string, tree: ReadonlyMap<string, FetchedEntry>, scope: string): LockedEntry[] {
+export function assertInstalledTree(install: string, onePackage: string, tree: ReadonlyMap<string, FetchedEntry>, workspace: Workspace): LockedEntry[] {
   const modules = join(install, 'node_modules');
   const beside = readdirSync(modules).filter((name) => name !== onePackage && !NPM_BOOKKEEPING.has(name));
   if (beside.length > 0) throw new Error(`release: the install holds ${beside.join(', ')} beside ${onePackage}, so a package was resolved outside the tree it carries`);
   const packageDir = join(modules, onePackage);
   const extra = readdirSync(packageDir).filter((entry) => !ROOT_ENTRIES.has(entry));
   if (extra.length > 0) throw new Error(`release: the installed ${onePackage} holds ${extra.join(', ')} at its root, where only ${[...ROOT_ENTRIES].join(', ')} belong`);
-  const entries = assertCarriedTree(packageDir, tree, scope);
+  const entries = assertCarriedTree(packageDir, tree, workspace);
   const carriedRoot = resolve(packageDir, 'dist', 'node_modules');
   const carried = new Set(packagesIn(carriedRoot));
   const resolvesBeside = (name: string, from: string, dependency: string): void => {
