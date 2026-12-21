@@ -1,3 +1,19 @@
+# External review of R126, gemini, 2026-12-21
+
+The Gemini family's review of R126 (the published package carries the lockfile's third-party tree). The triage of both reviews is `2026-12-21-R126-locked-tree-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI (agy 1.6.1), signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition; the pre-run listing is the manifest's `cleanRoom`. `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, and not a name Google's API service reported.
+- **Cross-family agreement:** gemini-2's optional-dependency part and gemini-11's peer part were raised by codex too (codex-1); gemini-3 was raised by codex too (codex-4). gemini-1, gemini-4 to gemini-10, the rest of gemini-2 and the rest of gemini-11 were raised by gemini alone.
+- **Date:** 2026-12-21
+- **Bundle:** `2026-12-21-R126-locked-tree-review-bundle.txt`, SHA-256 `1177aa956775d42bc80a75a5b8d7023be4b22a195709c5608d03f18caa7ae4cf` (the manifest's `bundleSha256`), base `96924abc` (`reviewed/R32`), head `cf22b32a` (the unit branch after R126 was marked done). It held every new file in full and every modified file as a function-context diff: the two changesets, README.md, the conformance registry's `i5.ts` and `release.ts`, `packages/conformance/test/registry-install.test.ts` (from #483, which rides in the range), `scripts/release-pack.ts`, `scripts/release-tree.ts` and their tests. `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were excluded by construction. Prompt: `2026-12-21-R126-locked-tree-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it held no prior context and performed no external lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3, 5, 6 and 7 are answered; item 4 (language escape hatches) is not addressed.
+- **Citations:** line numbers are positions in the bundle's new-side diff, not in the repository, and are treated as hints.
+
+---
+
 96924abc
 cf22b32a
 scripts/test/release-tree.test.ts

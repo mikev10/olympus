@@ -1,3 +1,19 @@
+# External review of R126, codex, 2026-12-21
+
+The Codex family's review of R126 (the published package carries the lockfile's third-party tree). The triage of both reviews is `2026-12-21-R126-locked-tree-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run (Codex CLI 0.155.1) under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 (the resolution check skips optional dependencies and absent peers) was raised by gemini too (gemini-2, gemini-11); codex-4 (the `--prefer-online` test proves membership only) was raised by gemini too (gemini-3). codex-2 and codex-3 were raised by codex alone.
+- **Date:** 2026-12-21
+- **Bundle:** `2026-12-21-R126-locked-tree-review-bundle.txt`, SHA-256 `1177aa956775d42bc80a75a5b8d7023be4b22a195709c5608d03f18caa7ae4cf` (the manifest's `bundleSha256`), base `96924abc` (`reviewed/R32`), head `cf22b32a` (the unit branch after R126 was marked done). It held every new file in full and every modified file as a function-context diff: the two changesets, README.md, the conformance registry's `i5.ts` and `release.ts`, `packages/conformance/test/registry-install.test.ts` (from #483, which rides in the range), `scripts/release-pack.ts`, `scripts/release-tree.ts` and their tests. `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` were excluded by construction. Prompt: `2026-12-21-R126-locked-tree-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior project context and performed no external lookups, and that local filesystem access was denied, so it ran nothing. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2 and 5 are answered through the four findings; item 3 (fail-open) is not addressed as its own item; item 4 is answered (no language escape found); item 6 (sound mechanisms) and item 7 (framing) are answered.
+- **Citations:** line numbers are positions in the bundle's new-side diff, not in the repository, and are treated as hints.
+
+---
+
 BASE: 96924abc
 HEAD: cf22b32a
 scripts/test/release-tree.test.ts
