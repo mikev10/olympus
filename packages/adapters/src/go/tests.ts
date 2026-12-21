@@ -241,9 +241,10 @@ export function readGoFile(go: GoFile, test: boolean): GoTestFile {
   const pkg = textOf(go, go.tree.topNode.getChild('PackageClause')?.getChild('DefName') ?? go.tree.topNode);
   const at = (node: SyntaxNode): string => `${go.file} line ${String(lineOf(go, node.from))}`;
 
-  /** The `if` conditions enclosing `node` inside `fn`, outermost first, an `else` branch's negated. */
-  const guards = (node: SyntaxNode, fn: SyntaxNode): string[] => {
+  /** The `if` conditions enclosing `node` inside `fn`, outermost first, an `else` branch's negated; and the innermost condition's node. */
+  const guards = (node: SyntaxNode, fn: SyntaxNode): { texts: string[]; innermost: SyntaxNode | null } => {
     const out: string[] = [];
+    let innermost: SyntaxNode | null = null;
     for (let child = node, parent = node.parent; parent !== null && !same(parent, fn); child = parent, parent = parent.parent) {
       if (parent.name !== 'IfStatement') continue;
       const parts = expressions(parent);
@@ -251,11 +252,27 @@ export function readGoFile(go: GoFile, test: boolean): GoTestFile {
       const condition = parts[blockIndex - 1];
       if (condition === undefined || same(child, condition)) continue;
       const text = flatText(go, condition);
+      innermost ??= condition;
       const then = parts[blockIndex];
       if (then !== undefined && same(child, then)) out.unshift(text);
       else if (child.from > (parts[blockIndex]?.to ?? 0)) out.unshift(`!(${text})`);
     }
-    return out;
+    return { texts: out, innermost };
+  };
+
+  /**
+   * What an assertion is about, which a weakened one keeps: the left side of
+   * the innermost guard where that is a comparison (`got` in `got != want`),
+   * else the whole guard, else the call's first argument. Two assertions are
+   * paired by it, so a changed condition reads as weakened, not as removed.
+   */
+  const subjectOf = (guard: SyntaxNode | null, first: SyntaxNode | undefined): string => {
+    if (guard !== null) {
+      const parts = childrenOf(guard);
+      const left = parts[0];
+      return guard.name === 'BinaryExp' && parts[1]?.name === 'CompareOp' && left !== undefined ? flatText(go, left) : flatText(go, guard);
+    }
+    return first === undefined ? '' : flatText(go, first);
   };
 
   /** The case names a `Run` call makes: one for a literal, one per row for a table field or key. Refuses any other. */
@@ -353,13 +370,14 @@ export function readGoFile(go: GoFile, test: boolean): GoTestFile {
     if (callee === undefined) return;
     const argList = args === undefined ? [] : expressions(args);
     const line = lineOf(go, node.from);
-    const guard = guards(node, fn).join(' && ') || 'true';
+    const enclosing = guards(node, fn);
+    const guard = enclosing.texts.join(' && ') || 'true';
     if (callee.name === 'SelectorExpr') {
       const [receiver, member] = expressions(callee);
       const method = member === undefined ? '' : textOf(go, member);
       const base = receiver?.name === 'VariableName' ? textOf(go, receiver) : '';
       if (scope.values.has(base)) {
-        if (FAILS.has(method)) assertions.push({ line, operator: method, args: [guard, ...argList.map((a) => flatText(go, a))] });
+        if (FAILS.has(method)) assertions.push({ line, operator: method, args: [subjectOf(enclosing.innermost, argList[0]), guard, ...argList.map((a) => flatText(go, a))] });
         if (SKIPS.has(method)) skips.push(`${base}.${method}: ${scope.owner}`);
         return;
       }
@@ -368,7 +386,7 @@ export function readGoFile(go: GoFile, test: boolean): GoTestFile {
     const handed = argList.some((a) => a.name === 'VariableName' && scope.values.has(textOf(go, a)));
     if (handed) {
       const rest = argList.filter((a) => !(a.name === 'VariableName' && scope.values.has(textOf(go, a))));
-      assertions.push({ line, operator: flatText(go, callee), args: [guard, ...rest.map((a) => flatText(go, a))] });
+      assertions.push({ line, operator: flatText(go, callee), args: [subjectOf(enclosing.innermost, rest[0]), guard, ...rest.map((a) => flatText(go, a))] });
     }
   };
 

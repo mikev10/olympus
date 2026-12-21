@@ -211,11 +211,12 @@ func check(tb testing.TB, n int) {
 }
 `);
     expect(file.assertions).toEqual([
-      { line: 12, operator: 'Errorf', args: ['got != 1', '"got %d"', 'got'] },
-      { line: 14, operator: 'Fatal', args: ['!(got != 1) && got > 5', '"big"'] },
-      { line: 16, operator: 'assert.Equal', args: ['true', '1', 'got'] },
-      { line: 17, operator: 'check', args: ['true', 'got'] },
-      { line: 24, operator: 'FailNow', args: ['n < 0'] },
+      // The first argument is the subject a weakened assertion keeps: a comparison's left side, else the first argument.
+      { line: 12, operator: 'Errorf', args: ['got', 'got != 1', '"got %d"', 'got'] },
+      { line: 14, operator: 'Fatal', args: ['got', '!(got != 1) && got > 5', '"big"'] },
+      { line: 16, operator: 'assert.Equal', args: ['1', 'true', '1', 'got'] },
+      { line: 17, operator: 'check', args: ['got', 'true', 'got'] },
+      { line: 24, operator: 'FailNow', args: ['n', 'n < 0'] },
     ]);
   });
 

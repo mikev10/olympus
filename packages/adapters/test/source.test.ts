@@ -6,7 +6,7 @@
 import { expect, test } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import {
-  namesSourceInterpreter, NODE_SOURCE, PYTHON_SOURCE, SCAN_PROOF_DIR, SCAN_PROOF_FILE, SCAN_PROOF_FILES, SCAN_SET_ASIDE_DIR,
+  GO_SOURCE, namesSourceInterpreter, NODE_SOURCE, PYTHON_SOURCE, SCAN_PROOF_DIR, SCAN_PROOF_FILE, SCAN_PROOF_FILES, SCAN_SET_ASIDE_DIR,
   SECRET_SCAN_DEFAULT_RULES, semgrepParsedAs, semgrepParts, SOURCE_EXTENSIONS, sourceInterpreter, STATIC_ANALYSIS_SCANNER,
 } from '../src/index.js';
 import { gitleaksRulesProblem } from '../src/security.js';
@@ -15,7 +15,8 @@ import { gitleaksRulesProblem } from '../src/security.js';
 test('the source extensions of each stack are the ones written here, and a file of any of them is source', () => {
   expect(NODE_SOURCE).toEqual(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
   expect(PYTHON_SOURCE).toEqual(['.py']);
-  expect(SOURCE_EXTENSIONS).toEqual(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.py']);
+  expect(GO_SOURCE).toEqual(['.go']);
+  expect(SOURCE_EXTENSIONS).toEqual(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go']);
 });
 
 test('the proof is seeded at the root and once for every source extension under one directory', () => {
@@ -24,7 +25,7 @@ test('the proof is seeded at the root and once for every source extension under 
   expect(SCAN_SET_ASIDE_DIR).toBe('runtime-scan-set-aside');
   expect(SCAN_PROOF_FILES).toEqual([
     'runtime-scan-proof.txt',
-    ...['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.py'].map((extension) => `runtime-scan-proof/proof${extension}`),
+    ...['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go'].map((extension) => `runtime-scan-proof/proof${extension}`),
   ]);
 });
 
@@ -77,11 +78,20 @@ test('the static-analysis scanner declares the split, and the names its language
 
 // R93: measured against the pinned Semgrep (D-R93-01). Written out, never built from the constants under test.
 test('a source file Semgrep parses under its own name keeps it, and any other is given the extension appended', () => {
-  for (const path of ['src/a.ts', 'src/a.tsx', 'a.js', 'a.jsx', 'a.mjs', 'a.cjs', 'tool.py', 'src/a.d.ts']) expect(semgrepParsedAs(path, ''), path).toBeUndefined();
+  for (const path of ['src/a.ts', 'src/a.tsx', 'a.js', 'a.jsx', 'a.mjs', 'a.cjs', 'tool.py', 'src/a.d.ts', 'cmd/main.go']) expect(semgrepParsedAs(path, ''), path).toBeUndefined();
   for (const [path, name] of [
     ['src/mod.mts', 'src/mod.mts.ts'], ['legacy.cts', 'legacy.cts.ts'], ['src/UP.TS', 'src/UP.TS.ts'], ['b.Js', 'b.Js.js'], ['m.MJS', 'm.MJS.mjs'],
     ['x.CJS', 'x.CJS.cjs'], ['v.TSX', 'v.TSX.tsx'], ['w.JSX', 'w.JSX.jsx'], ['T.PY', 'T.PY.py'], ['M.MTS', 'M.MTS.ts'], ['c.CTS', 'c.CTS.ts'],
+    // R51: the pinned Semgrep scanned main.go and left Up.GO out.
+    ['Up.GO', 'Up.GO.go'],
   ] as const) expect(semgrepParsedAs(path, ''), path).toBe(name);
+});
+
+// R51: no interpreter runs Go, so a .go file whose first line names one runs as something else, and is no name Semgrep can be given.
+test('a .go file whose first line names an interpreter is given no name', () => {
+  expect(semgrepParsedAs('main.go', '#!/usr/bin/env node')).toBeNull();
+  expect(semgrepParsedAs('main.go', '#!/usr/bin/env python3')).toBeNull();
+  expect(semgrepParsedAs('main.go', '// +build linux')).toBeUndefined();
 });
 
 test('a script named by its first line is given the extension of its interpreter, whatever extension it has', () => {

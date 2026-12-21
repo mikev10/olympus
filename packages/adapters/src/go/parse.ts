@@ -69,7 +69,8 @@ export function flatText(go: GoFile, node: SyntaxNode): string {
     }
   };
   walk(node);
-  const code = (text: string): string => text.replace(/\s+/gu, ' ').replace(/ ?([(),[\]{}.]) ?/gu, '$1').replace(/,/gu, ', ');
+  // Space is dropped only inside brackets and around a selector's dot, so `f(1, 2) != 3` keeps the space an operator has.
+  const code = (text: string): string => text.replace(/\s+/gu, ' ').replace(/([([]) /gu, '$1').replace(/ ([)\],])/gu, '$1').replace(/ ?\. ?/gu, '.').replace(/,(?! )/gu, ', ');
   let out = '';
   let at = node.from;
   for (const literal of inside) {
@@ -263,7 +264,7 @@ export function evaluatePlusBuild(lines: readonly string[], holds: (tag: string)
  */
 export function leftOut(name: string, text: string, platform: GoPlatform, file: string): string | null {
   if (name.startsWith('_') || name.startsWith('.')) return `its name begins with '${name[0] ?? ''}'`;
-  if (!nameHolds(name, platform)) return `its name's suffix holds only off ${platform.os}/${platform.arch}`;
+  if (!nameHolds(name, platform)) return `the suffix of its name, ${name}, builds it only for a platform other than ${platform.os}/${platform.arch}`;
   const { goBuild, plusBuild } = constraintLines(text);
   const holds = (tag: string): boolean => tagHolds(tag, platform);
   try {

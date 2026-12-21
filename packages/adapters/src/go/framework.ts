@@ -127,7 +127,8 @@ export class GoTestAdapter implements TestFrameworkAdapter {
 
   spell(a: Assertion): string {
     const at = `line ${String(a.line)}: `;
-    const [guard, ...rest] = a.args;
+    // The first argument is the subject the pairing reads (see the reader); the spelling is the guard and the call.
+    const [, guard, ...rest] = a.args;
     const call = FAILS.has(a.operator) ? `t.${a.operator}(${rest.join(', ')})` : `${a.operator}(t${rest.length > 0 ? `, ${rest.join(', ')}` : ''})`;
     return guard === undefined || guard === 'true' ? `${at}${call}` : `${at}if ${guard} { ${call} }`;
   }

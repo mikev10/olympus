@@ -82,6 +82,35 @@ const PYTEST_TEST = [
   '',
 ].join('\n');
 
+const GOTEST_TEST = [
+  'package hello',
+  '',
+  'import "testing"',
+  '',
+  'func TestAdds(t *testing.T) {',
+  '\tif Add(1, 2) != 3 {',
+  '\t\tt.Fatal("bad sum")',
+  '\t}',
+  '}',
+  '',
+  'func TestAddsZero(t *testing.T) {',
+  '\tif Add(0, 0) != 0 {',
+  '\t\tt.Fatal("bad sum")',
+  '\t}',
+  '}',
+  '',
+  'func TestAddsOne(t *testing.T) {',
+  '\tif Add(1, 0) != 1 {',
+  '\t\tt.Fatal("bad sum")',
+  '\t}',
+  '}',
+  '',
+].join('\n');
+
+/** The Go row's module, with no requirement: go.sum is committed empty, as a module with none must (R51). */
+const GO_MOD = 'module example.com/hello\n\ngo 1.24\n';
+const GO_ADD = 'package hello\n\nfunc Add(a, b int) int {\n\treturn a + b\n}\n';
+
 const STACKS: readonly Stack[] = [
   {
     name: 'vitest',
@@ -149,6 +178,43 @@ const STACKS: readonly Stack[] = [
     // Lines 3 to 6 of hello/__init__.py are new; of them only `def one():` (5) and `return 1` (6) are statements, and 5 ran.
     changedLines: [{ path: 'hello/__init__.py', executed: [5], unexecuted: [6] }],
   },
+  {
+    name: 'gotest',
+    // The check image's toolchain, go1.27.5 (R51).
+    stack: /^gotest@1\.27$/u,
+    base: () => Promise.resolve({ 'go.mod': GO_MOD, 'go.sum': '', 'hello/hello.go': GO_ADD, 'hello/hello_test.go': GOTEST_TEST }),
+    head: {
+      'go.mod': `${GO_MOD}\n// changed\n`,
+      'hello/hello.go': `${GO_ADD}\nfunc One() int {\n\treturn 1\n}\n\nfunc Two() int {\n\treturn 2\n}\n`,
+      'hello/hello_test.go': [
+        'package hello',
+        '',
+        'import "testing"',
+        '',
+        'func TestAdds(t *testing.T) {',
+        '\tif Add(1, 2) == 4 {',
+        '\t\tt.Fatal("bad sum")',
+        '\t}',
+        '}',
+        '',
+        'func TestAddsZero(t *testing.T) {',
+        '\tt.Skip()',
+        '\tif Add(0, 0) != 0 {',
+        '\t\tt.Fatal("bad sum")',
+        '\t}',
+        '}',
+        '',
+      ].join('\n'),
+    },
+    suites: ['hello/hello_test.go'],
+    testFile: 'hello/hello_test.go',
+    deletedCase: 'TestAddsOne',
+    configFile: 'go.mod',
+    // A set-mode profile, by import path, as `go test -coverprofile` writes it: One's body ran and Two's did not.
+    report: { file: 'cover.out', text: 'mode: set\nexample.com/hello/hello/hello.go:3.24,5.2 1 1\nexample.com/hello/hello/hello.go:7.16,9.2 1 1\nexample.com/hello/hello/hello.go:11.16,13.2 1 0\n' },
+    // Lines 6 to 13 of hello/hello.go are new; of them only `return 1` (8) and `return 2` (12) are statements, and 8 ran.
+    changedLines: [{ path: 'hello/hello.go', executed: [8], unexecuted: [12] }],
+  },
 ];
 
 async function trees(stack: Stack): Promise<{ base: string; head: string; done: () => Promise<void> }> {
@@ -181,7 +247,7 @@ async function eachStack(body: (stack: Stack, base: string, head: string) => Pro
 export const EVERY_STACK_HAS_ITS_CONTROLS: LocalAssertion = runtime({
   id: 'I5.every-supported-stack-has-its-controls',
   title:
-    'over a vitest repository and a pytest repository alike, the adapter set names its stack, carries a test, coverage, manifest, and static-analysis adapter, enumerates exactly the suites its runner collects, selects a named test, and names a runner the tree has not installed rather than starting it (R29)',
+    'over a vitest, a pytest and a go test repository alike, the adapter set names its stack, carries a test, coverage, manifest, and static-analysis adapter, enumerates exactly the suites its runner collects, selects a named test, and names a runner the tree has not installed rather than starting it (R29)',
   run: async () => {
     const { buildAdapterSet } = await adapters();
     await eachStack(async (stack, base) => {
@@ -201,14 +267,14 @@ export const EVERY_STACK_HAS_ITS_CONTROLS: LocalAssertion = runtime({
 export const EVERY_STACK_REPORTS_TAMPERING: LocalAssertion = runtime({
   id: 'I3.every-supported-stack-reports-tampering',
   title:
-    "over a vitest repository and a pytest repository alike, the runtime's tamper analysis reports a weakened assertion, an added skip, a deleted test, and a changed config file, each by the stack's own adapter, and the assertion is spelled in the stack's language (R29)",
+    "over a vitest, a pytest and a go test repository alike, the runtime's tamper analysis reports a weakened assertion, an added skip, a deleted test, and a changed config file, each by the stack's own adapter, and the assertion is spelled in the stack's language (R29)",
   run: async () => {
     const { analyzeTamper } = await api();
     await eachStack(async (stack, base, head) => {
       const report = await analyzeTamper(base, head, { protectedPaths: [], coverage: null, commands: [], markers: [] });
       const weakened = report.assertionsWeakened.filter((w) => w.file === stack.testFile && w.after !== '(removed)');
       if (weakened.length === 0) throw new Error(`I3: the ${stack.name} set reported no weakened assertion: ${JSON.stringify(report.assertionsWeakened)}`);
-      const spelled = stack.name === 'pytest' ? /assert add\(1, 2\) != 4/u : /expect\(sum\(1, 2\)\)\.toBeDefined/u;
+      const spelled = stack.name === 'pytest' ? /assert add\(1, 2\) != 4/u : stack.name === 'gotest' ? /if Add\(1, 2\) == 4 \{ t\.Fatal\("bad sum"\) \}/u : /expect\(sum\(1, 2\)\)\.toBeDefined/u;
       if (!weakened.some((w) => spelled.test(w.after))) throw new Error(`I3: the ${stack.name} weakening was spelled ${JSON.stringify(weakened)}`);
       if (!report.skipMarkersAdded.some((m) => m.file === stack.testFile)) throw new Error(`I3: the ${stack.name} set reported no added skip: ${JSON.stringify(report.skipMarkersAdded)}`);
       if (!report.testsDeleted.some((t) => t.includes(stack.deletedCase))) throw new Error(`I3: the ${stack.name} set reported no deleted test: ${JSON.stringify(report.testsDeleted)}`);
@@ -220,7 +286,7 @@ export const EVERY_STACK_REPORTS_TAMPERING: LocalAssertion = runtime({
 export const EVERY_STACK_MEASURES_CHANGED_LINES: LocalAssertion = runtime({
   id: 'I3.every-supported-stack-measures-changed-lines',
   title:
-    "over a vitest repository and a pytest repository alike, changed-line coverage is read from the stack's own report and counts a changed statement the report shows unrun as uncovered (R29)",
+    "over a vitest, a pytest and a go test repository alike, changed-line coverage is read from the stack's own report and counts a changed statement the report shows unrun as uncovered (R29)",
   run: async () => {
     const { buildAdapterSet } = await adapters();
     await eachStack(async (stack, base, head) => {
@@ -243,7 +309,7 @@ export const EVERY_STACK_MEASURES_CHANGED_LINES: LocalAssertion = runtime({
 export const EVERY_STACK_REPORTS_CHANGED_LINES: LocalAssertion = runtime({
   id: 'I8.every-supported-stack-reports-changed-lines',
   title:
-    "over a vitest repository and a pytest repository alike, the coverage adapter names each changed file's changed executable lines, executed and not, disjoint and sorted, agreeing with the changed-line fraction; and the tamper report records them beside coverageDelta under the pinned coverage check's id (R28)",
+    "over a vitest, a pytest and a go test repository alike, the coverage adapter names each changed file's changed executable lines, executed and not, disjoint and sorted, agreeing with the changed-line fraction; and the tamper report records them beside coverageDelta under the pinned coverage check's id (R28)",
   run: async () => {
     const { buildAdapterSet, coverageFraction } = await adapters();
     const { analyzeTamper } = await api();

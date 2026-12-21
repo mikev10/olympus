@@ -106,7 +106,6 @@ export class GoCoverageAdapter implements CoverageAdapter {
       const changed = changedLines(change === 'added' ? [] : splitLines(before), splitLines(after));
       const blocks = profile.get(path) ?? [];
       const executable = executableGoLines(parseGo(after, path));
-      for (const block of blocks) executable.add(block.start);
       const ran = (line: number): boolean => blocks.some((b) => b.count > 0 && b.start <= line && line <= b.end);
       const lines = [...changed].filter((line) => executable.has(line)).sort((a, b) => a - b);
       if (lines.length > 0) out.push({ path, executed: lines.filter(ran), unexecuted: lines.filter((line) => !ran(line)) });
