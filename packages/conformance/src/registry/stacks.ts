@@ -338,14 +338,14 @@ export const EVERY_STACK_REPORTS_CHANGED_LINES: LocalAssertion = runtime({
 export const DEPENDENCY_TREES_ARE_NOT_CARRIED: LocalAssertion = runtime({
   id: 'I3.no-stack-dependency-tree-is-carried',
   title:
-    "a task's write under node_modules, .venv, site-packages, or __pycache__, at any depth and in any case, is a dependency-tree write, recorded and never carried into the tree a check runs over, whatever the run's stack; the Python installs remove the same trees before installing (R29, D-R15-05)",
+    "a task's write under node_modules, .venv, site-packages, __pycache__, or Go's module cache .gomodcache, at any depth and in any case, is a dependency-tree write, recorded and never carried into the tree a check runs over, whatever the run's stack; the Python installs remove the same trees before installing, and the Go install its module cache (R29, D-R15-05, R51)",
   run: async () => {
     const { inDependencyTree } = await api();
-    const { UV_INSTALLER, PIP_INSTALLER } = await adapters();
-    for (const path of ['node_modules/vitest/vitest.mjs', '.venv/bin/python', 'pkg/__pycache__/m.cpython-313.pyc', 'lib/site-packages/x.py', '.VENV/bin/python']) {
+    const { UV_INSTALLER, PIP_INSTALLER, GO_INSTALLER } = await adapters();
+    for (const path of ['node_modules/vitest/vitest.mjs', '.venv/bin/python', 'pkg/__pycache__/m.cpython-313.pyc', 'lib/site-packages/x.py', '.VENV/bin/python', '.gomodcache/github.com/google/go-cmp@v0.6.0/cmp/compare.go', 'sub/.GoModCache/cache/download/x/@v/v1.0.0.mod']) {
       if (!inDependencyTree(path)) throw new Error(`I3: ${path} was not read as a dependency-tree write, so it would be carried`);
     }
-    for (const path of ['src/venv.py', 'hello/__init__.py', 'tests/test_cache.py']) {
+    for (const path of ['src/venv.py', 'hello/__init__.py', 'tests/test_cache.py', 'hello/gomodcache.go']) {
       if (inDependencyTree(path)) throw new Error(`I3: ${path} was read as a dependency-tree write`);
     }
     for (const installer of [UV_INSTALLER, PIP_INSTALLER]) {
@@ -353,6 +353,7 @@ export const DEPENDENCY_TREES_ARE_NOT_CARRIED: LocalAssertion = runtime({
         if (!installer.trees.includes(tree)) throw new Error(`I3: the ${installer.stack} install does not remove ${tree} before it installs`);
       }
     }
+    if (!GO_INSTALLER.trees.includes('.gomodcache')) throw new Error(`I3: the ${GO_INSTALLER.stack} install does not remove .gomodcache before it installs`);
   },
 });
 

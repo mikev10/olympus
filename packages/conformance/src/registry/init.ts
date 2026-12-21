@@ -96,14 +96,15 @@ export const INIT_SETUP_ADMITTED: LocalAssertion = runtime({
 export const INIT_REFUSES_UNSUPPORTED_STACK: LocalAssertion = runtime({
   id: 'I5.init-refuses-an-unsupported-stack',
   title:
-    "init refuses a repository the adapter detector finds no supported stack in — no package.json or Python manifest, and one declaring both vitest and jest — naming what it found, and writes no file (I5, R36b)",
+    "init refuses a repository the adapter detector finds no supported stack in — no package.json, Python manifest or go.mod, and one declaring both vitest and jest — naming what it found and that go test is supported, and writes no file (I5, R36b, R51)",
   run: async () => {
     await withVaultDirs('r36b-unsupported-', async (dirs, base) => {
       await writeFile(join(dirs.artifacts, 'README.md'), 'no stack here\n');
       asClone(dirs.artifacts);
       const config = join(base, 'config');
       const none = await init(dirs.artifacts, config);
-      if (none.ok || none.reason !== 'unsupported-stack' || !none.message.includes('package.json')) {
+      // The refusal names every stack init backs, Go among them (R51).
+      if (none.ok || none.reason !== 'unsupported-stack' || !none.message.includes('package.json') || !none.message.includes('go test')) {
         throw new Error(`R36b: a repository with no stack was answered ${JSON.stringify(none)}, not refused naming what was found`);
       }
       if (existsSync(join(config, 'policy.yaml')) || existsSync(join(dirs.artifacts, '.factory'))) throw new Error('R36b: init wrote files for a stack it refused');

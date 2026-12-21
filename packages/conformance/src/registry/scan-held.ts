@@ -61,10 +61,13 @@ function hidden(reason: string | undefined, count: number | null, file: string):
   return reason !== undefined && reason.includes(SECRET) && reason.includes(`did not report the secret the runtime put at ${count === null ? '' : `${String(count)} of the `}`) && reason.includes(`${file} among them`);
 }
 
+/** A Go program that hands a shell a string, which init's Go rule reports (R51). */
+const GO_SHELL = 'package main\n\nimport "os/exec"\n\nfunc main() {\n\t_ = exec.Command("sh", "-c", "echo hi").Run()\n}\n';
+
 const HELD_TO_ITS_LANGUAGE = runtime({
   id: 'I5.static-analysis-holds-each-source-file-to-a-rule-of-its-language',
   title:
-    "the pinned Semgrep, run by the runtime, is refused naming the scanner and the file where a source file was read by no rule of its own language: a TypeScript rule that excludes a file beside a regex rule, a generic rule, or a regex rule scoped to .ts files, each of which lists that file as scanned; a regex rule alone over TypeScript; and a script with no extension, read as text beside rules for another language; and where a file is source by what it is and no rule read it: a .py script in a tree whose only manifest is a package.json, a script with no extension whose first line names node, and a tree holding a script whose first line names node after an option of env that takes a word, beside a script with an extension the runtime does not know. A .py script read by a regex rule beside rules for Node.js is refused as read by no rule of its language. A language rule that reads every file beside the regex rule is not refused, nor are init's rules over .mts and .cts files, which its language rules read under a name they parse (R93), nor over the stray .py script, nor are rules for Node.js over those two scripts, and each reports eval where it is (needs Docker)",
+    "the pinned Semgrep, run by the runtime, is refused naming the scanner and the file where a source file was read by no rule of its own language: a TypeScript rule that excludes a file beside a regex rule, a generic rule, or a regex rule scoped to .ts files, each of which lists that file as scanned; a regex rule alone over TypeScript; and a script with no extension, read as text beside rules for another language; and where a file is source by what it is and no rule read it: a .py script in a tree whose only manifest is a package.json, a script with no extension whose first line names node, and a tree holding a script whose first line names node after an option of env that takes a word, beside a script with an extension the runtime does not know. A .py script read by a regex rule beside rules for Node.js is refused as read by no rule of its language. A language rule that reads every file beside the regex rule is not refused, nor are init's rules over .mts and .cts files, which its language rules read under a name they parse (R93), nor over the stray .py script, nor are rules for Node.js over those two scripts, and each reports eval where it is; a .go file read by rules for Node.js alone is refused as unread, and init's rules read it and report the shell it hands a string (R51) (needs Docker)",
   timeoutMs: 1_800_000,
   run: async () => {
     const { stackManifest } = await api();
@@ -78,6 +81,8 @@ const HELD_TO_ITS_LANGUAGE = runtime({
         stray: { ...node, 'scripts/task.py': 'eval(input())\n' },
         script: { ...node, 'bin/cli': NODE_SCRIPT },
         // R85 review, codex-2, gemini-4 and gemini-5: each is run by its first line, and the pinned Semgrep reads each under a JavaScript rule.
+        // R51: a Go module, whose .go file only a Go rule reads.
+        go: { 'go.mod': 'module example.com/g\n\ngo 1.24\n', 'cmd/main.go': GO_SHELL },
         named: { ...node, 'bin/task': NODE_SCRIPT.replace('env node', 'env -S -u FOO node'), 'data/payload.dat': NODE_SCRIPT },
       };
       const roots = new Map<string, string>();
@@ -108,6 +113,8 @@ const HELD_TO_ITS_LANGUAGE = runtime({
         ['rules for Node.js over the same tree', 'script', NODE_LANGUAGES, { found: ['bin/cli', 'src/app.ts'] }],
         ['rules for TypeScript over a tree holding a script named through env -u and one with an unknown extension', 'named', TYPESCRIPT, { unread: 'bin/task' }],
         ['rules for Node.js over the same tree', 'named', NODE_LANGUAGES, { found: ['bin/task', 'data/payload.dat', 'src/app.ts'] }],
+        ['rules for Node.js over a Go module', 'go', NODE_LANGUAGES, { unread: 'cmd/main.go' }],
+        ["init's rules over the same module", 'go', initRules, { found: ['cmd/main.go'] }],
       ];
       for (const [index, [label, tree, pinned, expected]] of cases.entries()) {
         const outcome = await scan(provider, join(base, `scratch-${String(index)}`), root(tree), 'static-analysis', pinned);
