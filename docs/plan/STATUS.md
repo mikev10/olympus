@@ -160,7 +160,7 @@ node scripts/unit-status.ts
 | R117 | A review seat reads a change against the rules its locked spec states | M3 | R9, R17, R31 | **open** |
 | R118 | The shipped rules report a generic secret whatever name a change gives its key | M2 | R113 | **open** |
 | R119 | A finding says where on its line it starts, so two occurrences of one secret are two findings | M2 | R112 | done |
-| R120 | The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect | M2 | R107 | **open** |
+| R120 | The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect | M2 | R107 | done |
 | R121 | Two units in flight do not conflict in the status file, the decisions index, or the registry's lists | M2 | R78 | **open** |
 | R122 | A merge decision is recorded for each unit before the maintainer makes it, and the two are compared | M2 | — | **open** |
 | R123 | Pull requests seeded with a known defect measure what the merge decision catches | M2 | R122 | **open** |

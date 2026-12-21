@@ -199,3 +199,27 @@ export const ADVISORY_ANSWERS: Readonly<Record<string, Readonly<Record<string, u
     }
   }
 };
+
+/**
+ * What `registry.npmjs.org` answered npm's older audit endpoint on 2026-12-17, which npm asks when its bulk request
+ * failed (R120): a report where the request holds a dependency tree, trimmed to the fields npm reads, and a refusal,
+ * with status 400, where it holds none. Both answers said the endpoint is being retired.
+ */
+export const NPM_QUICK_REPORT: unknown = {
+  "actions": [],
+  "advisories": {
+    "1097678": {
+      "findings": [{ "version": "1.2.5", "paths": ["minimist"] }],
+      "id": 1097678,
+      "title": "Prototype Pollution in minimist",
+      "severity": "critical",
+      "module_name": "minimist",
+      "vulnerable_versions": ">=1.0.0 <1.2.6",
+      "github_advisory_id": "GHSA-xvch-5gv4-984h",
+      "url": "https://github.com/advisories/GHSA-xvch-5gv4-984h"
+    }
+  },
+  "muted": [],
+  "metadata": { "vulnerabilities": { "info": 0, "low": 0, "moderate": 0, "high": 0, "critical": 1 }, "dependencies": 1, "devDependencies": 0, "optionalDependencies": 0, "totalDependencies": 1 }
+};
+export const NPM_QUICK_REFUSED: unknown = { "statusCode": 400, "error": "Bad Request", "message": "Invalid package tree, run  npm install  to rebuild your package-lock.json" };

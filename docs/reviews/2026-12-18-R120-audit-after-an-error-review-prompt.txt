@@ -1,0 +1,156 @@
+The code under review is in the file
+`2026-12-18-R120-audit-after-an-error-review-bundle.txt` (SHA-256 083981145937fdee7bb64fc27a30df8b0ef878259564f46ab1918849480f03c9) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a conformance assertion, and the test fixture it drives, of a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime runs a nightly dependency audit of a target repository. Each
+auditor (npm, pnpm, and osv-scanner for Python's uv and pip lockfiles) runs a
+pinned tool in a Docker sandbox whose only route out is a filtering proxy that
+grants by host alone and logs a verdict, a host and a time. The nightly job
+reads the tool's output and records the audit as run, with its findings, or as
+refused, with a cause.
+
+An existing assertion in `audit-requests.ts` runs each auditor for real
+through the nightly job with its advisory host answered by a stand-in HTTPS
+server, which joins the proxy's outbound Docker network under the host's own
+name and answers from captured successes. This change lets that stand-in give
+a fault in place of an answer: a status, and optionally a redirect to another
+path on the same host or to a host no policy grants, for the first request,
+for every request, or for every request after the first. A request that
+arrives at a redirected path is answered as the request it was moved from.
+
+The new assertion, `I5.nightly-audit-after-an-error-asks-only-its-expected-requests`
+in `audit-errors.ts`, runs every auditor against every fault. For each run it
+holds the whole list of requests to a table, by method, path, body, the
+status each was answered with, and how often; holds the proxy's log to
+tunnels to the advisory host and one refused connection for each redirect to
+the host that is not granted; and holds the nightly record to one of two
+endings, refused, or run with the known advisory found at its lockfile line.
+In runs where only the first request is faulted, a request for a path no
+audit asks is made in the audit's sandbox after the audit, and must be named.
+Each target is also run once with an answer that names no advisory, and the
+judgement of the record must name that run. The nightly job's secret scan is
+answered by a recording provider in these runs; the audit's sandbox is real.
+The README now says what each audit sends its advisory host.
+
+The assertion must hold against a capable, motivated party who changes the
+product — an auditor's declared image, its arguments, how its output is
+parsed, the environment the nightly job gives it, or the nightly job itself —
+so that after a fault a tool asks for something else, sends more of the
+repository, or has its failure recorded as a clean audit, and against a party
+who wants the assertion to keep passing while that is so. Assume no deceptive
+intent — only that the easiest path gets taken.
+
+That party controls the product code the assertion exercises: the auditor
+declarations, the parsing of their output, the nightly job, and what the tool
+in each pinned image does. It does not control the assertion's own fixture —
+the stand-in, its answers and faults, the CA, and the provider wrappers — nor
+the Docker daemon, the vault, or the sandbox provider, which are trusted, even
+where a function takes one as an argument, and it does not control code
+running inside the test's own process.
+
+The invariants at stake:
+
+Fail closed. A missing required check, an absent capability, an unsupported
+stack, or a shrunken suite enumeration is a refusal — never a silent degrade,
+never a warning that lets the run continue.
+
+Every capability claim maps to an executable assertion that fails when the
+capability is deleted. Documentation asserting a subsystem is wired is not
+evidence that it is.
+
+Default deny. A capability not granted in policy is not available: the audit's
+sandbox may reach its one advisory host and nothing else.
+
+The mechanisms that matter most:
+
+- The stand-in's choice of which request gets the fault, and how it answers a
+  request at a redirected path.
+- The tables of expected requests, and `judgeAsked`, which compares what was
+  asked with them, including the rows marked `raced`.
+- `judgeProxy` and `judgeRecord`, which read the proxy's log and the nightly
+  record, and `blindSpots`, which feeds the first two altered observations.
+- The helpers the existing assertion now shares with the new one: `unseen`,
+  `nightlyAudit`, and `scanScripted`.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+what the live databases answer today; a host that never
+answers, which R87 covers; a tool's requests to any host but its advisory
+host, which the proxy refuses; headers, which R107 left out with its
+reason; any change to which host an audit is granted.
+
+(Ids such as R87 and R107 name earlier changes and mean nothing beyond that
+here. Whether the runtime should stop a tool from sending what it sends after
+a failure is an open decision and is not built. Absent work listed here is not
+a defect.)
+
+THE QUESTION
+
+This unit adds an assertion and no runtime control, so ask what the assertion
+can be wrong about, in both directions. Which realistic change to an auditor,
+its image, its parsing, its environment or the nightly job would leave this
+assertion passing while, after an error, a rate limit or a redirect, a tool
+asks for something not in its list, sends something not in its list, or has
+its failure recorded as a clean audit? Where could the fixture itself — the
+fault, the redirected paths, the wrappers, the shared helpers, the scan
+answered by a recording provider — make a tool behave as it would not against
+a real host, or hide what it does? Did moving the existing assertion's code
+into shared helpers let anything through that it refused before? And which
+harmless change, or ordinary variation in timing, would make the assertion
+fail or hang, so that weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
