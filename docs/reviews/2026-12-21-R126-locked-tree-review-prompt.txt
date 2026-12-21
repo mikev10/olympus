@@ -1,0 +1,157 @@
+The code under review is in the file
+`2026-12-21-R126-locked-tree-review-bundle.txt` (SHA-256 1177aa956775d42bc80a75a5b8d7023be4b22a195709c5608d03f18caa7ae4cf) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the release packaging of a TypeScript project: the code that
+decides which third-party packages a published npm package installs, and the
+checks that hold that to the repository's lockfile. You have the source and
+nothing else — no design documents, no author reasoning, no prior version, no
+conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project publishes one npm package, built from a pnpm workspace by
+`scripts/release-pack.ts`, which already carries the workspace's own packages
+inside the tarball under `dist/node_modules/<scope>/<name>`. Before this
+change the published manifest named seven third-party dependencies at exact
+versions, but their own dependencies were resolved from version ranges at
+install time, so a user could install code the repository's `pnpm-lock.yaml`
+never held and CI never ran; that code runs in the host process, on the
+machine that holds the operator's credentials. This change carries every
+third-party package of that tree inside the tarball as well, under
+`dist/node_modules/<name>`, and the manifest names no dependency. The tree is
+read from `pnpm-lock.yaml` at each pack by a small YAML reader in
+`scripts/release-tree.ts`; each package's tarball is fetched with
+`npm pack <name>@<version>` and must have the SHA-512 integrity the lockfile
+holds; the tarball the pack produces is unpacked again and its carried
+packages are held to the tree; and `--check-tree <install dir>` holds an
+installed copy to the same tree, refuses any package installed beside the one
+package, and checks Node resolves each carried package's declared
+dependencies to the carried copy. A conformance assertion
+(`I5.release-carries-the-locked-tree` in
+`packages/conformance/src/registry/release.ts`) packs the release, serves it
+from a loopback registry stand-in that offers only a later version of each
+tree package, installs it by name with the npm version the release workflow
+pins, and runs the install check over the result and over four seeded
+installs. Both existing install drives (`assertPackagedHostRuns`, from a local
+tarball, and `assertPublishedInstallRuns`, from the real registry after a
+publish) now run the install check.
+
+It must hold against a capable, motivated party trying to get code onto a
+user's machine through the published package that the lockfile does not hold
+— a different version, different bytes, or an extra package — or to make the
+checks pass while that is so. Assume no deceptive intent — only that the
+easiest path gets taken.
+
+That party controls what a package registry or mirror serves for any name and
+version (documents and tarballs), the contents of the third-party tarballs
+themselves, and, in the conformance assertion, nothing more than what a
+registry would. It does not control `pnpm-lock.yaml` or the repository's own
+code, which are reviewed and merged before a release, and it does not control
+the npm, pnpm, tar or Node binaries the release runs, or code running inside
+the release script's own process.
+
+The invariants at stake:
+
+- Fail closed. A missing check, a missing capability, an unsupported case or
+  a shrunken enumeration is a refusal — never a silent degrade, never a
+  warning that lets the process continue.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. Documentation asserting a subsystem is wired is not
+  evidence that it is.
+- The runtime is a service; the CLI is a client. The installed package must
+  run from the install alone, reaching nothing in the source checkout.
+
+The mechanisms that matter most:
+
+- The lockfile reader and tree walk (`readLockfile`, `lockedTree`): which
+  document, which importers, which entries are reached, and what is refused.
+- The integrity hold (`verifiedEntry`): the bytes compared are the bytes
+  unpacked and carried.
+- The carried-tree check (`assertCarriedTree`) at the read-back and on an
+  install, and the install check (`assertInstalledTree`), including the
+  resolution check.
+- The conformance assertion's stand-in registry, its decoys, its pinned npm,
+  and its seeded installs.
+
+A second change rides in this range: a one-line change to the published-
+install drive (`REGISTRY_INSTALL_ARGS`, adding `--prefer-online` so each retry
+asks the registry rather than npm's cache) and its test
+(`packages/conformance/test/registry-install.test.ts`). Review it as if it
+were the unit: can the retry loop now pass, or keep failing, for a reason
+other than the one the flag addresses, and does the test prove anything the
+flag's absence would break?
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+writing a version, pushing a tag, and any publish (R46b);
+the checkout's own install, which CI makes from the frozen lockfile; a
+change to any dependency's version, and dropping a dependency; the
+workspace packages the tarball carries (R46a); a mirror or a private
+registry of an operator's own, beyond what the README says of one; a
+release cadence.
+
+The identifiers in parentheses name other pieces of work in the project; they
+mean nothing to you and need no lookup. Absent work listed here is not a
+defect.
+
+THE QUESTION
+
+How would a package that the lockfile does not hold — another version,
+other bytes, or an extra name — reach the published tarball or a user's
+install while the pack, the read-back and the install check all pass? And
+because the conformance assertion adds no control of its own, ask of it both
+ways: which realistic change to the packing or checking code leaves it
+passing while the property is broken, and which harmless change (a registry
+quirk, a platform difference, an npm behaviour) makes it fail or hang, so that
+weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

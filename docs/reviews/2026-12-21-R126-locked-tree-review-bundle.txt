@@ -1,0 +1,2064 @@
+BASE: 96924abc
+HEAD: cf22b32a
+
+=== COMMITS ===
+cf22b32a R126: The published package installs the dependency tree this repository's lockfile holds
+d8b3a5c4 Merge remote-tracking branch 'origin/v2' into unit/r126
+497436ec R126: the entry installs with the npm the release workflow pins
+1f37954b R126: what was shown failing
+f7044727 R46b: the drive over a published version asks the registry on every install try (#483)
+92e4ee47 R126: both drives hold the install to the lockfile's tree, and I5.release-carries-the-locked-tree installs the packed tarball by name from a registry stand-in
+0d4acae7 R126: the one package carries the lockfile's third-party tree, held to its integrity at the pack, on the read-back and in an install
+a407a552 R126: the unit's start, its boundary and every assumption, recorded before any code
+
+=== CHANGED ===
+ .changeset/r126-locked-tree.md                     |   6 +
+ .changeset/r46b-registry-install-revalidates.md    |   5 +
+ README.md                                          |  12 +
+ docs/decisions/R126.md                             | 230 ++++++++++++
+ docs/decisions/README.md                           |   1 +
+ docs/plan/STATUS.md                                |   2 +-
+ packages/conformance/src/registry/i5.ts            |   3 +-
+ packages/conformance/src/registry/release.ts       | 236 +++++++++++-
+ packages/conformance/test/registry-install.test.ts |  15 +
+ scripts/release-pack.ts                            | 119 +++---
+ scripts/release-tree.ts                            | 408 +++++++++++++++++++++
+ scripts/test/release-pack.test.ts                  |   5 +-
+ scripts/test/release-tree.test.ts                  | 188 ++++++++++
+ 13 files changed, 1173 insertions(+), 57 deletions(-)
+
+
+===== .changeset/r126-locked-tree.md =====
+---
+"olympus-ai": patch
+"@olympus-ai/conformance": patch
+---
+
+The published package carries every third-party package it runs, at the version and with the bytes the lockfile holds, and names no dependency, so an install holds the tree CI ran by any package manager and from any source. The release refuses a tarball whose carried packages are not the lockfile's, and the conformance registry installs the packed tarball by name from a registry stand-in and checks the same (`I5.release-carries-the-locked-tree`).
+
+===== .changeset/r46b-registry-install-revalidates.md =====
+---
+"@olympus-ai/conformance": patch
+---
+
+The drive over a published version asks the registry on every install try, so a version npm has cached as missing is found once the registry serves it.
+
+===== README.md =====
+diff --git a/README.md b/README.md
+index 00e9a510..1f2e41b3 100644
+--- a/README.md
++++ b/README.md
+@@ -228,6 +228,18 @@ installs both commands. The `@olympus-ai/*` packages are never published: the
+ npm scope of that name is not this project's, so the published package names
+ none of them as a dependency, and CI fails if one is put back.
+ 
++The tarball carries every third-party package the host runs as well, under
++its `dist/node_modules`, at the version and with the bytes this repository's
++`pnpm-lock.yaml` holds, and its manifest names no dependency. So an install by
++npm, pnpm or yarn, from the registry, from a mirror or from the tarball by
++path, holds the packages CI ran, and nothing is resolved from a version range
++on the day you install. The release refuses a tarball whose carried packages
++are not the lockfile's, and CI installs the packed tarball by name from a
++stand-in registry and checks the same. What this costs: the package is about
++25 MB larger unpacked, most of it TypeScript; `npm audit` in a project that
++installs it does not see the packages it carries; and a fix to one of them
++reaches you only in a new release of this package.
++
+ ### Configure the host
+ 
+ `factory-host` reads these variables and no others, from its environment and
+
+===== packages/conformance/src/registry/i5.ts =====
+diff --git a/packages/conformance/src/registry/i5.ts b/packages/conformance/src/registry/i5.ts
+index dfb69737..055be7ca 100644
+--- a/packages/conformance/src/registry/i5.ts
++++ b/packages/conformance/src/registry/i5.ts
+@@ -45,7 +45,7 @@ import { R34_I5 } from './install.js';
+ import { R62_I5 } from './install-reuse.js';
+ import { R43_I5 } from './readiness-install.js';
+ import { R84_I5 } from './pnpm-install.js';
+-import { R46A_I5 } from './release.js';
++import { R126_I5, R46A_I5 } from './release.js';
+ import { R36A_I5 } from './first-run.js';
+ import { R40_I5 } from './admission-readiness.js';
+ import { R37_I5 } from './gate-retry.js';
+@@ -103,574 +103,575 @@ const CONTENDERS = 8;
+ /** I5: Fail closed. */
+ export const I5: InvariantEntry = {
+   title: INVARIANTS.I5,
+   assertions: [
+     // R31: the review panel.
+     ...R31_ASSERTIONS.I5,
+     // R53: the image every driver call ran in, by content (A-R53-01).
+     ...R53_I5,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I5,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     // R36a: the pinned CLI calls every tier's model (#152). Paid, under the run-driver label.
+     external({
+       id: 'I5.every-tier-model-callable-by-the-pinned-cli',
+       title:
+         "every tier's model is one the pinned CLI can call: one minimal call per tier through the driver's own image reaches the model the tier resolves to, "
+         + 'so a tier map and a CLI pin that drift apart fail here rather than parking every seat of that tier (#152)',
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     ...R19_ASSERTIONS.I5,
+     ...R44B_DRAFTING.I5,
+     ...R60_ASSERTIONS.I5,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I5,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I5,
+     ...R36A_I5,
+     // R37: a run parked on its gate says which check failed.
+     ...R37_I5,
+     // R41: a resume finishes a stored record, an unclosed sandbox shows, and a credential in a file name reaches no record.
+     ...R41_I5,
+     ...R41_SCANNER_I5,
+     // R58: a call the relay refused for a spent budget parks its task without a retry.
+     ...R58_I5,
+     // R67: a base that holds a directory named as a dependency tree is refused at admission.
+     ...R67_I5,
+     // R89: a base that installs and holds a file where a dependency tree belongs is refused at admission, naming it.
+     ...R89_I5,
+     ...R36B_I5,
+     // R64: the security checks are run once before any run, and init offers a second family without seating it.
+     ...R64_I5,
+     // R97: admission reads a run's artifacts only from inside the workspace.
+     ...R97_I5,
+     // R103: admission bounds how many artifacts a request names and how many bytes it reads.
+     ...R103_I5,
+     // R104: an error while admission reads the base is a refusal that leaves nothing behind.
+     ...R104_I5,
+     // R106: a task's id and role are held to an alphabet at admission.
+     ...R106_I5,
+     ...R109_I5,
+     ...R55_I5,
+     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
+     ...R65_I5,
+     ...R16_ASSERTIONS.I5,
+     ...R20_I5,
+     // R22: the trigger framework.
+     ...R22_I5,
+     ...R96_I5,
+     // R10: the trust ratchet.
+     ...R10_I5,
+     // R13a: the nightly checks that call no model.
+     ...R13A_I5,
+     // R29: every supported stack carries every control the TypeScript set does.
+     ...R29_I5,
+     ...R69_I5,
+     ...R25_ASSERTIONS.I5,
+     // R28: an unreadable or unlocated finding is never a clean one, and an unknown outcome is open.
+     ...R28_ASSERTIONS.I5,
+     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
+     ...R34_I5,
+     // R62: a stored install that is not exactly the one asked for is made again, never used.
+     ...R62_I5,
+     // R43: a host a readiness install was refused is named from the proxy's log.
+     ...R43_I5,
+     // R84: pnpm 12's install is frozen and asks a failing registry once; its audit's failed request is read from standard error.
+     ...R84_I5,
+     ...R84_NIGHTLY_I5,
+     // R87: an audit's sandbox asks its advisory host for the advisories and for nothing else.
+     ...R87_I5,
+     // R107: and by path, before its answer and after it, against a stand-in under the host's own name.
+     ...R107_I5,
+     ...R120_I5,
+     ...R40_I5,
+     ...R8A_I5,
+     ...R8B_I5,
+     ...R30_I5,
+     ...R111_I5,
+     ...R8A_REVIEW_I5,
+     // R13b: the nightly reviewers.
+     ...R13B_I5,
+     // R17: security at the gate.
+     ...R17_I5,
+     // R4: parallel task execution.
+     ...R4_I5,
+     // R47: a Python audit and a scanner with no rule are refused, never read as clean.
+     ...R47_I5,
+     // R80: a scan that could find nothing is refused wherever a scan runs.
+     ...R80_I5,
+     // R83: a scan that read part of the tree is refused wherever a scan runs.
+     ...R83_I5,
+     // R85: a scan's coverage is held to what the tree holds, rule by rule and path by path.
+     ...R85_I5,
+     // R93: static analysis reads each source file under a name its language rule parses.
+     ...R93_I5,
+     // R94: the secret scan reads the bytes of every path it proved.
+     ...R94_I5,
+     ...R112_I5,
+     ...R119_I5,
+     ...R113_I5,
+     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
+     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
+     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
+     TELEMETRY_GUESSES_NOTHING,
+     INDETERMINATE_PROBE_LOWERS,
+     UNSUPPORTED_STACK_REFUSES,
+     REFUSAL_NAMES_THE_BOUNDING_TERM,
+     INTEGRATE_MERGES_THE_VERIFIED_TREE,
+     FAILED_INTEGRATION_NEVER_REPORTS_DONE,
+     runtime({
+       id: 'I5.policy-document-load-is-hardened',
+       title: 'policy.yaml is read by a parser pinned to an exact version, and an alias, a document past the byte cap, and nesting past the depth limit are each refused by default and admitted only when that one setting is relaxed',
+       run: assertPolicyLoadIsHardened,
+     }),
+     compileError({
+       id: 'I5.transition-has-no-warn-and-continue',
+       title:
+         'StationTransition advances or refuses with a closed reason and the typed payload that reason names beside a message; there is no warned or degraded advance and no prose-only refusal',
+       fixture: 'i5/transition-has-no-warn-and-continue.ts',
+     }),
+     compileError({
+       id: 'I5.policy-refusal-is-explicit',
+       title: 'PolicyResolution and CapabilityResolution refuse with a reason and detail or succeed with the value; no downgrade marker',
+       fixture: 'i5/policy-refusal-is-explicit.ts',
+     }),
+     compileError({
+       id: 'I5.station-requires-declared-capabilities',
+       title: 'StationContract.requires accepts only keys of DriverCapabilities',
+       fixture: 'i5/station-requires-declared-capabilities.ts',
+     }),
+     compileError({
+       id: 'I5.adapter-set-declares-absent-controls',
+       title: 'AdapterSet slots are T | null, never optional, and unavailableControls() is required',
+       fixture: 'i5/adapter-set-declares-absent-controls.ts',
+     }),
+     compileError({
+       id: 'I5.check-result-declares-suite-count',
+       title: 'CheckResult.suiteCount is required: null is a declared unknown, omission is not representable',
+       fixture: 'i5/check-result-declares-suite-count.ts',
+     }),
+     compileOk({
+       id: 'I5.stubs-declare-unsafe',
+       title:
+         'StubVault, StubSandboxProvider, and StubDriver are each assignable to DeclaresUnsafe: the type shape, which a declare-only field would also satisfy; runtime existence is proved by I5.unsafe-component-refused-above-l1',
+       fixture: 'i5/stubs-declare-unsafe.ts',
+     }),
+     runtime({
+       id: 'I5.unsafe-component-refused-above-l1',
+       title:
+         'startRun with every stub wired is refused at L2 and L3, naming StubVault, StubSandboxProvider, StubDriver, its missing integrator, and its stand-in scanners in that order, before anything is recorded; at L1 the same graph is not refused as unsafe and carries the hello fixture through review to the integrate approval',
+       run: async () => {
+         await withLine('s1-hello-', async (rig) => {
+           const [api, core, sandbox, vault] = await Promise.all([
+             import('@olympus-ai/api'),
+             import('@olympus-ai/core'),
+             import('@olympus-ai/sandbox'),
+             import('@olympus-ai/vault'),
+           ]);
+           // The stub as it is, declaring the tools the rig grants and nothing else of its own, so it is still named StubDriver (D-R36a-07).
+           const stub = Object.assign(Object.create(new core.StubDriver()) as InstanceType<typeof core.StubDriver>, { declaredTools: () => RIG_TOOLS });
+           const stubSandbox = new sandbox.StubSandboxProvider();
+           const builder = doingTheWork(stub, stubSandbox);
+           const components = api.buildGraph({
+             vault: new vault.StubVault(rig.dirs.artifacts),
+             sandbox: stubSandbox,
+             driver: builder,
+             reviewer: builder,
+             workspaces: rig.workspaces,
+             scanners: api.STAND_IN_SCANNERS,
+           });
+ 
+           for (const level of [2, 3] as const) {
+             const outcome = await api.startRun(await rig.request(components, { requestedLevel: level }));
+             if (outcome.ok || outcome.reason !== 'unsafe-above-l1') {
+               const got = outcome.ok ? 'ok' : outcome.reason;
+               throw new Error(`I5: a run at L${String(level)} with every stub wired was not refused as unsafe-above-l1 (got ${got})`);
+             }
+             const names = outcome.unsafe.map((u) => u.component);
+             if (names.join(',') !== SKELETON_COMPONENTS.join(',')) {
+               throw new Error(`I5: the L${String(level)} refusal named [${names.join(', ')}]; expected [${SKELETON_COMPONENTS.join(', ')}]`);
+             }
+             for (const u of outcome.unsafe) {
+               if (u.cannotEnforce.length === 0) throw new Error(`I5: ${u.component} declares itself unsafe but names nothing it cannot enforce`);
+             }
+             let recorded = true;
+             try {
+               await components.vault.readRunState(rig.runId);
+             } catch {
+               recorded = false;
+             }
+             if (recorded) throw new Error(`I5: the L${String(level)} refusal left run state behind`);
+           }
+ 
+           const l1 = await api.startRun(await rig.request(components));
+           if (l1.ok || l1.reason !== 'refused' || l1.at !== 'integrate' || l1.transition.reason !== 'approval-required') {
+             const got = l1.ok ? 'a completed run' : l1.reason === 'refused' ? `${l1.at}: ${l1.transition.reason}` : l1.reason;
+             throw new Error(`I5: the hello fixture at L1 ended as ${got}, not at the integrate approval; a runtime that refuses everything does not satisfy this assertion`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.stale-commit-is-refused-under-contention',
+       title:
+         'concurrent commitRunState calls from separate processes against one ifVersion leave exactly one winner holding the whole record; every loser is refused with a reason rather than silently applied, and a stale commit afterwards stores nothing',
+       run: async () => {
+         await withVaultDirs('p1-i5-contend-', async (dirs, base) => {
+           const runId = 'i5-contend';
+           const outcomes = await contendOnCommit(dirs, base, runId, '0', CONTENDERS);
+ 
+           const winners = outcomes.filter((o) => o.ok);
+           if (winners.length !== 1) {
+             const detail = outcomes.map((o) => `${o.tag}: ${o.ok ? `stored ${String(o.version)}` : `refused (${o.message})`}`);
+             throw new Error(
+               `I5: ${String(CONTENDERS)} processes committed run state from version 0 and ${String(winners.length)} succeeded; ` +
+                 'exactly one may. A lost update is a silent degrade of the only record task status lives in.' +
+                 `\n  ${detail.join('\n  ')}`,
+             );
+           }
+           const [winner] = winners;
+           if (winner === undefined) throw new Error('I5: the winner list has one entry and no entry in it');
+           if (winner.version !== '1') {
+             throw new Error(`I5: the winning commit stored version ${String(winner.version)}, expected 1`);
+           }
+           for (const loser of outcomes.filter((o) => !o.ok)) {
+             if (loser.message === '') {
+               throw new Error(`I5: the refused commit from ${loser.tag} carries no reason; a refusal that says nothing is a silent failure`);
+             }
+           }
+ 
+           // The record that landed must be one writer's whole state, not a
+           // blend: each child tags its own `tasks`, so the stored state names
+           // exactly one of them.
+           const { LocalVault } = await import('@olympus-ai/vault');
+           const vault = new LocalVault(dirs);
+           const stored = await vault.readRunState(runId as RunId);
+           if (stored.version !== '1') throw new Error(`I5: the stored state is at version ${stored.version}, expected 1`);
+           const tags = Object.keys(stored.tasks);
+           if (tags.length !== 1 || tags[0] !== winner.tag) {
+             throw new Error(`I5: the stored state carries tasks [${tags.join(', ')}]; expected only the winner's ${winner.tag}`);
+           }
+ 
+           // The same refusal, uncontended: a commit from a version that has
+           // already been superseded stores nothing at all.
+           let stale = true;
+           try {
+             await vault.commitRunState({ ...stored, version: '0' }, '0');
+           } catch {
+             stale = false;
+           }
+           if (stale) throw new Error('I5: a commit from the superseded version 0 was accepted');
+           const after = await vault.readRunState(runId as RunId);
+           if (after.version !== '1' || Object.keys(after.tasks).join(',') !== winner.tag) {
+             throw new Error(`I5: the refused stale commit changed the store to version ${after.version} with tasks [${Object.keys(after.tasks).join(', ')}]`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.over-request-refused',
+       title:
+         'the real engine refuses a level above the global cap, the station cap, or the role ceiling with reason exceeds-cap, carries no level on the refusal, and grants a request at or below the tightest bound at exactly the level asked for',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         // Three bounds, three different values, so each refusal names the one
+         // that actually bit. `build` is capped below the role ceiling, which is
+         // itself below the global cap.
+         const overRequests: Array<{ readonly level: AutonomyLevel; readonly station: StationId; readonly bound: string }> = [
+           { level: 2, station: 'build', bound: `the ${String(BUILD_CAP)} cap on build` },
+           { level: 3, station: 'verify', bound: `the role ceiling of ${String(ROLE_CEILING)}` },
+         ];
+         for (const { level, station, bound } of overRequests) {
+           const outcome = engine.resolveAutonomy(level, station, GRANTED_ROLE, policy);
+           if (outcome.ok) {
+             throw new Error(
+               `I5: L${String(level)} at '${station}' was granted at L${String(outcome.level)} against ${bound}. ` +
+                 'An over-request must be refused; a downgrade returns a level the caller never asked for and did not ' +
+                 'agree to, while reporting success.',
+             );
+           }
+           if (outcome.reason !== 'exceeds-cap') {
+             throw new Error(`I5: L${String(level)} at '${station}' was refused as '${outcome.reason}'; expected 'exceeds-cap'`);
+           }
+           if (Object.hasOwn(outcome, 'level')) {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries a level; there must be nothing on it to mistake for a grant`);
+           }
+           if (outcome.detail === '') {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries no detail`);
+           }
+         }
+ 
+         // The global cap, which the fixture document sets to the maximum and
+         // so can never bite on its own. Lowered here, it must refuse a request
+         // the station cap and role ceiling would both have allowed.
+         const grounded = engine.resolvePolicy({ ...grantingDocument(), globalCap: 0, stationCaps: {} });
+         const global = engine.resolveAutonomy(1, 'verify', GRANTED_ROLE, grounded);
+         if (global.ok) {
+           throw new Error(`I5: L1 at 'verify' was granted at L${String(global.level)} under a global cap of L0`);
+         }
+         if (global.reason !== 'exceeds-cap') {
+           throw new Error(`I5: a request above the global cap was refused as '${global.reason}'; expected 'exceeds-cap'`);
+         }
+         if (!global.detail.includes('global L0')) {
+           throw new Error(`I5: the refusal does not name the bound that bit: ${global.detail}`);
+         }
+         if (!engine.resolveAutonomy(0, 'verify', GRANTED_ROLE, grounded).ok) {
+           throw new Error('I5: L0 under a global cap of L0 was refused; the cap is a ceiling, not an exclusion');
+         }
+ 
+         // The control: a request within every bound is granted, and granted at
+         // the level requested rather than raised or lowered to a cap. An engine
+         // that refused everything would satisfy the loop above.
+         for (const level of [0, 1] as const) {
+           const outcome = engine.resolveAutonomy(level, 'build', GRANTED_ROLE, policy);
+           if (!outcome.ok) {
+             throw new Error(`I5: L${String(level)} at 'build' is within every bound and was refused (${outcome.reason}: ${outcome.detail})`);
+           }
+           if (outcome.level !== level) {
+             throw new Error(`I5: L${String(level)} at 'build' resolved to L${String(outcome.level)}; a request inside the caps is granted as asked, never adjusted`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-document-refused-at-resolve',
+       title:
+         'resolvePolicy refuses a value that does not validate as a PolicyDocument, even though the parameter type says it is one, so a caller that asserts past the compiler cannot resolve a grant out of a malformed document; a genuine document still resolves',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const document = grantingDocument();
+         const scope = document.roles[GRANTED_ROLE];
+         if (scope === undefined) throw new Error('I5: the fixture document defines no granted role');
+ 
+         // Each of these is what a caller produces by writing `value as
+         // PolicyDocument`. Without the guard, the first resolves a global cap
+         // of 99 and grants every level; the rest widen a scope the document
+         // never authorised.
+         const rogues: Array<{ readonly what: string; readonly value: unknown }> = [
+           { what: 'a global cap of 99', value: { ...document, globalCap: 99 } },
+           { what: 'a role ceiling of 99', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, autonomyCeiling: 99 } } } },
+           { what: 'a station id that is not one of the ten', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, stations: ['deploy'] } } } },
+           { what: 'an unknown top-level key', value: { ...document, backdoor: true } },
+         ];
+         for (const { what, value } of rogues) {
+           let refused = false;
+           try {
+             engine.resolvePolicy(value as never);
+           } catch {
+             refused = true;
+           }
+           if (!refused) {
+             throw new Error(
+               `I5: resolvePolicy accepted ${what}. The parameter type is a compiler claim, and a control that holds ` +
+                 'only while every caller remembers to validate first is not closed.',
+             );
+           }
+         }
+ 
+         // The control: a genuine document resolves. A guard that threw on
+         // everything would satisfy the loop above and break the engine.
+         const policy = engine.resolvePolicy(document);
+         if (policy.globalCap !== document.globalCap) {
+           throw new Error(`I5: a valid document resolved to globalCap ${String(policy.globalCap)}, expected ${String(document.globalCap)}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-autonomy-level-refused',
+       title:
+         'resolveAutonomy refuses a requested level that is not one of the four, rather than comparing it against the cap: NaN, a negative, and a fraction all survive a numeric comparison and would otherwise be answered with success carrying a level that is not a level',
+       run: async () => {
+         const { AUTONOMY_LEVELS, StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         for (const [label, level] of [
+           ['NaN', Number.NaN], ['-1', -1], ['2.5', 2.5], ['4', 4],
+         ] as const) {
+           let refused = false;
+           try {
+             const outcome = engine.resolveAutonomy(level as never, 'verify', GRANTED_ROLE, policy);
+             if (outcome.ok) {
+               throw new Error(
+                 `I5: resolveAutonomy answered ${label} with success at level ${String(outcome.level)}. ` +
+                   'An unsupported input is a refusal, and success is the one answer a caller must never get for a ' +
+                   'level nobody can honour.',
+               );
+             }
+           } catch (error) {
+             if (error instanceof Error && error.message.startsWith('I5:')) throw error;
+             refused = true;
+           }
+           if (!refused) throw new Error(`I5: resolveAutonomy returned a refusal rather than refusing ${label} outright`);
+         }
+ 
+         // The control: every real level is still answered normally.
+         for (const level of AUTONOMY_LEVELS) {
+           const outcome = engine.resolveAutonomy(level, 'verify', GRANTED_ROLE, policy);
+           const allowed = level <= ROLE_CEILING;
+           if (outcome.ok !== allowed) {
+             throw new Error(`I5: level ${String(level)} at 'verify' was ${outcome.ok ? 'granted' : 'refused'}, expected the opposite`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.sandbox-egress-allowlist-enforced',
+       title:
+         'a sandbox provisioned with egress mode allowlist reaches the one host it names and no other, by name and by address; ' +
+         'the direct route does not exist, so unsetting every proxy variable reaches nothing; an empty allow list is refused rather ' +
+         'than read as deny-all or allow-all; and deny-all is unchanged, with --network none, no proxy, and no network created',
+       run: async () => {
+         await withProvider('i5-egress-allowlist-', async (provider, dirs) => {
+           // An allowlist that names nothing is refused. It is not deny-all wearing the wrong
+           // name, and it is not permission to reach everything; either reading would be the
+           // silent degrade this invariant exists to refuse (D-P2-07, reversed by P10).
+           const empty = await refusalFrom(() => provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [] } })));
+           if (empty.layer !== 'egress') {
+             throw new Error(`I5: an empty allowlist was refused at the ${empty.layer} layer, not the egress layer`);
+           }
+ 
+           // deny-all is untouched by the allowlist existing: no proxy is started beside a
+           // sandbox entitled to no egress, and no network is created for it.
+           await withSandbox(provider, specFor(dirs), async (handle) => {
+             const controls = provider.appliedControls(handle);
+             if (controls.egress.mode !== 'deny-all') {
+               throw new Error(`I5: a deny-all spec was applied as ${controls.egress.mode}`);
+             }
+             // `network: 'none'` is the type's guarantee once the mode is deny-all, so what is
+             // read here is what Docker was actually told and what the container actually got.
+             if (!controls.runArgs.join(' ').includes('--network none')) {
+               throw new Error(`I5: a deny-all sandbox was not started with --network none: ${controls.runArgs.join(' ')}`);
+             }
+             const interfaces = await provider.exec(handle, ['ls', '/sys/class/net']);
+             if (interfaces.stdout.trim().split(/\s+/).join(',') !== 'lo') {
+               throw new Error(`I5: a deny-all sandbox has interfaces [${interfaces.stdout.trim()}]; expected loopback alone`);
+             }
+           });
+ 
+           const name = originName();
+           const handle = await provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [name] } }));
+           const { egress } = allowlistControls(provider, handle);
+           try {
+             await withOrigin(egress.proxy.outboundNetwork, name, async (origin) => {
+               // The grant. The body proves the origin answered, not the proxy on its behalf.
+               const reached = await provider.exec(handle, [
+                 'sh', '-c', `wget -T 8 -O - http://${origin.name}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (!reached.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was not reached: ${reached.stdout}${reached.stderr}`);
+               }
+ 
+               // Refused by name, and by address. The second is the one that matters: a refusal
+               // that only ever fires on a name is a DNS failure wearing an allowlist's clothes.
+               for (const host of [BLOCKED_NAME, BLOCKED_ADDRESS]) {
+                 const answer = await throughProxy(provider, handle, `GET http://${host}/ HTTP/1.0`);
+                 if (!answer.includes('403') || !answer.includes(host)) {
+                   throw new Error(`I5: ${host} is not on the allowlist and was not refused by name in the answer: ${answer}`);
+                 }
+               }
+ 
+               // The strongest form: the origin's own address, which the proxy demonstrably
+               // reaches, refused for the one reason under test — the address is not on the list.
+               const sameHost = await throughProxy(provider, handle, `GET http://${origin.address}:${String(ORIGIN_PORT)}/ HTTP/1.0`);
+               if (!sameHost.includes('403') || sameHost.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: a reachable host was allowed by address although only its name was granted: ${sameHost}`);
+               }
+ 
+               // There is nothing to bypass. The internal network carries no default route, so a
+               // process that unsets every proxy variable is left with no second path to take.
+               const routes = await provider.exec(handle, ['sh', '-c', 'ip route']);
+               if (routes.stdout.includes('default')) {
+                 throw new Error(`I5: the sandbox has a default route, so the proxy is a convention rather than the only way out: ${routes.stdout}`);
+               }
+               const bypass = await provider.exec(handle, [
+                 'sh', '-c',
+                 'unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; ' +
+                   `wget -T 4 -O - http://${origin.address}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (bypass.exitCode === 0 || bypass.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was reached with every proxy variable unset: ${bypass.stdout}`);
+               }
+             });
+           } finally {
+             await provider.destroy(handle);
+           }
+ 
+           // The proxy is the sandbox's, and goes with it. One left running is a route off the
+           // host with no workload behind it and nobody watching it.
+           for (const [kind, leaked] of [
+             ['container', egress.proxy.name],
+             ['network', egress.proxy.internalNetwork],
+             ['network', egress.proxy.outboundNetwork],
+           ] as const) {
+             if (await dockerHas(kind, leaked)) throw new Error(`I5: the ${kind} ${leaked} outlived the sandbox it served`);
+           }
+         });
+       },
+     }),
+     STATION_MISSING_CAPABILITY_REFUSED,
+     TASK_ATTEMPTS_ARE_BOUNDED,
+     OVER_REQUEST_REFUSED_AT_ADMISSION,
+     UNSUPPORTED_STACK_IS_LOUD,
+     // P11: a provider with no probe is named, never trusted to observe the product from inside it.
+     HTTP_PROBE_ABSENT_IS_NAMED,
+     // R3: a browser that could not reach a host or do a step fails its scenario, and a provider with none is named.
+     ...R3_ASSERTIONS.I5,
+     ADAPTER_REFUSAL_ENFORCED_AT_ADMISSION,
+     CHECK_COMMAND_HAS_A_GRAMMAR,
+     MISSING_CHECK_OR_SHRUNKEN_SUITE_REFUSES,
+     WORKSPACE_IS_WRITABLE_BY_THE_TASK,
+     // P13: what the relay cannot count, it charges or refuses; it never forwards it free.
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE,
+     // R6: the same, under the openai-chat dialect (A-R6-01).
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_CHAT,
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_RESPONSES,
+     // R66: the relay's source is in no argument, and what is left on the command line is measured (#207).
+     MODEL_RELAY_SOURCE_IS_IN_NO_ARGUMENT,
+     // R21: http and no credential are each a declaration, never an inference (A-R21-01, A-R21-02).
+     MODEL_RELAY_REFUSES_AN_UNDECLARED_LOCAL_ENDPOINT,
+     // I1a: what the walking skeleton's own declaration stood in for, each now refusing on its own.
+     UNSAFE_DECLARATION_SURVIVES_COMPOSITION,
+     ADAPTER_REFUSAL_REFUSES_L3_END_TO_END,
+     UNANALYSED_TESTS_ESCALATE_THE_APPROVAL,
+     external({
+       id: 'I5.unanalysed-tests-are-not-reported-clean',
+       title:
+         'an L2 run on the composed host over a repository with no vitest or jest stops at the integrate approval for the unanalysed suite, which escalates an exit that would otherwise advance; paid, one build and one review call',
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/line.paid.test.ts',
+     }),
+     // R36a, extended by R36b: init's output, nothing written by hand, through the real driver to a merged pull request. Paid.
+     external({
+       id: 'I5.init-setup-merges-on-the-real-driver',
+       title:
+         "init's output on a TypeScript repository with vitest, with no file written by hand, drafting the spec and the tests from the README's intent, runs on the composed host with the Claude Code driver in every seat through each gate a person holds at L1 — the drafted spec, the drafted tests, and the merge — to a pull request merged into the base branch; paid (R36a, R36b)",
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/init.paid.test.ts',
+     }),
+     // R15: no default declaration, nothing to reproduce is refused, and a check that did not start is not a failure.
+     BASE_DECLARATION_HAS_NO_DEFAULT,
+     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
+     UNSTARTED_BASE_CHECK_REFUSES,
+     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
+     // R32: a person's read-only view of a run's change, at a gate.
+     PREVIEW_RECORDED_BEFORE_IT_IS_READ,
+     PREVIEW_TOKEN_NEVER_REACHES_THE_SANDBOX,
+     PREVIEW_CLOSES_WITH_ITS_SANDBOX,
+     PREVIEW_ONLY_AT_A_GATE_OVER_THE_ACCEPTED_TREE,
+     PREVIEW_SERVER_THAT_NEVER_LISTENS,
+     PREVIEW_UNAVAILABLE_ON_A_PROVIDER_WITHOUT_IT,
+     // R46a: the one published manifest names no workspace package, and the check that holds it there refuses.
+     ...R46A_I5,
++    ...R126_I5,
+   ],
+   pending: [],
+ };
+
+===== packages/conformance/src/registry/release.ts =====
+diff --git a/packages/conformance/src/registry/release.ts b/packages/conformance/src/registry/release.ts
+index c6590318..c6a658f5 100644
+--- a/packages/conformance/src/registry/release.ts
++++ b/packages/conformance/src/registry/release.ts
+@@ -1,40 +1,47 @@
+ /**
+  * `I9.packaged-host-runs` (R35, #55): the one supported way to run, tested as
+  * a user runs it. `scripts/local-release.ts` builds every released package,
+  * packs the one package the release publishes, which carries the others
+  * (R46a), and installs that tarball into an empty directory. Then, from that
+  * install and nothing in the checkout:
+  *
+  * - the install holds no package in the workspace's scope beside the one
+  *   package, and the manifest it installed names none (R46a);
+  * - both commands are the one package's own `bin`, and each names JavaScript
+  *   the tarball holds;
+  * - `factory-host`, started from its `bin` with nothing set, refuses with
+  *   every required variable in one list, no stack frame, and a non-zero exit,
+  *   before it listens (I5);
+  * - `factory-host`, configured with the shipped examples, listens, headless,
+  *   and `olympus-ai`, started from its own `bin` as a separate process, reaches
+  *   it over HTTP and nothing else (I9);
+  * - `factory-host`, with everything else valid, refuses a model key the
+  *   provider rejects, before it listens (I5, R55).
+  *
+  * The key here is not a real one, and start-up asks the provider about it
+  * (R55). So the configured host is started with a module preloaded through
+  * `NODE_OPTIONS` that answers that one request, and passes every other to
+  * the real `fetch`. The host is the installed one and its start-up path is
+  * its own: nothing in the product reads these variables or can skip the check.
+  *
++ * - the install holds the third-party tree `pnpm-lock.yaml` holds and
++ *   nothing beside the one package, as `release-pack.ts --check-tree`
++ *   reads it (R126);
++ *
+  * A `bin` pointing at TypeScript, a missing shebang, a file the tarball does
+- * not ship, an install that reaches back into the checkout, or a refusal that
+- * prints a stack fails here.
++ * not ship, an install that reaches back into the checkout, a third-party
++ * package at a version or with bytes the lockfile does not hold, or a
++ * refusal that prints a stack fails here.
+  *
+  * `assertPublishedInstallRuns` is the same drive over what the registry
+  * serves for one version, which the release workflow runs after it publishes.
+  */
+ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+ import { randomBytes } from 'node:crypto';
+ import { existsSync, readdirSync, readFileSync } from 'node:fs';
+-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
++import { cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
++import { createHash } from 'node:crypto';
++import { createServer as createHttpServer, type Server } from 'node:http';
+ import { createServer } from 'node:net';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+@@ -191,114 +198,134 @@ const VERSION = /^\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?$/u;
+ /** A version published a moment ago may not be served yet: this many tries, this far apart. */
+ const REGISTRY_TRIES = 10;
+ const REGISTRY_WAIT_MS = 30_000;
++/**
++ * The registry serves a package's version list with `max-age=300`, and
++ * `npm install` answers from its cache while that holds. Without
++ * `--prefer-online` every try after a first that missed the new version reads
++ * the same cached list, so ten tries 30 seconds apart ask the registry once
++ * (5.0.0-rc.0's first drive, run 50871152805). `npm view` asks every time.
++ */
++export const REGISTRY_INSTALL_ARGS: readonly string[] = ['install', '--prefer-online', '--no-audit', '--no-fund', '--loglevel=error'];
+ 
+ /**
+  * The drive over a published version (R46a): the one package, installed by
+  * name and exact version from the registry into an empty directory, with
+  * nothing from the checkout in it. It must be the version asked for, and
+  * the registry must hold a provenance statement for it.
+  */
+ export async function assertPublishedInstallRuns(version: string): Promise<void> {
+   if (!VERSION.test(version)) throw new Error(`I9: ${JSON.stringify(version)} is not a version this drive can install`);
+   const root = workspaceRoot();
+   const dir = await mkdtemp(join(tmpdir(), 'r46-published-'));
+   try {
+     const install = join(dir, 'install');
+     await mkdir(install);
+     await writeFile(join(install, 'package.json'), `${JSON.stringify({ name: 'factory-published-release', private: true, dependencies: { [ONE_PACKAGE]: version } }, null, 2)}\n`);
+     for (let attempt = 1; ; attempt += 1) {
+-      const installed = await npm(['install', '--no-audit', '--no-fund', '--loglevel=error'], install, BUILD_MS);
++      const installed = await npm(REGISTRY_INSTALL_ARGS, install, BUILD_MS);
+       if (installed.code === 0) break;
+       if (attempt === REGISTRY_TRIES) throw new Error(`I9: ${ONE_PACKAGE}@${version} did not install from the registry in ${String(REGISTRY_TRIES)} tries\n${installed.stderr}`);
+       await new Promise((r) => setTimeout(r, REGISTRY_WAIT_MS));
+     }
+     const held = (JSON.parse(readFileSync(join(install, 'node_modules', ONE_PACKAGE, 'package.json'), 'utf8')) as { version?: unknown }).version;
+     if (held !== version) throw new Error(`I9: the registry install holds ${JSON.stringify(held)}, not ${version}`);
+     const statement = await npm(['view', `${ONE_PACKAGE}@${version}`, 'dist.attestations.provenance.predicateType'], install, 120_000);
+     if (statement.code !== 0 || !statement.stdout.includes('slsa.dev/provenance')) {
+       throw new Error(`I9: the registry holds no provenance statement for ${ONE_PACKAGE}@${version}\n${statement.stdout}${statement.stderr}`);
+     }
+     // The signatures and the statement, verified by npm against what was installed.
+     const audited = await npm(['audit', 'signatures'], install, 300_000);
+     if (audited.code !== 0) throw new Error(`I9: npm could not verify the signatures of the registry install\n${audited.stdout}${audited.stderr}`);
+     await drivePackagedInstall(root, dir, install);
+   } finally {
+     await rm(dir, { recursive: true, force: true });
+   }
+ }
+ 
++/**
++ * The install's third-party tree, held to `pnpm-lock.yaml` at `root` by the
++ * release's own command (R126): what both drives run, and what the seeded
++ * installs below are refused by.
++ */
++function checkInstalledTree(root: string, install: string): Promise<Ran> {
++  return run(process.execPath, [join(root, 'scripts', 'release-pack.ts'), '--check-tree', install], { cwd: root, timeoutMs: 300_000 });
++}
++
+ /**
+  * What both drives share: `install` holds the one package, however it got
+  * there, and `dir` is a scratch directory beside it that the caller removes.
+  */
+ async function drivePackagedInstall(root: string, dir: string, install: string): Promise<void> {
+   let host: ChildProcess | undefined;
+   try {
+     // Fetched by name, a workspace package would come from a scope a third party controls (A-R46-02).
+     if (existsSync(join(install, 'node_modules', SCOPE_DIRECTORY))) throw new Error(`I9: the install holds node_modules/${SCOPE_DIRECTORY}, so a workspace package was installed beside the one package`);
+     const checked = await run(process.execPath, [join(root, 'scripts', 'release-pack.ts'), '--check-manifest', join(install, 'node_modules', ONE_PACKAGE, 'package.json')], { cwd: root, timeoutMs: 60_000 });
+     if (checked.code !== 0) throw new Error(`I9: the installed manifest is not one the release may publish\n${checked.stderr}`);
++    // Every third-party package at the lockfile's version and bytes, and nothing installed beside the one package (R126).
++    const tree = await checkInstalledTree(root, install);
++    if (tree.code !== 0) throw new Error(`I9: the install does not hold the third-party tree pnpm-lock.yaml holds\n${tree.stderr}`);
+     for (const [name, directory] of SHIPPED_BESIDE_CODE) {
+       const shipped = join(install, 'node_modules', ONE_PACKAGE, 'dist', 'node_modules', SCOPE_DIRECTORY, name, directory);
+       if (!existsSync(shipped) || readdirSync(shipped).length === 0) throw new Error(`I9: the install holds no ${directory} for ${name}, which that package ships beside its code and reads from there`);
+     }
+     const hostBin = installedBin(install, ONE_PACKAGE, 'factory-host');
+     const cliBin = installedBin(install, ONE_PACKAGE, ONE_PACKAGE);
+     if (hostBin.startsWith(root) || cliBin.startsWith(root)) throw new Error('I9: an installed bin resolves into the checkout');
+     // Each command is then run as the README says to, from node_modules/.bin, never as node <file> (review: codex-2, gemini-4).
+     const hostCmd = linkedBin(install, 'factory-host');
+     const cliCmd = linkedBin(install, 'olympus-ai');
+     const runLinked = (linked: Linked, args: readonly string[], env: Record<string, string>): Promise<Ran> => {
+       const call = invoke(linked, args);
+       return run(call.command, call.args, { cwd: dir, env, timeoutMs: 60_000, shell: call.shell });
+     };
+ 
+     // Nothing set: one refusal naming every required variable, no frame, a non-zero exit.
+     const refused = await runLinked(hostCmd, [], baseEnv());
+     if (refused.code === 0) throw new Error('I9: factory-host started with nothing set');
+     const missing = REQUIRED.filter((name) => !refused.stderr.includes(`${name} is not set`));
+     if (missing.length > 0) throw new Error(`I9: the refusal does not name ${missing.join(', ')}\n${refused.stderr}`);
+     if (/^\s+at /mu.test(refused.stderr)) throw new Error(`I9: the refusal prints a stack trace\n${refused.stderr}`);
+     // The executable prints the list itself (A-HS-01): its first line is the refusal, not Node's report of an uncaught throw.
+     if (!refused.stderr.startsWith('factory-host: not started;') || refused.stderr.includes('node:internal')) {
+       throw new Error(`I9: the refusal is not printed by the executable as one list\n${refused.stderr}`);
+     }
+     if (!refused.stderr.includes('.env.example')) throw new Error(`I9: the refusal does not say where the variables are described\n${refused.stderr}`);
+ 
+     // Configured from the shipped examples: the host listens and the CLI reaches it.
+     const repository = join(dir, 'repo');
+     await mkdir(repository);
+     await git(repository, 'init', '--quiet', '--initial-branch=main');
+     await writeFile(join(repository, 'README.md'), 'a repository for the packaged-host assertion\n');
+     await git(repository, 'add', 'README.md');
+     await git(repository, 'commit', '--quiet', '-m', 'base');
+     await cp(join(root, 'examples', 'roles'), join(dir, 'roles'), { recursive: true });
+     const token = randomBytes(24).toString('hex');
+     const standIn = join(dir, 'provider-stand-in.mjs');
+     await writeFile(standIn, PROVIDER_STAND_IN);
+     const { MODEL_KEY_PROBE_URL } = await import('@olympus-ai/api');
+     const port = await freePort();
+     const env: Record<string, string> = {
+       ...baseEnv(),
+       FACTORY_API_TOKEN: token, FACTORY_LISTEN_PORT: String(port), FACTORY_POLICY_FILE: join(root, 'examples', 'policy.yaml'),
+       FACTORY_ROLES_DIR: join(dir, 'roles'), FACTORY_VAULT_STORE: join(dir, 'store'), FACTORY_REPOSITORY: repository, FACTORY_TREES: join(dir, 'trees'),
+       ANTHROPIC_API_KEY: MADE_UP_KEY, FACTORY_GIT_REPOSITORY: 'example/unused', FACTORY_GIT_BASE_BRANCH: 'main', FACTORY_GIT_TOKEN: 'unused',
+       // A host with no uids names who sandboxes run as (D-I1b-10); one with them derives it.
+       ...(process.getuid === undefined ? { FACTORY_CONTAINER_UID: '1000', FACTORY_CONTAINER_GID: '1000' } : {}),
+       // The provider accepts the key, as far as this host can tell (R55).
+       NODE_OPTIONS: `--import ${pathToFileURL(standIn).href}`, CONFORMANCE_KEY_PROBE_URL: MODEL_KEY_PROBE_URL, CONFORMANCE_KEY_PROBE_STATUS: '200',
+     };
+     let hostErr = '';
+     // Trees under a regular file cannot hold a link: start-up must refuse there, with everything else valid, so a
+     // host whose start-up skipped the probe fails here (review: codex-3).
+     const blocker = join(dir, 'a-file');
+     await writeFile(blocker, 'not a directory');
+     const unlinkable = await runLinked(hostCmd, [], { ...env, FACTORY_TREES: join(blocker, 'trees') });
+     if (unlinkable.code === 0 || !unlinkable.stderr.includes('cannot hold a symbolic link')) {
+       throw new Error(`I9: factory-host did not refuse trees that cannot hold a symbolic link\n${unlinkable.stderr}`);
+     }
+     // A key the provider rejects: start-up must refuse there, with everything else valid, naming the variable and
+     // never its value, so an installed host whose start-up skipped the check fails here (R55, #176).
+     const rejected = await runLinked(hostCmd, [], { ...env, CONFORMANCE_KEY_PROBE_STATUS: '401' });
+     if (rejected.code === 0 || !rejected.stderr.includes('ANTHROPIC_API_KEY was rejected') || rejected.stderr.includes(MADE_UP_KEY)) {
+       throw new Error(`I9: factory-host did not refuse a model key the provider rejects
+@@ -412,3 +439,204 @@ export const R46A_I5 = [
+     run: assertManifestCheckRefuses,
+   }),
+ ];
++
++/** A tarball of one package whose manifest is all it holds, made under `dir` by relative names, with its integrity and shasum. */
++async function manifestOnlyTarball(dir: string, file: string, manifest: Record<string, unknown>): Promise<{ readonly bytes: Buffer; readonly integrity: string; readonly shasum: string }> {
++  const source = join(dir, `${file}.src`);
++  await mkdir(join(source, 'package'), { recursive: true });
++  await writeFile(join(source, 'package', 'package.json'), JSON.stringify(manifest));
++  const made = await run('tar', ['-czf', file, '-C', `${file}.src`, 'package'], { cwd: dir, timeoutMs: 60_000 });
++  if (made.code !== 0) throw new Error(`I5: tar could not make ${file}\n${made.stderr}`);
++  return digests(await readFile(join(dir, file)));
++}
++
++function digests(bytes: Buffer): { readonly bytes: Buffer; readonly integrity: string; readonly shasum: string } {
++  return { bytes, integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`, shasum: createHash('sha1').update(bytes).digest('hex') };
++}
++
++/** A registry stand-in on the loopback: a document per package name, and the tarballs those documents point at. */
++async function standInRegistry(documents: ReadonlyMap<string, (base: string) => unknown>, tarballs: ReadonlyMap<string, Buffer>): Promise<{ readonly server: Server; readonly url: string; readonly asked: string[] }> {
++  const asked: string[] = [];
++  let base = '';
++  const server = createHttpServer((request, response) => {
++    const path = decodeURIComponent((request.url ?? '/').split('?')[0] ?? '/');
++    asked.push(path);
++    const document = documents.get(path.slice(1));
++    const tarball = tarballs.get(path);
++    if (document !== undefined) {
++      response.setHeader('content-type', 'application/json');
++      response.end(JSON.stringify(document(base)));
++    } else if (tarball !== undefined) {
++      response.setHeader('content-type', 'application/octet-stream');
++      response.end(tarball);
++    } else {
++      response.statusCode = 404;
++      response.end('{"error":"not found"}');
++    }
++  });
++  await new Promise<void>((resolveListen, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => { resolveListen(); }); });
++  const address = server.address();
++  if (address === null || typeof address === 'string') throw new Error('I5: the registry stand-in has no port');
++  base = `http://127.0.0.1:${String(address.port)}`;
++  return { server, url: `${base}/`, asked };
++}
++
++/**
++ * The npm the release workflow pins for its publish, fetched from the
++ * configured registry into `dir` and run by its own entry, so the install
++ * below is made by the client that publishes. The version is read from the
++ * workflow, which must name exactly one.
++ */
++async function pinnedNpm(root: string, dir: string): Promise<{ readonly cli: string; readonly version: string }> {
++  const workflow = await readFile(join(root, '.github', 'workflows', 'release.yml'), 'utf8');
++  const pins = [...new Set([...workflow.matchAll(/npm install --global npm@(\d+\.\d+\.\d+)\b/gu)].map((m) => m[1]))];
++  const [version] = pins;
++  if (pins.length !== 1 || version === undefined) throw new Error(`I5: the release workflow pins ${String(pins.length)} versions of npm, and the install is made by the one it publishes with`);
++  await mkdir(join(dir, 'pinned-npm'));
++  const fetched = await npm(['pack', `npm@${version}`, '--pack-destination', join(dir, 'pinned-npm'), '--loglevel=error'], dir, BUILD_MS);
++  if (fetched.code !== 0) throw new Error(`I5: npm@${version}, which the release workflow pins, could not be fetched\n${fetched.stderr}`);
++  const unpacked = await run('tar', ['-xzf', `npm-${version}.tgz`], { cwd: join(dir, 'pinned-npm'), timeoutMs: 120_000 });
++  if (unpacked.code !== 0) throw new Error(`I5: npm-${version}.tgz could not be unpacked\n${unpacked.stderr}`);
++  const cli = join(dir, 'pinned-npm', 'package', 'bin', 'npm-cli.js');
++  const said = await run(process.execPath, [cli, '--version'], { cwd: dir, timeoutMs: 60_000 });
++  if (said.code !== 0 || said.stdout.trim() !== version) throw new Error(`I5: the fetched npm says it is ${JSON.stringify(said.stdout.trim())}, not ${version}\n${said.stderr}`);
++  return { cli, version };
++}
++
++/** `carries <name>@<version> <integrity>` lines, as the pack and the install check print them, sorted. */
++function carriedLines(stdout: string): string[] {
++  return stdout.split(/\r?\n/u).filter((line) => line.startsWith('carries ')).sort();
++}
++
++/** A later patch version, which the `^` and `~` ranges a dependent names accept. */
++function laterPatch(version: string): string {
++  const [major, minor, patch] = version.split(/[.+-]/u);
++  return `${major ?? '0'}.${minor ?? '0'}.${String(Number(patch ?? '0') + 1000)}`;
++}
++
++/**
++ * R126 (#475): the one package, as the release packs it, installed by name
++ * from a registry into an empty directory, holds every third-party package
++ * at the version and integrity `pnpm-lock.yaml` holds, and nothing else.
++ *
++ * The packed tarball is served by a registry stand-in on the loopback, which
++ * offers, for every package of the tree, a later patch version and not the
++ * lockfile's own. An install that resolved any of them from a range, or
++ * fetched any by name, would hold a version the lockfile does not, or fail.
++ * The npm the release workflow pins installs the one package by name, with
++ * an empty user configuration, a cache of its own, and its own check for a
++ * newer npm off. Then:
++ *
++ * - what the pack reports reading back out of its tarball is the tree the
++ *   install check reads from the lockfile, line for line;
++ * - the install check passes the install;
++ * - nothing but the one package's document and tarball was fetched;
++ * - four seeded installs are each refused, with the package named: an entry
++ *   at another version, an entry with a changed file, an entry removed, and
++ *   a package installed beside the one package. The drive over a published
++ *   version runs this same check, so it fails on each.
++ */
++export async function assertReleaseCarriesTheLockedTree(): Promise<void> {
++  const root = workspaceRoot();
++  const dir = await mkdtemp(join(tmpdir(), 'r126-tree-'));
++  let registry: Server | undefined;
++  try {
++    const packed = await run(process.execPath, [join(root, 'scripts', 'release-pack.ts'), join(dir, 'packed')], { cwd: root, timeoutMs: BUILD_MS });
++    if (packed.code !== 0) throw new Error(`I5: the release could not pack the one package\n${packed.stderr}`);
++    const tarballPath = packed.stdout.trim().split(/\r?\n/u).at(-1) ?? '';
++    const reported = carriedLines(packed.stdout);
++    if (reported.length === 0) throw new Error(`I5: the pack reported no third-party package read back out of its tarball, so its read-back check did not run\n${packed.stdout}`);
++    const tarballFile = tarballPath.split(/[\\/]/u).at(-1) ?? '';
++    const extracted = await run('tar', ['-xzf', tarballFile, 'package/package.json'], { cwd: join(dir, 'packed'), timeoutMs: 60_000 });
++    if (extracted.code !== 0) throw new Error(`I5: the packed tarball holds no package/package.json\n${extracted.stderr}`);
++    const manifest = JSON.parse(await readFile(join(dir, 'packed', 'package', 'package.json'), 'utf8')) as Record<string, unknown> & { version: string };
++    const one = digests(await readFile(tarballPath));
++
++    const documents = new Map<string, (base: string) => unknown>();
++    const tarballs = new Map<string, Buffer>();
++    const oneAt = `/tarballs/${ONE_PACKAGE}-${manifest.version}.tgz`;
++    tarballs.set(oneAt, one.bytes);
++    documents.set(ONE_PACKAGE, (base) => ({
++      name: ONE_PACKAGE, 'dist-tags': { latest: manifest.version },
++      versions: { [manifest.version]: { ...manifest, _id: `${ONE_PACKAGE}@${manifest.version}`, dist: { tarball: `${base}${oneAt}`, integrity: one.integrity, shasum: one.shasum } } },
++    }));
++    // A later version of every package of the tree, and not the lockfile's own.
++    const entries = reported.map((line) => /^carries (.+)@([^@\s]+) /u.exec(line)).map((m) => ({ name: m?.[1] ?? '', version: m?.[2] ?? '' }));
++    await mkdir(join(dir, 'decoys'));
++    for (const [index, entry] of entries.entries()) {
++      const later = laterPatch(entry.version);
++      const file = `decoy-${String(index)}.tgz`;
++      const decoy = await manifestOnlyTarball(join(dir, 'decoys'), file, { name: entry.name, version: later });
++      tarballs.set(`/tarballs/${file}`, decoy.bytes);
++      documents.set(entry.name, (base) => ({
++        name: entry.name, 'dist-tags': { latest: later },
++        versions: { [later]: { name: entry.name, version: later, _id: `${entry.name}@${later}`, dist: { tarball: `${base}/tarballs/${file}`, integrity: decoy.integrity, shasum: decoy.shasum } } },
++      }));
++    }
++    // Fetched before the stand-in exists, from the registry npm is configured with.
++    const pinned = await pinnedNpm(root, dir);
++    const standIn = await standInRegistry(documents, tarballs);
++    registry = standIn.server;
++
++    const install = join(dir, 'install');
++    await mkdir(install);
++    await writeFile(join(install, 'package.json'), `${JSON.stringify({ name: 'factory-tree-install', private: true }, null, 2)}\n`);
++    await writeFile(join(dir, 'npmrc'), '');
++    const installed = await run(process.execPath, [pinned.cli, 'install', `${ONE_PACKAGE}@${manifest.version}`, '--registry', standIn.url, '--userconfig', join(dir, 'npmrc'), '--cache', join(dir, 'npm-cache'), '--no-audit', '--no-fund', '--no-update-notifier', '--loglevel=error'], { cwd: install, timeoutMs: BUILD_MS });
++    if (installed.code !== 0) throw new Error(`I5: npm ${pinned.version} could not install ${ONE_PACKAGE} by name from the registry stand-in\n${installed.stderr}`);
++    const strays = standIn.asked.filter((path) => path !== `/${ONE_PACKAGE}` && path !== oneAt);
++    if (strays.length > 0) throw new Error(`I5: installing the one package asked the registry for ${strays.join(', ')}, so it resolved a package the tarball should carry`);
++
++    const checked = await checkInstalledTree(root, install);
++    if (checked.code !== 0) throw new Error(`I5: the install does not hold the third-party tree pnpm-lock.yaml holds\n${checked.stderr}`);
++    const read = carriedLines(checked.stdout);
++    if (JSON.stringify(read) !== JSON.stringify(reported)) {
++      throw new Error(`I5: what the pack read back out of its tarball is not the tree the lockfile holds\npacked:\n${reported.join('\n')}\nlockfile:\n${read.join('\n')}`);
++    }
++
++    // Seeded installs: each is refused, naming the package, and is then put back.
++    const carriedRoot = join(install, 'node_modules', ONE_PACKAGE, 'dist', 'node_modules');
++    const [first, second, third, fourth] = entries;
++    if (first === undefined || second === undefined || third === undefined || fourth === undefined) throw new Error(`I5: the tree holds ${String(entries.length)} packages, and the seeded installs need four`);
++    const refused = async (what: string, says: string): Promise<void> => {
++      const seeded = await checkInstalledTree(root, install);
++      if (seeded.code === 0) throw new Error(`I5: the install check passed an install with ${what}`);
++      if (!seeded.stderr.includes(says)) throw new Error(`I5: the install check refused an install with ${what} without naming it\n${seeded.stderr}`);
++    };
++    const firstManifest = join(carriedRoot, ...first.name.split('/'), 'package.json');
++    const firstBytes = await readFile(firstManifest);
++    await writeFile(firstManifest, JSON.stringify({ ...(JSON.parse(firstBytes.toString('utf8')) as Record<string, unknown>), version: laterPatch(first.version) }));
++    await refused(`${first.name} at another version`, `carries ${first.name} at "${laterPatch(first.version)}"`);
++    await writeFile(firstManifest, firstBytes);
++    const secondManifest = join(carriedRoot, ...second.name.split('/'), 'package.json');
++    const secondBytes = await readFile(secondManifest);
++    await writeFile(secondManifest, Buffer.concat([secondBytes, Buffer.from('\n')]));
++    await refused(`a changed file in ${second.name}`, `carries ${second.name}@${second.version} with files other than`);
++    await writeFile(secondManifest, secondBytes);
++    const thirdAt = join(carriedRoot, ...third.name.split('/'));
++    await rename(thirdAt, join(dir, 'removed'));
++    await refused(`${third.name} removed`, `leaves out ${third.name}@${third.version}`);
++    await rename(join(dir, 'removed'), thirdAt);
++    const beside = join(install, 'node_modules', ...fourth.name.split('/'));
++    await mkdir(beside, { recursive: true });
++    await writeFile(join(beside, 'package.json'), JSON.stringify({ name: fourth.name, version: fourth.version }));
++    await refused(`${fourth.name} installed beside the one package`, `holds ${fourth.name.split('/')[0] ?? fourth.name} beside ${ONE_PACKAGE}`);
++  } finally {
++    if (registry !== undefined) {
++      const closing = registry;
++      await new Promise((r) => { closing.close(r); });
++    }
++    await rm(dir, { recursive: true, force: true });
++  }
++}
++
++/** R126: the published package installs the dependency tree this repository's lockfile holds. */
++export const R126_I5 = [
++  runtime({
++    id: 'I5.release-carries-the-locked-tree',
++    title: "the one package, as the release packs it and served by a registry stand-in that offers a later version of every package of the tree, installs by name with the npm the release workflow pins into an empty directory holding every third-party package at the version and integrity pnpm-lock.yaml holds and nothing beside it, fetching nothing but itself; what the pack read back out of its tarball is that tree; and an install with an entry at another version, a changed file, an entry removed, or a package beside the one package is refused naming it, by the check both drives run (R126, #475)",
++    run: assertReleaseCarriesTheLockedTree,
++    // Builds and packs the release, then fetches the tree's tarballs once for each of five install checks.
++    timeoutMs: 1_200_000,
++  }),
++];
+
+===== packages/conformance/test/registry-install.test.ts =====
+/**
+ * The drive over a published version retries its install while the registry
+ * catches up. A retry that reads npm's cached version list never sees the
+ * new version, so each try must ask the registry again (5.0.0-rc.0's first
+ * drive failed this way).
+ */
+import { expect, test } from 'vitest';
+import { REGISTRY_INSTALL_ARGS } from '../src/registry/release.js';
+
+test('each registry install try asks the registry, not npm\'s cache', () => {
+  expect(REGISTRY_INSTALL_ARGS[0]).toBe('install');
+  expect(REGISTRY_INSTALL_ARGS).toContain('--prefer-online');
+  expect(REGISTRY_INSTALL_ARGS).not.toContain('--prefer-offline');
+  expect(REGISTRY_INSTALL_ARGS).not.toContain('--offline');
+});
+
+===== scripts/release-pack.ts =====
+diff --git a/scripts/release-pack.ts b/scripts/release-pack.ts
+index 58c19e93..e4300581 100644
+--- a/scripts/release-pack.ts
++++ b/scripts/release-pack.ts
+@@ -1,31 +1,39 @@
+ /**
+  * The one package the release publishes (R46a, A-R46-02). The npm scope the
+  * workspace packages are named under belongs to someone else, so none of
+  * them can be published, and a published manifest that named one would have
+  * every install resolve it from a scope a third party controls. So the CLI's
+  * package carries the others:
+  *
+  * - every released package is built and packed as before;
+  * - the CLI's tarball is unpacked, and each other package is put, whole,
+  *   under `dist/node_modules/<its name>`, where Node resolves it for the
+  *   code beside it and for nothing outside the package;
+- * - the manifest is written from a fixed list of fields, with the carried
+- *   packages' third-party dependencies and every carried `bin`;
++ * - every third-party package the released packages run is carried under
++ *   `dist/node_modules/<its name>` too, at the version and with the bytes
++ *   `pnpm-lock.yaml` holds, so the manifest names no dependency
++ *   (`scripts/release-tree.ts`, R126);
++ * - the manifest is written from a fixed list of fields, with every carried
++ *   `bin`;
+  * - `npm pack` makes one tarball, which is then unpacked again and checked:
+- *   the manifest it holds, and that it holds every file that was staged.
++ *   the manifest it holds, that it holds every file that was staged, and
++ *   that the third-party packages it carries are the lockfile's tree.
+  *
+  *     node scripts/release-pack.ts <directory> [--repository <url>] [--version <version>]
+  *     node scripts/release-pack.ts --check-manifest <package.json>
+  *     node scripts/release-pack.ts --check-tag <tag>
++ *     node scripts/release-pack.ts --check-tree <install directory>
+  *
+  * Nothing here publishes. `.github/workflows/release.yml` does, from the
+  * tarball this makes.
+  */
+-import { spawnSync } from 'node:child_process';
+-import { createHash } from 'node:crypto';
+-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+-import { dirname, join, resolve } from 'node:path';
++import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { dirname, join, relative, resolve } from 'node:path';
+ import { fileURLToPath } from 'node:url';
++import { assertCarriedTree, assertInstalledTree, carryTree, expectedTree, filesUnder, npmFetch, run, type Fetcher, type LockedEntry, type TreeRoots } from './release-tree.ts';
++
++export { run } from './release-tree.ts';
+ 
+ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+ 
+@@ -40,38 +48,17 @@ export interface ReleasedPackage {
+ /** Every workspace package with a `build` script: the packages the release ships. */
+ export function releasedPackages(root: string = ROOT): ReleasedPackage[] {
+   const out: ReleasedPackage[] = [];
+   for (const parent of [join(root, 'packages'), join(root, 'packages', 'drivers')]) {
+     for (const entry of readdirSync(parent, { withFileTypes: true })) {
+       const file = join(parent, entry.name, 'package.json');
+       if (!entry.isDirectory() || !existsSync(file)) continue;
+       const pkg = JSON.parse(readFileSync(file, 'utf8')) as { name?: unknown; scripts?: Record<string, unknown> };
+       if (typeof pkg.name === 'string' && typeof pkg.scripts?.build === 'string') out.push({ name: pkg.name, dir: join(parent, entry.name) });
+     }
+   }
+   return out;
+ }
+ 
+-/** Characters cmd.exe gives a meaning inside or around a double-quoted argument. */
+-const CMD_META = /["%^&|<>!\r\n]/u;
+-
+-export function run(command: string, args: readonly string[], cwd: string): string {
+-  let result;
+-  if (process.platform === 'win32') {
+-    // pnpm and npm are .cmd shims on Windows, which only a shell starts. An argument cmd.exe would
+-    // interpret is refused rather than escaped: there is no quoting it honours in every position.
+-    const bad = [cwd, ...args].find((a) => CMD_META.test(a));
+-    if (bad !== undefined) throw new Error(`release: ${JSON.stringify(bad)} holds a character the Windows shell interprets; use a path without ${CMD_META.source}`);
+-    result = spawnSync([command, ...args.map((a) => `"${a}"`)].join(' '), { cwd, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+-  } else {
+-    // No shell anywhere else: each argument reaches the program as given, so nothing in a path is expanded.
+-    result = spawnSync(command, [...args], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+-  }
+-  if (result.status !== 0) {
+-    throw new Error(`release: ${command} ${args.join(' ')} exited ${String(result.status)} in ${cwd}\n${result.stdout}${result.stderr}`);
+-  }
+-  return result.stdout;
+-}
+-
+ /** One exact version: no range, no tag, no alias, no path, no URL. */
+ const EXACT = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
+ 
+@@ -164,67 +151,57 @@ export function readPacked(file: string): PackedManifest {
+ /** Where a carried package sits inside the one package. */
+ function carriedAt(name: string): string {
+   return `dist/node_modules/${name}`;
+ }
+ 
+ /**
+- * The manifest of the one package: the CLI's own fields, every `bin` of
+- * every carried package, and the third-party dependencies of all of them.
+- * A carried package that depends on a scoped one not carried, two packages
+- * that want different versions of one name, or two that name the same
+- * command, each refuse. Where `options.version` is given, so does any
++ * The manifest of the one package: the CLI's own fields and every `bin` of
++ * every carried package. It names no dependency: the third-party packages
++ * are carried too (R126). A carried package that depends on a scoped one not
++ * carried, a third-party dependency at anything but one exact version, two
++ * packages that want different versions of one name, or two that name the
++ * same command, each refuse. Where `options.version` is given, so does any
+  * package, the CLI or a carried one, packed at another version: packing runs
+  * each package's own scripts, so what was packed is compared with what the
+  * tag was checked against, after the packing. A pack that is not a release
+  * is given none, and the workspace's packages need not agree before the
+  * first release writes their versions.
+  */
+ export function publishedManifest(cli: PackedManifest, carried: readonly PackedManifest[], options: { readonly repository?: string; readonly version?: string } = {}): Record<string, unknown> & { readonly bin: Readonly<Record<string, string>> } {
+   const { repository } = options;
+   const names = new Set([cli.name, ...carried.map((p) => p.name)]);
+   const dependencies: Record<string, string> = {};
+   const bin: Record<string, string> = {};
+   for (const pkg of [cli, ...carried]) {
+     if (pkg !== cli && !pkg.name.startsWith(SCOPE)) throw new Error(`release: ${pkg.name} is not in the workspace's scope, so it has no place to be carried`);
+     if (options.version !== undefined && pkg.version !== options.version) throw new Error(`release: ${pkg.name} was packed at ${pkg.version}, and ${options.version} was asked for`);
+     for (const [dependency, spec] of Object.entries(pkg.dependencies)) {
+       if (dependency.startsWith(SCOPE)) {
+         if (!names.has(dependency)) throw new Error(`release: ${pkg.name} depends on ${dependency}, which is not a released package and would not be in the tarball`);
+         continue;
+       }
++      if (!EXACT.test(spec)) throw new Error(`release: ${pkg.name} depends on ${dependency} at ${JSON.stringify(spec)}, which is not one exact version`);
+       const held = dependencies[dependency];
+       if (held !== undefined && held !== spec) throw new Error(`release: ${dependency} is wanted at ${held} and at ${spec}; the one package installs one version`);
+       dependencies[dependency] = spec;
+     }
+     for (const [command, target] of Object.entries(pkg.bin)) {
+       if (bin[command] !== undefined) throw new Error(`release: two packages name the command ${command}`);
+       const inside = target.replace(/^\.\//u, '');
+       bin[command] = pkg === cli ? `./${inside}` : `./${carriedAt(pkg.name)}/${inside}`;
+     }
+   }
+   const manifest: Record<string, unknown> = {};
+   for (const field of KEPT_FIELDS) {
+     if (cli.raw[field] !== undefined) manifest[field] = cli.raw[field];
+   }
+   manifest.bin = bin;
+   manifest.files = ['dist'];
+   // npm checks this against the repository a provenance statement names, so only the workflow, which knows it, gives it.
+   if (repository !== undefined) manifest.repository = { type: 'git', url: repository };
+-  manifest.dependencies = Object.fromEntries(Object.entries(dependencies).sort(([a], [b]) => (a < b ? -1 : 1)));
+   assertPublishedManifest(manifest);
+   return { ...manifest, bin };
+ }
+ 
+-/** Every file under `dir`, as a path from it with forward slashes, with the SHA-256 of its bytes. */
+-function filesUnder(dir: string, prefix = '', out = new Map<string, string>()): Map<string, string> {
+-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+-    const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+-    if (entry.isDirectory()) filesUnder(join(dir, entry.name), path, out);
+-    else if (entry.isFile()) out.set(path, createHash('sha256').update(readFileSync(join(dir, entry.name))).digest('hex'));
+-    else throw new Error(`release: ${path} is neither a file nor a directory, and the one package holds nothing else`);
+-  }
+-  return out;
+-}
+-
+ /** What the one package holds at its root: its manifest, what the registry shows beside it, and its build. */
+ const ROOT_ENTRIES = new Set(['package.json', 'README.md', 'LICENSE', 'dist']);
+ 
+@@ -257,80 +234,97 @@ function unpack(work: string, tarball: string, into: string): string {
+ export interface PackedRelease {
+   /** The tarball, inside the directory it was asked for in. */
+   readonly file: string;
+   readonly name: string;
+   readonly version: string;
+   /** The names of the packages carried inside it. */
+   readonly carried: readonly string[];
++  /** The third-party packages it carries, as read back out of the tarball and held to `pnpm-lock.yaml`. */
++  readonly tree: readonly LockedEntry[];
++}
++
++/** Each released package's lockfile importer, and the third-party packages its manifest names, each at its exact version. */
++export function treeRoots(root: string = ROOT): TreeRoots {
++  const roots = new Map<string, Record<string, string>>();
++  for (const pkg of releasedPackages(root)) {
++    const { dependencies } = readPacked(join(pkg.dir, 'package.json'));
++    const thirdParty = Object.fromEntries(Object.entries(dependencies).filter(([name]) => !name.startsWith(SCOPE)));
++    roots.set(relative(root, pkg.dir).split(/[\\/]/u).join('/'), thirdParty);
++  }
++  return roots;
+ }
+ 
+ /**
+  * Builds every released package and writes the one tarball into `directory`.
+  * `repository` is the URL the manifest names as its source; without it the
+  * tarball installs and runs the same and cannot be published with provenance.
+  * `version` is the version it must come out at, and it refuses at any other.
+  */
+-export function packRelease(directory: string, options: { readonly root?: string; readonly repository?: string; readonly version?: string } = {}): PackedRelease {
++export function packRelease(directory: string, options: { readonly root?: string; readonly repository?: string; readonly version?: string; readonly fetch?: Fetcher } = {}): PackedRelease {
+   const root = options.root ?? ROOT;
+   const dest = resolve(directory);
+   const packages = releasedPackages(root);
+   const unscoped = packages.filter((p) => !p.name.startsWith(SCOPE));
+   const [cliPackage] = unscoped;
+   if (unscoped.length !== 1 || cliPackage === undefined) throw new Error(`release: ${String(unscoped.length)} released packages are outside the workspace's scope; exactly one is published`);
+   mkdirSync(dest, { recursive: true });
+   const work = join(dest, 'work');
+   if (existsSync(work)) throw new Error(`release: ${work} exists; it is this script's own and is removed when it finishes`);
+   // A file deleted from src/ must not survive in dist/ from an earlier build.
+   for (const pkg of packages) rmSync(join(pkg.dir, 'dist'), { recursive: true, force: true });
+   run('pnpm', ['build'], root);
+   try {
+     mkdirSync(join(work, 'tarballs'), { recursive: true });
+     const packed = new Map<string, string>();
+     for (const pkg of packages) {
+       const before = new Set(readdirSync(join(work, 'tarballs')));
+       run('pnpm', ['pack', '--pack-destination', join(work, 'tarballs')], pkg.dir);
+       const made = readdirSync(join(work, 'tarballs')).filter((f) => !before.has(f));
+       if (made.length !== 1 || made[0] === undefined) throw new Error(`release: packing ${pkg.name} made ${String(made.length)} tarballs`);
+       packed.set(pkg.name, `tarballs/${made[0]}`);
+     }
+     const tarballOf = (name: string): string => {
+       const tarball = packed.get(name);
+       if (tarball === undefined) throw new Error(`release: ${name} was not packed`);
+       return tarball;
+     };
+     const stage = unpack(work, tarballOf(cliPackage.name), 'stage');
+     const cli = readPacked(join(stage, 'package.json'));
+     const carried: PackedManifest[] = [];
+     packages.filter((p) => p !== cliPackage).forEach((pkg, index) => {
+       const unpacked = unpack(work, tarballOf(pkg.name), `carried-${String(index)}`);
+       const manifest = readPacked(join(unpacked, 'package.json'));
+       if (manifest.name !== pkg.name) throw new Error(`release: ${pkg.name}'s tarball holds ${manifest.name}`);
+       const target = join(stage, ...carriedAt(pkg.name).split('/'));
+       if (existsSync(target)) throw new Error(`release: ${carriedAt(pkg.name)} is already in the CLI's tarball`);
+       mkdirSync(dirname(target), { recursive: true });
+       renameSync(unpacked, target);
+       carried.push(manifest);
+     });
++    // The third-party tree, from the lockfile, each tarball held to its integrity before a byte is carried (R126).
++    const tree = expectedTree(root, treeRoots(root), join(work, 'tree'), options.fetch ?? npmFetch);
++    carryTree(stage, tree);
+     const manifest = publishedManifest(cli, carried, { ...(options.repository === undefined ? {} : { repository: options.repository }), ...(options.version === undefined ? {} : { version: options.version }) });
+     writeFileSync(join(stage, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+     // What the registry shows beside the package, and the terms it is offered under.
+     for (const file of ['README.md', 'LICENSE']) copyFileSync(join(root, file), join(stage, file));
+     const staged = filesUnder(stage);
+     for (const bin of Object.values(manifest.bin)) {
+       if (!staged.has(bin.replace(/^\.\//u, ''))) throw new Error(`release: the manifest's bin names ${bin}, which is not staged`);
+     }
+     const before = new Set(readdirSync(dest));
+     run('npm', ['pack', '--pack-destination', dest, '--loglevel=error'], stage);
+     const made = readdirSync(dest).filter((f) => !before.has(f));
+     if (made.length !== 1 || made[0] === undefined) throw new Error(`release: packing the one package made ${String(made.length)} tarballs`);
+     // What was made is what is trusted: the manifest and the file list are read back out of the tarball.
+     copyFileSync(join(dest, made[0]), join(work, 'made.tgz'));
+     const verify = unpack(work, 'made.tgz', 'verify');
+     const verified: unknown = JSON.parse(readFileSync(join(verify, 'package.json'), 'utf8'));
+     assertPublishedManifest(verified);
+     if (JSON.stringify(verified) !== JSON.stringify(manifest)) throw new Error('release: the tarball\'s manifest is not the one that was written');
+     assertSamePackage(staged, filesUnder(verify));
+-    return { file: join(dest, made[0]), name: cli.name, version: cli.version, carried: carried.map((p) => p.name) };
++    const carriedTree = assertCarriedTree(verify, tree, SCOPE);
++    return { file: join(dest, made[0]), name: cli.name, version: cli.version, carried: carried.map((p) => p.name), tree: carriedTree };
+   } finally {
+     rmSync(work, { recursive: true, force: true });
+   }
+ }
+@@ -376,25 +370,52 @@ function packFlags(args: readonly string[]): { repository?: string; version?: st
+   return out;
+ }
+ 
++/**
++ * The install at `install` holds the one package and the tree
++ * `pnpm-lock.yaml` at `root` holds for it, and nothing else. The tree's
++ * tarballs are fetched into a directory of their own, removed after.
++ */
++export function checkInstalledTree(install: string, root: string = ROOT, fetch: Fetcher = npmFetch): LockedEntry[] {
++  const unscoped = releasedPackages(root).filter((p) => !p.name.startsWith(SCOPE));
++  const [one] = unscoped;
++  if (unscoped.length !== 1 || one === undefined) throw new Error(`release: ${String(unscoped.length)} released packages are outside the workspace's scope; exactly one is published`);
++  const work = mkdtempSync(join(tmpdir(), 'release-tree-'));
++  try {
++    return assertInstalledTree(resolve(install), one.name, expectedTree(root, treeRoots(root), work, fetch), SCOPE);
++  } finally {
++    rmSync(work, { recursive: true, force: true });
++  }
++}
++
++/** One line per carried third-party package, as the pack and the install check print them. */
++function carries(tree: readonly LockedEntry[]): string {
++  return tree.map((e) => `carries ${e.name}@${e.version} ${e.integrity}\n`).join('');
++}
++
+ function main(args: readonly string[]): void {
+   const [first, second, third] = args;
+   if (first === '--check-manifest' && second !== undefined && third === undefined) {
+     assertPublishedManifest(JSON.parse(readFileSync(second, 'utf8')));
+     process.stdout.write(`${second} names no dependency in the workspace's scope\n`);
+     return;
+   }
+   if (first === '--check-tag' && second !== undefined && third === undefined) {
+     const { version, distTag } = releaseTag(second);
+     process.stdout.write(`version=${version}\ndist-tag=${distTag}\n`);
+     return;
+   }
++  if (first === '--check-tree' && second !== undefined && third === undefined) {
++    process.stdout.write(carries(checkInstalledTree(second)));
++    return;
++  }
+   const flags = packFlags(args.slice(1));
+   if (first !== undefined && first !== '' && !first.startsWith('--') && flags !== undefined) {
+     const packed = packRelease(first, flags);
+-    process.stdout.write(`${packed.file}\n`);
++    // The tarball's path is the last line: the release workflow reads it with `tail -n 1`.
++    process.stdout.write(`${carries(packed.tree)}${packed.file}\n`);
+     return;
+   }
+-  process.stderr.write('usage: node scripts/release-pack.ts <directory> [--repository <url>] [--version <version>]\n       node scripts/release-pack.ts --check-manifest <package.json>\n       node scripts/release-pack.ts --check-tag <tag>\n');
++  process.stderr.write('usage: node scripts/release-pack.ts <directory> [--repository <url>] [--version <version>]\n       node scripts/release-pack.ts --check-manifest <package.json>\n       node scripts/release-pack.ts --check-tag <tag>\n       node scripts/release-pack.ts --check-tree <install directory>\n');
+   process.exitCode = 2;
+ }
+ 
+
+===== scripts/release-tree.ts =====
+/**
+ * The third-party packages the one package carries (R126, #475). The
+ * published manifest names no dependency: every third-party package the
+ * released packages run is carried inside the tarball, under
+ * `dist/node_modules/<name>`, at the version and with the bytes
+ * `pnpm-lock.yaml` holds for it. So an install by any package manager, by
+ * name or by path, holds the tree CI ran, and resolves nothing from a range
+ * on the day it runs.
+ *
+ * - The tree is read from the lockfile at every pack: from each released
+ *   package's own entry under `importers`, through `snapshots`, to the
+ *   integrity under `packages`. No copy of it is committed.
+ * - Each tarball of the tree is fetched by name and version, and refused
+ *   unless its SHA-512 is the integrity the lockfile holds.
+ * - A package directory is held to the tree: every package under its
+ *   `dist/node_modules` outside the workspace's scope is a tree entry, at
+ *   the tree's version, holding exactly the files of the tarball the
+ *   lockfile's integrity names, and every tree entry is there.
+ *
+ * Nothing here imports anything but Node's own modules.
+ */
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { findPackageJSON } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+/** Characters cmd.exe gives a meaning inside or around a double-quoted argument. */
+const CMD_META = /["%^&|<>!\r\n]/u;
+
+export function run(command: string, args: readonly string[], cwd: string): string {
+  let result;
+  if (process.platform === 'win32') {
+    // pnpm and npm are .cmd shims on Windows, which only a shell starts. An argument cmd.exe would
+    // interpret is refused rather than escaped: there is no quoting it honours in every position.
+    const bad = [cwd, ...args].find((a) => CMD_META.test(a));
+    if (bad !== undefined) throw new Error(`release: ${JSON.stringify(bad)} holds a character the Windows shell interprets; use a path without ${CMD_META.source}`);
+    result = spawnSync([command, ...args.map((a) => `"${a}"`)].join(' '), { cwd, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  } else {
+    // No shell anywhere else: each argument reaches the program as given, so nothing in a path is expanded.
+    result = spawnSync(command, [...args], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  }
+  if (result.status !== 0) {
+    throw new Error(`release: ${command} ${args.join(' ')} exited ${String(result.status)} in ${cwd}\n${result.stdout}${result.stderr}`);
+  }
+  return result.stdout;
+}
+
+/** Every file under `dir`, as a path from it with forward slashes, with the SHA-256 of its bytes. */
+export function filesUnder(dir: string, prefix = '', out = new Map<string, string>()): Map<string, string> {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) filesUnder(join(dir, entry.name), path, out);
+    else if (entry.isFile()) out.set(path, createHash('sha256').update(readFileSync(join(dir, entry.name))).digest('hex'));
+    else throw new Error(`release: ${path} is neither a file nor a directory, and the one package holds nothing else`);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// The lockfile, read narrowly
+// ---------------------------------------------------------------------------
+
+type LockValue = string | LockValue[] | LockMap;
+interface LockMap { [key: string]: LockValue }
+
+function isMap(value: LockValue | undefined): value is LockMap {
+  return typeof value === 'object' && !Array.isArray(value);
+}
+
+function unquote(text: string, line: number): string {
+  if (text.startsWith("'")) {
+    if (!text.endsWith("'") || text.length < 2) throw new Error(`release: pnpm-lock.yaml line ${String(line)} has an unclosed quote`);
+    return text.slice(1, -1).replaceAll("''", "'");
+  }
+  if (text.startsWith('"')) {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== 'string') throw new Error(`release: pnpm-lock.yaml line ${String(line)} has a quoted value that is not a string`);
+    return parsed;
+  }
+  return text;
+}
+
+/** A scalar, or a one-level flow map or list (`{integrity: sha512-...}`, `{}`, `[]`). */
+function scalar(text: string, line: number): LockValue {
+  if (text.startsWith('{') || text.startsWith('[')) {
+    const map = text.startsWith('{');
+    if (!text.endsWith(map ? '}' : ']')) throw new Error(`release: pnpm-lock.yaml line ${String(line)} has a flow value this reader does not know`);
+    const inner = text.slice(1, -1).trim();
+    if (/[{}[\]]/u.test(inner)) throw new Error(`release: pnpm-lock.yaml line ${String(line)} nests a flow value, which this reader does not know`);
+    const parts = inner === '' ? [] : inner.split(', ');
+    if (!map) return parts.map((p) => unquote(p.trim(), line));
+    const out: LockMap = {};
+    for (const part of parts) {
+      const at = part.indexOf(': ');
+      if (at <= 0) throw new Error(`release: pnpm-lock.yaml line ${String(line)} has a flow entry with no key`);
+      out[unquote(part.slice(0, at).trim(), line)] = unquote(part.slice(at + 2).trim(), line);
+    }
+    return out;
+  }
+  if (/^[|>&*!]/u.test(text)) throw new Error(`release: pnpm-lock.yaml line ${String(line)} uses YAML this reader does not know`);
+  return unquote(text, line);
+}
+
+/** `key: value`, `key:`, or a quoted key. Returns the key and what follows the colon. */
+function keyed(content: string, line: number): { key: string; rest: string } {
+  if (content.startsWith("'")) {
+    let i = 1;
+    for (;;) {
+      const close = content.indexOf("'", i);
+      if (close === -1) throw new Error(`release: pnpm-lock.yaml line ${String(line)} has an unclosed quoted key`);
+      if (content[close + 1] === "'") { i = close + 2; continue; }
+      if (content[close + 1] !== ':') throw new Error(`release: pnpm-lock.yaml line ${String(line)} has a quoted key with no colon`);
+      return { key: content.slice(1, close).replaceAll("''", "'"), rest: content.slice(close + 2).trim() };
+    }
+  }
+  const colon = content.indexOf(': ');
+  if (colon > 0) return { key: content.slice(0, colon), rest: content.slice(colon + 2).trim() };
+  if (content.endsWith(':')) return { key: content.slice(0, -1), rest: '' };
+  throw new Error(`release: pnpm-lock.yaml line ${String(line)} is not a key this reader knows: ${JSON.stringify(content)}`);
+}
+
+/**
+ * The block YAML pnpm writes, and nothing more: documents split by `---`,
+ * maps by two-space indent, lists of scalars, quoted keys and values, and
+ * one-level flow values. Any other construct is refused rather than guessed
+ * at. pnpm 12 writes two documents, its own install first and the
+ * project's second.
+ */
+export function readLockfile(text: string): LockMap[] {
+  const documents: LockMap[] = [];
+  interface Frame { readonly indent: number; value: LockMap | LockValue[]; readonly replace?: (value: LockValue[]) => void }
+  let stack: Frame[] = [];
+  const lines = text.split(/\r?\n/u);
+  lines.forEach((raw, index) => {
+    const line = index + 1;
+    if (raw === '---' || (stack.length === 0 && raw.trim() !== '' && !raw.trimStart().startsWith('#'))) {
+      const root: LockMap = {};
+      documents.push(root);
+      stack = [{ indent: -1, value: root }];
+      if (raw === '---') return;
+    }
+    if (raw.trim() === '' || raw.trimStart().startsWith('#')) return;
+    const indent = raw.length - raw.trimStart().length;
+    if (raw.slice(0, indent).includes('\t')) throw new Error(`release: pnpm-lock.yaml line ${String(line)} is indented with a tab`);
+    const content = raw.slice(indent).trimEnd();
+    while ((stack.at(-1)?.indent ?? -1) >= indent) stack.pop();
+    const frame = stack.at(-1);
+    if (frame === undefined) throw new Error(`release: pnpm-lock.yaml line ${String(line)} is outside the document`);
+    if (content.startsWith('- ')) {
+      if (isMap(frame.value)) {
+        // A key with nothing after it holds a list after all.
+        if (Object.keys(frame.value).length > 0 || frame.replace === undefined) throw new Error(`release: pnpm-lock.yaml line ${String(line)} mixes a list into a map`);
+        const list: LockValue[] = [];
+        frame.replace(list);
+        frame.value = list;
+      }
+      (frame.value).push(scalar(content.slice(2).trim(), line));
+      return;
+    }
+    if (Array.isArray(frame.value)) throw new Error(`release: pnpm-lock.yaml line ${String(line)} mixes a map into a list`);
+    const parent = frame.value;
+    const { key, rest } = keyed(content, line);
+    if (Object.hasOwn(parent, key)) throw new Error(`release: pnpm-lock.yaml line ${String(line)} repeats the key ${key}`);
+    if (rest !== '') {
+      parent[key] = scalar(rest, line);
+      return;
+    }
+    const child: LockMap = {};
+    parent[key] = child;
+    stack.push({ indent, value: child, replace: (list) => { parent[key] = list; } });
+  });
+  return documents;
+}
+
+// ---------------------------------------------------------------------------
+// The tree
+// ---------------------------------------------------------------------------
+
+export interface LockedEntry {
+  readonly name: string;
+  readonly version: string;
+  /** `sha512-<base64>`, as the lockfile holds it. */
+  readonly integrity: string;
+}
+
+/** Each released package's lockfile importer (its directory from the root, with forward slashes), and the third-party names it depends on, each at the exact version its manifest names. */
+export type TreeRoots = ReadonlyMap<string, Readonly<Record<string, string>>>;
+
+const SHA512 = /^sha512-[A-Za-z0-9+/]{86}==$/u;
+
+function section(lock: LockMap, name: string): LockMap {
+  const value = lock[name];
+  if (!isMap(value)) throw new Error(`release: pnpm-lock.yaml has no ${name} section`);
+  return value;
+}
+
+/**
+ * The tree the lockfile holds for the released packages' third-party
+ * dependencies: every package reached from them, once, with its version and
+ * integrity. It is carried flat, so two versions of one name are refused.
+ */
+export function lockedTree(lockText: string, roots: TreeRoots): LockedEntry[] {
+  // The project's document is the one whose importers are the released packages; pnpm's own is not.
+  const projects = readLockfile(lockText).filter((doc) => [...roots.keys()].every((importer) => isMap(doc.importers) && isMap(doc.importers[importer])));
+  const [lock] = projects;
+  if (projects.length !== 1 || lock === undefined) throw new Error(`release: pnpm-lock.yaml has ${String(projects.length)} documents that hold every released package as an importer, and the tree is read from exactly one`);
+  if (lock.lockfileVersion !== '9.0') throw new Error(`release: pnpm-lock.yaml is version ${JSON.stringify(lock.lockfileVersion)}, and this reader knows 9.0`);
+  const importers = section(lock, 'importers');
+  const packages = section(lock, 'packages');
+  const snapshots = section(lock, 'snapshots');
+  const found = new Map<string, LockedEntry>();
+  const queue: Array<{ name: string; ref: string; from: string }> = [];
+  for (const [importer, wanted] of roots) {
+    const entry = importers[importer];
+    const dependencies = isMap(entry) ? entry.dependencies : undefined;
+    for (const [name, version] of Object.entries(wanted)) {
+      const held = isMap(dependencies) ? dependencies[name] : undefined;
+      const ref = isMap(held) ? held.version : undefined;
+      if (typeof ref !== 'string') throw new Error(`release: pnpm-lock.yaml's importer ${importer} holds no ${name}, which its manifest depends on`);
+      if (ref.split('(')[0] !== version) throw new Error(`release: ${importer} depends on ${name} at ${version}, and pnpm-lock.yaml holds ${ref}; the lockfile is not in step with the manifest`);
+      queue.push({ name, ref, from: importer });
+    }
+  }
+  const seen = new Set<string>();
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    const { name, ref, from } = next;
+    if (seen.has(`${name}@${ref}`)) continue;
+    seen.add(`${name}@${ref}`);
+    const version = ref.split('(')[0] ?? ref;
+    if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/u.test(version)) throw new Error(`release: ${from} reaches ${name} at ${JSON.stringify(ref)}, which is not a registry version the one package can carry`);
+    const pkg = packages[`${name}@${version}`];
+    const resolution = isMap(pkg) ? pkg.resolution : undefined;
+    const integrity = isMap(resolution) ? resolution.integrity : undefined;
+    if (!isMap(resolution) || Object.keys(resolution).length !== 1 || typeof integrity !== 'string' || !SHA512.test(integrity)) {
+      throw new Error(`release: pnpm-lock.yaml holds no SHA-512 integrity alone for ${name}@${version}, so its bytes cannot be held to it`);
+    }
+    const held = found.get(name);
+    if (held !== undefined && held.version !== version) throw new Error(`release: the tree holds ${name} at ${held.version} and at ${version}; the one package carries one version of each name`);
+    found.set(name, { name, version, integrity });
+    const snapshot = snapshots[`${name}@${ref}`];
+    if (!isMap(snapshot)) throw new Error(`release: pnpm-lock.yaml has no snapshot for ${name}@${ref}`);
+    for (const field of ['dependencies', 'optionalDependencies']) {
+      const deps = snapshot[field];
+      if (deps === undefined) continue;
+      if (!isMap(deps)) throw new Error(`release: ${name}@${ref}'s ${field} in pnpm-lock.yaml is not a map`);
+      for (const [dep, depRef] of Object.entries(deps)) {
+        if (typeof depRef !== 'string') throw new Error(`release: ${name}@${ref} reaches ${dep} at a reference that is not a string`);
+        queue.push({ name: dep, ref: depRef, from: `${name}@${version}` });
+      }
+    }
+  }
+  return [...found.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
+// ---------------------------------------------------------------------------
+// Fetching, and holding the bytes to the lockfile
+// ---------------------------------------------------------------------------
+
+/** Writes the registry tarball of `name@version` into the empty directory `dir`, and returns its path. */
+export type Fetcher = (name: string, version: string, dir: string) => string;
+
+/** npm, from whatever registry it is configured with: the bytes are held to the lockfile's integrity, not to their source. */
+export const npmFetch: Fetcher = (name, version, dir) => {
+  run('npm', ['pack', `${name}@${version}`, '--pack-destination', dir, '--loglevel=error'], dir);
+  const made = readdirSync(dir).filter((f) => f.endsWith('.tgz'));
+  if (made.length !== 1 || made[0] === undefined) throw new Error(`release: fetching ${name}@${version} made ${String(made.length)} tarballs`);
+  return join(dir, made[0]);
+};
+
+export interface FetchedEntry {
+  readonly entry: LockedEntry;
+  /** The unpacked package, whose contents are carried. */
+  readonly dir: string;
+  /** Its files, each with the SHA-256 of its bytes. */
+  readonly files: ReadonlyMap<string, string>;
+}
+
+/**
+ * The tarball of one tree entry, unpacked, once its SHA-512 is the
+ * integrity the lockfile holds and its manifest names the entry. Anything
+ * else is refused, naming the package.
+ */
+export function verifiedEntry(entry: LockedEntry, tarball: string, into: string): FetchedEntry {
+  const bytes = readFileSync(tarball);
+  const digest = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+  if (digest !== entry.integrity) throw new Error(`release: the tarball fetched for ${entry.name}@${entry.version} has the integrity ${digest}, and pnpm-lock.yaml holds ${entry.integrity}`);
+  // The bytes that were checked are the bytes unpacked, by relative names only: a tar that reads `C:` as a remote host never sees a drive letter.
+  mkdirSync(join(into, 'package'), { recursive: true });
+  writeFileSync(join(into, 'checked.tgz'), bytes);
+  run('tar', ['-xzf', 'checked.tgz', '-C', 'package'], into);
+  const top = readdirSync(join(into, 'package'), { withFileTypes: true });
+  const [only] = top;
+  if (top.length !== 1 || !only?.isDirectory()) throw new Error(`release: the tarball of ${entry.name}@${entry.version} does not hold one directory`);
+  const dir = join(into, 'package', only.name);
+  const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name?: unknown; version?: unknown };
+  if (manifest.name !== entry.name || manifest.version !== entry.version) throw new Error(`release: the tarball whose integrity pnpm-lock.yaml holds for ${entry.name}@${entry.version} names ${String(manifest.name)}@${String(manifest.version)}`);
+  return { entry, dir, files: filesUnder(dir) };
+}
+
+/** Every entry of the tree, fetched into a directory of its own under `work` and held to the lockfile. */
+export function fetchTree(tree: readonly LockedEntry[], work: string, fetch: Fetcher = npmFetch): Map<string, FetchedEntry> {
+  const out = new Map<string, FetchedEntry>();
+  tree.forEach((entry, index) => {
+    const into = join(work, String(index));
+    mkdirSync(join(into, 'fetched'), { recursive: true });
+    out.set(entry.name, verifiedEntry(entry, fetch(entry.name, entry.version, join(into, 'fetched')), join(into, 'unpacked')));
+  });
+  return out;
+}
+
+/** The tree read from `<root>/pnpm-lock.yaml` and fetched under `work`. */
+export function expectedTree(root: string, roots: TreeRoots, work: string, fetch: Fetcher = npmFetch): Map<string, FetchedEntry> {
+  return fetchTree(lockedTree(readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8'), roots), work, fetch);
+}
+
+/** Copies each fetched package to `<packageDir>/dist/node_modules/<name>`, where nothing may be yet. */
+export function carryTree(packageDir: string, tree: ReadonlyMap<string, FetchedEntry>): void {
+  for (const { entry, dir, files } of tree.values()) {
+    const target = join(packageDir, 'dist', 'node_modules', ...entry.name.split('/'));
+    if (existsSync(target)) throw new Error(`release: dist/node_modules/${entry.name} is already in the one package`);
+    for (const file of files.keys()) {
+      const to = join(target, ...file.split('/'));
+      mkdirSync(dirname(to), { recursive: true });
+      writeFileSync(to, readFileSync(join(dir, ...file.split('/'))));
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The checks
+// ---------------------------------------------------------------------------
+
+/** The packages under a `node_modules` directory, by name: `x` and `@scope/x`. */
+function packagesIn(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) throw new Error(`release: ${join(dir, entry.name)} is not a package directory`);
+    if (!entry.name.startsWith('@')) { out.push(entry.name); continue; }
+    for (const inner of readdirSync(join(dir, entry.name), { withFileTypes: true })) {
+      if (!inner.isDirectory()) throw new Error(`release: ${join(dir, entry.name, inner.name)} is not a package directory`);
+      out.push(`${entry.name}/${inner.name}`);
+    }
+  }
+  return out;
+}
+
+/**
+ * The one package at `packageDir` carries the tree and no other third-party
+ * package: each entry under `dist/node_modules`, at the lockfile's version,
+ * with exactly the files of the tarball whose integrity the lockfile holds.
+ * `scope` is the workspace's (`@name/`), whose packages R46a carries and
+ * checks. Returns what was found, which is the tree.
+ */
+export function assertCarriedTree(packageDir: string, tree: ReadonlyMap<string, FetchedEntry>, scope: string): LockedEntry[] {
+  const modules = join(packageDir, 'dist', 'node_modules');
+  const found = existsSync(modules) ? packagesIn(modules).filter((name) => !name.startsWith(scope)) : [];
+  const stray = found.filter((name) => !tree.has(name));
+  if (stray.length > 0) throw new Error(`release: the one package carries ${stray.join(', ')}, which pnpm-lock.yaml does not reach from the released packages`);
+  const out: LockedEntry[] = [];
+  for (const { entry, files } of tree.values()) {
+    const dir = join(modules, ...entry.name.split('/'));
+    if (!found.includes(entry.name)) throw new Error(`release: the one package leaves out ${entry.name}@${entry.version}, which pnpm-lock.yaml reaches from the released packages`);
+    const version = (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { version?: unknown }).version;
+    if (version !== entry.version) throw new Error(`release: the one package carries ${entry.name} at ${JSON.stringify(version)}, and pnpm-lock.yaml holds ${entry.version}`);
+    const held = filesUnder(dir);
+    const lost = [...files.keys()].filter((f) => !held.has(f));
+    const added = [...held.keys()].filter((f) => !files.has(f));
+    const changed = [...files.keys()].filter((f) => held.has(f) && held.get(f) !== files.get(f));
+    if (lost.length + added.length + changed.length > 0) {
+      throw new Error(`release: the one package carries ${entry.name}@${entry.version} with files other than the tarball whose integrity pnpm-lock.yaml holds (${entry.integrity}): ${String(lost.length)} missing (${lost.slice(0, 3).join(', ')}), ${String(added.length)} unexpected (${added.slice(0, 3).join(', ')}), ${String(changed.length)} changed (${changed.slice(0, 3).join(', ')})`);
+    }
+    out.push(entry);
+  }
+  return out.sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
+/** What npm writes beside the packages it installs. */
+const NPM_BOOKKEEPING = new Set(['.bin', '.package-lock.json']);
+
+/**
+ * An install of the one package holds the tree and nothing beside it: its
+ * `node_modules` holds the one package and npm's own bookkeeping, the
+ * carried tree is the lockfile's, and Node resolves every dependency each
+ * carried package declares to the copy carried beside it.
+ */
+export function assertInstalledTree(install: string, onePackage: string, tree: ReadonlyMap<string, FetchedEntry>, scope: string): LockedEntry[] {
+  const modules = join(install, 'node_modules');
+  const beside = readdirSync(modules).filter((name) => name !== onePackage && !NPM_BOOKKEEPING.has(name));
+  if (beside.length > 0) throw new Error(`release: the install holds ${beside.join(', ')} beside ${onePackage}, so a package was resolved outside the tree it carries`);
+  const packageDir = join(modules, onePackage);
+  const entries = assertCarriedTree(packageDir, tree, scope);
+  const carriedRoot = resolve(packageDir, 'dist', 'node_modules');
+  for (const name of packagesIn(carriedRoot)) {
+    const at = join(carriedRoot, ...name.split('/'));
+    const manifest = JSON.parse(readFileSync(join(at, 'package.json'), 'utf8')) as { dependencies?: Record<string, string>; peerDependencies?: Record<string, string> };
+    const wanted = [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.peerDependencies ?? {}).filter((peer) => existsSync(join(carriedRoot, ...peer.split('/'))))];
+    for (const dependency of wanted) {
+      const resolved = findPackageJSON(dependency, pathToFileURL(join(at, 'package.json')).href);
+      const expected = join(carriedRoot, ...dependency.split('/'), 'package.json');
+      if (resolved === undefined || resolve(resolved) !== expected) {
+        throw new Error(`release: ${name}, carried in the one package, resolves ${dependency} to ${String(resolved)}, not to the copy carried beside it`);
+      }
+    }
+  }
+  return entries;
+}
+
+===== scripts/test/release-pack.test.ts =====
+diff --git a/scripts/test/release-pack.test.ts b/scripts/test/release-pack.test.ts
+index 4843336e..b265e0dc 100644
+--- a/scripts/test/release-pack.test.ts
++++ b/scripts/test/release-pack.test.ts
+@@ -20,55 +20,56 @@ const api = packed(`${SCOPE}api`, { dependencies: { [`${SCOPE}core`]: '5.0.0', y
+ const core = packed(`${SCOPE}core`, { dependencies: { picomatch: '4.0.7' } });
+ 
+ describe('publishedManifest', () => {
+-  test('names the third-party dependencies of every carried package, and no workspace package', () => {
++  // R126: every third-party package is carried at the lockfile's version, so an install resolves nothing from a range.
++  test('names no dependency, third-party or workspace', () => {
+     const manifest = publishedManifest(cli, [api, core]);
+-    expect(manifest.dependencies).toEqual({ picomatch: '4.0.7', yaml: '2.9.1' });
++    expect(manifest.dependencies).toBeUndefined();
+     expect(JSON.stringify(manifest)).not.toContain(SCOPE.slice(0, -1) + '/core"');
+     expect(manifest.devDependencies).toBeUndefined();
+     expect(manifest.publishConfig).toBeUndefined();
+   });
+ 
+   test('exposes every carried command from where the package is carried', () => {
+     expect(publishedManifest(cli, [api, core]).bin).toEqual({ [CLI_NAME]: './dist/main.js', 'factory-host': `./dist/node_modules/${SCOPE}api/dist/host/main.js` });
+   });
+ 
+   test('names the source repository only when it is given one', () => {
+     expect(publishedManifest(cli, [api, core]).repository).toBeUndefined();
+     expect(publishedManifest(cli, [api, core], { repository: 'https://example.invalid/a/b' }).repository).toEqual({ type: 'git', url: 'https://example.invalid/a/b' });
+   });
+ 
+   // review: codex-4. The version that is published is the one the tag was checked against, in every package.
+   test('refuses a carried package packed at another version than the one it was asked to publish', () => {
+     expect(() => publishedManifest(cli, [api, { ...core, version: '5.0.1' }], { version: '5.0.0' })).toThrow(/core was packed at 5\.0\.1, and 5\.0\.0 was asked for/u);
+   });
+ 
+   test('a pack that is not a release is asked for no version, and holds its packages to none', () => {
+     expect(publishedManifest(cli, [api, { ...core, version: '0.0.0' }]).version).toBe('5.0.0');
+     expect(publishedManifest(cli, [api, core], { version: '5.0.0' }).version).toBe('5.0.0');
+   });
+ 
+   test('refuses a packed version that is not the one it was asked to publish', () => {
+     expect(() => publishedManifest(cli, [api, core], { version: '5.0.1' })).toThrow(/packed at 5\.0\.0, and 5\.0\.1 was asked for/u);
+     expect(publishedManifest(cli, [api, core], { version: '5.0.0' }).version).toBe('5.0.0');
+   });
+ 
+   test('refuses a carried package that depends on a workspace package not carried', () => {
+     expect(() => publishedManifest(cli, [api])).toThrow(/core, which is not a released package/u);
+   });
+ 
+   test('refuses two versions of one dependency', () => {
+     expect(() => publishedManifest(cli, [api, packed(`${SCOPE}core`, { dependencies: { yaml: '2.9.0' } })])).toThrow(/yaml is wanted at 2\.9\.1 and at 2\.9\.0/u);
+   });
+ 
+   test('refuses a range in a carried package', () => {
+     expect(() => publishedManifest(cli, [api, packed(`${SCOPE}core`, { dependencies: { picomatch: '^4.0.7' } })])).toThrow(/not one exact version/u);
+   });
+ 
+   test('refuses two packages naming one command', () => {
+     expect(() => publishedManifest(cli, [api, packed(`${SCOPE}core`, { bin: { 'factory-host': './dist/x.js' } })])).toThrow(/two packages name the command factory-host/u);
+   });
+ 
+   test('refuses to carry a package from outside the workspace scope', () => {
+     expect(() => publishedManifest(cli, [packed('left-pad')])).toThrow(/no place to be carried/u);
+   });
+ });
+
+===== scripts/test/release-tree.test.ts =====
+/**
+ * The tree the one package carries (R126, #475): read from the lockfile,
+ * each tarball held to the lockfile's integrity, and every carried copy, at
+ * the pack, on the tarball read back and in an install, held to both.
+ */
+import { createHash } from 'node:crypto';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, test } from 'vitest';
+import { ROOT, SCOPE, treeRoots } from '../release-pack.ts';
+import { assertCarriedTree, assertInstalledTree, carryTree, fetchTree, lockedTree, readLockfile, run, verifiedEntry, type FetchedEntry, type LockedEntry } from '../release-tree.ts';
+
+const scratch = mkdtempSync(join(tmpdir(), 'release-tree-test-'));
+afterAll(() => { rmSync(scratch, { recursive: true, force: true }); });
+let made = 0;
+function fresh(): string {
+  made += 1;
+  const dir = join(scratch, String(made));
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+const LOCK = readFileSync(join(ROOT, 'pnpm-lock.yaml'), 'utf8');
+
+describe('lockedTree', () => {
+  test('reads the ten packages the released packages reach, each at the version and integrity the lockfile holds', () => {
+    const tree = lockedTree(LOCK, treeRoots());
+    expect(tree.map((e) => `${e.name}@${e.version}`)).toEqual([
+      '@lezer/common@1.5.5', '@lezer/highlight@1.2.5', '@lezer/lr@1.4.12', '@lezer/python@1.1.19', 'fdir@6.5.0',
+      'picomatch@4.0.7', 'smol-toml@1.9.1', 'tinyglobby@0.2.17', 'typescript@6.0.3', 'yaml@2.9.1',
+    ]);
+    for (const entry of tree) expect(entry.integrity).toMatch(/^sha512-/u);
+    expect(tree.find((e) => e.name === 'fdir')?.integrity).toBe('sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==');
+  });
+
+  test('a lockfile with one package at another version gives another tree at the next read', () => {
+    const integrity = `sha512-${'A'.repeat(86)}==`;
+    const changed = LOCK.replaceAll('fdir@6.5.0', 'fdir@6.5.1').replaceAll('fdir: 6.5.0(', 'fdir: 6.5.1(')
+      .replace(/(fdir@6\.5\.1:\n {4}resolution: \{integrity: )sha512-[^}]+\}/u, `$1${integrity}}`);
+    const fdir = lockedTree(changed, treeRoots()).find((e) => e.name === 'fdir');
+    expect(fdir).toEqual({ name: 'fdir', version: '6.5.1', integrity });
+  });
+
+  const small = (body: string): string => `---\nlockfileVersion: '9.0'\n\n${body}`;
+  const roots = new Map([['packages/x', { a: '1.0.0' }]]);
+  const integrity = (c: string): string => `sha512-${c.repeat(86)}==`;
+
+  test('refuses two versions of one name, which a flat tree cannot carry', () => {
+    const text = small(`importers:\n\n  packages/x:\n    dependencies:\n      a:\n        specifier: 1.0.0\n        version: 1.0.0\n\npackages:\n\n  a@1.0.0:\n    resolution: {integrity: ${integrity('A')}}\n\n  b@1.0.0:\n    resolution: {integrity: ${integrity('B')}}\n\n  b@2.0.0:\n    resolution: {integrity: ${integrity('C')}}\n\n  c@1.0.0:\n    resolution: {integrity: ${integrity('D')}}\n\nsnapshots:\n\n  a@1.0.0:\n    dependencies:\n      b: 1.0.0\n      c: 1.0.0\n\n  b@1.0.0: {}\n\n  b@2.0.0: {}\n\n  c@1.0.0:\n    dependencies:\n      b: 2.0.0\n`);
+    expect(() => lockedTree(text, roots)).toThrow(/holds b at 1\.0\.0 and at 2\.0\.0/u);
+  });
+
+  test('refuses a lockfile out of step with a manifest', () => {
+    const text = small(`importers:\n\n  packages/x:\n    dependencies:\n      a:\n        specifier: 1.0.1\n        version: 1.0.1\n\npackages:\n\nsnapshots:\n`);
+    expect(() => lockedTree(text, roots)).toThrow(/depends on a at 1\.0\.0, and pnpm-lock\.yaml holds 1\.0\.1/u);
+  });
+
+  test('refuses an entry with no SHA-512 integrity, naming it', () => {
+    const text = small(`importers:\n\n  packages/x:\n    dependencies:\n      a:\n        specifier: 1.0.0\n        version: 1.0.0\n\npackages:\n\n  a@1.0.0:\n    resolution: {integrity: sha1-abc}\n\nsnapshots:\n\n  a@1.0.0: {}\n`);
+    expect(() => lockedTree(text, roots)).toThrow(/no SHA-512 integrity alone for a@1\.0\.0/u);
+  });
+
+  test('refuses an entry the registry did not resolve, naming it', () => {
+    const text = small(`importers:\n\n  packages/x:\n    dependencies:\n      a:\n        specifier: 1.0.0\n        version: 1.0.0\n\npackages:\n\n  a@1.0.0:\n    resolution: {integrity: ${integrity('A')}}\n\nsnapshots:\n\n  a@1.0.0:\n    dependencies:\n      b: link:../b\n`);
+    expect(() => lockedTree(text, roots)).toThrow(/reaches b at "link:\.\.\/b", which is not a registry version/u);
+  });
+
+  test('refuses YAML the reader does not know, rather than guessing', () => {
+    expect(() => readLockfile(`a: |\n  text\n`)).toThrow(/YAML this reader does not know/u);
+    expect(() => readLockfile(`a: 1\na: 2\n`)).toThrow(/repeats the key a/u);
+  });
+});
+
+/** A registry tarball of `name@version` holding these files beside its manifest, and its SHA-512 integrity. */
+function tarball(name: string, version: string, files: Record<string, string> = {}): { file: string; entry: LockedEntry } {
+  const dir = fresh();
+  mkdirSync(join(dir, 'src', 'package'), { recursive: true });
+  writeFileSync(join(dir, 'src', 'package', 'package.json'), JSON.stringify({ name, version, main: 'index.js', ...(files['deps.json'] === undefined ? {} : { dependencies: JSON.parse(files['deps.json']) as unknown }) }));
+  writeFileSync(join(dir, 'src', 'package', 'index.js'), `module.exports = ${JSON.stringify(name)};\n`);
+  for (const [file, body] of Object.entries(files)) if (file !== 'deps.json') writeFileSync(join(dir, 'src', 'package', file), body);
+  run('tar', ['-czf', 'made.tgz', '-C', 'src', 'package'], dir);
+  const file = join(dir, 'made.tgz');
+  return { file, entry: { name, version, integrity: `sha512-${createHash('sha512').update(readFileSync(file)).digest('base64')}` } };
+}
+
+describe('verifiedEntry', () => {
+  test('unpacks a tarball whose SHA-512 is the lockfile\'s integrity', () => {
+    const { file, entry } = tarball('a', '1.0.0');
+    const fetched = verifiedEntry(entry, file, join(fresh(), 'unpacked'));
+    expect([...fetched.files.keys()].sort()).toEqual(['index.js', 'package.json']);
+  });
+
+  test('refuses a tarball whose SHA-512 is not the lockfile\'s integrity, naming the package', () => {
+    const { file, entry } = tarball('a', '1.0.0');
+    const other = tarball('a', '1.0.0', { 'extra.js': 'x' });
+    expect(() => verifiedEntry({ ...entry, integrity: other.entry.integrity }, file, join(fresh(), 'unpacked'))).toThrow(/fetched for a@1\.0\.0 has the integrity sha512-.*, and pnpm-lock\.yaml holds sha512-/u);
+  });
+
+  test('refuses a tarball that names another package than the entry', () => {
+    const { file, entry } = tarball('a', '1.0.1');
+    expect(() => verifiedEntry({ ...entry, version: '1.0.0' }, file, join(fresh(), 'unpacked'))).toThrow(/for a@1\.0\.0 names a@1\.0\.1/u);
+  });
+});
+
+/** The fetched tree of `a`, `@s/b` (which depends on `a`), staged into a one package that also carries a workspace package. */
+function staged(): { packageDir: string; tree: Map<string, FetchedEntry> } {
+  const a = tarball('a', '1.0.0');
+  const b = tarball('@s/b', '2.0.0', { 'deps.json': '{"a":"^1.0.0"}' });
+  const files = new Map([['a', a.file], ['@s/b', b.file]]);
+  const tree = fetchTree([a.entry, b.entry], fresh(), (name, _version, dir) => {
+    const from = files.get(name);
+    if (from === undefined) throw new Error(`no tarball for ${name}`);
+    cpSync(from, join(dir, 'x.tgz'));
+    return join(dir, 'x.tgz');
+  });
+  const packageDir = join(fresh(), 'package');
+  mkdirSync(join(packageDir, 'dist', 'node_modules', `${SCOPE}api`), { recursive: true });
+  writeFileSync(join(packageDir, 'dist', 'node_modules', `${SCOPE}api`, 'package.json'), JSON.stringify({ name: `${SCOPE}api`, version: '5.0.0', dependencies: { a: '1.0.0', '@s/b': '2.0.0' } }));
+  carryTree(packageDir, tree);
+  return { packageDir, tree };
+}
+
+describe('assertCarriedTree', () => {
+  test('passes the tree as carried, and reports it', () => {
+    const { packageDir, tree } = staged();
+    expect(assertCarriedTree(packageDir, tree, SCOPE).map((e) => `${e.name}@${e.version}`)).toEqual(['@s/b@2.0.0', 'a@1.0.0']);
+  });
+
+  test('refuses an entry at another version, naming it', () => {
+    const { packageDir, tree } = staged();
+    writeFileSync(join(packageDir, 'dist', 'node_modules', 'a', 'package.json'), JSON.stringify({ name: 'a', version: '1.0.1', main: 'index.js' }));
+    expect(() => assertCarriedTree(packageDir, tree, SCOPE)).toThrow(/carries a at "1\.0\.1", and pnpm-lock\.yaml holds 1\.0\.0/u);
+  });
+
+  test('refuses an entry whose files are not the tarball the integrity names, naming it', () => {
+    const { packageDir, tree } = staged();
+    writeFileSync(join(packageDir, 'dist', 'node_modules', '@s', 'b', 'index.js'), 'module.exports = "changed";\n');
+    expect(() => assertCarriedTree(packageDir, tree, SCOPE)).toThrow(/carries @s\/b@2\.0\.0 with files other than the tarball .* 1 changed \(index\.js\)/u);
+  });
+
+  test('refuses a tree that leaves out an entry the lockfile reaches, naming it', () => {
+    const { packageDir, tree } = staged();
+    rmSync(join(packageDir, 'dist', 'node_modules', 'a'), { recursive: true });
+    expect(() => assertCarriedTree(packageDir, tree, SCOPE)).toThrow(/leaves out a@1\.0\.0/u);
+  });
+
+  test('refuses a package the lockfile does not reach, naming it', () => {
+    const { packageDir, tree } = staged();
+    mkdirSync(join(packageDir, 'dist', 'node_modules', 'left-pad'));
+    expect(() => assertCarriedTree(packageDir, tree, SCOPE)).toThrow(/carries left-pad, which pnpm-lock\.yaml does not reach/u);
+  });
+
+  test('refuses to carry onto a package already there', () => {
+    const { packageDir, tree } = staged();
+    expect(() => { carryTree(packageDir, tree); }).toThrow(/dist\/node_modules\/(a|@s\/b) is already in the one package/u);
+  });
+});
+
+describe('assertInstalledTree', () => {
+  function installed(): { install: string; tree: Map<string, FetchedEntry> } {
+    const { packageDir, tree } = staged();
+    const install = fresh();
+    mkdirSync(join(install, 'node_modules', '.bin'), { recursive: true });
+    writeFileSync(join(install, 'node_modules', '.package-lock.json'), '{}');
+    cpSync(packageDir, join(install, 'node_modules', 'one'), { recursive: true });
+    return { install, tree };
+  }
+
+  test('passes an install that holds the one package and its tree, each dependency resolving to the carried copy', () => {
+    const { install, tree } = installed();
+    expect(assertInstalledTree(install, 'one', tree, SCOPE)).toHaveLength(2);
+  });
+
+  test('refuses a package installed beside the one package, naming it', () => {
+    const { install, tree } = installed();
+    mkdirSync(join(install, 'node_modules', 'a'));
+    expect(() => assertInstalledTree(install, 'one', tree, SCOPE)).toThrow(/holds a beside one/u);
+  });
+
+  test('refuses a carried package whose dependency resolves past the copy carried beside it', () => {
+    const { install, tree } = installed();
+    // The workspace package now holds its own copy of `a`, which Node finds first, and which is not the tree's.
+    const carried = join(install, 'node_modules', 'one', 'dist', 'node_modules');
+    cpSync(join(carried, 'a'), join(carried, `${SCOPE}api`, 'node_modules', 'a'), { recursive: true });
+    expect(() => assertInstalledTree(install, 'one', tree, SCOPE)).toThrow(new RegExp(`${SCOPE}api, carried in the one package, resolves a to .*, not to the copy carried beside it`, 'u'));
+  });
+});
+
+=== BUNDLE END === cfaa34678d2b860fd55ed62d897be63b
