@@ -124,8 +124,23 @@ export interface SecurityScanner {
   invocation(config: string): readonly [string, ...string[]];
   /** The exit codes of a scan that ran to its end, findings or none. Any other exit is not a report. */
   readonly completed: readonly number[];
-  /** The findings `stdout` reports, or undefined when it is not a whole report: never an empty list for a report it could not read (I5). */
+  /**
+   * The findings `stdout` reports, or undefined when it is not a whole
+   * report: never an empty list for a report it could not read (I5). Where
+   * `matches` is declared each finding's `column` is null here, and the
+   * runtime gives it once it has found the place (R119).
+   */
   parse(stdout: string): Finding[] | undefined;
+  /**
+   * What each finding matched and where the report puts it, for the runtime
+   * to find the place in the bytes the scanner read (R119), or undefined
+   * when it is not a whole report; null for a scanner whose report already
+   * counts a finding's column from the start of its line in the file. The
+   * scanner reads a file `proof.read` bytes at a time and knows no more of
+   * a line than the read it is in, so its own column says where a finding is
+   * only together with which read it was in, which its report does not say.
+   */
+  readonly matches: ((stdout: string) => ReportedMatch[] | undefined) | null;
   /**
    * Each secret `stdout` reports, with its value, or undefined when it is
    * not a whole report (R41). The runtime holds the value in memory to
@@ -134,6 +149,26 @@ export interface SecurityScanner {
    * names redacted, and the runtime refuses to record one on its word (I5).
    */
   secrets?(stdout: string): ScannedSecret[] | undefined;
+}
+
+/**
+ * One match a secret scanner reports, before the runtime has found its place
+ * (R119). It holds the secret's value: the runtime looks for it in the bytes
+ * that were scanned, and never stores it.
+ */
+export interface ReportedMatch {
+  /** The finding `parse` makes of it. */
+  readonly finding: Finding;
+  /** The file it is in, as the scanned tree names it: `finding.location.path` before any secret in the name was replaced. */
+  readonly file: string;
+  /** The text the rule matched, without the newlines it began or ended with. A byte that is not UTF-8 is U+FFFD in it, one for each byte. */
+  readonly text: string;
+  /** The secret in `text`. */
+  readonly secret: string;
+  /** Bytes from the start of the scanner's read to the match, for a line that began in an earlier read or at the read's first byte. */
+  readonly fromRead: number;
+  /** Bytes from the start of the match's line to the match, for a line that began after the read's first byte; -1 for a match that begins on the newline before the line. */
+  readonly fromLine: number;
 }
 
 /** One secret a scanner matched: its value, and the fingerprint a record holds in its place. */
@@ -295,26 +330,51 @@ export function staticFingerprint(rule: string, path: string, lines: string): st
  * `StartLine`, and the unredacted `Secret`. A file's name is the agent's to
  * choose, so every secret the report holds is replaced in every path by its
  * fingerprint, and a credential named in a path never leaves with it (codex-4).
+ * No finding has its place yet: gitleaks' column is counted inside one of its
+ * reads, and the runtime finds the place from it (`gitleaksMatches`, R119).
  */
 export function parseGitleaksReport(stdout: string): Finding[] | undefined {
+  return gitleaksMatches(stdout)?.map((m) => m.finding);
+}
+
+/**
+ * What a gitleaks report says of each match (R119). Its `StartColumn` is
+ * where the rule's whole match starts, not the secret in it, in bytes. As run
+ * on the pinned image, it counts from 1 at the read's first byte on the
+ * read's first line, and from 1 at the newline before the line on every later
+ * one, so there it is one more than the place on the line
+ * (`detect/location.go` at v8.21.2).
+ */
+export function gitleaksMatches(stdout: string): ReportedMatch[] | undefined {
   const found = gitleaksEntries(stdout);
   if (found === undefined) return undefined;
   const redact = (path: string): string => found.reduce((p, f) => p.split(f.secret).join(`[redacted:${f.fingerprint}]`), path);
-  return found.map((f) => ({ rule: f.rule, location: { path: redact(treeRelative(f.file)), line: f.line }, fingerprint: f.fingerprint }));
+  return found.map((f) => {
+    const file = treeRelative(f.file);
+    return {
+      finding: { rule: f.rule, location: { path: redact(file), line: f.line, column: null }, fingerprint: f.fingerprint },
+      file, text: f.text, secret: f.secret, fromRead: f.column - 1, fromLine: f.column - 2,
+    };
+  });
+}
+
+/** A number a report counts from 1. */
+function isPlace(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1;
 }
 
 /** Each entry of a gitleaks report, or undefined when any is not one. */
-function gitleaksEntries(stdout: string): Array<{ rule: string; file: string; line: number; secret: string; fingerprint: string }> | undefined {
+function gitleaksEntries(stdout: string): Array<{ rule: string; file: string; line: number; column: number; text: string; secret: string; fingerprint: string }> | undefined {
   const report = parseJson(stdout);
   if (!Array.isArray(report)) return undefined;
-  const found: Array<{ rule: string; file: string; line: number; secret: string; fingerprint: string }> = [];
+  const found: Array<{ rule: string; file: string; line: number; column: number; text: string; secret: string; fingerprint: string }> = [];
   for (const entry of report) {
     if (!isRecord(entry)) return undefined;
-    const { RuleID: rule, File: file, StartLine: line, Secret: secret } = entry;
-    if (typeof rule !== 'string' || typeof file !== 'string' || typeof line !== 'number' || typeof secret !== 'string') return undefined;
+    const { RuleID: rule, File: file, StartLine: line, StartColumn: column, Match: text, Secret: secret } = entry;
+    if (typeof rule !== 'string' || typeof file !== 'string' || !isPlace(line) || !isPlace(column) || typeof text !== 'string' || typeof secret !== 'string') return undefined;
     // A redacted report has nothing to fingerprint, and every secret in it would collide.
     if (secret === '' || secret === 'REDACTED') return undefined;
-    found.push({ rule, file, line, secret, fingerprint: secretFingerprint(rule, secret) });
+    found.push({ rule, file, line, column, text, secret, fingerprint: secretFingerprint(rule, secret) });
   }
   return found;
 }
@@ -330,7 +390,9 @@ export function gitleaksSecrets(stdout: string): ScannedSecret[] | undefined {
 
 /**
  * Semgrep's JSON report. A scan that reports an error skipped what the error
- * names, so it is not a whole report and none of it is read (I5).
+ * names, so it is not a whole report and none of it is read (I5). Semgrep
+ * counts a column in bytes from 1 at the start of the line in the file, as a
+ * finding's place is counted (run on the pinned image for R119).
  */
 export function parseSemgrepReport(stdout: string): Finding[] | undefined {
   const report = parseJson(stdout);
@@ -340,13 +402,13 @@ export function parseSemgrepReport(stdout: string): Finding[] | undefined {
   for (const entry of report.results) {
     if (!isRecord(entry) || !isRecord(entry.start) || !isRecord(entry.extra)) return undefined;
     const { check_id: rule, path } = entry;
-    const { line } = entry.start;
+    const { line, col: column } = entry.start;
     const { lines } = entry.extra;
-    if (typeof rule !== 'string' || typeof path !== 'string' || typeof line !== 'number' || typeof lines !== 'string') return undefined;
+    if (typeof rule !== 'string' || typeof path !== 'string' || !isPlace(line) || !isPlace(column) || typeof lines !== 'string') return undefined;
     // Semgrep withholds the matched code from a scan with no login; such a report cannot be fingerprinted.
     if (lines === 'requires login') return undefined;
     const relative = treeRelative(path);
-    findings.push({ rule, location: { path: relative, line }, fingerprint: staticFingerprint(rule, relative, lines) });
+    findings.push({ rule, location: { path: relative, line, column }, fingerprint: staticFingerprint(rule, relative, lines) });
   }
   return findings;
 }
@@ -553,6 +615,7 @@ export const SECRET_SCANNER: SecurityScanner = {
   ],
   completed: [0],
   parse: parseGitleaksReport,
+  matches: gitleaksMatches,
   secrets: gitleaksSecrets,
 };
 
@@ -587,6 +650,7 @@ export const STATIC_ANALYSIS_SCANNER: SecurityScanner = {
   ],
   completed: [0],
   parse: parseSemgrepReport,
+  matches: null,
 };
 
 /** Each declared marker on a line, matched case-insensitively. */
