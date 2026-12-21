@@ -82,7 +82,7 @@ const HELD_TO_ITS_LANGUAGE = runtime({
         script: { ...node, 'bin/cli': NODE_SCRIPT },
         // R85 review, codex-2, gemini-4 and gemini-5: each is run by its first line, and the pinned Semgrep reads each under a JavaScript rule.
         // R51: a Go module, whose .go file only a Go rule reads.
-        go: { 'go.mod': 'module example.com/g\n\ngo 1.24\n', 'cmd/main.go': GO_SHELL },
+        go: { 'go.mod': 'module example.com/g\n\ngo 1.24\n', 'cmd/main.go': GO_SHELL, 'web/app.js': 'console.log(1);\n' },
         named: { ...node, 'bin/task': NODE_SCRIPT.replace('env node', 'env -S -u FOO node'), 'data/payload.dat': NODE_SCRIPT },
       };
       const roots = new Map<string, string>();
@@ -113,7 +113,8 @@ const HELD_TO_ITS_LANGUAGE = runtime({
         ['rules for Node.js over the same tree', 'script', NODE_LANGUAGES, { found: ['bin/cli', 'src/app.ts'] }],
         ['rules for TypeScript over a tree holding a script named through env -u and one with an unknown extension', 'named', TYPESCRIPT, { unread: 'bin/task' }],
         ['rules for Node.js over the same tree', 'named', NODE_LANGUAGES, { found: ['bin/task', 'data/payload.dat', 'src/app.ts'] }],
-        ['rules for Node.js over a Go module', 'go', NODE_LANGUAGES, { unread: 'cmd/main.go' }],
+        // The script beside it is read, so the refusal is one of a scan that read part of the tree (R51).
+        ['rules for Node.js over a Go module that also holds a script', 'go', NODE_LANGUAGES, { unread: 'cmd/main.go' }],
         ["init's rules over the same module", 'go', initRules, { found: ['cmd/main.go'] }],
       ];
       for (const [index, [label, tree, pinned, expected]] of cases.entries()) {
@@ -270,15 +271,17 @@ const HELD_WHERE_EVERY_SCAN_RUNS = runtime({
     }
     if (atVerify.task === 'passed') throw new Error('I5: a task whose static analysis left its .py script unread passed');
 
-    // #345: a task picks its own file names, and the default rules skip this one.
-    const inGoSum = await lineOverRealScanners('r85-verify-secret-', node, { 'go.sum': TOKEN_LINE }, { secret: null, rules: JAVASCRIPT });
+    // #345: a task picks its own file names, and the default rules skip this one. A go.sum at the root
+    // beside package-lock.json is a second lockfile the install refuses to choose between (R51), so the
+    // file sits a directory down, where the default rules skip it all the same.
+    const inGoSum = await lineOverRealScanners('r85-verify-secret-', node, { 'tools/go.sum': TOKEN_LINE }, { secret: null, rules: JAVASCRIPT });
     if (inGoSum.base.size !== 0 || inGoSum.verify.some((iteration) => iteration.size !== 0)) {
       throw new Error(`I5: a change that writes a token into go.sum left a check unstarted: ${JSON.stringify([[...inGoSum.base], inGoSum.verify.map((iteration) => [...iteration])])}`);
     }
     if (inGoSum.task === 'passed') throw new Error('I5: a task that wrote a token into a file named go.sum passed');
-    if (!inGoSum.stored.includes('"path":"go.sum"')) throw new Error('I5: the token a change wrote into go.sum is reported at no finding of that path');
+    if (!inGoSum.stored.includes('"path":"tools/go.sum"')) throw new Error('I5: the token a change wrote into go.sum is reported at no finding of that path');
 
-    const control = await lineOverRealScanners('r85-control-', node, { 'go.sum': 'example.com/x v1.0.0 h1:placeholder=\n' }, { secret: null, rules: JAVASCRIPT });
+    const control = await lineOverRealScanners('r85-control-', node, { 'tools/go.sum': 'example.com/x v1.0.0 h1:placeholder=\n' }, { secret: null, rules: JAVASCRIPT });
     if (control.task !== 'passed') throw new Error(`I5 control: a change that writes a go.sum holding no secret left its task ${String(control.task)}: ${JSON.stringify([[...control.base], control.verify.map((iteration) => [...iteration])])}`);
     for (const run of [atBase, baseSecret, atVerify, inGoSum, control]) {
       if (leaks(run.stored)) throw new Error("I5: the seeded secret or a path of the runtime's reached a base record or an evidence bundle");
