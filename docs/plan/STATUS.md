@@ -91,7 +91,7 @@ node scripts/unit-status.ts
 | R48 | Code-scanning alerts as a bug-fix intake source | M3 | R16, R22 | **open** |
 | R49 | The store authenticates its own history | M3 | R13a, R41 | **open** |
 | R50 | A runner the change cannot reach | M3 | R15, R29 | **open** |
-| R51 | Adapter sets after Python | M3 | R29, R47 | **open** |
+| R51 | Adapter sets after Python | M3 | R29, R47 | done |
 | R52 | The driver's CLI is current, and Code Mode is off | M2 | P5, R36a | done |
 | R53 | Harness integrity: the agent CLI by content, the image in evidence | M2 | P5, R26, R9, R52 | done |
 | R54 | The `deep` tier's model, chosen by the benchmark | M2 | R7, R14, P13, R52 | done |
