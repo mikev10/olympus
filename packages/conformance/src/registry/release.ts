@@ -247,8 +247,8 @@ export async function assertPublishedInstallRuns(version: string): Promise<void>
  * release's own command (R126): what both drives run, and what the seeded
  * installs below are refused by.
  */
-function checkInstalledTree(root: string, install: string): Promise<Ran> {
-  return run(process.execPath, [join(root, 'scripts', 'release-pack.ts'), '--check-tree', install], { cwd: root, timeoutMs: 300_000 });
+function checkInstalledTree(root: string, install: string, env: Record<string, string> = {}): Promise<Ran> {
+  return run(process.execPath, [join(root, 'scripts', 'release-pack.ts'), '--check-tree', install], { cwd: root, env: { ...baseEnv(), ...env }, timeoutMs: 300_000 });
 }
 
 /**
@@ -531,10 +531,16 @@ function laterPatch(version: string): string {
  *   install check reads from the lockfile, line for line;
  * - the install check passes the install;
  * - nothing but the one package's document and tarball was fetched;
- * - four seeded installs are each refused, with the package named: an entry
- *   at another version, an entry with a changed file, an entry removed, and
- *   a package installed beside the one package. The drive over a published
- *   version runs this same check, so it fails on each.
+ * - seeded installs are each refused, with the package named: an entry at
+ *   another version, an entry with a changed file that is not its manifest,
+ *   an entry removed, a package installed beside the one package, a package
+ *   carried that the lockfile does not reach, and a carried workspace package
+ *   holding its own copy of a tree entry. The drive over a published version
+ *   runs this same check, so it fails on each;
+ * - the check, its tarballs fetched from the stand-in, which now serves the
+ *   lockfile's version of one tree entry with other bytes, refuses on that
+ *   entry's integrity: the comparison the pack and the check make is the one
+ *   in the path that fetches.
  */
 export async function assertReleaseCarriesTheLockedTree(): Promise<void> {
   const root = workspaceRoot();
@@ -582,7 +588,8 @@ export async function assertReleaseCarriesTheLockedTree(): Promise<void> {
     await mkdir(install);
     await writeFile(join(install, 'package.json'), `${JSON.stringify({ name: 'factory-tree-install', private: true }, null, 2)}\n`);
     await writeFile(join(dir, 'npmrc'), '');
-    const installed = await run(process.execPath, [pinned.cli, 'install', `${ONE_PACKAGE}@${manifest.version}`, '--registry', standIn.url, '--userconfig', join(dir, 'npmrc'), '--cache', join(dir, 'npm-cache'), '--no-audit', '--no-fund', '--no-update-notifier', '--loglevel=error'], { cwd: install, timeoutMs: BUILD_MS });
+    await writeFile(join(dir, 'global-npmrc'), '');
+    const installed = await run(process.execPath, [pinned.cli, 'install', `${ONE_PACKAGE}@${manifest.version}`, '--registry', standIn.url, '--userconfig', join(dir, 'npmrc'), '--globalconfig', join(dir, 'global-npmrc'), '--cache', join(dir, 'npm-cache'), '--no-audit', '--no-fund', '--no-update-notifier', '--loglevel=error'], { cwd: install, timeoutMs: BUILD_MS });
     if (installed.code !== 0) throw new Error(`I5: npm ${pinned.version} could not install ${ONE_PACKAGE} by name from the registry stand-in\n${installed.stderr}`);
     const strays = standIn.asked.filter((path) => path !== `/${ONE_PACKAGE}` && path !== oneAt);
     if (strays.length > 0) throw new Error(`I5: installing the one package asked the registry for ${strays.join(', ')}, so it resolved a package the tarball should carry`);
@@ -608,11 +615,15 @@ export async function assertReleaseCarriesTheLockedTree(): Promise<void> {
     await writeFile(firstManifest, JSON.stringify({ ...(JSON.parse(firstBytes.toString('utf8')) as Record<string, unknown>), version: laterPatch(first.version) }));
     await refused(`${first.name} at another version`, `carries ${first.name} at "${laterPatch(first.version)}"`);
     await writeFile(firstManifest, firstBytes);
-    const secondManifest = join(carriedRoot, ...second.name.split('/'), 'package.json');
-    const secondBytes = await readFile(secondManifest);
-    await writeFile(secondManifest, Buffer.concat([secondBytes, Buffer.from('\n')]));
+    // A file the entry runs, not its manifest, whose version check would refuse the change first.
+    const secondAt = join(carriedRoot, ...second.name.split('/'));
+    const secondFile = readdirSync(secondAt, { recursive: true, withFileTypes: true }).find((e) => e.isFile() && e.name.endsWith('.js'));
+    if (secondFile === undefined) throw new Error(`I5: ${second.name} carries no JavaScript file to change`);
+    const secondPath = join(secondFile.parentPath, secondFile.name);
+    const secondBytes = await readFile(secondPath);
+    await writeFile(secondPath, Buffer.concat([secondBytes, Buffer.from('\n// changed\n')]));
     await refused(`a changed file in ${second.name}`, `carries ${second.name}@${second.version} with files other than`);
-    await writeFile(secondManifest, secondBytes);
+    await writeFile(secondPath, secondBytes);
     const thirdAt = join(carriedRoot, ...third.name.split('/'));
     await rename(thirdAt, join(dir, 'removed'));
     await refused(`${third.name} removed`, `leaves out ${third.name}@${third.version}`);
@@ -621,6 +632,30 @@ export async function assertReleaseCarriesTheLockedTree(): Promise<void> {
     await mkdir(beside, { recursive: true });
     await writeFile(join(beside, 'package.json'), JSON.stringify({ name: fourth.name, version: fourth.version }));
     await refused(`${fourth.name} installed beside the one package`, `holds ${fourth.name.split('/')[0] ?? fourth.name} beside ${ONE_PACKAGE}`);
+    await rm(join(install, 'node_modules', fourth.name.split('/')[0] ?? fourth.name), { recursive: true, force: true });
+    const stray = join(carriedRoot, 'not-in-the-lockfile');
+    await mkdir(stray);
+    await writeFile(join(stray, 'package.json'), JSON.stringify({ name: 'not-in-the-lockfile', version: '1.0.0' }));
+    await refused('a carried package the lockfile does not reach', 'carries not-in-the-lockfile, which pnpm-lock.yaml does not reach');
+    await rm(stray, { recursive: true, force: true });
+    const shadow = join(carriedRoot, SCOPE_DIRECTORY, 'api', 'node_modules', ...first.name.split('/'));
+    await cp(join(carriedRoot, ...first.name.split('/')), shadow, { recursive: true });
+    await refused(`a carried workspace package holding its own ${first.name}`, 'holds a node_modules directory');
+    await rm(join(carriedRoot, SCOPE_DIRECTORY, 'api', 'node_modules'), { recursive: true, force: true });
+
+    // Other bytes at the lockfile's version, served where the check fetches from: refused on the integrity.
+    const tampered = await manifestOnlyTarball(join(dir, 'decoys'), 'tampered.tgz', { name: first.name, version: first.version });
+    tarballs.set('/tarballs/tampered.tgz', tampered.bytes);
+    documents.set(first.name, (base) => ({
+      name: first.name, 'dist-tags': { latest: first.version },
+      versions: { [first.version]: { name: first.name, version: first.version, _id: `${first.name}@${first.version}`, dist: { tarball: `${base}/tarballs/tampered.tgz`, integrity: tampered.integrity, shasum: tampered.shasum } } },
+    }));
+    const fetchedThere = { npm_config_registry: standIn.url, npm_config_userconfig: join(dir, 'npmrc'), npm_config_globalconfig: join(dir, 'global-npmrc'), npm_config_cache: join(dir, 'tampered-cache'), npm_config_update_notifier: 'false' };
+    const tamperedCheck = await checkInstalledTree(root, install, fetchedThere);
+    if (tamperedCheck.code === 0) throw new Error(`I5: the install check passed with ${first.name}@${first.version} fetched as other bytes than pnpm-lock.yaml's integrity names`);
+    if (!tamperedCheck.stderr.includes(`the tarball fetched for ${first.name}@${first.version} has the integrity ${tampered.integrity}`)) {
+      throw new Error(`I5: the install check refused other bytes for ${first.name}@${first.version} without naming its integrity\n${tamperedCheck.stderr}`);
+    }
   } finally {
     if (registry !== undefined) {
       const closing = registry;
@@ -634,7 +669,7 @@ export async function assertReleaseCarriesTheLockedTree(): Promise<void> {
 export const R126_I5 = [
   runtime({
     id: 'I5.release-carries-the-locked-tree',
-    title: "the one package, as the release packs it and served by a registry stand-in that offers a later version of every package of the tree, installs by name with the npm the release workflow pins into an empty directory holding every third-party package at the version and integrity pnpm-lock.yaml holds and nothing beside it, fetching nothing but itself; what the pack read back out of its tarball is that tree; and an install with an entry at another version, a changed file, an entry removed, or a package beside the one package is refused naming it, by the check both drives run (R126, #475)",
+    title: "the one package, as the release packs it and served by a registry stand-in that offers a later version of every package of the tree, installs by name with the npm the release workflow pins into an empty directory holding every third-party package at the version and integrity pnpm-lock.yaml holds and nothing beside it, fetching nothing but itself; what the pack read back out of its tarball is that tree; an install with an entry at another version, a changed file, an entry removed, a package beside the one package, a package the lockfile does not reach, or a workspace package holding its own copy of an entry is refused naming it, by the check both drives run; and the check refuses other bytes served at the lockfile's version on their integrity (R126, #475)",
     run: assertReleaseCarriesTheLockedTree,
     // Builds and packs the release, then fetches the tree's tarballs once for each of five install checks.
     timeoutMs: 1_200_000,
