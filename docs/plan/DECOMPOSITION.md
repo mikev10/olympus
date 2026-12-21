@@ -669,7 +669,7 @@ order between them is settled before any of them is picked up.
 | R68 | Instruction files loaded during tool use are covered ([#206](https://github.com/mikev10/olympus/issues/206)) | M2 | R24, R38, R52 | — |
 | R69 | A Python build runs its tests in its own sandbox ([#241](https://github.com/mikev10/olympus/issues/241)) | M2 | R29, R57 | — |
 | R70 | The benchmark can tell two critics apart, and a real model builds ([#227](https://github.com/mikev10/olympus/issues/227), [#223](https://github.com/mikev10/olympus/issues/223), [#73](https://github.com/mikev10/olympus/issues/73)) | M2 | R7, R19, R54 | `docs/plan/R70-benchmark-critics.md` |
-| R71 | A committed benchmark result is bound to the run that produced it ([#228](https://github.com/mikev10/olympus/issues/228)) | M2 | R7, R38, R54 | — |
+| R71 | A committed benchmark result is bound to the run that produced it ([#228](https://github.com/mikev10/olympus/issues/228)) | M2 | R7, R38, R54 | `docs/plan/R71-result-binding.md` |
 | R72 | The Codex driver's tiers, chosen by the benchmark ([#236](https://github.com/mikev10/olympus/issues/236)) | M2 | P13, R7, R14, R26, R70 | — |
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14 | — |
 | R74 | A run can start from a spec a person already approved ([#182](https://github.com/mikev10/olympus/issues/182)) | M3 | R11, R19 | — |
@@ -4608,6 +4608,24 @@ change and must be declared in scope if taken.
 the maintainer sets.
 
 ### R71 — A committed benchmark result is bound to the run that produced it
+
+**Spec:** `docs/plan/R71-result-binding.md` (A-R71-01, drafted on 2026-12-21),
+which holds what the code and GitHub's records hold, the deliverables, the
+tests that prove them, the out-of-scope list and the done-when. Read against
+the code as it stood on that date, the spec has a model-tier result state
+the tier and the per-call limit it ran under and name the workflow run that
+wrote it, has `compareRuns` refuse two results that ran under different
+settings, and has each paid job record the bytes it wrote in an annotation
+on the job, which is the record R108 used for the registry's reports. A job
+the gate needs holds every result a change adds or changes to that record,
+and to a run whose commit is in the pull request's history. The four
+model-tier results committed before the unit are named by their SHA-256 and
+held to those bytes. The second line below, the caps enforced by code the
+pull request cannot change, has been R86's first deliverable since
+D-A-BL-11; the spec builds no cap and says so. What the spec does not build
+is a record that outlasts GitHub's own: a result is held when it enters
+`v2`, and a signed attestation of its bytes is left as a question for the
+maintainer.
 
 Issue [#228](https://github.com/mikev10/olympus/issues/228). From R54's review. Nothing ties a committed result file to
 the workflow run that wrote it, and the spending caps are enforced by the
