@@ -11,6 +11,8 @@ import { dirname, join } from 'node:path';
 import type { CheckSpec } from '@olympus-ai/integrity';
 import type { SandboxHandle } from '@olympus-ai/sandbox';
 import { runtime } from '../kit/assert.js';
+import { withProvider } from './local-sandbox.js';
+import { commitAll, scanOptions, writeFiles } from './readiness.js';
 import type { LocalAssertion } from '../kit/types.js';
 
 const adapters = async () => import('@olympus-ai/adapters');
@@ -79,7 +81,7 @@ export const GO_START_IS_NOT_REDIRECTED: LocalAssertion = runtime({
         },
       };
       const check: CheckSpec = { id: 'unit', kind: 'unit', required: true, timeoutMs: 10_000 };
-      await execCheck(sandbox as never, 'handle' as unknown as SandboxHandle, check, runner, { env: { NODE_OPTIONS: '--preload' } }, base);
+      await execCheck(sandbox, 'handle' as never, check, runner, { env: { NODE_OPTIONS: '--preload' } }, base);
       const env = seen[0] ?? {};
       const pinned = { GOFLAGS: '-mod=readonly', GOWORK: 'off', GOTOOLCHAIN: 'local', GOENV: 'off', GOPROXY: 'off', GOSUMDB: 'off', CGO_ENABLED: '0', GOMODCACHE: '/workspace/.gomodcache', NODE_OPTIONS: '--preload' };
       for (const [name, value] of Object.entries(pinned)) {
@@ -168,6 +170,36 @@ export const GO_INIT_SETUP: LocalAssertion = runtime({
   },
 });
 
+export const GO_READINESS_CLEARS_L0: LocalAssertion = runtime({
+  id: 'I5.go-readiness-scan-clears-l0',
+  title:
+    "a readiness scan of a Go repository with a go.mod, an empty go.sum and a passing test answers the pinned-manifest, install, build, suite, coverage, adapter, enumeration and tamper probes supported, each run in the Go image over the module cache the install wrote, and derives a ceiling above L0 held by a named probe; the same repository with no go.sum has its pinned-manifest probe absent, naming go.sum (R51, needs Docker)",
+  timeoutMs: 900_000,
+  run: async () => {
+    const { scan } = await import('@olympus-ai/readiness');
+    const { GO_PROXY_REGISTRIES } = await adapters();
+    for (const sum of [true, false]) {
+      await withProvider('conformance-r51-readiness-', async (provider, dirs) => {
+        const { 'go.sum': _sum, ...unsummed } = GO_BASE;
+        await writeFiles(dirs.readable, { ...(sum ? GO_BASE : unsummed), 'AGENTS.md': '# Agents\n' });
+        await commitAll(dirs.readable);
+        const report = await scan({ ...(await scanOptions(provider, dirs.readable)), registries: GO_PROXY_REGISTRIES, protectedPaths: ['go.mod'] });
+        const probe = (id: string) => report.probes.find((p) => p.probe === id);
+        if (!sum) {
+          const pinned = probe('build.pinned-manifest');
+          if (pinned?.outcome !== 'absent' || !pinned.detail.includes('go.sum')) throw new Error(`I5: a go.mod with no go.sum was answered ${pinned?.outcome ?? 'missing'}: ${pinned?.detail ?? ''}`);
+          return;
+        }
+        for (const id of ['build.pinned-manifest', 'build.install', 'build.clean', 'testing.adapter', 'testing.enumerate', 'testing.tamper-analysis', 'testing.green-at-base', 'testing.coverage']) {
+          if (probe(id)?.outcome !== 'supported') throw new Error(`I5: over a Go repository ${id} was ${probe(id)?.outcome ?? 'missing'}: ${probe(id)?.detail ?? ''}`);
+        }
+        const { ceiling } = report;
+        if (ceiling.level < 1) throw new Error(`I5: a Go repository derived ${JSON.stringify(ceiling)}, not a ceiling above L0`);
+      });
+    }
+  },
+});
+
 export const R51_I3: readonly LocalAssertion[] = [GO_LEFT_OUT_AND_TEST_MAIN_ARE_FINDINGS];
 export const R51_I4: readonly LocalAssertion[] = [GO_INIT_SETUP];
-export const R51_I5: readonly LocalAssertion[] = [GO_START_IS_NOT_REDIRECTED];
+export const R51_I5: readonly LocalAssertion[] = [GO_START_IS_NOT_REDIRECTED, GO_READINESS_CLEARS_L0];

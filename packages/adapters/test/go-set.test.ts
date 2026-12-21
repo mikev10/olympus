@@ -255,3 +255,11 @@ describe('the reporter', () => {
     expect(await reporter?.outcomes(report, ['a/a_test.go'], root)).toEqual([{ path: 'a/a_test.go', outcome: 'passed' }]);
   });
 });
+
+describe('an install the toolchain refused (run 11)', () => {
+  test('a hash that did not match names the module and both hashes', () => {
+    const output = 'go: downloading github.com/google/go-cmp v0.6.0\nverifying github.com/google/go-cmp@v0.6.0: checksum mismatch\n\tdownloaded: h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=\n\tgo.sum:     h1:AAAAxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=\n\nSECURITY ERROR\nThis download does NOT match an earlier download recorded in go.sum.\n';
+    expect(GO_INSTALLER.failure(output)).toBe('github.com/google/go-cmp@v0.6.0 downloaded with hash h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=, and go.sum records h1:AAAAxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=');
+    expect(GO_INSTALLER.failure('SECURITY ERROR\n')).toBe('a module failed the hash go.sum records');
+  });
+});

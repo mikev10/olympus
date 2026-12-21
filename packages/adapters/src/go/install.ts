@@ -215,13 +215,20 @@ function dependsOnTree(key: string, text: string, local: ReadonlySet<string>): s
   return hit === undefined ? null : `the install wrote ${key}, which requires ${hit}, and go.mod replaces ${hit} with a directory of the tree, so the dependency would be built against code no hash covers`;
 }
 
+const MISMATCH = /verifying (\S+?): checksum mismatch\s+downloaded:\s+(h1:\S+)\s+go\.sum:\s+(h1:\S+)/u;
 const HASH_FAILED = /SECURITY ERROR|checksum mismatch/u;
 const NEWER_GO = /requires go >= ([0-9.]+)/u;
 const NO_MODULE = /go\.mod file not found|cannot find main module/u;
 const UNREACHABLE = /dial tcp|proxyconnect|connection refused|no such host|i\/o timeout|TLS handshake|\b40[37]\b|Forbidden|server misbehaving/u;
 
 function failure(output: string): string | null {
-  if (HASH_FAILED.test(output)) return 'a module failed the hash go.sum records';
+  if (HASH_FAILED.test(output)) {
+    // The toolchain names the module and both hashes (run 11); where it does not, the refusal still stands.
+    const named = MISMATCH.exec(output);
+    return named === null
+      ? 'a module failed the hash go.sum records'
+      : `${named[1] ?? ''} downloaded with hash ${named[2] ?? ''}, and go.sum records ${named[3] ?? ''}`;
+  }
   const newer = NEWER_GO.exec(output);
   if (newer !== null) return `go.mod asks for go ${newer[1] ?? ''}, newer than the install image's go ${GO_RELEASE}`;
   if (NO_MODULE.test(output)) return 'the tree holds go.sum and no go.mod';

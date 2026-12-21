@@ -26,6 +26,7 @@ import { R43_I3 } from './readiness-install.js';
 import { R57_I3 } from './builder-run.js';
 import { R29_I3, R69_I3 } from './stacks.js';
 import { R51_I3 } from './go.js';
+import { R51_GO_DOCKER_I3 } from './go-docker.js';
 import { R20_I3 } from './roles.js';
 import { R23_I3 } from './workspace-instructions.js';
 import { R60_ASSERTIONS } from './derived-drafts.js';
@@ -272,6 +273,7 @@ export const I3: InvariantEntry = {
     // R29: every supported stack's tamper, coverage, and install controls, and a Python run to integrate.
     ...R29_I3,
     ...R51_I3,
+    ...R51_GO_DOCKER_I3,
     ...R69_I3,
     // R34: every check runs over the runtime's install of the verified tree's lockfile.
     ...R34_I3,
