@@ -202,6 +202,46 @@ line is a client of that API and nothing more.
   emulated; a junction links only directories, and a link stored as a file
   would change the hash the locks are taken over.
 
+### Supported stacks
+
+A run's stack is read from the repository: vitest or jest declared in
+`package.json`, pytest pinned by `uv.lock` or a hashed `requirements.txt`,
+or `go test` in a module with a `go.mod` at its root. A repository that
+declares two is refused, naming both.
+
+**Go.** The tests are `go test` with the standard `testing` package, run as
+`go test -json -count=1 -vet=off` in one pinned Go image (go1.27.5), under
+`GOFLAGS=-mod=readonly`, `GOWORK=off`, `GOTOOLCHAIN=local`, `GOPROXY=off`,
+`GOSUMDB=off` and `CGO_ENABLED=0`. The runtime installs `go.sum` with
+`go mod download` from `proxy.golang.org`, the one registry `init` grants,
+and then recomputes the hash of every module it wrote and refuses the
+install unless `go.sum` holds it. A module with no requirement commits an
+empty `go.sum`; a `go.mod` with none is refused. Tests, assertions, skips
+and subtests are read from the source on the host with a pinned grammar,
+and nothing is run there. What Go support does not do:
+
+- A check that names a test file runs its whole package, so it is bound
+  only where it names every test file of that package. Put a new
+  acceptance test in a package of its own.
+- A subtest whose name the source does not spell (`t.Run(fmt.Sprintf(...))`)
+  outside a table the parse can read is refused, as is a test value stored
+  where the parse cannot follow it. Over two public repositories this
+  refused 6 of 57 test files.
+- A `go.work`, a `vendor/` directory, a `go` line newer than go1.27.5, and
+  a `replace` to a directory outside the repository are refused by name.
+- cgo is off in every check: a package that builds only with it fails.
+- A module from a private proxy, or one that needs a checksum host, cannot
+  be installed: neither is granted.
+- No dependency audit covers `go.sum`; the nightly audit names it as a
+  lockfile it does not audit.
+- The builder's image holds no Go toolchain, so a builder cannot run the
+  tests before it finishes; `verify` runs them.
+- The report is the test process's word: a test can print events of its
+  own. The runtime refuses a report that names a test no file declares,
+  repeats one, or lacks one, and names a `TestMain` as a marker, and does
+  no more until the runner runs outside the test process
+  ([#216](https://github.com/mikev10/olympus/issues/216)).
+
 ### Install
 
 v2 is not published to npm yet; `olympus-ai` there is still v1. From a
@@ -566,14 +606,14 @@ line says, and which language that is is not worked out. A tree that already hol
 name a file would be given, in any case, is refused. A refusal names a file
 that was not read.
 
-Source is every `.ts`, `.js` and `.py` file and their variants, wherever it
+Source is every `.ts`, `.js`, `.py` and `.go` file and their variants, wherever it
 is, whatever the extension's case, and whatever manifest the repository
 has. Any other file is source when its first line is `#!` naming `node`,
 `python`, `deno`, `bun`, `ts-node`, `tsx` or `pypy`, directly or through
 `env` (its `-S` in any spelling), whether it has no extension or one such
 as `.dat`. So a
 Node.js repository with a helper `.py` script needs rules that read Python,
-and the rules `init` writes read all three languages. A link named as
+and the rules `init` writes read all four languages. A link named as
 source counts as source, and Semgrep follows no link, so a tree that holds
 one is refused.
 
@@ -610,8 +650,10 @@ factory-host init --base-branch <branch>
 ```
 
 It reads the repository's stack with the same detector a run uses: vitest or
-jest declared in `package.json`, or pytest. A repository with none, or with
-two, is refused, naming what was found. It refuses to overwrite any file that
+jest declared in `package.json`, pytest, or `go test` in a `go.mod`
+([Supported stacks](#supported-stacks)). A repository with none, or with
+two, is refused, naming what was found. For Go the policy grants
+`proxy.golang.org` and protects `go.mod`. It refuses to overwrite any file that
 exists, and then writes nothing at all. It writes:
 
 - in `~/.factory/` (another directory with `--config-dir`), outside the
@@ -834,7 +876,7 @@ not refuse such a commit: it scans it without those directories.
 
 A commit with a lockfile to install that holds a regular file under a name
 its installer writes a tree under (`node_modules` for npm and pnpm, the
-other three for Python), at any depth, is refused by `create` too, naming
+other three for Python, `.gomodcache` for Go), at any depth, is refused by `create` too, naming
 the first five paths and counting the rest: the install cannot place its
 tree where the file is. `readiness` reports
 `build.install` as absent for the same reason, and installs nothing.
