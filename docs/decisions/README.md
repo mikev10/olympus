@@ -104,7 +104,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R44a.md](R44a.md) | R44a: What a drafted check may be judged by |
 | [R44b.md](R44b.md) | R44b: What the critic and the test drafter are told |
 | [R45.md](R45.md) | A-R45-01: what R45 builds, and the contract changes it opens with<br>D-R45-02: this repository's own lockfile is not R45's to install<br>D-R45-03: what was decided while building |
-| [R46.md](R46.md) | A-R46-01: one version for everything published, and a rehearsal before `5.0.0`<br>A-R46-02: one public package, because the scope belongs to someone else<br>A-R46-03: R46 splits into the code and the publish<br>A-R46-04: R46b's settings decide who can publish, and come first |
+| [R46.md](R46.md) | A-R46-01: one version for everything published, and a rehearsal before `5.0.0`<br>A-R46-02: one public package, because the scope belongs to someone else<br>A-R46-03: R46 splits into the code and the publish<br>A-R46-04: R46b's settings decide who can publish, and come first<br>A-R46-05: R46b's documents come before `5.0.0`'s version |
 | [R46a.md](R46a.md) | D-R46a-01: the unit's start as R46a<br>D-R46a-02: what the two reviews changed, and what they left with R46b<br>D-R46-01: the unit's start<br>D-R46-02: how the packages are carried<br>D-R46-03: what publishes, and when it refuses<br>D-R46-04: the version is not written by this pull request<br>D-R46-05: what was decided while building |
 | [R47.md](R47.md) | A-R47-01: what R47 builds, and the contract changes it opens with |
 | [R48.md](R48.md) | A-R48-01: what R48 builds, and what proves it done |
@@ -155,6 +155,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R112.md](R112.md) | D-R112-01: what R112 builds, and what proves it done<br>D-R112-02 to D-R112-04: the choices the entry left open<br>D-R112-05: what the second reading adds that the first did not have<br>D-R112-06: what was shown failing, and the scan's time after<br>D-R112-07: the review fixes |
 | [R113.md](R113.md) | D-R113-01: what R113 builds, and what proves it done<br>D-R113-02: the choices the entry left open<br>D-R113-03: the image's default set hides a generic secret by its key's name<br>D-R113-04: what was shown failing<br>D-R113-05: the review fixes |
 | [R116.md](R116.md) | D-R116-01: what R116 builds, and what proves it done<br>D-R116-02: where a run's last station ends<br>D-R116-03: when a parked run's station ends<br>D-R116-04: one sample per run and station, waiting beside it<br>D-R116-05: the figures stay out of the nightly snapshot<br>D-R116-06: what was shown failing<br>D-R116-07: the review fixes |
+| [R119.md](R119.md) | D-R119-01: what R119 builds, and what proves it done<br>A-R119-01: `column` on `Finding.location`<br>D-R119-02: where a match is, found in the bytes<br>D-R119-03: an occurrence is the place of the secret<br>D-R119-04: what does not change<br>D-R119-05: the stand-in scanner reads as gitleaks does<br>D-R119-06: a file named after its secret is at one redacted path<br>D-R119-07: what was shown failing<br>D-R119-08: what the bytes do not settle is refused |
 | [R120.md](R120.md) | D-R120-01: what R120 builds, and what proves it done<br>D-R120-02: the choices the entry left open<br>D-R120-03: how the assertion runs, what was shown failing, and what is not explained<br>D-R120-04: what the maintainer is asked |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
@@ -176,6 +177,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-placement-2026-12-14.md](amendment-placement-2026-12-14.md) | Amendment: two units from a reading of two weeks' outside work |
 | [amendment-nightly-placement-2026-12-15.md](amendment-nightly-placement-2026-12-15.md) | Amendment: the backlog after R107, R112 and R113 |
 | [amendment-nightly-placement-2026-12-19.md](amendment-nightly-placement-2026-12-19.md) | Amendment: the backlog after R46a |
+| [amendment-placement-2026-12-19.md](amendment-placement-2026-12-19.md) | Amendment: two open bugs placed after the first publish |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |

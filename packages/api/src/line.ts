@@ -2102,7 +2102,7 @@ async function scanChangedPaths(ctx: LineContext, task: Task, paths: readonly st
     if (scanned.secrets.length === 0) continue;
     nameSecrets(vault, scanned.secrets);
     findings.set(check.id, scanned.secrets.flatMap((s) => paths.filter((path) => path.includes(s.secret)).map((path): Finding => ({
-      rule: s.rule, location: { path: redact(path, scanned.secrets), line: 0 }, fingerprint: s.fingerprint,
+      rule: s.rule, location: { path: redact(path, scanned.secrets), line: 0, column: null }, fingerprint: s.fingerprint,
     }))));
   }
   return { ok: true, findings };

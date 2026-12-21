@@ -54,6 +54,7 @@ export {
   namesSourceInterpreter,
   parseGitleaksReport,
   PYTHON_SOURCE,
+  gitleaksMatches,
   gitleaksSecrets,
   parseSemgrepReport,
   SCAN_PROOF_DIR,
@@ -73,6 +74,7 @@ export {
   STATIC_ANALYSIS_SCANNER,
   staticFingerprint,
   treeRelative,
+  type ReportedMatch,
   type SecurityScanner,
   type ScannedSecret,
 } from './security.js';

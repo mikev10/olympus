@@ -9,7 +9,7 @@
  * reports.
  */
 import {
-  derivedText, gitleaksRulesProblem, gitleaksSecrets, secretFingerprint, parseGitleaksReport, parseSemgrepReport, SCAN_PROOF_FILES, SECRET_SCANNER, semgrepRulesProblem, semgrepScanned,
+  derivedText, gitleaksMatches, gitleaksRulesProblem, gitleaksSecrets, secretFingerprint, parseGitleaksReport, parseSemgrepReport, SCAN_PROOF_FILES, SECRET_SCANNER, semgrepRulesProblem, semgrepScanned,
   type SecurityScanner,
 } from './security.js';
 import { NPM_INSTALLER } from './install.js';
@@ -25,11 +25,18 @@ export const SEEDED_SINK = /\beval\(/;
 export const STAND_IN_SECRET_SCAN_IMAGE = `stand-in/secret-scan@sha256:${'0'.repeat(64)}`;
 export const STAND_IN_STATIC_ANALYSIS_IMAGE = `stand-in/static-analysis@sha256:${'0'.repeat(64)}`;
 
+/** How many bytes of a file the stand-in for gitleaks reads at a time, as gitleaks does. */
+const READ = 10_000;
+
 /**
  * Walks the working directory, skipping `node_modules` and VCS directories,
  * and prints each match of `pattern` on any line as `report` renders it. It
  * honours a `.gitleaksignore` in the tree it scans, as gitleaks does, so a
  * runtime that failed to remove one would be caught by the stand-in too.
+ * Standing in for gitleaks it matches `READ` bytes of a file at a time, each
+ * on its own, and gives the column gitleaks would: from 1 at the read's start
+ * on the read's first line, and one more than the place on any later line
+ * (R119). Standing in for Semgrep it reads a file whole.
  */
 function script(pattern: RegExp, report: 'gitleaks' | 'semgrep'): string {
   return [
@@ -44,15 +51,22 @@ function script(pattern: RegExp, report: 'gitleaks' | 'semgrep'): string {
     '    if (entry.isDirectory()) { if (!skip.has(entry.name)) walk(file); continue; }',
     '    if (!entry.isFile()) continue;',
     "    const rel = path.relative('.', file).split(path.sep).join('/'); read.push(rel);",
-    "    fs.readFileSync(file, 'latin1').split(/\\r?\\n/).forEach((text, i) => {",
-    '      for (const m of text.matchAll(pattern)) found.push({ rel, line: i + 1, text, match: m[0] });',
-    '    });',
+    "    const bytes = fs.readFileSync(file); let before = 0;",
+    `    for (let at = 0; at < bytes.length; at += ${report === 'gitleaks' ? String(READ) : 'bytes.length'}) {`,
+    `      const text = bytes.subarray(at, at + ${report === 'gitleaks' ? String(READ) : 'bytes.length'}).toString('latin1');`,
+    '      for (const m of text.matchAll(pattern)) {',
+    "        const newline = m.index === 0 ? -1 : text.lastIndexOf('\\n', m.index - 1);",
+    "        const line = text.slice(newline + 1).split(/\\r?\\n/)[0];",
+    "        found.push({ rel, line: before + text.slice(0, m.index).split('\\n').length, first: newline === -1, place: m.index - newline, text: line, match: m[0] });",
+    '      }',
+    "      before += text.split('\\n').length - 1;",
+    '    }',
     '  }',
     '};',
     "walk('.');",
     report === 'gitleaks'
-      ? "process.stdout.write(JSON.stringify(found.filter((f) => !ignored.has(`${f.rel}:seeded-secret:${f.line}`)).map((f) => ({ RuleID: 'seeded-secret', File: f.rel, StartLine: f.line, Secret: f.match }))));"
-      : "process.stdout.write(JSON.stringify({ results: found.map((f) => ({ check_id: 'seeded-sink', path: f.rel, start: { line: f.line }, extra: { lines: f.text } })), errors: [], paths: { scanned: read } }));",
+      ? "process.stdout.write(JSON.stringify(found.filter((f) => !ignored.has(`${f.rel}:seeded-secret:${f.line}`)).map((f) => ({ RuleID: 'seeded-secret', File: f.rel, StartLine: f.line, StartColumn: f.first ? f.place : f.place + 1, Match: f.match, Secret: f.match }))));"
+      : "process.stdout.write(JSON.stringify({ results: found.map((f) => ({ check_id: 'seeded-sink', path: f.rel, start: { line: f.line, col: f.place }, extra: { lines: f.text } })), errors: [], paths: { scanned: read } }));",
   ].join('\n');
 }
 
@@ -68,13 +82,14 @@ export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
   rulesProblem: gitleaksRulesProblem,
   ownInTree: [],
   // The shape this stand-in finds, seeded as the real scanner's is, so a run on it is held to the same proof (D-R80-05).
-  proof: Object.freeze({ files: SCAN_PROOF_FILES, text: `${STAND_IN_PROOF}\n`, fingerprint: secretFingerprint('seeded-secret', STAND_IN_PROOF), read: 10_000 }),
+  proof: Object.freeze({ files: SCAN_PROOF_FILES, text: `${STAND_IN_PROOF}\n`, fingerprint: secretFingerprint('seeded-secret', STAND_IN_PROOF), read: READ }),
   scanned: null,
   coverage: null,
   configFile: SECRET_SCANNER.configFile,
   invocation: () => ['node', '-e', script(SEEDED_SECRET, 'gitleaks')],
   completed: [0],
   parse: parseGitleaksReport,
+  matches: gitleaksMatches,
   secrets: gitleaksSecrets,
 };
 
@@ -95,6 +110,7 @@ export const STAND_IN_STATIC_ANALYSIS_SCANNER: SecurityScanner = {
   invocation: () => ['node', '-e', script(SEEDED_SINK, 'semgrep')],
   completed: [0],
   parse: parseSemgrepReport,
+  matches: null,
 };
 
 /**

@@ -3724,12 +3724,18 @@ workflow, from a commit on `v2`, on a tag the maintainer pushes.
   where the fix is to the release code, and the rehearsal is repeated as
   `5.0.0-rc.1`. A fault anywhere else becomes an issue and holds `5.0.0`
   until it is placed.
+- **The documents come before `5.0.0`'s version** (A-R46-05). The package
+  carries the repository's `README.md`, and npm shows a version's own
+  README for as long as the version exists, so `5.0.0` carries the README
+  it was published with. The README and the getting-started documents call
+  the product Olympus 5 and give the install from npm, in a pull request of
+  their own merged before `5.0.0`'s version pull request, which is made
+  from `v2` after it. `v2` stays the branch and the planning name.
 - **After `5.0.0`:** `olympus-ai@"<=4.5.16"` is deprecated on npm with a
-  message that matches v1's README banner, and the README, the release
-  notes and the getting-started documents call the product Olympus 5. `v2`
-  stays the branch and the planning name.
-- **The unit's own pull request comes last.** It holds the documents and
-  marks the unit done, when what the done-when says is already true.
+  message that matches v1's README banner, and the release notes call the
+  product Olympus 5.
+- **The unit's own pull request comes last.** It holds the unit's record
+  and marks the unit done, when what the done-when says is already true.
 
 **Needs the maintainer:** two repository settings, both before trusted
 publishing is configured, because they and not the workflow's own steps
@@ -5275,6 +5281,15 @@ merged are measured, and the merge gate opens for the lowest-risk class on
 the result) join the M2 units after the publish: they change nothing a run
 does, and they measure the sessions that build this repository, not the
 product; added on 2026-12-17 (D-A-BL-31).
+Two open bugs that are not units come after the publish too: #424 (the
+weekly cap on paid runs is held by `/merge-unit`'s text alone, a tooling
+change) and #218 (the nightly review seat's record names no harness image,
+an amendment to a Vault type). The first is not in the published package:
+it is this repository's maintainer tooling. The second is, and changes
+nothing a run does: a nightly review job, which intake starts and `create`
+never does, writes its record without one field that names the image its
+reviewer ran in. Each publish's release notes name both; added on
+2026-12-19 (D-A-BL-33).
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.

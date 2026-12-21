@@ -1,0 +1,133 @@
+The code under review is in the file
+`2026-12-17-R119-finding-position-review-bundle.txt` (SHA-256 45183e643d9af59efd275a8ee4b7a97d55a5b13cd7ea6006ae42cbd9e0d9d4f5) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a change to the secret scan that judges a code change before it is accepted, in a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+A runtime scans the tree a code change produces with gitleaks, pinned by
+digest, and compares what it finds with what it found in the tree the change
+started from. Findings are compared by counting each fingerprint, a hash of
+the rule and the secret, so a change that adds a second copy of a secret the
+start already held must raise the count by one. gitleaks reads a file 10,000
+bytes at a time and matches each read on its own, so the runtime has it read a
+long file more than once: as it stands, in windows, and in pieces laid across
+the boundaries. One copy of a secret can then be reported by several readings,
+and two copies can be reported at one line. This change gives each finding the
+column it starts at in the file, worked out by the runtime from the bytes that
+were read, and uses the place to decide which reports are the same copy. The
+contract type gains the field, and the store refuses a finding written without
+it.
+
+It must hold against a capable, motivated party trying to get a secret past
+the scan: to add a copy of a secret, in any file and at any place, that the
+comparison with the start does not count as new. Assume no deceptive intent —
+only that the easiest path gets taken.
+
+That party controls every file in the tree being scanned, its name, its bytes
+and the length of its lines, and the tree the change started from where an
+earlier change of theirs was accepted. It does not control the components the
+runtime is wired with — the Vault, the sandbox provider, the drivers, the
+pinned scanner image and the scanner's declaration are runtime-selected and
+trusted, even where a function takes one as an argument — and it does not
+control code running inside the runtime's own process.
+
+The invariants at stake:
+
+- Fail closed. A missing required check, an absent capability, or a result the
+  runtime cannot account for is a refusal, never a silent degrade and never a
+  warning that lets the run continue.
+- The runtime derives status; nothing the author of a change writes reports
+  it. Where a finding is, and whether it is new, is the runtime's to work out.
+- An agent may not be judged by an artifact it can write. The change's author
+  writes the tree; nothing the tree holds may decide what the scan reports.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- `secretStarts` in packages/api/src/positions.ts: the places a report's line
+  and column can mean across a line's reads, the comparison of the matched
+  text with the bytes at each, and the offset of the secret in the match.
+- `ownFindings` in packages/api/src/scan.ts: carrying a place in a window or a
+  piece to its offset in the file, deciding which reports are one finding, and
+  the refusal when a report's place is not found.
+- `gitleaksMatches` and `gitleaksEntries` in packages/adapters/src/security.ts:
+  what is read from the scanner's report, and what makes it no report.
+- `isFinding` in packages/vault/src/local/vault.ts, which a stored finding
+  must satisfy, and how a record stored before the change is read; and the two
+  assertions in packages/conformance/src/registry/scan-position.ts.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+a secret longer than the overlap R112 states; what an allowlist hides (R113,
+R118); a position for a finding of any check that is not a security check;
+showing a column to a person, beyond what the record holds.
+
+"R112", "R113" and "R118" name separate pieces of work; they mean nothing more
+to you than that. "The overlap" is the 5,000 bytes a match can be and still be
+whole in one reading. Absent work listed here is not a defect.
+
+THE QUESTION
+
+How would you add a copy of a secret that this scan reports but does not count,
+or does not report at all, when the code before this change would have or when
+the code's own claim is that it does? Consider both directions: two copies
+taken for one, and one copy taken for two, which would refuse a change that
+added nothing. Then ask what a file could hold that makes the place wrong, or
+makes the scan refuse a tree it should have read, and whether the new
+assertions would notice if the place were left out of the decision or worked
+out wrongly.
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
