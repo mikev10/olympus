@@ -473,6 +473,28 @@ async function standInRegistry(documents: ReadonlyMap<string, (base: string) => 
   return { server, url: `${base}/`, asked };
 }
 
+/**
+ * The npm the release workflow pins for its publish, fetched from the
+ * configured registry into `dir` and run by its own entry, so the install
+ * below is made by the client that publishes. The version is read from the
+ * workflow, which must name exactly one.
+ */
+async function pinnedNpm(root: string, dir: string): Promise<{ readonly cli: string; readonly version: string }> {
+  const workflow = await readFile(join(root, '.github', 'workflows', 'release.yml'), 'utf8');
+  const pins = [...new Set([...workflow.matchAll(/npm install --global npm@(\d+\.\d+\.\d+)\b/gu)].map((m) => m[1]))];
+  const [version] = pins;
+  if (pins.length !== 1 || version === undefined) throw new Error(`I5: the release workflow pins ${String(pins.length)} versions of npm, and the install is made by the one it publishes with`);
+  await mkdir(join(dir, 'pinned-npm'));
+  const fetched = await npm(['pack', `npm@${version}`, '--pack-destination', join(dir, 'pinned-npm'), '--loglevel=error'], dir, BUILD_MS);
+  if (fetched.code !== 0) throw new Error(`I5: npm@${version}, which the release workflow pins, could not be fetched\n${fetched.stderr}`);
+  const unpacked = await run('tar', ['-xzf', `npm-${version}.tgz`], { cwd: join(dir, 'pinned-npm'), timeoutMs: 120_000 });
+  if (unpacked.code !== 0) throw new Error(`I5: npm-${version}.tgz could not be unpacked\n${unpacked.stderr}`);
+  const cli = join(dir, 'pinned-npm', 'package', 'bin', 'npm-cli.js');
+  const said = await run(process.execPath, [cli, '--version'], { cwd: dir, timeoutMs: 60_000 });
+  if (said.code !== 0 || said.stdout.trim() !== version) throw new Error(`I5: the fetched npm says it is ${JSON.stringify(said.stdout.trim())}, not ${version}\n${said.stderr}`);
+  return { cli, version };
+}
+
 /** `carries <name>@<version> <integrity>` lines, as the pack and the install check print them, sorted. */
 function carriedLines(stdout: string): string[] {
   return stdout.split(/\r?\n/u).filter((line) => line.startsWith('carries ')).sort();
@@ -493,8 +515,9 @@ function laterPatch(version: string): string {
  * offers, for every package of the tree, a later patch version and not the
  * lockfile's own. An install that resolved any of them from a range, or
  * fetched any by name, would hold a version the lockfile does not, or fail.
- * npm installs the one package by name, with an empty user configuration,
- * a cache of its own, and its own check for a newer npm off. Then:
+ * The npm the release workflow pins installs the one package by name, with
+ * an empty user configuration, a cache of its own, and its own check for a
+ * newer npm off. Then:
  *
  * - what the pack reports reading back out of its tarball is the tree the
  *   install check reads from the lockfile, line for line;
@@ -542,6 +565,8 @@ export async function assertReleaseCarriesTheLockedTree(): Promise<void> {
         versions: { [later]: { name: entry.name, version: later, _id: `${entry.name}@${later}`, dist: { tarball: `${base}/tarballs/${file}`, integrity: decoy.integrity, shasum: decoy.shasum } } },
       }));
     }
+    // Fetched before the stand-in exists, from the registry npm is configured with.
+    const pinned = await pinnedNpm(root, dir);
     const standIn = await standInRegistry(documents, tarballs);
     registry = standIn.server;
 
@@ -549,8 +574,8 @@ export async function assertReleaseCarriesTheLockedTree(): Promise<void> {
     await mkdir(install);
     await writeFile(join(install, 'package.json'), `${JSON.stringify({ name: 'factory-tree-install', private: true }, null, 2)}\n`);
     await writeFile(join(dir, 'npmrc'), '');
-    const installed = await npm(['install', `${ONE_PACKAGE}@${manifest.version}`, '--registry', standIn.url, '--userconfig', join(dir, 'npmrc'), '--cache', join(dir, 'npm-cache'), '--no-audit', '--no-fund', '--no-update-notifier', '--loglevel=error'], install, BUILD_MS);
-    if (installed.code !== 0) throw new Error(`I5: npm could not install ${ONE_PACKAGE} by name from the registry stand-in\n${installed.stderr}`);
+    const installed = await run(process.execPath, [pinned.cli, 'install', `${ONE_PACKAGE}@${manifest.version}`, '--registry', standIn.url, '--userconfig', join(dir, 'npmrc'), '--cache', join(dir, 'npm-cache'), '--no-audit', '--no-fund', '--no-update-notifier', '--loglevel=error'], { cwd: install, timeoutMs: BUILD_MS });
+    if (installed.code !== 0) throw new Error(`I5: npm ${pinned.version} could not install ${ONE_PACKAGE} by name from the registry stand-in\n${installed.stderr}`);
     const strays = standIn.asked.filter((path) => path !== `/${ONE_PACKAGE}` && path !== oneAt);
     if (strays.length > 0) throw new Error(`I5: installing the one package asked the registry for ${strays.join(', ')}, so it resolved a package the tarball should carry`);
 
@@ -601,7 +626,7 @@ export async function assertReleaseCarriesTheLockedTree(): Promise<void> {
 export const R126_I5 = [
   runtime({
     id: 'I5.release-carries-the-locked-tree',
-    title: "the one package, as the release packs it and served by a registry stand-in that offers a later version of every package of the tree, installs by name into an empty directory holding every third-party package at the version and integrity pnpm-lock.yaml holds and nothing beside it, fetching nothing but itself; what the pack read back out of its tarball is that tree; and an install with an entry at another version, a changed file, an entry removed, or a package beside the one package is refused naming it, by the check both drives run (R126, #475)",
+    title: "the one package, as the release packs it and served by a registry stand-in that offers a later version of every package of the tree, installs by name with the npm the release workflow pins into an empty directory holding every third-party package at the version and integrity pnpm-lock.yaml holds and nothing beside it, fetching nothing but itself; what the pack read back out of its tarball is that tree; and an install with an entry at another version, a changed file, an entry removed, or a package beside the one package is refused naming it, by the check both drives run (R126, #475)",
     run: assertReleaseCarriesTheLockedTree,
     // Builds and packs the release, then fetches the tree's tarballs once for each of five install checks.
     timeoutMs: 1_200_000,
