@@ -33,6 +33,7 @@
  */
 import { DEPENDENCY_AUDIT_IMAGE, PNPM_PACKAGE } from './audit.js';
 import { PIP_INSTALLER, UV_INSTALLER } from './python/install.js';
+import { GO_INSTALLER } from './go/install.js';
 import { NODE_DEPENDENCY_TREES } from './trees.js';
 import type { DependencyInstaller, LockedPackage } from './types.js';
 
@@ -357,6 +358,7 @@ export const NPM_INSTALLER: DependencyInstaller = Object.freeze({
   env: ENV,
   packages: npmPackages,
   failure,
+  written: null,
 });
 
 /**
@@ -381,7 +383,8 @@ export const PNPM_INSTALLER: DependencyInstaller = Object.freeze({
   env: PNPM_ENV,
   packages: pnpmPackages,
   failure,
+  written: null,
 });
 
 /** Every installer, by the lockfile that selects it. */
-export const INSTALLERS: readonly DependencyInstaller[] = Object.freeze([NPM_INSTALLER, PNPM_INSTALLER, UV_INSTALLER, PIP_INSTALLER]);
+export const INSTALLERS: readonly DependencyInstaller[] = Object.freeze([NPM_INSTALLER, PNPM_INSTALLER, UV_INSTALLER, PIP_INSTALLER, GO_INSTALLER]);

@@ -18,7 +18,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  buildAdapterSet, inputFiles, JestAdapter, PIP_INSTALLER, placeDependencyTrees, planInstall, PytestAdapter, PYTHON_IMAGE, refusedHosts, removeDependencyTrees, runInstall, treeNamer,
+  buildAdapterSet, GO_IMAGE, GO_INSTALLER, GoTestAdapter, inputFiles, JestAdapter, PIP_INSTALLER, placeDependencyTrees, planInstall, PytestAdapter, PYTHON_IMAGE, refusedHosts, removeDependencyTrees, runInstall, treeNamer,
   UV_INSTALLER, VitestAdapter, type AdapterSet, type DependencyInstaller,
 } from '@olympus-ai/adapters';
 import type { EgressPolicy, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
@@ -165,7 +165,8 @@ export async function scan(options: ScanOptions): Promise<ReadinessReport> {
     const manifest = await readManifest(tree, files);
     const adapters = await adapterSet(tree);
     const python = isPython(adapters, files);
-    const pinned = record('build.pinned-manifest', python ? await pythonPinned(tree, files) : pinnedManifest(manifest, files)).outcome === 'supported';
+    const go = !python && isGo(adapters, files);
+    const pinned = record('build.pinned-manifest', python ? await pythonPinned(tree, files) : go ? await goPinned(tree, files) : pinnedManifest(manifest, files)).outcome === 'supported';
     record('testing.adapter', adapterProbe(adapters));
     record('testing.enumerate', await enumerate(adapters, tree));
     record('testing.tamper-analysis', tamperAnalysis(adapters));
@@ -181,8 +182,15 @@ export async function scan(options: ScanOptions): Promise<ReadinessReport> {
     await restoreTrees(ctx);
     record('dev.cold-provision', await coldProvision(ctx));
     const framework = adapters.set?.test ?? null;
-    const installed = record('build.install', await install(ctx, pinned, python));
-    if (python) {
+    const installed = record('build.install', await install(ctx, pinned, python ? 'Python lockfile' : go ? 'go.mod and go.sum' : null));
+    if (go) {
+      // Go's own toolchain, in the image every Go check runs in, with the module cache the install wrote and no proxy (R51).
+      record('build.clean', installed.outcome === 'supported'
+        ? judged(await execute(ctx, inTree(['go', 'build', './...']), goSpec(framework)), 'every package built in a fresh container')
+        : { outcome: 'absent', detail: 'nothing was installed, so no module cache is there to build from', evidence: { via: 'not-run', because: 'build.install' } });
+      record('testing.green-at-base', await goSuite(ctx, framework, 'green'));
+      record('testing.coverage', await goSuite(ctx, framework, 'coverage'));
+    } else if (python) {
       record('build.clean', installed.outcome === 'supported'
         ? judged(await execute(ctx, inTree(['.venv/bin/python', '-I', '-m', 'compileall', '-q', '-x', '/\\.venv/', '.']), { image: PYTHON_IMAGE }), 'every module compiled in a fresh container')
         : { outcome: 'absent', detail: 'nothing was installed, so no interpreter is there to compile with', evidence: { via: 'not-run', because: 'build.install' } });
@@ -264,6 +272,38 @@ function isPython(adapters: Adapters, files: readonly string[]): boolean {
   if (adapters.set?.test !== null && adapters.set?.test !== undefined) return false;
   if (files.includes('package.json')) return false;
   return files.some((f) => f === 'pyproject.toml' || /^requirements[\w.-]*\.txt$/u.test(f));
+}
+
+/**
+ * Whether the tree is probed as a Go repository: its set is go test's, or it
+ * has no package.json and holds a go.mod or a go.sum at its root (R51).
+ */
+function isGo(adapters: Adapters, files: readonly string[]): boolean {
+  if (adapters.set?.test instanceof GoTestAdapter) return true;
+  if (adapters.set?.test !== null && adapters.set?.test !== undefined) return false;
+  if (files.includes('package.json')) return false;
+  return files.includes('go.mod') || files.includes('go.sum');
+}
+
+/**
+ * A go.mod and a go.sum at the root, every module of which go.sum holds by a
+ * hash an install can verify. Either half alone is named: a module with no
+ * requirement must still commit an empty go.sum, which is what the install
+ * is held to (R51).
+ */
+async function goPinned(tree: string, files: readonly string[]): Promise<Observation> {
+  const evidence: ProbeEvidence = { via: 'static', read: 'the tree listing and go.sum' };
+  const mod = files.includes('go.mod');
+  const sum = files.includes('go.sum');
+  if (!mod) return { outcome: 'absent', detail: 'go.sum is committed with no go.mod at the root, so there is no module to install for', evidence };
+  if (!sum) return { outcome: 'absent', detail: 'go.mod is committed with no go.sum, so a clean install cannot reproduce the dependencies; a module with no requirement commits an empty go.sum', evidence };
+  const read = GO_INSTALLER.packages(await readFile(join(tree, 'go.sum'), 'utf8'));
+  if (!read.ok) return { outcome: 'absent', detail: read.reason, evidence };
+  const unverifiable = read.packages.filter((p) => p.unverifiable !== null);
+  if (unverifiable.length > 0) {
+    return { outcome: 'absent', detail: `go.sum does not pin every module by a hash an install can verify: ${unverifiable.slice(0, 3).map((p) => `${p.key} (${p.unverifiable ?? ''})`).join('; ')}`, evidence };
+  }
+  return { outcome: 'supported', detail: 'dependencies are pinned by go.sum', evidence };
 }
 
 /** Python's lockfiles, the supported two and the ones refused, by name at the root. */
@@ -485,10 +525,10 @@ async function coldProvision(ctx: Context): Promise<Observation> {
  * line checks it, then placed in the copy for the probes that follow. A plan
  * that is refused provisions nothing.
  */
-async function install(ctx: Context, pinned: boolean, python: boolean): Promise<Observation> {
+async function install(ctx: Context, pinned: boolean, lockfile: string | null): Promise<Observation> {
   const { options } = ctx;
   if (!pinned) {
-    const what = python ? 'there is no single pinned Python lockfile to install from' : 'there is no single pinned manifest to install from';
+    const what = `there is no single pinned ${lockfile ?? 'manifest'} to install from`;
     return { outcome: 'absent', detail: what, evidence: { via: 'not-run', because: 'build.pinned-manifest' } };
   }
   const read: ProbeEvidence = { via: 'static', read: 'the lockfile at the root, and the hosts the policy grants an install' };
@@ -573,6 +613,95 @@ async function pythonSuite(ctx: Context, test: AdapterSet['test'], kind: 'green'
   const measured = typeof files === 'object' && files !== null ? Object.keys(files).length : 0;
   if (measured === 0) return { ...ran, outcome: 'absent', detail: `${what} exited 0 and measured no file` };
   return { ...ran, detail: `${what} exited 0 and measured ${String(measured)} file(s)` };
+}
+
+/**
+ * The sandbox a Go probe runs in: the Go image, under the test adapter's own
+ * environment, with the module cache at the install's tree in the copy and
+ * the build cache outside it (R51).
+ */
+function goSpec(test: AdapterSet['test']): { image: string; env: Readonly<Record<string, string>> } {
+  const environment = test instanceof GoTestAdapter ? test.environment : {};
+  return { image: GO_IMAGE, env: { ...environment, HOME: `${MOUNT}/home`, GOMODCACHE: `${TREE}/${GO_INSTALLER.trees[0] ?? '.gomodcache'}`, GOCACHE: '/tmp/go-build', GOTMPDIR: '/tmp' } };
+}
+
+/**
+ * go test at the base, judged by the events `-json` writes, or under
+ * `-coverprofile`, judged by the profile: an exit 0 says nothing failed,
+ * and the report says whether anything ran (I5, R51).
+ */
+async function goSuite(ctx: Context, test: AdapterSet['test'], kind: 'green' | 'coverage'): Promise<Observation> {
+  if (!(test instanceof GoTestAdapter)) return { outcome: 'indeterminate', detail: 'no go test adapter, so no suite can run', evidence: { via: 'not-run', because: 'testing.adapter' } };
+  const name = `${kind}-${randomUUID()}`;
+  await mkdir(join(ctx.scanDir, 'out', name));
+  const out = `${MOUNT}/out/${name}`;
+  const spec = goSpec(test);
+  if (kind === 'green') {
+    const what = 'the suite at base';
+    // The adapter's own invocation, its events written to a file the scan names: `pipefail` keeps go test's exit.
+    const ran = judged(await execute(ctx, inTree(['sh', '-c', 'set -o pipefail; report="$1"; shift; "$@" > "$report"', 'sh', `${out}/results.jsonl`, ...test.invocation(null)]), spec), what);
+    if (ran.outcome !== 'supported') return ran;
+    const counts = await goCounts(join(ctx.scanDir, 'out', name, 'results.jsonl'));
+    if (counts === null) return { ...ran, outcome: 'absent', detail: `${what} exited 0 and wrote no readable report` };
+    if (counts.failed > 0) return { ...ran, outcome: 'absent', detail: `${what} exited 0 and its report counts ${String(counts.failed)} failed` };
+    if (counts.passed < 1) return { ...ran, outcome: 'absent', detail: `${what} exited 0 and no test passed: every test was skipped or none was found` };
+    return { ...ran, detail: `${what} exited 0 with ${String(counts.passed)} test(s) passed` };
+  }
+  const what = 'the suite under -coverprofile, writing a set-mode profile';
+  const ran = judged(await execute(ctx, inTree(['go', 'test', '-count=1', '-vet=off', '-covermode=set', `-coverprofile=${out}/cover.out`, './...']), spec), what);
+  if (ran.outcome !== 'supported') return ran;
+  const measured = await profiledFiles(join(ctx.scanDir, 'out', name, 'cover.out'));
+  if (measured === null) return { ...ran, outcome: 'absent', detail: `${what} exited 0 and wrote no readable profile` };
+  if (measured === 0) return { ...ran, outcome: 'absent', detail: `${what} exited 0 and measured no file` };
+  return { ...ran, detail: `${what} exited 0 and measured ${String(measured)} file(s)` };
+}
+
+/** The tests `go test -json` reports passed and failed, by their own terminal events, or null for anything that is not such a report. */
+async function goCounts(path: string): Promise<{ readonly passed: number; readonly failed: number } | null> {
+  const text = await regularText(path);
+  if (text === null) return null;
+  let passed = 0;
+  let failed = 0;
+  for (const line of text.split('\n')) {
+    if (line.trim() === '') continue;
+    let event: unknown;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      return null;
+    }
+    if (typeof event !== 'object' || event === null) return null;
+    const { Action: action, Test: test } = event as Record<string, unknown>;
+    if (typeof test !== 'string') continue;
+    if (action === 'pass') passed += 1;
+    else if (action === 'fail') failed += 1;
+  }
+  return { passed, failed };
+}
+
+/** The files a `set`-mode cover profile measures, or null for anything that is not one. */
+async function profiledFiles(path: string): Promise<number | null> {
+  const text = await regularText(path);
+  if (text === null) return null;
+  const [mode, ...blocks] = text.split('\n').filter((line) => line.trim() !== '');
+  if (mode !== 'mode: set') return null;
+  const files = new Set<string>();
+  for (const block of blocks) {
+    const at = /^(.+):\d+\.\d+,\d+\.\d+ \d+ \d+$/u.exec(block);
+    if (at?.[1] === undefined) return null;
+    files.add(at[1]);
+  }
+  return files.size;
+}
+
+/** A regular file's text, or null for anything else. */
+async function regularText(path: string): Promise<string | null> {
+  try {
+    if (!(await lstat(path)).isFile()) return null;
+    return await readFile(path, 'utf8');
+  } catch {
+    return null;
+  }
 }
 
 /** The counts on a JUnit report's `testsuite` elements, summed, or null for anything that is not one. */

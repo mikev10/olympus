@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@lezer/common": "1.5.5",
+    "@lezer/go": "1.0.3",
     "@lezer/python": "1.1.19",
     "@olympus-ai/core": "workspace:*",
     "@olympus-ai/integrity": "workspace:*",

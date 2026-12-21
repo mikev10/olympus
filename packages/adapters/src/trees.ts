@@ -3,13 +3,18 @@
  * name at any depth (A-R29-01, D-R29-10). A task's write under one is never
  * carried into the tree a check runs over, whatever the run's stack: a
  * `.venv` the change wrote would be its own judge, and a `__pycache__` file
- * is bytecode Python loads in place of the source its header names.
+ * is bytecode Python loads in place of the source its header names, and a
+ * `.gomodcache` the change wrote is the code every Go dependency builds from.
  */
 export const NODE_DEPENDENCY_TREES: readonly string[] = Object.freeze(['node_modules']);
 export const PYTHON_DEPENDENCY_TREES: readonly string[] = Object.freeze(['.venv', 'site-packages', '__pycache__']);
 
+/** Go's module cache, which its install writes at the tree's root (R51): what a check builds every dependency from. */
+export const GO_MOD_CACHE = '.gomodcache';
+export const GO_DEPENDENCY_TREES: readonly string[] = Object.freeze([GO_MOD_CACHE]);
+
 /** Every supported set's trees: what the carry rule, the tamper walk, and the adapters skip. */
-export const DEPENDENCY_TREES: readonly string[] = Object.freeze([...NODE_DEPENDENCY_TREES, ...PYTHON_DEPENDENCY_TREES]);
+export const DEPENDENCY_TREES: readonly string[] = Object.freeze([...NODE_DEPENDENCY_TREES, ...PYTHON_DEPENDENCY_TREES, ...GO_DEPENDENCY_TREES]);
 
 const LOWER = new Set(DEPENDENCY_TREES.map((t) => t.toLowerCase()));
 

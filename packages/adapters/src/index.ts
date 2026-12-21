@@ -31,7 +31,7 @@ export {
   type Control,
 } from './detect.js';
 export { JestAdapter, VitestAdapter } from './framework.js';
-export { jsonOutcomes, junitOutcomes, testReporter, type TestReporter } from './test-report.js';
+export { goOutcomes, jsonOutcomes, junitOutcomes, testReporter, type TestReporter } from './test-report.js';
 export { ConfigManifestAdapter } from './manifest.js';
 export { FastCheckAdapter, readReports, reportTag, type FastCheckMajor } from './property.js';
 export { changedLines } from './line-diff.js';
@@ -54,6 +54,7 @@ export {
   namesSourceInterpreter,
   parseGitleaksReport,
   PYTHON_SOURCE,
+  GO_SOURCE,
   gitleaksMatches,
   gitleaksSecrets,
   parseSemgrepReport,
@@ -94,10 +95,14 @@ export {
   UNSUPPORTED_LOCKFILES, UV_AUDITOR,
 } from './audit.js';
 export { INSTALLERS, NPM_INSTALLER, PNPM_INSTALLER } from './install.js';
-export { DEPENDENCY_TREES, isDependencyTree, isToolCache, NODE_DEPENDENCY_TREES, PYTHON_DEPENDENCY_TREES, TOOL_CACHES } from './trees.js';
+export { DEPENDENCY_TREES, GO_DEPENDENCY_TREES, GO_MOD_CACHE, isDependencyTree, isToolCache, NODE_DEPENDENCY_TREES, PYTHON_DEPENDENCY_TREES, TOOL_CACHES } from './trees.js';
 export { PIP_INSTALLER, PYPI_REGISTRIES, PYTHON_IMAGE, UV_INSTALLER } from './python/install.js';
 export { PYTEST_BOOTSTRAP, PytestAdapter } from './python/framework.js';
 export { CoveragePyAdapter, type CoveragePyOptions } from './python/coverage.js';
+export { GO_IMAGE, GO_INSTALLER, GO_PROXY_REGISTRIES, GO_RELEASE, hash1, readGoSum } from './go/install.js';
+export { checkPlatform, GoTestAdapter } from './go/framework.js';
+export { GoCoverageAdapter, type GoCoverageOptions } from './go/coverage.js';
+export { parseGoMod, readGoMod, type GoModule } from './go/module.js';
 export { PYTEST_DEFAULTS, pytestMajor, type PytestMajor, type PytestRules } from './python/config.js';
 export { SECRET_SCAN_DEFAULT_RULES } from './secret-rules.js';
 export {

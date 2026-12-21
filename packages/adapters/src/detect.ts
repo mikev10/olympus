@@ -5,6 +5,7 @@
  * and every behavioral kind it does not carry — so a stack this package
  * cannot serve is loud about it and cannot run at L3 (I5).
  */
+import { join } from 'node:path';
 import type { SandboxProvider } from '@olympus-ai/sandbox';
 import { CliBehavioralAdapter } from './behavioral.js';
 import { BrowserBehavioralAdapter, canBrowse } from './browser.js';
@@ -21,8 +22,14 @@ import { CoveragePyAdapter } from './python/coverage.js';
 import { pytestDiscovery } from './python/discovery.js';
 import { PytestAdapter } from './python/framework.js';
 import { PYTHON_IMAGE } from './python/install.js';
+import { GoCoverageAdapter } from './go/coverage.js';
+import { goSuites } from './go/discovery.js';
+import { checkPlatform, GoTestAdapter } from './go/framework.js';
+import { GO_IMAGE, GO_RELEASE } from './go/install.js';
+import { goVersion, readGoMod, type GoModule } from './go/module.js';
+import { exists } from './files.js';
 import { STATIC_ANALYSIS_SCANNER, type SecurityScanner } from './security.js';
-import { DEPENDENCY_TREES, NODE_DEPENDENCY_TREES, PYTHON_DEPENDENCY_TREES } from './trees.js';
+import { DEPENDENCY_TREES, GO_DEPENDENCY_TREES, NODE_DEPENDENCY_TREES, PYTHON_DEPENDENCY_TREES } from './trees.js';
 import type { AdapterSet, BehavioralAdapter, CoverageAdapter, ManifestAdapter, MutationAdapter, PropertyAdapter, TestFrameworkAdapter } from './types.js';
 import { majorOf } from './versions.js';
 
@@ -56,7 +63,7 @@ export function missingControls(set: AdapterSet): Control[] {
   return missing;
 }
 
-/** One repository's set: Node.js's (vitest or jest) or Python's (pytest), or neither, each gap named (I5). */
+/** One repository's set: Node.js's (vitest or jest), Python's (pytest), or Go's (go test), or none, each gap named (I5). */
 export class StackAdapterSet implements AdapterSet {
   readonly stack: string;
   readonly test: TestFrameworkAdapter | null;
@@ -182,30 +189,85 @@ async function pythonTest(root: string, reasons: Map<Control, string>): Promise<
   }
 }
 
+/**
+ * Why `module` at `root` cannot be checked as Go's own build would run it, or
+ * null: a `go` line the image's toolchain cannot serve (run 12), a
+ * `go.work` or a `vendor/modules.txt`, neither of which a check reads, so
+ * its suite would not be the one the repository's build runs (run 13), or a
+ * `replace` that builds a module from a directory outside the tree (run 21).
+ */
+async function goRefusal(root: string, module: GoModule): Promise<string | null> {
+  if (module.go !== null) {
+    const wanted = goVersion(module.go);
+    const have = goVersion(GO_RELEASE);
+    if (wanted === null || have === null) return `go.mod's go line '${module.go}' is not a version this package reads`;
+    const newer = wanted[1] > have[1] || (wanted[1] === have[1] && wanted[2] > have[2]);
+    if (newer) return `go.mod asks for go ${module.go}, and the check image's toolchain is go ${GO_RELEASE}`;
+  }
+  if (await exists(join(root, 'go.work'))) return 'the repository has a go.work, and a check builds with GOWORK=off, so its suite would not be the one the workspace builds';
+  if (await exists(join(root, 'vendor', 'modules.txt'))) return "the repository vendors its dependencies (vendor/modules.txt), and a check builds from the runtime's install, not from code in the tree no hash covers";
+  for (const r of module.replaces) {
+    if (r.to.kind !== 'directory') continue;
+    const target = r.to.dir.replaceAll('\\', '/');
+    const outside = target.startsWith('/') || /^[A-Za-z]:\//u.test(target) || target.split('/').reduce((depth, part) => (depth < 0 ? depth : part === '..' ? depth - 1 : part === '.' || part === '' ? depth : depth + 1), 0) < 0;
+    if (outside) return `go.mod line ${String(r.line)} replaces ${r.path} with ${r.to.dir}, a directory outside the tree, which no hash covers and no check can read`;
+  }
+  return null;
+}
+
+/** `go test`, or null with the reason recorded: a go.mod this package refuses, or a suite it cannot read (R51). */
+async function goTest(root: string, reasons: Map<Control, string>): Promise<TestFrameworkAdapter | null> {
+  try {
+    const module = await readGoMod(root);
+    if (module === null) return null;
+    const refused = await goRefusal(root, module);
+    if (refused !== null) {
+      reasons.set('test', refused);
+      return null;
+    }
+    const platform = checkPlatform();
+    // Discovery runs now, so a constraint it cannot read is a named gap and not a surprise to the first caller.
+    await goSuites(root, platform);
+    return new GoTestAdapter(platform);
+  } catch (error) {
+    if (!(error instanceof AdapterRefusal)) throw error;
+    reasons.set('test', error.message);
+    return null;
+  }
+}
+
+type StackName = 'node' | 'python' | 'go';
+
 export async function buildAdapterSet(root: string, options: AdapterSetOptions): Promise<StackAdapterSet> {
   const reasons = new Map<Control, string>();
   const nodeReasons = new Map<Control, string>();
   const pythonReasons = new Map<Control, string>();
+  const goReasons = new Map<Control, string>();
   const manifest = await manifestOf(root, nodeReasons);
   const nodeTest = manifest === null ? null : await testAdapter(root, manifest, nodeReasons);
   const python = await isPythonProject(root);
   const pythonTestAdapter = python ? await pythonTest(root, pythonReasons) : null;
-  const hasManifest = manifest !== null || python;
+  const go = await exists(join(root, 'go.mod'));
+  const goTestAdapter = go ? await goTest(root, goReasons) : null;
+  const hasManifest = manifest !== null || python || go;
 
+  const declared = ([['node', nodeTest], ['python', pythonTestAdapter], ['go', goTestAdapter]] as const).filter((c): c is readonly [StackName, TestFrameworkAdapter] => c[1] !== null);
+  const projects: Array<readonly [StackName, Map<Control, string>]> = [];
+  if (manifest !== null) projects.push(['node', nodeReasons]);
+  if (python) projects.push(['python', pythonReasons]);
+  if (go) projects.push(['go', goReasons]);
   let test: TestFrameworkAdapter | null = null;
-  let stack: 'node' | 'python' | null = null;
-  if (nodeTest !== null && pythonTestAdapter !== null) {
-    reasons.set('test', `both ${nodeTest.stack} and ${pythonTestAdapter.stack} are declared, and which suite is authoritative is not something to guess`);
-  } else if (pythonTestAdapter !== null) {
-    test = pythonTestAdapter;
-    stack = 'python';
-  } else if (nodeTest !== null) {
-    test = nodeTest;
-    stack = 'node';
-  } else if (python && manifest !== null) {
-    reasons.set('test', `${nodeReasons.get('test') ?? ''}; and ${pythonReasons.get('test') ?? ''}`);
-  } else if (python) {
-    reasons.set('test', pythonReasons.get('test') ?? 'no Python test framework is declared');
+  let stack: StackName | null = null;
+  const [first, second, third] = declared;
+  if (first !== undefined && second !== undefined) {
+    const named = third === undefined ? `both ${first[1].stack} and ${second[1].stack}` : `${first[1].stack}, ${second[1].stack} and ${third[1].stack}`;
+    reasons.set('test', `${named} are declared, and which suite is authoritative is not something to guess`);
+  } else if (first !== undefined) {
+    [stack, test] = first;
+  } else if (projects.length > 1) {
+    reasons.set('test', projects.map(([, r]) => r.get('test') ?? '').join('; and '));
+  } else if (projects.length === 1 && projects[0]?.[0] !== 'node') {
+    reasons.set('test', projects[0]?.[1].get('test') ?? 'no test framework is declared');
   } else {
     for (const [control, why] of nodeReasons) reasons.set(control, why);
   }
@@ -214,6 +276,7 @@ export async function buildAdapterSet(root: string, options: AdapterSetOptions):
   let coverage: CoverageAdapter | null = null;
   if (test === null) reasons.set('coverage', 'coverage is read against the test framework, and there is none for this stack');
   else if (options.coverage === null) reasons.set('coverage', 'no coverage report location was given');
+  else if (stack === 'go') coverage = new GoCoverageAdapter({ report: options.coverage.report });
   else coverage = stack === 'python' ? new CoveragePyAdapter({ ...options.coverage, tests: test }) : new IstanbulCoverageAdapter({ ...options.coverage, tests: test });
 
   reasons.set('mutation', 'mutation testing is M3');
@@ -228,9 +291,9 @@ export async function buildAdapterSet(root: string, options: AdapterSetOptions):
   else if (!canBrowse(options.provider)) {
     reasons.set('behavioral:browser', `sandbox provider ${options.provider.id} has no browse, so a browser would run where the product can replace it`);
   } else behavioral.push(new BrowserBehavioralAdapter(options.provider));
-  // The scanner reads TypeScript, JavaScript, and Python, and a repository is one of those only with its manifest.
+  // The scanner reads TypeScript, JavaScript, Python, and Go, and a repository is one of those only with its manifest.
   if (!hasManifest) {
-    reasons.set('static-analysis', 'the repository has neither a package.json nor a pyproject.toml or requirements file, and the static-analysis scanner this package carries reads TypeScript, JavaScript, and Python');
+    reasons.set('static-analysis', 'the repository has no package.json, no pyproject.toml or requirements file, and no go.mod, and the static-analysis scanner this package carries reads TypeScript, JavaScript, Python, and Go');
   }
 
   const property = stack === 'node' ? propertyAdapter(manifest, test, reasons) : null;
@@ -243,8 +306,8 @@ export async function buildAdapterSet(root: string, options: AdapterSetOptions):
     behavioral,
     manifest: hasManifest ? new ConfigManifestAdapter() : null,
     staticAnalysis: hasManifest ? (options.staticAnalysis ?? STATIC_ANALYSIS_SCANNER) : null,
-    dependencyTrees: stack === 'python' ? PYTHON_DEPENDENCY_TREES : stack === 'node' ? NODE_DEPENDENCY_TREES : DEPENDENCY_TREES,
-    checkImage: stack === 'python' ? PYTHON_IMAGE : null,
+    dependencyTrees: stack === 'python' ? PYTHON_DEPENDENCY_TREES : stack === 'node' ? NODE_DEPENDENCY_TREES : stack === 'go' ? GO_DEPENDENCY_TREES : DEPENDENCY_TREES,
+    checkImage: stack === 'python' ? PYTHON_IMAGE : stack === 'go' ? GO_IMAGE : null,
     reasons,
   });
 }

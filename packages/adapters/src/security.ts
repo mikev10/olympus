@@ -463,12 +463,13 @@ export function semgrepParts(config: string): { readonly language: string | null
   return { language: part(language), text: part(text) };
 }
 
-/** The extensions that are Node.js source, and Python's: what a static-analysis scan must have read of a tree that holds a file of one (D-R80-01, D-R85-05). */
+/** The extensions that are Node.js source, Python's and Go's: what a static-analysis scan must have read of a tree that holds a file of one (D-R80-01, D-R85-05, R51). */
 export const NODE_SOURCE: readonly string[] = Object.freeze(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 export const PYTHON_SOURCE: readonly string[] = Object.freeze(['.py']);
+export const GO_SOURCE: readonly string[] = Object.freeze(['.go']);
 
 /** Every extension that is source, whatever manifest the tree has: a file is source by what it is (R85, D-R85-05). */
-export const SOURCE_EXTENSIONS: readonly string[] = Object.freeze([...NODE_SOURCE, ...PYTHON_SOURCE]);
+export const SOURCE_EXTENSIONS: readonly string[] = Object.freeze([...NODE_SOURCE, ...PYTHON_SOURCE, ...GO_SOURCE]);
 
 /** The interpreters that run Node.js or Python source, as a script's first line names them; the last two with any version number. */
 const SOURCE_INTERPRETER = /^(?:node|nodejs|deno|bun|ts-node|tsx|(?:python|pypy)\d*(?:\.\d+)*)$/;
@@ -519,7 +520,7 @@ const languageOf = (interpreter: string): 'python' | 'node' => (/^(?:python|pypy
 const TYPESCRIPT_RUNNERS: ReadonlySet<string> = new Set(['deno', 'bun', 'tsx', 'ts-node']);
 
 /** The extensions the pinned Semgrep parses a file by, in lower case and no other (measured for R93, D-R93-03). */
-const SEMGREP_PARSES: ReadonlySet<string> = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py']);
+const SEMGREP_PARSES: ReadonlySet<string> = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go']);
 
 /**
  * The name under which the pinned Semgrep's language rules parse the source
@@ -545,7 +546,8 @@ export function semgrepParsedAs(path: string, firstLine: string): string | null 
   const extension = posix.extname(path);
   const lower = extension.toLowerCase();
   if (SOURCE_EXTENSIONS.includes(lower)) {
-    if (languages.size === 1 && !languages.has(lower === '.py' ? 'python' : 'node')) return null;
+    // No interpreter runs Go source, so a `.go` file whose first line names one runs as something else (R51).
+    if (languages.size === 1 && (lower === '.go' || !languages.has(lower === '.py' ? 'python' : 'node'))) return null;
     if (extension === lower && SEMGREP_PARSES.has(lower)) return undefined;
     return `${path}${lower === '.mts' || lower === '.cts' ? '.ts' : lower}`;
   }
@@ -569,7 +571,7 @@ export const SCAN_PROOF_DIR = 'runtime-scan-proof';
  * extension hides that extension's seed, whatever the tree's own stack is: a
  * change may write source of a kind the base holds none of (D-R83-01).
  */
-export const SCAN_PROOF_FILES: readonly string[] = Object.freeze([SCAN_PROOF_FILE, ...[...NODE_SOURCE, ...PYTHON_SOURCE].map((extension) => `${SCAN_PROOF_DIR}/proof${extension}`)]);
+export const SCAN_PROOF_FILES: readonly string[] = Object.freeze([SCAN_PROOF_FILE, ...SOURCE_EXTENSIONS.map((extension) => `${SCAN_PROOF_DIR}/proof${extension}`)]);
 
 /** `length` characters of `alphabet`, derived from `label`: the same on every load, and written nowhere in source. */
 export function derivedText(label: string, alphabet: string, length: number): string {

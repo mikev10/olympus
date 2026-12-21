@@ -1,0 +1,116 @@
+/**
+ * `go.mod`, read on the host as text (R51). Only what the set and the
+ * install judge is read: the module path, the `go` line, the requirements,
+ * and the replacements. A directive this reader does not know is not an
+ * error, since the toolchain decides what it means; a line it cannot read
+ * where it needs one is refused.
+ */
+import { join } from 'node:path';
+import { exists, readRegularFile } from '../files.js';
+import { refuse } from '../refusal.js';
+
+export interface GoRequirement { readonly path: string; readonly version: string }
+
+/** A `replace` directive: the module (and version, where named) and what it is built from instead. */
+export interface GoReplacement {
+  readonly path: string;
+  readonly version: string | null;
+  /** A directory, `./` or `../` led or absolute, or a module path with its version. */
+  readonly to: { readonly kind: 'directory'; readonly dir: string } | { readonly kind: 'module'; readonly path: string; readonly version: string };
+  readonly line: number;
+}
+
+export interface GoModule {
+  readonly path: string;
+  /** The `go` line's version, e.g. `1.24` or `1.24.3`, or null where there is none. */
+  readonly go: string | null;
+  readonly requires: readonly GoRequirement[];
+  readonly replaces: readonly GoReplacement[];
+}
+
+/** A `go.mod` cap: a manifest, never a large file. */
+const GO_MOD_CAP = 1024 * 1024;
+
+/** Splits a line into tokens, a quoted string as one, with a `//` comment removed. */
+function tokens(line: string, at: number): string[] {
+  const out: string[] = [];
+  const re = /"((?:[^"\\]|\\.)*)"|`([^`]*)`|(\/\/.*$)|(\S+)/gu;
+  for (const match of line.matchAll(re)) {
+    if (match[3] !== undefined) break;
+    const value = match[1] ?? match[2] ?? match[4];
+    if (value === undefined) refuse('unparseable', `go.mod line ${String(at)} cannot be read`);
+    out.push(value);
+  }
+  return out;
+}
+
+function isDirectory(target: string): boolean {
+  return target.startsWith('./') || target.startsWith('../') || target === '.' || target === '..' || target.startsWith('/') || /^[A-Za-z]:[\\/]/u.test(target);
+}
+
+/** Reads `go.mod`'s text. */
+export function parseGoMod(text: string): GoModule {
+  let path: string | null = null;
+  let go: string | null = null;
+  const requires: GoRequirement[] = [];
+  const replaces: GoReplacement[] = [];
+  let block: string | null = null;
+  const lines = text.split('\n');
+  lines.forEach((raw, index) => {
+    const at = index + 1;
+    const words = tokens(raw.trim(), at);
+    if (words.length === 0) return;
+    if (block !== null) {
+      if (words[0] === ')') {
+        block = null;
+        return;
+      }
+      directive(block, words, at);
+      return;
+    }
+    const [verb, ...rest] = words;
+    if (verb === undefined) return;
+    if (rest[0] === '(') {
+      block = verb;
+      return;
+    }
+    directive(verb, rest, at);
+  });
+  function directive(verb: string, args: readonly string[], at: number): void {
+    if (verb === 'module') path = args[0] ?? refuse('unparseable', `go.mod line ${String(at)} names no module`);
+    else if (verb === 'go') go = args[0] ?? null;
+    else if (verb === 'require') {
+      const [module, version] = args;
+      if (module === undefined || version === undefined) refuse('unparseable', `go.mod line ${String(at)} is a requirement with no version`);
+      requires.push({ path: module, version });
+    } else if (verb === 'replace') {
+      const arrow = args.indexOf('=>');
+      if (arrow < 1) refuse('unparseable', `go.mod line ${String(at)} is a replacement with no '=>'`);
+      const from = args.slice(0, arrow);
+      const to = args.slice(arrow + 1);
+      const target = to[0];
+      if (from[0] === undefined || target === undefined) refuse('unparseable', `go.mod line ${String(at)} is a replacement that names nothing`);
+      const replacement: GoReplacement['to'] = isDirectory(target) && to.length === 1
+        ? { kind: 'directory', dir: target }
+        : { kind: 'module', path: target, version: to[1] ?? refuse('unparseable', `go.mod line ${String(at)} replaces with a module and no version`) };
+      replaces.push({ path: from[0], version: from[1] ?? null, to: replacement, line: at });
+    }
+  }
+  if (block !== null) refuse('unparseable', `go.mod has a ${block} block that is never closed`);
+  if (path === null) refuse('unparseable', 'go.mod names no module');
+  return { path, go, requires, replaces };
+}
+
+/** The root's `go.mod`, or null where it has none. */
+export async function readGoMod(root: string): Promise<GoModule | null> {
+  const file = join(root, 'go.mod');
+  if (!(await exists(file))) return null;
+  return parseGoMod(await readRegularFile(file, GO_MOD_CAP));
+}
+
+/** `1.24.3` as [1, 24, 3]; null for a version this reader does not know the form of. */
+export function goVersion(version: string): readonly [number, number, number] | null {
+  const match = /^1\.(\d+)(?:\.(\d+)|(?:rc|beta)\d+)?$/u.exec(version);
+  if (match?.[1] === undefined) return null;
+  return [1, Number(match[1]), Number(match[2] ?? 0)];
+}
