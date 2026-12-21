@@ -21,7 +21,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { findPackageJSON } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -202,6 +202,7 @@ function section(lock: LockMap, name: string): LockMap {
  * integrity. It is carried flat, so two versions of one name are refused.
  */
 export function lockedTree(lockText: string, roots: TreeRoots): LockedEntry[] {
+  if (roots.size === 0) throw new Error('release: the tree is read for no released package, so there is nothing to hold it to');
   // The project's document is the one whose importers are the released packages; pnpm's own is not.
   const projects = readLockfile(lockText).filter((doc) => [...roots.keys()].every((importer) => isMap(doc.importers) && isMap(doc.importers[importer])));
   const [lock] = projects;
@@ -323,7 +324,8 @@ export function carryTree(packageDir: string, tree: ReadonlyMap<string, FetchedE
     for (const file of files.keys()) {
       const to = join(target, ...file.split('/'));
       mkdirSync(dirname(to), { recursive: true });
-      writeFileSync(to, readFileSync(join(dir, ...file.split('/'))));
+      // copyFileSync keeps the mode the tarball gave the file, so a carried command stays executable.
+      copyFileSync(join(dir, ...file.split('/')), to);
     }
   }
 }
@@ -346,6 +348,18 @@ function packagesIn(dir: string): string[] {
   return out;
 }
 
+/** The first `node_modules` directory anywhere under `dir`, as a path from it, or undefined. */
+function nestedModules(dir: string, prefix = ''): string | undefined {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+    if (entry.name === 'node_modules') return path;
+    const inner = nestedModules(join(dir, entry.name), path);
+    if (inner !== undefined) return inner;
+  }
+  return undefined;
+}
+
 /**
  * The one package at `packageDir` carries the tree and no other third-party
  * package: each entry under `dist/node_modules`, at the lockfile's version,
@@ -355,7 +369,13 @@ function packagesIn(dir: string): string[] {
  */
 export function assertCarriedTree(packageDir: string, tree: ReadonlyMap<string, FetchedEntry>, scope: string): LockedEntry[] {
   const modules = join(packageDir, 'dist', 'node_modules');
-  const found = existsSync(modules) ? packagesIn(modules).filter((name) => !name.startsWith(scope)) : [];
+  const carried = existsSync(modules) ? packagesIn(modules) : [];
+  // No carried package, the workspace's own included, holds packages of its own: Node would find them before the tree.
+  for (const name of carried) {
+    const nested = nestedModules(join(modules, ...name.split('/')));
+    if (nested !== undefined) throw new Error(`release: ${name}, carried in the one package, holds a node_modules directory (${nested}), whose packages Node would find before the tree's`);
+  }
+  const found = carried.filter((name) => !name.startsWith(scope));
   const stray = found.filter((name) => !tree.has(name));
   if (stray.length > 0) throw new Error(`release: the one package carries ${stray.join(', ')}, which pnpm-lock.yaml does not reach from the released packages`);
   const out: LockedEntry[] = [];
@@ -376,6 +396,9 @@ export function assertCarriedTree(packageDir: string, tree: ReadonlyMap<string, 
   return out.sort((a, b) => (a.name < b.name ? -1 : 1));
 }
 
+/** What the one package holds at its root: its manifest, what the registry shows beside it, and its build. */
+export const ROOT_ENTRIES: ReadonlySet<string> = new Set(['package.json', 'README.md', 'LICENSE', 'dist']);
+
 /** What npm writes beside the packages it installs. */
 const NPM_BOOKKEEPING = new Set(['.bin', '.package-lock.json']);
 
@@ -390,19 +413,39 @@ export function assertInstalledTree(install: string, onePackage: string, tree: R
   const beside = readdirSync(modules).filter((name) => name !== onePackage && !NPM_BOOKKEEPING.has(name));
   if (beside.length > 0) throw new Error(`release: the install holds ${beside.join(', ')} beside ${onePackage}, so a package was resolved outside the tree it carries`);
   const packageDir = join(modules, onePackage);
+  const extra = readdirSync(packageDir).filter((entry) => !ROOT_ENTRIES.has(entry));
+  if (extra.length > 0) throw new Error(`release: the installed ${onePackage} holds ${extra.join(', ')} at its root, where only ${[...ROOT_ENTRIES].join(', ')} belong`);
   const entries = assertCarriedTree(packageDir, tree, scope);
   const carriedRoot = resolve(packageDir, 'dist', 'node_modules');
-  for (const name of packagesIn(carriedRoot)) {
-    const at = join(carriedRoot, ...name.split('/'));
-    const manifest = JSON.parse(readFileSync(join(at, 'package.json'), 'utf8')) as { dependencies?: Record<string, string>; peerDependencies?: Record<string, string> };
-    const wanted = [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.peerDependencies ?? {}).filter((peer) => existsSync(join(carriedRoot, ...peer.split('/'))))];
-    for (const dependency of wanted) {
-      const resolved = findPackageJSON(dependency, pathToFileURL(join(at, 'package.json')).href);
-      const expected = join(carriedRoot, ...dependency.split('/'), 'package.json');
-      if (resolved === undefined || resolve(resolved) !== expected) {
-        throw new Error(`release: ${name}, carried in the one package, resolves ${dependency} to ${String(resolved)}, not to the copy carried beside it`);
-      }
+  const carried = new Set(packagesIn(carriedRoot));
+  const resolvesBeside = (name: string, from: string, dependency: string): void => {
+    let resolved: string | undefined;
+    try {
+      resolved = findPackageJSON(dependency, pathToFileURL(from).href);
+    } catch {
+      resolved = undefined;
     }
+    const expected = join(carriedRoot, ...dependency.split('/'), 'package.json');
+    if (resolved === undefined || resolve(resolved) !== expected) {
+      throw new Error(`release: ${name}, carried in the one package, resolves ${dependency} to ${String(resolved)}, not to the copy carried beside it`);
+    }
+  };
+  for (const name of carried) {
+    const at = join(carriedRoot, ...name.split('/'));
+    const manifest = JSON.parse(readFileSync(join(at, 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>; optionalDependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>; peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+    };
+    const wanted = Object.keys(manifest.dependencies ?? {});
+    // An optional dependency or an optional peer may be absent; one that is carried resolves like any other.
+    for (const optional of Object.keys(manifest.optionalDependencies ?? {})) if (carried.has(optional)) wanted.push(optional);
+    for (const peer of Object.keys(manifest.peerDependencies ?? {})) {
+      if (carried.has(peer)) wanted.push(peer);
+      else if (manifest.peerDependenciesMeta?.[peer]?.optional !== true) throw new Error(`release: ${name} requires the peer ${peer}, which the one package does not carry`);
+    }
+    for (const dependency of wanted) resolvesBeside(name, join(at, 'package.json'), dependency);
   }
+  // And from the one package's own build: every carried third-party package is the one its code finds.
+  for (const { entry } of tree.values()) resolvesBeside(onePackage, join(packageDir, 'dist', 'package.json'), entry.name);
   return entries;
 }

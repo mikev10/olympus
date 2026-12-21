@@ -4,11 +4,11 @@
  * the pack, on the tarball read back and in an install, held to both.
  */
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { ROOT, SCOPE, treeRoots } from '../release-pack.ts';
+import { assertRootsAgree, ROOT, SCOPE, treeRoots } from '../release-pack.ts';
 import { assertCarriedTree, assertInstalledTree, carryTree, fetchTree, lockedTree, readLockfile, run, verifiedEntry, type FetchedEntry, type LockedEntry } from '../release-tree.ts';
 
 const scratch = mkdtempSync(join(tmpdir(), 'release-tree-test-'));
@@ -66,6 +66,11 @@ describe('lockedTree', () => {
     expect(() => lockedTree(text, roots)).toThrow(/reaches b at "link:\.\.\/b", which is not a registry version/u);
   });
 
+  // review: gemini-11. No released package is no tree, and an empty tree passes every check after it.
+  test('refuses to read a tree for no released package', () => {
+    expect(() => lockedTree(LOCK, new Map())).toThrow(/no released package/u);
+  });
+
   test('refuses YAML the reader does not know, rather than guessing', () => {
     expect(() => readLockfile(`a: |\n  text\n`)).toThrow(/YAML this reader does not know/u);
     expect(() => readLockfile(`a: 1\na: 2\n`)).toThrow(/repeats the key a/u);
@@ -79,6 +84,7 @@ function tarball(name: string, version: string, files: Record<string, string> = 
   writeFileSync(join(dir, 'src', 'package', 'package.json'), JSON.stringify({ name, version, main: 'index.js', ...(files['deps.json'] === undefined ? {} : { dependencies: JSON.parse(files['deps.json']) as unknown }) }));
   writeFileSync(join(dir, 'src', 'package', 'index.js'), `module.exports = ${JSON.stringify(name)};\n`);
   for (const [file, body] of Object.entries(files)) if (file !== 'deps.json') writeFileSync(join(dir, 'src', 'package', file), body);
+  if (files['bin.js'] !== undefined) chmodSync(join(dir, 'src', 'package', 'bin.js'), 0o755);
   run('tar', ['-czf', 'made.tgz', '-C', 'src', 'package'], dir);
   const file = join(dir, 'made.tgz');
   return { file, entry: { name, version, integrity: `sha512-${createHash('sha512').update(readFileSync(file)).digest('base64')}` } };
@@ -104,8 +110,8 @@ describe('verifiedEntry', () => {
 });
 
 /** The fetched tree of `a`, `@s/b` (which depends on `a`), staged into a one package that also carries a workspace package. */
-function staged(): { packageDir: string; tree: Map<string, FetchedEntry> } {
-  const a = tarball('a', '1.0.0');
+function staged(api: Record<string, unknown> = { dependencies: { a: '1.0.0', '@s/b': '2.0.0' } }): { packageDir: string; tree: Map<string, FetchedEntry> } {
+  const a = tarball('a', '1.0.0', { 'bin.js': '#!/usr/bin/env node\n' });
   const b = tarball('@s/b', '2.0.0', { 'deps.json': '{"a":"^1.0.0"}' });
   const files = new Map([['a', a.file], ['@s/b', b.file]]);
   const tree = fetchTree([a.entry, b.entry], fresh(), (name, _version, dir) => {
@@ -116,7 +122,7 @@ function staged(): { packageDir: string; tree: Map<string, FetchedEntry> } {
   });
   const packageDir = join(fresh(), 'package');
   mkdirSync(join(packageDir, 'dist', 'node_modules', `${SCOPE}api`), { recursive: true });
-  writeFileSync(join(packageDir, 'dist', 'node_modules', `${SCOPE}api`, 'package.json'), JSON.stringify({ name: `${SCOPE}api`, version: '5.0.0', dependencies: { a: '1.0.0', '@s/b': '2.0.0' } }));
+  writeFileSync(join(packageDir, 'dist', 'node_modules', `${SCOPE}api`, 'package.json'), JSON.stringify({ name: `${SCOPE}api`, version: '5.0.0', ...api }));
   carryTree(packageDir, tree);
   return { packageDir, tree };
 }
@@ -151,6 +157,20 @@ describe('assertCarriedTree', () => {
     expect(() => assertCarriedTree(packageDir, tree, SCOPE)).toThrow(/carries left-pad, which pnpm-lock\.yaml does not reach/u);
   });
 
+  // review: gemini-2, codex-1. A node_modules inside a carried package holds code the tree does not list, and Node finds it first.
+  test('refuses a node_modules directory inside a carried workspace package, naming it', () => {
+    const { packageDir, tree } = staged();
+    const carried = join(packageDir, 'dist', 'node_modules');
+    cpSync(join(carried, 'a'), join(carried, `${SCOPE}api`, 'dist', 'node_modules', 'a'), { recursive: true });
+    expect(() => assertCarriedTree(packageDir, tree, SCOPE)).toThrow(new RegExp(`${SCOPE}api, carried in the one package, holds a node_modules directory`, 'u'));
+  });
+
+  // review: gemini-10. A carried file keeps the mode the tarball gave it.
+  test.skipIf(process.platform === 'win32')('carries each file with its mode', () => {
+    const { packageDir } = staged();
+    expect(statSync(join(packageDir, 'dist', 'node_modules', 'a', 'bin.js')).mode & 0o111).not.toBe(0);
+  });
+
   test('refuses to carry onto a package already there', () => {
     const { packageDir, tree } = staged();
     expect(() => { carryTree(packageDir, tree); }).toThrow(/dist\/node_modules\/(a|@s\/b) is already in the one package/u);
@@ -158,14 +178,19 @@ describe('assertCarriedTree', () => {
 });
 
 describe('assertInstalledTree', () => {
-  function installed(): { install: string; tree: Map<string, FetchedEntry> } {
-    const { packageDir, tree } = staged();
+  function installed(api?: Record<string, unknown>): { install: string; tree: Map<string, FetchedEntry> } {
+    const { packageDir, tree } = staged(api);
     const install = fresh();
     mkdirSync(join(install, 'node_modules', '.bin'), { recursive: true });
     writeFileSync(join(install, 'node_modules', '.package-lock.json'), '{}');
     cpSync(packageDir, join(install, 'node_modules', 'one'), { recursive: true });
     return { install, tree };
   }
+
+  const installedArgs = (api: Record<string, unknown>): [string, string, Map<string, FetchedEntry>, string] => {
+    const { install, tree } = installed(api);
+    return [install, 'one', tree, SCOPE];
+  };
 
   test('passes an install that holds the one package and its tree, each dependency resolving to the carried copy', () => {
     const { install, tree } = installed();
@@ -179,10 +204,41 @@ describe('assertInstalledTree', () => {
   });
 
   test('refuses a carried package whose dependency resolves past the copy carried beside it', () => {
+    const { install, tree } = installed({ dependencies: { a: '1.0.0', zzz: '1.0.0' } });
+    expect(() => assertInstalledTree(install, 'one', tree, SCOPE)).toThrow(new RegExp(`${SCOPE}api, carried in the one package, resolves zzz to undefined, not to the copy carried beside it`, 'u'));
+  });
+
+  test('refuses a carried package whose own copy of a dependency shadows the tree\'s', () => {
     const { install, tree } = installed();
-    // The workspace package now holds its own copy of `a`, which Node finds first, and which is not the tree's.
     const carried = join(install, 'node_modules', 'one', 'dist', 'node_modules');
     cpSync(join(carried, 'a'), join(carried, `${SCOPE}api`, 'node_modules', 'a'), { recursive: true });
-    expect(() => assertInstalledTree(install, 'one', tree, SCOPE)).toThrow(new RegExp(`${SCOPE}api, carried in the one package, resolves a to .*, not to the copy carried beside it`, 'u'));
+    expect(() => assertInstalledTree(install, 'one', tree, SCOPE)).toThrow(/node_modules directory/u);
+  });
+
+  // review: codex-1, gemini-11. A peer the package requires is part of what it runs.
+  test('refuses a required peer that is not carried, and passes an optional one that is not', () => {
+    expect(() => assertInstalledTree(...installedArgs({ dependencies: { a: '1.0.0' }, peerDependencies: { zzz: '1' } }))).toThrow(new RegExp(`${SCOPE}api requires the peer zzz, which the one package does not carry`, 'u'));
+    expect(assertInstalledTree(...installedArgs({ dependencies: { a: '1.0.0' }, peerDependencies: { zzz: '1' }, peerDependenciesMeta: { zzz: { optional: true } } }))).toHaveLength(2);
+  });
+
+  // review: codex-1. An optional dependency that is carried resolves to the carried copy like any other.
+  test('resolves a carried optional dependency, and passes an optional one that is not carried', () => {
+    expect(assertInstalledTree(...installedArgs({ optionalDependencies: { '@s/b': '2.0.0', zzz: '1.0.0' } }))).toHaveLength(2);
+  });
+
+  // review: gemini-1. Beside dist, the one package holds what the release put there and nothing an install added.
+  test('refuses anything at the one package\'s root beyond its manifest, its notices and its build', () => {
+    const { install, tree } = installed();
+    mkdirSync(join(install, 'node_modules', 'one', 'node_modules', 'x'), { recursive: true });
+    expect(() => assertInstalledTree(install, 'one', tree, SCOPE)).toThrow(/one holds node_modules at its root/u);
+  });
+});
+
+// review: gemini-9. The tree is read for the dependencies the packed manifests name, not only the source ones.
+describe('assertRootsAgree', () => {
+  test('refuses a packed manifest whose third-party dependencies are not the source manifest\'s, naming the package', () => {
+    const source = new Map([['packages/x', { a: '1.0.0' }]]);
+    expect(() => { assertRootsAgree(source, new Map([['packages/x', { a: '1.0.0' }]])); }).not.toThrow();
+    expect(() => { assertRootsAgree(source, new Map([['packages/x', { a: '1.0.1' }]])); }).toThrow(/packages\/x was packed depending on \{"a":"1\.0\.1"\}/u);
   });
 });

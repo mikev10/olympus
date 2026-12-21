@@ -31,7 +31,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertCarriedTree, assertInstalledTree, carryTree, expectedTree, filesUnder, npmFetch, run, type Fetcher, type LockedEntry, type TreeRoots } from './release-tree.ts';
+import { assertCarriedTree, assertInstalledTree, ROOT_ENTRIES, carryTree, expectedTree, filesUnder, npmFetch, run, type Fetcher, type LockedEntry, type TreeRoots } from './release-tree.ts';
 
 export { run } from './release-tree.ts';
 
@@ -202,8 +202,6 @@ export function publishedManifest(cli: PackedManifest, carried: readonly PackedM
   return { ...manifest, bin };
 }
 
-/** What the one package holds at its root: its manifest, what the registry shows beside it, and its build. */
-const ROOT_ENTRIES = new Set(['package.json', 'README.md', 'LICENSE', 'dist']);
 
 /**
  * The tarball is what was staged: the same files, each with the same bytes,
@@ -254,6 +252,21 @@ export function treeRoots(root: string = ROOT): TreeRoots {
 }
 
 /**
+ * The third-party dependencies each packed manifest names are the ones its
+ * source manifest names, which the tree is read for. Packing runs a
+ * package's own scripts, so a dependency added or changed there would be
+ * carried by no one.
+ */
+export function assertRootsAgree(source: TreeRoots, packed: TreeRoots): void {
+  const canonical = (deps: Readonly<Record<string, string>> | undefined): string => JSON.stringify(Object.fromEntries(Object.entries(deps ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))));
+  for (const importer of new Set([...source.keys(), ...packed.keys()])) {
+    if (canonical(source.get(importer)) !== canonical(packed.get(importer))) {
+      throw new Error(`release: ${importer} was packed depending on ${canonical(packed.get(importer))}, and its manifest names ${canonical(source.get(importer))}`);
+    }
+  }
+}
+
+/**
  * Builds every released package and writes the one tarball into `directory`.
  * `repository` is the URL the manifest names as its source; without it the
  * tarball installs and runs the same and cannot be published with provenance.
@@ -301,7 +314,10 @@ export function packRelease(directory: string, options: { readonly root?: string
       carried.push(manifest);
     });
     // The third-party tree, from the lockfile, each tarball held to its integrity before a byte is carried (R126).
-    const tree = expectedTree(root, treeRoots(root), join(work, 'tree'), options.fetch ?? npmFetch);
+    const roots = treeRoots(root);
+    const byName = new Map([cli, ...carried].map((p) => [p.name, p]));
+    assertRootsAgree(roots, new Map(packages.map((pkg) => [relative(root, pkg.dir).split(/[\\/]/u).join('/'), Object.fromEntries(Object.entries(byName.get(pkg.name)?.dependencies ?? {}).filter(([name]) => !name.startsWith(SCOPE)))])));
+    const tree = expectedTree(root, roots, join(work, 'tree'), options.fetch ?? npmFetch);
     carryTree(stage, tree);
     const manifest = publishedManifest(cli, carried, { ...(options.repository === undefined ? {} : { repository: options.repository }), ...(options.version === undefined ? {} : { version: options.version }) });
     writeFileSync(join(stage, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
