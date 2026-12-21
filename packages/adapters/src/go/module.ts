@@ -50,35 +50,34 @@ function isDirectory(target: string): boolean {
 
 /** Reads `go.mod`'s text. */
 export function parseGoMod(text: string): GoModule {
-  let path: string | null = null;
-  let go: string | null = null;
+  // Assigned inside the callbacks below, so held in an object the narrowing does not follow.
+  const read = { path: null as string | null, go: null as string | null, block: null as string | null };
   const requires: GoRequirement[] = [];
   const replaces: GoReplacement[] = [];
-  let block: string | null = null;
   const lines = text.split('\n');
   lines.forEach((raw, index) => {
     const at = index + 1;
     const words = tokens(raw.trim(), at);
     if (words.length === 0) return;
-    if (block !== null) {
+    if (read.block !== null) {
       if (words[0] === ')') {
-        block = null;
+        read.block = null;
         return;
       }
-      directive(block, words, at);
+      directive(read.block, words, at);
       return;
     }
     const [verb, ...rest] = words;
     if (verb === undefined) return;
     if (rest[0] === '(') {
-      block = verb;
+      read.block = verb;
       return;
     }
     directive(verb, rest, at);
   });
   function directive(verb: string, args: readonly string[], at: number): void {
-    if (verb === 'module') path = args[0] ?? refuse('unparseable', `go.mod line ${String(at)} names no module`);
-    else if (verb === 'go') go = args[0] ?? null;
+    if (verb === 'module') read.path = args[0] ?? refuse('unparseable', `go.mod line ${String(at)} names no module`);
+    else if (verb === 'go') read.go = args[0] ?? null;
     else if (verb === 'require') {
       const [module, version] = args;
       if (module === undefined || version === undefined) refuse('unparseable', `go.mod line ${String(at)} is a requirement with no version`);
@@ -96,9 +95,9 @@ export function parseGoMod(text: string): GoModule {
       replaces.push({ path: from[0], version: from[1] ?? null, to: replacement, line: at });
     }
   }
-  if (block !== null) refuse('unparseable', `go.mod has a ${block} block that is never closed`);
-  if (path === null) refuse('unparseable', 'go.mod names no module');
-  return { path, go, requires, replaces };
+  if (read.block !== null) refuse('unparseable', `go.mod has a ${read.block} block that is never closed`);
+  if (read.path === null) refuse('unparseable', 'go.mod names no module');
+  return { path: read.path, go: read.go, requires, replaces };
 }
 
 /** The root's `go.mod`, or null where it has none. */

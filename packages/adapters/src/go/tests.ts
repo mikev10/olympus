@@ -190,19 +190,19 @@ function boundLiteral(go: GoFile, name: string, use: SyntaxNode, body: SyntaxNod
   };
   visit(body);
   // A table assigned to again, or appended to, holds rows the literal does not.
-  let assigned = false;
+  const seen = { assigned: false };
   const again = (node: SyntaxNode): void => {
     for (const child of childrenOf(node)) {
       if (child.name === 'Assignment' || child.name === 'IncDecStatement') {
         const target = expressions(child)[0];
-        if (target !== undefined && flatText(go, target).split(/[.[]/u)[0] === name) assigned = true;
+        if (target !== undefined && flatText(go, target).split(/[.[]/u)[0] === name) seen.assigned = true;
       }
-      if (child.name === 'UnaryExp' && textOf(go, child).replace(/\s/gu, '') === `&${name}`) assigned = true;
+      if (child.name === 'UnaryExp' && textOf(go, child).replace(/\s/gu, '') === `&${name}`) seen.assigned = true;
       again(child);
     }
   };
   again(body);
-  return assigned ? null : found;
+  return seen.assigned ? null : found;
 }
 
 /** The literal string a row of `table` holds for `field` (null field: the row's map key), or undefined. */
