@@ -17,6 +17,7 @@ import {
 } from '@olympus-ai/vault';
 import { distribution, failureRate, successRate, type Distribution, type Proportion } from './bounds.js';
 import { costTotals, readUsage, type UsageTotal } from './cost.js';
+import { isPreviewDecision } from './decisions.js';
 import { readIntegration } from './line.js';
 import { findingGaps, outcomesByFinding, raisedFindings } from './findings.js';
 
@@ -392,7 +393,11 @@ export function egressNeverClosed(decisions: readonly EnforcementDecision[]): nu
 export async function readRunRecords(vault: Vault, runId: RunId): Promise<RunRecords> {
   const decisions: EnforcementDecision[] = [];
   // In the Vault's order, which is the order recorded: a host clock that stepped back does not reorder them (A-R41-01, #164).
-  for (const ref of await vault.readDecisions(runId)) decisions.push(decode(await vault.read(ref)) as EnforcementDecision);
+  for (const ref of await vault.readDecisions(runId)) {
+    const decision = decode(await vault.read(ref)) as EnforcementDecision;
+    // A person's view of the run is no part of what the run did (R32, D-R32-06).
+    if (!isPreviewDecision(decision.decision)) decisions.push(decision);
+  }
 
   // Integration before state: a merge happens only after its grant is committed, so a state read
   // after a merge was seen holds that grant, and a merge is never paired with an older state.

@@ -10,6 +10,7 @@ import { CODEX_EXECUTES_INSIDE_THE_SANDBOX } from './codex.js';
 import { OPENAI_COMPATIBLE_EXECUTES_INSIDE_THE_SANDBOX } from './openai-compatible.js';
 import { R20_I1 } from './roles.js';
 import { vaultSurfaceProblems } from './vault-surface.js';
+import { PREVIEW_SANDBOX_MOUNTS_THE_TREE_READ_ONLY } from './preview.js';
 
 /** The thirty-eight named, audited operations the Vault contract declares (the eight intake operations are R22's, A-R22-04; `recordUsage` is P13's, A-P13-03; `recordDecision` and `readDecisions` are P14's, A-P14-01; `readUsage` is I1a's, A-I1a-05; `recordIntegration` and `readIntegration` are I1b's, A-I1b-01; `listRuns` is R2's, A-R2-02; `recordBaseRun` and `readBaseRun` are R15's, D-A-BF-01; `recordIntent`, `recordRubric`, `recordDraft`, `recordCriticResult`, `recordDraftLock`, and `readLocks` are R19's, A-R19-07; `recordNightly`, `readNightly`, and `listObjects` are R13a's, A-R13a-02 and A-R13a-05; `recordObservation` and `readObservations` are R8a's, D-R8a-03; `dismissCandidate` is R16's, A-R16-05; `readEvidence`, `readAdmission`, and `readViolations` are R41's, A-R41-01). Nothing else may be reachable on an instance. */
 const NAMED_OPERATIONS: readonly string[] = [
@@ -209,6 +210,8 @@ export const I1: InvariantEntry = {
     OPENAI_COMPATIBLE_EXECUTES_INSIDE_THE_SANDBOX,
     // R26: the Codex CLI runs in the sandbox, and the mount layer keeps the Vault out of it.
     CODEX_EXECUTES_INSIDE_THE_SANDBOX,
+    // R32: a person's read-only view of a run's change, at a gate.
+    PREVIEW_SANDBOX_MOUNTS_THE_TREE_READ_ONLY,
   ],
   pending: [],
 };

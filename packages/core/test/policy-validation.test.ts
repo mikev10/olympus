@@ -415,6 +415,37 @@ describe('propertyPerAuthorizationRule (R25, D-R25-05)', () => {
   });
 });
 
+describe('the preview grant (A-R32-02)', () => {
+  const grant = { serve: ['node', 'server.mjs'], port: 8080, readyWithinMs: 30_000, maxOpenMs: 600_000 };
+  const previewed = (preview: unknown): Record<string, unknown> => ({ ...authored(), preview });
+
+  test('is accepted as written, up to each bound, and absent or null it grants nothing', () => {
+    expect(accept(previewed(grant)).preview).toEqual(grant);
+    const most = { ...grant, port: 65_535, readyWithinMs: 300_000, maxOpenMs: 3_600_000 };
+    expect(accept(previewed(most)).preview).toEqual(most);
+    expect(accept(previewed(null)).preview).toBeUndefined();
+    expect(accept(authored()).preview).toBeUndefined();
+  });
+
+  test.each([
+    ['no command', { ...grant, serve: [] }, 'preview.serve'],
+    ['a command given as one string', { ...grant, serve: 'node server.mjs' }, 'preview.serve'],
+    ['an empty argument', { ...grant, serve: ['node', ''] }, 'preview.serve[1]'],
+    ['an argument holding a null character', { ...grant, serve: ['node', 'a\0b'] }, 'preview.serve[1]'],
+    ['port 0', { ...grant, port: 0 }, 'preview.port'],
+    ['a port past 65535', { ...grant, port: 65_536 }, 'preview.port'],
+    ['a list of ports', { ...grant, port: [8080, 9090] }, 'preview.port'],
+    ['a wait past five minutes', { ...grant, readyWithinMs: 300_001 }, 'preview.readyWithinMs'],
+    ['a wait as long as the view', { ...grant, readyWithinMs: 600_000, maxOpenMs: 600_000 }, 'preview.readyWithinMs'],
+    ['a view past an hour', { ...grant, maxOpenMs: 3_600_001 }, 'preview.maxOpenMs'],
+    ['a view with no longest time', { serve: grant.serve, port: 8080, readyWithinMs: 1 }, 'preview.maxOpenMs'],
+    ['a key it does not have', { ...grant, host: '0.0.0.0' }, 'preview.host'],
+    ['a value that is not an object', true, 'preview'],
+  ])('refuses %s, naming the field', (_, preview, path) => {
+    expect(refuse(previewed(preview)).map((d) => d.path)).toContain(path);
+  });
+});
+
 describe('the planning grant (A-R5a-02)', () => {
   /** A document with one build role, one review role, and `planning` as given. */
   function planned(planning: unknown): Record<string, unknown> {

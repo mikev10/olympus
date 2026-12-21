@@ -85,6 +85,14 @@ import { R112_I5 } from './scan-overlap.js';
 import { R119_I5 } from './scan-position.js';
 import { R80_I5 } from './scan-reach.js';
 import { R47_I5 } from './scanning.js';
+import {
+  PREVIEW_RECORDED_BEFORE_IT_IS_READ,
+  PREVIEW_TOKEN_NEVER_REACHES_THE_SANDBOX,
+  PREVIEW_CLOSES_WITH_ITS_SANDBOX,
+  PREVIEW_ONLY_AT_A_GATE_OVER_THE_ACCEPTED_TREE,
+  PREVIEW_SERVER_THAT_NEVER_LISTENS,
+  PREVIEW_UNAVAILABLE_ON_A_PROVIDER_WITHOUT_IT,
+} from './preview.js';
 
 /** The declaration order the graph builder promises: vault, sandbox, driver, then the integrator a stub graph lacks (D-I1b-05). */
 const SKELETON_COMPONENTS: readonly string[] = ['StubVault', 'StubSandboxProvider', 'StubDriver', 'no integrator', 'unattested scanners'];
@@ -654,6 +662,13 @@ export const I5: InvariantEntry = {
     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
     UNSTARTED_BASE_CHECK_REFUSES,
     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
+    // R32: a person's read-only view of a run's change, at a gate.
+    PREVIEW_RECORDED_BEFORE_IT_IS_READ,
+    PREVIEW_TOKEN_NEVER_REACHES_THE_SANDBOX,
+    PREVIEW_CLOSES_WITH_ITS_SANDBOX,
+    PREVIEW_ONLY_AT_A_GATE_OVER_THE_ACCEPTED_TREE,
+    PREVIEW_SERVER_THAT_NEVER_LISTENS,
+    PREVIEW_UNAVAILABLE_ON_A_PROVIDER_WITHOUT_IT,
     // R46a: the one published manifest names no workspace package, and the check that holds it there refuses.
     ...R46A_I5,
   ],

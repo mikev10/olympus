@@ -420,6 +420,41 @@ export interface RelayCallResult {
   readonly body: string;
 }
 
+/** One view to open (A-R32-03): the port on the sandbox's loopback, and how long it has to accept a connection. */
+export interface ViewRequest {
+  readonly port: number;
+  readonly readyWithinMs: number;
+}
+
+/** One read through a view. `path` is the path and query, beginning with `/`; nothing else of a request is the caller's. */
+export interface ViewRead {
+  readonly method: 'GET' | 'HEAD';
+  readonly path: string;
+}
+
+/**
+ * What the sandbox's server answered, as bytes. `oversized` is a body past
+ * the provider's cap, with none of it; `no-response` is no complete answer.
+ * Every field is the product's: data, never an instruction (I7).
+ */
+export type ViewAnswer =
+  | { readonly kind: 'response'; readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly body: Uint8Array }
+  | { readonly kind: 'oversized'; readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly limitBytes: number }
+  | { readonly kind: 'no-response'; readonly reason: string };
+
+/** An open view of one port of a sandbox's loopback (A-R32-03). */
+export interface SandboxView {
+  /** Forwards one read; reads are taken in order, one at a time. Refused once the view or its sandbox has ended. */
+  read(request: ViewRead): Promise<ViewAnswer>;
+  /** Ends the view and removes its client. The sandbox is left as it is. */
+  close(): Promise<void>;
+  /** Resolves, and never rejects, when the view can answer no more, with why. */
+  readonly ended: Promise<string>;
+}
+
+/** `ready: false` when the port accepted no connection in the time given; no client is left. */
+export type ViewOpening = { readonly ready: true; readonly view: SandboxView } | { readonly ready: false };
+
 /**
  * M1 implements a local Docker provider only. Remote workers and pools arrive
  * later behind this same interface.
@@ -459,6 +494,22 @@ export interface SandboxProvider {
    * budget as `exec` does, and MUST refuse a call on an ended sandbox.
    */
   browse?(h: SandboxHandle, request: BrowseRequest): Promise<BrowseResult>;
+  /**
+   * Opens a read-only view of one port of the sandbox's own loopback, for a
+   * person to look at what the sandbox serves (A-R32-03). Optional, for the
+   * reason `probe` is: a provider that cannot put the client out of the
+   * product's reach omits it, and opening a view on that provider is refused.
+   * An implementation MUST read from a client that shares the sandbox's
+   * network and not its filesystem or process tree; MUST connect to the
+   * sandbox's loopback at `request.port` and to nothing else; MUST forward
+   * `GET` and `HEAD` alone, with no body, no upgrade, and no header of the
+   * caller's; MUST return the body as the bytes the server sent, up to a cap
+   * it states, and say where a body passed it; MUST publish no port and
+   * create no network or route; MUST carry its ownership label on what it
+   * starts; MUST remove the client when the view closes or the sandbox ends;
+   * and MUST refuse to open on, or read from, an ended sandbox.
+   */
+  openView?(h: SandboxHandle, request: ViewRequest): Promise<ViewOpening>;
   /**
    * Posts one request to the sandbox's model relay from a client the
    * sandbox's processes cannot replace: one in the relay's own container, whose

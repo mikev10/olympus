@@ -31,7 +31,7 @@ import {
 import type {
   ApprovalKey, ApprovalOutcome, CapabilityScope, EscalationGrant, PolicyDocument, TriggerPolicy,
   NightlyPolicy, NightlyScanner, ObservePolicy, TriggerSchedule, TriggerSubscription,
-  DraftedChecksGrant, NarrowedScope, PlanningGrant, ReviewPanelGrant, SensitiveClass,
+  DraftedChecksGrant, NarrowedScope, PlanningGrant, PreviewGrant, ReviewPanelGrant, SensitiveClass,
 } from './types.js';
 import { REVIEWING_ROLES } from '../station/contracts.js';
 import {
@@ -65,7 +65,7 @@ export type DocumentValidation =
 const DOCUMENT_KEYS: Readonly<Record<keyof PolicyDocument, true>> = {
   globalCap: true, stationCaps: true, approvals: true, roles: true,
   protectedPaths: true, sensitivePaths: true, triggers: true, concurrency: true, installRegistries: true,
-  propertyPerAuthorizationRule: true, planning: true, draftedChecks: true, reviewPanel: true,
+  propertyPerAuthorizationRule: true, planning: true, draftedChecks: true, reviewPanel: true, preview: true,
 };
 
 const SCOPE_KEYS: Readonly<Record<keyof CapabilityScope, true>> = {
@@ -145,6 +145,12 @@ const CONCURRENCY_KEYS: Readonly<Record<keyof PolicyDocument['concurrency'], tru
 const DRAFTED_CHECKS_KEYS: Readonly<Record<keyof DraftedChecksGrant, true>> = { timeoutMs: true, propertyRuns: true };
 
 const REVIEW_PANEL_KEYS: Readonly<Record<keyof ReviewPanelGrant, true>> = { families: true };
+
+const PREVIEW_KEYS: Readonly<Record<keyof PreviewGrant, true>> = { serve: true, port: true, readyWithinMs: true, maxOpenMs: true };
+
+/** The longest a view's server has to accept a connection, and the longest a view's sandbox lives (A-R32-02, D-R32-07). */
+export const PREVIEW_READY_CAP_MS = 5 * 60_000;
+export const PREVIEW_OPEN_CAP_MS = 3_600_000;
 
 /**
  * The most seats a review panel may name (A-R31-02, D-R31-01): the host
@@ -961,7 +967,9 @@ export function validatePolicyDocument(input: unknown): DocumentValidation {
   const draftedChecks = Object.hasOwn(record, 'draftedChecks') && record.draftedChecks !== null ? validateDraftedChecks(record.draftedChecks, defects) : null;
   // Absent or null in a document written before R31: `review` seats one reviewer (A-R31-02).
   const reviewPanel = Object.hasOwn(record, 'reviewPanel') && record.reviewPanel !== null ? validateReviewPanel(record.reviewPanel, defects) : null;
-  if (defects.length > 0 || planning === undefined || draftedChecks === undefined || reviewPanel === undefined) return { ok: false, defects };
+  // Absent or null in a document written before R32: no run may be previewed under it, and opening a view says so (A-R32-02, I4).
+  const preview = Object.hasOwn(record, 'preview') && record.preview !== null ? validatePreview(record.preview, defects) : null;
+  if (defects.length > 0 || planning === undefined || draftedChecks === undefined || reviewPanel === undefined || preview === undefined) return { ok: false, defects };
   return {
     ok: true,
     document: {
@@ -972,6 +980,7 @@ export function validatePolicyDocument(input: unknown): DocumentValidation {
       ...(planning === null ? {} : { planning }),
       ...(draftedChecks === null ? {} : { draftedChecks }),
       ...(reviewPanel === null ? {} : { reviewPanel }),
+      ...(preview === null ? {} : { preview }),
     },
   };
 }
@@ -997,6 +1006,31 @@ function validateReviewPanel(value: unknown, defects: PolicyDefect[]): ReviewPan
     return undefined;
   }
   return { families };
+}
+
+/**
+ * The preview grant (A-R32-02): a command of at least one argument, none
+ * empty, and three positive integers, each within its stated most. The wait
+ * is shorter than the sandbox's life, which covers it: a grant that could
+ * spend its whole life waiting could open nothing.
+ */
+function validatePreview(value: unknown, defects: PolicyDefect[]): PreviewGrant | undefined {
+  const before = defects.length;
+  const record = shape(value, 'preview', keysOf(PREVIEW_KEYS), defects);
+  if (record === undefined) return undefined;
+  const argument = (v: unknown): v is string => typeof v === 'string' && v !== '' && !v.includes('\0');
+  const serve = readArray<string>(record, 'serve', 'preview', 'a non-empty argument', argument, defects);
+  if (serve?.length === 0) defects.push({ path: 'preview.serve', problem: 'names no command; a view is served by the command written here and by nothing else' });
+  const within = (most: number) => (v: unknown): v is number => isPositiveInteger(v) && v <= most;
+  const port = read(record, 'port', 'preview', 'a port from 1 to 65535', within(65_535), defects);
+  const readyWithinMs = read(record, 'readyWithinMs', 'preview', `a positive integer of at most ${String(PREVIEW_READY_CAP_MS)}`, within(PREVIEW_READY_CAP_MS), defects);
+  const maxOpenMs = read(record, 'maxOpenMs', 'preview', `a positive integer of at most ${String(PREVIEW_OPEN_CAP_MS)}`, within(PREVIEW_OPEN_CAP_MS), defects);
+  if (readyWithinMs !== undefined && maxOpenMs !== undefined && readyWithinMs >= maxOpenMs) {
+    defects.push({ path: 'preview.readyWithinMs', problem: 'is not less than preview.maxOpenMs, which covers it; the wait for the server could spend the whole life of the view' });
+  }
+  const [program, ...rest] = serve ?? [];
+  if (program === undefined || port === undefined || readyWithinMs === undefined || maxOpenMs === undefined || defects.length > before) return undefined;
+  return { serve: [program, ...rest], port, readyWithinMs, maxOpenMs };
 }
 
 /** What a drafted check is built with (A-R60-01): a timeout and a case count, each a positive integer. */
