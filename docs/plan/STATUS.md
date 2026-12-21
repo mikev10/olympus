@@ -166,4 +166,4 @@ node scripts/unit-status.ts
 | R123 | Pull requests seeded with a known defect measure what the merge decision catches | M2 | R122 | **open** |
 | R124 | What a merged unit let through, what triage rejected, and what a session decided without asking are counted | M2 | — | **open** |
 | R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | **open** |
-| R126 | The published package installs the dependency tree this repository's lockfile holds | M2 | R46a | **open** |
+| R126 | The published package installs the dependency tree this repository's lockfile holds | M2 | R46a | done |

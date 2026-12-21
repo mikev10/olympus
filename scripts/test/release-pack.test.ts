@@ -20,9 +20,10 @@ const api = packed(`${SCOPE}api`, { dependencies: { [`${SCOPE}core`]: '5.0.0', y
 const core = packed(`${SCOPE}core`, { dependencies: { picomatch: '4.0.7' } });
 
 describe('publishedManifest', () => {
-  test('names the third-party dependencies of every carried package, and no workspace package', () => {
+  // R126: every third-party package is carried at the lockfile's version, so an install resolves nothing from a range.
+  test('names no dependency, third-party or workspace', () => {
     const manifest = publishedManifest(cli, [api, core]);
-    expect(manifest.dependencies).toEqual({ picomatch: '4.0.7', yaml: '2.9.1' });
+    expect(manifest.dependencies).toBeUndefined();
     expect(JSON.stringify(manifest)).not.toContain(SCOPE.slice(0, -1) + '/core"');
     expect(manifest.devDependencies).toBeUndefined();
     expect(manifest.publishConfig).toBeUndefined();

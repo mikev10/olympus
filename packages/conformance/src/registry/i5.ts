@@ -45,7 +45,7 @@ import { R34_I5 } from './install.js';
 import { R62_I5 } from './install-reuse.js';
 import { R43_I5 } from './readiness-install.js';
 import { R84_I5 } from './pnpm-install.js';
-import { R46A_I5 } from './release.js';
+import { R126_I5, R46A_I5 } from './release.js';
 import { R36A_I5 } from './first-run.js';
 import { R40_I5 } from './admission-readiness.js';
 import { R37_I5 } from './gate-retry.js';
@@ -671,6 +671,7 @@ export const I5: InvariantEntry = {
     PREVIEW_UNAVAILABLE_ON_A_PROVIDER_WITHOUT_IT,
     // R46a: the one published manifest names no workspace package, and the check that holds it there refuses.
     ...R46A_I5,
+    ...R126_I5,
   ],
   pending: [],
 };

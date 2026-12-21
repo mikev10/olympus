@@ -24,9 +24,14 @@
  * the real `fetch`. The host is the installed one and its start-up path is
  * its own: nothing in the product reads these variables or can skip the check.
  *
+ * - the install holds the third-party tree `pnpm-lock.yaml` holds and
+ *   nothing beside the one package, as `release-pack.ts --check-tree`
+ *   reads it (R126);
+ *
  * A `bin` pointing at TypeScript, a missing shebang, a file the tarball does
- * not ship, an install that reaches back into the checkout, or a refusal that
- * prints a stack fails here.
+ * not ship, an install that reaches back into the checkout, a third-party
+ * package at a version or with bytes the lockfile does not hold, or a
+ * refusal that prints a stack fails here.
  *
  * `assertPublishedInstallRuns` is the same drive over what the registry
  * serves for one version, which the release workflow runs after it publishes.
@@ -34,7 +39,9 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { createServer as createHttpServer, type Server } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -236,6 +243,15 @@ export async function assertPublishedInstallRuns(version: string): Promise<void>
 }
 
 /**
+ * The install's third-party tree, held to `pnpm-lock.yaml` at `root` by the
+ * release's own command (R126): what both drives run, and what the seeded
+ * installs below are refused by.
+ */
+function checkInstalledTree(root: string, install: string, env: Record<string, string> = {}): Promise<Ran> {
+  return run(process.execPath, [join(root, 'scripts', 'release-pack.ts'), '--check-tree', install], { cwd: root, env: { ...baseEnv(), ...env }, timeoutMs: 300_000 });
+}
+
+/**
  * What both drives share: `install` holds the one package, however it got
  * there, and `dir` is a scratch directory beside it that the caller removes.
  */
@@ -246,6 +262,9 @@ async function drivePackagedInstall(root: string, dir: string, install: string):
     if (existsSync(join(install, 'node_modules', SCOPE_DIRECTORY))) throw new Error(`I9: the install holds node_modules/${SCOPE_DIRECTORY}, so a workspace package was installed beside the one package`);
     const checked = await run(process.execPath, [join(root, 'scripts', 'release-pack.ts'), '--check-manifest', join(install, 'node_modules', ONE_PACKAGE, 'package.json')], { cwd: root, timeoutMs: 60_000 });
     if (checked.code !== 0) throw new Error(`I9: the installed manifest is not one the release may publish\n${checked.stderr}`);
+    // Every third-party package at the lockfile's version and bytes, and nothing installed beside the one package (R126).
+    const tree = await checkInstalledTree(root, install);
+    if (tree.code !== 0) throw new Error(`I9: the install does not hold the third-party tree pnpm-lock.yaml holds\n${tree.stderr}`);
     for (const [name, directory] of SHIPPED_BESIDE_CODE) {
       const shipped = join(install, 'node_modules', ONE_PACKAGE, 'dist', 'node_modules', SCOPE_DIRECTORY, name, directory);
       if (!existsSync(shipped) || readdirSync(shipped).length === 0) throw new Error(`I9: the install holds no ${directory} for ${name}, which that package ships beside its code and reads from there`);
@@ -418,5 +437,241 @@ export const R46A_I5 = [
     id: 'I5.release-refuses-a-workspace-dependency',
     title: "the release's manifest check, run by its command as the workflow runs it on the manifest read back out of the tarball, passes a manifest with exact third-party dependencies and refuses one that names a package in the workspace's scope under any dependency field or behind an alias, a range or a path, a scoped name of its own, or an install script; the npm scope is a third party's, so a name in it would be fetched from them (R46a, A-R46-02)",
     run: assertManifestCheckRefuses,
+  }),
+];
+
+/** A tarball of one package whose manifest is all it holds, made under `dir` by relative names, with its integrity and shasum. */
+async function manifestOnlyTarball(dir: string, file: string, manifest: Record<string, unknown>): Promise<{ readonly bytes: Buffer; readonly integrity: string; readonly shasum: string }> {
+  const source = join(dir, `${file}.src`);
+  await mkdir(join(source, 'package'), { recursive: true });
+  await writeFile(join(source, 'package', 'package.json'), JSON.stringify(manifest));
+  const made = await run('tar', ['-czf', file, '-C', `${file}.src`, 'package'], { cwd: dir, timeoutMs: 60_000 });
+  if (made.code !== 0) throw new Error(`I5: tar could not make ${file}\n${made.stderr}`);
+  return digests(await readFile(join(dir, file)));
+}
+
+function digests(bytes: Buffer): { readonly bytes: Buffer; readonly integrity: string; readonly shasum: string } {
+  return { bytes, integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`, shasum: createHash('sha1').update(bytes).digest('hex') };
+}
+
+/** A registry stand-in on the loopback: a document per package name, and the tarballs those documents point at. */
+async function standInRegistry(documents: ReadonlyMap<string, (base: string) => unknown>, tarballs: ReadonlyMap<string, Buffer>): Promise<{ readonly server: Server; readonly url: string; readonly asked: string[] }> {
+  const asked: string[] = [];
+  let base = '';
+  const server = createHttpServer((request, response) => {
+    const path = decodeURIComponent((request.url ?? '/').split('?')[0] ?? '/');
+    asked.push(path);
+    const document = documents.get(path.slice(1));
+    const tarball = tarballs.get(path);
+    if (document !== undefined) {
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify(document(base)));
+    } else if (tarball !== undefined) {
+      response.setHeader('content-type', 'application/octet-stream');
+      response.end(tarball);
+    } else {
+      response.statusCode = 404;
+      response.end('{"error":"not found"}');
+    }
+  });
+  await new Promise<void>((resolveListen, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => { resolveListen(); }); });
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('I5: the registry stand-in has no port');
+  base = `http://127.0.0.1:${String(address.port)}`;
+  return { server, url: `${base}/`, asked };
+}
+
+/**
+ * The npm the release workflow pins for its publish, fetched from the
+ * configured registry into `dir` and run by its own entry, so the install
+ * below is made by the client that publishes. The version is read from the
+ * workflow, which must name exactly one.
+ */
+async function pinnedNpm(root: string, dir: string): Promise<{ readonly cli: string; readonly version: string }> {
+  const workflow = await readFile(join(root, '.github', 'workflows', 'release.yml'), 'utf8');
+  const pins = [...new Set([...workflow.matchAll(/npm install --global npm@(\d+\.\d+\.\d+)\b/gu)].map((m) => m[1]))];
+  const [version] = pins;
+  if (pins.length !== 1 || version === undefined) throw new Error(`I5: the release workflow pins ${String(pins.length)} versions of npm, and the install is made by the one it publishes with`);
+  await mkdir(join(dir, 'pinned-npm'));
+  const fetched = await npm(['pack', `npm@${version}`, '--pack-destination', join(dir, 'pinned-npm'), '--loglevel=error'], dir, BUILD_MS);
+  if (fetched.code !== 0) throw new Error(`I5: npm@${version}, which the release workflow pins, could not be fetched\n${fetched.stderr}`);
+  const unpacked = await run('tar', ['-xzf', `npm-${version}.tgz`], { cwd: join(dir, 'pinned-npm'), timeoutMs: 120_000 });
+  if (unpacked.code !== 0) throw new Error(`I5: npm-${version}.tgz could not be unpacked\n${unpacked.stderr}`);
+  const cli = join(dir, 'pinned-npm', 'package', 'bin', 'npm-cli.js');
+  const said = await run(process.execPath, [cli, '--version'], { cwd: dir, timeoutMs: 60_000 });
+  if (said.code !== 0 || said.stdout.trim() !== version) throw new Error(`I5: the fetched npm says it is ${JSON.stringify(said.stdout.trim())}, not ${version}\n${said.stderr}`);
+  return { cli, version };
+}
+
+/** `carries <name>@<version> <integrity>` lines, as the pack and the install check print them, sorted. */
+function carriedLines(stdout: string): string[] {
+  return stdout.split(/\r?\n/u).filter((line) => line.startsWith('carries ')).sort();
+}
+
+/** A later patch version, which the `^` and `~` ranges a dependent names accept. */
+function laterPatch(version: string): string {
+  const [major, minor, patch] = version.split(/[.+-]/u);
+  return `${major ?? '0'}.${minor ?? '0'}.${String(Number(patch ?? '0') + 1000)}`;
+}
+
+/**
+ * R126 (#475): the one package, as the release packs it, installed by name
+ * from a registry into an empty directory, holds every third-party package
+ * at the version and integrity `pnpm-lock.yaml` holds, and nothing else.
+ *
+ * The packed tarball is served by a registry stand-in on the loopback, which
+ * offers, for every package of the tree, a later patch version and not the
+ * lockfile's own. An install that resolved any of them from a range, or
+ * fetched any by name, would hold a version the lockfile does not, or fail.
+ * The npm the release workflow pins installs the one package by name, with
+ * an empty user configuration, a cache of its own, and its own check for a
+ * newer npm off. Then:
+ *
+ * - what the pack reports reading back out of its tarball is the tree the
+ *   install check reads from the lockfile, line for line;
+ * - the install check passes the install;
+ * - nothing but the one package's document and tarball was fetched;
+ * - seeded installs are each refused, with the package named: an entry at
+ *   another version, an entry with a changed file that is not its manifest,
+ *   an entry removed, a package installed beside the one package, a package
+ *   carried that the lockfile does not reach, and a carried workspace package
+ *   holding its own copy of a tree entry. The drive over a published version
+ *   runs this same check, so it fails on each;
+ * - the check, its tarballs fetched from the stand-in, which now serves the
+ *   lockfile's version of one tree entry with other bytes, refuses on that
+ *   entry's integrity: the comparison the pack and the check make is the one
+ *   in the path that fetches.
+ */
+export async function assertReleaseCarriesTheLockedTree(): Promise<void> {
+  const root = workspaceRoot();
+  const dir = await mkdtemp(join(tmpdir(), 'r126-tree-'));
+  let registry: Server | undefined;
+  try {
+    const packed = await run(process.execPath, [join(root, 'scripts', 'release-pack.ts'), join(dir, 'packed')], { cwd: root, timeoutMs: BUILD_MS });
+    if (packed.code !== 0) throw new Error(`I5: the release could not pack the one package\n${packed.stderr}`);
+    const tarballPath = packed.stdout.trim().split(/\r?\n/u).at(-1) ?? '';
+    const reported = carriedLines(packed.stdout);
+    if (reported.length === 0) throw new Error(`I5: the pack reported no third-party package read back out of its tarball, so its read-back check did not run\n${packed.stdout}`);
+    const tarballFile = tarballPath.split(/[\\/]/u).at(-1) ?? '';
+    const extracted = await run('tar', ['-xzf', tarballFile, 'package/package.json'], { cwd: join(dir, 'packed'), timeoutMs: 60_000 });
+    if (extracted.code !== 0) throw new Error(`I5: the packed tarball holds no package/package.json\n${extracted.stderr}`);
+    const manifest = JSON.parse(await readFile(join(dir, 'packed', 'package', 'package.json'), 'utf8')) as Record<string, unknown> & { version: string };
+    const one = digests(await readFile(tarballPath));
+
+    const documents = new Map<string, (base: string) => unknown>();
+    const tarballs = new Map<string, Buffer>();
+    const oneAt = `/tarballs/${ONE_PACKAGE}-${manifest.version}.tgz`;
+    tarballs.set(oneAt, one.bytes);
+    documents.set(ONE_PACKAGE, (base) => ({
+      name: ONE_PACKAGE, 'dist-tags': { latest: manifest.version },
+      versions: { [manifest.version]: { ...manifest, _id: `${ONE_PACKAGE}@${manifest.version}`, dist: { tarball: `${base}${oneAt}`, integrity: one.integrity, shasum: one.shasum } } },
+    }));
+    // A later version of every package of the tree, and not the lockfile's own.
+    const entries = reported.map((line) => /^carries (.+)@([^@\s]+) /u.exec(line)).map((m) => ({ name: m?.[1] ?? '', version: m?.[2] ?? '' }));
+    await mkdir(join(dir, 'decoys'));
+    for (const [index, entry] of entries.entries()) {
+      const later = laterPatch(entry.version);
+      const file = `decoy-${String(index)}.tgz`;
+      const decoy = await manifestOnlyTarball(join(dir, 'decoys'), file, { name: entry.name, version: later });
+      tarballs.set(`/tarballs/${file}`, decoy.bytes);
+      documents.set(entry.name, (base) => ({
+        name: entry.name, 'dist-tags': { latest: later },
+        versions: { [later]: { name: entry.name, version: later, _id: `${entry.name}@${later}`, dist: { tarball: `${base}/tarballs/${file}`, integrity: decoy.integrity, shasum: decoy.shasum } } },
+      }));
+    }
+    // Fetched before the stand-in exists, from the registry npm is configured with.
+    const pinned = await pinnedNpm(root, dir);
+    const standIn = await standInRegistry(documents, tarballs);
+    registry = standIn.server;
+
+    const install = join(dir, 'install');
+    await mkdir(install);
+    await writeFile(join(install, 'package.json'), `${JSON.stringify({ name: 'factory-tree-install', private: true }, null, 2)}\n`);
+    await writeFile(join(dir, 'npmrc'), '');
+    await writeFile(join(dir, 'global-npmrc'), '');
+    const installed = await run(process.execPath, [pinned.cli, 'install', `${ONE_PACKAGE}@${manifest.version}`, '--registry', standIn.url, '--userconfig', join(dir, 'npmrc'), '--globalconfig', join(dir, 'global-npmrc'), '--cache', join(dir, 'npm-cache'), '--no-audit', '--no-fund', '--no-update-notifier', '--loglevel=error'], { cwd: install, timeoutMs: BUILD_MS });
+    if (installed.code !== 0) throw new Error(`I5: npm ${pinned.version} could not install ${ONE_PACKAGE} by name from the registry stand-in\n${installed.stderr}`);
+    const strays = standIn.asked.filter((path) => path !== `/${ONE_PACKAGE}` && path !== oneAt);
+    if (strays.length > 0) throw new Error(`I5: installing the one package asked the registry for ${strays.join(', ')}, so it resolved a package the tarball should carry`);
+
+    const checked = await checkInstalledTree(root, install);
+    if (checked.code !== 0) throw new Error(`I5: the install does not hold the third-party tree pnpm-lock.yaml holds\n${checked.stderr}`);
+    const read = carriedLines(checked.stdout);
+    if (JSON.stringify(read) !== JSON.stringify(reported)) {
+      throw new Error(`I5: what the pack read back out of its tarball is not the tree the lockfile holds\npacked:\n${reported.join('\n')}\nlockfile:\n${read.join('\n')}`);
+    }
+
+    // Seeded installs: each is refused, naming the package, and is then put back.
+    const carriedRoot = join(install, 'node_modules', ONE_PACKAGE, 'dist', 'node_modules');
+    const [first, second, third, fourth] = entries;
+    if (first === undefined || second === undefined || third === undefined || fourth === undefined) throw new Error(`I5: the tree holds ${String(entries.length)} packages, and the seeded installs need four`);
+    const refused = async (what: string, says: string): Promise<void> => {
+      const seeded = await checkInstalledTree(root, install);
+      if (seeded.code === 0) throw new Error(`I5: the install check passed an install with ${what}`);
+      if (!seeded.stderr.includes(says)) throw new Error(`I5: the install check refused an install with ${what} without naming it\n${seeded.stderr}`);
+    };
+    const firstManifest = join(carriedRoot, ...first.name.split('/'), 'package.json');
+    const firstBytes = await readFile(firstManifest);
+    await writeFile(firstManifest, JSON.stringify({ ...(JSON.parse(firstBytes.toString('utf8')) as Record<string, unknown>), version: laterPatch(first.version) }));
+    await refused(`${first.name} at another version`, `carries ${first.name} at "${laterPatch(first.version)}"`);
+    await writeFile(firstManifest, firstBytes);
+    // A file the entry runs, not its manifest, whose version check would refuse the change first.
+    const secondAt = join(carriedRoot, ...second.name.split('/'));
+    const secondFile = readdirSync(secondAt, { recursive: true, withFileTypes: true }).find((e) => e.isFile() && e.name.endsWith('.js'));
+    if (secondFile === undefined) throw new Error(`I5: ${second.name} carries no JavaScript file to change`);
+    const secondPath = join(secondFile.parentPath, secondFile.name);
+    const secondBytes = await readFile(secondPath);
+    await writeFile(secondPath, Buffer.concat([secondBytes, Buffer.from('\n// changed\n')]));
+    await refused(`a changed file in ${second.name}`, `carries ${second.name}@${second.version} with files other than`);
+    await writeFile(secondPath, secondBytes);
+    const thirdAt = join(carriedRoot, ...third.name.split('/'));
+    await rename(thirdAt, join(dir, 'removed'));
+    await refused(`${third.name} removed`, `leaves out ${third.name}@${third.version}`);
+    await rename(join(dir, 'removed'), thirdAt);
+    const beside = join(install, 'node_modules', ...fourth.name.split('/'));
+    await mkdir(beside, { recursive: true });
+    await writeFile(join(beside, 'package.json'), JSON.stringify({ name: fourth.name, version: fourth.version }));
+    await refused(`${fourth.name} installed beside the one package`, `holds ${fourth.name.split('/')[0] ?? fourth.name} beside ${ONE_PACKAGE}`);
+    await rm(join(install, 'node_modules', fourth.name.split('/')[0] ?? fourth.name), { recursive: true, force: true });
+    const stray = join(carriedRoot, 'not-in-the-lockfile');
+    await mkdir(stray);
+    await writeFile(join(stray, 'package.json'), JSON.stringify({ name: 'not-in-the-lockfile', version: '1.0.0' }));
+    await refused('a carried package the lockfile does not reach', 'carries not-in-the-lockfile, which pnpm-lock.yaml does not reach');
+    await rm(stray, { recursive: true, force: true });
+    const shadow = join(carriedRoot, SCOPE_DIRECTORY, 'api', 'node_modules', ...first.name.split('/'));
+    await cp(join(carriedRoot, ...first.name.split('/')), shadow, { recursive: true });
+    await refused(`a carried workspace package holding its own ${first.name}`, 'holds a node_modules directory');
+    await rm(join(carriedRoot, SCOPE_DIRECTORY, 'api', 'node_modules'), { recursive: true, force: true });
+
+    // Other bytes at the lockfile's version, served where the check fetches from: refused on the integrity.
+    const tampered = await manifestOnlyTarball(join(dir, 'decoys'), 'tampered.tgz', { name: first.name, version: first.version });
+    tarballs.set('/tarballs/tampered.tgz', tampered.bytes);
+    documents.set(first.name, (base) => ({
+      name: first.name, 'dist-tags': { latest: first.version },
+      versions: { [first.version]: { name: first.name, version: first.version, _id: `${first.name}@${first.version}`, dist: { tarball: `${base}/tarballs/tampered.tgz`, integrity: tampered.integrity, shasum: tampered.shasum } } },
+    }));
+    const fetchedThere = { npm_config_registry: standIn.url, npm_config_userconfig: join(dir, 'npmrc'), npm_config_globalconfig: join(dir, 'global-npmrc'), npm_config_cache: join(dir, 'tampered-cache'), npm_config_update_notifier: 'false' };
+    const tamperedCheck = await checkInstalledTree(root, install, fetchedThere);
+    if (tamperedCheck.code === 0) throw new Error(`I5: the install check passed with ${first.name}@${first.version} fetched as other bytes than pnpm-lock.yaml's integrity names`);
+    if (!tamperedCheck.stderr.includes(`the tarball fetched for ${first.name}@${first.version} has the integrity ${tampered.integrity}`)) {
+      throw new Error(`I5: the install check refused other bytes for ${first.name}@${first.version} without naming its integrity\n${tamperedCheck.stderr}`);
+    }
+  } finally {
+    if (registry !== undefined) {
+      const closing = registry;
+      await new Promise((r) => { closing.close(r); });
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** R126: the published package installs the dependency tree this repository's lockfile holds. */
+export const R126_I5 = [
+  runtime({
+    id: 'I5.release-carries-the-locked-tree',
+    title: "the one package, as the release packs it and served by a registry stand-in that offers a later version of every package of the tree, installs by name with the npm the release workflow pins into an empty directory holding every third-party package at the version and integrity pnpm-lock.yaml holds and nothing beside it, fetching nothing but itself; what the pack read back out of its tarball is that tree; an install with an entry at another version, a changed file, an entry removed, a package beside the one package, a package the lockfile does not reach, or a workspace package holding its own copy of an entry is refused naming it, by the check both drives run; and the check refuses other bytes served at the lockfile's version on their integrity (R126, #475)",
+    run: assertReleaseCarriesTheLockedTree,
+    // Builds and packs the release, then fetches the tree's tarballs once for each of five install checks.
+    timeoutMs: 1_200_000,
   }),
 ];

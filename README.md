@@ -228,6 +228,18 @@ installs both commands. The `@olympus-ai/*` packages are never published: the
 npm scope of that name is not this project's, so the published package names
 none of them as a dependency, and CI fails if one is put back.
 
+The tarball carries every third-party package the host runs as well, under
+its `dist/node_modules`, at the version and with the bytes this repository's
+`pnpm-lock.yaml` holds, and its manifest names no dependency. So an install by
+npm, pnpm or yarn, from the registry, from a mirror or from the tarball by
+path, holds the packages CI ran, and nothing is resolved from a version range
+on the day you install. The release refuses a tarball whose carried packages
+are not the lockfile's, and CI installs the packed tarball by name from a
+stand-in registry and checks the same. What this costs: the package is about
+25 MB larger unpacked, most of it TypeScript; `npm audit` in a project that
+installs it does not see the packages it carries; and a fix to one of them
+reaches you only in a new release of this package.
+
 ### Configure the host
 
 `factory-host` reads these variables and no others, from its environment and
