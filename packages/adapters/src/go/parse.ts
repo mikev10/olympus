@@ -22,8 +22,24 @@ export interface GoFile {
   readonly lineStarts: readonly number[];
 }
 
-export function parseGo(text: string, file: string): GoFile {
-  const tree = parser.parse(text);
+/**
+ * `text` with two forms `@lezer/go` 1.0.3 misparses respelled at the same
+ * length, so every offset and line of the tree is the original's: a line
+ * ending in `true` or `false`, after which it inserts no semicolon, and
+ * `for range x` with no variable, which it has no rule for. The words are
+ * read as names, and `range` as blanks, which leaves a `for` over a
+ * condition with the same body. Text inside a literal or a comment changes
+ * shape nowhere. Nodes are always read against the original text (R51).
+ */
+function repaired(text: string): string {
+  return text.replace(/\b(?:true|false)\b/gu, (word) => word.toUpperCase()).replace(/\bfor(\s+)range\b/gu, (_match, space: string) => `for${space}     `);
+}
+
+export function parseGo(source: string, file: string): GoFile {
+  // Go reads a carriage return before a newline as space, and drops it from a raw string; the grammar does not, and a
+  // checkout with CRLF endings would be refused as unparseable. Lines and their numbers are unchanged.
+  const text = source.replace(/\r\n/gu, '\n');
+  const tree = parser.parse(repaired(text));
   const lineStarts = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === '\n') lineStarts.push(i + 1);
   const parsed: GoFile = { file, text, tree, lineStarts };

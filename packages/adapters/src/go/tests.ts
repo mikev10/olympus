@@ -343,6 +343,21 @@ export function readGoFile(go: GoFile, test: boolean): GoTestFile {
     visit(body);
   };
 
+  /**
+   * Whether `name` is the key of a composite literal's element that names a
+   * field (`{t: "hello"}`), not a value: a bare name as the key of any
+   * literal whose type is not written as a map. A literal of a named map type
+   * keyed by the test value is read as a field name too, which the record of
+   * R51 names as the one form this lets through.
+   */
+  const fieldKey = (name: SyntaxNode): boolean => {
+    const key = name.parent;
+    if (key?.name !== 'Key' || childrenOf(key).length !== 1) return false;
+    const literal = key.parent?.parent;
+    const typed = literal?.parent;
+    return !(typed?.name === 'TypedLiteral' && typed.firstChild?.name === 'MapType');
+  };
+
   /** Reads `fn`'s assertions and markers, then those of every function literal in it, under the test values in scope. */
   const walkCalls = (fn: SyntaxNode, scope: Scope): void => {
     const body = fn.getChild('Block');
@@ -356,7 +371,7 @@ export function readGoFile(go: GoFile, test: boolean): GoTestFile {
         if (child.name === 'VariableName' && scope.values.has(textOf(go, child))) {
           const parent = child.parent;
           const receiver = parent?.name === 'SelectorExpr' && parent.firstChild?.from === child.from;
-          if (!receiver && parent?.name !== 'Arguments') refuse('unsupported-feature', `${at(child)}: the test value '${textOf(go, child)}' is used where the parse cannot follow it`);
+          if (!receiver && parent?.name !== 'Arguments' && !fieldKey(child)) refuse('unsupported-feature', `${at(child)}: the test value '${textOf(go, child)}' is used where the parse cannot follow it`);
         }
         if (child.name === 'CallExpr') call(child, fn, scope);
         visit(child);

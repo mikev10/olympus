@@ -269,3 +269,26 @@ func stop(t *testing.T) {
     expect(refusal('package p\n\nfunc TestX(t *testing.T) {\n')).toMatch(/does not parse at line/u);
   });
 });
+
+describe('line endings', () => {
+  test('a file checked out with CRLF endings reads as the same file with LF', () => {
+    const lf = 'package p\n\nimport "testing"\n\nfunc TestA(t *testing.T) {\n\tcalled := false\n\tif !called {\n\t\tt.Fatal("no")\n\t}\n}\n';
+    expect(read(lf.replaceAll('\n', '\r\n'))).toEqual(read(lf));
+  });
+});
+
+describe('forms the grammar misparses', () => {
+  test('a line ending in true or false, and a for range with no variable, read as Go reads them', () => {
+    const file = read('package p\n\nimport "testing"\n\nfunc TestA(t *testing.T) {\n\tcalled := false\n\tfor range 3 {\n\t\tcalled = true\n\t}\n\tif called != true {\n\t\tt.Fatal("no")\n\t}\n}\n');
+    expect(file.cases).toEqual(['TestA']);
+    expect(file.assertions).toEqual([{ line: 11, operator: 'Fatal', args: ['called', 'called != true', '"no"'] }]);
+  });
+});
+
+describe('a field named as the test value', () => {
+  test('is a field of a table, and a map keyed by the test value is still refused', () => {
+    const table = 'package p\n\nimport "testing"\n\nfunc TestA(t *testing.T) {\n\tcases := []struct{ s, t string }{{s: "a", t: "a"}}\n\tfor _, c := range cases {\n\t\tif c.s != c.t {\n\t\t\tt.Fatal("no")\n\t\t}\n\t}\n}\n';
+    expect(read(table).cases).toEqual(['TestA']);
+    expect(refusal('package p\n\nimport "testing"\n\nfunc TestA(t *testing.T) {\n\tm := map[*testing.T]int{t: 1}\n\t_ = m\n}\n')).toMatch(/the test value 't' is used where the parse cannot follow it/u);
+  });
+});
