@@ -112,19 +112,31 @@ export const DEFAULT_COMMIT_IDENTITY: CommitIdentity = Object.freeze({ name: 'Fa
 const ADDRESS = /^(?!\.)(?!.*\.\.)[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+(?<!\.)@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/u;
 
 /**
+ * The punctuation git takes off both ends of a name and of an address before
+ * it writes them (`ident.c`, measured on git 2.49). A full stop is not in it:
+ * `Smith Jr.` is carried as written.
+ */
+const STRIPPED = ',:;"\'\\';
+
+/**
  * What is wrong with an identity, by field, each as one sentence; empty when
- * nothing is. A name git's author line cannot carry as written (blank,
- * padded, or holding `<`, `>` or a control character) and an address that is
- * not one are refused, so what is configured is what the commit carries, and
- * GitHub never refuses it mid-run (I5).
+ * nothing is. A name git's author line does not carry as written (nothing a
+ * reader could see, padded, begun or ended with punctuation git strips, or
+ * holding `<`, `>` or a control character) and an address that is not one are
+ * refused at start-up, not met mid-run (I5). GitHub writes the commit, and
+ * what it does to a name git would change was not measured; none reaches it.
  */
 export function commitIdentityProblems(identity: CommitIdentity): ReadonlyArray<{ readonly field: 'name' | 'email'; readonly problem: string }> {
   const problems: Array<{ field: 'name' | 'email'; problem: string }> = [];
   const { name, email } = identity;
-  if (name.trim() === '') problems.push({ field: 'name', problem: 'the name is blank' });
+  if (/^[\s\p{Cf}]*$/u.test(name)) problems.push({ field: 'name', problem: 'the name is blank' });
   else if (name.trim() !== name) problems.push({ field: 'name', problem: `the name ${JSON.stringify(name)} begins or ends with whitespace, which git strips` });
+  else if (STRIPPED.includes(name.charAt(0)) || STRIPPED.includes(name.charAt(name.length - 1))) {
+    problems.push({ field: 'name', problem: `the name ${JSON.stringify(name)} begins or ends with one of ${STRIPPED}, which git strips` });
+  }
   if (/[<>\p{Cc}]/u.test(name)) problems.push({ field: 'name', problem: `the name ${JSON.stringify(name)} holds <, > or a control character, which a commit's author line cannot carry` });
   if (!ADDRESS.test(email)) problems.push({ field: 'email', problem: `${JSON.stringify(email)} is not an address of the form name@domain.tld` });
+  else if (email.startsWith("'")) problems.push({ field: 'email', problem: `${JSON.stringify(email)} begins with ', which git strips` });
   return problems;
 }
 

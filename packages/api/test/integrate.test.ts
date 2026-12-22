@@ -543,6 +543,15 @@ describe('the identity the runtime\'s commits carry (R92, #370)', () => {
     for (const name of ['', '   ', ' Padded', 'Padded ', 'Angle <bracket', 'Angle > bracket', 'Line\nbreak', 'Tab\tname', 'Null\0name']) {
       expect(() => build({ name, email: NAMED.email }), JSON.stringify(name)).toThrow(/^integrate: the commit identity is refused: the name /u);
     }
+    // What git takes off the ends of a name or an address, so the commit would carry another (R92 review: gemini-1).
+    for (const name of ['Comma,', ':colon', 'semi;', '"Quoted"', "'quoted", 'back\\', ',,,']) {
+      expect(() => build({ name, email: NAMED.email }), JSON.stringify(name)).toThrow(/^integrate: the commit identity is refused: the name .* begins or ends with/u);
+    }
+    expect(() => build({ name: NAMED.name, email: "'me@example.com" })).toThrow(/^integrate: the commit identity is refused: .* begins with ', which git strips/u);
+    // Nothing a reader could see is a blank name.
+    for (const name of ['\u200b', '\u2060 \u200b']) expect(() => build({ name, email: NAMED.email }), JSON.stringify(name)).toThrow(/the name is blank/u);
+    // What git carries as written is taken: a final full stop, punctuation inside a name, a joiner between letters.
+    for (const name of ['Smith Jr.', "Ada O'Neil", 'Lovelace, Ada', 'a\u200cb']) expect(() => build({ name, email: "o'neil@example.com" }), JSON.stringify(name)).not.toThrow();
     for (const email of ['', 'no-at-sign', '@example.com', 'me@', 'me@localhost', 'two@@example.com', 'a@b@example.com', 'sp ace@example.com', 'me@exa mple.com',
       '<me@example.com>', '.lead@example.com', 'trail.@example.com', 'dou..ble@example.com', 'me@-host.example.com', 'me@host-.example.com', 'me@example..com',
       'me@[192.0.2.1]', '"quoted"@example.com', 'line\n@example.com']) {
