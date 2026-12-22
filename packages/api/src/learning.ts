@@ -182,21 +182,40 @@ export interface ProposalSummary {
 export interface ProposalsView {
   /** The nightly record the proposals are read from, or null before the first completed firing. */
   readonly record: string | null;
+  /**
+   * The latest firing, where it was refused after the one shown, with its
+   * causes: what is shown is then older than the last attempt (D-R11-26).
+   * Null where the latest firing completed, or there was none.
+   */
+  readonly refusedSince: { readonly record: string; readonly startedAt: string; readonly causes: ReadonlyArray<NightlyRefusal['cause']> } | null;
   readonly window: LearningCoverage['window'] | null;
   readonly proposals: readonly ProposalSummary[];
   readonly lapsed: LearningCoverage['lapsed'];
   readonly notMeasured: LearningCoverage['notMeasured'];
 }
 
+/** The latest `learn-proposals` firing, where it was refused and started after `since`. */
+function refusedSince(entries: readonly NightlyEntry[], since: string | null): ProposalsView['refusedSince'] {
+  let latest: ProposalsView['refusedSince'] = null;
+  for (const { record, sha256 } of entries) {
+    if (record.template !== 'learn-proposals' || record.outcome.kind !== 'refused') continue;
+    if ((since !== null && record.startedAt <= since) || (latest !== null && record.startedAt <= latest.startedAt)) continue;
+    latest = { record: sha256, startedAt: record.startedAt, causes: [...new Set(record.outcome.refusals.map((r) => r.cause))] };
+  }
+  return latest;
+}
+
 export async function listProposals(vault: Vault): Promise<ProposalsView> {
-  const latest = latestLearning(await vault.readNightly());
+  const nightly = await vault.readNightly();
+  const latest = latestLearning(nightly);
+  const refused = refusedSince(nightly, latest?.startedAt ?? null);
   const dismissed = new Map((await vault.readProposalDismissals()).map((e) => [e.record.proposal, e.record]));
-  if (latest === null) return { record: null, window: null, proposals: [], lapsed: [], notMeasured: [] };
+  if (latest === null) return { record: null, refusedSince: refused, window: null, proposals: [], lapsed: [], notMeasured: [] };
   const proposals = latest.learning.proposals.map((p): ProposalSummary => {
     const d = dismissed.get(p.id);
     return { id: p.id, kind: p.kind, target: p.target, state: d === undefined ? { kind: 'open' } : { kind: 'dismissed', cause: d.cause, at: d.at }, proposal: p };
   });
-  return { record: latest.record, window: latest.learning.window, proposals, lapsed: latest.learning.lapsed, notMeasured: latest.learning.notMeasured };
+  return { record: latest.record, refusedSince: refused, window: latest.learning.window, proposals, lapsed: latest.learning.lapsed, notMeasured: latest.learning.notMeasured };
 }
 
 /**

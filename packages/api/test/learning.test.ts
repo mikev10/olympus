@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'vitest';
 import { DEFAULT_POLICY_DOCUMENT, StrictPolicyEngine, type RunId, type VaultRef } from '@olympus-ai/core';
 import { StubVault, type NightlyEntry, type Vault } from '@olympus-ai/vault';
-import { dismissProposal, latestLearning, learnProposals } from '../src/index.js';
+import { dismissProposal, latestLearning, learnProposals, listProposals } from '../src/index.js';
 
 const RUN = 'r11-run' as RunId;
 const HOUR = 3_600_000;
@@ -72,6 +72,25 @@ describe('learn-proposals (R11)', () => {
     expect(await dismissProposal(vault, 'station verify', 'not-a-cause', '2026-12-01T00:00:00Z')).toEqual({ kind: 'unknown' });
     expect(await dismissProposal(vault, 'a'.repeat(64), 'not-a-cause', '2026-12-01T00:00:00Z')).toEqual({ kind: 'unknown' });
     expect(await vault.readProposalDismissals()).toEqual([]);
+  });
+
+  test('a firing refused since the one shown is named with its causes, and no text (codex-7, gemini-10)', async () => {
+    const entry = (startedAt: string, sha: string, refusals: readonly unknown[] | null): NightlyEntry => ({
+      record: {
+        template: 'learn-proposals', startedAt, outcome: refusals === null ? { kind: 'completed' } : { kind: 'refused', refusals },
+        learning: refusals === null ? { window: { from: startedAt, to: startedAt }, proposals: [], lapsed: [], notMeasured: [] } : null,
+      },
+      sha256: sha,
+    }) as unknown as NightlyEntry;
+    const view = async (entries: readonly NightlyEntry[]) => listProposals({ readNightly: async () => entries, readProposalDismissals: async () => [] } as unknown as Vault);
+    const monday = entry('2026-12-01T03:00:00.000Z', 'a'.repeat(64), null);
+    const tuesday = entry('2026-12-02T03:00:00.000Z', 'b'.repeat(64), [{ part: 'store', cause: 'store-unreadable', detail: 'a path' }]);
+    const wednesday = entry('2026-12-03T03:00:00.000Z', 'c'.repeat(64), null);
+    const refused = { record: 'b'.repeat(64), startedAt: '2026-12-02T03:00:00.000Z', causes: ['store-unreadable'] };
+    expect(await view([monday, tuesday])).toMatchObject({ record: 'a'.repeat(64), refusedSince: refused });
+    expect(await view([tuesday])).toMatchObject({ record: null, refusedSince: refused });
+    expect((await view([monday, tuesday, wednesday])).refusedSince).toBeNull();
+    expect((await view([])).refusedSince).toBeNull();
   });
 
   test('the firing compared with is the latest completed one that started strictly before', () => {
