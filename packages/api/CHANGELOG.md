@@ -1,5 +1,40 @@
 # @olympus-ai/api
 
+## 5.0.0-rc.1
+
+### Minor Changes
+
+- 96924ab: A person deciding a gate can look at the change running, where the policy grants it (R32, #114). A new optional policy key, `preview`, names the command that serves the change, its one port, how long it has to listen, and how long a view can stay open; absent or null, no view opens. `POST /runs/:id/preview` starts a sandbox over the accepted tree, mounted read-only and with no network, after checking the tree against its evidence; `GET` and `HEAD` under `/runs/:id/preview/` read from it; `DELETE` closes it. It also closes when the gate is decided, the run is cancelled, its time is up, its sandbox stops, or the service stops. No header, body, or token of the caller's reaches the sandbox, and every answer carries only the content type and encoding the server sent, under a `Content-Security-Policy` that runs no script and fetches from the view's own path alone, `nosniff`, and `no-store`. `SandboxProvider` gains an optional `openView`, which the local provider has, and the local provider's `destroy` can be called again after one that did not remove everything. The enforcement record gains `preview-opened`, `preview-closed`, and `preview-refused`; no report, rate, or trace reads them.
+
+### Patch Changes
+
+- cc8ce88: R119 (A-R119-01): a finding says where on its line it starts.
+  `Finding.location` gains `column`, counted in bytes from 1 at the start of
+  the line in the file, and null for a finding in a path. gitleaks counts a
+  column inside one of its 10,000-byte reads, so the runtime finds each match in
+  the bytes that were read and works the column out. Two findings of one secret
+  are one where they start at the same place and two where they do not, so a
+  secret twice on one long line is two findings whichever reading found each
+  (#451). A report that does not settle which bytes a finding is at refuses the
+  scan naming the file and the line. The Vault refuses to write a finding with no column at a line of a file,
+  and reads a base record written before this with every finding it lists. New
+  registry entries: `I5.secret-scan-tells-two-occurrences-on-one-line-apart`,
+  `I5.secret-scan-report-it-cannot-place-is-refused` and
+  `I5.base-record-without-positions-loses-no-finding`.
+- Updated dependencies [cc8ce88]
+- Updated dependencies [96924ab]
+  - @olympus-ai/adapters@5.0.0-rc.1
+  - @olympus-ai/integrity@5.0.0-rc.1
+  - @olympus-ai/vault@5.0.0-rc.1
+  - @olympus-ai/core@5.0.0-rc.1
+  - @olympus-ai/sandbox@5.0.0-rc.1
+  - @olympus-ai/readiness@5.0.0-rc.1
+  - @olympus-ai/driver-claude-code@5.0.0-rc.1
+  - @olympus-ai/driver-codex@5.0.0-rc.1
+  - @olympus-ai/driver-openai-compatible@5.0.0-rc.1
+  - @olympus-ai/compiler@5.0.0-rc.1
+  - @olympus-ai/triggers@5.0.0-rc.1
+
 ## 5.0.0-rc.0
 
 ### Minor Changes

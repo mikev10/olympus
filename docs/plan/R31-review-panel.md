@@ -159,7 +159,8 @@ need for any other change to a contract file stops the unit.
   problem. That is a judgement, and the runtime makes none here.
 - A panel of security reviewers. The security seat stays one seat, filled
   by the `reviewer` seat's driver as today.
-- Weighting or choosing reviewers by track record (R11, reading R28).
+- Weighting or choosing reviewers by track record (R127, reading R28;
+  D-A-BL-34).
 - The families that may fill a review seat as a constraint on every run
   (R101). Both units change the policy's review fields, so whichever
   starts later is built on the other, and a panel seat's family is held
