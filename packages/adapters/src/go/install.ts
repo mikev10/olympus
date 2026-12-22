@@ -145,7 +145,10 @@ async function goWritten(work: string, lockfileText: string): Promise<string | n
       if (METADATA.test(leaf)) continue;
       const version = /^(.+)\.(mod|zip)$/u.exec(leaf);
       if (version?.[1] === undefined) return `${GO_MOD_CACHE}/${file.name} is not a file a module download writes`;
-      const key = `${module}@${version[1]}`;
+      // The cache escapes a version's capitals as it does a path's (R51 review, gemini-9).
+      const unescaped = unescapeModulePath(version[1]);
+      if (unescaped === null) return `${GO_MOD_CACHE}/${file.name} names a version the cache never writes`;
+      const key = `${module}@${unescaped}`;
       if (version[2] === 'zip') {
         zipped.add(key);
         continue;

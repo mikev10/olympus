@@ -191,6 +191,15 @@ describe('what the install wrote is held to go.sum (A-R51-04)', () => {
     expect(await written(await work({}), SUM)).toBeNull();
   });
 
+  // The cache writes a capital letter in a version as '!' and the lower case, as it does in a path (R51 review, gemini-9).
+  test('a version with capitals, as the cache escapes it, is held to its go.sum line', async () => {
+    const rcMod = 'module example.com/rc\n\ngo 1.24\n';
+    const line = `example.com/rc v1.0.0-RC1/go.mod ${hash1([{ name: 'go.mod', bytes: Buffer.from(rcMod) }])}`;
+    const tree = await work({ '.gomodcache/cache/download/example.com/rc/@v/v1.0.0-!r!c1.mod': rcMod });
+    expect(await written(tree, `${SUM}${line}\n`)).toBeNull();
+    expect(await written(tree, SUM)).toMatch(/example\.com\/rc@v1\.0\.0-RC1's go\.mod, and go\.sum holds no/u);
+  });
+
   test('a module go.sum holds no line for is refused, by name (run 9)', async () => {
     const reason = await written(await work({}), `${CMP_MOD_LINE}\n`);
     expect(reason).toMatch(/example\.com\/dep@v1\.0\.0, which go\.sum holds no hash for/u);
