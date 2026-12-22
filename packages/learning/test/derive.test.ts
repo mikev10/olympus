@@ -107,9 +107,9 @@ describe('unused grants', () => {
     const open = [...runs(4), run(9, { decisions: (id) => [decision(id, 't1', 'build', { cause: 'egress-opened', decidedBy: 'line', sandbox: 's1' })] })];
     const out = deriveLearning(input(open));
     expect(out.proposals.some((p) => p.target.kind === 'egress-host' || p.target.kind === 'install-registry')).toBe(false);
-    expect(out.notMeasured).toContainEqual({ grant: 'egress-host', role: 'builder', cause: 'sandbox-never-closed', sandboxes: 1 });
-    expect(out.notMeasured).toContainEqual({ grant: 'install-registry', role: null, cause: 'sandbox-never-closed', sandboxes: 1 });
-    expect(out.notMeasured).toContainEqual({ grant: 'tools', role: 'builder', cause: 'no-use-record', sandboxes: 0 });
+    expect(out.notMeasured).toContainEqual({ grant: 'egress-host', role: 'builder', cause: 'sandbox-never-closed', count: 1 });
+    expect(out.notMeasured).toContainEqual({ grant: 'install-registry', role: null, cause: 'sandbox-never-closed', count: 1 });
+    expect(out.notMeasured).toContainEqual({ grant: 'tools', role: 'builder', cause: 'no-use-record', count: 0 });
   });
 
   test('a narrowed run is in no host sample (D-R11-08)', () => {
@@ -159,6 +159,63 @@ describe('denials on failed work', () => {
     const out = deriveLearning(input([...failing, ...passing, ...unsettled]));
     expect(out.proposals.some((x) => x.kind === 'review-denial')).toBe(false);
     expect(out.unsettledTasks).toBe(6);
+  });
+
+  const proposed = (l: LearningCoverage) => l.proposals.filter((x) => x.kind === 'review-denial');
+  const relay = (exhausted: 'tokens' | 'cost') => (id: RunId) => [decision(id, 't1', 'build', { cause: 'relay-refused', decidedBy: 'model-relay', usage: {} as never, refused: 1, exhausted })];
+
+  test('a relay bound met only by parked tasks is proposed by the bound that ran out', () => {
+    const out = deriveLearning(input([...runs(5, { status: 'parked', decisions: relay('cost') }), ...Array.from({ length: 5 }, (_, i) => run(20 + i))]));
+    expect(proposed(out).map((p) => p.target)).toEqual([{ kind: 'refused-relay', role: 'builder', station: 'build', bound: 'cost' }]);
+  });
+
+  test('the side that did not meet the denial needs the least sample of runs too, however many tasks one run gives it (codex-3, gemini-4)', () => {
+    const many = run(20);
+    const tasks = Array.from({ length: 100 }, (_, i) => ({ taskId: `t${String(i)}` as TaskId, status: 'passed' as const }));
+    const one: LearningRun = { ...many, tasks, usage: tasks.map((t) => call(many.runId, t.taskId, 'build')) };
+    const failing = runs(5, { status: 'parked', decisions: refused('evil.example.net') });
+    const out = deriveLearning(input([...failing, one]));
+    expect(proposed(out)).toEqual([]);
+    expect(out.notMeasured).toContainEqual({ grant: 'denial', role: 'builder', cause: 'below-least-sample', count: 1 });
+    const [p] = proposed(deriveLearning(input([...failing, ...Array.from({ length: 5 }, (_, i) => run(20 + i))])));
+    expect(p?.kind === 'review-denial' ? [p.met.runs, p.notMet.runs] : []).toEqual([5, 5]);
+  });
+
+  test("a denial at review is proposed for no role where more than one could have been the seat's, and said to be unattributed (codex-4)", () => {
+    const reviewer = 'reviewer' as RoleId;
+    const reviewing = scope({ stations: ['review'], network: { egress: 'none' }, escalation: 'none' });
+    const at = (id: RunId) => [decision(id, 't1', 'review', { cause: 'egress-connection', decidedBy: 'egress-proxy', connection: { verdict: 'refused', host: 'evil.example.net', at: '2026-12-01T00:00:00Z' } })];
+    const seats = (p: Policy): LearningRun[] => [
+      ...runs(5, { policy: p, status: 'parked', calls: (id) => [call(id, 't1', 'review', reviewer)], decisions: at }),
+      ...Array.from({ length: 5 }, (_, i) => run(20 + i, { policy: p, calls: (id) => [call(id, 't1', 'review', reviewer)] })),
+    ];
+    const two = policy({ builder: scope(), reviewer: reviewing, auditor: reviewing });
+    const out = deriveLearning(input(seats(two), { policy: two }));
+    expect(proposed(out)).toEqual([]);
+    expect(out.notMeasured).toContainEqual({ grant: 'denial', role: null, cause: 'role-not-recorded', count: 5 });
+    const one = policy({ builder: scope(), reviewer: reviewing });
+    expect(proposed(deriveLearning(input(seats(one), { policy: one }))).map((p) => p.target)).toEqual([{ kind: 'refused-connection', role: 'reviewer', station: 'review', host: 'evil.example.net' }]);
+  });
+
+  test('a sandbox never closed on a task that shows no refusal stops the comparison, and says so (codex-5)', () => {
+    const failing = runs(5, { status: 'parked', decisions: refused('evil.example.net') });
+    const passing = Array.from({ length: 5 }, (_, i) => run(20 + i));
+    const blind = run(30, { decisions: (id) => [decision(id, 't1', 'build', { cause: 'egress-opened', decidedBy: 'line', sandbox: 's9' })] });
+    const out = deriveLearning(input([...failing, ...passing, blind]));
+    expect(proposed(out)).toEqual([]);
+    expect(out.notMeasured).toContainEqual({ grant: 'denial', role: 'builder', cause: 'sandbox-never-closed', count: 1 });
+  });
+
+  test('a task no call names is in neither side, and is counted (codex-5, gemini-6)', () => {
+    const uncalled = run(30, { status: 'running', settled: false, calls: () => [], decisions: refused('evil.example.net') });
+    expect(deriveLearning(input([uncalled])).unattributedTasks).toBe(1);
+    expect(deriveLearning(input(runs(5))).unattributedTasks).toBe(0);
+  });
+
+  test("a refusal at another station of the task, a check's own sandbox, is not the task's role's denial (gemini-6)", () => {
+    const atVerify = (id: RunId) => [decision(id, 't1', 'verify', { cause: 'egress-connection', decidedBy: 'egress-proxy', connection: { verdict: 'refused', host: 'evil.example.net', at: '2026-12-01T00:00:00Z' } })];
+    const out = deriveLearning(input([...runs(5, { status: 'parked', decisions: atVerify }), ...Array.from({ length: 5 }, (_, i) => run(20 + i))]));
+    expect(proposed(out)).toEqual([]);
   });
 
   test('a refused host that is not one host is counted under no name', () => {

@@ -911,8 +911,8 @@ const LOCAL_STATIONS: ReadonlySet<string> = new Set(['intake', 'spec', 'test-des
 const LOCAL_PROPOSAL_DISMISSAL_CAUSES: ReadonlySet<string> = new Set(['grant-still-needed', 'use-not-recorded', 'denial-intended', 'not-a-cause']);
 const RELAY_BOUNDS: ReadonlySet<string> = new Set(['none', 'tokens', 'cost', 'unreadable']);
 const LAPSE_REASONS: ReadonlySet<string> = new Set(['applied', 'used', 'below-least-sample', 'rates-no-longer-differ', 'not-measured']);
-const UNMEASURED_GRANTS: ReadonlySet<string> = new Set(['tools', 'writable-globs', 'sensitive-grants', 'trigger-kinds', 'subscriptions', 'egress-host', 'install-registry']);
-const UNMEASURED_CAUSES: ReadonlySet<string> = new Set(['no-use-record', 'not-in-scope', 'sandbox-never-closed']);
+const UNMEASURED_GRANTS: ReadonlySet<string> = new Set(['tools', 'writable-globs', 'sensitive-grants', 'trigger-kinds', 'subscriptions', 'egress-host', 'install-registry', 'role', 'station', 'escalation', 'denial']);
+const UNMEASURED_CAUSES: ReadonlySet<string> = new Set(['no-use-record', 'not-in-scope', 'sandbox-never-closed', 'role-not-recorded', 'below-least-sample']);
 /** Repeated from core's one-host rule (`isHostLiteral`): no wildcard, path, prefix length, backslash or whitespace. */
 const NOT_ONE_HOST = /[*?/\\\s]/u;
 
@@ -993,10 +993,10 @@ function isProportion(p: unknown): boolean {
 export function learningProblem(l: unknown): string | undefined {
   if (l === null || l === undefined) return undefined;
   if (!isRecord(l) || l.collectedBy !== 'runtime') return "its learning part is not collected by the runtime";
-  if (!exactKeys(l, ['window', 'leastSample', 'policySha256', 'read', 'proposals', 'lapsed', 'notMeasured', 'unsettledTasks', 'comparedWith', 'collectedBy'])) return 'its learning part holds a field outside its shape';
+  if (!exactKeys(l, ['window', 'leastSample', 'policySha256', 'read', 'proposals', 'lapsed', 'notMeasured', 'unsettledTasks', 'unattributedTasks', 'comparedWith', 'collectedBy'])) return 'its learning part holds a field outside its shape';
   if (!isRecord(l.window) || !exactKeys(l.window, ['from', 'to']) || !isTime(l.window.from) || !isTime(l.window.to)) return 'its learning part carries no window';
   if (typeof l.policySha256 !== 'string' || !SHA256_HEX.test(l.policySha256)) return 'its learning part names no policy hash';
-  if (!isCount(l.leastSample, LOCAL_LEAST_SAMPLE_FLOOR) || !isCount(l.unsettledTasks, 0)) return 'its learning part carries no least sample or unsettled count';
+  if (!isCount(l.leastSample, LOCAL_LEAST_SAMPLE_FLOOR) || !isCount(l.unsettledTasks, 0) || !isCount(l.unattributedTasks, 0)) return 'its learning part carries no least sample, or no count of unsettled or unattributed tasks';
   if (!Array.isArray(l.proposals) || !Array.isArray(l.lapsed) || !Array.isArray(l.notMeasured)) return 'its learning part is not lists of proposals, lapses and gaps';
   const least = l.leastSample as number;
   for (const p of l.proposals) {
@@ -1011,8 +1011,8 @@ export function learningProblem(l: unknown): string | undefined {
     } else if (p.kind === 'review-denial') {
       if (!denial || !exactKeys(p, ['id', 'kind', 'target', 'runs', 'met', 'notMet', 'evidence']) || !isCount(p.runs, least)) return 'a review names a denial, its runs, at least the least, both sides and its evidence, and nothing else';
       for (const side of [p.met, p.notMet]) {
-        if (!isRecord(side) || !exactKeys(side, ['failed', 'passed', 'unsettled', 'rate']) || !isCount(side.failed, 0) || !isCount(side.passed, 0) || !isCount(side.unsettled, 0) || !isProportion(side.rate)) {
-          return 'a side of a denial is counts and a rate, and nothing else';
+        if (!isRecord(side) || !exactKeys(side, ['runs', 'failed', 'passed', 'unsettled', 'rate']) || !isCount(side.runs, least) || !isCount(side.failed, 0) || !isCount(side.passed, 0) || !isCount(side.unsettled, 0) || !isProportion(side.rate)) {
+          return 'a side of a denial is counts, at least the least sample of runs, and a rate, and nothing else';
         }
       }
     } else return 'a proposal removes a grant or reviews a denial';
@@ -1024,8 +1024,8 @@ export function learningProblem(l: unknown): string | undefined {
     if (typeof lapse.reason !== 'string' || !LAPSE_REASONS.has(lapse.reason)) return 'a lapse reason is not one of the five';
   }
   for (const gap of l.notMeasured) {
-    if (!isRecord(gap) || !exactKeys(gap, ['grant', 'role', 'cause', 'sandboxes']) || typeof gap.grant !== 'string' || !UNMEASURED_GRANTS.has(gap.grant)
-      || (gap.role !== null && !isNamed(gap.role)) || typeof gap.cause !== 'string' || !UNMEASURED_CAUSES.has(gap.cause) || !isCount(gap.sandboxes, 0)) {
+    if (!isRecord(gap) || !exactKeys(gap, ['grant', 'role', 'cause', 'count']) || typeof gap.grant !== 'string' || !UNMEASURED_GRANTS.has(gap.grant)
+      || (gap.role !== null && !isNamed(gap.role)) || typeof gap.cause !== 'string' || !UNMEASURED_CAUSES.has(gap.cause) || !isCount(gap.count, 0)) {
       return 'a grant not measured names the grant, its role, a cause and a count, and nothing else';
     }
   }

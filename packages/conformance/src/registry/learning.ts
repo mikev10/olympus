@@ -390,7 +390,7 @@ const UNUSED_GRANT_NEEDS_A_USE_RECORD = runtime({
     const blind = await wholeUse('r11-unclosed-', ALL_CALLS, [...ALL_DECISIONS.filter((d) => !JSON.stringify(d).includes(API_HOST)), unclosed]);
     if (blind.proposals.some((p) => p.target.kind === 'egress-host')) throw new Error(`I5: a host was proposed under a sandbox that never closed: ${JSON.stringify(targetsOf(blind))}`);
     const why = blind.notMeasured.find((n) => n.grant === 'egress-host' && n.role === BUILDER);
-    if (why?.cause !== 'sandbox-never-closed' || why.sandboxes !== 1) throw new Error(`I5: the record does not say the host was not measured: ${JSON.stringify(blind.notMeasured)}`);
+    if (why?.cause !== 'sandbox-never-closed' || why.count !== 1) throw new Error(`I5: the record does not say the host was not measured: ${JSON.stringify(blind.notMeasured)}`);
   },
 });
 

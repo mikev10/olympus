@@ -1275,9 +1275,11 @@ export interface ProposalEvidence {
  * One side of a denial's comparison: the tasks counted, and a failure rate
  * with its one-sided bound. `unsettled` tasks are already counted against
  * the proposal: as passed on the side that met the denial, as failed on the
- * side that did not (D-R11-12).
+ * side that did not (D-R11-12). `runs` is how many distinct runs the tasks
+ * come from, at least the least sample on each side (D-R11-22).
  */
 export interface DenialSide {
+  readonly runs: number;
   readonly failed: number;
   readonly passed: number;
   readonly unsettled: number;
@@ -1322,22 +1324,27 @@ export type LearningProposal =
 export type LapseReason = 'applied' | 'used' | 'below-least-sample' | 'rates-no-longer-differ' | 'not-measured';
 
 /** The grants a firing could not measure (R11, I5): named, never proposed. */
-export type UnmeasuredGrant = 'tools' | 'writable-globs' | 'sensitive-grants' | 'trigger-kinds' | 'subscriptions' | 'egress-host' | 'install-registry';
+export type UnmeasuredGrant =
+  | 'tools' | 'writable-globs' | 'sensitive-grants' | 'trigger-kinds' | 'subscriptions' | 'egress-host' | 'install-registry'
+  | 'role' | 'station' | 'escalation' | 'denial';
 
 /**
  * Why: `no-use-record` no record names the use (a tool); `not-in-scope` not
  * measured by this loop; `sandbox-never-closed` a sandbox opened in the
- * sample and never closed could hold a use the record does not (D-R11-09).
+ * sample and never closed could hold a use, or a denial, the record does not
+ * (D-R11-09, D-R11-22); `role-not-recorded` more than one role could have
+ * been the one a review seat ran under, so its denials are no role's
+ * (D-R11-22); `below-least-sample` fewer runs than the least could show it.
  */
-export type UnmeasuredCause = 'no-use-record' | 'not-in-scope' | 'sandbox-never-closed';
+export type UnmeasuredCause = 'no-use-record' | 'not-in-scope' | 'sandbox-never-closed' | 'role-not-recorded' | 'below-least-sample';
 
 export interface UnmeasuredEntry {
   readonly grant: UnmeasuredGrant;
   /** The role it was not measured for, or null for a grant of no role or of every role. */
   readonly role: RoleId | null;
   readonly cause: UnmeasuredCause;
-  /** For `sandbox-never-closed`, how many such sandboxes; zero otherwise. */
-  readonly sandboxes: number;
+  /** Sandboxes for `sandbox-never-closed`, tasks for `role-not-recorded`, grants or denials for `below-least-sample`; zero otherwise. */
+  readonly count: number;
 }
 
 /**
@@ -1357,6 +1364,8 @@ export interface LearningCoverage {
   readonly notMeasured: readonly UnmeasuredEntry[];
   /** Tasks counted against a denial because they had not settled, across every role and station compared. */
   readonly unsettledTasks: number;
+  /** Tasks no call names, so of no known role: on neither side of any denial, and counted here (D-R11-22). */
+  readonly unattributedTasks: number;
   readonly comparedWith: { readonly record: string } | 'none';
   readonly collectedBy: 'runtime';
 }

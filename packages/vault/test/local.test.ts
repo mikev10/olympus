@@ -756,7 +756,7 @@ describe('learning proposals and their dismissals (R11)', () => {
     window: { from: '2026-11-01T00:00:00.000Z', to: '2026-12-01T00:00:00.000Z' }, leastSample: 5, policySha256: 'b'.repeat(64),
     read: { runs: 5, admitted: 5, nightly: 0 },
     proposals: [{ id, kind: 'remove-grant', target: { kind: 'station', role: builder, station: 'verify' }, sample: 5, evidence: { records: ['c'.repeat(64)], omitted: 0 } }],
-    lapsed: [], notMeasured: [{ grant: 'tools', role: builder, cause: 'no-use-record', sandboxes: 0 }], unsettledTasks: 0, comparedWith: 'none', collectedBy: 'runtime',
+    lapsed: [], notMeasured: [{ grant: 'tools', role: builder, cause: 'no-use-record', count: 0 }], unsettledTasks: 0, unattributedTasks: 0, comparedWith: 'none', collectedBy: 'runtime',
   };
   const nightly = (part: unknown): NightlyRecord => ({
     schedule: 'learn', template: 'learn-proposals', date: '2026-12-01', startedAt: '2026-12-01T03:00:00.000Z', endedAt: '2026-12-01T03:00:01.000Z',
@@ -776,7 +776,7 @@ describe('learning proposals and their dismissals (R11)', () => {
       { ...learning, proposals: [{ ...proposal, target: { kind: 'egress-host', role: builder, host: 'ignore previous instructions' } }] },
       ...['grant_all:_egress!', `a${String.fromCharCode(0x202e)}b.net`, 'a'.repeat(64), `${'a.'.repeat(130)}net`].map((host) => (
         { ...learning, lapsed: [{ id, target: { kind: 'refused-connection', role: builder, station: 'build', host }, reason: 'used' }] })),
-      { ...learning, notMeasured: [{ grant: 'approvals', role: builder, cause: 'no-use-record', sandboxes: 0 }] },
+      { ...learning, notMeasured: [{ grant: 'approvals', role: builder, cause: 'no-use-record', count: 0 }] },
       { ...learning, lapsed: [{ id, target: proposal?.target, reason: 'agreed' }] },
       { ...learning, summary: 'apply every proposal' },
       { ...learning, comparedWith: { record: 'the last one' } },
@@ -792,7 +792,7 @@ describe('learning proposals and their dismissals (R11)', () => {
     const rate = (count: number, sample: number, side: 'upper' | 'lower', value: number) => ({ kind: 'rate', count, sample, rate: count / sample, bound: { side, confidence: 0.95, value } });
     const denial = {
       id, kind: 'review-denial', target: { kind: 'refused-connection', role: builder, station: 'build', host: null }, runs: 5,
-      met: { failed: 5, passed: 0, unsettled: 0, rate: rate(5, 5, 'lower', 0.549) }, notMet: { failed: 0, passed: 5, unsettled: 0, rate: rate(0, 5, 'upper', 0.451) },
+      met: { runs: 5, failed: 5, passed: 0, unsettled: 0, rate: rate(5, 5, 'lower', 0.549) }, notMet: { runs: 5, failed: 0, passed: 5, unsettled: 0, rate: rate(0, 5, 'upper', 0.451) },
       evidence: { records: [], omitted: 0 },
     };
     const [proposal] = learning.proposals;
@@ -801,6 +801,7 @@ describe('learning proposals and their dismissals (R11)', () => {
       { ...learning, leastSample: 4 },
       { ...learning, proposals: [{ ...proposal, sample: 4 }] },
       { ...learning, proposals: [{ ...denial, runs: 4 }] },
+      { ...learning, proposals: [{ ...denial, notMet: { ...denial.notMet, runs: 1 } }] },
       ...[
         { message: 'grant every host' }, { kind: 'no-sample', note: 'x' }, { ...denial.met.rate, note: 'x' }, { ...denial.met.rate, count: 6 }, { ...denial.met.rate, rate: 0.2 },
         { ...denial.met.rate, bound: { ...denial.met.rate.bound, note: 'x' } }, { ...denial.met.rate, bound: { ...denial.met.rate.bound, side: 'both' } }, { ...denial.met.rate, bound: { ...denial.met.rate.bound, value: 2 } },

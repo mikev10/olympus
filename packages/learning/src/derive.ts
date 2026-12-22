@@ -227,7 +227,7 @@ function isNoEscalation(grant: EscalationGrant): boolean {
 type Verdict =
   | { readonly kind: 'proposed'; readonly proposal: LearningProposal }
   | { readonly kind: 'lapsed'; readonly reason: LapseReason }
-  | { readonly kind: 'not-measured' };
+  | { readonly kind: 'not-measured'; readonly sandboxes: number };
 
 interface Derivation {
   readonly input: LearningInput;
@@ -268,7 +268,7 @@ function grantVerdict(d: Derivation, target: GrantTarget): Verdict {
   if (target.kind === 'egress-host') used ||= d.nightlyHosts.get(target.role)?.has(target.host) ?? false;
   if (target.kind === 'install-registry') used ||= [...d.nightlyHosts.values()].some((s) => s.has(target.host));
   if (used) return { kind: 'lapsed', reason: 'used' };
-  if (host && unclosed > 0) return { kind: 'not-measured' };
+  if (host && unclosed > 0) return { kind: 'not-measured', sandboxes: unclosed };
   if (sample.length < input.leastSample) return { kind: 'lapsed', reason: 'below-least-sample' };
   return {
     kind: 'proposed',
@@ -305,6 +305,8 @@ function settledAs(status: TaskStatus, runSettled: boolean): Settled {
 
 interface GroupTask {
   readonly run: RunId;
+  /** Sandboxes on the task whose verdicts are not in the record, so a denial it met may be missing (D-R11-22). */
+  readonly unread: number;
   readonly task: string;
   readonly settled: Settled;
   /** Each denial key the task met, with the decisions that met it. */
@@ -322,14 +324,58 @@ function denialTarget(role: RoleId, station: StationId, key: string): DenialTarg
   return { kind: 'refused-relay', role, station, bound };
 }
 
-/** Tasks by role and station, each with the denials it met (D-R11-05, D-R11-11). */
-function groups(runs: readonly LearningRun[]): Map<string, GroupTask[]> {
+/**
+ * The roles a task's denials are attributed to: the ones its calls name, and
+ * at `review` the one role the run's policy lets act there. Null where that
+ * is more than one: `rolesByTask` counts each as a use, which errs towards
+ * proposing nothing, and naming each here would claim failures no record
+ * gives it (D-R11-22).
+ */
+function denialRoles(run: LearningRun, task: string): ReadonlySet<RoleId> | null {
+  const reviewing = Object.entries(run.policy.roles).flatMap(([role, scope]) => (scope.stations.includes('review') ? [role as RoleId] : []));
+  const roles = new Set<RoleId>();
+  for (const { record } of run.usage) {
+    if (record.taskId !== task) continue;
+    if (record.station !== 'review') roles.add(record.role.id);
+    else if (reviewing.length === 1) for (const role of reviewing) roles.add(role);
+    else return null;
+  }
+  return roles;
+}
+
+/** Sandboxes on each task whose verdicts never reached the record: a proxy opened and never closed, or a call whose teardown was lost. */
+function unreadByTask(run: LearningRun): Map<string, number> {
+  const out = new Map<string, number>();
+  const add = (task: string): void => {
+    out.set(task, (out.get(task) ?? 0) + 1);
+  };
+  const closed = new Set(run.decisions.flatMap(({ record }) => (record.decision.cause === 'egress-closed' ? [record.decision.sandbox] : [])));
+  for (const { record } of run.decisions) {
+    if (record.taskId !== null && record.decision.cause === 'egress-opened' && !closed.has(record.decision.sandbox)) add(record.taskId);
+  }
+  for (const { record } of run.usage) if (record.reading.kind === 'lost' && !out.has(record.taskId)) add(record.taskId);
+  return out;
+}
+
+interface Groups {
+  readonly byRole: Map<string, GroupTask[]>;
+  /** Tasks no call names, of no known role or station. */
+  readonly unattributed: number;
+  /** Tasks that met a denial at `review` where no record says which role's scope they ran under. */
+  readonly ambiguous: number;
+}
+
+/** Tasks by role and station, each with the denials it met there (D-R11-05, D-R11-11). */
+function groups(runs: readonly LearningRun[]): Groups {
   const out = new Map<string, GroupTask[]>();
+  let unattributed = 0;
+  let ambiguous = 0;
   for (const run of runs) {
-    const byTask = rolesByTask(run);
+    const unread = unreadByTask(run);
     const met = new Map<string, Map<string, string[]>>();
     for (const { record, sha256 } of run.decisions) {
-      if (record.taskId === null) continue;
+      // A refusal at another station of the task is a check's or a scanner's sandbox, and no call of the role's.
+      if (record.taskId === null || record.station !== stationOf(run, record.taskId)) continue;
       const d = record.decision;
       let key: string | undefined;
       if (d.cause === 'egress-connection' && d.connection.verdict === 'refused') key = `connection\u0000${namedHost(d.connection.host) ?? ''}`;
@@ -341,14 +387,28 @@ function groups(runs: readonly LearningRun[]): Map<string, GroupTask[]> {
     }
     for (const { taskId, status } of run.tasks) {
       const station = stationOf(run, taskId);
-      if (station === null) continue;
-      for (const role of byTask.get(taskId) ?? []) {
+      if (station === null) {
+        unattributed += 1;
+        continue;
+      }
+      const roles = denialRoles(run, taskId);
+      if (roles === null) {
+        if (met.has(taskId)) ambiguous += 1;
+        continue;
+      }
+      for (const role of roles) {
         const k = stationKey(role, station);
-        out.set(k, [...(out.get(k) ?? []), { run: run.runId, task: taskId, settled: settledAs(status, run.settled), met: met.get(taskId) ?? new Map() }]);
+        out.set(k, [...(out.get(k) ?? []), {
+          run: run.runId, task: taskId, unread: unread.get(taskId) ?? 0, settled: settledAs(status, run.settled), met: met.get(taskId) ?? new Map(),
+        }]);
       }
     }
   }
-  return out;
+  return { byRole: out, unattributed, ambiguous };
+}
+
+function runsOf(tasks: readonly GroupTask[]): number {
+  return new Set(tasks.map((t) => t.run)).size;
 }
 
 function side(tasks: readonly GroupTask[], unsettledAs: 'passed' | 'failed', bound: 'lower' | 'upper'): DenialSide {
@@ -362,7 +422,7 @@ function side(tasks: readonly GroupTask[], unsettledAs: 'passed' | 'failed', bou
   }
   const counted = unsettledAs === 'failed' ? failed + unsettled : failed;
   const rate: Proportion = rateBound(counted, failed + passed + unsettled, bound);
-  return { failed, passed, unsettled, rate };
+  return { runs: runsOf(tasks), failed, passed, unsettled, rate };
 }
 
 function differ(met: DenialSide, notMet: DenialSide): boolean {
@@ -375,11 +435,17 @@ function denialVerdict(input: LearningInput, tasks: readonly GroupTask[] | undef
   const key = denialKey(target);
   const all = (tasks ?? []).filter((t) => t.settled !== 'left-out');
   const met = all.filter((t) => t.met.has(key));
-  const runs = new Set(met.map((t) => t.run)).size;
+  const notMet = all.filter((t) => !t.met.has(key));
+  const runs = runsOf(met);
   if (runs < input.leastSample) return { kind: 'lapsed', reason: 'below-least-sample' };
+  // A task whose verdicts were never read may belong on the other side, so the two rates are not known (I5, D-R11-22).
+  const unread = notMet.reduce((n, t) => n + t.unread, 0);
+  if (unread > 0) return { kind: 'not-measured', sandboxes: unread };
+  // Both sides are the comparison: a rate over one run's tasks is one run's, however many tasks it holds (D-R11-22).
+  if (runsOf(notMet) < input.leastSample) return { kind: 'lapsed', reason: 'below-least-sample' };
   // Counted against the proposal: unsettled tasks that met the denial as passed, the rest as failed.
   const withDenial = side(met, 'passed', 'lower');
-  const without = side(all.filter((t) => !t.met.has(key)), 'failed', 'upper');
+  const without = side(notMet, 'failed', 'upper');
   if (!differ(withDenial, without)) return { kind: 'lapsed', reason: 'rates-no-longer-differ' };
   return {
     kind: 'proposed',
@@ -390,36 +456,44 @@ function denialVerdict(input: LearningInput, tasks: readonly GroupTask[] | undef
   };
 }
 
-/** What could not be measured tonight, and why (I5). */
-function unmeasured(policy: Policy, notMeasured: readonly GrantTarget[], uses: ReadonlyMap<RunId, RunUses>, runs: readonly LearningRun[]): UnmeasuredEntry[] {
+/** What could not be measured tonight, and why (I5): the policy's kinds no record shows, then the gaps the verdicts found. */
+function unmeasured(policy: Policy, gaps: Gaps): UnmeasuredEntry[] {
   const out: UnmeasuredEntry[] = [];
   for (const role of Object.keys(policy.roles).sort() as RoleId[]) {
     const scope = policy.roles[role];
     if (scope === undefined) continue;
-    if (scope.tools.length > 0) out.push({ grant: 'tools', role, cause: 'no-use-record', sandboxes: 0 });
-    if (scope.writableGlobs.length > 0) out.push({ grant: 'writable-globs', role, cause: 'not-in-scope', sandboxes: 0 });
-    if (scope.sensitiveGrants.length > 0) out.push({ grant: 'sensitive-grants', role, cause: 'not-in-scope', sandboxes: 0 });
-    if (scope.triggerKinds.length > 0) out.push({ grant: 'trigger-kinds', role, cause: 'not-in-scope', sandboxes: 0 });
+    if (scope.tools.length > 0) out.push({ grant: 'tools', role, cause: 'no-use-record', count: 0 });
+    if (scope.writableGlobs.length > 0) out.push({ grant: 'writable-globs', role, cause: 'not-in-scope', count: 0 });
+    if (scope.sensitiveGrants.length > 0) out.push({ grant: 'sensitive-grants', role, cause: 'not-in-scope', count: 0 });
+    if (scope.triggerKinds.length > 0) out.push({ grant: 'trigger-kinds', role, cause: 'not-in-scope', count: 0 });
   }
-  if ((policy.triggers.subscriptions ?? []).length > 0) out.push({ grant: 'subscriptions', role: null, cause: 'not-in-scope', sandboxes: 0 });
-  const unclosedFor = (role: RoleId | null): number => {
-    let n = 0;
-    for (const run of runs) {
-      const u = uses.get(run.runId);
-      if (u === undefined) continue;
-      n += u.unclosedAnyRole + (role === null ? [...u.unclosed.values()].reduce((a, b) => a + b, 0) : (u.unclosed.get(role) ?? 0));
-    }
-    return n;
-  };
-  const seen = new Set<string>();
-  for (const t of notMeasured) {
-    const role = t.kind === 'egress-host' ? t.role : null;
-    const key = `${t.kind}\u0000${role ?? ''}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ grant: t.kind === 'egress-host' ? 'egress-host' : 'install-registry', role, cause: 'sandbox-never-closed', sandboxes: unclosedFor(role) });
+  if ((policy.triggers.subscriptions ?? []).length > 0) out.push({ grant: 'subscriptions', role: null, cause: 'not-in-scope', count: 0 });
+  return [...out, ...gaps.entries()];
+}
+
+/** The gaps the verdicts found, one entry for each kind, role and cause, in the order first found. */
+class Gaps {
+  readonly #found = new Map<string, UnmeasuredEntry>();
+
+  /** `combine` is how a second gap of the same kind counts: the same sandboxes seen again, or one more grant or denial. */
+  add(entry: UnmeasuredEntry, combine: 'most' | 'sum'): void {
+    const key = `${entry.grant}\u0000${entry.role ?? ''}\u0000${entry.cause}`;
+    const before = this.#found.get(key)?.count ?? 0;
+    this.#found.set(key, { ...entry, count: combine === 'sum' ? before + entry.count : Math.max(before, entry.count) });
   }
-  return out;
+
+  /** What a target's verdict leaves unmeasured, if anything. */
+  note(target: ProposalTarget, verdict: Verdict): void {
+    const denial = target.kind === 'refused-connection' || target.kind === 'refused-relay';
+    const grant = denial ? 'denial' : target.kind;
+    const role = target.kind === 'install-registry' ? null : target.role;
+    if (verdict.kind === 'not-measured') this.add({ grant, role, cause: 'sandbox-never-closed', count: verdict.sandboxes }, 'most');
+    if (verdict.kind === 'lapsed' && verdict.reason === 'below-least-sample') this.add({ grant, role, cause: 'below-least-sample', count: 1 }, 'sum');
+  }
+
+  entries(): UnmeasuredEntry[] {
+    return [...this.#found.values()];
+  }
 }
 
 /** The firing's `learning` part: every proposal, every lapse against the firing before, and every gap (R11). */
@@ -431,14 +505,15 @@ export function deriveLearning(input: LearningInput): LearningCoverage {
   const d: Derivation = { input, uses, nightlyRoles, nightlyHosts };
 
   const proposals: LearningProposal[] = [];
-  const notMeasured: GrantTarget[] = [];
+  const gaps = new Gaps();
   for (const target of grantTargets(input.policy)) {
     const verdict = grantVerdict(d, target);
     if (verdict.kind === 'proposed') proposals.push(verdict.proposal);
-    if (verdict.kind === 'not-measured') notMeasured.push(target);
+    gaps.note(target, verdict);
   }
 
-  const byGroup = groups(input.runs);
+  const { byRole: byGroup, unattributed, ambiguous } = groups(input.runs);
+  if (ambiguous > 0) gaps.add({ grant: 'denial', role: null, cause: 'role-not-recorded', count: ambiguous }, 'sum');
   let unsettledTasks = 0;
   for (const [k, tasks] of [...byGroup.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const [role = '', station = ''] = k.split('\u0000');
@@ -446,8 +521,10 @@ export function deriveLearning(input: LearningInput): LearningCoverage {
     if (keys.size === 0) continue;
     unsettledTasks += tasks.filter((t) => t.settled === 'unsettled').length;
     for (const key of [...keys].sort()) {
-      const verdict = denialVerdict(input, tasks, denialTarget(role as RoleId, station as StationId, key));
+      const target = denialTarget(role as RoleId, station as StationId, key);
+      const verdict = denialVerdict(input, tasks, target);
       if (verdict.kind === 'proposed') proposals.push(verdict.proposal);
+      gaps.note(target, verdict);
     }
   }
 
@@ -470,8 +547,9 @@ export function deriveLearning(input: LearningInput): LearningCoverage {
     read: { runs: input.listed, admitted: input.runs.length, nightly: input.nightly.read },
     proposals: proposals.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     lapsed: lapsed.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
-    notMeasured: unmeasured(input.policy, notMeasured, uses, input.runs),
+    notMeasured: unmeasured(input.policy, gaps),
     unsettledTasks,
+    unattributedTasks: unattributed,
     comparedWith: input.prior === null ? 'none' : { record: input.prior.record },
     collectedBy: 'runtime',
   };
