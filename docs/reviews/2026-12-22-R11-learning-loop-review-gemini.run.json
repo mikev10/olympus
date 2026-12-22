@@ -18,38 +18,43 @@
     "attempts": [
       {
         "serviceTier": "flex",
-        "httpStatus": 402,
+        "httpStatus": null,
+        "timedOut": true
+      },
+      {
+        "serviceTier": "standard",
+        "httpStatus": 200,
         "timedOut": false
       }
     ]
   },
   "cleanRoom": null,
-  "exitCode": 1,
+  "exitCode": 0,
   "timedOut": false,
-  "startedAt": "2026-12-22T14:02:54.246Z",
-  "endedAt": "2026-12-22T14:02:54.504Z",
-  "durationMs": 258,
+  "startedAt": "2026-12-22T14:48:50.822Z",
+  "endedAt": "2026-12-22T15:07:14.364Z",
+  "durationMs": 1103542,
   "cliVersion": "api:generativelanguage/v1beta",
-  "modelReported": null,
-  "tokenUsage": null,
+  "modelReported": "gemini-4-neon",
+  "tokenUsage": {
+    "promptTokenCount": 147810,
+    "candidatesTokenCount": 4246,
+    "totalTokenCount": 178369,
+    "thoughtsTokenCount": 26313
+  },
   "payloadSha256": "4bae31c072fcecb1ae118d5c2b8b98a651dd97c1bbb91e566f3a20193a5d5eac",
   "payloadBytes": 505640,
   "ingestion": {
-    "kind": "unreported",
+    "kind": "complete",
+    "inputTokens": 147810,
     "floor": 101128
   },
   "postRunFileCount": null,
   "recordedApprovalPolicy": null,
   "bundleSha256": "60553ddb7a532db27d9139e1b1b31d2e629c6068fbf07c64b4e69b494c91759a",
   "integrity": {
-    "kind": "failed",
-    "absent": [
-      "base",
-      "head",
-      "finalSection",
-      "endNonce"
-    ]
+    "kind": "verified"
   },
-  "replySha256": null,
-  "outcome": "FAILED"
+  "replySha256": "a052d9ecf0174d7fb175a2ef1995efb8db4a35e18a4b5acc9d0c106b9d7074fc",
+  "outcome": "counted"
 }
