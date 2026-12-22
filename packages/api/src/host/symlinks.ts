@@ -32,7 +32,7 @@ export async function probeSymlinks(trees: string, makeLink: MakeLink = fileLink
     return [
       `FACTORY_TREES (${trees}) cannot hold a symbolic link (${code}), and every run's base is copied with its links kept.`,
       'On Windows, run the host under WSL2 (recommended), or enable Developer Mode so a process can create links;',
-      'see README.md, "Supported hosts"',
+      'see the repository\'s docs/guide/getting-started.md, "Supported hosts"',
     ].join(' ');
   } finally {
     if (dir !== null) await rm(dir, { recursive: true, force: true });

@@ -171,3 +171,5 @@ node scripts/unit-status.ts
 | R128 | A change to a file an agent or an editor runs or obeys waits for a person | M2 | P7, R24 | **open** |
 | R129 | What building in parallel costs is published: conflicts, and the spend on work rebuilt | M2 | R2, R4 | **open** |
 | R130 | One migration put off for its cost is run through the line, against an estimate written first | M2 | R8a, R46b, R129 | **open** |
+| R131 | A run refused before its item's change is built fails the deterministic tier, with the check named | M2 | R7, R15, R25 | **open** |
+| R132 | An invariant's registry entries run from more than one file, so no share is held to the longest | M2 | R78, R108 | **open** |
