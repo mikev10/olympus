@@ -112,3 +112,12 @@ is the amendment WORKFLOW.md expects between a unit and the next one.
 - **Rejected for now:** moving files between shares, which cannot help while one file is 95% of the time; splitting I5's entries across two files and two shares, which would bring the slowest share down to about six minutes but changes how an entry is bound to the one file allowed to report it (`entryFileOf`, `report-binding.ts`, the I8 entry that refuses an entry outside its shard). That is the lasting fix, left on #491.
 - **Cost:** none while the shares pass; a hung share now takes ten minutes longer to fail.
 - **Reverse:** set the limit back to 15.
+
+### D-A-CI-13: the guard sees the path a renamed file left
+
+- **Problem:** found while the review of R128 was triaged. The pull-request step of `protected-paths.yml` lists changed files with `git diff --name-only`, which detects renames and prints only the new name. A pull request that moves a file out of a protected path, such as `packages/conformance/i5.ts` to `src/i5.ts`, was reported as "No protected paths touched" and passed without the `gate-change` label.
+- **Chosen:** `--no-renames`, so a move is listed as the file that left and the file that arrived.
+- **Checked:** the step's script was extracted from the workflow file and run under `bash` against a scratch repository with this repository's `protected-paths.txt`. Before the change a move out with no label exits 0; after it, 1, and 0 with the label. A move in, an edit in place and a deletion exit 1 with no label, before and after. A move between two unprotected paths still exits 0.
+- **Not changed:** the push step. It uses `git diff-tree`, which does not detect renames unless asked, and it listed both names in the same cases.
+- **Known and left:** two other gaps in the same step. A name git prints in quotes (one holding a character outside ASCII, a quote or a line break) does not match a pattern that starts with `^`, and a pattern `grep` cannot read is passed over as no match.
+- **Reverse:** remove `--no-renames` and its comment.
