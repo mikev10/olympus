@@ -355,6 +355,7 @@ export function goOutcomes(report: string, tests: readonly string[], declared: R
   }
   const packageEnd = new Map<string, Terminal>();
   const testEnd = new Map<string, Terminal>();
+  const subtestSkipped = new Set<string>();
   for (const line of report.split('\n')) {
     if (line.trim() === '') continue;
     let event: unknown;
@@ -376,7 +377,13 @@ export function goOutcomes(report: string, tests: readonly string[], declared: R
       continue;
     }
     if (typeof event.Test !== 'string') return null;
-    if (event.Test.includes('/')) continue;
+    if (event.Test.includes('/')) {
+      // A subtest's verdict is its parent's, and a skipped one leaves the parent short of a pass (R51 review, codex-2).
+      const parent = event.Test.slice(0, event.Test.indexOf('/'));
+      if (!owners.has(parent)) return null;
+      if (event.Action === 'skip') subtestSkipped.add(`${event.Package}\u0000${parent}`);
+      continue;
+    }
     if (!owners.has(event.Test)) return null;
     const key = `${event.Package}\u0000${event.Test}`;
     if (testEnd.has(key)) return null;
@@ -397,7 +404,7 @@ export function goOutcomes(report: string, tests: readonly string[], declared: R
       const cases = files.get(test);
       if (reached === undefined || cases === undefined) return null;
       if (reached.action === 'fail') cases.failed += 1;
-      else if (reached.action === 'pass') cases.passed += 1;
+      else if (reached.action === 'pass' && !subtestSkipped.has(`${pkg}\u0000${name}`)) cases.passed += 1;
       else cases.other += 1;
     }
   }

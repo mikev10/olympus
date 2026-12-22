@@ -138,6 +138,13 @@ describe('the reporter reads go test -json (runs 2, 4)', () => {
     expect(goOutcomes(text, ['a/a_test.go'], declared, 'example.com/m')).toEqual([{ path: 'a/a_test.go', outcome: 'passed' }]);
   });
 
+  test('a skipped subtest leaves its file short of a pass, and a subtest of an undeclared test is no outcome (R51 review, codex-2)', () => {
+    const skipped = report(ev({ Action: 'pass', Test: 'TestA' }), ev({ Action: 'skip', Test: 'TestB/sub' }), ev({ Action: 'pass', Test: 'TestB' }), ev({ Action: 'pass' }));
+    expect(goOutcomes(skipped, ['a/a_test.go'], declared, 'example.com/m')?.[0]?.outcome).not.toBe('passed');
+    const stray = report(ev({ Action: 'pass', Test: 'TestA' }), ev({ Action: 'pass', Test: 'TestB' }), ev({ Action: 'pass', Test: 'TestZ/sub' }), ev({ Action: 'pass' }));
+    expect(goOutcomes(stray, ['a/a_test.go'], declared, 'example.com/m')).toBeNull();
+  });
+
   test('a file fails where one of its tests fails', () => {
     const text = report(ev({ Action: 'pass', Test: 'TestA' }), ev({ Action: 'fail', Test: 'TestB' }), ev({ Action: 'fail' }));
     expect(goOutcomes(text, ['a/a_test.go'], declared, 'example.com/m')).toEqual([{ path: 'a/a_test.go', outcome: 'assertion-failed' }]);

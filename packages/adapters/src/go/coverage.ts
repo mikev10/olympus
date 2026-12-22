@@ -7,9 +7,11 @@
  * sandbox; this adapter reads it on the host and runs nothing.
  *
  * A changed line is an obligation where a statement of a function body
- * starts on it, by the parse, or where a block of the profile starts. A line
- * ran when a block that covers it ran. The profile may add obligations and
- * never remove one (D-P8-09).
+ * starts on it, by the parse on the host. The profile decides only whether
+ * a line ran: a line ran when a block that covers it ran. Its block starts
+ * are not obligations, since they fall on a function's braces, and the
+ * obligations come from the parse alone, so the profile can remove none
+ * (D-P8-09; R51 review, gemini-10).
  */
 import { join } from 'node:path';
 import type { ChangedLineCoverage } from '@olympus-ai/integrity';
