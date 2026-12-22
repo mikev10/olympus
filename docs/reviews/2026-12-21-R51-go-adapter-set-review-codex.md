@@ -1,3 +1,19 @@
+# External review of R51, codex, 2026-12-21
+
+The Codex family's review of R51, the Go adapter set, over the unit's bundle. The triage of this review and of the Gemini family's is `2026-12-21-R51-go-adapter-set-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 (architecture feature tags), codex-4 (an `if` statement's assignment) and codex-9 (a nested module) were raised by Gemini too (gemini-3, gemini-4, gemini-6); codex-2 overlaps gemini-5 in part (skips reached other than by a direct call). codex-3, codex-5, codex-6, codex-7, codex-8, codex-10 and codex-11 were raised by Codex alone.
+- **Date:** 2026-12-21
+- **Bundle:** `2026-12-21-R51-go-adapter-set-review-bundle.txt`, SHA-256 `e79d03d3763b8e47b2dbcd619c9dcc1ae3263d1115db42f836fb50f61624f011`, base `56618dc5` (`reviewed/R126`), head `3dbec1b7` (the unit branch after `v2`, carrying R46b's 02bafb66, was merged in). Every new file in full and every modified file as a function-context diff; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` excluded. Prompt: `2026-12-21-R51-go-adapter-set-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context, and that it looked up official Go documentation and Go's test-loader source only, with no project or author search; it also said local command execution was blocked. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3 and 5 are answered by the numbered findings; item 4 is answered (no TypeScript escape found; Go aliases and method values named instead); item 6 names four mechanisms as sound; item 7 says the framing is appropriate.
+- **Citations:** line numbers are positions in the bundle's files, hints and not locations in the repository.
+
+---
+
 BASE: 56618dc5  
 HEAD: 3dbec1b7  
 scripts/test/release-tree.test.ts  

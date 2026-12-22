@@ -1,3 +1,19 @@
+# External review of R51, gemini, 2026-12-21
+
+The Gemini family's review of R51, the Go adapter set, over the unit's bundle. The triage of this review and of the Codex family's is `2026-12-21-R51-go-adapter-set-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to `gemini-4-neon`, offering no tools; `cleanRoom` is `null` because an API call loads no local configuration. The first request, at the flex tier, ran out of time; the second, at the standard tier, is the one recorded (`invocation.attempts`).
+- **Cross-family agreement:** gemini-3 (architecture feature tags), gemini-4 (an `if` statement's assignment) and gemini-6 (a nested module) were raised by Codex too (codex-1, codex-4, codex-9); gemini-5 overlaps codex-2 in part. gemini-1, gemini-2, gemini-7, gemini-8, gemini-9, gemini-10, gemini-11 and gemini-12 were raised by Gemini alone.
+- **Date:** 2026-12-21
+- **Bundle:** `2026-12-21-R51-go-adapter-set-review-bundle.txt`, SHA-256 `e79d03d3763b8e47b2dbcd619c9dcc1ae3263d1115db42f836fb50f61624f011`, base `56618dc5` (`reviewed/R126`), head `3dbec1b7` (the unit branch after `v2`, carrying R46b's 02bafb66, was merged in). Every new file in full and every modified file as a function-context diff; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` excluded. Prompt: `2026-12-21-R51-go-adapter-set-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context and performed no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 3 and 5 are answered by the numbered findings, item 2 in part (gemini-12 on the conformance entries); item 6 names five mechanisms as sound; item 7 says the framing is right and names unit checks' reliance on the exit code as a structural gap. Item 4 (language escape hatches) has no answer of its own.
+- **Citations:** line numbers are positions in the bundle's files, hints and not locations in the repository.
+
+---
+
 56618dc5
 3dbec1b7
 scripts/test/release-tree.test.ts
