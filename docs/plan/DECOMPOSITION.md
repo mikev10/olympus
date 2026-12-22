@@ -725,6 +725,7 @@ order between them is settled before any of them is picked up.
 | R124 | What a merged unit let through, what triage rejected, and what a session decided without asking are counted | M2 | — | — |
 | R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | — |
 | R126 | The published package installs the dependency tree this repository's lockfile holds ([#475](https://github.com/mikev10/olympus/issues/475)) | M2 | R46a | — |
+| R127 | Proposals to roles, prompts and task templates, accepted on evidence the learner could not see ([#232](https://github.com/mikev10/olympus/issues/232)) | M3 | R11, R70 | — |
 
 ### R1 — Readiness
 
@@ -1196,6 +1197,10 @@ places after R70. The spec says which stations rolled yield requires
 whether the model-drafted half is a unit of its own, and what ties a
 regression assertion to a finding are questions the amendment puts to the
 maintainer.
+
+**Answered by the merge of A-R11-01, and placed (D-A-BL-34).** No run
+enters `learn`: the loop is a job. The model-drafted half is R127, which
+depends on this unit and on R70, and #232 goes to it.
 
 The `learn` station and the `learning` package: self-improvement, bounded by
 the invariants rather than exempt from them. The loop reads the Vault — R2's
@@ -2772,7 +2777,8 @@ entry and is not in the spec: a review whose findings gate the line
   reason, so omission cannot clear one.
 - A panel that cannot be fully seated is refused, never run short.
 
-**Out of scope:** weighting reviewers by track record (R11's, reading R28).
+**Out of scope:** weighting reviewers by track record (R127's, reading R28;
+D-A-BL-34).
 
 ### R32 — Policy-granted preview of a running sandbox
 
@@ -4176,7 +4182,8 @@ so.
 - [#238](https://github.com/mikev10/olympus/issues/238) (what a sandboxed browser cannot reach) is input to R3's spec.
 - [#232](https://github.com/mikev10/olympus/issues/232) (a finding outcome that proves the problem fixed) joins R11, the
   first reader that needs "fixed" rather than "addressed". It opens with a
-  contract amendment.
+  contract amendment. R11's spec reads no finding rate, so #232 moved to
+  R127, with seat choice, its first reader (D-A-BL-34).
 - [#229](https://github.com/mikev10/olympus/issues/229) (the "resolved" rate measures a covered edit, not a fix) was the
   amendment A-R28-02, which landed as #233.
 - [#218](https://github.com/mikev10/olympus/issues/218) (the nightly review seat's record names no harness image) is an
@@ -5232,6 +5239,17 @@ repository is a pnpm workspace, so until R45 lands the line refuses it and
 cannot be run on Olympus itself. R45's dependencies are done and no group
 waits for another, so this changes no dependency, no milestone, and no
 group: it says which ready unit is taken first.
+
+**R11 is started beside the publish's last units** (set on 2026-12-21,
+D-A-BL-34). It is M3 and was not in the order, and its dependencies are
+done. It builds the `learning` package and one scheduled job, and touches
+no file the publish changes, so it delays nothing here. The way to a line
+that improves its own roles and prompts is R11, then R70, then R127: R11
+derives proposals that need no model, R70's arm is the first in which a
+model builds, and R127 accepts a proposal to a role's text only on that
+arm's held-out results. R70 stays in the list after the publish, which
+orders and does not hold back: it can start whenever the maintainer sets
+its cap.
 
 **After the publish:** R61 (one repository map per base commit: a cost
 saving, measured by R59's report), R70 and R71 (the benchmark's critic arm,
@@ -7846,3 +7864,73 @@ tree, or either check of it, fails an assertion;
 pass unloosened; every package change has a changeset; and
 `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm conformance` and
 `pnpm test:tooling` pass.
+
+### The backlog after R11's spec: the half of the loop a model drafts
+
+Placed on 2026-12-21 by an amendment the maintainer asked for (D-A-BL-34).
+A-R11-01 (#449) asked whether the model-drafted half of the learning loop
+is a unit of its own, and its merge answered yes. R11's spec names what
+that half carries; this places it.
+
+**New unit:** R127 ([#232](https://github.com/mikev10/olympus/issues/232)). It depends on R11 and R70. #232 moves to it
+from R11.
+
+### R127 — Proposals to roles, prompts and task templates, accepted on evidence the learner could not see
+
+Issue [#232](https://github.com/mikev10/olympus/issues/232). R11 proposes narrowing grants and needs no model. The rest
+of R11's entry, proposals to a role's text, a prompt or a task template,
+needs a model to draft them and a benchmark arm in which a model builds to
+judge them. R70 builds that arm. This unit is the rest.
+
+What the unit delivers:
+
+- **Rates kept by role version.** Each task attempt already records its
+  role's hash (D-A-RC-04). The rates a proposal is judged by are kept per
+  role version, so a change to a role is measured against the version it
+  replaces and not against every run before it.
+- **A proposal to a role, a prompt or a task template, drafted by a
+  model.** The seat is given typed records, never raw payload text (I7),
+  and writes only a proposal record. It has no write path to a policy, a
+  role, a rubric or the store (I1, I4). What judges is outside what it may
+  propose: acceptance tests, `verify.yaml`, rubrics, R7's corpus, R70's
+  tasks and R2's metric definitions (I3).
+- **Acceptance on held-out evidence.** A proposal is accepted only on R70's
+  arm, before and after, on tasks the drafter was not shown. One that
+  improves a rate by shrinking what is measured (smaller tasks, fewer
+  checks, a shorter suite) is refused (D-A-LC-05). Accepted means a person
+  may apply it; the runtime never edits a role or a policy, and a live run
+  keeps what it was admitted with.
+- **A nightly reviewer's review becomes proposals** (D-A-NR-05), on the
+  same terms as any other proposal.
+- **Review seats chosen by track record**, reading R28's finding outcomes
+  (R31's out-of-scope list). R28's limit, that a finding repeated in one
+  result counts twice, is settled here before any choice reads the rate.
+- **A finding proved fixed (#232)**, tied through the candidate, as A-R11-01
+  recommended: a finding that became a candidate, a run admitted from it, a
+  required check that failed in the run's base record and passed in its
+  accepted evidence, and a merge. Nightly findings only; a review seat's
+  finding becomes no candidate. It opens with a contract amendment.
+
+**Decided at start:** the drafting seat's family against the families whose
+work a proposal changes (I6), and what a proposal must carry for a person
+to judge it without rerunning the arm.
+
+**Out of scope:** applying a proposal without a person (D-A-LC-05 allows it
+later, for a class R7 has bounded); a run's state entering `learn`;
+anything one run learns reaching another run's prompt.
+
+**Cost:** every acceptance runs R70's arm twice under the cap the
+maintainer sets for it.
+
+**Why M3:** no run is wrong without it. It makes runs better over time; it
+does not change what the gate refuses.
+
+**Gate paths:** declared by the spec written at start. A need for any other
+protected path stops the unit.
+
+**Done when:** a drafted proposal is accepted or refused on R70's held-out
+results, with both results on its record; a proposal that shrinks what is
+measured is refused, shown by a test that fails when the refusal is
+removed; a proposal naming anything that judges is refused; rates are read
+per role version; #232's tie is shown from a seeded candidate to its merge;
+and `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.

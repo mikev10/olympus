@@ -167,3 +167,4 @@ node scripts/unit-status.ts
 | R124 | What a merged unit let through, what triage rejected, and what a session decided without asking are counted | M2 | — | **open** |
 | R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | **open** |
 | R126 | The published package installs the dependency tree this repository's lockfile holds | M2 | R46a | done |
+| R127 | Proposals to roles, prompts and task templates, accepted on evidence the learner could not see | M3 | R11, R70 | **open** |
