@@ -18,11 +18,11 @@
       "--skip-git-repo-check",
       "--json",
       "-o",
-      "C:\\Users\\Mike\\AppData\\Local\\Temp\\factory-codex-scratch-AERf4D\\last-message.txt",
+      "C:\\Users\\Mike\\AppData\\Local\\Temp\\factory-codex-scratch-WL0z6V\\last-message.txt",
       "-"
     ],
     "envOverrides": {
-      "CODEX_HOME": "C:\\Users\\Mike\\AppData\\Local\\Temp\\factory-codex-scratch-AERf4D\\config"
+      "CODEX_HOME": "C:\\Users\\Mike\\AppData\\Local\\Temp\\factory-codex-scratch-WL0z6V\\config"
     }
   },
   "cleanRoom": {
@@ -31,32 +31,29 @@
     ],
     "workDir": []
   },
-  "exitCode": 1,
+  "exitCode": 0,
   "timedOut": false,
-  "startedAt": "2026-12-22T01:44:18.043Z",
-  "endedAt": "2026-12-22T01:44:21.779Z",
-  "durationMs": 3736,
+  "startedAt": "2026-12-22T12:05:23.578Z",
+  "endedAt": "2026-12-22T12:07:34.203Z",
+  "durationMs": 130625,
   "cliVersion": "0.155.1",
   "modelReported": "gpt-6-astra",
-  "tokenUsage": null,
+  "tokenUsage": {
+    "input_tokens": 57268
+  },
   "payloadSha256": "54869b3647be2e6eef2c83d482f4524302e1c01f682a39aade5f3a56fa326008",
   "payloadBytes": 164365,
   "ingestion": {
-    "kind": "unreported",
+    "kind": "complete",
+    "inputTokens": 57268,
     "floor": 32873
   },
-  "postRunFileCount": 397,
+  "postRunFileCount": 691,
   "recordedApprovalPolicy": "never",
   "bundleSha256": "8f4442ec60e12060998dd30eca77261a78df362463b85d484f93617ec0718214",
   "integrity": {
-    "kind": "failed",
-    "absent": [
-      "base",
-      "head",
-      "finalSection",
-      "endNonce"
-    ]
+    "kind": "verified"
   },
-  "replySha256": null,
-  "outcome": "FAILED"
+  "replySha256": "e49c74e43646f070553353f7bc3caf7182d6d93268a213953e48d49ecd10f2b3",
+  "outcome": "counted"
 }
