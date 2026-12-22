@@ -224,6 +224,10 @@ const LOOP_PROPOSES_AND_A_PERSON_APPLIES = runtime({
     const vaultValues = imports.filter((i) => i.specifier.startsWith('@olympus-ai/vault') && !i.typeOnly);
     if (vaultValues.length > 0) throw new Error(`I4: the learning package imports a value from the Vault: ${JSON.stringify(vaultValues)}`);
     if (!imports.some((i) => i.specifier === '@olympus-ai/vault' && i.typeOnly)) throw new Error('I4: the scan found none of the Vault types the package reads; the scan is not reading its imports');
+    // What the package hands its caller is derivations and two bounds: no function it exports takes a store, a path or a handle.
+    const exported = Object.entries(await import('@olympus-ai/learning')).map(([name, value]) => `${name}:${typeof value}`).sort();
+    const derivations = ['LEARNING_EVIDENCE_CAP:number', 'NAMED_HOST_MAX:number', 'deriveLearning:function', 'namedHost:function', 'proposalId:function'];
+    if (JSON.stringify(exported) !== JSON.stringify(derivations)) throw new Error(`I4: the learning package exports ${JSON.stringify(exported)}, not its derivations alone`);
   },
 });
 
