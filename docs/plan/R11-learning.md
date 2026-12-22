@@ -214,7 +214,8 @@ stops the unit.
   template is text, and the entry accepts one only on evidence the learner
   could not see. No benchmark arm seats a model as the author of work until
   R70's second part, so there is nothing to accept a role's new text on.
-  That half is a unit of its own, placed by an amendment, depending on R70.
+  That half is a unit of its own, R127, depending on this unit and on R70
+  (D-A-BL-34).
   It carries with it: rates kept by role version (D-A-RC-04), refusing a
   proposal that improves a rate by shrinking what is measured (D-A-LC-05),
   turning a nightly reviewer's review into proposals (D-A-NR-05), and
@@ -222,7 +223,7 @@ stops the unit.
 - **A finding proved fixed (#232).** No proposal in this unit reads a
   finding rate, so nothing here needs `remediated`. Nothing yet ties a
   regression assertion to a finding. #232 is not closed by this unit. It
-  goes with seat choice, to the unit above, and so does R28's limit that a
+  goes with seat choice, to R127, and so does R28's limit that a
   finding repeated in one result counts twice.
 - **A run entering `learn`.** Not built. If the maintainer wants a run's
   state to end there, the `observe` exit needs a rule of its own first.
