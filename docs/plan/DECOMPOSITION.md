@@ -671,7 +671,7 @@ order between them is settled before any of them is picked up.
 | R70 | The benchmark can tell two critics apart, and a real model builds ([#227](https://github.com/mikev10/olympus/issues/227), [#223](https://github.com/mikev10/olympus/issues/223), [#73](https://github.com/mikev10/olympus/issues/73)) | M2 | R7, R19, R54 | `docs/plan/R70-benchmark-critics.md` |
 | R71 | A committed benchmark result is bound to the run that produced it ([#228](https://github.com/mikev10/olympus/issues/228)) | M2 | R7, R38, R54 | `docs/plan/R71-result-binding.md` |
 | R72 | The Codex driver's tiers, chosen by the benchmark ([#236](https://github.com/mikev10/olympus/issues/236)) | M2 | P13, R7, R14, R26, R70 | — |
-| R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14 | — |
+| R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14, R31 | `docs/plan/R73-review-depth.md` |
 | R74 | A run can start from a spec a person already approved ([#182](https://github.com/mikev10/olympus/issues/182)) | M3 | R11, R19 | — |
 | R75 | A spec for a UI change carries a mockup ([#191](https://github.com/mikev10/olympus/issues/191)) | M3 | R3, R19 | — |
 | R76 | The line runs behavioral scenarios from the locked manifest ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | P6, P11, R3 | — |
@@ -4678,6 +4678,23 @@ GPT-6.3 Astra (2026-12-11) joins the candidates.
 
 ### R73 — Review depth set by policy risk class
 
+**Spec:** `docs/plan/R73-review-depth.md` (A-R73-01, drafted on 2026-12-22),
+which holds what the code holds, the deliverables, the contract amendments,
+the tests that prove them, the out-of-scope list and the done-when. Read
+against the code as it stood on that date, the spec has a policy name
+classes of paths, each fixing one or more of the lowest tier a change's
+review seats run at, how many of the panel's seats review it, and whether a
+person approves the `review` exit. One pure function classifies the
+accepted diff from its paths, the line records the result as a decision
+before a seat runs, and the strictest of the touched classes applies. A
+class can add depth and cannot remove any: no document in which one lowers
+a review validates. The spec counts the panel's seats where the entry below
+says families, since R31's panel lets a family repeat, and it adds R31 to
+this unit's dependencies. Two choices are the maintainer's, and the spec
+lists them with a recommendation each: the state a seat ends in when a
+change's class does not call for it, and which exit a class's approval
+raises.
+
 Issue [#237](https://github.com/mikev10/olympus/issues/237). Every change gets the same review seats. Policy names risk
 classes by path, and a class fixes the review tier, the number of reviewing
 families, and whether a human approval is required. The runtime classifies
@@ -4687,7 +4704,10 @@ decision. A class can only raise depth above the default.
 No model picks the depth: one that rated its own change low-risk would be
 choosing how hard it is judged.
 
-**Opens with a contract amendment** to the policy document.
+**Opens with a contract amendment** to the policy document (the spec's
+A-R73-02) and to the decision record's causes (A-R73-03), and to the run's
+task states if the maintainer confirms the spec's first decision as
+recommended (A-R73-04).
 
 **Why M3:** nothing in M2 is reviewed less than it should be today; this
 adds depth where a policy asks for it.
