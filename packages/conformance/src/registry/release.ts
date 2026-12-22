@@ -37,7 +37,6 @@
  * serves for one version, which the release workflow runs after it publishes.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -46,8 +45,10 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseEnv } from 'node:util';
 import { runtime } from '../kit/assert.js';
 import { workspaceRoot } from '../kit/workspace.js';
+import { asClone, vitestRepository } from './init.js';
 
 const BUILD_MS = 600_000;
 const LISTEN_MS = 600_000;
@@ -149,11 +150,6 @@ function freePort(): Promise<number> {
   });
 }
 
-async function git(cwd: string, ...args: string[]): Promise<void> {
-  const ran = await run('git', ['-c', 'user.name=conformance', '-c', 'user.email=conformance@invalid', ...args], { cwd, timeoutMs: 60_000 });
-  if (ran.code !== 0) throw new Error(`I9: git ${args.join(' ')} exited ${String(ran.code)}: ${ran.stderr}`);
-}
-
 /** The one package the release publishes, and the command it is named for. */
 const ONE_PACKAGE = 'olympus-ai';
 
@@ -175,10 +171,27 @@ const SHIPPED_BESIDE_CODE: ReadonlyArray<readonly [string, string]> = [
 ];
 
 /** npm, which on Windows is a `.cmd` shim only a shell starts. No argument here carries a shell character. */
-function npm(args: readonly string[], cwd: string, timeoutMs: number): Promise<Ran> {
+function npm(args: readonly string[], cwd: string, timeoutMs: number, config: Record<string, string> = {}): Promise<Ran> {
+  const env = { ...baseEnv(), ...config };
   return process.platform === 'win32'
-    ? run(['npm', ...args].map((a) => `"${a}"`).join(' '), [], { cwd, timeoutMs, shell: true })
-    : run('npm', args, { cwd, timeoutMs });
+    ? run(['npm', ...args].map((a) => `"${a}"`).join(' '), [], { cwd, env, timeoutMs, shell: true })
+    : run('npm', args, { cwd, env, timeoutMs });
+}
+
+/**
+ * An npm configuration of the drive's own under `dir`: a cache, a user and a
+ * global configuration, none of them the runner's, so nothing an earlier
+ * step cached or configured reaches the install (R126 review: gemini-6).
+ * `registry`, when given, is where every package is fetched from.
+ */
+export async function isolatedNpm(dir: string, registry?: string): Promise<Record<string, string>> {
+  await mkdir(join(dir, 'npm-cache'), { recursive: true });
+  await writeFile(join(dir, 'npmrc'), '');
+  await writeFile(join(dir, 'global-npmrc'), '');
+  return {
+    npm_config_cache: join(dir, 'npm-cache'), npm_config_userconfig: join(dir, 'npmrc'), npm_config_globalconfig: join(dir, 'global-npmrc'),
+    npm_config_update_notifier: 'false', ...(registry === undefined ? {} : { npm_config_registry: registry }),
+  };
 }
 
 export async function assertPackagedHostRuns(): Promise<void> {
@@ -207,6 +220,25 @@ const REGISTRY_WAIT_MS = 30_000;
  */
 export const REGISTRY_INSTALL_ARGS: readonly string[] = ['install', '--prefer-online', '--no-audit', '--no-fund', '--loglevel=error'];
 
+/** The npm codes that mean the registry does not serve the version yet: the one failure a later try can mend. */
+const NOT_SERVED_YET = /\bnpm error code (?:ETARGET|E404)\b/u;
+
+/**
+ * Installs the manifest at `install` with npm, configured by `config`, trying
+ * again while the registry does not serve the version yet and giving up at
+ * once on any other failure (R126 review: codex-4, gemini-3). Returns how
+ * many tries it took.
+ */
+export async function installFromRegistry(install: string, config: Record<string, string>, tries: number, waitMs: number): Promise<number> {
+  for (let attempt = 1; ; attempt += 1) {
+    const installed = await npm(REGISTRY_INSTALL_ARGS, install, BUILD_MS, config);
+    if (installed.code === 0) return attempt;
+    if (!NOT_SERVED_YET.test(installed.stderr)) throw new Error(`I9: the registry install failed on try ${String(attempt)} with an error no later try can mend\n${installed.stderr}`);
+    if (attempt >= tries) throw new Error(`I9: the registry did not serve the version in ${String(tries)} tries\n${installed.stderr}`);
+    await new Promise((r) => setTimeout(r, waitMs));
+  }
+}
+
 /**
  * The drive over a published version (R46a): the one package, installed by
  * name and exact version from the registry into an empty directory, with
@@ -221,20 +253,16 @@ export async function assertPublishedInstallRuns(version: string): Promise<void>
     const install = join(dir, 'install');
     await mkdir(install);
     await writeFile(join(install, 'package.json'), `${JSON.stringify({ name: 'factory-published-release', private: true, dependencies: { [ONE_PACKAGE]: version } }, null, 2)}\n`);
-    for (let attempt = 1; ; attempt += 1) {
-      const installed = await npm(REGISTRY_INSTALL_ARGS, install, BUILD_MS);
-      if (installed.code === 0) break;
-      if (attempt === REGISTRY_TRIES) throw new Error(`I9: ${ONE_PACKAGE}@${version} did not install from the registry in ${String(REGISTRY_TRIES)} tries\n${installed.stderr}`);
-      await new Promise((r) => setTimeout(r, REGISTRY_WAIT_MS));
-    }
+    const config = await isolatedNpm(join(dir, 'npm'));
+    await installFromRegistry(install, config, REGISTRY_TRIES, REGISTRY_WAIT_MS);
     const held = (JSON.parse(readFileSync(join(install, 'node_modules', ONE_PACKAGE, 'package.json'), 'utf8')) as { version?: unknown }).version;
     if (held !== version) throw new Error(`I9: the registry install holds ${JSON.stringify(held)}, not ${version}`);
-    const statement = await npm(['view', `${ONE_PACKAGE}@${version}`, 'dist.attestations.provenance.predicateType'], install, 120_000);
+    const statement = await npm(['view', `${ONE_PACKAGE}@${version}`, 'dist.attestations.provenance.predicateType'], install, 120_000, config);
     if (statement.code !== 0 || !statement.stdout.includes('slsa.dev/provenance')) {
       throw new Error(`I9: the registry holds no provenance statement for ${ONE_PACKAGE}@${version}\n${statement.stdout}${statement.stderr}`);
     }
     // The signatures and the statement, verified by npm against what was installed.
-    const audited = await npm(['audit', 'signatures'], install, 300_000);
+    const audited = await npm(['audit', 'signatures'], install, 300_000, config);
     if (audited.code !== 0) throw new Error(`I9: npm could not verify the signatures of the registry install\n${audited.stdout}${audited.stderr}`);
     await drivePackagedInstall(root, dir, install);
   } finally {
@@ -292,29 +320,38 @@ async function drivePackagedInstall(root: string, dir: string, install: string):
     }
     if (!refused.stderr.includes('.env.example')) throw new Error(`I9: the refusal does not say where the variables are described\n${refused.stderr}`);
 
-    // Configured from the shipped examples: the host listens and the CLI reaches it.
+    // Configured as the README says, by the installed `factory-host init`, from the setup the package ships: nothing
+    // of the host's configuration comes from the checkout (R126 review: codex-3). The repository is a user's clone.
     const repository = join(dir, 'repo');
     await mkdir(repository);
-    await git(repository, 'init', '--quiet', '--initial-branch=main');
-    await writeFile(join(repository, 'README.md'), 'a repository for the packaged-host assertion\n');
-    await git(repository, 'add', 'README.md');
-    await git(repository, 'commit', '--quiet', '-m', 'base');
-    await cp(join(root, 'examples', 'roles'), join(dir, 'roles'), { recursive: true });
-    const token = randomBytes(24).toString('hex');
+    await vitestRepository(repository);
+    asClone(repository);
+    const configDir = join(dir, 'config');
+    const initialized = await runLinked(hostCmd, ['init', '--base-branch', 'main', '--repository', repository, '--config-dir', configDir], baseEnv());
+    if (initialized.code !== 0) throw new Error(`I9: the installed factory-host init did not write a setup\n${initialized.stderr}`);
+    // The one line an operator edits: the port init writes may be taken here.
+    const envFile = join(configDir, 'host.env');
+    const port = await freePort();
+    const written = await readFile(envFile, 'utf8');
+    const ported = written.replace(/^FACTORY_LISTEN_PORT=\d+$/mu, `FACTORY_LISTEN_PORT=${String(port)}`);
+    if (ported === written) throw new Error(`I9: the host.env init wrote sets no FACTORY_LISTEN_PORT\n${written}`);
+    await writeFile(envFile, ported);
+    const configured = Object.fromEntries(Object.entries(parseEnv(ported)).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1] !== ''));
+    const token = configured.FACTORY_API_TOKEN;
+    if (token === undefined) throw new Error('I9: the host.env init wrote sets no FACTORY_API_TOKEN');
+    for (const name of ['FACTORY_POLICY_FILE', 'FACTORY_ROLES_DIR', 'FACTORY_RUBRICS_DIR']) {
+      const value = configured[name];
+      if (value === undefined || !value.startsWith(configDir) || value.startsWith(root)) throw new Error(`I9: ${name} is ${String(value)}, not under the directory init wrote`);
+    }
     const standIn = join(dir, 'provider-stand-in.mjs');
     await writeFile(standIn, PROVIDER_STAND_IN);
     const { MODEL_KEY_PROBE_URL } = await import('@olympus-ai/api');
-    const port = await freePort();
-    const env: Record<string, string> = {
-      ...baseEnv(),
-      FACTORY_API_TOKEN: token, FACTORY_LISTEN_PORT: String(port), FACTORY_POLICY_FILE: join(root, 'examples', 'policy.yaml'),
-      FACTORY_ROLES_DIR: join(dir, 'roles'), FACTORY_VAULT_STORE: join(dir, 'store'), FACTORY_REPOSITORY: repository, FACTORY_TREES: join(dir, 'trees'),
-      ANTHROPIC_API_KEY: MADE_UP_KEY, FACTORY_GIT_REPOSITORY: 'example/unused', FACTORY_GIT_BASE_BRANCH: 'main', FACTORY_GIT_TOKEN: 'unused',
-      // A host with no uids names who sandboxes run as (D-I1b-10); one with them derives it.
-      ...(process.getuid === undefined ? { FACTORY_CONTAINER_UID: '1000', FACTORY_CONTAINER_GID: '1000' } : {}),
-      // The provider accepts the key, as far as this host can tell (R55).
-      NODE_OPTIONS: `--import ${pathToFileURL(standIn).href}`, CONFORMANCE_KEY_PROBE_URL: MODEL_KEY_PROBE_URL, CONFORMANCE_KEY_PROBE_STATUS: '200',
-    };
+    // What init leaves to the environment: the two secrets, which it never writes.
+    const secrets = { ANTHROPIC_API_KEY: MADE_UP_KEY, FACTORY_GIT_TOKEN: 'unused' };
+    // The provider accepts the key, as far as this host can tell (R55).
+    const probe = { NODE_OPTIONS: `--import ${pathToFileURL(standIn).href}`, CONFORMANCE_KEY_PROBE_URL: MODEL_KEY_PROBE_URL, CONFORMANCE_KEY_PROBE_STATUS: '200' };
+    // The refusals below change one value each, so they are given the file's values as variables.
+    const env: Record<string, string> = { ...baseEnv(), ...configured, ...secrets, ...probe };
     let hostErr = '';
     // Trees under a regular file cannot hold a link: start-up must refuse there, with everything else valid, so a
     // host whose start-up skipped the probe fails here (review: codex-3).
@@ -340,8 +377,9 @@ ${rejected.stderr}`);
       provider: 'example', family: 'example-family', version: '1', models: { fast: 'm', standard: 'm', deep: 'm' }, prices: { m: price },
       maxOutputTokens: 1024, ceilingField: 'max_tokens', parallelism: 1, maxTurns: 10, seats: ['reviewer'],
     }));
-    const listening = { ...env, FACTORY_ENDPOINT_CONFIG: endpointFile, FACTORY_ENDPOINT_KEY: MADE_UP_ENDPOINT_KEY };
-    const launch = invoke(hostCmd, []);
+    // Started as init's report says to, with --env-file, and given only what init leaves to the environment.
+    const listening = { ...baseEnv(), ...secrets, ...probe, FACTORY_ENDPOINT_CONFIG: endpointFile, FACTORY_ENDPOINT_KEY: MADE_UP_ENDPOINT_KEY };
+    const launch = invoke(hostCmd, ['--env-file', envFile]);
     const started = spawn(launch.command, launch.args, { cwd: dir, env: listening, stdio: ['ignore', 'ignore', 'pipe'], shell: launch.shell });
     host = started;
     started.stderr.on('data', (chunk: Buffer) => { hostErr += chunk.toString('utf8'); });
@@ -484,17 +522,24 @@ async function standInRegistry(documents: ReadonlyMap<string, (base: string) => 
 /**
  * The npm the release workflow pins for its publish, fetched from the
  * configured registry into `dir` and run by its own entry, so the install
- * below is made by the client that publishes. The version is read from the
- * workflow, which must name exactly one.
+ * below is made by the client that publishes. The version and its tarball's
+ * integrity are read from the workflow, which must name exactly one of each,
+ * and the fetched tarball is held to that integrity (R126 review: gemini-7).
  */
 async function pinnedNpm(root: string, dir: string): Promise<{ readonly cli: string; readonly version: string }> {
   const workflow = await readFile(join(root, '.github', 'workflows', 'release.yml'), 'utf8');
-  const pins = [...new Set([...workflow.matchAll(/npm install --global npm@(\d+\.\d+\.\d+)\b/gu)].map((m) => m[1]))];
-  const [version] = pins;
-  if (pins.length !== 1 || version === undefined) throw new Error(`I5: the release workflow pins ${String(pins.length)} versions of npm, and the install is made by the one it publishes with`);
+  const pinned = (key: string, shape: string): string[] => [...new Set([...workflow.matchAll(new RegExp(`^\\s*${key}: (${shape})\\s*$`, 'gmu'))].map((m) => m[1] ?? ''))];
+  const versions = pinned('NPM_PIN_VERSION', '\\d+\\.\\d+\\.\\d+');
+  const integrities = pinned('NPM_PIN_INTEGRITY', 'sha512-[A-Za-z0-9+/]{86}==');
+  const [version] = versions;
+  const [integrity] = integrities;
+  if (versions.length !== 1 || version === undefined) throw new Error(`I5: the release workflow pins ${String(versions.length)} versions of npm, and the install is made by the one it publishes with`);
+  if (integrities.length !== 1 || integrity === undefined) throw new Error(`I5: the release workflow pins ${String(integrities.length)} integrities for npm@${version}, and the one it publishes with is held to exactly one`);
   await mkdir(join(dir, 'pinned-npm'));
   const fetched = await npm(['pack', `npm@${version}`, '--pack-destination', join(dir, 'pinned-npm'), '--loglevel=error'], dir, BUILD_MS);
   if (fetched.code !== 0) throw new Error(`I5: npm@${version}, which the release workflow pins, could not be fetched\n${fetched.stderr}`);
+  const held = digests(await readFile(join(dir, 'pinned-npm', `npm-${version}.tgz`))).integrity;
+  if (held !== integrity) throw new Error(`I5: npm-${version}.tgz is ${held}, not the ${integrity} the release workflow pins`);
   const unpacked = await run('tar', ['-xzf', `npm-${version}.tgz`], { cwd: join(dir, 'pinned-npm'), timeoutMs: 120_000 });
   if (unpacked.code !== 0) throw new Error(`I5: npm-${version}.tgz could not be unpacked\n${unpacked.stderr}`);
   const cli = join(dir, 'pinned-npm', 'package', 'bin', 'npm-cli.js');
