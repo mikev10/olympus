@@ -468,14 +468,16 @@ describe('the identity the runtime\'s commits carry (R92, #370)', () => {
    * opened and merged with the integrator built over `identity`. The commits
    * are read from the requests `integrate` sends, as GitHub receives them.
    */
-  async function integrated(identity: CommitIdentity | null | undefined): Promise<{ commits: SentCommit[]; opened: IntegrationOpened; merged: unknown }> {
+  async function integrated(identity: CommitIdentity | null | undefined): Promise<{ commits: SentCommit[]; pulls: string[]; opened: IntegrationOpened; merged: unknown }> {
     const base = await mkdtemp(join(tmpdir(), 'integrate-base-'));
     const tree = await mkdtemp(join(tmpdir(), 'integrate-tree-'));
     const commits: SentCommit[] = [];
+    const pulls: string[] = [];
     const real = globalThis.fetch;
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (init?.method === 'POST' && url.endsWith('/git/commits') && typeof init.body === 'string') commits.push(JSON.parse(init.body) as SentCommit);
+      if (init?.method === 'POST' && url.endsWith('/pulls') && typeof init.body === 'string') pulls.push(init.body);
       return real(input, init);
     });
     try {
@@ -493,7 +495,7 @@ describe('the identity the runtime\'s commits carry (R92, #370)', () => {
           runId, baseCommit, base, tree, diff: [{ path: 'feature.txt', change: 'added', sha256: null }], admittedAt: new Date(0).toISOString(), lockedTests: [locked],
         });
         const merged = await integrator.merge(opened);
-        return { commits, opened, merged };
+        return { commits, pulls, opened, merged };
       });
     } finally {
       spy.mockRestore();
@@ -519,7 +521,7 @@ describe('the identity the runtime\'s commits carry (R92, #370)', () => {
     }
   });
 
-  test('the record and both commit messages are the same with and without an identity, but for the commit ids, and hold neither name nor address', async () => {
+  test('the record, the pull request and both commit messages are the same with and without an identity, but for the commit ids, and hold neither name nor address', async () => {
     const plain = await integrated(null);
     const named = await integrated(NAMED);
     const ids = new Set([plain.opened.commit, named.opened.commit]);
@@ -532,6 +534,9 @@ describe('the identity the runtime\'s commits carry (R92, #370)', () => {
       expect(JSON.stringify(record)).not.toContain(NAMED.name);
       expect(JSON.stringify(record)).not.toContain(NAMED.email);
     }
+    const sent = (run: typeof plain): string[] => run.pulls.map((p) => p.replace(/They are commit `[0-9a-f]{40}`/u, 'They are commit `<id>`'));
+    expect(named.pulls).toHaveLength(1);
+    expect(sent(named)).toEqual(sent(plain));
     expect(named.commits.map((c) => c.message)).toEqual(plain.commits.map((c) => c.message));
     expect(named.commits.map((c) => c.message).join('\n')).toMatch(/Written by the runtime[\s\S]*merged by the runtime/u);
   });
