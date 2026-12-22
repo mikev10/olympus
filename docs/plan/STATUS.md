@@ -168,6 +168,6 @@ node scripts/unit-status.ts
 | R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | **open** |
 | R126 | The published package installs the dependency tree this repository's lockfile holds | M2 | R46a | done |
 | R127 | Proposals to roles, prompts and task templates, accepted on evidence the learner could not see | M3 | R11, R70 | **open** |
-| R128 | A change to a file an agent or an editor runs or obeys waits for a person | M2 | P7, R24 | **open** |
+| R128 | A change to a file an agent or an editor runs or obeys waits for a person | M2 | P7, R24 | done |
 | R129 | What building in parallel costs is published: conflicts, and the spend on work rebuilt | M2 | R2, R4 | **open** |
 | R130 | One migration put off for its cost is run through the line, against an estimate written first | M2 | R8a, R46b, R129 | **open** |
