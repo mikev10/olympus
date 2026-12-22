@@ -84,6 +84,48 @@ export interface GitHubIntegratorOptions {
   readonly apiBase?: string;
   /** Per request. Defaults to 30 s. */
   readonly timeoutMs?: number;
+  /** The name and address both commits carry as author and committer (R92). Absent or null, `DEFAULT_COMMIT_IDENTITY`. */
+  readonly identity?: CommitIdentity | null;
+}
+
+/**
+ * The name and address a commit the runtime makes is authored and committed
+ * as. It is a label for a service outside, such as a preview host that builds
+ * only for its team's members (#370): no record reads it, and the run's
+ * record and the commit messages say the runtime made the commit whatever it
+ * holds (D-R92-05).
+ */
+export interface CommitIdentity {
+  readonly name: string;
+  readonly email: string;
+}
+
+/** Who the runtime's commits are from when the host names no one. */
+export const DEFAULT_COMMIT_IDENTITY: CommitIdentity = Object.freeze({ name: 'Factory runtime', email: 'runtime@factory.invalid' });
+
+/**
+ * One `local@domain`: a dot-atom local part, and a domain of two or more
+ * labels. It takes GitHub's noreply form and refuses a bare host, a quoted
+ * local part and an address literal, none of which a preview host matches to
+ * a member (D-R92-03).
+ */
+const ADDRESS = /^(?!\.)(?!.*\.\.)[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+(?<!\.)@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/u;
+
+/**
+ * What is wrong with an identity, by field, each as one sentence; empty when
+ * nothing is. A name git's author line cannot carry as written (blank,
+ * padded, or holding `<`, `>` or a control character) and an address that is
+ * not one are refused, so what is configured is what the commit carries, and
+ * GitHub never refuses it mid-run (I5).
+ */
+export function commitIdentityProblems(identity: CommitIdentity): ReadonlyArray<{ readonly field: 'name' | 'email'; readonly problem: string }> {
+  const problems: Array<{ field: 'name' | 'email'; problem: string }> = [];
+  const { name, email } = identity;
+  if (name.trim() === '') problems.push({ field: 'name', problem: 'the name is blank' });
+  else if (name.trim() !== name) problems.push({ field: 'name', problem: `the name ${JSON.stringify(name)} begins or ends with whitespace, which git strips` });
+  if (/[<>\p{Cc}]/u.test(name)) problems.push({ field: 'name', problem: `the name ${JSON.stringify(name)} holds <, > or a control character, which a commit's author line cannot carry` });
+  if (!ADDRESS.test(email)) problems.push({ field: 'email', problem: `${JSON.stringify(email)} is not an address of the form name@domain.tld` });
+  return problems;
 }
 
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -212,11 +254,17 @@ export class GitHubIntegrator implements Integrator {
   readonly #token: string;
   readonly #api: string;
   readonly #timeoutMs: number;
+  readonly #identity: CommitIdentity;
 
   constructor(options: GitHubIntegratorOptions) {
     if (!REPOSITORY.test(options.repository)) throw new Error(`integrate: ${options.repository} is not owner/name`);
     if (options.baseBranch === '' || options.baseBranch.includes('..')) throw new Error('integrate: the base branch is not a branch name');
     if (options.token === '') throw new Error('integrate: no token');
+    // Checked here as well as at start-up, so no caller can carry an identity GitHub would refuse into a run (D-R92-04).
+    const identity = options.identity ?? DEFAULT_COMMIT_IDENTITY;
+    const wrong = commitIdentityProblems(identity);
+    if (wrong.length > 0) throw new Error(`integrate: the commit identity is refused: ${wrong.map((w) => w.problem).join('; ')}`);
+    this.#identity = Object.freeze({ name: identity.name, email: identity.email });
     this.repository = options.repository;
     this.baseBranch = options.baseBranch;
     this.#token = options.token;
@@ -272,7 +320,8 @@ export class GitHubIntegrator implements Integrator {
       const mode = verified.symlink ? SYMLINK : modes.get(change.path) === '100755' ? '100755' : '100644';
       entries.push({ path: change.path, mode, type: 'blob', sha: blob.sha });
     }
-    const who = { name: 'Factory runtime', email: 'runtime@factory.invalid', date: req.admittedAt };
+    // The host's identity, or the runtime's own; the messages below say the runtime wrote both commits either way (R92).
+    const who = { name: this.#identity.name, email: this.#identity.email, date: req.admittedAt };
 
     // The tests commit: the runtime's files, beneath the change and apart from it (R63).
     const tests: Array<{ path: string; mode: string; type: 'blob'; sha: string }> = [];

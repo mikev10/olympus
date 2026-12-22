@@ -3,15 +3,18 @@
  * which R36a's tests admit, so the copies are held equal to them here; the
  * whole of `init` against admission is the conformance suite's.
  */
-import { readdir, readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { PYPI_REGISTRIES } from '@olympus-ai/adapters';
 import { DEFAULT_RUBRICS_DIRECTORY } from '../src/rubrics.js';
-import { githubRepository, INIT_GRAPH, initReport, SECOND_FAMILY_LINES, SECOND_FAMILY_SEATS, SETUP_DIRECTORY, stackManifest, stackPolicy } from '../src/init.js';
+import { commitFixture } from '@olympus-ai/conformance/git';
+import { COMMIT_IDENTITY_LINES, githubRepository, INIT_GRAPH, initReport, initSetup, SECOND_FAMILY_LINES, SECOND_FAMILY_SEATS, SETUP_DIRECTORY, stackManifest, stackPolicy } from '../src/init.js';
 import { parseCodexSeats } from '../src/host/compose.js';
-import { mergeEnvFile } from '../src/host/config.js';
+import { mergeEnvFile, readHostConfig } from '../src/host/config.js';
 import { buildManifest, parseDeclarations, parseGraph, parseManifest } from '../src/index.js';
 
 const EXAMPLES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'examples');
@@ -141,5 +144,51 @@ describe('what init prints next (R64)', () => {
     expect(line).toMatch(/\/cfg\/host\.env, commented out/u);
     expect(line).toMatch(/independent/u);
     expect(line).toMatch(/OpenAI account/u);
+  });
+});
+
+describe('the commit identity init offers (R92, #370)', () => {
+  test('every line is a comment, so a host started on the file as written carries the runtime\'s own identity as before', () => {
+    for (const line of COMMIT_IDENTITY_LINES) expect(line.startsWith('#'), line).toBe(true);
+    expect(mergeEnvFile('host.env', COMMIT_IDENTITY_LINES.join('\n'), {})).toEqual({ ok: true, env: {} });
+  });
+
+  test('uncommented and filled in, the two lines are the pair the host carries to its commits', () => {
+    const lines = COMMIT_IDENTITY_LINES.filter((line) => /^# FACTORY_COMMIT_(?:NAME|EMAIL)=/u.test(line)).map((line) => line.slice(2));
+    expect(lines).toEqual(['FACTORY_COMMIT_NAME=', 'FACTORY_COMMIT_EMAIL=']);
+    const merged = mergeEnvFile('host.env', 'FACTORY_COMMIT_NAME=Preview Member\nFACTORY_COMMIT_EMAIL=12345+member@users.noreply.github.com', {});
+    if (!merged.ok) throw new Error(merged.problems.join('; '));
+    expect(merged.env).toEqual({ FACTORY_COMMIT_NAME: 'Preview Member', FACTORY_COMMIT_EMAIL: '12345+member@users.noreply.github.com' });
+  });
+
+  test('the comment says what the identity is for, and that the record still says the runtime made the commit', () => {
+    const text = COMMIT_IDENTITY_LINES.join('\n');
+    expect(text).toMatch(/Factory runtime <runtime@factory\.invalid>/u);
+    expect(text).toMatch(/preview host/u);
+    expect(text).toMatch(/still says the runtime made/u);
+  });
+
+  test('init writes the lines into host.env, and the host started on the file as written names no identity', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'init-identity-'));
+    try {
+      const repository = join(root, 'repo');
+      const calc = join(EXAMPLES, '..', 'corpus', 'v1', 'repos', 'calc');
+      await mkdir(join(repository, 'test'), { recursive: true });
+      for (const file of ['package.json', 'package-lock.json']) await cp(join(calc, file), join(repository, file));
+      await cp(join(calc, 'src'), join(repository, 'src'), { recursive: true });
+      await cp(join(calc, 'test', 'math.test.ts'), join(repository, 'test', 'math.test.ts'));
+      commitFixture(repository);
+      execFileSync('git', ['-C', repository, 'remote', 'add', 'origin', 'https://github.com/example/calc.git'], { stdio: 'ignore' });
+      const outcome = await initSetup({ repository, configDirectory: join(root, 'config'), baseBranch: 'trial', hostHasUids: true });
+      if (!outcome.ok) throw new Error(JSON.stringify(outcome));
+      const text = await readFile(outcome.envFile, 'utf8');
+      expect(text).toContain(COMMIT_IDENTITY_LINES.join('\n'));
+      const merged = mergeEnvFile(outcome.envFile, text, { ANTHROPIC_API_KEY: 'k', FACTORY_GIT_TOKEN: 't' });
+      if (!merged.ok) throw new Error(merged.problems.join('; '));
+      const read = readHostConfig(merged.env, { uids: true });
+      expect(read.ok && read.settings.git.identity).toBe(null);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

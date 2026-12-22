@@ -225,3 +225,42 @@ describe('the environment file (#134)', () => {
     );
   });
 });
+
+describe('the identity the runtime\'s commits carry (R92, #370)', () => {
+  const NOREPLY = '12345+member@users.noreply.github.com';
+  const problems = (env: Record<string, string>): string => {
+    const result = readHostConfig({ ...FULL, ...env }, HAS_UIDS);
+    return result.ok ? '' : result.problems.join('\n');
+  };
+
+  test('unset, the settings name no identity, and the integrator takes the runtime\'s own', () => {
+    const result = readHostConfig(FULL, HAS_UIDS);
+    expect(result.ok && result.settings.git.identity).toBe(null);
+  });
+
+  test('both set, the settings carry them to the integrator', () => {
+    const result = readHostConfig({ ...FULL, FACTORY_COMMIT_NAME: 'Preview Member', FACTORY_COMMIT_EMAIL: NOREPLY }, HAS_UIDS);
+    expect(result.ok && result.settings.git.identity).toEqual({ name: 'Preview Member', email: NOREPLY });
+  });
+
+  test('half the pair is refused, naming the one that is set alone', () => {
+    expect(problems({ FACTORY_COMMIT_NAME: 'Preview Member' })).toMatch(/FACTORY_COMMIT_NAME and FACTORY_COMMIT_EMAIL are set together or not at all: FACTORY_COMMIT_NAME is set alone/u);
+    expect(problems({ FACTORY_COMMIT_EMAIL: NOREPLY })).toMatch(/FACTORY_COMMIT_NAME and FACTORY_COMMIT_EMAIL are set together or not at all: FACTORY_COMMIT_EMAIL is set alone/u);
+  });
+
+  test('a blank or unwritable name and an address that is not one are refused at start-up, each in the one list beside the rest', () => {
+    expect(problems({ FACTORY_COMMIT_NAME: '   ', FACTORY_COMMIT_EMAIL: NOREPLY })).toMatch(/^FACTORY_COMMIT_NAME: the name is blank$/mu);
+    expect(problems({ FACTORY_COMMIT_NAME: 'A <b>', FACTORY_COMMIT_EMAIL: NOREPLY })).toMatch(/^FACTORY_COMMIT_NAME: the name "A <b>" holds </mu);
+    expect(problems({ FACTORY_COMMIT_NAME: 'Member', FACTORY_COMMIT_EMAIL: 'me@localhost' })).toMatch(/^FACTORY_COMMIT_EMAIL: "me@localhost" is not an address/mu);
+    const both = problems({ FACTORY_LISTEN_PORT: 'eighty', FACTORY_COMMIT_NAME: 'Line\nbreak', FACTORY_COMMIT_EMAIL: 'not an address' });
+    expect(both).toMatch(/FACTORY_LISTEN_PORT is not a port/u);
+    expect(both).toMatch(/^FACTORY_COMMIT_NAME: /mu);
+    expect(both).toMatch(/^FACTORY_COMMIT_EMAIL: /mu);
+  });
+
+  test('the identity is neither secret nor required', () => {
+    for (const name of ['FACTORY_COMMIT_NAME', 'FACTORY_COMMIT_EMAIL']) {
+      expect(HOST_VARIABLES.find((v) => v.name === name)).toMatchObject({ required: false, secret: false });
+    }
+  });
+});

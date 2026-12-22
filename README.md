@@ -264,6 +264,8 @@ every problem in one list.
 | `FACTORY_GIT_REPOSITORY` | yes | no | The GitHub repository a passed run merges into, as `owner/name`. |
 | `FACTORY_GIT_BASE_BRANCH` | yes | no | The pushed GitHub branch a passed run's pull request targets. Check that branch out before taking the run's `--base-commit` SHA, and keep its head unchanged while the run is in flight. For a first experiment, use a disposable branch such as `olympus-trial` rather than `main`. |
 | `FACTORY_GIT_TOKEN` | yes | yes | The token that creates the run branch and pull request and merges it, held by the host and given to no sandbox. Use the fine-grained permissions described below. |
+| `FACTORY_COMMIT_NAME` | no | no | The name the runtime's commits are authored and committed as. With `FACTORY_COMMIT_EMAIL`, both or neither. Unset, `Factory runtime`. See [Hosted previews](#hosted-previews). |
+| `FACTORY_COMMIT_EMAIL` | no | no | The address those commits carry. With `FACTORY_COMMIT_NAME`, both or neither. Unset, `runtime@factory.invalid`. A blank or padded name, a name holding `<`, `>` or a control character, and an address that is not `name@domain.tld` stop the host before it listens. |
 | `FACTORY_CONTAINER_UID` | no | no | The uid sandboxes run as. Both or neither with the gid. Required on a host with no uids, such as native Windows, where the host refuses to start without it; any non-root uid works there, and `init` writes `1000`. |
 | `FACTORY_CONTAINER_GID` | no | no | The gid sandboxes run as. |
 | `FACTORY_ENDPOINT_CONFIG` | no | no | A JSON file naming an OpenAI-compatible endpoint, the seats it fills, and optionally `keyCheckPath`, a path start-up may `GET` to check the key. |
@@ -999,19 +1001,35 @@ its tests pass is not evidence that they do.
 A host that builds a preview for each pull request, such as Vercel, may
 refuse to build the ones a run opens. The cause is who the commits are from.
 The pull request is opened by the account `FACTORY_GIT_TOKEN` belongs to,
-but each commit in it is authored and committed by the runtime itself, as
-`Factory runtime <runtime@factory.invalid>`. That address belongs to no
-account anywhere, so a preview host that builds only for commit authors it
-knows sees an author outside the team and blocks the deployment. Vercel's
-project collaboration check did exactly this to the pull request of this
-project's own proof run. Adding the token's account to the team does not
-change it, and the identity is not configurable today.
+but each commit in it is authored and committed by the runtime itself, by
+default as `Factory runtime <runtime@factory.invalid>`. That address belongs
+to no account anywhere, so a preview host that builds only for commit
+authors it knows sees an author outside the team and blocks the deployment.
+Vercel's project collaboration check did exactly this to the pull request of
+this project's own proof run. Adding the token's account to the team does
+not change it.
+
+Set `FACTORY_COMMIT_NAME` and `FACTORY_COMMIT_EMAIL` to give the commits an
+identity the preview host knows, such as a team member's name and the
+address their account on the host is linked to; for an account on GitHub,
+its noreply address (`<id>+<login>@users.noreply.github.com`) is one. Set
+both or neither. `init` writes the two lines into `host.env`, commented out.
+Both commits a run's pull request can hold, the acceptance tests it drafted
+and the change, carry the identity as author and committer. The merge
+commit is GitHub's, made as the token's account, as before.
+
+The identity is a label for the host outside, not a record of who did the
+work. The run's record does not hold it, and each commit's message still
+says the runtime wrote it. A run's commits are rebuilt the same on a resume,
+so change the identity between runs: a run resumed at `integrate` under
+another identity builds a different commit, and is refused rather than
+forced over its branch.
 
 A [view at a gate](#viewing-a-change-at-a-gate) is not a hosted preview: it
 has no address of its own, runs no scripts in a browser, and takes no form.
 
-What works today, when you want to try a change before approving the merge
-at `integrate`:
+Without an identity the host knows, or to try a change before approving the
+merge at `integrate` whatever the host builds:
 
 - Deploy the run's branch yourself. The branch is `factory/<run id>` on
   `FACTORY_GIT_REPOSITORY`. Fetch it and deploy it with the preview host's

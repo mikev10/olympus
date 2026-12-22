@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import type { RunId } from '@olympus-ai/core';
 import { withFakeGitHub, type FakeGitHub } from '@olympus-ai/conformance/fake-github';
 import type { IntegrationOpened } from '@olympus-ai/vault';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { baseMismatches, GitHubIntegrator, gitBlobSha, reachesRemote, type LockedTest, type OpenRequest } from '../src/index.js';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { baseMismatches, DEFAULT_COMMIT_IDENTITY, GitHubIntegrator, gitBlobSha, reachesRemote, type CommitIdentity, type LockedTest, type OpenRequest } from '../src/index.js';
 
 let root: string;
 
@@ -450,5 +450,128 @@ describe('a workflow file GitHub refuses a token that lacks Workflows (#408)', (
       const refused = await open([feature, { path: ADDED, change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
       expect(refused instanceof Error ? refused.message : '').toBe(`integrate: GitHub answered POST /git/trees with 403: ${JSON.stringify({ message: MEASURED })}`);
     }, { locked: true });
+  });
+});
+
+describe('the identity the runtime\'s commits carry (R92, #370)', () => {
+  const token = 'integrate-identity-token';
+  const runId = 'run-identity' as RunId;
+  const TEST = 'checks/feature.check.cjs';
+  const BYTES = 'process.exit(0);';
+  const locked: LockedTest = { path: TEST, sha256: createHash('sha256').update(BYTES).digest('hex'), lockedBy: 'test-design' };
+  const NAMED: CommitIdentity = { name: 'Preview Member', email: '12345+member@users.noreply.github.com' };
+
+  interface SentCommit { readonly message: string; readonly author: { readonly name: string; readonly email: string }; readonly committer: { readonly name: string; readonly email: string } }
+
+  /**
+   * A run that drafted its tests, so `integrate` makes both of its commits,
+   * opened and merged with the integrator built over `identity`. The commits
+   * are read from the requests `integrate` sends, as GitHub receives them.
+   */
+  async function integrated(identity: CommitIdentity | null | undefined): Promise<{ commits: SentCommit[]; opened: IntegrationOpened; merged: unknown }> {
+    const base = await mkdtemp(join(tmpdir(), 'integrate-base-'));
+    const tree = await mkdtemp(join(tmpdir(), 'integrate-tree-'));
+    const commits: SentCommit[] = [];
+    const real = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (init?.method === 'POST' && url.endsWith('/git/commits') && typeof init.body === 'string') commits.push(JSON.parse(init.body) as SentCommit);
+      return real(input, init);
+    });
+    try {
+      await writeFile(join(base, 'hello.txt'), 'hello');
+      return await withFakeGitHub(base, { token }, async (github, baseCommit) => {
+        await mkdir(join(base, 'checks'), { recursive: true });
+        await writeFile(join(base, ...TEST.split('/')), BYTES);
+        await cp(base, tree, { recursive: true });
+        await writeFile(join(tree, 'feature.txt'), 'feature');
+        const integrator = new GitHubIntegrator({
+          repository: github.repository, baseBranch: github.baseBranch, token, apiBase: github.apiBase,
+          ...(identity === undefined ? {} : { identity }),
+        });
+        const opened = await integrator.open({
+          runId, baseCommit, base, tree, diff: [{ path: 'feature.txt', change: 'added', sha256: null }], admittedAt: new Date(0).toISOString(), lockedTests: [locked],
+        });
+        const merged = await integrator.merge(opened);
+        return { commits, opened, merged };
+      });
+    } finally {
+      spy.mockRestore();
+      await rm(base, { recursive: true, force: true });
+      await rm(tree, { recursive: true, force: true });
+    }
+  }
+
+  const who = (c: SentCommit): Array<{ name: string; email: string }> => [c.author, c.committer].map(({ name, email }) => ({ name, email }));
+
+  test('a configured identity is the author and the committer of both commits integrate makes', async () => {
+    const { commits } = await integrated(NAMED);
+    expect(commits).toHaveLength(2);
+    for (const commit of commits) expect(who(commit)).toEqual([NAMED, NAMED]);
+  });
+
+  test('with no identity configured, both commits are the runtime\'s as before', async () => {
+    expect(DEFAULT_COMMIT_IDENTITY).toEqual({ name: 'Factory runtime', email: 'runtime@factory.invalid' });
+    for (const identity of [undefined, null]) {
+      const { commits } = await integrated(identity);
+      expect(commits).toHaveLength(2);
+      for (const commit of commits) expect(who(commit)).toEqual([DEFAULT_COMMIT_IDENTITY, DEFAULT_COMMIT_IDENTITY]);
+    }
+  });
+
+  test('the record and both commit messages are the same with and without an identity, but for the commit ids, and hold neither name nor address', async () => {
+    const plain = await integrated(null);
+    const named = await integrated(NAMED);
+    const ids = new Set([plain.opened.commit, named.opened.commit]);
+    expect(ids.size).toBe(2);
+    const strip = (record: unknown): unknown => JSON.parse(JSON.stringify(record, (key, value: unknown) => (key === 'commit' || key === 'mergeCommit' ? '<id>' : value)));
+    expect(strip(named.opened)).toEqual(strip(plain.opened));
+    expect(strip(named.merged)).toEqual(strip(plain.merged));
+    expect(named.opened.collectedBy).toBe('runtime');
+    for (const record of [named.opened, named.merged]) {
+      expect(JSON.stringify(record)).not.toContain(NAMED.name);
+      expect(JSON.stringify(record)).not.toContain(NAMED.email);
+    }
+    expect(named.commits.map((c) => c.message)).toEqual(plain.commits.map((c) => c.message));
+    expect(named.commits.map((c) => c.message).join('\n')).toMatch(/Written by the runtime[\s\S]*merged by the runtime/u);
+  });
+
+  test('an identity a commit cannot carry, or that a preview host could not match, is refused when the integrator is built', () => {
+    const build = (identity: CommitIdentity): GitHubIntegrator => new GitHubIntegrator({ repository: 'o/r', baseBranch: 'main', token: 't', identity });
+    expect(() => build(NAMED)).not.toThrow();
+    expect(() => build({ name: 'Ops Bot', email: 'ops.bot@example.co.uk' })).not.toThrow();
+    for (const name of ['', '   ', ' Padded', 'Padded ', 'Angle <bracket', 'Angle > bracket', 'Line\nbreak', 'Tab\tname', 'Null\0name']) {
+      expect(() => build({ name, email: NAMED.email }), JSON.stringify(name)).toThrow(/^integrate: the commit identity is refused: the name /u);
+    }
+    for (const email of ['', 'no-at-sign', '@example.com', 'me@', 'me@localhost', 'two@@example.com', 'a@b@example.com', 'sp ace@example.com', 'me@exa mple.com',
+      '<me@example.com>', '.lead@example.com', 'trail.@example.com', 'dou..ble@example.com', 'me@-host.example.com', 'me@host-.example.com', 'me@example..com',
+      'me@[192.0.2.1]', '"quoted"@example.com', 'line\n@example.com']) {
+      expect(() => build({ name: NAMED.name, email }), JSON.stringify(email)).toThrow(/^integrate: the commit identity is refused: .* is not an address/u);
+    }
+  });
+});
+
+describe('a run resumed at integrate under another identity (R92, D-R92-05)', () => {
+  test('builds another commit, and is refused rather than forced over its branch', async () => {
+    const token = 'integrate-resume-token';
+    const base = await mkdtemp(join(tmpdir(), 'integrate-base-'));
+    const tree = await mkdtemp(join(tmpdir(), 'integrate-tree-'));
+    try {
+      await writeFile(join(base, 'hello.txt'), 'hello\n');
+      await cp(base, tree, { recursive: true });
+      await writeFile(join(tree, 'feature.txt'), 'feature\n');
+      await withFakeGitHub(base, { token }, async (github, baseCommit) => {
+        const open = (identity: CommitIdentity | null): Promise<IntegrationOpened> => new GitHubIntegrator({ repository: github.repository, baseBranch: github.baseBranch, token, apiBase: github.apiBase, identity }).open({
+          runId: 'run-resumed' as RunId, baseCommit, base, tree, diff: [{ path: 'feature.txt', change: 'added', sha256: null }], admittedAt: new Date(0).toISOString(), lockedTests: [],
+        });
+        const first = await open(null);
+        expect((await open(null)).commit).toBe(first.commit);
+        await expect(open({ name: 'Preview Member', email: 'member@example.com' })).rejects.toThrow(`integrate: factory/run-resumed already exists at ${first.commit}`);
+        expect(github.head('factory/run-resumed')).toBe(first.commit);
+      });
+    } finally {
+      await rm(base, { recursive: true, force: true });
+      await rm(tree, { recursive: true, force: true });
+    }
   });
 });
