@@ -911,6 +911,8 @@ const LOCAL_STATIONS: ReadonlySet<string> = new Set(['intake', 'spec', 'test-des
 const LOCAL_PROPOSAL_DISMISSAL_CAUSES: ReadonlySet<string> = new Set(['grant-still-needed', 'use-not-recorded', 'denial-intended', 'not-a-cause']);
 const RELAY_BOUNDS: ReadonlySet<string> = new Set(['none', 'tokens', 'cost', 'unreadable']);
 const LAPSE_REASONS: ReadonlySet<string> = new Set(['applied', 'used', 'below-least-sample', 'rates-no-longer-differ', 'not-measured']);
+const UNMEASURED_GRANTS: ReadonlySet<string> = new Set(['tools', 'writable-globs', 'sensitive-grants', 'trigger-kinds', 'subscriptions', 'egress-host', 'install-registry']);
+const UNMEASURED_CAUSES: ReadonlySet<string> = new Set(['no-use-record', 'not-in-scope', 'sandbox-never-closed']);
 /** Repeated from core's one-host rule (`isHostLiteral`): no wildcard, path, prefix length, backslash or whitespace. */
 const NOT_ONE_HOST = /[*?/\\\s]/u;
 
@@ -968,6 +970,7 @@ function evidenceProblem(e: unknown): string | undefined {
 export function learningProblem(l: unknown): string | undefined {
   if (l === null || l === undefined) return undefined;
   if (!isRecord(l) || l.collectedBy !== 'runtime') return "its learning part is not collected by the runtime";
+  if (!exactKeys(l, ['window', 'leastSample', 'policySha256', 'read', 'proposals', 'lapsed', 'notMeasured', 'unsettledTasks', 'comparedWith', 'collectedBy'])) return 'its learning part holds a field outside its shape';
   if (!isRecord(l.window) || !isTime(l.window.from) || !isTime(l.window.to)) return 'its learning part carries no window';
   if (typeof l.policySha256 !== 'string' || !SHA256_HEX.test(l.policySha256)) return 'its learning part names no policy hash';
   if (!isCount(l.leastSample, 1) || !isCount(l.unsettledTasks, 0)) return 'its learning part carries no least sample or unsettled count';
@@ -995,6 +998,18 @@ export function learningProblem(l: unknown): string | undefined {
     const target = proposalTargetProblem(lapse.target);
     if (target !== undefined) return target;
     if (typeof lapse.reason !== 'string' || !LAPSE_REASONS.has(lapse.reason)) return 'a lapse reason is not one of the five';
+  }
+  for (const gap of l.notMeasured) {
+    if (!isRecord(gap) || !exactKeys(gap, ['grant', 'role', 'cause', 'sandboxes']) || typeof gap.grant !== 'string' || !UNMEASURED_GRANTS.has(gap.grant)
+      || (gap.role !== null && !isNamed(gap.role)) || typeof gap.cause !== 'string' || !UNMEASURED_CAUSES.has(gap.cause) || !isCount(gap.sandboxes, 0)) {
+      return 'a grant not measured names the grant, its role, a cause and a count, and nothing else';
+    }
+  }
+  if (!isRecord(l.read) || !exactKeys(l.read, ['runs', 'admitted', 'nightly']) || !isCount(l.read.runs, 0) || !isCount(l.read.admitted, 0) || !isCount(l.read.nightly, 0)) {
+    return 'its learning part does not count what it read';
+  }
+  if (l.comparedWith !== 'none' && (!isRecord(l.comparedWith) || !exactKeys(l.comparedWith, ['record']) || typeof l.comparedWith.record !== 'string' || !SHA256_HEX.test(l.comparedWith.record))) {
+    return 'its learning part compares with no record by its hash';
   }
   return undefined;
 }
