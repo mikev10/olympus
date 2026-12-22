@@ -974,15 +974,31 @@ function evidenceProblem(e: unknown): string | undefined {
   return undefined;
 }
 
+/** Repeated from core's `LEARNING_LEAST_SAMPLE_FLOOR` (D-R11-03). */
+const LOCAL_LEAST_SAMPLE_FLOOR = 5;
+
+/** Core's `Proportion`, whole: its keys, its counts, the rate they give, and a bound on one side. */
+function isProportion(p: unknown): boolean {
+  if (!isRecord(p)) return false;
+  if (p.kind === 'no-sample') return exactKeys(p, ['kind']);
+  if (p.kind !== 'rate' || !exactKeys(p, ['kind', 'count', 'sample', 'rate', 'bound']) || !isCount(p.count, 0) || !isCount(p.sample, 1)) return false;
+  const { bound } = p;
+  return (p.count as number) <= (p.sample as number) && p.rate === (p.count as number) / (p.sample as number)
+    && isRecord(bound) && exactKeys(bound, ['side', 'confidence', 'value']) && (bound.side === 'upper' || bound.side === 'lower')
+    && typeof bound.confidence === 'number' && bound.confidence > 0 && bound.confidence < 1
+    && typeof bound.value === 'number' && bound.value >= 0 && bound.value <= 1;
+}
+
 /** R11, A-R11-03: a nightly record's `learning` part, whole, every target inside the union and no field outside the shape (I3, I7). */
 export function learningProblem(l: unknown): string | undefined {
   if (l === null || l === undefined) return undefined;
   if (!isRecord(l) || l.collectedBy !== 'runtime') return "its learning part is not collected by the runtime";
   if (!exactKeys(l, ['window', 'leastSample', 'policySha256', 'read', 'proposals', 'lapsed', 'notMeasured', 'unsettledTasks', 'comparedWith', 'collectedBy'])) return 'its learning part holds a field outside its shape';
-  if (!isRecord(l.window) || !isTime(l.window.from) || !isTime(l.window.to)) return 'its learning part carries no window';
+  if (!isRecord(l.window) || !exactKeys(l.window, ['from', 'to']) || !isTime(l.window.from) || !isTime(l.window.to)) return 'its learning part carries no window';
   if (typeof l.policySha256 !== 'string' || !SHA256_HEX.test(l.policySha256)) return 'its learning part names no policy hash';
-  if (!isCount(l.leastSample, 1) || !isCount(l.unsettledTasks, 0)) return 'its learning part carries no least sample or unsettled count';
+  if (!isCount(l.leastSample, LOCAL_LEAST_SAMPLE_FLOOR) || !isCount(l.unsettledTasks, 0)) return 'its learning part carries no least sample or unsettled count';
   if (!Array.isArray(l.proposals) || !Array.isArray(l.lapsed) || !Array.isArray(l.notMeasured)) return 'its learning part is not lists of proposals, lapses and gaps';
+  const least = l.leastSample as number;
   for (const p of l.proposals) {
     if (!isRecord(p) || typeof p.id !== 'string' || !SHA256_HEX.test(p.id)) return 'a proposal carries no id';
     const target = proposalTargetProblem(p.target);
@@ -991,11 +1007,11 @@ export function learningProblem(l: unknown): string | undefined {
     if (evidence !== undefined) return evidence;
     const denial = isRecord(p.target) && (p.target.kind === 'refused-connection' || p.target.kind === 'refused-relay');
     if (p.kind === 'remove-grant') {
-      if (denial || !exactKeys(p, ['id', 'kind', 'target', 'sample', 'evidence']) || !isCount(p.sample, 0)) return 'a removal names a grant, its sample and its evidence, and nothing else';
+      if (denial || !exactKeys(p, ['id', 'kind', 'target', 'sample', 'evidence']) || !isCount(p.sample, least)) return 'a removal names a grant, its sample, at least the least, and its evidence, and nothing else';
     } else if (p.kind === 'review-denial') {
-      if (!denial || !exactKeys(p, ['id', 'kind', 'target', 'runs', 'met', 'notMet', 'evidence']) || !isCount(p.runs, 0)) return 'a review names a denial, its runs, both sides and its evidence, and nothing else';
+      if (!denial || !exactKeys(p, ['id', 'kind', 'target', 'runs', 'met', 'notMet', 'evidence']) || !isCount(p.runs, least)) return 'a review names a denial, its runs, at least the least, both sides and its evidence, and nothing else';
       for (const side of [p.met, p.notMet]) {
-        if (!isRecord(side) || !exactKeys(side, ['failed', 'passed', 'unsettled', 'rate']) || !isCount(side.failed, 0) || !isCount(side.passed, 0) || !isCount(side.unsettled, 0) || !isRecord(side.rate)) {
+        if (!isRecord(side) || !exactKeys(side, ['failed', 'passed', 'unsettled', 'rate']) || !isCount(side.failed, 0) || !isCount(side.passed, 0) || !isCount(side.unsettled, 0) || !isProportion(side.rate)) {
           return 'a side of a denial is counts and a rate, and nothing else';
         }
       }

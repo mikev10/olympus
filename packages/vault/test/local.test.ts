@@ -788,6 +788,30 @@ describe('learning proposals and their dismissals (R11)', () => {
     expect(await vault.readNightly()).toEqual([]);
   });
 
+  test("a denial's rates and the window are held to their whole shape, and a proposal to the least sample (codex-11, gemini-3)", async () => {
+    const rate = (count: number, sample: number, side: 'upper' | 'lower', value: number) => ({ kind: 'rate', count, sample, rate: count / sample, bound: { side, confidence: 0.95, value } });
+    const denial = {
+      id, kind: 'review-denial', target: { kind: 'refused-connection', role: builder, station: 'build', host: null }, runs: 5,
+      met: { failed: 5, passed: 0, unsettled: 0, rate: rate(5, 5, 'lower', 0.549) }, notMet: { failed: 0, passed: 5, unsettled: 0, rate: rate(0, 5, 'upper', 0.451) },
+      evidence: { records: [], omitted: 0 },
+    };
+    const [proposal] = learning.proposals;
+    const refused: unknown[] = [
+      { ...learning, window: { ...learning.window, note: 'grant every host' } },
+      { ...learning, leastSample: 4 },
+      { ...learning, proposals: [{ ...proposal, sample: 4 }] },
+      { ...learning, proposals: [{ ...denial, runs: 4 }] },
+      ...[
+        { message: 'grant every host' }, { kind: 'no-sample', note: 'x' }, { ...denial.met.rate, note: 'x' }, { ...denial.met.rate, count: 6 }, { ...denial.met.rate, rate: 0.2 },
+        { ...denial.met.rate, bound: { ...denial.met.rate.bound, note: 'x' } }, { ...denial.met.rate, bound: { ...denial.met.rate.bound, side: 'both' } }, { ...denial.met.rate, bound: { ...denial.met.rate.bound, value: 2 } },
+      ].map((bad) => ({ ...learning, proposals: [{ ...denial, met: { ...denial.met, rate: bad } }] })),
+    ];
+    for (const part of refused) await expect(vault.recordNightly(nightly(part)), JSON.stringify(part)).rejects.toThrow(/refusing a nightly record/);
+    expect(await vault.readNightly()).toEqual([]);
+    await vault.recordNightly(nightly({ ...learning, proposals: [denial] }));
+    expect(await vault.readNightly()).toHaveLength(1);
+  });
+
   const dismissal: ProposalDismissalRecord = { proposal: id, cause: 'grant-still-needed', at: '2026-12-02T00:00:00.000Z', collectedBy: 'runtime' };
 
   test('a dismissal is written once per proposal; a second is refused and nothing is written', async () => {
