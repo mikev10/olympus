@@ -20,6 +20,7 @@ export {
   type HttpExpectedResponse,
   type HttpInput,
 } from './http.js';
+export { AGENT_FILE_GLOBS, isAgentFile } from './agent-files.js';
 export { CONFIG_FILE_GLOBS, isConfigFile } from './config-files.js';
 export { coverageFraction, IstanbulCoverageAdapter, REPORT_CAP, type IstanbulCoverageOptions } from './coverage.js';
 export {

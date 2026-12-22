@@ -7969,7 +7969,10 @@ R68, R82). A build can still write one. Under the shipped policy only
 config files (`CONFIG_FILE_GLOBS`) names none of the others, so a change
 that adds one reaches the merge with nothing said. The shipped policy stops
 at L1, where a person approves every merge but is not told the file is
-there. Under a policy whose `integrate` exit is `auto`, no person is asked.
+there. No policy makes the `integrate` exit `auto` today, since its
+contract's floor is `human-required` at every level; where that floor is
+lowered (R125, L3), a change holding one would be asked of no person
+(D-R128-01).
 
 An instruction file is the same problem inside the line. A role may be
 granted the repository's instructions, read from the base (R24), so an

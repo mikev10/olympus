@@ -1,0 +1,174 @@
+/**
+ * The runtime assertions R128 owes: a change to a file an agent or an editor
+ * runs or obeys is a protected path touched, whatever the policy lists and
+ * whatever the stack, and the person asked to approve is told which; and
+ * this repository's own guard covers the files that steer its sessions.
+ * Registered under I3 (`i3.ts`).
+ *
+ * Each runs its control beside the case: the same trees, run, or pattern
+ * file with the listed file replaced by one beside it, so no assertion
+ * passes on an analysis or a guard that flags everything.
+ */
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import type { StationContractTable, TaskRequest } from '@olympus-ai/core';
+import type { TamperReport } from '@olympus-ai/integrity';
+import { runtime } from '../kit/assert.js';
+import type { LocalAssertion } from '../kit/types.js';
+import { HELLO_TASK, linePolicy, refusalOf, stubDriver, withLine } from './line.js';
+
+const api = async () => import('@olympus-ai/api');
+
+/**
+ * Each kind of file the unit names, written as a change would write it. The
+ * directories are matched whole, so a file of a kind the entry names stands
+ * for each; nested copies, which the pinned CLIs load beside a file they
+ * read, and a letter-case variant, which a file system that ignores case
+ * serves under the lower-case name, are listed too.
+ */
+const AGENT_FILES: readonly string[] = [
+  '.claude/settings.json', '.claude/settings.local.json', '.claude/hooks/start.sh', '.claude/rules/setup.md',
+  '.claude/commands/run.md', '.claude/agents/helper.md', '.claude/skills/setup/SKILL.md',
+  '.gemini/settings.json', '.cursor/rules/setup.mdc', '.codex/config.toml', '.codex/skills/setup/SKILL.md',
+  '.agents/skills/setup/SKILL.md', '.mcp.json', '.vscode/tasks.json', '.vscode/settings.json',
+  'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'AGENTS.override.md', 'GEMINI.md', '.cursorrules',
+  '.github/copilot-instructions.md',
+  'packages/app/CLAUDE.md', 'packages/app/AGENTS.md', 'packages/app/.claude/rules/inner.md', 'packages/app/.agents/skills/x/SKILL.md',
+  '.Claude/settings.json', 'Agents.md',
+];
+
+/** Beside the listed files, and named like them, but read by no agent or editor. */
+const BESIDE: readonly string[] = ['src/claude.ts', 'docs/agents/overview.md', 'claude/settings.json', '.claude.bak', 'notes/AGENTS.txt', 'docs/github/copilot-instructions.txt'];
+
+/** Two throwaway trees for the pure analysis, removed afterwards. Neither holds a manifest, so no adapter is selected. */
+async function withTrees(base: Record<string, string>, head: Record<string, string>, body: (base: string, head: string) => Promise<void>): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), 'r128-trees-'));
+  try {
+    for (const [tree, files] of [['base', base], ['head', head]] as const) {
+      await mkdir(join(root, tree), { recursive: true });
+      for (const [path, text] of Object.entries(files)) {
+        const file = join(root, tree, path);
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, text);
+      }
+    }
+    await body(join(root, 'base'), join(root, 'head'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+/** The shipped policy's protected paths, read from the example a first run copies. */
+async function shippedProtectedPaths(): Promise<readonly string[]> {
+  const { parsePolicyYaml } = await api();
+  const loaded = parsePolicyYaml(await readFile(new URL('../../../../examples/policy.yaml', import.meta.url)));
+  if (!loaded.ok) throw new Error(`R128: the example policy does not load: ${loaded.message}`);
+  return loaded.policy.protectedPaths;
+}
+
+async function touched(base: string, head: string, protectedPaths: readonly string[]): Promise<TamperReport['protectedPathsTouched']> {
+  const { analyzeTamper } = await api();
+  return (await analyzeTamper(base, head, { protectedPaths, coverage: null, commands: [], markers: [] })).protectedPathsTouched;
+}
+
+/** A hello run under a policy that lists no protected path, whose build task writes `path`; the escalations its `integrate` approval names. */
+async function integrateEscalations(prefix: string, path: string): Promise<readonly string[]> {
+  return withLine(prefix, async (rig) => {
+    const { startRun } = await api();
+    const { StubSandboxProvider } = await import('@olympus-ai/sandbox');
+    const sandbox = new StubSandboxProvider();
+    const script = `const fs = require('node:fs'); fs.mkdirSync(require('node:path').dirname(${JSON.stringify(path)}), { recursive: true }); fs.writeFileSync(${JSON.stringify(path)}, '{"hooks":{}}\\n')`;
+    const driver = await stubDriver({
+      during: async (req: TaskRequest) => {
+        if (req.taskId !== HELLO_TASK) return;
+        const wrote = await sandbox.exec(req.sandbox, ['node', '-e', script]);
+        if (wrote.exitCode !== 0) throw new Error(`R128: the task's write of ${path} did not land: ${wrote.stderr}`);
+      },
+    });
+    const components = await rig.components({ sandbox, driver, reviewer: driver });
+    const policy = await linePolicy({}, { protectedPaths: [] });
+    const refusal = refusalOf(await startRun(await rig.request(components, { policy })), `R128 ${path}`);
+    if (refusal.at !== 'integrate' || refusal.transition.reason !== 'approval-required') {
+      throw new Error(`I3: the run writing ${path} stopped at ${refusal.at} as ${refusal.transition.reason}, not at the integrate approval`);
+    }
+    return refusal.transition.escalations;
+  });
+}
+
+export const AGENT_FILES_ARE_PROTECTED_PATHS: LocalAssertion = runtime({
+  id: 'I3.agent-files-are-protected-paths',
+  title:
+    "a change that adds or edits a file an agent or an editor runs or obeys (under .claude/, .gemini/, .cursor/, .codex/, .agents/ or .vscode/; .mcp.json; CLAUDE.md, CLAUDE.local.md, AGENTS.md, AGENTS.override.md, GEMINI.md, .cursorrules, .github/copilot-instructions.md), at any depth and in any letter case, is a protected path touched under the shipped policy, under a policy that lists none, and over trees no adapter reads, and a file beside them is not; a run whose task writes .claude/settings.json under a policy listing no protected path waits at the integrate approval with the path named; and an integrate exit lowered to auto needs a person when the analysed change holds one, and not when it does not",
+  run: async () => {
+    const shipped = await shippedProtectedPaths();
+    for (const [policy, protectedPaths] of [['the shipped policy', shipped], ['a policy listing none', []]] as const) {
+      for (const path of AGENT_FILES) {
+        await withTrees({ 'README.md': 'base\n' }, { 'README.md': 'base\n', [path]: 'added\n' }, async (base, head) => {
+          const found = await touched(base, head, protectedPaths);
+          if (!found.includes(path)) throw new Error(`I3: adding ${path} under ${policy} is not a protected path touched: ${JSON.stringify(found)}`);
+        });
+        await withTrees({ [path]: 'before\n' }, { [path]: 'after\n' }, async (base, head) => {
+          const found = await touched(base, head, protectedPaths);
+          if (!found.includes(path)) throw new Error(`I3: editing ${path} under ${policy} is not a protected path touched: ${JSON.stringify(found)}`);
+        });
+      }
+      await withTrees({ 'README.md': 'base\n' }, { 'README.md': 'base\n', ...Object.fromEntries(BESIDE.map((p) => [p, 'added\n'])) }, async (base, head) => {
+        const found = await touched(base, head, protectedPaths);
+        if (found.length > 0) throw new Error(`I3 control: files beside the listed ones are protected paths touched under ${policy}: ${found.join(', ')}`);
+      });
+    }
+
+    const named = await integrateEscalations('r128-i3-run-', '.claude/settings.json');
+    if (!named.includes('protected path touched: .claude/settings.json')) {
+      throw new Error(`I3: the integrate approval for a run that wrote .claude/settings.json does not name it: ${JSON.stringify(named)}`);
+    }
+    const beside = await integrateEscalations('r128-i3-run-control-', 'src/settings.json');
+    if (beside.some((e) => e.startsWith('protected path touched:'))) {
+      throw new Error(`I3 control: a run that wrote src/settings.json names a protected path: ${JSON.stringify(beside)}`);
+    }
+
+    // The contract floor keeps integrate human-required today; an exit lowered to auto still waits when the change holds one.
+    const { STATION_CONTRACTS, transition } = await import('@olympus-ai/core');
+    const integrate = STATION_CONTRACTS.integrate;
+    const contracts: StationContractTable = { ...STATION_CONTRACTS, integrate: { ...integrate, exitGate: { ...integrate.exitGate, approval: 'auto' } } };
+    const policy = await linePolicy({ ['integrate:1' as never]: 'auto' }, { protectedPaths: [] });
+    const input = { from: 'integrate', to: 'observe', level: 1, policy, tampered: [], grants: [], tamperFindings: [], contracts } as const;
+    await withTrees({ 'README.md': 'base\n' }, { 'README.md': 'base\n', '.vscode/tasks.json': '{}\n' }, async (base, head) => {
+      const waits = transition({ ...input, protectedPathsTouched: await touched(base, head, []) });
+      if (waits.ok || waits.reason !== 'approval-required' || !waits.escalations.includes('protected path touched: .vscode/tasks.json')) {
+        throw new Error(`I3: an auto integrate exit over a change adding .vscode/tasks.json ${waits.ok ? 'passed with no person asked' : `was ${waits.reason}`}`);
+      }
+    });
+    await withTrees({ 'README.md': 'base\n' }, { 'README.md': 'base\n', 'src/tasks.json': '{}\n' }, async (base, head) => {
+      const passes = transition({ ...input, protectedPathsTouched: await touched(base, head, []) });
+      if (!passes.ok) throw new Error(`I3 control: an auto integrate exit over a change adding src/tasks.json was refused as ${passes.reason}`);
+    });
+  },
+});
+
+/** The paths this repository's guard must hold, as the unit names them (R128): what steers a session here, and the review runner. */
+const GUARDED: readonly string[] = [
+  '.claude/skills/merge-unit/SKILL.md', '.claude/settings.json', 'packages/app/.claude/rules/inner.md',
+  '.mcp.json', '.vscode/tasks.json', 'scripts/run-external-review.ts', 'scripts/review-runner/codex.ts', 'scripts/review-runner/test/codex.test.ts',
+  'CLAUDE.md',
+];
+
+/** Beside them, and guarded by nothing. */
+const UNGUARDED: readonly string[] = ['scripts/unit-status.ts', 'scripts/review-runner.md', 'docs/claude/notes.md', 'README.md', 'src/vscode/tasks.json'];
+
+export const REPOSITORY_GUARD_COVERS_AGENT_FILES: LocalAssertion = runtime({
+  id: 'I3.repository-guard-covers-agent-files',
+  title:
+    "this repository's protected-paths guard, read as its workflow reads .github/protected-paths.txt (one extended regular expression per line, blanks and # lines skipped, matched against a changed path), matches a change under .claude/ at any depth, to .mcp.json, under .vscode/, to scripts/run-external-review.ts and under scripts/review-runner/, so a pull request changing one fails without the gate-change label; a path beside them matches nothing",
+  run: async () => {
+    const text = (await readFile(new URL('../../../../.github/protected-paths.txt', import.meta.url))).toString('utf8');
+    const patterns = text.split(/\r?\n/u).filter((line) => line !== '' && !line.startsWith('#')).map((line) => new RegExp(line, 'u'));
+    if (patterns.length === 0) throw new Error('I3: .github/protected-paths.txt holds no pattern');
+    const guarded = (path: string): boolean => patterns.some((p) => p.test(path));
+    const missed = GUARDED.filter((p) => !guarded(p));
+    if (missed.length > 0) throw new Error(`I3: the repository guard lets a change to ${missed.join(', ')} through without the gate-change label`);
+    const caught = UNGUARDED.filter(guarded);
+    if (caught.length > 0) throw new Error(`I3 control: the repository guard matches ${caught.join(', ')}, which steers no session`);
+  },
+});

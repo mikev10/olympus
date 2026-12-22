@@ -167,7 +167,12 @@ roles:
     repoInstructions: false
 
 # Paths a change may touch only with a person's approval: CI, test
-# configuration, package scripts. A change touching one is escalated.
+# configuration, package scripts. A change touching one is escalated. This list
+# is not the whole of what escalates: the runtime adds its own, files a coding
+# agent or an editor runs or obeys (.claude/, .gemini/, .cursor/, .codex/,
+# .agents/, .vscode/, .mcp.json, CLAUDE.md, CLAUDE.local.md, AGENTS.md,
+# AGENTS.override.md, GEMINI.md, .cursorrules, .github/copilot-instructions.md)
+# at any depth and in any letter case, whatever is written here.
 protectedPaths:
   - ".github/**"
   - "package.json"

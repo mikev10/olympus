@@ -32,3 +32,12 @@
 ^packages/conformance/
 ^packages/([^/]+/)?[^/]+/src/.*types\.ts$
 ^packages/core/src/driver/contract\.ts$
+# What a coding agent or an editor runs or obeys when it opens this repository
+# (R128): the skills here carry the merge gate's steps, and a hook or a tool
+# server starts with the session. A nested copy is loaded too.
+(^|/)\.claude/
+(^|/)\.mcp\.json$
+(^|/)\.vscode/
+# The review runner decides whether an external review counts.
+^scripts/run-external-review\.ts$
+^scripts/review-runner/
