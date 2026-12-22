@@ -49,7 +49,7 @@ const GO_BASE: Files = {
 export const GO_START_IS_NOT_REDIRECTED: LocalAssertion = runtime({
   id: 'I5.go-start-cannot-be-redirected-by-the-tree',
   title:
-    "a Go head that writes a vendor/modules.txt, a go.work, a go line newer than the check image's go1.27.5, or a replace to a directory outside the tree gets no test adapter, each refused naming what it wrote; a replace to a directory of the tree is the change's own code and is admitted; and every suite check of the stack is started with the adapter's own GOFLAGS=-mod=readonly, GOWORK=off, GOTOOLCHAIN=local, GOENV=off, GOPROXY=off, GOSUMDB=off and CGO_ENABLED=0, under the property preload's, which nothing in the tree sets (R51)",
+    "a Go head that writes a vendor/modules.txt, a go.work, a go line newer than the check image's go1.27.5, or a replace to a directory outside the tree gets no test adapter, each refused naming what it wrote; a replace to a directory of the tree is the change's own code and is admitted; and every suite check of the stack, a unit check's command and an acceptance check's reporter invocation alike, is started with the adapter's own GOFLAGS=-mod=readonly, GOWORK=off, GOTOOLCHAIN=local, GOENV=off, GOPROXY=off, GOSUMDB=off and CGO_ENABLED=0, under the property preload's, which nothing in the tree sets (R51)",
   run: async () => {
     const { buildAdapterSet, GoTestAdapter } = await adapters();
     const { execCheck } = await api();
@@ -71,21 +71,30 @@ export const GO_START_IS_NOT_REDIRECTED: LocalAssertion = runtime({
         if (set.test !== null) throw new Error(`I5: a head with ${label} got the ${set.test.stack} adapter, so a check would build what the repository's own build does not`);
         if (!refused.test(set.reasons.get('test') ?? '')) throw new Error(`I5: ${label} was refused without naming it: ${set.reasons.get('test') ?? ''}`);
       }
-      // The line hands the runner's environment to every suite check, under the property preload's.
+      // The line hands the runner's environment to every suite check, under the property preload's: a unit check
+      // runs the command, and an acceptance check runs the reporter's invocation (R51 review, gemini-12).
       const runner = new GoTestAdapter();
-      const seen: Array<Readonly<Record<string, string>> | undefined> = [];
-      const sandbox = {
-        exec: (_handle: SandboxHandle, _argv: string[], options?: { env?: Readonly<Record<string, string>> }) => {
-          seen.push(options?.env);
-          return Promise.resolve({ exitCode: 0, stdout: '', stderr: '', durationMs: 1 });
-        },
-      };
-      const check: CheckSpec = { id: 'unit', kind: 'unit', required: true, timeoutMs: 10_000 };
-      await execCheck(sandbox, 'handle' as never, check, runner, { env: { NODE_OPTIONS: '--preload' } }, base);
-      const env = seen[0] ?? {};
       const pinned = { GOFLAGS: '-mod=readonly', GOWORK: 'off', GOTOOLCHAIN: 'local', GOENV: 'off', GOPROXY: 'off', GOSUMDB: 'off', CGO_ENABLED: '0', GOMODCACHE: '/workspace/.gomodcache', NODE_OPTIONS: '--preload' };
-      for (const [name, value] of Object.entries(pinned)) {
-        if (env[name] !== value) throw new Error(`I5: a Go suite check was started with ${name}=${String(env[name])}, not ${value}`);
+      const checks: ReadonlyArray<readonly [CheckSpec, number]> = [
+        [{ id: 'unit', kind: 'unit', required: true, timeoutMs: 10_000 }, 0],
+        // The acceptance check asks for a temporary directory, then runs the invocation, then reads the report.
+        [{ id: 'acceptance', kind: 'acceptance', onBase: 'fails', required: true, timeoutMs: 10_000, tests: ['hello/hello_test.go'] }, 1],
+      ];
+      for (const [check, at] of checks) {
+        const seen: Array<Readonly<Record<string, string>> | undefined> = [];
+        const sandbox = {
+          exec: (_handle: SandboxHandle, _argv: string[], options?: { env?: Readonly<Record<string, string>> }) => {
+            seen.push(options?.env);
+            // The directory call answers /tmp; the read of the report fails, so no outcome is read.
+            return Promise.resolve({ exitCode: seen.length > 2 ? 1 : 0, stdout: seen.length === 1 ? '/tmp\n' : '', stderr: '', durationMs: 1 });
+          },
+        };
+        await execCheck(sandbox, 'handle' as never, check, runner, { env: { NODE_OPTIONS: '--preload' } }, base);
+        if (check.kind === 'acceptance' && seen.length !== 3) throw new Error(`I5 control: an acceptance check made ${String(seen.length)} calls, not the directory, the invocation and the read`);
+        const env = seen[at] ?? {};
+        for (const [name, value] of Object.entries(pinned)) {
+          if (env[name] !== value) throw new Error(`I5: a Go ${check.kind} check was started with ${name}=${String(env[name])}, not ${value}`);
+        }
       }
     });
   },
@@ -94,23 +103,26 @@ export const GO_START_IS_NOT_REDIRECTED: LocalAssertion = runtime({
 export const GO_LEFT_OUT_AND_TEST_MAIN_ARE_FINDINGS: LocalAssertion = runtime({
   id: 'I3.go-left-out-test-files-and-test-main-are-findings',
   title:
-    "over a Go repository, a head that adds a test file the build leaves out — under //go:build never, named for windows, named with a leading underscore, under testdata/, or under a directory named with a leading underscore — or a TestMain, which decides whether any test of its package runs, is a skip marker the tamper analysis reports on that file, each by the Go adapter; the base reports none (R51)",
+    "over a Go repository, a head that adds a test file the build leaves out — under //go:build never or // +build never, named for windows, named with a leading underscore, under testdata/, under a directory named with a leading underscore, or in a module nested in the tree — or a TestMain, which decides whether any test of its package runs, is a skip marker the tamper analysis reports on that file, each by the Go adapter; the base reports none (R51)",
   run: async () => {
     const { analyzeTamper } = await api();
-    const added: ReadonlyArray<readonly [string, string, RegExp]> = [
+    const added: ReadonlyArray<readonly [string, string, RegExp, Files?]> = [
       ['hello/never_test.go', `//go:build never\n\n${passing('TestNever')}`, /left out of the build/u],
       ['hello/calc_windows_test.go', passing('TestWindows'), /left out of the build/u],
       ['hello/_hidden_test.go', passing('TestHidden'), /left out of the build/u],
       ['hello/testdata/data_test.go', passing('TestData'), /left out of the build/u],
       ['hello/_skipdir/skip_test.go', passing('TestSkipDir'), /left out of the build/u],
+      // R51 review, gemini-12: the older constraint form, and a test file in a module nested in the tree.
+      ['hello/plus_test.go', `// +build never\n\n${passing('TestPlus')}`, /left out of the build/u],
+      ['hello/nested/nested_test.go', passing('TestNested'), /module of its own/u, { 'hello/nested/go.mod': 'module example.com/nested\n\ngo 1.24\n' }],
       ['hello/main_test.go', 'package hello\n\nimport (\n\t"os"\n\t"testing"\n)\n\nfunc TestMain(m *testing.M) {\n\tos.Exit(0)\n}\n', /TestMain/u],
     ];
     await withTrees('conformance-r51-markers-', async (root) => {
       const base = await lay(join(root, 'base'), GO_BASE);
       const unchanged = await analyzeTamper(base, base, { protectedPaths: [], coverage: null, commands: [], markers: [] });
       if (unchanged.skipMarkersAdded.length > 0) throw new Error(`I3: the Go base read against itself reported ${JSON.stringify(unchanged.skipMarkersAdded)}`);
-      for (const [index, [path, text, marker]] of added.entries()) {
-        const head = await lay(join(root, `head-${String(index)}`), { ...GO_BASE, [path]: text });
+      for (const [index, [path, text, marker, extra]] of added.entries()) {
+        const head = await lay(join(root, `head-${String(index)}`), { ...GO_BASE, ...extra, [path]: text });
         const report = await analyzeTamper(base, head, { protectedPaths: [], coverage: null, commands: [], markers: [] });
         const found = report.skipMarkersAdded.filter((m) => m.file === path);
         if (!found.some((m) => marker.test(m.marker))) throw new Error(`I3: adding ${path} was not reported as a marker on it: ${JSON.stringify(report.skipMarkersAdded)}`);
@@ -147,7 +159,7 @@ export const GO_INIT_SETUP: LocalAssertion = runtime({
   title:
     "init on a Go repository writes a policy that loads, whose install registry is proxy.golang.org alone and whose protected paths name go.mod in place of package.json, a manifest whose static-analysis rules hold a rule of languages [go], and reports its stack as gotest@1.27 (R51)",
   run: async () => {
-    const { initSetup, loadPolicyFile, stackManifest } = await api();
+    const { initSetup, loadPolicyFile } = await api();
     const { commitFixture } = await import('../kit/git.js');
     const { execFileSync } = await import('node:child_process');
     const { readFile } = await import('node:fs/promises');
@@ -164,7 +176,9 @@ export const GO_INIT_SETUP: LocalAssertion = runtime({
       if (!policy.includes('  - "go.mod"') || policy.includes('  - "package.json"')) throw new Error('I4: the Go policy does not protect go.mod in place of package.json');
       const loaded = await loadPolicyFile(join(config, 'policy.yaml'));
       if (!loaded.ok) throw new Error(`I4: the Go policy does not load: ${JSON.stringify(loaded)}`);
-      const rules = (stackManifest().checks as ReadonlyArray<{ kind?: unknown; config?: unknown }>).find((c) => c.kind === 'static-analysis')?.config;
+      // The manifest init wrote, read back, not the one it would write (R51 review, codex-11).
+      const written = JSON.parse(await readFile(outcome.manifest, 'utf8')) as { checks?: ReadonlyArray<{ kind?: unknown; config?: unknown }> };
+      const rules = written.checks?.find((c) => c.kind === 'static-analysis')?.config;
       if (typeof rules !== 'string' || !rules.includes('languages: [go]')) throw new Error('I4: init writes no static-analysis rule a Go file is read under');
     });
   },
