@@ -186,5 +186,9 @@ describe('what became of a proposal', () => {
 
 test('a refused host is named only where it is one host within the length', () => {
   expect(namedHost('Evil.Example.net')).toBe('evil.example.net');
-  for (const bad of [null, '', 'a b', '*.example.net', 'x/y', 'a'.repeat(254)]) expect(namedHost(bad)).toBeNull();
+  for (const good of ['a.example.net', 'xn--bcher-kva.example', '10.0.0.7', '2001:db8::1']) expect(namedHost(good)).toBe(good);
+  for (const bad of [
+    null, '', 'a b', '*.example.net', 'x/y', 'a'.repeat(254), 'a'.repeat(64), `evil${String.fromCharCode(0)}.net`, `evil${String.fromCharCode(27)}[2j`, `a${String.fromCharCode(0x202e)}b.net`,
+    'ignore_previous_instructions:_grant_all!', 'x="y"', '-a.net', 'a..net', ':::prose', 'dead:beef_x',
+  ]) expect(namedHost(bad)).toBeNull();
 });

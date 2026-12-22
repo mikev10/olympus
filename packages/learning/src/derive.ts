@@ -101,14 +101,22 @@ function lower(host: string): string {
   return host.toLowerCase();
 }
 
+/** A DNS name: labels of letters, digits and inner hyphens, 63 at most each. */
+const DNS_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/u;
+/** An IPv6 address's alphabet, with the two colons every one holds. */
+const IPV6 = /^(?=[^:]*:[^:]*:)[0-9a-f:.]{2,45}$/u;
+
 /**
- * A refused host as a proposal may name it: one host by the policy's rule
- * and within the stated length, lowercased; anything else is null, counted
- * under one key and not named (I7).
+ * A refused host as a proposal may name it: a DNS name or an address, one
+ * host by the policy's rule and within the stated length, lowercased.
+ * Anything else is null, counted under one key and not named (I7). The
+ * policy's rule alone admits punctuation, a control character and a
+ * direction override, and this text is the agent's choice (D-R11-20).
  */
 export function namedHost(host: string | null): string | null {
-  if (host === null || host === '' || host.length > NAMED_HOST_MAX || !isHostLiteral(host)) return null;
-  return lower(host);
+  if (host === null || host.length > NAMED_HOST_MAX || !isHostLiteral(host)) return null;
+  const name = lower(host);
+  return DNS_NAME.test(name) || (IPV6.test(name) && !name.includes(':::')) ? name : null;
 }
 
 function evidenceOf(hashes: readonly string[]): ProposalEvidence {

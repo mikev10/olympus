@@ -929,6 +929,14 @@ function isGrantedHost(value: unknown): boolean {
   return isNamed(value) && !NOT_ONE_HOST.test(value);
 }
 
+/** Repeated from the learning package's `namedHost` (D-R11-20): a refused host is the agent's choice, so only a DNS name or an address, lowercased and at most 253 characters, is stored. */
+const REFUSED_DNS_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/u;
+const REFUSED_IPV6 = /^(?=[^:]*:[^:]*:)[0-9a-f:.]{2,45}$/u;
+
+function isRefusedHost(value: unknown): boolean {
+  return typeof value === 'string' && value.length <= 253 && (REFUSED_DNS_NAME.test(value) || (REFUSED_IPV6.test(value) && !value.includes(':::')));
+}
+
 /**
  * R11, I3: a learning target is one of five grants or two denials, with
  * exactly its own fields. Anything else, a test, a manifest, a rubric, a
@@ -950,7 +958,7 @@ export function proposalTargetProblem(t: unknown): string | undefined {
     case 'install-registry':
       return exactKeys(t, ['kind', 'host']) && isGrantedHost(t.host) ? undefined : 'an install-registry target names one host and nothing else';
     case 'refused-connection':
-      return exactKeys(t, ['kind', 'role', 'station', 'host']) && isNamed(t.role) && station() && (t.host === null || isGrantedHost(t.host))
+      return exactKeys(t, ['kind', 'role', 'station', 'host']) && isNamed(t.role) && station() && (t.host === null || isRefusedHost(t.host))
         ? undefined : 'a refused-connection target names a role, a station, and one host or none, and nothing else';
     case 'refused-relay':
       return exactKeys(t, ['kind', 'role', 'station', 'bound']) && isNamed(t.role) && station() && typeof t.bound === 'string' && RELAY_BOUNDS.has(t.bound)

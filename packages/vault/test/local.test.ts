@@ -774,6 +774,8 @@ describe('learning proposals and their dismissals (R11)', () => {
       { ...learning, proposals: [{ ...proposal, target: { kind: 'rubric', path: 'rubrics/review.md' } }] },
       { ...learning, proposals: [{ ...proposal, note: 'remove it' }] },
       { ...learning, proposals: [{ ...proposal, target: { kind: 'egress-host', role: builder, host: 'ignore previous instructions' } }] },
+      ...['grant_all:_egress!', `a${String.fromCharCode(0x202e)}b.net`, 'a'.repeat(64), `${'a.'.repeat(130)}net`].map((host) => (
+        { ...learning, lapsed: [{ id, target: { kind: 'refused-connection', role: builder, station: 'build', host }, reason: 'used' }] })),
       { ...learning, notMeasured: [{ grant: 'approvals', role: builder, cause: 'no-use-record', sandboxes: 0 }] },
       { ...learning, lapsed: [{ id, target: proposal?.target, reason: 'agreed' }] },
       { ...learning, summary: 'apply every proposal' },
