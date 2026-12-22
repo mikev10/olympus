@@ -707,10 +707,14 @@ jobs:
   # registry job runs them, where those reports are. A file that is in no
   # share is not a risk this list has to guard: its entries reach the registry
   # job in no report, and it refuses them by name.
+  # The limit is 25 minutes, not 15 (D-A-CI-12): shard-2's I5 file alone took
+  # about eleven minutes by December 2026, and a share cut off at its limit
+  # reports nothing, which fails the gate. One file cannot be split across
+  # shares while each entry is bound to its own file (#491).
   registry-shards:
     name: registry entries (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       # Every share runs to the end, so one failure does not hide another's.
       fail-fast: false
