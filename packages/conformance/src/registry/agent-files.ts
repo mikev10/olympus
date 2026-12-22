@@ -9,7 +9,7 @@
  * file with the listed file replaced by one beside it, so no assertion
  * passes on an analysis or a guard that flags everything.
  */
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { StationContractTable, TaskRequest } from '@olympus-ai/core';
@@ -20,26 +20,33 @@ import { HELLO_TASK, linePolicy, refusalOf, stubDriver, withLine } from './line.
 
 const api = async () => import('@olympus-ai/api');
 
-/**
- * Each kind of file the unit names, written as a change would write it. The
- * directories are matched whole, so a file of a kind the entry names stands
- * for each; nested copies, which the pinned CLIs load beside a file they
- * read, and a letter-case variant, which a file system that ignores case
- * serves under the lower-case name, are listed too.
- */
-const AGENT_FILES: readonly string[] = [
-  '.claude/settings.json', '.claude/settings.local.json', '.claude/hooks/start.sh', '.claude/rules/setup.md',
-  '.claude/commands/run.md', '.claude/agents/helper.md', '.claude/skills/setup/SKILL.md',
-  '.gemini/settings.json', '.cursor/rules/setup.mdc', '.codex/config.toml', '.codex/skills/setup/SKILL.md',
-  '.agents/skills/setup/SKILL.md', '.mcp.json', '.vscode/tasks.json', '.vscode/settings.json',
-  'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'AGENTS.override.md', 'GEMINI.md', '.cursorrules',
-  '.github/copilot-instructions.md',
-  'packages/app/CLAUDE.md', 'packages/app/AGENTS.md', 'packages/app/.claude/rules/inner.md', 'packages/app/.agents/skills/x/SKILL.md',
-  '.Claude/settings.json', 'Agents.md',
+/** Each directory a tool reads whole. Written out here, apart from the runtime's list, so a name dropped or narrowed there fails. */
+const AGENT_DIRECTORIES: readonly string[] = [
+  '.claude', '.gemini', '.cursor', '.codex', '.agents', '.vscode', '.devcontainer',
+  '.github/instructions', '.github/prompts', '.github/agents', '.github/skills', '.github/hooks', '.github/copilot',
 ];
 
+/** Each file a tool reads by name. */
+const AGENT_NAMES: readonly string[] = [
+  '.mcp.json', '.devcontainer.json', 'project.code-workspace',
+  'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'AGENTS.override.md', 'GEMINI.md', '.cursorrules',
+  '.github/copilot-instructions.md', '.github/workflows/copilot-setup-steps.yml', '.github/workflows/copilot-code-review.yml',
+];
+
+/** Two files of no particular kind under each directory, one directly and one deeper, and each named file. */
+const AT_THE_ROOT: readonly string[] = [...AGENT_DIRECTORIES.flatMap((d) => [`${d}/any.file`, `${d}/deeper/still/any.file`]), ...AGENT_NAMES];
+
+/**
+ * The same files at the root, in a directory below it, and in upper case, which
+ * a file system that ignores case serves under the lower-case name. The
+ * upper-case ones sit in a directory of their own, so no two share a path there.
+ */
+const AGENT_FILES: readonly string[] = [...AT_THE_ROOT, ...AT_THE_ROOT.map((p) => `packages/app/${p}`), ...AT_THE_ROOT.map((p) => `packages/upper/${p.toUpperCase()}`)];
+
 /** Beside the listed files, and named like them, but read by no agent or editor. */
-const BESIDE: readonly string[] = ['src/claude.ts', 'docs/agents/overview.md', 'claude/settings.json', '.claude.bak', 'notes/AGENTS.txt', 'docs/github/copilot-instructions.txt'];
+const BESIDE: readonly string[] = ['src/claude.ts', 'docs/agents/overview.md', 'claude/settings.json', '.claude.bak', 'notes/AGENTS.txt', 'docs/github/copilot-instructions.txt', 'code-workspace/notes.md'];
+
+const withText = (paths: readonly string[], text: string): Record<string, string> => Object.fromEntries(paths.map((p) => [p, text]));
 
 /** Two throwaway trees for the pure analysis, removed afterwards. Neither holds a manifest, so no adapter is selected. */
 async function withTrees(base: Record<string, string>, head: Record<string, string>, body: (base: string, head: string) => Promise<void>): Promise<void> {
@@ -99,24 +106,40 @@ async function integrateEscalations(prefix: string, path: string): Promise<reado
 export const AGENT_FILES_ARE_PROTECTED_PATHS: LocalAssertion = runtime({
   id: 'I3.agent-files-are-protected-paths',
   title:
-    "a change that adds or edits a file an agent or an editor runs or obeys (under .claude/, .gemini/, .cursor/, .codex/, .agents/ or .vscode/; .mcp.json; CLAUDE.md, CLAUDE.local.md, AGENTS.md, AGENTS.override.md, GEMINI.md, .cursorrules, .github/copilot-instructions.md), at any depth and in any letter case, is a protected path touched under the shipped policy, under a policy that lists none, and over trees no adapter reads, and a file beside them is not; a run whose task writes .claude/settings.json under a policy listing no protected path waits at the integrate approval with the path named; and an integrate exit lowered to auto needs a person when the analysed change holds one, and not when it does not",
+    "a change that adds, edits or deletes a file an agent or an editor runs or obeys (anything under .claude/, .gemini/, .cursor/, .codex/, .agents/, .vscode/ or .devcontainer/, or under instructions/, prompts/, agents/, skills/, hooks/ or copilot/ in .github/; .mcp.json; .devcontainer.json; *.code-workspace; CLAUDE.md, CLAUDE.local.md, AGENTS.md, AGENTS.override.md, GEMINI.md, .cursorrules, .github/copilot-instructions.md and Copilot's two workflow files), at any depth and in any letter case, is a protected path touched under the shipped policy, under a policy that lists none, and over trees no adapter reads, and a file beside them is not; so is a link standing where such a directory would, and a name holding a line break; a run whose task writes .claude/settings.json under a policy listing no protected path waits at the integrate approval with the path named; and an integrate exit lowered to auto needs a person when the analysed change holds one, and not when it does not",
   run: async () => {
-    const shipped = await shippedProtectedPaths();
-    for (const [policy, protectedPaths] of [['the shipped policy', shipped], ['a policy listing none', []]] as const) {
-      for (const path of AGENT_FILES) {
-        await withTrees({ 'README.md': 'base\n' }, { 'README.md': 'base\n', [path]: 'added\n' }, async (base, head) => {
+    const { isAgentFile } = await import('@olympus-ai/adapters');
+    const kept = { 'README.md': 'base\n' };
+    const before = { ...kept, ...withText([...AGENT_FILES, ...BESIDE], 'before\n') };
+    const after = { ...kept, ...withText([...AGENT_FILES, ...BESIDE], 'after\n') };
+    for (const [change, from, to] of [['adding', kept, after], ['editing', before, after], ['deleting', before, kept]] as const) {
+      await withTrees(from, to, async (base, head) => {
+        for (const [policy, protectedPaths] of [['the shipped policy', await shippedProtectedPaths()], ['a policy listing none', []]] as const) {
           const found = await touched(base, head, protectedPaths);
-          if (!found.includes(path)) throw new Error(`I3: adding ${path} under ${policy} is not a protected path touched: ${JSON.stringify(found)}`);
-        });
-        await withTrees({ [path]: 'before\n' }, { [path]: 'after\n' }, async (base, head) => {
-          const found = await touched(base, head, protectedPaths);
-          if (!found.includes(path)) throw new Error(`I3: editing ${path} under ${policy} is not a protected path touched: ${JSON.stringify(found)}`);
-        });
-      }
-      await withTrees({ 'README.md': 'base\n' }, { 'README.md': 'base\n', ...Object.fromEntries(BESIDE.map((p) => [p, 'added\n'])) }, async (base, head) => {
-        const found = await touched(base, head, protectedPaths);
-        if (found.length > 0) throw new Error(`I3 control: files beside the listed ones are protected paths touched under ${policy}: ${found.join(', ')}`);
+          const missed = AGENT_FILES.filter((p) => !found.includes(p));
+          if (missed.length > 0) throw new Error(`I3: ${change} ${missed.join(', ')} under ${policy} is not a protected path touched`);
+          // Only the empty policy can say what the runtime's own list leaves alone: an operator may protect any of these.
+          const beside = protectedPaths.length > 0 ? [] : found.filter((p) => !AGENT_FILES.includes(p));
+          if (beside.length > 0) throw new Error(`I3 control: ${change} files beside the listed ones touches protected paths under ${policy}: ${beside.join(', ')}`);
+        }
       });
+    }
+
+    // A directory replaced by a link to one the change also writes is an entry of its own, with nothing under it.
+    await withTrees(kept, { ...kept, 'config/settings.json': '{}\n' }, async (base, head) => {
+      for (const directory of AGENT_DIRECTORIES) {
+        await mkdir(dirname(join(head, directory)), { recursive: true });
+        await symlink(join(head, 'config'), join(head, directory), 'junction');
+      }
+      const found = await touched(base, head, []);
+      const missed = AGENT_DIRECTORIES.filter((d) => !found.includes(d));
+      if (missed.length > 0) throw new Error(`I3: a link added as ${missed.join(', ')} is not a protected path touched`);
+    });
+
+    // Asked of the list and not of a tree: Windows has no file name with a line break in it.
+    for (const lineBreak of ['\n', '\r', '\u2028', '\u2029']) {
+      const path = `.claude/rules/set${lineBreak}up.md`;
+      if (!isAgentFile(path)) throw new Error(`I3: ${JSON.stringify(path)}, a name with a line break, is not on the runtime's list`);
     }
 
     const named = await integrateEscalations('r128-i3-run-', '.claude/settings.json');

@@ -371,13 +371,20 @@ so it stays current:
   approval, and they are not the whole of what escalates. A change to a
   file a coding agent or an editor runs or obeys escalates too, whatever the
   policy lists and whatever the stack: anything under `.claude/`,
-  `.gemini/`, `.cursor/`, `.codex/`, `.agents/` or `.vscode/`, and
-  `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`,
-  `AGENTS.override.md`, `GEMINI.md`, `.cursorrules` and
-  `.github/copilot-instructions.md`, at any depth and in any letter case.
+  `.gemini/`, `.cursor/`, `.codex/`, `.agents/`, `.vscode/` or
+  `.devcontainer/`; `.mcp.json`, `.devcontainer.json` and
+  `*.code-workspace`; `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`,
+  `AGENTS.override.md`, `GEMINI.md` and `.cursorrules`; and Copilot's
+  `.github/copilot-instructions.md`, its two workflow files
+  (`copilot-setup-steps.yml`, `copilot-code-review.yml`) and anything under
+  `instructions/`, `prompts/`, `agents/`, `skills/`, `hooks/` or
+  `copilot/` in `.github/`. It holds at any depth and in any letter case.
   The exit the change reaches waits for a person, and the approval names
   each such path as `protected path touched: <path>`. Nothing is refused:
-  the person may want the change. A file already in the base is not judged.
+  the person may want the change. A file already in the base is not judged,
+  and neither is a file one of these names: if your `CLAUDE.md` imports
+  another document, or a hook runs a script, add that path to
+  `protectedPaths`.
 - [examples/roles/](examples/roles): the instructions for each seat. A role
   named in the policy must have a file here. Point `FACTORY_ROLES_DIR` at a
   copy you own, outside the repository.
