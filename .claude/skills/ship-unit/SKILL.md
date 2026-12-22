@@ -90,16 +90,16 @@ git diff --stat -- docs/plan/STATUS.md            # one row changed, and no othe
 A `write` that changes any other row means the branch is behind `v2` or the
 decomposition changed on it: find out which before going on.
 
-Then, for `README.md` and `CONTRIBUTING.md`, search each for what the unit
+Then, for `README.md`, the guides under `docs/guide/`, and `CONTRIBUTING.md`, search each for what the unit
 changed and read every hit against the code as it now stands:
 
 ```
 git diff --name-only origin/v2...HEAD -- packages examples scripts
-git grep -n -e '<each host variable, command, flag, file, package, or check the unit added, renamed, or removed>' -- README.md CONTRIBUTING.md docs/plan/WORKFLOW.md
+git grep -n -e '<each host variable, command, flag, file, package, or check the unit added, renamed, or removed>' -- README.md docs/guide CONTRIBUTING.md docs/plan/WORKFLOW.md
 ```
 
 Correct every sentence the unit made false, and add what a person running or
-contributing to Olympus now needs: a new host variable in the README's table,
+contributing to Olympus now needs: a new host variable in the table in `docs/guide/configuration.md`,
 a new command or flag, a new package in the layout, a station now entered, a
 stack now supported, a refusal that no longer happens. A unit that changed
 none of what those documents state says so, with the search it ran.
@@ -193,7 +193,7 @@ Do not merge. Do not push to `v2` directly. Do not invoke `run-review` yourself;
 - Ship with a failing acceptance criterion, or reach step 6 with one
 - Modify a done-when criterion to make it pass
 - Edit `docs/plan/STATUS.md` by hand, or ship with a sentence the unit made
-  false still standing in the README or CONTRIBUTING.md
+  false still standing in the README, a guide, or CONTRIBUTING.md
 - Touch `.github/workflows/`, `CLAUDE.md`, the conformance baseline, or a
   contract type file as part of shipping. Those are gate changes and belong to
   a unit that declares them in scope.
