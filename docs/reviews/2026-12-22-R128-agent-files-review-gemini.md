@@ -1,3 +1,19 @@
+# External review of R128, gemini, 2026-12-22
+
+R128, a change to a file an agent or an editor runs or obeys waits for a person. The findings are triaged in `2026-12-22-R128-agent-files-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition. The pre-run listing is the manifest's `cleanRoom`; `toolSteps` is 0 and `streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, and not a name Google's API service reported.
+- **Cross-family agreement:** codex also raised 2 and 3 (codex-3), 4 (codex-1), 5 (codex-4), 6 (codex-5, codex-6, codex-7) and 7 (codex-6, codex-7); it lists 1's link among the cases it could not check (codex-8). Gemini alone raised 8 as a finding.
+- **Date:** 2026-12-22
+- **Bundle:** `2026-12-22-R128-agent-files-review-bundle.txt`, SHA-256 `5683365bc6cc0fc69896196a6ce32efb362372e85ac17da163def788912293bc` (the manifest's `bundleSha256`), base `1d149e2a` (the `v2` commit the unit started on, chosen by the maintainer; D-R128-04), head `022f0dd2` (the unit's tip before the review). It held the unit's eleven changed files outside `docs/decisions/` and `docs/plan/`: new files in full, the rest as function-context diffs. Prompt: `2026-12-22-R128-agent-files-review-prompt.txt`.
+- **Prior context and lookups:** it says none of either. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 to 7 are each answered, 2, 3, 6 and 7 in a closing section.
+- **Citations:** line numbers are positions in the bundle's diffs and were treated as hints.
+
+---
+
 1d149e2a
 022f0dd2
 packages/conformance/src/registry/i3.ts

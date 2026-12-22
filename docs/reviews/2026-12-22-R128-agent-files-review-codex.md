@@ -1,3 +1,19 @@
+# External review of R128, codex, 2026-12-22
+
+R128, a change to a file an agent or an editor runs or obeys waits for a person. The findings are triaged in `2026-12-22-R128-agent-files-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** gemini also raised 1 (gemini-4), 3 (gemini-2, gemini-3), 4 in its quoting half (gemini-5), 5 (gemini-6), 6 (gemini-7, and gemini-6 for the guard) and 7 (gemini-6, gemini-7). Codex alone raised 2 as a finding (gemini names it under its framing), 4's rename half, and 8 as a list of cases (gemini-1 raises the link).
+- **Date:** 2026-12-22
+- **Bundle:** `2026-12-22-R128-agent-files-review-bundle.txt`, SHA-256 `5683365bc6cc0fc69896196a6ce32efb362372e85ac17da163def788912293bc` (the manifest's `bundleSha256`), base `1d149e2a` (the `v2` commit the unit started on, chosen by the maintainer; D-R128-04), head `022f0dd2` (the unit's tip before the review). It held the unit's eleven changed files outside `docs/decisions/` and `docs/plan/`: new files in full, the rest as function-context diffs. Prompt: `2026-12-22-R128-agent-files-review-prompt.txt`.
+- **Prior context and lookups:** it says it had no prior project context and looked up public documentation of the tools, Git and regular expressions, not the project. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 to 7 are each answered; item 2 with "not tautologies", item 7 with a distinction it draws within the framing.
+- **Citations:** line numbers are positions in the bundle's diffs and were treated as hints.
+
+---
+
 BASE: 1d149e2a  
 HEAD: 022f0dd2  
 packages/conformance/src/registry/i3.ts  
