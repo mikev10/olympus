@@ -1,6 +1,7 @@
 /**
- * The nightly jobs (R13a, R13b). The two that call no model are here; the two
- * that seat a reviewer are in `nightly-review.ts`. A schedule that names a job
+ * The nightly jobs (R13a, R13b, R11). The three that call no model are here,
+ * with the learning job's reading in `learning.ts`; the two that seat a
+ * reviewer are in `nightly-review.ts`. A schedule that names a job
  * template runs one of them in place of recording a candidate; each writes
  * one `NightlyRecord` beside the runs, and each reads the schedule's id from
  * the event and nothing else (A-R13a-01).
@@ -11,6 +12,9 @@
  * - `nightly-security` runs R17's scanners over the head of the target's
  *   default branch under `deny-all`, and audits its lockfile in a separate
  *   sandbox granted the advisory host alone (D-A-NR-04, D-R13a-04).
+ * - `learn-proposals` reads every run admitted in the policy's window and
+ *   records what grants no use needed and what denials met failed work, as
+ *   proposals a person applies by editing the policy (R11, D-A-LC-10).
  *
  * A part that cannot finish is a refusal, with its findings so far kept
  * beside it, and never "nothing found" (I5). A finding becomes an `intake`

@@ -46,7 +46,9 @@ evidence, tamper detection, cost bounds, an enforcement record, and a merge
 that is gated by all of them.
 
 **M2 is in progress.** A merged run now enters `observe`, where it is watched
-until its observation window closes. `learn` is not entered yet.
+until its observation window closes. No run enters `learn`; the learning
+loop is a scheduled job that reads every run and proposes policy changes
+for a person to make.
 
 What you can do today ([Run Olympus](#run-olympus) has the steps):
 
@@ -62,7 +64,12 @@ What you can do today ([Run Olympus](#run-olympus) has the steps):
 - Read safety and throughput rates over every run with `outcomes`.
 - Ask the highest autonomy level your repository supports with `readiness`.
 
-Not yet: no run enters `learn`.
+- Read what the learning loop proposes to remove from the policy, and what
+  denials it asks you to review, with `proposals`; dismiss one with
+  `dismiss-proposal`.
+
+Not yet: no run enters `learn`, and nothing applies a proposal without a
+person.
 
 For contributors: [docs/plan/STATUS.md](docs/plan/STATUS.md) lists every unit
 and whether it is done; it is generated, and a test fails when it falls
@@ -89,7 +96,7 @@ Work moves through ten stations, in order:
 | 7 | `review` | Reviewers that never share the author's model family. |
 | 8 | `integrate` | Merge, gated by evidence and integrity. |
 | 9 | `observe` | Post-merge signals. A merged run is watched until its observation window closes. |
-| 10 | `learn` | What the next run should do differently. Not entered yet (R11). |
+| 10 | `learn` | What the next run should do differently. No run enters it: a scheduled job, `learn-proposals`, reads every run and proposes grants to remove and denials to review, and a person applies one by editing the policy. |
 
 Four autonomy levels bound how far a run may advance without a person:
 `L0` manual, `L1` supervised, `L2` delegated, `L3` autonomous. The effective
@@ -140,6 +147,7 @@ packages/
   adapters/     per-stack test, coverage, mutation, behavioral hooks
   readiness/    the autonomy ceiling a repository supports, from probes that ran
   compiler/     the roles a person wrote, compiled and versioned by hash
+  learning/     what the runs on record say the policy grants and never uses, as proposals a person applies
   benchmark/    the false-done benchmark: seeded false-dones and clean controls, carried through the line
   api/          the runtime as a service: the line, the HTTP API, factory-host
   cli/          the command line, a client of the HTTP API and nothing more
@@ -791,6 +799,8 @@ The other commands:
 | `outcomes [--from <time>] [--to <time>]` | Safety and throughput rates over every run, each with its sample and bound. |
 | `findings` | Every located review, critic, and nightly finding, and whether it is open, addressed, or dismissed. |
 | `dismiss-finding <finding id> --cause <cause>` | Records that a finding will not be worked, with a cause and no text. |
+| `proposals` | What the learning loop proposes about grants and denials, with its evidence, what lapsed since the firing before, and whether each is open or dismissed. Nothing applies one. |
+| `dismiss-proposal <proposal id> --cause <cause>` | Records that a proposal will not be applied, with a cause from `grant-still-needed`, `use-not-recorded`, `denial-intended` or `not-a-cause`, and no text. |
 | `telemetry <run id>...` | A finished run as OTLP/JSON traces and metrics, printed or sent to a collector. |
 | `readiness [--revision <rev>] [--manifest <path>] [--json]` | The autonomy ceiling the repository supports at a commit and what to fix to raise it, and with `--manifest`, whether each security check finishes inside its timeout (see Readiness). |
 
@@ -814,6 +824,36 @@ station entries, is counted (`unended`, `unrecorded`) rather than read as
 zero, and so is a run whose records cannot measure a station, such as a
 clock that stepped back or waiting longer than the time in the station
 (`unmeasured`).
+
+`proposals` reads what the learning loop proposed. The loop is a scheduled
+job, `learn-proposals`, that a policy turns on with a schedule naming it
+and a `learning` block under `triggers`:
+
+```yaml
+triggers:
+  schedules:
+    - { id: learn, template: learn-proposals, at: "04:00" }
+  learning:
+    windowMs: 2592000000   # read the runs admitted in the last 30 days (at most 90)
+    leastSample: 20        # propose nothing from fewer runs (at least 5)
+```
+
+Each firing reads every run admitted in the window and proposes two things.
+The first is removing a grant no use on record needed: a role no call ran
+under, a station no call ran at, an egress host no connection reached, an
+install registry nothing installed from, or an escalation that never
+raised a tier. The second is reviewing a denial: a refused host or relay
+bound met by failed work clearly more often than by work that passed, with
+the failure rate and its 95% bound on each side. Tasks that have not
+settled are counted against the proposal. A
+grant the record cannot show a use of, such as a tool, or a host behind a
+sandbox whose proxy log never closed, is listed as not measured and never
+proposed. Nothing applies a proposal. A person edits the policy, the edit
+governs runs admitted after it, and the next firing reads the proposal as
+`applied`. A proposal carries no text, only the grant or denial it names
+and the hashes of the records behind it, and it never names a test, a
+rubric, a check, an approval or a cap. A store the job cannot read whole is
+refused, with nothing proposed.
 
 A run is built over the tree of `--base-commit` as git stores it, never over
 the working copy: nothing uncommitted, untracked, or ignored there (a `.env`,
