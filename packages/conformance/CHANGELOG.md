@@ -1,5 +1,28 @@
 # @olympus-ai/conformance
 
+## 5.0.0-rc.1
+
+### Patch Changes
+
+- cc8ce88: R119 (A-R119-01): a finding says where on its line it starts.
+  `Finding.location` gains `column`, counted in bytes from 1 at the start of
+  the line in the file, and null for a finding in a path. gitleaks counts a
+  column inside one of its 10,000-byte reads, so the runtime finds each match in
+  the bytes that were read and works the column out. Two findings of one secret
+  are one where they start at the same place and two where they do not, so a
+  secret twice on one long line is two findings whichever reading found each
+  (#451). A report that does not settle which bytes a finding is at refuses the
+  scan naming the file and the line. The Vault refuses to write a finding with no column at a line of a file,
+  and reads a base record written before this with every finding it lists. New
+  registry entries: `I5.secret-scan-tells-two-occurrences-on-one-line-apart`,
+  `I5.secret-scan-report-it-cannot-place-is-refused` and
+  `I5.base-record-without-positions-loses-no-finding`.
+- 24cd4c3: The registry holds every nightly auditor to what it asks after a failure. Each audit runs for real through the nightly job with its advisory host answering with a server error, a rate limit, a redirect to another path, or a redirect to a host that is not granted. What the tool asks then is held by method, path and body, and the audit is refused or read whole, never recorded as clean.
+- 56618dc: The published package carries every third-party package it runs, at the version and with the bytes the lockfile holds, and names no dependency, so an install holds the tree CI ran by any package manager and from any source. The release refuses a tarball whose carried packages are not the lockfile's, and the conformance registry installs the packed tarball by name from a registry stand-in and checks the same (`I5.release-carries-the-locked-tree`).
+- 96924ab: A person deciding a gate can look at the change running, where the policy grants it (R32, #114). A new optional policy key, `preview`, names the command that serves the change, its one port, how long it has to listen, and how long a view can stay open; absent or null, no view opens. `POST /runs/:id/preview` starts a sandbox over the accepted tree, mounted read-only and with no network, after checking the tree against its evidence; `GET` and `HEAD` under `/runs/:id/preview/` read from it; `DELETE` closes it. It also closes when the gate is decided, the run is cancelled, its time is up, its sandbox stops, or the service stops. No header, body, or token of the caller's reaches the sandbox, and every answer carries only the content type and encoding the server sent, under a `Content-Security-Policy` that runs no script and fetches from the view's own path alone, `nosniff`, and `no-store`. `SandboxProvider` gains an optional `openView`, which the local provider has, and the local provider's `destroy` can be called again after one that did not remove everything. The enforcement record gains `preview-opened`, `preview-closed`, and `preview-refused`; no report, rate, or trace reads them.
+- f704472: The drive over a published version asks the registry on every install try, so a version npm has cached as missing is found once the registry serves it.
+- 02bafb6: The release drives configure the host with the installed `factory-host init`, the published drive's npm uses a cache and configuration of its own and retries only while the registry does not serve the version yet, and the npm the release pins is held to the integrity the release workflow pins.
+
 ## 5.0.0-rc.0
 
 ### Minor Changes
