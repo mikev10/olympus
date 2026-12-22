@@ -1316,7 +1316,8 @@ export type LearningProposal =
 
 /**
  * Why a proposal the firing before derived is not derived now (D-R11-13):
- * the policy no longer holds its target (`applied`), a use is now on record,
+ * the policy no longer holds its target, or grants the host a denial named
+ * (`applied`, D-R11-23), a use is now on record,
  * its sample fell below the least, the two rates no longer differ, or a
  * sandbox never closed means tonight's record could hide a use (D-R11-17).
  * Derived, never set: no route, command or model reports one (I2).

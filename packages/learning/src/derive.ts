@@ -305,6 +305,8 @@ function settledAs(status: TaskStatus, runSettled: boolean): Settled {
 
 interface GroupTask {
   readonly run: RunId;
+  /** The policy the task's run was admitted with. */
+  readonly policy: Policy;
   /** Sandboxes on the task whose verdicts are not in the record, so a denial it met may be missing (D-R11-22). */
   readonly unread: number;
   readonly task: string;
@@ -399,7 +401,7 @@ function groups(runs: readonly LearningRun[]): Groups {
       for (const role of roles) {
         const k = stationKey(role, station);
         out.set(k, [...(out.get(k) ?? []), {
-          run: run.runId, task: taskId, unread: unread.get(taskId) ?? 0, settled: settledAs(status, run.settled), met: met.get(taskId) ?? new Map(),
+          run: run.runId, policy: run.policy, task: taskId, unread: unread.get(taskId) ?? 0, settled: settledAs(status, run.settled), met: met.get(taskId) ?? new Map(),
         }]);
       }
     }
@@ -429,6 +431,13 @@ function differ(met: DenialSide, notMet: DenialSide): boolean {
   return met.rate.kind === 'rate' && notMet.rate.kind === 'rate' && met.rate.bound.value > notMet.rate.bound.value;
 }
 
+/** Whether a policy lets the role reach the host a refusal named: its own egress, or the registries its install reaches. */
+function reaches(policy: Policy, target: DenialTarget): boolean {
+  if (target.kind !== 'refused-connection' || target.host === null) return false;
+  const egress = Object.hasOwn(policy.roles, target.role) ? policy.roles[target.role]?.network.egress ?? 'none' : 'none';
+  return [...(egress === 'none' ? [] : egress), ...policy.installRegistries].some((h) => lower(h) === target.host);
+}
+
 /** A denial's verdict among one role's tasks at one station (D-R11-12). */
 function denialVerdict(input: LearningInput, tasks: readonly GroupTask[] | undefined, target: DenialTarget): Verdict {
   if (!holds(input.policy, target)) return { kind: 'lapsed', reason: 'applied' };
@@ -436,6 +445,9 @@ function denialVerdict(input: LearningInput, tasks: readonly GroupTask[] | undef
   const all = (tasks ?? []).filter((t) => t.settled !== 'left-out');
   const met = all.filter((t) => t.met.has(key));
   const notMet = all.filter((t) => !t.met.has(key));
+  // A person granted the host since: every refusal on record is from before the edit (D-R11-23). One refused
+  // under a policy that held the host already is a denial the grant did not end, and is still proposed.
+  if (reaches(input.policy, target) && !met.some((t) => reaches(t.policy, target))) return { kind: 'lapsed', reason: 'applied' };
   const runs = runsOf(met);
   if (runs < input.leastSample) return { kind: 'lapsed', reason: 'below-least-sample' };
   // A task whose verdicts were never read may belong on the other side, so the two rates are not known (I5, D-R11-22).

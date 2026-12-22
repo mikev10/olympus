@@ -234,6 +234,19 @@ describe('what became of a proposal', () => {
     expect(second.comparedWith).toEqual({ record: HASH(99) });
   });
 
+  test('a refused host a person then grants reads applied, and one still refused under a policy that held it does not (gemini-5)', () => {
+    const met = (id: RunId) => [decision(id, 't1', 'build', { cause: 'egress-connection', decidedBy: 'egress-proxy', connection: { verdict: 'refused', host: 'files.example.net', at: '2026-12-01T00:00:00Z' } })];
+    const granted = policy({ builder: scope({ network: { egress: ['api.example.com', 'Files.example.net'] } }) });
+    const store = (under: Policy) => [...runs(5, { policy: under, status: 'parked', decisions: met }), ...Array.from({ length: 5 }, (_, i) => run(20 + i, { policy: under }))];
+    const first = deriveLearning(input(store(policy())));
+    const denial = first.proposals.find((p) => p.kind === 'review-denial');
+    expect(denial).toBeDefined();
+    const second = deriveLearning(input(store(policy()), { policy: granted, prior: { record: HASH(98), learning: first } }));
+    expect(second.proposals.some((p) => p.kind === 'review-denial')).toBe(false);
+    expect(second.lapsed).toContainEqual({ id: denial?.id, target: denial?.target, reason: 'applied' });
+    expect(deriveLearning(input(store(granted), { policy: granted })).proposals.some((p) => p.kind === 'review-denial')).toBe(true);
+  });
+
   test('a proposal is named by its kind and target alone', () => {
     const target = { kind: 'station', station: 'verify', role: BUILDER } as const;
     expect(proposalId('remove-grant', target)).toBe(proposalId('remove-grant', { kind: 'station', role: BUILDER, station: 'verify' }));
