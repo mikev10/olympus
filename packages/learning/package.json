@@ -1,6 +1,6 @@
 {
   "name": "@olympus-ai/learning",
-  "version": "5.0.0-rc.1",
+  "version": "5.0.0",
   "private": true,
   "description": "Learning: derives proposals about grants from the runtime's records, for a person to apply or dismiss",
   "license": "MIT",
