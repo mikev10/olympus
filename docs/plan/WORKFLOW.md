@@ -164,8 +164,12 @@ any work type, leaves the documents true in the same pull request:
   row in a table in `DECOMPOSITION.md` and runs `write`. The counts and the
   units ready to start are printed by `node scripts/unit-status.ts` and are
   not committed.
-- **`README.md` and `CONTRIBUTING.md`** state what the runtime does and how
-  to work on it. A change that makes one of their sentences false corrects
+- **`README.md`, the guides under `docs/guide/`, and `CONTRIBUTING.md`**
+  state what the runtime does and how to work on it. The README is the
+  short introduction npm shows; how to install, configure, and run Olympus
+  is in the guides (moved there on 2026-12-22). Where a unit's entry or spec,
+  written before then, says the README holds or gains a section on running
+  Olympus, that section is in the guide that covers it. A change that makes one of their sentences false corrects
   it: a host variable, a command or a flag, what `init` writes, what the
   example policy grants, a supported stack or host, a package added or
   removed, a station entered, a check the gate runs.

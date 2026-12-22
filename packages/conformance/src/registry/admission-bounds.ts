@@ -28,8 +28,8 @@ const FIXTURE_FILES: readonly string[] = [...ARTIFACTS.spec, ...ARTIFACTS.accept
 async function statedFigures(): Promise<void> {
   // Read as numbers: the code's figures are held to the stated ones, whatever literal type the code gives them.
   const { ARTIFACTS_MAX_COUNT, ARTIFACTS_MAX_BYTES }: { readonly ARTIFACTS_MAX_COUNT: number; readonly ARTIFACTS_MAX_BYTES: number } = await api();
-  if (ARTIFACTS_MAX_COUNT !== STATED_COUNT) throw new Error(`R103: the stated most artifacts is ${String(ARTIFACTS_MAX_COUNT)}, not the ${String(STATED_COUNT)} the README states`);
-  if (ARTIFACTS_MAX_BYTES !== STATED_BYTES) throw new Error(`R103: the stated most bytes is ${String(ARTIFACTS_MAX_BYTES)}, not the ${String(STATED_BYTES)} the README states`);
+  if (ARTIFACTS_MAX_COUNT !== STATED_COUNT) throw new Error(`R103: the stated most artifacts is ${String(ARTIFACTS_MAX_COUNT)}, not the ${String(STATED_COUNT)} the runs guide (docs/guide/runs.md) states`);
+  if (ARTIFACTS_MAX_BYTES !== STATED_BYTES) throw new Error(`R103: the stated most bytes is ${String(ARTIFACTS_MAX_BYTES)}, not the ${String(STATED_BYTES)} the runs guide (docs/guide/runs.md) states`);
 }
 
 /** A request naming `total` files: the fixture's, and small spec files, each present and readable, so nothing but the count can refuse it. */

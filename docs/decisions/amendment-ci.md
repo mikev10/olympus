@@ -103,3 +103,12 @@ is the amendment WORKFLOW.md expects between a unit and the next one.
 - **The maintainer's, outside the repository:** a monthly spend limit on the workspace that holds CI's key, set at the provider. It is the only bound here that pull-request code cannot change.
 - **Not verified here:** the job has not run with this check. The script was extracted from the workflow file as committed and run under `bash` with `pipefail`.
 - **Reverse:** restore the `grep` line and the two comments.
+
+### D-A-CI-12: the registry's shares may run for 25 minutes
+
+- **Problem:** #491. `registry entries (shard-2)` has a 15-minute limit and was cancelled at it on two of nine pushes to `v2` on 2026-12-21 (f7044727, 02bafb66). A cancelled share writes no report, so its entries count as not run and the gate check `typecheck, lint, test, conformance` fails. The release workflow refuses a tag whose commit's gate check is not `success`, so this could hold up `v5.0.0`. Rerunning the cancelled jobs passed both times.
+- **Measured:** in run 50951971493, shard-2's tests took 703 s, of which `test/registry/I5.test.ts` took about 665 s; the other three shares took 144 s, 146 s and 227 s.
+- **Chosen:** `timeout-minutes: 25` for the shares. Nothing else changes: the same files, the same shares, the same reports.
+- **Rejected for now:** moving files between shares, which cannot help while one file is 95% of the time; splitting I5's entries across two files and two shares, which would bring the slowest share down to about six minutes but changes how an entry is bound to the one file allowed to report it (`entryFileOf`, `report-binding.ts`, the I8 entry that refuses an entry outside its shard). That is the lasting fix, left on #491.
+- **Cost:** none while the shares pass; a hung share now takes ten minutes longer to fail.
+- **Reverse:** set the limit back to 15.
