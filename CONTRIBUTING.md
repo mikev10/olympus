@@ -258,7 +258,8 @@ type, so omitting one is a compile error.
   conformance package.
 - So does a change to what a coding agent or an editor runs or obeys here,
   `.claude/` (the skills that carry the review and merge steps among it),
-  `.mcp.json` and `.vscode/`, at any depth, and to the review runner
+  `.mcp.json`, `.vscode/`, `CLAUDE.md`, `AGENTS.md` and the other files the
+  line itself escalates, at any depth, and to the review runner
   (`scripts/run-external-review.ts` and `scripts/review-runner/`).
 - Every package change gets a changeset (`pnpm changeset`). Every package
   carries one version, and only `olympus-ai` is published: a release is the

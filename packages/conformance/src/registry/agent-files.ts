@@ -170,23 +170,53 @@ export const AGENT_FILES_ARE_PROTECTED_PATHS: LocalAssertion = runtime({
   },
 });
 
-/** The paths this repository's guard must hold, as the unit names them (R128): what steers a session here, and the review runner. */
+/**
+ * What this repository's guard must hold: every file the line escalates, each
+ * directory by itself (a link put in its place is listed with nothing after
+ * it), and the review runner. Then names `git diff --name-only` prints in
+ * quotes, since they hold a byte outside plain ASCII, spelled as git prints them.
+ */
 const GUARDED: readonly string[] = [
-  '.claude/skills/merge-unit/SKILL.md', '.claude/settings.json', 'packages/app/.claude/rules/inner.md',
-  '.mcp.json', '.vscode/tasks.json', 'scripts/run-external-review.ts', 'scripts/review-runner/codex.ts', 'scripts/review-runner/test/codex.test.ts',
-  'CLAUDE.md',
+  ...AGENT_FILES, ...AGENT_DIRECTORIES,
+  'scripts/run-external-review.ts', 'scripts/review-runner/codex.ts', 'scripts/review-runner/test/codex.test.ts', 'scripts/review-runner',
+  '".claude/rules/\\303\\251.md"', '".vscode/\\303\\251.json"', '".mcp.json\\303\\251/.mcp.json"', '"docs/\\303\\251/CLAUDE.md"', '"\\303\\251.code-workspace"',
+  '"scripts/review-runner/\\303\\251.ts"',
 ];
 
-/** Beside them, and guarded by nothing. */
-const UNGUARDED: readonly string[] = ['scripts/unit-status.ts', 'scripts/review-runner.md', 'docs/claude/notes.md', 'README.md', 'src/vscode/tasks.json'];
+/** Beside them, on paths no gate here has a reason to hold. */
+const UNGUARDED: readonly string[] = [...BESIDE, 'src/vscode/tasks.json', 'src/review-runner/codex.ts', 'src/mcp.json', 'src/NOTCLAUDE.md'];
+
+/**
+ * Why `grep -E` could read a line otherwise than `RegExp` does, or null. The
+ * workflow's matcher is the first and this entry's the second, so a pattern
+ * keeps to what both read alike: no group that starts `(?`, no letter or digit
+ * after a backslash, no backslash or class inside brackets, no lazy repeat, and
+ * no space at an end, which the workflow's `read` strips.
+ */
+function readTwoWays(line: string): string | null {
+  if (line !== line.trim()) return 'starts or ends with a space';
+  if (line.includes('(?')) return 'holds a (? group';
+  if (/\\[a-z0-9]/iu.test(line)) return 'holds a letter or a digit after a backslash';
+  if (/\[[^\]]*(?:\\|\[[:.=])/u.test(line)) return 'holds a backslash or a named class inside brackets';
+  if (/[*+?]\?/u.test(line)) return 'holds a lazy repeat';
+  return null;
+}
 
 export const REPOSITORY_GUARD_COVERS_AGENT_FILES: LocalAssertion = runtime({
   id: 'I3.repository-guard-covers-agent-files',
   title:
-    "this repository's protected-paths guard, read as its workflow reads .github/protected-paths.txt (one extended regular expression per line, blanks and # lines skipped, matched against a changed path), matches a change under .claude/ at any depth, to .mcp.json, under .vscode/, to scripts/run-external-review.ts and under scripts/review-runner/, so a pull request changing one fails without the gate-change label; a path beside them matches nothing",
+    "this repository's protected-paths patterns (.github/protected-paths.txt, one extended regular expression per line, matched against each path git names) match every file and directory I3.agent-files-are-protected-paths lists, at any depth and in any letter case, scripts/run-external-review.ts and everything under scripts/review-runner/, a directory replaced by a link, and a name git prints in quotes, so a pull request git reports as changing one fails without the gate-change label; a path beside them matches nothing, and a pattern grep -E and this entry could read differently is refused",
   run: async () => {
     const text = (await readFile(new URL('../../../../.github/protected-paths.txt', import.meta.url))).toString('utf8');
-    const patterns = text.split(/\r?\n/u).filter((line) => line !== '' && !line.startsWith('#')).map((line) => new RegExp(line, 'u'));
+    const lines = text.split('\n').filter((line) => line !== '' && !line.startsWith('#'));
+    for (const foreign of ['a(?=b)', '\\d', '[[:alpha:]]', '[\\d]', 'a+?', 'a\r', ' a']) {
+      if (readTwoWays(foreign) === null) throw new Error(`I3 control: ${JSON.stringify(foreign)} passes as a pattern both matchers read alike`);
+    }
+    for (const line of lines) {
+      const why = readTwoWays(line);
+      if (why !== null) throw new Error(`I3: the pattern ${JSON.stringify(line)} ${why}, so the workflow may not match what this entry shows it matching`);
+    }
+    const patterns = lines.map((line) => new RegExp(line, 'u'));
     if (patterns.length === 0) throw new Error('I3: .github/protected-paths.txt holds no pattern');
     const guarded = (path: string): boolean => patterns.some((p) => p.test(path));
     const missed = GUARDED.filter((p) => !guarded(p));
