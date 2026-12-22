@@ -1,3 +1,19 @@
+# External review of R11, codex, 2026-12-22
+
+The Codex family's review of R11, the learning loop, over the unit's bundle. The triage of this review and of the Gemini family's is `2026-12-22-R11-learning-loop-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-3 (gemini-4), codex-7 (gemini-10), codex-9 (gemini-9) and codex-11 (gemini-3) were raised by Gemini too; codex-1 shares its unreadable time with gemini-7, codex-5 its uncalled tasks with gemini-6, codex-6 its host names with gemini-2, and codex-10 its import scan with gemini-9. codex-2, codex-4 and codex-8 were raised by Codex alone.
+- **Date:** 2026-12-22
+- **Bundle:** `2026-12-22-R11-learning-loop-review-bundle.txt`, SHA-256 `60553ddb7a532db27d9139e1b1b31d2e629c6068fbf07c64b4e69b494c91759a`, base `1d149e2a` (`v2` as the unit started; the maintainer chose the unit's own range, D-R11-19), head `88e37158` (the unit branch). Every new file in full and every modified file as a function-context diff; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` excluded. Prompt: `2026-12-22-R11-learning-loop-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context and performed no external lookups, that a local file listing was blocked, and that it ran no tests. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 3 and 5 are answered by the numbered findings, item 2 says no new assertion is entirely tautological, item 4 is answered (codex-11, and no declaration-merging route found), item 6 names five mechanisms as sound, and item 7 calls the framing appropriate with one qualification: a denial's correlation is an association and not a cause.
+- **Citations:** line numbers are positions in the bundle's files, hints and not locations in the repository.
+
+---
+
 Prior context: none. External lookups: none. I reviewed the inline bundle; a local file-listing command was blocked. I did not execute tests.
 
 BASE: 1d149e2a  

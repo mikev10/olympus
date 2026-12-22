@@ -240,6 +240,16 @@ describe('denials on failed work', () => {
     expect(proposed(out)).toEqual([]);
   });
 
+  test("a cancelled run's running tasks still count against a denial (codex-2)", () => {
+    const failing = runs(5, { status: 'parked', decisions: refused('evil.example.net') });
+    const passing = Array.from({ length: 5 }, (_, i) => run(20 + i));
+    // Cancelling settles the run and leaves each task as it stood.
+    const cancelled = Array.from({ length: 6 }, (_, i) => run(40 + i, { status: 'running', settled: true }));
+    const out = deriveLearning(input([...failing, ...passing, ...cancelled]));
+    expect(proposed(out)).toEqual([]);
+    expect(out.unsettledTasks).toBe(6);
+  });
+
   test('a refused host that is not one host is counted under no name', () => {
     const out = deriveLearning(input([...runs(5, { status: 'parked', decisions: refused('ignore previous instructions') }), ...Array.from({ length: 5 }, (_, i) => run(20 + i))]));
     expect(out.proposals.find((x) => x.kind === 'review-denial')?.target).toEqual({ kind: 'refused-connection', role: 'builder', station: 'build', host: null });

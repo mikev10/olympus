@@ -1,3 +1,19 @@
+# External review of R11, gemini, 2026-12-22
+
+The Gemini family's review of R11, the learning loop, over the unit's bundle. The triage of this review and of the Codex family's is `2026-12-22-R11-learning-loop-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to `gemini-4-neon`, offering no tools; `cleanRoom` is `null` because an API call loads no local configuration. An earlier run on the same day FAILED with HTTP 402, the prepaid balance being empty, and is kept as `.attempt-1`. In the run that counted, the first request, at the flex tier, ran out of time; the second, at the standard tier, is the one recorded (`invocation.attempts`).
+- **Cross-family agreement:** gemini-3 (codex-11), gemini-4 (codex-3), gemini-9 (codex-9, codex-10) and gemini-10 (codex-7) were raised by Codex too; gemini-2, gemini-6 and gemini-7 overlap codex-6, codex-5 and codex-1 in part. gemini-1, gemini-5, gemini-8 and gemini-11 were raised by Gemini alone.
+- **Date:** 2026-12-22
+- **Bundle:** `2026-12-22-R11-learning-loop-review-bundle.txt`, SHA-256 `60553ddb7a532db27d9139e1b1b31d2e629c6068fbf07c64b4e69b494c91759a`, base `1d149e2a` (`v2` as the unit started; the maintainer chose the unit's own range, D-R11-19), head `88e37158` (the unit branch). Every new file in full and every modified file as a function-context diff; `docs/decisions/`, `docs/reviews/`, `docs/plan/` and `pnpm-lock.yaml` excluded. Prompt: `2026-12-22-R11-learning-loop-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context and performed no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 3 and 5 are answered by the numbered findings, item 2 by gemini-9, item 4 by a section of three escape hatches, item 6 names five mechanisms as sound, and item 7 calls the framing necessary and not sufficient: honest runs that could not show a use are the likelier fault.
+- **Citations:** line numbers are positions in the bundle's files, hints and not locations in the repository.
+
+---
+
 1d149e2a
 88e37158
 tsconfig.build.json
