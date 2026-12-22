@@ -1,6 +1,6 @@
 {
   "name": "olympus-ai",
-  "version": "5.0.0-rc.1",
+  "version": "5.0.0",
   "description": "Olympus: the command line, and the runtime host it talks to. Published as one package that carries both executables; version 4.5.16 is v1's last release, and v2 releases as 5.0.0",
   "license": "MIT",
   "type": "module",
