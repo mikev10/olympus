@@ -1,0 +1,649 @@
+BASE: a99a084c
+HEAD: be8ee1fd
+
+=== COMMITS ===
+be8ee1fd R95: mark done
+af39b399 R95: a scan makes its copy's directories its own, refuses a copy it cannot change, and removes its scratch whatever the modes
+11a5330c R95: the boundary, the reproduction on Linux, and the choices the entry left open
+
+=== CHANGED ===
+ .changeset/r95-scan-copy-modes.md           |  10 ++
+ docs/decisions/R95.md                       | 180 ++++++++++++++++++++++++++++
+ docs/decisions/README.md                    |   1 +
+ docs/plan/STATUS.md                         |   2 +-
+ packages/api/src/scan.ts                    | 118 ++++++++++++++++--
+ packages/api/test/scan-copy-refused.test.ts |  86 +++++++++++++
+ packages/api/test/scan.test.ts              |  45 ++++++-
+ 7 files changed, 428 insertions(+), 14 deletions(-)
+
+
+===== .changeset/r95-scan-copy-modes.md =====
+---
+"@olympus-ai/api": patch
+---
+
+R95: a security scan makes every directory of its copy of the tree the
+runtime's to change before it moves anything in it, so a directory the tree
+holds read-only no longer ends the scan on a raw `EACCES`. A change to the
+copy the file system still refuses is a refusal naming the path, and the
+scratch directory is removed whatever the modes inside it; one that cannot be
+removed is an error naming it.
+
+===== packages/api/src/scan.ts =====
+diff --git a/packages/api/src/scan.ts b/packages/api/src/scan.ts
+index 6eeae823..35c930f9 100644
+--- a/packages/api/src/scan.ts
++++ b/packages/api/src/scan.ts
+@@ -5,7 +5,7 @@
+  * `verify`, and records the egress it returns.
+  */
+ import { constants } from 'node:fs';
+-import { cp, lstat, mkdir, open, readdir, readlink, rename, rm, writeFile } from 'node:fs/promises';
++import { chmod, cp, lstat, mkdir, open, readdir, readlink, rename, rm, writeFile } from 'node:fs/promises';
+ import { dirname, extname, join, relative, sep } from 'node:path';
+ import { namesSourceInterpreter, SCAN_SET_ASIDE_DIR, SOURCE_EXTENSIONS, type ScannedSecret, type SecurityScanner } from '@olympus-ai/adapters';
+ import type { CheckResult, Finding, SecurityCheckSpec } from '@olympus-ai/integrity';
+@@ -49,8 +49,91 @@ export type ScanOutcome =
+ function describe(error: unknown): string {
+   if (error instanceof Error) return error.message;
+   return typeof error === 'string' ? error : 'unknown error';
+ }
+ 
++/** An error's code where the file system gave one, which names no path of the host's, or else its message. */
++function codeOf(error: unknown): string {
++  if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') return error.code;
++  return describe(error);
++}
++
++/**
++ * A change to the copy that the file system refused (R95, #376): the path
++ * in the copy, from its root, and why. A scan returns it as a refusal and
++ * never throws it: a copy that could not be changed was not scanned as it
++ * must be (I5).
++ */
++class CopyRefused extends Error {
++  readonly reason: string;
++  constructor(tree: string, path: string, error: unknown) {
++    const name = relative(tree, path).split(sep).join('/');
++    const reason = `its copy of the tree could not be changed at ${name === '' ? '.' : name}: ${codeOf(error)}`;
++    super(reason);
++    this.reason = reason;
++  }
++}
++
++/** Makes one change to the copy at `tree`, at `path`, or throws `CopyRefused` naming it. */
++async function changing<T>(tree: string, path: string, change: () => Promise<T>): Promise<T> {
++  try {
++    return await change();
++  } catch (error) {
++    throw new CopyRefused(tree, path, error);
++  }
++}
++
++/** The owner's read, write and search bits, which a rename, a write and an unlink in a directory need. */
++const OWNED = 0o700;
++
++/**
++ * Gives the owner read, write and search on every directory under `root`,
++ * itself included, never following a link (R95, D-R95-02). `fs.cp` gives
++ * a directory of the copy the mode of the tree's own, so a directory the
++ * tree holds read-only is read-only in the copy, and the runtime could not
++ * set aside, move, or write anything in it, nor remove it after. A file's
++ * mode is left: a rename or an unlink is governed by its directory's. The
++ * scanner reads the copy through a read-only mount, so the bit changes
++ * nothing it sees. With `strict`, a directory whose mode cannot be set is
++ * `CopyRefused`; without it, it is passed over, for a removal to report.
++ */
++async function ownDirectories(root: string, strict: boolean): Promise<void> {
++  const visit = async (dir: string): Promise<void> => {
++    const { mode } = await lstat(dir);
++    if ((mode & OWNED) !== OWNED) {
++      try {
++        await changing(root, dir, () => chmod(dir, (mode & 0o7777) | OWNED));
++      } catch (error) {
++        if (strict) throw error;
++        return;
++      }
++    }
++    for (const entry of await readdir(dir, { withFileTypes: true })) if (entry.isDirectory()) await visit(join(dir, entry.name));
++  };
++  await visit(root);
++}
++
++/**
++ * Removes a scan's scratch directory whatever the modes inside it (R95): a
++ * removal refused is tried again once every directory under it is the
++ * runtime's to change. One still refused is thrown, naming the directory: a
++ * removal that fails is not silent, and the scan has no outcome to return
++ * in its place.
++ */
++async function removeScratch(dir: string): Promise<void> {
++  try {
++    await rm(dir, { recursive: true, force: true });
++    return;
++  } catch {
++    // A directory under it the runtime cannot change, such as one an earlier scan copied read-only: made the runtime's below.
++  }
++  try {
++    await ownDirectories(dir, false);
++    await rm(dir, { recursive: true, force: true });
++  } catch (error) {
++    throw new Error(`scan: the scratch directory ${dir} could not be removed: ${codeOf(error)}`, { cause: error });
++  }
++}
++
+ /** What an entry the scanner would read as its own configuration is renamed to in the copy. */
+ export const SET_ASIDE_SUFFIX = '.scan-set-aside';
+ 
+@@ -57,42 +140,43 @@ export const SET_ASIDE_SUFFIX = '.scan-set-aside';
+ /**
+  * Renames every entry under `root` whose base name is one of `names`, at any
+  * depth, to that name with `SET_ASIDE_SUFFIX`, so the scanner never reads it
+  * as configuration and still scans its bytes (codex-1). A link is renamed,
+  * never followed. Returns the first entry whose new name the tree already
+  * holds, which the caller refuses: there is no safe name to guess (I5).
+  */
+ async function setAsideNamed(root: string, names: readonly string[]): Promise<string | undefined> {
+   if (names.length === 0) return undefined;
+   // By lower case: on a host whose filesystem folds case, a scanner in a container reads `.GITLEAKSIGNORE` as its own (gemini-5).
+   const wanted = new Set(names.map((name) => name.toLowerCase()));
+   const visit = async (dir: string): Promise<string | undefined> => {
+     const entries = await readdir(dir, { withFileTypes: true });
+     const present = new Set(entries.map((e) => e.name.toLowerCase()));
+     for (const entry of entries) {
+       let path = join(dir, entry.name);
+       if (wanted.has(entry.name.toLowerCase())) {
+         if (present.has(`${entry.name}${SET_ASIDE_SUFFIX}`.toLowerCase())) return path;
+-        await rename(path, `${path}${SET_ASIDE_SUFFIX}`);
++        const from = path;
++        await changing(root, from, () => rename(from, `${from}${SET_ASIDE_SUFFIX}`));
+         path = `${path}${SET_ASIDE_SUFFIX}`;
+       }
+       if (entry.isDirectory()) {
+         const clash = await visit(path);
+         if (clash !== undefined) return clash;
+       }
+     }
+     return undefined;
+   };
+   return visit(root);
+ }
+ 
+ /**
+  * A copy of `tree` without the dependency trees the runtime's install put
+  * there (D-R36b-10). The install first removes every tree of those names the
+  * base or a task left, at any depth, then puts its own in (`installInto`), and
+  * a task's writes to one are escalated and never carried into the tree the
+  * checks judge (D-R15-05); so what `installed` names is the install's, never
+  * the change's. Scanning it scanned tens of thousands of files no change wrote,
+  * past the check's wall clock. Only the paths named are left out: a file or
+  * directory the install did not make is copied whatever it is called. A link
+  * is copied as a link.
+  */
+@@ -231,39 +315,40 @@ const numbered = (index: number): string => String(index).padStart(6, '0');
+ /**
+  * Cuts the file at `name` in the copy at `tree` into windows of `read`
+  * bytes, each a newline and the next `read - 1` bytes of the file, named
+  * after it and laid beside it (R94, D-R94-03). A window is one read of the
+  * scanner, and its first byte is no type's. The file stays, so what the
+  * scanner's own reads of it find is not lost at a window's edge. An empty
+  * file is one window.
+  * Returns each window's name with the newlines of the file before it.
+  */
+ async function windowsOf(tree: string, name: string, read: number): Promise<Array<readonly [string, number]>> {
+   const from = join(tree, ...name.split('/'));
+   const windows: Array<readonly [string, number]> = [];
+   const file = await open(from, 'r');
+   try {
+     const buffer = Buffer.alloc(read - 1);
+     let newlines = 0;
+     for (;;) {
+       let filled = 0;
+       for (;;) {
+         const { bytesRead } = await file.read(buffer, filled, buffer.length - filled, null);
+         if (bytesRead === 0) break;
+         filled += bytesRead;
+         if (filled === buffer.length) break;
+       }
+       if (filled === 0 && windows.length > 0) break;
+       const window = `${name}.${numbered(windows.length)}`;
+       const bytes = buffer.subarray(0, filled);
+-      await writeFile(join(tree, ...window.split('/')), Buffer.concat([Buffer.from('\n'), bytes]), { flag: 'wx' });
++      const to = join(tree, ...window.split('/'));
++      await changing(tree, to, () => writeFile(to, Buffer.concat([Buffer.from('\n'), bytes]), { flag: 'wx' }));
+       windows.push([window, newlines]);
+       newlines += bytes.reduce((count, byte) => count + (byte === 0x0a ? 1 : 0), 0);
+       if (filled < buffer.length) break;
+     }
+   } finally {
+     await file.close();
+   }
+   return windows;
+ }
+ 
+ /** A scanner as a refusal names it: its kind, and its image's name without the digest. */
+@@ -397,99 +482,100 @@ function provedAt(findings: readonly Finding[], proof: Proof, tails: ReadonlyMap
+ /**
+  * Proves a secret scanner at every path the copy holds, before the copy is
+  * scanned (R85, D-R85-03, D-R85-04). The proof is a tree of the runtime's
+  * own: the secret at the path of every file in the copy, beside the files
+  * R80 and R83 seed. It is scanned first under the scanner's default rules.
+  * A path that does not report the secret there is one those rules' own
+  * allowlist hides, such as `go.sum`, a lockfile, or anything under
+  * `node_modules/`, and the file is moved in the copy to a numbered name
+  * under `SCAN_SET_ASIDE_DIR`, so its bytes are scanned. The proof is then
+  * laid for the copy as it stands and scanned under the pinned rules. A path
+  * that does not report the secret now is one the rules hide, a set-aside
+  * name included, and the scan is refused naming the file: a scan that read
+  * part of the tree cannot show the rest holds no secret (I5).
+  *
+  * The proof at each path is the file's own bytes with the secret after
+  * them, so a file the scanner stops reading for its bytes does not report
+  * it (R94, D-R94-02). The scanner's type check does not read the rules, so
+  * each such file is among those the default rules' proof moved aside; one
+  * the pinned rules' proof does not reach is cut into windows the scanner
+  * reads (`windowsOf`) and proved again, and a window still not read is
+  * refused naming the file. A link's target text, which git stores as its
+  * content and the scanner never reads, is written first as a file of the
+  * runtime's naming, and proved and scanned as any file is.
+  *
+  * Returns the refusal, or every file the runtime named, by the name each
+  * now has, with where it came from.
+  */
+ async function proveEveryPath(runs: Runs, options: Pick<ScanOptions, 'scratch' | 'scanner'>, proof: Proof, rules: string): Promise<{ readonly refused: string } | { readonly placed: ReadonlyMap<string, Placed> }> {
+   const { scratch, scanner } = options;
+   const at = (path: string): string => join(scratch.tree, ...path.split('/'));
+   const probe = async (name: string, paths: readonly string[], under: string): Promise<{ readonly refused: string } | { readonly findings: Finding[]; readonly proved: Set<string> }> => {
+     const root = join(scratch.dir, name);
+     const tails = await layProof(root, proof.files, paths.map((path) => [path, at(path)] as const), proof.text);
+     const ran = await runs.run(root, under);
+     if (!ran.ok) return { refused: ran.reason };
+     const findings = reported(scanner, ran.exec);
+     return findings === null ? { refused: `${named(scanner)} wrote no whole report over the runtime's proof (exit ${String(ran.exec.exitCode)}), so nothing shows what it can find` } : { findings, proved: provedAt(findings, proof, tails) };
+   };
+   const placed = new Map<string, Placed>();
+   // The copy holds a link as a link, which the scanner does not read; its target text is written beside it (R94).
+   const links = (await entriesOf(scratch.tree)).filter((entry) => entry.link);
+   for (const [index, link] of links.entries()) {
+     const name = `${SCAN_SET_ASIDE_DIR}/link-${numbered(index)}`;
+-    await mkdir(at(SCAN_SET_ASIDE_DIR), { recursive: true });
+-    await writeFile(at(name), await readlink(at(link.path), { encoding: 'buffer' }), { flag: 'wx' });
++    await changing(scratch.tree, at(SCAN_SET_ASIDE_DIR), () => mkdir(at(SCAN_SET_ASIDE_DIR), { recursive: true }));
++    const text = await readlink(at(link.path), { encoding: 'buffer' });
++    await changing(scratch.tree, at(name), () => writeFile(at(name), text, { flag: 'wx' }));
+     placed.set(name, { path: link.path, lines: 0, window: false });
+   }
+   let held = (await entriesOf(scratch.tree)).filter((entry) => !entry.link).map((entry) => entry.path);
+   const first = scanner.defaultConfig ?? rules;
+   let last = await probe('proof-default', held, first);
+   if ('refused' in last) return last;
+   const proved = last.proved;
+   const hidden = held.filter((path) => !proved.has(path));
+   const moved: string[] = [];
+   for (const [index, path] of hidden.entries()) {
+     const name = `${SCAN_SET_ASIDE_DIR}/${numbered(index)}`;
+-    await mkdir(at(SCAN_SET_ASIDE_DIR), { recursive: true });
+-    await rename(at(path), at(name));
++    await changing(scratch.tree, at(SCAN_SET_ASIDE_DIR), () => mkdir(at(SCAN_SET_ASIDE_DIR), { recursive: true }));
++    await changing(scratch.tree, at(path), () => rename(at(path), at(name)));
+     placed.set(name, placed.get(path) ?? { path, lines: 0, window: false });
+     placed.delete(path);
+     moved.push(name);
+   }
+   if (hidden.length > 0 || rules !== first) {
+     const gone = new Set(hidden);
+     held = [...held.filter((path) => !gone.has(path)), ...moved];
+     last = await probe('proof-pinned', held, rules);
+     if ('refused' in last) return last;
+     // A moved file this proof did not reach is hidden by the pinned rules or not read for its bytes; in windows the second ends (D-R94-03).
+     const reached = last.proved;
+     const unread = moved.filter((name) => !reached.has(name));
+     if (unread.length > 0) {
+       const cut = new Set(unread);
+       held = held.filter((path) => !cut.has(path));
+       for (const name of unread) {
+         // The file stays and is scanned as the scanner reads it; its windows are proved in its place.
+         const own = placed.get(name) ?? { path: name, lines: 0, window: false };
+         for (const [window, before] of await windowsOf(scratch.tree, name, proof.read)) {
+           // A window's first line is the runtime's newline, so its line n is the file's line n - 1 past the newlines before it.
+           placed.set(window, { path: own.path, lines: own.lines + before - 1, window: true });
+           held.push(window);
+         }
+       }
+       last = await probe('proof-windows', held, rules);
+       if ('refused' in last) return last;
+     }
+   }
+   const unable = unableToFind(scanner, last.findings);
+   if (unable !== undefined) return { refused: unable };
+   const shown = last.proved;
+   const own = (path: string): string => placed.get(path)?.path ?? path;
+   const unproved = [...new Set(held.filter((path) => !shown.has(path)).map(own))].sort();
+   if (unproved.length > 0) {
+     const count = new Set(held.map(own)).size;
+     return { refused: `${named(scanner)} did not report the secret the runtime put at ${String(unproved.length)} of the ${String(count)} paths the tree holds, ${unproved[0] ?? ''} among them; a path its rules allow hides each, or the scanner does not read its bytes, and a scan that read part of the tree cannot show the rest holds none` };
+   }
+   return { placed };
+ }
+ 
+ /** A check's result from the runs that made it: the first run's start, the last run's exit, and every run's time and stderr. */
+@@ -608,102 +694,107 @@ async function renamed(scanner: SecurityScanner, tree: string, moves: ReadonlyAr
+ /**
+  * Runs the check's scanner over a copy of `tree` with every file the scanner
+  * reads from a tree whatever it is told set aside under another name, its
+  * bytes still scanned (D-R17-03, D-R17-07), with the locked rules on a
+  * second read-only mount, in the image the check pins, with no egress. Its
+  * stdout carries what it found, a secret's value included, so the result
+  * keeps the runtime's rendering of the findings in its place and the
+  * scanner's own output is never returned (D-R17-02). An exit outside the
+  * scanner's completed codes, or a report it cannot parse, is findings
+  * `null`: never an empty list (I5).
+  *
+  * A scan that could find nothing is refused, never read as clean (R80), and
+  * so is one that read part of the tree (R83). Each is held to what the tree
+  * holds (R85). A secret scanner is proved at the path, and over the bytes,
+  * of every file before the copy is scanned (`proveEveryPath`), and a
+  * finding at a file it moved aside, cut into windows, or wrote for a link
+  * is reported at the file's or the link's own path and line (R94). A static-analysis scanner that
+  * declares `coverage` runs its language rules and its text rules as two
+  * scans, and every source file must be in the first one's account of what
+  * it scanned. For that scan each source file whose own name the language
+  * rules do not parse, such as `.mts`, is given one they do, and what they
+  * report is read at the file's own path (R93). Source is named by the file
+  * (`sourceIn`).
+  */
+ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
+   const { scratch, check, scanner } = options;
+   const rules = check.config ?? scanner.defaultConfig;
+   // Admission refuses a check with no rules for a scanner that has none of its own.
+   if (rules === null) throw new Error(`scan: ${check.kind} check ${check.id} pins no rules, and its scanner has none of its own`);
+-  await rm(scratch.dir, { recursive: true, force: true });
++  await removeScratch(scratch.dir);
+   await mkdir(scratch.config, { recursive: true });
+   const runs = new Runs(options);
+   try {
+     await copyScanned(options.tree, scratch.tree, options.installed);
++    // Before anything in the copy is moved: a directory the tree holds read-only is copied read-only (R95).
++    await ownDirectories(scratch.tree, true);
+     const clash = await setAsideNamed(scratch.tree, scanner.inTreeConfig);
+     if (clash !== undefined) {
+       const name = relative(scratch.tree, clash).replace(/\\/g, '/');
+       return runs.refuse(`its copy of the tree could not set ${name} aside: the tree already holds ${name}${SET_ASIDE_SUFFIX}`);
+     }
+     const { proof } = scanner;
+     const held = proof === null ? undefined : await rootClash(scratch.tree, [...proof.files, SCAN_SET_ASIDE_DIR]);
+     if (held !== undefined) return runs.refuse(`its copy of the tree could not hold the runtime's ${held}: the tree already holds one`);
+     // After the tree's own were set aside, so each is the only file of its name the scanner reads.
+-    for (const own of scanner.ownInTree) await writeFile(join(scratch.tree, own.name), own.text, { flag: 'wx' });
++    for (const file of scanner.ownInTree) await changing(scratch.tree, join(scratch.tree, file.name), () => writeFile(join(scratch.tree, file.name), file.text, { flag: 'wx' }));
+     // Before anything of the runtime's is moved in the copy: source is the tree's.
+     const source = scanner.scanned === null ? [] : await sourceIn(scratch.tree);
+     let placed: ReadonlyMap<string, Placed> = new Map();
+     if (proof !== null) {
+       const proved = await proveEveryPath(runs, options, proof, rules);
+       if ('refused' in proved) return runs.refuse(proved.refused);
+       ({ placed } = proved);
+     }
+ 
+     const parts = scanner.coverage === null ? { language: rules, text: null } : scanner.coverage.split(rules);
+     if (parts === undefined) return runs.refuse(`${named(scanner)}'s rules could not be read as the rules that parse a language and the rules that read text`);
+     const ran: Array<Extract<Ran, { ok: true }>> = [];
+     const lists: Array<ReadonlySet<string>> = [];
+     let findings: Finding[] | null = [];
+     // Rules of neither kind go to the scanner as they are: what it does with none is its own to say (R47).
+     const each = parts.language === null && parts.text === null ? [rules, null] : [parts.language, parts.text];
+     for (const [index, part] of each.entries()) {
+       if (part === null) {
+         lists.push(new Set());
+         continue;
+       }
+       // The language rules read each source file under a name they parse, and the text rules under its own (D-R93-02).
+       let given: Given = new Map();
+       if (index === 0 && scanner.coverage !== null && scanner.scanned !== null) {
+         const naming = await nameForLanguage(scanner, scratch.tree, source, scanner.coverage.parsedAs);
+         if ('refused' in naming) return runs.refuse(naming.refused);
+         ({ given } = naming);
+       }
+       const pass = await runs.run(scratch.tree, part);
+       if (!pass.ok) return runs.refuse(pass.reason);
+       ran.push(pass);
+       // After the language rules' scan the copy's names are the tree's again, for the text rules and for every report.
+       if (given.size > 0) {
+         const back = await renamed(scanner, scratch.tree, [...given]);
+         if (back !== undefined) return runs.refuse(back.refused);
+       }
+       const mapped = (path: string): string => given.get(path) ?? path;
+       const found = reported(scanner, pass.exec);
+       // A part with no whole report leaves the scan with none.
+       if (found === null) return { ok: true, result: resultOf(check, ran, null), egress: runs.egress };
+       findings = [...findings, ...found.map((f) => (mapped(f.location.path) === f.location.path ? f : { ...f, location: { ...f.location, path: mapped(f.location.path) } }))];
+       if (scanner.scanned === null) continue;
+       const scanned = scanner.scanned(pass.exec.stdout);
+       if (scanned === undefined) return runs.refuse(`${named(scanner)} wrote a report that does not say which files it scanned`);
+       lists.push(new Set(scanned.map(mapped)));
+     }
+     if (scanner.scanned !== null) {
+       const unable = uncovered(scanner, source, lists[0] ?? new Set(), lists[1] ?? new Set());
+       if (unable !== undefined) return runs.refuse(unable);
+     }
+     const mapped = ownFindings(findings, placed);
+     return { ok: true, result: resultOf(check, ran, mapped), egress: runs.egress };
++  } catch (error) {
++    if (error instanceof CopyRefused) return runs.refuse(error.reason);
++    throw error;
+   } finally {
+-    await rm(scratch.dir, { recursive: true, force: true });
++    await removeScratch(scratch.dir);
+   }
+ }
+ 
+ /** The one file a name scan's tree holds beside the scanner's own: the paths it was given, one to a line. */
+@@ -717,48 +808,51 @@ export type NameScanOutcome =
+ /**
+  * Runs the check's scanner over `paths` as the content of one file, with the
+  * check's rules, image, and arguments (R41, A-R41-01). A scanner reads what
+  * a file holds and not what it is called, so a credential used as a file's
+  * name is found only this way. What comes back is each secret's value, for
+  * the caller to replace in what it records, and nothing of it is stored
+  * here.
+  *
+  * It is held to what `scanTree` is (R80, R83, R85): the scanner is proved at
+  * the names file's own path and at every file the runtime seeds before the
+  * names are scanned, and a report that does not find the proof at each is a
+  * scan that could find nothing there, refused and never read as clean names.
+  * The tree it scans holds no seed. A scanner that does not report what it
+  * matched, an exit outside its completed codes, and a report it cannot read
+  * are each a scan that did not run (I5).
+  */
+ export async function scanNames(options: Omit<ScanOptions, 'tree' | 'installed'> & { readonly paths: readonly string[] }): Promise<NameScanOutcome> {
+   const { scratch, check, scanner } = options;
+   const read = scanner.secrets === undefined ? undefined : (stdout: string) => scanner.secrets?.(stdout);
+   if (read === undefined) {
+     return { ok: false, at: 'provision', reason: `the scanner of ${check.kind} check ${check.id} does not report what it matched, so a path that names a secret could not be redacted` };
+   }
+   const rules = check.config ?? scanner.defaultConfig;
+   // Admission refuses a check with no rules for a scanner that has none of its own.
+   if (rules === null) throw new Error(`scan: ${check.kind} check ${check.id} pins no rules, and its scanner has none of its own`);
+-  await rm(scratch.dir, { recursive: true, force: true });
++  await removeScratch(scratch.dir);
+   await mkdir(scratch.config, { recursive: true });
+   const runs = new Runs(options);
+   try {
+     await mkdir(scratch.tree, { recursive: true });
+     await writeFile(join(scratch.tree, NAMES_FILE), `${options.paths.join('\n')}\n`, { flag: 'wx' });
+     for (const own of scanner.ownInTree) await writeFile(join(scratch.tree, own.name), own.text, { flag: 'wx' });
+     const { proof } = scanner;
+     // As the tree scan is proved, so one configuration is refused by both or by neither (D-R83-02).
+     if (proof !== null) {
+       const proved = await proveEveryPath(runs, options, proof, rules);
+       if ('refused' in proved) return runs.refuse(proved.refused);
+     }
+     const pass = await runs.run(scratch.tree, rules);
+     if (!pass.ok) return runs.refuse(pass.reason);
+     const completed = scanner.completed.includes(pass.exec.exitCode);
+     const secrets = completed && scanner.parse(pass.exec.stdout) !== undefined ? read(pass.exec.stdout) : undefined;
+     if (secrets === undefined) return runs.refuse('the scanner wrote no report of the changed paths the runtime could read');
+     return { ok: true, secrets, egress: runs.egress };
++  } catch (error) {
++    if (error instanceof CopyRefused) return runs.refuse(error.reason);
++    throw error;
+   } finally {
+-    await rm(scratch.dir, { recursive: true, force: true });
++    await removeScratch(scratch.dir);
+   }
+ }
+
+===== packages/api/test/scan-copy-refused.test.ts =====
+/**
+ * A scan's copy of the tree that the file system will not let the runtime
+ * change is a refusal naming the path, and the scratch directory is still
+ * removed (R95, #376). A directory whose mode the runtime cannot set needs a
+ * second user to make; here `chmod` and `rm` are refused for the paths a test
+ * names, in a file of its own so no other test's file calls are touched.
+ */
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import type * as FsPromises from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
+import { STAND_IN_SECRET_SCANNER } from '@olympus-ai/adapters';
+import type { SecurityCheckSpec } from '@olympus-ai/integrity';
+import { StubSandboxProvider } from '@olympus-ai/sandbox';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { scanTree } from '../src/index.js';
+
+/** What the mocked calls refuse: each a predicate over the path, refused while it holds. */
+const refuse: { chmod: ((path: string) => boolean) | null; rm: ((path: string) => boolean) | null } = { chmod: null, rm: null };
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof FsPromises>();
+  const refused = (call: string, path: string): Error => Object.assign(new Error(`EPERM: operation not permitted, ${call} '${path}'`), { code: 'EPERM' });
+  return {
+    ...real,
+    chmod: async (path: string, mode: number) => {
+      if (refuse.chmod?.(path) === true) throw refused('chmod', path);
+      return real.chmod(path, mode);
+    },
+    rm: async (path: string, options?: Parameters<typeof real.rm>[1]) => {
+      if (refuse.rm?.(path) === true) throw refused('rm', path);
+      return real.rm(path, options);
+    },
+  };
+});
+
+const MODES_GOVERN = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'scan-refused-'));
+});
+afterEach(async () => {
+  refuse.chmod = null;
+  refuse.rm = null;
+  await chmod(join(root, 'tree', 'locked'), 0o755).catch(() => undefined);
+  await rm(root, { recursive: true, force: true });
+});
+
+async function scanLocked(): Promise<Awaited<ReturnType<typeof scanTree>>> {
+  const tree = join(root, 'tree');
+  await mkdir(join(tree, 'locked'), { recursive: true });
+  await writeFile(join(tree, 'locked', '.gitleaksignore'), 'nothing\n');
+  await writeFile(join(tree, 'a.txt'), 'x\n');
+  await chmod(join(tree, 'locked'), 0o555);
+  const scanner = STAND_IN_SECRET_SCANNER;
+  const check: SecurityCheckSpec = { id: scanner.kind, kind: scanner.kind, image: scanner.image, config: null, required: true, timeoutMs: 60_000 };
+  const scratch = join(root, 'scratch');
+  return scanTree({
+    sandbox: new StubSandboxProvider(), tree, scratch: { dir: scratch, tree: join(scratch, 'tree'), config: join(scratch, 'config') },
+    check, scanner, limits: null, user: { uid: 1000, gid: 1000 }, installed: [],
+  });
+}
+
+const inCopy = (path: string): boolean => path.endsWith(`${sep}scratch${sep}tree${sep}locked`);
+
+test.skipIf(!MODES_GOVERN)('a directory of the copy whose mode the runtime cannot set is a refusal naming it, before any sandbox, and the scratch directory is removed', async () => {
+  let refusals = 0;
+  // Refused once: what removes the scratch directory makes it its own again.
+  refuse.chmod = (path) => inCopy(path) && (refusals += 1) === 1;
+  const outcome = await scanLocked();
+  expect(outcome).toMatchObject({ ok: false, at: 'provision' });
+  if (!outcome.ok) {
+    expect(outcome.reason).toBe('its copy of the tree could not be changed at locked: EPERM');
+    expect(outcome.reason).not.toContain(root);
+  }
+  expect(await readdir(root)).toEqual(['tree']);
+});
+
+test.skipIf(!MODES_GOVERN)('a scratch directory that cannot be removed is an error naming it, never silent', async () => {
+  const scratch = join(root, 'scratch');
+  // Once the copy is made: the removal in the scan's `finally` is the one refused.
+  refuse.rm = (path) => path === scratch && existsSync(join(scratch, 'tree'));
+  await expect(scanLocked()).rejects.toThrow(`scan: the scratch directory ${scratch} could not be removed: EPERM`);
+});
+
+===== packages/api/test/scan.test.ts =====
+diff --git a/packages/api/test/scan.test.ts b/packages/api/test/scan.test.ts
+index 30837acf..6b435398 100644
+--- a/packages/api/test/scan.test.ts
++++ b/packages/api/test/scan.test.ts
+@@ -1,10 +1,10 @@
+ /**
+  * What a security check's copy of the tree holds (R36b, D-R36b-10). A check
+  * runs over the runtime's install of the lockfile, and a task's writes to a
+  * dependency tree are escalated and never carried into the tree the checks
+  * judge (D-R15-05), so a dependency tree is the install's, never the change's.
+  */
+-import { chmod, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
++import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import { SCAN_PROOF_DIR, SCAN_PROOF_FILE, SCAN_PROOF_FILES, SCAN_SET_ASIDE_DIR, STAND_IN_SECRET_SCANNER, STAND_IN_STATIC_ANALYSIS_SCANNER, type SecurityScanner } from '@olympus-ai/adapters';
+@@ -592,3 +592,46 @@ test("a finding on a window's leading newline is reported at a line of the file"
+   if (!outcome.ok) throw new Error(outcome.reason);
+   expect(outcome.result.findings?.map((f) => `${f.location.path}:${String(f.location.line)}`)).toEqual(['z.dat:1']);
+ });
++
++// R95, #376: a directory's mode governs a rename and an unlink in it on Linux, and no mode refuses root, so these run where it does.
++const MODES_GOVERN = process.platform !== 'win32' && process.getuid?.() !== 0;
++
++/** Makes each of `dirs` under `tree` mode `mode`, deepest first. */
++async function modes(tree: string, dirs: readonly string[], mode: number): Promise<void> {
++  for (const dir of [...dirs].reverse()) await chmod(join(tree, ...dir.split('/')), mode);
++}
++
++test.skipIf(!MODES_GOVERN)('a directory the tree holds read-only is set aside in, moved from and removed in the copy, and the tree keeps its mode', async () => {
++  const tree = join(root, 'tree');
++  const dirs = ['locked', 'locked/node_modules', 'locked/node_modules/pkg'];
++  await mkdir(join(tree, 'locked', 'node_modules', 'pkg'), { recursive: true });
++  // The scanner's in-tree file is set aside by a rename, and a file its default rules hide is moved by one (R85).
++  await writeFile(join(tree, 'locked', '.gitleaksignore'), 'nothing\n');
++  await writeFile(join(tree, 'locked', 'node_modules', 'pkg', 'index.js'), `const t = '${SECRET}';\n`);
++  await modes(tree, dirs, 0o555);
++  try {
++    const { outcome } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
++    if (!outcome.ok) throw new Error(outcome.reason);
++    expect(outcome.result.findings?.map((f) => f.location.path)).toEqual(['locked/node_modules/pkg/index.js']);
++    // The scratch directory is gone, and the person's tree is as it was.
++    expect(await readdir(root)).toEqual(['tree']);
++    expect((await stat(join(tree, 'locked'))).mode & 0o777).toBe(0o555);
++  } finally {
++    await chmod(join(tree, 'locked'), 0o755);
++    await modes(tree, dirs.slice(1), 0o755);
++  }
++});
++
++test.skipIf(!MODES_GOVERN)('a scratch directory an earlier scan left with a read-only directory in it is removed, and the scan runs', async () => {
++  const left = join(root, 'scratch', 'tree', 'locked');
++  await mkdir(left, { recursive: true });
++  await writeFile(join(left, 'a.txt'), 'x\n');
++  await chmod(left, 0o555);
++  try {
++    const { outcome } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
++    if (!outcome.ok) throw new Error(outcome.reason);
++    expect(await readdir(root)).toEqual(['tree']);
++  } finally {
++    await chmod(left, 0o755).catch(() => undefined);
++  }
++});
+
+=== BUNDLE END === c7e08a73c0666cf6d1e723c99bfa500d

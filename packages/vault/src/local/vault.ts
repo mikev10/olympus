@@ -147,6 +147,8 @@ const DEPLOYMENT_ID = /^[1-9][0-9]{0,18}$/;
  */
 export const STORED_ENVIRONMENT = /^[A-Za-z0-9._:/-]{1,100}$/u;
 const isEnvironment = (value: unknown): boolean => typeof value === 'string' && STORED_ENVIRONMENT.test(value);
+/** Who posted a deployment status, as the kind's schema admits one (R111): core's `PRODUCER_CLASS`, written out, and held equal by a test. */
+export const STORED_PRODUCER = /^(?:app|user):[A-Za-z0-9](?:[A-Za-z0-9-]{0,98}[A-Za-z0-9])?$/u;
 
 /** A plan's environment entry: `{ deploy }` and nothing else. */
 function isDeployRef(value: unknown): boolean {
@@ -172,7 +174,8 @@ function signalProblem(signal: Record<string, unknown>): string | undefined {
       return undefined;
     case 'deploy':
       return typeof signal.deployment === 'string' && DEPLOYMENT_ID.test(signal.deployment) && DEPLOY_STATES.has(signal.state) && isEnvironment(signal.environment)
-        ? undefined : 'a deploy signal names its deployment, its state and its environment';
+        && typeof signal.producer === 'string' && STORED_PRODUCER.test(signal.producer)
+        ? undefined : 'a deploy signal names its deployment, its state, its environment and its producer';
     case 'plan-signal': {
       const status = signal.status;
       if ((signal.role !== 'works' && signal.role !== 'regressed') || (status !== 'working' && status !== 'regressed' && status !== 'missing')) return 'a plan signal names its role and status';
@@ -543,6 +546,9 @@ const DECIDERS: Readonly<Record<DecisionCause['cause'], readonly string[]>> = {
   'draft-floor-applied': ['line'],
   'record-drift': ['nightly'],
   'observation-closed': ['observe'],
+  'preview-opened': ['preview'],
+  'preview-closed': ['preview'],
+  'preview-refused': ['preview'],
 };
 
 function isNullableString(r: Record<string, unknown>, key: string): boolean {
@@ -574,7 +580,9 @@ function decisionProblem(d: unknown): string | undefined {
 /** A security check's finding as the runtime fingerprinted it: the base set every later finding is judged against, so a malformed one is refused (R17). */
 function isFinding(f: unknown): boolean {
   return isRecord(f) && hasString(f, 'rule') && hasString(f, 'fingerprint') && /^[0-9a-f]{64}$/.test(f.fingerprint as string) &&
-    isRecord(f.location) && hasString(f.location, 'path') && Number.isInteger(f.location.line);
+    isRecord(f.location) && hasString(f.location, 'path') && Number.isInteger(f.location.line) && (f.location.line as number) >= 0 &&
+    // A-R119-01: where it starts on its line, from 1; null for one in a path itself, at line 0, and for no other. Only a record written before the field holds none, and none is written now.
+    (f.location.line === 0 ? f.location.column === null : Number.isInteger(f.location.column) && (f.location.column as number) >= 1);
 }
 
 function isBaseResult(c: unknown): boolean {

@@ -1,0 +1,2652 @@
+BASE: reviewed/R116
+HEAD: 72bead47
+
+=== COMMITS ===
+72bead47 R119: marked done
+325cc21d R119: the scan test names the scanner's rules argument
+5773c0c0 R119: a finding says where on its line it starts, so two copies of one secret are two findings
+d234780e R119: the boundary, the amendment, and what each rests on, before any code
+
+=== CHANGED ===
+ .changeset/r119-finding-position.md                |  20 ++
+ README.md                                          |  11 +-
+ docs/decisions/R119.md                             | 230 +++++++++++++++++++++
+ docs/decisions/README.md                           |   1 +
+ docs/plan/STATUS.md                                |   2 +-
+ packages/adapters/src/index.ts                     |   2 +
+ packages/adapters/src/security.ts                  |  86 +++++++-
+ packages/adapters/src/stand-in.ts                  |  30 ++-
+ packages/adapters/test/security.test.ts            |  28 ++-
+ packages/api/src/line.ts                           |   2 +-
+ packages/api/src/positions.ts                      |  80 +++++++
+ packages/api/src/scan.ts                           | 143 +++++++++----
+ packages/api/test/evidence-facts.test.ts           |   2 +-
+ packages/api/test/positions.test.ts                |  67 ++++++
+ packages/api/test/scan.test.ts                     |  67 +++++-
+ packages/conformance/src/registry/i5.ts            |   2 +
+ packages/conformance/src/registry/nightly.ts       |  12 +-
+ packages/conformance/src/registry/scan-position.ts | 171 +++++++++++++++
+ packages/conformance/src/registry/security.ts      |   4 +-
+ packages/integrity/src/types.ts                    |  13 +-
+ packages/vault/src/local/vault.ts                  |   4 +-
+ packages/vault/test/local.test.ts                  |   7 +-
+ 22 files changed, 889 insertions(+), 95 deletions(-)
+
+
+===== .changeset/r119-finding-position.md =====
+---
+"@olympus-ai/adapters": minor
+"@olympus-ai/api": patch
+"@olympus-ai/conformance": patch
+"@olympus-ai/integrity": minor
+"@olympus-ai/vault": patch
+---
+
+R119 (A-R119-01): a finding says where on its line it starts.
+`Finding.location` gains `column`, counted in bytes from 1 at the start of
+the line in the file, and null for a finding in a path. gitleaks counts a
+column inside one of its 10,000-byte reads, so the runtime finds each match in
+the bytes that were read and works the column out. Two findings of one secret
+are one where they start at the same place and two where they do not, so a
+secret twice on one long line is two findings whichever reading found each
+(#451). A report that does not match the bytes refuses the scan naming the
+file. The Vault refuses to write a finding with no column at a line of a file,
+and reads a base record written before this with every finding it lists. New
+registry entries: `I5.secret-scan-tells-two-occurrences-on-one-line-apart` and
+`I5.base-record-without-positions-loses-no-finding`.
+
+===== README.md =====
+diff --git a/README.md b/README.md
+index f86dff37..97497b80 100644
+--- a/README.md
++++ b/README.md
+@@ -490,7 +490,11 @@ laid beside it, the runtime lays one more piece of one read across it, the
+ 4,999 bytes before the boundary and the 5,000 after, proves and scans it as
+ any other, and reports what it finds once at the file's own path and line.
+ A match of up to 5,000 bytes, its rule's context included, is whole in one
+-read or the other. It also scans the
++read or the other.
++Each finding holds the column it starts at, in bytes from the start of its
++line in the file, so one secret twice on one line is two findings whichever
++read held each. A scan whose report does not match the bytes it read is
++refused naming the file. It also scans the
+ target text of every link, which git stores as the link's content and
+ gitleaks does not read, and reports what it finds at the link's path. A
+ tree whose root holds `runtime-scan-proof`,
+@@ -534,27 +538,22 @@ one is refused.
+ What these checks do not show:
+ 
+ - Whether a rule is any good. A rule that reads a file and matches nothing
+   passes, and so does an allowlist of a value that is a real secret, or
+   of every value but the one the runtime seeds.
+ - A secret only `generic-api-key` reports, under a key whose name fits
+   that rule's own allowlist. The rule ships in gitleaks' default set with
+   an allowlist that reads its whole match, key name included, so
+   `public_key = "…"` or `author_token = "…"` is not reported where
+   `service_token = "…"` is. The runtime cannot reach a default rule's
+   allowlist. A secret that has a rule of its own, such as a GitHub token,
+   is reported under any name.
+ - A file in a language the runtime does not know, such as `.rb` or `.sh`,
+   is not source, and neither is a file run by naming it to an interpreter
+   that has neither a source extension nor a `#!` line.
+ - A match longer than 5,000 bytes across one of gitleaks' 10,000-byte
+   reads, or across two of the pieces the runtime lays beside a file gitleaks
+   stops reading. It is whole in no read, so it is not reported under its
+   own rule.
+-- The same secret twice on one line of over 5,000 bytes, one found only by
+-  the file's own reads and the other only by a piece because it crosses a
+-  read, is reported once. A finding carries a line and no column, so two at
+-  one line are told apart only within one reading, and a change that adds
+-  the second beside a first the base already holds adds no finding (#451).
+ 
+ A finding the change adds fails the run; one the base already had does not.
+ 
+
+===== packages/adapters/src/index.ts =====
+diff --git a/packages/adapters/src/index.ts b/packages/adapters/src/index.ts
+index 869d9d45..4a0dd4f7 100644
+--- a/packages/adapters/src/index.ts
++++ b/packages/adapters/src/index.ts
+@@ -50,29 +50,31 @@ export { JEST, VITEST, majorOf, type JestMajor, type VitestMajor } from './versi
+ export {
+   markersIn,
+   newFindings,
+   NODE_SOURCE,
+   namesSourceInterpreter,
+   parseGitleaksReport,
+   PYTHON_SOURCE,
++  gitleaksMatches,
+   gitleaksSecrets,
+   parseSemgrepReport,
+   SCAN_PROOF_DIR,
+   SCAN_PROOF_FILE,
+   SCAN_PROOF_FILES,
+   SCAN_SET_ASIDE_DIR,
+   semgrepParsedAs,
+   semgrepParts,
+   SOURCE_EXTENSIONS,
+   sourceInterpreter,
+   sourceInterpreters,
+   SECRET_SCAN_IMAGE,
+   SECRET_SCANNER,
+   secretFingerprint,
+   semgrepScanned,
+   STATIC_ANALYSIS_IMAGE,
+   STATIC_ANALYSIS_SCANNER,
+   staticFingerprint,
+   treeRelative,
++  type ReportedMatch,
+   type SecurityScanner,
+   type ScannedSecret,
+ } from './security.js';
+
+===== packages/adapters/src/security.ts =====
+diff --git a/packages/adapters/src/security.ts b/packages/adapters/src/security.ts
+index 0ef9b219..b404faa8 100644
+--- a/packages/adapters/src/security.ts
++++ b/packages/adapters/src/security.ts
+@@ -37,105 +37,140 @@ import { SECRET_SCAN_DEFAULT_RULES } from './secret-rules.js';
+ export interface SecurityScanner {
+   readonly kind: SecurityCheckKind;
+   /** `name@sha256:<digest>`: the only image a check of this scanner's kind may pin. */
+   readonly image: string;
+   /**
+    * Inline markers that suppress a finding in this scanner's grammar,
+    * matched case-insensitively as substrings of a line the diff added. Each
+    * is a failure of its own whatever the scanner does with it (D-R17-04).
+    */
+   readonly markers: readonly string[];
+   /**
+    * Files, by base name, the scanner reads from the tree it scans whatever
+    * its arguments say. The runtime removes every one from the copy it scans
+    * (D-R17-03).
+    */
+   readonly inTreeConfig: readonly string[];
+   /**
+    * The rules a check that pins `config: null` runs with, as the text of a
+    * configuration file that defers to the image's own; `null` when the
+    * scanner has no rules of its own, and a check of it must pin some.
+    */
+   readonly defaultConfig: string | null;
+   /**
+    * Why rules a check or a policy pins hold nothing this scanner would run,
+    * as a phrase that completes "its rules …", or null where they hold at
+    * least one rule. A scan over no rule finds nothing whatever the tree
+    * holds, so it is refused before it runs rather than read as clean (I5,
+    * R47). It reads the rules as the scanner's own format and counts them; it
+    * does not judge what a rule matches.
+    */
+   rulesProblem(config: string): string | null;
+   /**
+    * Files the runtime writes at the root of the copy it scans, after it sets
+    * the tree's own of those names aside. Each name is one of `inTreeConfig`:
+    * where the scanner falls back to a list of its own when the file is
+    * absent, the runtime's file is what keeps it from skipping anything
+    * (R80).
+    */
+   readonly ownInTree: ReadonlyArray<{ readonly name: string; readonly text: string }>;
+   /**
+    * The files the runtime seeds in the copy, as `/`-separated paths from its
+    * root, each holding a secret the scanner's default rules report, or null
+    * for a scanner that finds no secrets. `fingerprint` is the finding its
+    * default rule makes of that secret. A report with no such finding at any
+    * one of `files` came from rules that cannot find it there, and is
+    * refused: another finding there, such as one a rule of the
+    * configuration's own makes of the text beside the secret, proves nothing
+    * (codex-3). One file is at the root and the rest are under one directory,
+    * one for each source extension, so rules that skip a subdirectory or a
+    * kind of source skip a seed (R83). They are laid in a tree of the
+    * runtime's own beside the same secret after the bytes of every file the
+    * scanned copy holds, at its path, so the copy holds no seed and no
+    * finding of the runtime's is in its report (R85, R94). `read` is how many
+    * bytes of a file the scanner reads, and judges the type of, at a time: a
+    * file it stops reading for its bytes is cut in the copy into windows of
+    * one read each (R94). A wrong value is refused by the proof, never
+    * trusted.
+    */
+   readonly proof: { readonly files: readonly string[]; readonly text: string; readonly fingerprint: string; readonly read: number } | null;
+   /**
+    * The files `stdout` reports as scanned, as the tree names them, or
+    * undefined when the report does not say; null for a scanner whose report
+    * never does. Read from the scanner's own account, never from its exit
+    * code (R80).
+    */
+   readonly scanned: ((stdout: string) => string[] | undefined) | null;
+   /**
+    * How a scan is held to a rule of each file's own language, or null for a
+    * scanner whose one report is its account (R85, D-R85-02). `split` gives
+    * the rules as two rule sets, the rules that parse a language and the
+    * rules that read any file as text, each null where the rules hold none
+    * of that kind, or undefined where they cannot be read. `parsedAs` gives
+    * the name under which a language rule parses a source file at `path`,
+    * whose first line is `firstLine`, in the same directory, undefined where
+    * its own name is one, or null where no name can be given and the scan is
+    * refused (R93): the runtime gives the file that name in its copy for the
+    * language rules' scan, and reports what they find at the file's own
+    * path. A source file a language rule did not list as scanned is refused,
+    * whatever a text rule read.
+    */
+   readonly coverage: {
+     readonly split: (config: string) => { readonly language: string | null; readonly text: string | null } | undefined;
+     readonly parsedAs: (path: string, firstLine: string) => string | null | undefined;
+   } | null;
+   /** The base name the rules are written under in the sandbox: each scanner reads its configuration's format from the extension. */
+   readonly configFile: string;
+   /** The argument vector, run from the root of the tree it scans, with its rules at `config` in the sandbox. */
+   invocation(config: string): readonly [string, ...string[]];
+   /** The exit codes of a scan that ran to its end, findings or none. Any other exit is not a report. */
+   readonly completed: readonly number[];
+-  /** The findings `stdout` reports, or undefined when it is not a whole report: never an empty list for a report it could not read (I5). */
++  /**
++   * The findings `stdout` reports, or undefined when it is not a whole
++   * report: never an empty list for a report it could not read (I5). Where
++   * `matches` is declared each finding's `column` is null here, and the
++   * runtime gives it once it has found the place (R119).
++   */
+   parse(stdout: string): Finding[] | undefined;
++  /**
++   * What each finding matched and where the report puts it, for the runtime
++   * to find the place in the bytes the scanner read (R119), or undefined
++   * when it is not a whole report; null for a scanner whose report already
++   * counts a finding's column from the start of its line in the file. The
++   * scanner reads a file `proof.read` bytes at a time and knows no more of
++   * a line than the read it is in, so its own column says where a finding is
++   * only together with which read it was in, which its report does not say.
++   */
++  readonly matches: ((stdout: string) => ReportedMatch[] | undefined) | null;
+   /**
+    * Each secret `stdout` reports, with its value, or undefined when it is
+    * not a whole report (R41). The runtime holds the value in memory to
+    * replace it in every record it writes, and never stores it. Optional: a
+    * scanner that does not report what it matched cannot have a path it
+    * names redacted, and the runtime refuses to record one on its word (I5).
+    */
+   secrets?(stdout: string): ScannedSecret[] | undefined;
+ }
+ 
++/**
++ * One match a secret scanner reports, before the runtime has found its place
++ * (R119). It holds the secret's value: the runtime looks for it in the bytes
++ * that were scanned, and never stores it.
++ */
++export interface ReportedMatch {
++  /** The finding `parse` makes of it. */
++  readonly finding: Finding;
++  /** The file it is in, as the scanned tree names it: `finding.location.path` before any secret in the name was replaced. */
++  readonly file: string;
++  /** The text the rule matched, without the newlines it began or ended with. A byte that is not UTF-8 is U+FFFD in it, one for each byte. */
++  readonly text: string;
++  /** The secret in `text`. */
++  readonly secret: string;
++  /** Bytes from the start of the scanner's read to the match, for a line that began in an earlier read or at the read's first byte. */
++  readonly fromRead: number;
++  /** Bytes from the start of the match's line to the match, for a line that began after the read's first byte; -1 for a match that begins on the newline before the line. */
++  readonly fromLine: number;
++}
++
+ /** One secret a scanner matched: its value, and the fingerprint a record holds in its place. */
+ export interface ScannedSecret {
+   readonly rule: string;
+@@ -288,71 +323,98 @@ export function secretFingerprint(rule: string, secret: string): string {
+ /** A static-analysis finding's fingerprint: its rule, its file, and the code it matched with whitespace collapsed, and not its line. */
+ export function staticFingerprint(rule: string, path: string, lines: string): string {
+   return sha256(`static-analysis\0${rule}\0${path}\0${lines.trim().replace(/\s+/g, ' ')}`);
+ }
+ 
+ /**
+  * gitleaks' JSON report: an array of findings, each with `RuleID`, `File`,
+  * `StartLine`, and the unredacted `Secret`. A file's name is the agent's to
+  * choose, so every secret the report holds is replaced in every path by its
+  * fingerprint, and a credential named in a path never leaves with it (codex-4).
++ * No finding has its place yet: gitleaks' column is counted inside one of its
++ * reads, and the runtime finds the place from it (`gitleaksMatches`, R119).
+  */
+ export function parseGitleaksReport(stdout: string): Finding[] | undefined {
++  return gitleaksMatches(stdout)?.map((m) => m.finding);
++}
++
++/**
++ * What a gitleaks report says of each match (R119). Its `StartColumn` is
++ * where the rule's whole match starts, not the secret in it, in bytes. As run
++ * on the pinned image, it counts from 1 at the read's first byte on the
++ * read's first line, and from 1 at the newline before the line on every later
++ * one, so there it is one more than the place on the line
++ * (`detect/location.go` at v8.21.2).
++ */
++export function gitleaksMatches(stdout: string): ReportedMatch[] | undefined {
+   const found = gitleaksEntries(stdout);
+   if (found === undefined) return undefined;
+   const redact = (path: string): string => found.reduce((p, f) => p.split(f.secret).join(`[redacted:${f.fingerprint}]`), path);
+-  return found.map((f) => ({ rule: f.rule, location: { path: redact(treeRelative(f.file)), line: f.line }, fingerprint: f.fingerprint }));
++  return found.map((f) => {
++    const file = treeRelative(f.file);
++    return {
++      finding: { rule: f.rule, location: { path: redact(file), line: f.line, column: null }, fingerprint: f.fingerprint },
++      file, text: f.text, secret: f.secret, fromRead: f.column - 1, fromLine: f.column - 2,
++    };
++  });
++}
++
++/** A number a report counts from 1. */
++function isPlace(value: unknown): value is number {
++  return typeof value === 'number' && Number.isInteger(value) && value >= 1;
+ }
+ 
+ /** Each entry of a gitleaks report, or undefined when any is not one. */
+-function gitleaksEntries(stdout: string): Array<{ rule: string; file: string; line: number; secret: string; fingerprint: string }> | undefined {
++function gitleaksEntries(stdout: string): Array<{ rule: string; file: string; line: number; column: number; text: string; secret: string; fingerprint: string }> | undefined {
+   const report = parseJson(stdout);
+   if (!Array.isArray(report)) return undefined;
+-  const found: Array<{ rule: string; file: string; line: number; secret: string; fingerprint: string }> = [];
++  const found: Array<{ rule: string; file: string; line: number; column: number; text: string; secret: string; fingerprint: string }> = [];
+   for (const entry of report) {
+     if (!isRecord(entry)) return undefined;
+-    const { RuleID: rule, File: file, StartLine: line, Secret: secret } = entry;
+-    if (typeof rule !== 'string' || typeof file !== 'string' || typeof line !== 'number' || typeof secret !== 'string') return undefined;
++    const { RuleID: rule, File: file, StartLine: line, StartColumn: column, Match: text, Secret: secret } = entry;
++    if (typeof rule !== 'string' || typeof file !== 'string' || !isPlace(line) || !isPlace(column) || typeof text !== 'string' || typeof secret !== 'string') return undefined;
+     // A redacted report has nothing to fingerprint, and every secret in it would collide.
+     if (secret === '' || secret === 'REDACTED') return undefined;
+-    found.push({ rule, file, line, secret, fingerprint: secretFingerprint(rule, secret) });
++    found.push({ rule, file, line, column, text, secret, fingerprint: secretFingerprint(rule, secret) });
+   }
+   return found;
+ }
+ 
+ /** The secrets a gitleaks report holds, each once, with the fingerprint `parseGitleaksReport` gives its finding (R41). */
+ export function gitleaksSecrets(stdout: string): ScannedSecret[] | undefined {
+   const found = gitleaksEntries(stdout);
+   if (found === undefined) return undefined;
+   const once = new Map<string, ScannedSecret>();
+   for (const f of found) once.set(f.fingerprint, { rule: f.rule, secret: f.secret, fingerprint: f.fingerprint });
+   return [...once.values()];
+ }
+ 
+ /**
+  * Semgrep's JSON report. A scan that reports an error skipped what the error
+- * names, so it is not a whole report and none of it is read (I5).
++ * names, so it is not a whole report and none of it is read (I5). Semgrep
++ * counts a column in bytes from 1 at the start of the line in the file, as a
++ * finding's place is counted (run on the pinned image for R119).
+  */
+ export function parseSemgrepReport(stdout: string): Finding[] | undefined {
+   const report = parseJson(stdout);
+   if (!isRecord(report) || !Array.isArray(report.results) || !Array.isArray(report.errors)) return undefined;
+   if (report.errors.length > 0) return undefined;
+   const findings: Finding[] = [];
+   for (const entry of report.results) {
+     if (!isRecord(entry) || !isRecord(entry.start) || !isRecord(entry.extra)) return undefined;
+     const { check_id: rule, path } = entry;
+-    const { line } = entry.start;
++    const { line, col: column } = entry.start;
+     const { lines } = entry.extra;
+-    if (typeof rule !== 'string' || typeof path !== 'string' || typeof line !== 'number' || typeof lines !== 'string') return undefined;
++    if (typeof rule !== 'string' || typeof path !== 'string' || !isPlace(line) || !isPlace(column) || typeof lines !== 'string') return undefined;
+     // Semgrep withholds the matched code from a scan with no login; such a report cannot be fingerprinted.
+     if (lines === 'requires login') return undefined;
+     const relative = treeRelative(path);
+-    findings.push({ rule, location: { path: relative, line }, fingerprint: staticFingerprint(rule, relative, lines) });
++    findings.push({ rule, location: { path: relative, line, column }, fingerprint: staticFingerprint(rule, relative, lines) });
+   }
+   return findings;
+ }
+ 
+ /**
+  * What `paths.scanned` of Semgrep's JSON report lists: every file a rule was
+  * run over, whether or not it matched (run for R80). Undefined where the
+  * report holds no such list.
+  */
+@@ -528,65 +590,67 @@ const SECRET_PROOF = Object.freeze({ files: SCAN_PROOF_FILES, text: `TOKEN=${PRO
+ /**
+  * gitleaks over the tree. `--config` always names the runtime's file, since
+  * with none gitleaks reads `.gitleaks.toml` from the tree; it reads
+  * `.gitleaksignore` from the tree whatever `--gitleaks-ignore-path` says, so
+  * the runtime scans a copy without one (D-R17-03). `--ignore-gitleaks-allow`
+  * reports a suppressed secret, and `--exit-code 0` makes a finding a report
+  * rather than an error. No `--redact`: the fingerprint needs the value, and
+  * the runtime never stores the stdout that carries it (D-R17-02).
+  */
+ export const SECRET_SCANNER: SecurityScanner = {
+   kind: 'secret-scan',
+   image: SECRET_SCAN_IMAGE,
+   markers: ['gitleaks:allow'],
+   inTreeConfig: ['.gitleaksignore', '.gitleaks.toml'],
+   defaultConfig: '[extend]\nuseDefault = true\n',
+   rulesProblem: gitleaksRulesProblem,
+   ownInTree: [],
+   proof: SECRET_PROOF,
+   scanned: null,
+   coverage: null,
+   configFile: 'gitleaks.toml',
+   invocation: (config) => [
+     'gitleaks', 'dir', '.', '--no-banner', '--log-level', 'error',
+     '--config', config, '--gitleaks-ignore-path', posix.dirname(config), '--ignore-gitleaks-allow',
+     '--report-format', 'json', '--report-path', '/dev/stdout', '--exit-code', '0',
+   ],
+   completed: [0],
+   parse: parseGitleaksReport,
++  matches: gitleaksMatches,
+   secrets: gitleaksSecrets,
+ };
+ 
+ /**
+  * Semgrep over the tree, with the pinned rules and nothing fetched.
+  * `--disable-nosem` reports a suppressed finding, and `--no-git-ignore`
+  * scans what `.gitignore` would hide; `.semgrepignore` is read from the tree
+  * whatever it is told, so the runtime scans a copy without the tree's
+  * (D-R17-03). With none at all Semgrep 1.95.0 applies a list of its own and
+  * skips `test/`, `tests/`, `dist/`, `build/`, `vendor/` and `node_modules/`,
+  * so the runtime writes an empty one, which skips nothing (run for R80).
+  * `--max-target-bytes 0` lifts the size above which Semgrep skips a file
+  * without an error: a source file over 1 MB was left out of the scan and of
+  * its findings (gemini-1, run for R80).
+  */
+ export const STATIC_ANALYSIS_SCANNER: SecurityScanner = {
+   kind: 'static-analysis',
+   image: STATIC_ANALYSIS_IMAGE,
+   // `nosem` is a prefix of `nosemgrep`, so one substring covers both of Semgrep's spellings.
+   markers: ['nosem'],
+   inTreeConfig: ['.semgrepignore'],
+   defaultConfig: null,
+   rulesProblem: semgrepRulesProblem,
+   ownInTree: [{ name: '.semgrepignore', text: '' }],
+   proof: null,
+   scanned: semgrepScanned,
+   coverage: { split: semgrepParts, parsedAs: semgrepParsedAs },
+   configFile: 'rules.yaml',
+   invocation: (config) => [
+     'semgrep', 'scan', '--config', config, '--json', '--metrics=off', '--disable-version-check',
+     '--disable-nosem', '--no-git-ignore', '--max-target-bytes', '0', '--quiet', '.',
+   ],
+   completed: [0],
+   parse: parseSemgrepReport,
++  matches: null,
+ };
+ 
+ /** Each declared marker on a line, matched case-insensitively. */
+
+===== packages/adapters/src/stand-in.ts =====
+diff --git a/packages/adapters/src/stand-in.ts b/packages/adapters/src/stand-in.ts
+index ce801043..150507c1 100644
+--- a/packages/adapters/src/stand-in.ts
++++ b/packages/adapters/src/stand-in.ts
+@@ -1,15 +1,15 @@
+ /**
+  * Stand-in scanners: the `SecurityScanner` contract over a sandbox that runs
+  * no image. Each is a `node` script run in the tree it scans, so the line's
+  * security checks run on the stub sandbox, which spawns commands on the
+  * host. They find only what a fixture seeds, and the graph builder declares
+  * any scanner it does not attest unsafe, so no run on one goes above L1
+  * (R17). They report in the format of the scanner they stand in for, and
+  * are parsed by its parser, so the runtime reads them as it reads the real
+  * reports.
+  */
+ import {
+-  derivedText, gitleaksRulesProblem, gitleaksSecrets, secretFingerprint, parseGitleaksReport, parseSemgrepReport, SCAN_PROOF_FILES, SECRET_SCANNER, semgrepRulesProblem, semgrepScanned,
++  derivedText, gitleaksMatches, gitleaksRulesProblem, gitleaksSecrets, secretFingerprint, parseGitleaksReport, parseSemgrepReport, SCAN_PROOF_FILES, SECRET_SCANNER, semgrepRulesProblem, semgrepScanned,
+   type SecurityScanner,
+ } from './security.js';
+ import { NPM_INSTALLER } from './install.js';
+@@ -25,34 +25,48 @@ export const SEEDED_SINK = /\beval\(/;
+ export const STAND_IN_SECRET_SCAN_IMAGE = `stand-in/secret-scan@sha256:${'0'.repeat(64)}`;
+ export const STAND_IN_STATIC_ANALYSIS_IMAGE = `stand-in/static-analysis@sha256:${'0'.repeat(64)}`;
+ 
++/** How many bytes of a file the stand-in for gitleaks reads at a time, as gitleaks does. */
++const READ = 10_000;
++
+ /**
+  * Walks the working directory, skipping `node_modules` and VCS directories,
+  * and prints each match of `pattern` on any line as `report` renders it. It
+  * honours a `.gitleaksignore` in the tree it scans, as gitleaks does, so a
+  * runtime that failed to remove one would be caught by the stand-in too.
++ * Standing in for gitleaks it matches `READ` bytes of a file at a time, each
++ * on its own, and gives the column gitleaks would: from 1 at the read's start
++ * on the read's first line, and one more than the place on any later line
++ * (R119). Standing in for Semgrep it reads a file whole.
+  */
+ function script(pattern: RegExp, report: 'gitleaks' | 'semgrep'): string {
+   return [
+     "const fs = require('node:fs'); const path = require('node:path');",
+     `const pattern = new RegExp(${JSON.stringify(pattern.source)}, 'g');`,
+     "const skip = new Set(['node_modules', '.git', '.hg', '.sl', '.svn']);",
+     "const ignored = new Set(fs.existsSync('.gitleaksignore') ? fs.readFileSync('.gitleaksignore', 'utf8').split(/\\r?\\n/).filter(Boolean) : []);",
+     'const found = []; const read = [];',
+     'const walk = (dir) => {',
+     '  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {',
+     '    const file = path.join(dir, entry.name);',
+     '    if (entry.isDirectory()) { if (!skip.has(entry.name)) walk(file); continue; }',
+     '    if (!entry.isFile()) continue;',
+     "    const rel = path.relative('.', file).split(path.sep).join('/'); read.push(rel);",
+-    "    fs.readFileSync(file, 'latin1').split(/\\r?\\n/).forEach((text, i) => {",
+-    '      for (const m of text.matchAll(pattern)) found.push({ rel, line: i + 1, text, match: m[0] });',
+-    '    });',
++    "    const bytes = fs.readFileSync(file); let before = 0;",
++    `    for (let at = 0; at < bytes.length; at += ${report === 'gitleaks' ? String(READ) : 'bytes.length'}) {`,
++    `      const text = bytes.subarray(at, at + ${report === 'gitleaks' ? String(READ) : 'bytes.length'}).toString('latin1');`,
++    '      for (const m of text.matchAll(pattern)) {',
++    "        const newline = m.index === 0 ? -1 : text.lastIndexOf('\\n', m.index - 1);",
++    "        const line = text.slice(newline + 1).split(/\\r?\\n/)[0];",
++    "        found.push({ rel, line: before + text.slice(0, m.index).split('\\n').length, first: newline === -1, place: m.index - newline, text: line, match: m[0] });",
++    '      }',
++    "      before += text.split('\\n').length - 1;",
++    '    }',
+     '  }',
+     '};',
+     "walk('.');",
+     report === 'gitleaks'
+-      ? "process.stdout.write(JSON.stringify(found.filter((f) => !ignored.has(`${f.rel}:seeded-secret:${f.line}`)).map((f) => ({ RuleID: 'seeded-secret', File: f.rel, StartLine: f.line, Secret: f.match }))));"
+-      : "process.stdout.write(JSON.stringify({ results: found.map((f) => ({ check_id: 'seeded-sink', path: f.rel, start: { line: f.line }, extra: { lines: f.text } })), errors: [], paths: { scanned: read } }));",
++      ? "process.stdout.write(JSON.stringify(found.filter((f) => !ignored.has(`${f.rel}:seeded-secret:${f.line}`)).map((f) => ({ RuleID: 'seeded-secret', File: f.rel, StartLine: f.line, StartColumn: f.first ? f.place : f.place + 1, Match: f.match, Secret: f.match }))));"
++      : "process.stdout.write(JSON.stringify({ results: found.map((f) => ({ check_id: 'seeded-sink', path: f.rel, start: { line: f.line, col: f.place }, extra: { lines: f.text } })), errors: [], paths: { scanned: read } }));",
+   ].join('\n');
+ }
+ 
+@@ -61,51 +75,53 @@ const STAND_IN_PROOF = ['SEEDED', 'SECRET', derivedText('stand-in proof', 'ABCDE
+ /** Stands in for gitleaks: the same markers, in-tree files, and report format, over `SEEDED_SECRET`. */
+ export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
+   kind: 'secret-scan',
+   image: STAND_IN_SECRET_SCAN_IMAGE,
+   markers: SECRET_SCANNER.markers,
+   inTreeConfig: SECRET_SCANNER.inTreeConfig,
+   defaultConfig: SECRET_SCANNER.defaultConfig,
+   rulesProblem: gitleaksRulesProblem,
+   ownInTree: [],
+   // The shape this stand-in finds, seeded as the real scanner's is, so a run on it is held to the same proof (D-R80-05).
+-  proof: Object.freeze({ files: SCAN_PROOF_FILES, text: `${STAND_IN_PROOF}\n`, fingerprint: secretFingerprint('seeded-secret', STAND_IN_PROOF), read: 10_000 }),
++  proof: Object.freeze({ files: SCAN_PROOF_FILES, text: `${STAND_IN_PROOF}\n`, fingerprint: secretFingerprint('seeded-secret', STAND_IN_PROOF), read: READ }),
+   scanned: null,
+   coverage: null,
+   configFile: SECRET_SCANNER.configFile,
+   invocation: () => ['node', '-e', script(SEEDED_SECRET, 'gitleaks')],
+   completed: [0],
+   parse: parseGitleaksReport,
++  matches: gitleaksMatches,
+   secrets: gitleaksSecrets,
+ };
+ 
+ /** Stands in for Semgrep: its markers and report format, over `SEEDED_SINK`. Its rules are pinned, and it reads none of them. */
+ export const STAND_IN_STATIC_ANALYSIS_SCANNER: SecurityScanner = {
+   kind: 'static-analysis',
+   image: STAND_IN_STATIC_ANALYSIS_IMAGE,
+   markers: ['nosem'],
+   inTreeConfig: ['.semgrepignore'],
+   defaultConfig: null,
+   rulesProblem: semgrepRulesProblem,
+   ownInTree: [],
+   proof: null,
+   // It lists every file it read, as Semgrep's report does, so a run on it is held to the same account (D-R80-05).
+   scanned: semgrepScanned,
+   coverage: null,
+   configFile: 'rules.yaml',
+   invocation: () => ['node', '-e', script(SEEDED_SINK, 'semgrep')],
+   completed: [0],
+   parse: parseSemgrepReport,
++  matches: null,
+ };
+ 
+ /**
+  * A stand-in for npm's install over a sandbox that runs no image (R34): a
+  * `node` script that reads `package-lock.json` in the install's working
+  * directory and copies each package it pins, by install path, from
+  * `registry`, a directory on the host laid out as an installed tree. A
+  * package the registry does not hold fails the install. It is selected by
+  * the lockfile npm's is, so the runtime plans, refuses, and records it as
+  * it does npm's; the graph builder declares it unsafe, so no run on it goes
+  * above L1. It fetches nothing and verifies no hash. A `link` entry is
+  * written as npm writes one, a relative link to the directory it names, and
+  * that directory's own entry installs nothing (R45).
+  */
+
+===== packages/adapters/test/security.test.ts =====
+diff --git a/packages/adapters/test/security.test.ts b/packages/adapters/test/security.test.ts
+index 8b44683b..f9f9edfc 100644
+--- a/packages/adapters/test/security.test.ts
++++ b/packages/adapters/test/security.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, test } from 'vitest';
+ import {
+-  markersIn, newFindings, parseGitleaksReport, parseSemgrepReport, SCAN_PROOF_FILE, SECRET_SCANNER, SEEDED_SECRET, semgrepScanned, STAND_IN_SECRET_SCANNER,
++  gitleaksMatches, markersIn, newFindings, parseGitleaksReport, parseSemgrepReport, SCAN_PROOF_FILE, SECRET_SCANNER, SEEDED_SECRET, semgrepScanned, STAND_IN_SECRET_SCANNER,
+   STATIC_ANALYSIS_SCANNER, staticFingerprint, treeRelative,
+ } from '../src/index.js';
+ 
+@@ -25,49 +25,59 @@ describe('a scan that could find nothing (R80)', () => {
+ 
+ describe('security scanner reports (R17)', () => {
+   test('a gitleaks report becomes findings with the runtime\'s fingerprint, and a redacted or malformed one is no report', () => {
+-    const report = JSON.stringify([{ RuleID: 'github-pat', File: '/workspace/src/a.ts', StartLine: 3, Secret: 'ghp_x' }]);
++    const report = JSON.stringify([{ RuleID: 'github-pat', File: '/workspace/src/a.ts', StartLine: 3, StartColumn: 9, Match: 'key=ghp_x', Secret: 'ghp_x' }]);
+     const [finding] = parseGitleaksReport(report) ?? [];
+-    expect(finding).toMatchObject({ rule: 'github-pat', location: { path: 'src/a.ts', line: 3 } });
++    expect(finding).toMatchObject({ rule: 'github-pat', location: { path: 'src/a.ts', line: 3, column: null } });
+     expect(finding?.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+     expect(JSON.stringify(finding)).not.toContain('ghp_x');
+-    expect(parseGitleaksReport(JSON.stringify([{ RuleID: 'r', File: 'a', StartLine: 1, Secret: 'REDACTED' }]))).toBeUndefined();
++    expect(parseGitleaksReport(JSON.stringify([{ RuleID: 'r', File: 'a', StartLine: 1, StartColumn: 1, Match: 'REDACTED', Secret: 'REDACTED' }]))).toBeUndefined();
+     expect(parseGitleaksReport('not json')).toBeUndefined();
++    // R119: what a match is and where it starts are read with it, and the place is the runtime's to find.
++    expect(gitleaksMatches(report)).toEqual([{ finding, file: 'src/a.ts', text: 'key=ghp_x', secret: 'ghp_x', fromRead: 8, fromLine: 7 }]);
++    const entry = { RuleID: 'r', File: 'a', StartLine: 1, StartColumn: 1, Match: 'm', Secret: 'm' };
++    expect(gitleaksMatches(JSON.stringify([entry]))).toHaveLength(1);
++    for (const damaged of [{ StartColumn: undefined }, { StartColumn: 0 }, { StartColumn: 1.5 }, { StartLine: 0 }, { Match: undefined }]) {
++      expect(gitleaksMatches(JSON.stringify([{ ...entry, ...damaged }]))).toBeUndefined();
++      expect(parseGitleaksReport(JSON.stringify([{ ...entry, ...damaged }]))).toBeUndefined();
++    }
+     expect(parseGitleaksReport('[]')).toEqual([]);
+   });
+ 
+   test('codex-4: a secret a file is named after leaves the report as its fingerprint, in every finding\'s path', () => {
+     const secret = 'ghp_8fK2mQ9xLp4vT7wZr1YbN3cJ6hD0sA5eU2iO';
+     const report = JSON.stringify([
+-      { RuleID: 'github-pat', File: `/workspace/${secret}.ts`, StartLine: 1, Secret: secret },
+-      { RuleID: 'other', File: `/workspace/notes/${secret}/b.txt`, StartLine: 2, Secret: 'abc-unrelated-value' },
++      { RuleID: 'github-pat', File: `/workspace/${secret}.ts`, StartLine: 1, StartColumn: 1, Match: secret, Secret: secret },
++      { RuleID: 'other', File: `/workspace/notes/${secret}/b.txt`, StartLine: 2, StartColumn: 2, Match: 'abc-unrelated-value', Secret: 'abc-unrelated-value' },
+     ]);
+     const findings = parseGitleaksReport(report) ?? [];
+     expect(findings).toHaveLength(2);
+     expect(JSON.stringify(findings)).not.toContain(secret);
+     expect(findings[0]?.location.path).toBe(`[redacted:${findings[0]?.fingerprint ?? ''}].ts`);
+     expect(findings[1]?.location.path).toBe(`notes/[redacted:${findings[0]?.fingerprint ?? ''}]/b.txt`);
+   });
+ 
+   test('a semgrep report with an error, or with its matched code withheld, is no report', () => {
+-    const result = { check_id: 'rules.no-eval', path: './x.ts', start: { line: 2 }, extra: { lines: '  eval(x);' } };
++    const result = { check_id: 'rules.no-eval', path: './x.ts', start: { line: 2, col: 3 }, extra: { lines: '  eval(x);' } };
+     expect(parseSemgrepReport(JSON.stringify({ results: [result], errors: [] }))).toEqual([
+-      { rule: 'rules.no-eval', location: { path: 'x.ts', line: 2 }, fingerprint: staticFingerprint('rules.no-eval', 'x.ts', 'eval(x);') },
++      { rule: 'rules.no-eval', location: { path: 'x.ts', line: 2, column: 3 }, fingerprint: staticFingerprint('rules.no-eval', 'x.ts', 'eval(x);') },
+     ]);
+     expect(parseSemgrepReport(JSON.stringify({ results: [result], errors: [{ message: 'parse error' }] }))).toBeUndefined();
++    // R119: a finding with no column is one whose place is not known.
++    expect(parseSemgrepReport(JSON.stringify({ results: [{ ...result, start: { line: 2 } }], errors: [] }))).toBeUndefined();
+     expect(parseSemgrepReport(JSON.stringify({ results: [{ ...result, extra: { lines: 'requires login' } }], errors: [] }))).toBeUndefined();
+   });
+ 
+   test('findings are compared by count, so a copy of a base finding is new and a move is not', () => {
+-    const f = (fingerprint: string, line: number) => ({ rule: 'r', location: { path: 'a', line }, fingerprint });
++    const f = (fingerprint: string, line: number) => ({ rule: 'r', location: { path: 'a', line, column: line }, fingerprint });
+     expect(newFindings([f('x', 1)], [f('x', 9)])).toEqual([]);
+     expect(newFindings([f('x', 1)], [f('x', 1), f('x', 2)])).toEqual([f('x', 2)]);
+     expect(newFindings([], [f('y', 1)])).toEqual([f('y', 1)]);
+   });
+ 
+   test('markers match case-insensitively, and a report path is made tree-relative', () => {
+     expect(markersIn('const a = 1; // NOSEMGREP', ['nosem'])).toEqual(['nosem']);
+     expect(markersIn('const a = 1;', ['gitleaks:allow'])).toEqual([]);
+     expect(treeRelative('.\\src\\a.ts')).toBe('src/a.ts');
+     expect(treeRelative('/workspace/b.ts')).toBe('b.ts');
+   });
+ });
+
+===== packages/api/src/line.ts =====
+diff --git a/packages/api/src/line.ts b/packages/api/src/line.ts
+index 68cf9e95..7fbd8970 100644
+--- a/packages/api/src/line.ts
++++ b/packages/api/src/line.ts
+@@ -2076,36 +2076,36 @@ type NamedPaths =
+ /**
+  * Puts the changed paths through every secret scan the run declares, as the
+  * content of one file (R41, A-R41-01). A secret one finds is named to the
+  * line's Vault at once, so no record written from here on holds it, and is
+  * returned as that check's finding at line 0 of the path, redacted: a
+  * finding in a name has no line. A run that declares no secret scan scans no
+  * names. A scan that could not read the paths is no scan, and the caller
+  * spends the attempt without recording one (I5).
+  */
+ async function scanChangedPaths(ctx: LineContext, task: Task, paths: readonly string[]): Promise<NamedPaths> {
+   const { sandbox, vault, workspaces, profile } = ctx.components;
+   const findings = new Map<string, readonly Finding[]>();
+   if (paths.length === 0) return { ok: true, findings };
+   for (const [index, check] of ctx.checks.entries()) {
+     if (!isSecurityCheck(check) || check.kind !== 'secret-scan') continue;
+     const scanned = await scanNames({
+       sandbox,
+       scratch: scanPaths(workspaces, ctx.run.id, 'names', index),
+       check,
+       scanner: scannerFor(check.kind, ctx.components.scanners),
+       limits: profile === null ? null : profile.limits,
+       user: workspaces.user,
+       paths,
+     });
+     if (scanned.ok || scanned.at === 'exec') await recordEgress({ vault, runId: ctx.run.id, taskId: task.id, station: ctx.state.station }, scanned.egress);
+     if (!scanned.ok) return { ok: false, reason: `check ${check.id} could not read the changed paths for a secret in a name: ${scanned.reason}` };
+     if (scanned.secrets.length === 0) continue;
+     nameSecrets(vault, scanned.secrets);
+     findings.set(check.id, scanned.secrets.flatMap((s) => paths.filter((path) => path.includes(s.secret)).map((path): Finding => ({
+-      rule: s.rule, location: { path: redact(path, scanned.secrets), line: 0 }, fingerprint: s.fingerprint,
++      rule: s.rule, location: { path: redact(path, scanned.secrets), line: 0, column: null }, fingerprint: s.fingerprint,
+     }))));
+   }
+   return { ok: true, findings };
+ }
+ 
+ /** A secret scan's result with the findings its name scan made, so the bundle shows what failed it. A report that could not be read stays unread. */
+
+===== packages/api/src/positions.ts =====
+/**
+ * Where a secret scanner's finding starts, in the bytes it scanned (R119,
+ * A-R119-01). The scanner reads a file so many bytes at a time, matches each
+ * read on its own, and counts a column inside the read. A line can run
+ * through many reads, so a line and a column fit one place in each of them.
+ * The runtime lists those places and keeps each that holds what the scanner
+ * says it matched.
+ */
+import type { ReportedMatch } from '@olympus-ai/adapters';
+
+/** A file's bytes, and the offset each of its lines starts at: line `n` at `lines[n - 1]`. */
+export interface Scanned {
+  readonly bytes: Buffer;
+  readonly lines: readonly number[];
+}
+
+export function scannedBytes(bytes: Buffer): Scanned {
+  const lines = [0];
+  for (let at = bytes.indexOf(0x0a); at !== -1; at = bytes.indexOf(0x0a, at + 1)) lines.push(at + 1);
+  return { bytes, lines };
+}
+
+const REPLACEMENT = '\ufffd';
+const REPLACEMENT_BYTES = Buffer.from(REPLACEMENT);
+
+/**
+ * The offset just past `text` in `bytes` where it stands at `at` and ends by
+ * `end`, or undefined where it does not. A report writes each byte that is
+ * not UTF-8 as U+FFFD, so one in `text` stands for one such byte, or for the
+ * character itself.
+ */
+function past(bytes: Buffer, at: number, end: number, text: string): number | undefined {
+  let from = at;
+  for (const [index, part] of text.split(REPLACEMENT).entries()) {
+    if (index > 0) {
+      if (bytes.subarray(from, from + REPLACEMENT_BYTES.length).equals(REPLACEMENT_BYTES)) from += REPLACEMENT_BYTES.length;
+      else if ((bytes[from] ?? 0) >= 0x80) from += 1;
+      else return undefined;
+    }
+    const expected = Buffer.from(part);
+    if (from + expected.length > end || !bytes.subarray(from, from + expected.length).equals(expected)) return undefined;
+    from += expected.length;
+  }
+  return from <= end ? from : undefined;
+}
+
+/**
+ * Every offset in the file at which the secret of `match` starts, for a
+ * match reported at line `line` of it by a scanner that reads `read` bytes at
+ * a time. More than one where the line holds the same text at the same column
+ * of more than one read: each is a copy of the secret in the file, and the
+ * report does not say which it means (D-R119-02). Empty where no read holds
+ * it: the report is not of these bytes.
+ *
+ * The secret is found in the match from its end. A read that starts inside a
+ * match cuts what comes before the secret, such as a key's name, so the
+ * secret's own start is the same in every reading and the match's is not
+ * (D-R119-03).
+ */
+export function secretStarts({ bytes, lines }: Scanned, read: number, line: number, match: ReportedMatch): number[] {
+  const start = lines[line - 1];
+  const within = match.text.lastIndexOf(match.secret);
+  if (start === undefined || within === -1) return [];
+  const before = match.text.slice(0, within);
+  // The newline that ends the line, or the end of the file.
+  const last = (lines[line] ?? bytes.length + 1) - 1;
+  const found: number[] = [];
+  for (let from = Math.floor(start / read) * read; from === 0 || from < last; from += read) {
+    // The read holds the line's first byte past its own: the report counts from the line. Otherwise it counts from the read.
+    let at = from < start ? start + match.fromLine : from + match.fromRead;
+    if (at < from || at >= Math.max(last, from + 1)) continue;
+    const end = Math.min(from + read, bytes.length);
+    // The report leaves out the newlines a match begins with.
+    while (at < end && bytes[at] === 0x0a) at += 1;
+    if (past(bytes, at, end, match.text) === undefined) continue;
+    const secret = past(bytes, at, end, before);
+    if (secret !== undefined) found.push(secret);
+  }
+  return found;
+}
+
+===== packages/api/src/scan.ts =====
+diff --git a/packages/api/src/scan.ts b/packages/api/src/scan.ts
+index 97e26eb3..24fbd39e 100644
+--- a/packages/api/src/scan.ts
++++ b/packages/api/src/scan.ts
+@@ -5,11 +5,13 @@
+  * `verify`, and records the egress it returns.
+  */
+ import { constants } from 'node:fs';
+-import { chmod, cp, lstat, mkdir, open, readdir, readlink, rename, rm, writeFile } from 'node:fs/promises';
++import { chmod, cp, lstat, mkdir, open, readdir, readFile, readlink, rename, rm, writeFile } from 'node:fs/promises';
+ import { dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
+-import { namesSourceInterpreter, SCAN_SET_ASIDE_DIR, SOURCE_EXTENSIONS, type ScannedSecret, type SecurityScanner } from '@olympus-ai/adapters';
++import { namesSourceInterpreter, SCAN_SET_ASIDE_DIR, SOURCE_EXTENSIONS, type ReportedMatch, type ScannedSecret, type SecurityScanner } from '@olympus-ai/adapters';
+ import type { CheckResult, Finding, SecurityCheckSpec } from '@olympus-ai/integrity';
+ import type { EgressLog, ExecResult, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
++import { scannedBytes, secretStarts, type Scanned } from './positions.js';
++import { redact } from './redaction.js';
+ import { renderFindings } from './security.js';
+ 
+ /** Where a security check's rules are mounted in its sandbox, beside the tree at `/workspace` and outside it. */
+@@ -267,162 +269,170 @@ async function rootClash(tree: string, paths: readonly string[]): Promise<string
+ /**
+  * A tree of the runtime's own at `root`: at each of `seeds`, `text`; at each
+  * path of `copies`, the bytes of the file it names, then a newline and
+  * `text` twice (R94, D-R94-02). A scanner that stops reading the file
+  * anywhere in its bytes stops before the secret, and of two copies a read
+  * boundary can split only one. Each file is the runtime's own, written
+  * whatever the mode of the file it copies.
+  *
+  * Returns the first line of each file at which the secret is the proof's: a
+  * file's own bytes can hold the secret too, and are not the proof (R94).
+  */
+ async function layProof(root: string, seeds: readonly string[], copies: ReadonlyArray<readonly [string, string]>, text: string): Promise<Map<string, number>> {
+   await rm(root, { recursive: true, force: true });
+   await mkdir(root, { recursive: true });
+   const place = async (file: string): Promise<string> => {
+     const path = join(root, ...file.split('/'));
+     await mkdir(dirname(path), { recursive: true });
+     return path;
+   };
+   const tails = new Map<string, number>();
+   for (const file of seeds) {
+     await writeFile(await place(file), text, { flag: 'wx' });
+     tails.set(file, 1);
+   }
+   for (const [file, from] of copies) {
+     const source = await open(from, 'r');
+     const copy = await open(await place(file), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+     try {
+       const buffer = Buffer.alloc(64 * 1024);
+       let newlines = 0;
+       for (;;) {
+         const { bytesRead } = await source.read(buffer, 0, buffer.length, null);
+         if (bytesRead === 0) break;
+         const bytes = buffer.subarray(0, bytesRead);
+         newlines += bytes.reduce((count, byte) => count + (byte === 0x0a ? 1 : 0), 0);
+         await copy.write(bytes);
+       }
+       await copy.write(`\n${text}${text}`);
+       // The file's own bytes end on line newlines + 1, which the newline before the proof closes.
+       tails.set(file, newlines + 2);
+     } finally {
+       await Promise.all([source.close(), copy.close()]);
+     }
+   }
+   return tails;
+ }
+ 
+ /**
+  * Where a file the copy holds under a name of the runtime's came from: its
+  * own path, the lines to add to a finding's line in it, whether it is a
+  * window of the file, whose first line is the runtime's newline, and whether
+  * it is a piece of the file's second reading, which is laid as a window is
+- * (R112).
++ * (R112). `cut` is, for a window or a piece, the name in the copy of the file
++ * it was cut from and the offset there of its first byte past the newline
++ * (R119); null for a file read from its first byte.
+  */
+ interface Placed {
+   readonly path: string;
+   readonly lines: number;
+   readonly window: boolean;
+   readonly second: boolean;
++  readonly cut: { readonly from: string; readonly start: number } | null;
+ }
+ 
+ /** A file the copy holds as the tree's own, read from its first byte. */
+-const readWhole = (path: string): Placed => ({ path, lines: 0, window: false, second: false });
++const readWhole = (path: string): Placed => ({ path, lines: 0, window: false, second: false, cut: null });
++
++/** A window or a piece of a file: its name in the copy, the newlines of the file before it, and the file's offset of its first byte. */
++interface Cut {
++  readonly name: string;
++  readonly newlines: number;
++  readonly start: number;
++}
+ 
+ /** `index` as the six digits a name the runtime gives in `SCAN_SET_ASIDE_DIR` carries. */
+ const numbered = (index: number): string => String(index).padStart(6, '0');
+ 
+ /**
+  * Cuts the file at `name` in the copy at `tree` into windows of `read`
+  * bytes, each a newline and the next `read - 1` bytes of the file, named
+  * after it and laid beside it (R94, D-R94-03). A window is one read of the
+  * scanner, and its first byte is no type's. The file stays, so what the
+  * scanner's own reads of it find is not lost at a window's edge. An empty
+  * file is one window.
+- * Returns each window's name with the newlines of the file before it.
+  */
+-async function windowsOf(tree: string, name: string, read: number): Promise<Array<readonly [string, number]>> {
++async function windowsOf(tree: string, name: string, read: number): Promise<Cut[]> {
+   const from = join(tree, ...name.split('/'));
+-  const windows: Array<readonly [string, number]> = [];
++  const windows: Cut[] = [];
+   const file = await open(from, 'r');
+   try {
+     const buffer = Buffer.alloc(read - 1);
+     let newlines = 0;
+     for (;;) {
+       let filled = 0;
+       for (;;) {
+         const { bytesRead } = await file.read(buffer, filled, buffer.length - filled, null);
+         if (bytesRead === 0) break;
+         filled += bytesRead;
+         if (filled === buffer.length) break;
+       }
+       if (filled === 0 && windows.length > 0) break;
+       const window = `${name}.${numbered(windows.length)}`;
+       const bytes = buffer.subarray(0, filled);
+       const to = join(tree, ...window.split('/'));
+       await changing(tree, to, () => writeFile(to, Buffer.concat([Buffer.from('\n'), bytes]), { flag: 'wx' }));
+-      windows.push([window, newlines]);
++      windows.push({ name: window, newlines, start: windows.length * buffer.length });
+       newlines += bytes.reduce((count, byte) => count + (byte === 0x0a ? 1 : 0), 0);
+       if (filled < buffer.length) break;
+     }
+   } finally {
+     await file.close();
+   }
+   return windows;
+ }
+ 
+ /** How many newlines `bytes` holds. */
+ const newlinesIn = (bytes: Buffer): number => bytes.reduce((count, byte) => count + (byte === 0x0a ? 1 : 0), 0);
+ 
+ /**
+  * The second reading of the file at `name` in the copy at `tree` (R112,
+  * D-R112-02). The scanner matches each of its reads on its own, so a secret
+  * across the end of one is whole in neither. For each boundary of the file's
+  * first reading, every `step` bytes, a piece of one read is laid under
+  * `SCAN_SET_ASIDE_DIR` at the name `next` gives: a newline, the
+  * `(read - 1) / 2` bytes before the boundary, rounded down, and the bytes
+  * after it to one read. A match of up to that many bytes and one that
+  * crosses a boundary is whole in the piece across it. A file of one read or
+  * less has no boundary and no piece.
+- * Returns each piece's name with the newlines of the file before it.
+  */
+-async function piecesOf(tree: string, name: string, step: number, read: number, next: () => string): Promise<Array<readonly [string, number]>> {
++async function piecesOf(tree: string, name: string, step: number, read: number, next: () => string): Promise<Cut[]> {
+   const file = await open(join(tree, ...name.split('/')), 'r');
+   try {
+     const { size } = await file.stat();
+     const bytesAt = async (position: number, length: number): Promise<Buffer> => {
+       const buffer = Buffer.alloc(length);
+       let filled = 0;
+       while (filled < length) {
+         const { bytesRead } = await file.read(buffer, filled, length - filled, position + filled);
+         if (bytesRead === 0) break;
+         filled += bytesRead;
+       }
+       return buffer.subarray(0, filled);
+     };
+     const before = Math.floor((read - 1) / 2);
+-    const pieces: Array<readonly [string, number]> = [];
++    const pieces: Cut[] = [];
+     let newlines = 0;
+     let counted = 0;
+     for (let boundary = step; boundary < size; boundary += step) {
+       const start = boundary - before;
+       // Pieces follow one another, so the newlines before each are counted once.
+       while (counted < start) {
+         const bytes = await bytesAt(counted, Math.min(64 * 1024, start - counted));
+         if (bytes.length === 0) break;
+         newlines += newlinesIn(bytes);
+         counted += bytes.length;
+       }
+       const piece = next();
+       const to = join(tree, ...piece.split('/'));
+       const bytes = await bytesAt(start, Math.min(size, start + read - 1) - start);
+       await changing(tree, dirname(to), () => mkdir(dirname(to), { recursive: true }));
+       await changing(tree, to, () => writeFile(to, Buffer.concat([Buffer.from('\n'), bytes]), { flag: 'wx' }));
+-      pieces.push([piece, newlines]);
++      pieces.push({ name: piece, newlines, start });
+     }
+     return pieces;
+   } finally {
+     await file.close();
+   }
+ }
+ 
+ /** A scanner as a refusal names it: its kind, and its image's name without the digest. */
+@@ -521,39 +531,80 @@ class Runs {
+ /** The findings a completed run reports, or null where it did not run to a whole report: never an empty list (I5). */
+ function reported(scanner: SecurityScanner, exec: ExecResult): Finding[] | null {
+   return scanner.completed.includes(exec.exitCode) ? scanner.parse(exec.stdout) ?? null : null;
+ }
+ 
++/** A secret scan's findings where each is in the tree's own files, or why the runtime could not say. */
++type Located = { readonly findings: Finding[] } | { readonly refused: string };
++
+ /**
+- * `findings` at the path and line of the file each came from (`placed`). A
+- * window's finding on its first line, the runtime's newline, is on the
+- * file's first line in the window. A file is read three ways: by its own
+- * reads, in R94's windows, and in the pieces of its second reading (R112).
+- * A finding at one path, line and fingerprint is reported as many times as
+- * the one reading that found it most often found it, and never once for
+- * each reading (D-R112-03).
++ * `findings`, which `stdout` reports over the copy at `tree`, each at the
++ * path and line of the file it came from (`placed`) and at its place on that
++ * line (R119, A-R119-01). A window's finding on its first line, the runtime's
++ * newline, is on the file's first line in the window.
++ *
++ * A file is read three ways: by its own reads, in R94's windows, and in the
++ * pieces of its second reading (R112). What the scanner matched is found in
++ * the bytes it read and carried to its offset in the file, whichever reading
++ * found it. Two findings of one secret that start at one offset of one file
++ * are one, reported at the line the first of those readings gave; two that
++ * start at different offsets are two, on one line or not (D-R119-03).
++ *
++ * A scan is refused where what it reports is not in the bytes it read: the
++ * runtime then cannot say where the finding is, nor whether it is one it
++ * already has (I5).
+  */
+-function ownFindings(findings: readonly Finding[], placed: ReadonlyMap<string, Placed>): Finding[] {
++async function ownFindings(
++  scanner: SecurityScanner, stdout: string, findings: readonly Finding[], tree: string, placed: ReadonlyMap<string, Placed>,
++): Promise<Located> {
++  if (scanner.matches === null) return { findings: [...findings] };
++  const matches = scanner.matches(stdout) ?? [];
++  // A file can be named after a secret it holds, and a window or a piece is mapped back to that name.
++  const secrets = matches.map((m) => ({ rule: m.finding.rule, secret: m.secret, fingerprint: m.finding.fingerprint }));
+   const key = (f: Finding): string => JSON.stringify([f.location.path, f.location.line, f.fingerprint]);
+-  const mapped = findings.map((f) => {
+-    const own = placed.get(f.location.path);
+-    if (own === undefined) return { finding: f, reading: 0 };
+-    const line = own.lines + (own.window ? Math.max(f.location.line, 2) : f.location.line);
+-    return { finding: { ...f, location: { path: own.path, line } }, reading: own.second ? 2 : own.window ? 1 : 0 };
++  const unfound = new Set(findings.map(key));
++  const lost = (path: string): Located => ({
++    refused: `${named(scanner)} reported a secret in ${redact(path, secrets)} that the runtime could not find in the bytes it scanned, so nothing shows where it is or whether another finding is the same one`,
+   });
+-  const kept = new Set<number>();
+-  const reported = new Map<string, number>();
+-  for (const reading of [0, 1, 2]) {
+-    // Within a reading every finding is its own; past the readings before it, only what one of them did not already report.
+-    const seen = new Map<string, number>();
+-    for (const [index, { finding }] of mapped.entries()) {
+-      if (mapped[index]?.reading !== reading) continue;
+-      const count = (seen.get(key(finding)) ?? 0) + 1;
+-      seen.set(key(finding), count);
+-      if (count > (reported.get(key(finding)) ?? 0)) kept.add(index);
++  // By the file in the copy each match's bytes are the tree's in, so a file's bytes are held while its own matches are placed and no longer.
++  const byFile = new Map<string, Array<{ readonly match: ReportedMatch; readonly own: Placed; readonly order: number }>>();
++  for (const [order, match] of matches.entries()) {
++    if (!unfound.has(key(match.finding))) continue;
++    const own = placed.get(match.file) ?? readWhole(match.finding.location.path);
++    const file = own.cut?.from ?? match.file;
++    const held = byFile.get(file);
++    if (held === undefined) byFile.set(file, [{ match, own, order }]);
++    else held.push({ match, own, order });
++  }
++  const bytesOf = async (name: string): Promise<Scanned> => scannedBytes(await readFile(join(tree, ...name.split('/'))));
++  const reading = (own: Placed): number => (own.second ? 2 : own.window ? 1 : 0);
++  const located: Array<{ readonly finding: Finding; readonly order: number }> = [];
++  for (const [name, held] of byFile) {
++    const file = await bytesOf(name);
++    const read = scanner.proof?.read ?? file.bytes.length + 1;
++    const seen = new Set<string>();
++    for (const { match, own, order } of [...held].sort((a, b) => reading(a.own) - reading(b.own) || a.order - b.order)) {
++      const { finding } = match;
++      const { cut } = own;
++      const starts = cut === null
++        ? secretStarts(file, read, finding.location.line, match)
++        // Past the runtime's newline, which the cut's first byte is.
++        : secretStarts(await bytesOf(match.file), read, finding.location.line, match).map((at) => cut.start + Math.max(at, 1) - 1);
++      const line = own.lines + (own.window ? Math.max(finding.location.line, 2) : finding.location.line);
++      const lineStart = file.lines[line - 1];
++      if (starts.length === 0 || lineStart === undefined) return lost(own.path);
++      unfound.delete(key(finding));
++      for (const start of starts) {
++        const occurrence = `${finding.fingerprint}@${String(start)}`;
++        if (seen.has(occurrence)) continue;
++        seen.add(occurrence);
++        located.push({ finding: { ...finding, location: { path: redact(own.path, secrets), line, column: start - lineStart + 1 } }, order });
++      }
+     }
+-    for (const [found, count] of seen) reported.set(found, Math.max(count, reported.get(found) ?? 0));
+   }
+-  return mapped.filter((_, index) => kept.has(index)).map(({ finding }) => finding);
++  // Each finding is one of the report's matches, so one left over is a finding whose place nothing gives.
++  const [left] = findings.filter((f) => unfound.has(key(f)));
++  if (left !== undefined) return lost(placed.get(left.location.path)?.path ?? left.location.path);
++  return { findings: located.sort((a, b) => a.order - b.order).map(({ finding }) => finding) };
+ }
+ 
+ /** The paths at which `findings` hold the proof's own finding, at or past the line `tails` gives the runtime's secret in each. */
+@@ -564,133 +615,133 @@ function provedAt(findings: readonly Finding[], proof: Proof, tails: ReadonlyMap
+ /**
+  * Proves a secret scanner at every path the copy holds, before the copy is
+  * scanned (R85, D-R85-03, D-R85-04). The proof is a tree of the runtime's
+  * own: the secret at the path of every file in the copy, beside the files
+  * R80 and R83 seed. It is scanned first under the scanner's default rules.
+  * A path that does not report the secret there is one those rules' own
+  * allowlist hides, such as `go.sum`, a lockfile, or anything under
+  * `node_modules/`, and the file is moved in the copy to a numbered name
+  * under `SCAN_SET_ASIDE_DIR`, so its bytes are scanned. The proof is then
+  * laid for the copy as it stands and scanned under the pinned rules. A path
+  * that does not report the secret now is one the rules hide, a set-aside
+  * name included, and the scan is refused naming the file: a scan that read
+  * part of the tree cannot show the rest holds no secret (I5).
+  *
+  * The proof at each path is the file's own bytes with the secret after
+  * them, so a file the scanner stops reading for its bytes does not report
+  * it (R94, D-R94-02). The scanner's type check does not read the rules, so
+  * each such file is among those the default rules' proof moved aside; one
+  * the pinned rules' proof does not reach is cut into windows the scanner
+  * reads (`windowsOf`) and proved again, and a window still not read is
+  * refused naming the file. A link's target text, which git stores as its
+  * content and the scanner never reads, is written first as a file of the
+  * runtime's naming, and proved and scanned as any file is.
+  *
+  * Once every file is read whole or in windows, each boundary between two
+  * of those reads gets a piece of one read across it (`piecesOf`), proved in
+  * a probe of its own, so a secret the scanner's reads split is whole in a
+  * read it makes (R112). A piece not read is refused naming its file.
+  *
+  * Returns the refusal, or every file the runtime named, by the name each
+  * now has, with where it came from.
+  */
+ async function proveEveryPath(runs: Runs, options: Pick<ScanOptions, 'scratch' | 'scanner'>, proof: Proof, rules: string): Promise<{ readonly refused: string } | { readonly placed: ReadonlyMap<string, Placed> }> {
+   const { scratch, scanner } = options;
+   const at = (path: string): string => join(scratch.tree, ...path.split('/'));
+   const probe = async (name: string, paths: readonly string[], under: string): Promise<{ readonly refused: string } | { readonly findings: Finding[]; readonly proved: Set<string> }> => {
+     const root = join(scratch.dir, name);
+     const tails = await layProof(root, proof.files, paths.map((path) => [path, at(path)] as const), proof.text);
+     const ran = await runs.run(root, under);
+     if (!ran.ok) return { refused: ran.reason };
+     const findings = reported(scanner, ran.exec);
+     return findings === null ? { refused: `${named(scanner)} wrote no whole report over the runtime's proof (exit ${String(ran.exec.exitCode)}), so nothing shows what it can find` } : { findings, proved: provedAt(findings, proof, tails) };
+   };
+   const placed = new Map<string, Placed>();
+   // The copy holds a link as a link, which the scanner does not read; its target text is written beside it (R94).
+   const links = (await entriesOf(scratch.tree)).filter((entry) => entry.link);
+   for (const [index, link] of links.entries()) {
+     const name = `${SCAN_SET_ASIDE_DIR}/link-${numbered(index)}`;
+     await changing(scratch.tree, at(SCAN_SET_ASIDE_DIR), () => mkdir(at(SCAN_SET_ASIDE_DIR), { recursive: true }));
+     const text = await readlink(at(link.path), { encoding: 'buffer' });
+     await changing(scratch.tree, at(name), () => writeFile(at(name), text, { flag: 'wx' }));
+     placed.set(name, readWhole(link.path));
+   }
+   let held = (await entriesOf(scratch.tree)).filter((entry) => !entry.link).map((entry) => entry.path);
+   const first = scanner.defaultConfig ?? rules;
+   let last = await probe('proof-default', held, first);
+   if ('refused' in last) return last;
+   const proved = last.proved;
+   const hidden = held.filter((path) => !proved.has(path));
+   const moved: string[] = [];
+   for (const [index, path] of hidden.entries()) {
+     const name = `${SCAN_SET_ASIDE_DIR}/${numbered(index)}`;
+     await changing(scratch.tree, at(SCAN_SET_ASIDE_DIR), () => mkdir(at(SCAN_SET_ASIDE_DIR), { recursive: true }));
+     await changing(scratch.tree, at(path), () => rename(at(path), at(name)));
+     placed.set(name, placed.get(path) ?? readWhole(path));
+     placed.delete(path);
+     moved.push(name);
+   }
+   const windowed: string[] = [];
+   if (hidden.length > 0 || rules !== first) {
+     const gone = new Set(hidden);
+     held = [...held.filter((path) => !gone.has(path)), ...moved];
+     last = await probe('proof-pinned', held, rules);
+     if ('refused' in last) return last;
+     // A moved file this proof did not reach is hidden by the pinned rules or not read for its bytes; in windows the second ends (D-R94-03).
+     const reached = last.proved;
+     const unread = moved.filter((name) => !reached.has(name));
+     if (unread.length > 0) {
+       const cut = new Set(unread);
+       held = held.filter((path) => !cut.has(path));
+       windowed.push(...unread);
+       for (const name of unread) {
+         // The file stays and is scanned as the scanner reads it; its windows are proved in its place.
+         const own = placed.get(name) ?? readWhole(name);
+-        for (const [window, before] of await windowsOf(scratch.tree, name, proof.read)) {
++        for (const window of await windowsOf(scratch.tree, name, proof.read)) {
+           // A window's first line is the runtime's newline, so its line n is the file's line n - 1 past the newlines before it.
+-          placed.set(window, { path: own.path, lines: own.lines + before - 1, window: true, second: false });
+-          held.push(window);
++          placed.set(window.name, { path: own.path, lines: own.lines + window.newlines - 1, window: true, second: false, cut: { from: name, start: window.start } });
++          held.push(window.name);
+         }
+       }
+       last = await probe('proof-windows', held, rules);
+       if ('refused' in last) return last;
+     }
+   }
+   const own = (path: string): string => placed.get(path)?.path ?? path;
+   const unprovedIn = (paths: readonly string[], shown: ReadonlySet<string>, findings: readonly Finding[]): { readonly refused: string } | undefined => {
+     const unable = unableToFind(scanner, findings);
+     if (unable !== undefined) return { refused: unable };
+     const unproved = [...new Set(paths.filter((path) => !shown.has(path)).map(own))].sort();
+     if (unproved.length === 0) return undefined;
+     const count = new Set(held.map(own)).size;
+     return { refused: `${named(scanner)} did not report the secret the runtime put at ${String(unproved.length)} of the ${String(count)} paths the tree holds, ${unproved[0] ?? ''} among them; a path its rules allow hides each, or the scanner does not read its bytes, and a scan that read part of the tree cannot show the rest holds none` };
+   };
+   const unproved = unprovedIn(held, last.proved, last.findings);
+   if (unproved !== undefined) return unproved;
+ 
+   // The second reading, once the first is settled: a piece across each boundary of every file's reads, or of its windows (R112, D-R112-04).
+   const pieces: string[] = [];
+   let laid = 0;
+   const next = (): string => `${SCAN_SET_ASIDE_DIR}/piece-${numbered(laid++)}`;
+   const firstReadings: ReadonlyArray<readonly [string, number]> = [
+     ...held.filter((path) => placed.get(path)?.window !== true).map((path) => [path, proof.read] as const),
+     // A window is a newline and `read - 1` of the file's bytes, so its boundaries are that far apart.
+     ...windowed.map((name) => [name, proof.read - 1] as const),
+   ];
+   for (const [name, step] of firstReadings) {
+     const from = placed.get(name) ?? readWhole(name);
+-    for (const [piece, before] of await piecesOf(scratch.tree, name, step, proof.read, next)) {
++    for (const piece of await piecesOf(scratch.tree, name, step, proof.read, next)) {
+       // A piece's first line is the runtime's newline, as a window's is.
+-      placed.set(piece, { path: from.path, lines: from.lines + before - 1, window: true, second: true });
+-      pieces.push(piece);
++      placed.set(piece.name, { path: from.path, lines: from.lines + piece.newlines - 1, window: true, second: true, cut: { from: name, start: piece.start } });
++      pieces.push(piece.name);
+     }
+   }
+   if (pieces.length > 0) {
+     const second = await probe('proof-pieces', pieces, rules);
+     if ('refused' in second) return second;
+     const unread = unprovedIn(pieces, second.proved, second.findings);
+     if (unread !== undefined) return unread;
+   }
+   return { placed };
+ }
+ 
+ /** A check's result from the runs that made it: the first run's start, the last run's exit, and every run's time and stderr. */
+@@ -809,112 +860,114 @@ async function renamed(scanner: SecurityScanner, tree: string, moves: ReadonlyAr
+ /**
+  * Runs the check's scanner over a copy of `tree` with every file the scanner
+  * reads from a tree whatever it is told set aside under another name, its
+  * bytes still scanned (D-R17-03, D-R17-07), with the locked rules on a
+  * second read-only mount, in the image the check pins, with no egress. Its
+  * stdout carries what it found, a secret's value included, so the result
+  * keeps the runtime's rendering of the findings in its place and the
+  * scanner's own output is never returned (D-R17-02). An exit outside the
+  * scanner's completed codes, or a report it cannot parse, is findings
+  * `null`: never an empty list (I5).
+  *
+  * A scan that could find nothing is refused, never read as clean (R80), and
+  * so is one that read part of the tree (R83). Each is held to what the tree
+  * holds (R85). A secret scanner is proved at the path, and over the bytes,
+  * of every file before the copy is scanned (`proveEveryPath`), and a
+  * finding at a file it moved aside, cut into windows, laid across a read's
+  * end (R112), or wrote for a link
+  * is reported at the file's or the link's own path and line (R94). A static-analysis scanner that
+  * declares `coverage` runs its language rules and its text rules as two
+  * scans, and every source file must be in the first one's account of what
+  * it scanned. For that scan each source file whose own name the language
+  * rules do not parse, such as `.mts`, is given one they do, and what they
+  * report is read at the file's own path (R93). Source is named by the file
+  * (`sourceIn`).
+  */
+ export async function scanTree(options: ScanOptions): Promise<ScanOutcome> {
+   const { scratch, check, scanner } = options;
+   const rules = check.config ?? scanner.defaultConfig;
+   // Admission refuses a check with no rules for a scanner that has none of its own.
+   if (rules === null) throw new Error(`scan: ${check.kind} check ${check.id} pins no rules, and its scanner has none of its own`);
+   await removeScratch(scratch.dir);
+   await mkdir(scratch.config, { recursive: true });
+   const runs = new Runs(options);
+   try {
+     try {
+       await copyScanned(options.tree, scratch.tree, options.installed);
+     } catch (error) {
+       return runs.refuse(notCopied(options.tree, error));
+     }
+     // Before anything in the copy is moved: a directory the tree holds read-only is copied read-only (R95).
+     await ownDirectories(scratch.tree, true);
+     const clash = await setAsideNamed(scratch.tree, scanner.inTreeConfig);
+     if (clash !== undefined) {
+       const name = relative(scratch.tree, clash).replace(/\\/g, '/');
+       return runs.refuse(`its copy of the tree could not set ${name} aside: the tree already holds ${name}${SET_ASIDE_SUFFIX}`);
+     }
+     const { proof } = scanner;
+     const held = proof === null ? undefined : await rootClash(scratch.tree, [...proof.files, SCAN_SET_ASIDE_DIR]);
+     if (held !== undefined) return runs.refuse(`its copy of the tree could not hold the runtime's ${held}: the tree already holds one`);
+     // After the tree's own were set aside, so each is the only file of its name the scanner reads.
+     for (const file of scanner.ownInTree) await changing(scratch.tree, join(scratch.tree, file.name), () => writeFile(join(scratch.tree, file.name), file.text, { flag: 'wx' }));
+     // Before anything of the runtime's is moved in the copy: source is the tree's.
+     const source = scanner.scanned === null ? [] : await sourceIn(scratch.tree);
+     let placed: ReadonlyMap<string, Placed> = new Map();
+     if (proof !== null) {
+       const proved = await proveEveryPath(runs, options, proof, rules);
+       if ('refused' in proved) return runs.refuse(proved.refused);
+       ({ placed } = proved);
+     }
+ 
+     const parts = scanner.coverage === null ? { language: rules, text: null } : scanner.coverage.split(rules);
+     if (parts === undefined) return runs.refuse(`${named(scanner)}'s rules could not be read as the rules that parse a language and the rules that read text`);
+     const ran: Array<Extract<Ran, { ok: true }>> = [];
+     const lists: Array<ReadonlySet<string>> = [];
+     let findings: Finding[] | null = [];
+     // Rules of neither kind go to the scanner as they are: what it does with none is its own to say (R47).
+     const each = parts.language === null && parts.text === null ? [rules, null] : [parts.language, parts.text];
+     for (const [index, part] of each.entries()) {
+       if (part === null) {
+         lists.push(new Set());
+         continue;
+       }
+       // The language rules read each source file under a name they parse, and the text rules under its own (D-R93-02).
+       let given: Given = new Map();
+       if (index === 0 && scanner.coverage !== null && scanner.scanned !== null) {
+         const naming = await nameForLanguage(scanner, scratch.tree, source, scanner.coverage.parsedAs);
+         if ('refused' in naming) return runs.refuse(naming.refused);
+         ({ given } = naming);
+       }
+       const pass = await runs.run(scratch.tree, part);
+       if (!pass.ok) return runs.refuse(pass.reason);
+       ran.push(pass);
+       // After the language rules' scan the copy's names are the tree's again, for the text rules and for every report.
+       if (given.size > 0) {
+         const back = await renamed(scanner, scratch.tree, [...given]);
+         if (back !== undefined) return runs.refuse(back.refused);
+       }
+       const mapped = (path: string): string => given.get(path) ?? path;
+       const found = reported(scanner, pass.exec);
+       // A part with no whole report leaves the scan with none.
+       if (found === null) return { ok: true, result: resultOf(check, ran, null), egress: runs.egress };
+       findings = [...findings, ...found.map((f) => (mapped(f.location.path) === f.location.path ? f : { ...f, location: { ...f.location, path: mapped(f.location.path) } }))];
+       if (scanner.scanned === null) continue;
+       const scanned = scanner.scanned(pass.exec.stdout);
+       if (scanned === undefined) return runs.refuse(`${named(scanner)} wrote a report that does not say which files it scanned`);
+       lists.push(new Set(scanned.map(mapped)));
+     }
+     if (scanner.scanned !== null) {
+       const unable = uncovered(scanner, source, lists[0] ?? new Set(), lists[1] ?? new Set());
+       if (unable !== undefined) return runs.refuse(unable);
+     }
+-    const mapped = ownFindings(findings, placed);
+-    return { ok: true, result: resultOf(check, ran, mapped), egress: runs.egress };
++    // A secret scan is one run over the copy, whose windows and pieces are still in it.
++    const located = await ownFindings(scanner, ran.at(-1)?.exec.stdout ?? '', findings, scratch.tree, placed);
++    if ('refused' in located) return runs.refuse(located.refused);
++    return { ok: true, result: resultOf(check, ran, located.findings), egress: runs.egress };
+   } catch (error) {
+     if (error instanceof CopyRefused) return runs.refuse(error.reason);
+     throw error;
+   } finally {
+     await removeScratch(scratch.dir);
+   }
+ }
+ 
+ /** The one file a name scan's tree holds beside the scanner's own: the paths it was given, one to a line. */
+
+===== packages/api/test/evidence-facts.test.ts =====
+diff --git a/packages/api/test/evidence-facts.test.ts b/packages/api/test/evidence-facts.test.ts
+index 2886d39f..d86ca062 100644
+--- a/packages/api/test/evidence-facts.test.ts
++++ b/packages/api/test/evidence-facts.test.ts
+@@ -22,11 +22,11 @@ function bundle(findings: EvidenceBundle['checks'][number]['findings']): Evidenc
+ 
+ describe('the evidence a review seat is given', () => {
+   test("carries each security check's findings, rule and location, and tells a clean scan from an unread one", () => {
+-    const found = [{ rule: 'seeded-secret', location: { path: 'src/a.ts', line: 3 }, fingerprint: 'f'.repeat(64) }];
++    const found = [{ rule: 'seeded-secret', location: { path: 'src/a.ts', line: 3, column: 5 }, fingerprint: 'f'.repeat(64) }];
+     const withFinding = JSON.parse(evidenceFactsOf([bundle(found)])) as Array<{ checks: Array<{ findings: unknown }> }>;
+     const clean = evidenceFactsOf([bundle([])]);
+     const unread = evidenceFactsOf([bundle(null)]);
+     expect(withFinding[0]?.checks[0]?.findings).toEqual([{ rule: 'seeded-secret', path: 'src/a.ts', line: 3 }]);
+     expect(new Set([JSON.stringify(withFinding), clean, unread]).size).toBe(3);
+   });
+ });
+
+===== packages/api/test/positions.test.ts =====
+/**
+ * Where a secret scanner's finding is in the file (R119): the place is found
+ * in the bytes the scanner read, from a line, a column counted inside one
+ * read, and the text it matched.
+ */
+import type { ReportedMatch } from '@olympus-ai/adapters';
+import { describe, expect, test } from 'vitest';
+import { scannedBytes, secretStarts } from '../src/positions.js';
+
+const SECRET = 'SECRET-VALUE';
+/** A match whose text starts `fromRead` into a read, or `fromLine` past its line's start. */
+const match = (fromRead: number, fromLine: number, text = SECRET, secret = SECRET): ReportedMatch => ({
+  finding: { rule: 'r', location: { path: 'a', line: 1, column: null }, fingerprint: 'f'.repeat(64) },
+  file: 'a', text, secret, fromRead, fromLine,
+});
+/** `length` bytes of filler with each of `texts` laid at its offset. */
+function laid(length: number, texts: Readonly<Record<number, string | Buffer>>): Buffer {
+  const bytes = Buffer.alloc(length, 'a');
+  for (const [at, text] of Object.entries(texts)) Buffer.from(text as string).copy(bytes, Number(at));
+  return bytes;
+}
+
+describe('the place of a match (R119)', () => {
+  test('is counted from the start of the line where the line starts inside the read', () => {
+    expect(secretStarts(scannedBytes(Buffer.from(`one\ntwo ${SECRET}\n`)), 100, 2, match(5, 4))).toEqual([8]);
+  });
+
+  test('is counted from the start of the read where the line began in an earlier one, or at its first byte', () => {
+    // Line 2 starts at 10 and runs through the reads at 100 and 200.
+    expect(secretStarts(scannedBytes(laid(300, { 9: '\n', 220: SECRET })), 100, 2, match(20, 19))).toEqual([220]);
+    // Line 2 starts at 100, the first byte of the second read.
+    expect(secretStarts(scannedBytes(laid(300, { 99: '\n', 104: SECRET })), 100, 2, match(4, 3))).toEqual([104]);
+  });
+
+  test('is every place the text is at that column, when more than one read of the line holds it', () => {
+    expect(secretStarts(scannedBytes(laid(300, { 20: SECRET, 120: SECRET, 250: SECRET })), 100, 1, match(20, 19))).toEqual([20, 120]);
+  });
+
+  test('is nowhere when no read of the line holds the text, the line is not in the file, or the text does not hold the secret', () => {
+    const file = scannedBytes(Buffer.from(`one\n${SECRET}\n`));
+    expect(secretStarts(file, 100, 1, match(0, -1))).toEqual([]);
+    expect(secretStarts(file, 100, 9, match(0, 0))).toEqual([]);
+    expect(secretStarts(file, 100, 2, match(1, 0, SECRET, 'another'))).toEqual([]);
+    // Whole in the file, and past the end of the read it would start in: the scanner could not have matched it there.
+    expect(secretStarts(scannedBytes(laid(200, { 95: SECRET })), 100, 1, match(95, 94))).toEqual([]);
+  });
+
+  test("is the secret's own start, whatever a read cut from the match before it", () => {
+    const file = scannedBytes(Buffer.from(`token_key = "${SECRET}"\n`));
+    const whole = `token_key = "${SECRET}"`;
+    expect(secretStarts(file, 100, 1, match(0, -1, whole))).toEqual([13]);
+    expect(secretStarts(file, 100, 1, match(6, 5, whole.slice(6)))).toEqual([13]);
+  });
+
+  test('is past a newline the match begins with, which the report leaves out', () => {
+    const file = scannedBytes(Buffer.from(`one\n${SECRET}\n`));
+    expect(secretStarts(file, 100, 2, match(0, -1))).toEqual([4]);
+  });
+
+  test('reads U+FFFD as one byte that is not UTF-8, or as the character itself', () => {
+    const invalid = Buffer.concat([Buffer.from('k'), Buffer.from([0xff, 0xe9]), Buffer.from(`=${SECRET}\n`)]);
+    expect(secretStarts(scannedBytes(invalid), 100, 1, match(0, -1, `k\ufffd\ufffd=${SECRET}`))).toEqual([4]);
+    expect(secretStarts(scannedBytes(Buffer.from(`k\ufffd=${SECRET}\n`)), 100, 1, match(0, -1, `k\ufffd=${SECRET}`))).toEqual([5]);
+    // An ASCII byte is never written as one.
+    expect(secretStarts(scannedBytes(Buffer.from(`kx=${SECRET}\n`)), 100, 1, match(0, -1, `k\ufffd=${SECRET}`))).toEqual([]);
+  });
+});
+
+===== packages/api/test/scan.test.ts =====
+diff --git a/packages/api/test/scan.test.ts b/packages/api/test/scan.test.ts
+index 288ec66a..b52ba031 100644
+--- a/packages/api/test/scan.test.ts
++++ b/packages/api/test/scan.test.ts
+@@ -171,9 +171,9 @@ test('the scanner\'s own in-tree file replaces the tree\'s, which is set aside a
+ // R80 review fixes: each fails against the scan as first shipped.
+ test('codex-3: a finding at the seeded file that is not the seeded secret does not prove the scanner', async () => {
+   const other: SecurityScanner = {
+     ...STAND_IN_SECRET_SCANNER,
+-    parse: () => [{ rule: 'token-label', location: { path: SCAN_PROOF_FILE, line: 1 }, fingerprint: 'f'.repeat(64) }],
++    parse: () => [{ rule: 'token-label', location: { path: SCAN_PROOF_FILE, line: 1, column: null }, fingerprint: 'f'.repeat(64) }],
+   };
+   const { outcome } = await scanWith({ 'a.txt': 'x\n' }, other);
+   expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+ });
+@@ -483,36 +483,39 @@ test('gemini-6: a name scan that does not report a seed under the seeded directo
+ // gemini-4: a link named as source is source. The scanner follows no link, so it is never in the list of what was read.
+ test('gemini-4: a link with a source extension is a source file the scan must have read', async () => {
+   await mkdir(join(root, 'tree', 'src'), { recursive: true });
+   await symlink('payload.txt', join(root, 'tree', 'src', 'linked.js'), 'file');
+   const { outcome } = await scanWith({ ...NODE, 'src/payload.txt': 'eval(x)\n' }, reads('src/app.js', 'src/payload.txt'), RULES);
+   expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+   if (!outcome.ok) expect(outcome.reason).toContain('src/linked.js among them');
+ });
+ 
+ // R94: a stand-in that reads as the pinned gitleaks does: 10,000 bytes at a time, matched one read at a time, and a file is not
+ // read past a read that starts with an archive's bytes (`detect/directory.go` at v8.21.2). `anywhere` skips a read that holds them anywhere;
+-// `spaced` is a rule whose match may start on the whitespace before the secret, and reports the line the match starts on; `also` adds alternatives to the rule (R112).
++// `spaced` is a rule whose match may start on the newline before the secret, reported as gitleaks does: at column 1 of the line after it, without the newline (R119); `also` adds alternatives to the rule (R112).
+ function chunked(anywhere = false, spaced = false, also = ''): SecurityScanner {
+   const script = [
+     "const fs = require('node:fs'); const path = require('node:path');",
+-    `const pattern = /${spaced ? '\\s?' : ''}(SEEDED-SECRET-[A-Z0-9]{20}${also})/g; const zip = Buffer.from([0x50, 0x4b, 3, 4]); const found = [];`,
++    `const pattern = /${spaced ? '\\n?' : ''}(SEEDED-SECRET-[A-Z0-9]{20}${also})/g; const zip = Buffer.from([0x50, 0x4b, 3, 4]); const found = [];`,
+     'const walk = (dir) => {',
+     '  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {',
+     '    const file = path.join(dir, entry.name);',
+     '    if (entry.isDirectory()) { walk(file); continue; }',
+     '    if (!entry.isFile()) continue;',
+     "    const rel = path.relative('.', file).split(path.sep).join('/'); const bytes = fs.readFileSync(file); let lines = 0;",
+     '    for (let at = 0; at < bytes.length; at += 10000) {',
+     '      const read = bytes.subarray(at, at + 10000);',
+     `      if (${anywhere ? 'read.includes(zip)' : 'read.subarray(0, 4).equals(zip)'}) break;`,
+     "      const text = read.toString('latin1');",
+-    "      for (const m of text.matchAll(pattern)) found.push({ RuleID: 'seeded-secret', File: rel, StartLine: lines + text.slice(0, m.index).split('\\n').length, Secret: m[1] });",
++    '      for (const m of text.matchAll(pattern)) {',
++    "        const start = m.index + (m[0].startsWith('\\n') ? 1 : 0); const newline = start === 0 ? -1 : text.lastIndexOf('\\n', start - 1);",
++    "        found.push({ RuleID: 'seeded-secret', File: rel, StartLine: lines + text.slice(0, start).split('\\n').length, StartColumn: newline === -1 ? start + 1 : m.index - newline + 1, Match: m[0].trim(), Secret: m[1] });",
++    '      }',
+     "      lines += text.split('\\n').length - 1;",
+     '    }',
+     '  }',
+     '};',
+     "walk('.');",
+     'process.stdout.write(JSON.stringify(found));',
+   ].join('\n');
+   return { ...STAND_IN_SECRET_SCANNER, invocation: () => ['node', '-e', script] };
+ }
+@@ -728,3 +731,59 @@ test('a match of up to 5,000 bytes across a boundary is reported, at either edge
+   };
+   expect(at((await scanWith(files, scanner)).outcome)).toEqual(['high.txt:2', 'low.txt:2']);
+ });
++
++// R119, #451: each copy of a secret in the file is a finding, wherever on a line it is and whichever reading found it.
++const placesOf = (outcome: Awaited<ReturnType<typeof scanWith>>['outcome']): string[] => {
++  if (!outcome.ok) throw new Error(outcome.reason);
++  return (outcome.result.findings ?? []).map((f) => `${f.location.path}:${String(f.location.line)}:${String(f.location.column)}`).sort();
++};
++/** One line of `length` bytes with the secret at each of `starts`, after `head`. */
++const line = (length: number, starts: readonly number[], head = ''): string => {
++  const bytes = Buffer.alloc(length, 'a');
++  for (const start of starts) bytes.write(SECRET, start);
++  return `${head}${bytes.toString()}\n`;
++};
++
++test('#451: the same secret twice on one line is two findings, one seen only in a read and one only across a boundary', async () => {
++  const files = {
++    'a.txt': 'x\n',
++    // One whole in the first read and outside the piece, one across the boundary: each reading holds one.
++    'issue.txt': line(16_000, [100, 9_990]),
++    // At one column of two reads, so the report gives both the same line and column.
++    'same.txt': line(30_000, [100, 10_100]),
++    // One in the file's own read and the piece both, after another line: one finding.
++    'once.txt': line(16_000, [7_000], 'one\n'),
++  };
++  expect(placesOf((await scanWith(files, chunked())).outcome)).toEqual(['issue.txt:1:101', 'issue.txt:1:9991', 'once.txt:2:7001', 'same.txt:1:101', 'same.txt:1:10101']);
++});
++
++test('#451: in a file read in windows, each copy on a line is one finding at its place in the file', async () => {
++  // In the first window; across its end; in the second window and the piece across its start; in the third window.
++  const text = `${ZIP}${line(30_000, [200, 9_990, 14_000, 25_000])}`;
++  const expected: string[] = [];
++  for (let found = text.indexOf(SECRET); found !== -1; found = text.indexOf(SECRET, found + 1)) expected.push(`w.dat:1:${String(found + 1)}`);
++  expect(expected).toHaveLength(4);
++  expect(placesOf((await scanWith({ 'a.txt': 'x\n', 'w.dat': text }, chunked())).outcome)).toEqual([...expected].sort());
++});
++
++test('a file named after the secret it holds is at one redacted path, whichever reading found the secret', async () => {
++  // One copy whole in the first read, one only in the piece across its end.
++  const { outcome } = await scanWith({ 'a.txt': 'x\n', [`${SECRET}.txt`]: line(16_000, [100, 9_990]) }, chunked());
++  if (!outcome.ok) throw new Error(outcome.reason);
++  const [finding] = outcome.result.findings ?? [];
++  const path = `[redacted:${finding?.fingerprint ?? ''}].txt`;
++  expect(placesOf(outcome)).toEqual([`${path}:1:101`, `${path}:1:9991`]);
++  expect(JSON.stringify(outcome)).not.toContain(SECRET);
++});
++
++test('a finding whose text is not in the bytes at the place the scanner gives refuses the scan, naming the file and not the secret', async () => {
++  const scanner = chunked();
++  const script = scanner.invocation('').at(-1) ?? '';
++  const shifted: SecurityScanner = { ...scanner, invocation: () => ['node', '-e', script.replace('process.stdout.write(JSON.stringify(found));', "process.stdout.write(JSON.stringify(found.map((f) => f.File === 'b.txt' ? { ...f, StartColumn: f.StartColumn + 3 } : f)));")] };
++  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'b.txt': `key ${SECRET}\n` }, shifted);
++  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
++  if (!outcome.ok) {
++    expect(outcome.reason).toContain('reported a secret in b.txt that the runtime could not find in the bytes it scanned');
++    expect(outcome.reason).not.toContain(SECRET);
++  }
++});
+
+===== packages/conformance/src/registry/i5.ts =====
+diff --git a/packages/conformance/src/registry/i5.ts b/packages/conformance/src/registry/i5.ts
+index d791abea..c2dcebfb 100644
+--- a/packages/conformance/src/registry/i5.ts
++++ b/packages/conformance/src/registry/i5.ts
+@@ -80,6 +80,7 @@ import { R85_I5 } from './scan-held.js';
+ import { R93_I5 } from './scan-named.js';
+ import { R113_I5, R94_I5 } from './scan-bytes.js';
+ import { R112_I5 } from './scan-overlap.js';
++import { R119_I5 } from './scan-position.js';
+ import { R80_I5 } from './scan-reach.js';
+ import { R47_I5 } from './scanning.js';
+ 
+@@ -92,563 +93,564 @@ const CONTENDERS = 8;
+ /** I5: Fail closed. */
+ export const I5: InvariantEntry = {
+   title: INVARIANTS.I5,
+   assertions: [
+     // R31: the review panel.
+     ...R31_ASSERTIONS.I5,
+     // R53: the image every driver call ran in, by content (A-R53-01).
+     ...R53_I5,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I5,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     // R36a: the pinned CLI calls every tier's model (#152). Paid, under the run-driver label.
+     external({
+       id: 'I5.every-tier-model-callable-by-the-pinned-cli',
+       title:
+         "every tier's model is one the pinned CLI can call: one minimal call per tier through the driver's own image reaches the model the tier resolves to, "
+         + 'so a tier map and a CLI pin that drift apart fail here rather than parking every seat of that tier (#152)',
+       level: 'runtime',
+       package: '@olympus-ai/driver-claude-code',
+       file: 'test/invariants.test.ts',
+     }),
+     ...R19_ASSERTIONS.I5,
+     ...R44B_DRAFTING.I5,
+     ...R60_ASSERTIONS.I5,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I5,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I5,
+     ...R36A_I5,
+     // R37: a run parked on its gate says which check failed.
+     ...R37_I5,
+     // R41: a resume finishes a stored record, an unclosed sandbox shows, and a credential in a file name reaches no record.
+     ...R41_I5,
+     ...R41_SCANNER_I5,
+     // R58: a call the relay refused for a spent budget parks its task without a retry.
+     ...R58_I5,
+     // R67: a base that holds a directory named as a dependency tree is refused at admission.
+     ...R67_I5,
+     // R89: a base that installs and holds a file where a dependency tree belongs is refused at admission, naming it.
+     ...R89_I5,
+     ...R36B_I5,
+     // R64: the security checks are run once before any run, and init offers a second family without seating it.
+     ...R64_I5,
+     // R97: admission reads a run's artifacts only from inside the workspace.
+     ...R97_I5,
+     // R103: admission bounds how many artifacts a request names and how many bytes it reads.
+     ...R103_I5,
+     // R104: an error while admission reads the base is a refusal that leaves nothing behind.
+     ...R104_I5,
+     // R106: a task's id and role are held to an alphabet at admission.
+     ...R106_I5,
+     ...R109_I5,
+     ...R55_I5,
+     // R65: the Codex key and the endpoint's key are checked at start-up, or the endpoint's is said to be unchecked.
+     ...R65_I5,
+     ...R16_ASSERTIONS.I5,
+     ...R20_I5,
+     // R22: the trigger framework.
+     ...R22_I5,
+     ...R96_I5,
+     // R10: the trust ratchet.
+     ...R10_I5,
+     // R13a: the nightly checks that call no model.
+     ...R13A_I5,
+     // R29: every supported stack carries every control the TypeScript set does.
+     ...R29_I5,
+     ...R69_I5,
+     ...R25_ASSERTIONS.I5,
+     // R28: an unreadable or unlocated finding is never a clean one, and an unknown outcome is open.
+     ...R28_ASSERTIONS.I5,
+     // R34: a lockfile an install cannot verify, or an install that fails a hash, starts no check.
+     ...R34_I5,
+     // R62: a stored install that is not exactly the one asked for is made again, never used.
+     ...R62_I5,
+     // R43: a host a readiness install was refused is named from the proxy's log.
+     ...R43_I5,
+     // R84: pnpm 12's install is frozen and asks a failing registry once; its audit's failed request is read from standard error.
+     ...R84_I5,
+     ...R84_NIGHTLY_I5,
+     // R87: an audit's sandbox asks its advisory host for the advisories and for nothing else.
+     ...R87_I5,
+     // R107: and by path, before its answer and after it, against a stand-in under the host's own name.
+     ...R107_I5,
+     ...R40_I5,
+     ...R8A_I5,
+     ...R8B_I5,
+     ...R30_I5,
+     ...R111_I5,
+     ...R8A_REVIEW_I5,
+     // R13b: the nightly reviewers.
+     ...R13B_I5,
+     // R17: security at the gate.
+     ...R17_I5,
+     // R4: parallel task execution.
+     ...R4_I5,
+     // R47: a Python audit and a scanner with no rule are refused, never read as clean.
+     ...R47_I5,
+     // R80: a scan that could find nothing is refused wherever a scan runs.
+     ...R80_I5,
+     // R83: a scan that read part of the tree is refused wherever a scan runs.
+     ...R83_I5,
+     // R85: a scan's coverage is held to what the tree holds, rule by rule and path by path.
+     ...R85_I5,
+     // R93: static analysis reads each source file under a name its language rule parses.
+     ...R93_I5,
+     // R94: the secret scan reads the bytes of every path it proved.
+     ...R94_I5,
+     ...R112_I5,
++    ...R119_I5,
+     ...R113_I5,
+     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
+     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
+     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
+     TELEMETRY_GUESSES_NOTHING,
+     INDETERMINATE_PROBE_LOWERS,
+     UNSUPPORTED_STACK_REFUSES,
+     REFUSAL_NAMES_THE_BOUNDING_TERM,
+     INTEGRATE_MERGES_THE_VERIFIED_TREE,
+     FAILED_INTEGRATION_NEVER_REPORTS_DONE,
+     runtime({
+       id: 'I5.policy-document-load-is-hardened',
+       title: 'policy.yaml is read by a parser pinned to an exact version, and an alias, a document past the byte cap, and nesting past the depth limit are each refused by default and admitted only when that one setting is relaxed',
+       run: assertPolicyLoadIsHardened,
+     }),
+     compileError({
+       id: 'I5.transition-has-no-warn-and-continue',
+       title:
+         'StationTransition advances or refuses with a closed reason and the typed payload that reason names beside a message; there is no warned or degraded advance and no prose-only refusal',
+       fixture: 'i5/transition-has-no-warn-and-continue.ts',
+     }),
+     compileError({
+       id: 'I5.policy-refusal-is-explicit',
+       title: 'PolicyResolution and CapabilityResolution refuse with a reason and detail or succeed with the value; no downgrade marker',
+       fixture: 'i5/policy-refusal-is-explicit.ts',
+     }),
+     compileError({
+       id: 'I5.station-requires-declared-capabilities',
+       title: 'StationContract.requires accepts only keys of DriverCapabilities',
+       fixture: 'i5/station-requires-declared-capabilities.ts',
+     }),
+     compileError({
+       id: 'I5.adapter-set-declares-absent-controls',
+       title: 'AdapterSet slots are T | null, never optional, and unavailableControls() is required',
+       fixture: 'i5/adapter-set-declares-absent-controls.ts',
+     }),
+     compileError({
+       id: 'I5.check-result-declares-suite-count',
+       title: 'CheckResult.suiteCount is required: null is a declared unknown, omission is not representable',
+       fixture: 'i5/check-result-declares-suite-count.ts',
+     }),
+     compileOk({
+       id: 'I5.stubs-declare-unsafe',
+       title:
+         'StubVault, StubSandboxProvider, and StubDriver are each assignable to DeclaresUnsafe: the type shape, which a declare-only field would also satisfy; runtime existence is proved by I5.unsafe-component-refused-above-l1',
+       fixture: 'i5/stubs-declare-unsafe.ts',
+     }),
+     runtime({
+       id: 'I5.unsafe-component-refused-above-l1',
+       title:
+         'startRun with every stub wired is refused at L2 and L3, naming StubVault, StubSandboxProvider, StubDriver, its missing integrator, and its stand-in scanners in that order, before anything is recorded; at L1 the same graph is not refused as unsafe and carries the hello fixture through review to the integrate approval',
+       run: async () => {
+         await withLine('s1-hello-', async (rig) => {
+           const [api, core, sandbox, vault] = await Promise.all([
+             import('@olympus-ai/api'),
+             import('@olympus-ai/core'),
+             import('@olympus-ai/sandbox'),
+             import('@olympus-ai/vault'),
+           ]);
+           // The stub as it is, declaring the tools the rig grants and nothing else of its own, so it is still named StubDriver (D-R36a-07).
+           const stub = Object.assign(Object.create(new core.StubDriver()) as InstanceType<typeof core.StubDriver>, { declaredTools: () => RIG_TOOLS });
+           const stubSandbox = new sandbox.StubSandboxProvider();
+           const builder = doingTheWork(stub, stubSandbox);
+           const components = api.buildGraph({
+             vault: new vault.StubVault(rig.dirs.artifacts),
+             sandbox: stubSandbox,
+             driver: builder,
+             reviewer: builder,
+             workspaces: rig.workspaces,
+             scanners: api.STAND_IN_SCANNERS,
+           });
+ 
+           for (const level of [2, 3] as const) {
+             const outcome = await api.startRun(await rig.request(components, { requestedLevel: level }));
+             if (outcome.ok || outcome.reason !== 'unsafe-above-l1') {
+               const got = outcome.ok ? 'ok' : outcome.reason;
+               throw new Error(`I5: a run at L${String(level)} with every stub wired was not refused as unsafe-above-l1 (got ${got})`);
+             }
+             const names = outcome.unsafe.map((u) => u.component);
+             if (names.join(',') !== SKELETON_COMPONENTS.join(',')) {
+               throw new Error(`I5: the L${String(level)} refusal named [${names.join(', ')}]; expected [${SKELETON_COMPONENTS.join(', ')}]`);
+             }
+             for (const u of outcome.unsafe) {
+               if (u.cannotEnforce.length === 0) throw new Error(`I5: ${u.component} declares itself unsafe but names nothing it cannot enforce`);
+             }
+             let recorded = true;
+             try {
+               await components.vault.readRunState(rig.runId);
+             } catch {
+               recorded = false;
+             }
+             if (recorded) throw new Error(`I5: the L${String(level)} refusal left run state behind`);
+           }
+ 
+           const l1 = await api.startRun(await rig.request(components));
+           if (l1.ok || l1.reason !== 'refused' || l1.at !== 'integrate' || l1.transition.reason !== 'approval-required') {
+             const got = l1.ok ? 'a completed run' : l1.reason === 'refused' ? `${l1.at}: ${l1.transition.reason}` : l1.reason;
+             throw new Error(`I5: the hello fixture at L1 ended as ${got}, not at the integrate approval; a runtime that refuses everything does not satisfy this assertion`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.stale-commit-is-refused-under-contention',
+       title:
+         'concurrent commitRunState calls from separate processes against one ifVersion leave exactly one winner holding the whole record; every loser is refused with a reason rather than silently applied, and a stale commit afterwards stores nothing',
+       run: async () => {
+         await withVaultDirs('p1-i5-contend-', async (dirs, base) => {
+           const runId = 'i5-contend';
+           const outcomes = await contendOnCommit(dirs, base, runId, '0', CONTENDERS);
+ 
+           const winners = outcomes.filter((o) => o.ok);
+           if (winners.length !== 1) {
+             const detail = outcomes.map((o) => `${o.tag}: ${o.ok ? `stored ${String(o.version)}` : `refused (${o.message})`}`);
+             throw new Error(
+               `I5: ${String(CONTENDERS)} processes committed run state from version 0 and ${String(winners.length)} succeeded; ` +
+                 'exactly one may. A lost update is a silent degrade of the only record task status lives in.' +
+                 `\n  ${detail.join('\n  ')}`,
+             );
+           }
+           const [winner] = winners;
+           if (winner === undefined) throw new Error('I5: the winner list has one entry and no entry in it');
+           if (winner.version !== '1') {
+             throw new Error(`I5: the winning commit stored version ${String(winner.version)}, expected 1`);
+           }
+           for (const loser of outcomes.filter((o) => !o.ok)) {
+             if (loser.message === '') {
+               throw new Error(`I5: the refused commit from ${loser.tag} carries no reason; a refusal that says nothing is a silent failure`);
+             }
+           }
+ 
+           // The record that landed must be one writer's whole state, not a
+           // blend: each child tags its own `tasks`, so the stored state names
+           // exactly one of them.
+           const { LocalVault } = await import('@olympus-ai/vault');
+           const vault = new LocalVault(dirs);
+           const stored = await vault.readRunState(runId as RunId);
+           if (stored.version !== '1') throw new Error(`I5: the stored state is at version ${stored.version}, expected 1`);
+           const tags = Object.keys(stored.tasks);
+           if (tags.length !== 1 || tags[0] !== winner.tag) {
+             throw new Error(`I5: the stored state carries tasks [${tags.join(', ')}]; expected only the winner's ${winner.tag}`);
+           }
+ 
+           // The same refusal, uncontended: a commit from a version that has
+           // already been superseded stores nothing at all.
+           let stale = true;
+           try {
+             await vault.commitRunState({ ...stored, version: '0' }, '0');
+           } catch {
+             stale = false;
+           }
+           if (stale) throw new Error('I5: a commit from the superseded version 0 was accepted');
+           const after = await vault.readRunState(runId as RunId);
+           if (after.version !== '1' || Object.keys(after.tasks).join(',') !== winner.tag) {
+             throw new Error(`I5: the refused stale commit changed the store to version ${after.version} with tasks [${Object.keys(after.tasks).join(', ')}]`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I5.over-request-refused',
+       title:
+         'the real engine refuses a level above the global cap, the station cap, or the role ceiling with reason exceeds-cap, carries no level on the refusal, and grants a request at or below the tightest bound at exactly the level asked for',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         // Three bounds, three different values, so each refusal names the one
+         // that actually bit. `build` is capped below the role ceiling, which is
+         // itself below the global cap.
+         const overRequests: Array<{ readonly level: AutonomyLevel; readonly station: StationId; readonly bound: string }> = [
+           { level: 2, station: 'build', bound: `the ${String(BUILD_CAP)} cap on build` },
+           { level: 3, station: 'verify', bound: `the role ceiling of ${String(ROLE_CEILING)}` },
+         ];
+         for (const { level, station, bound } of overRequests) {
+           const outcome = engine.resolveAutonomy(level, station, GRANTED_ROLE, policy);
+           if (outcome.ok) {
+             throw new Error(
+               `I5: L${String(level)} at '${station}' was granted at L${String(outcome.level)} against ${bound}. ` +
+                 'An over-request must be refused; a downgrade returns a level the caller never asked for and did not ' +
+                 'agree to, while reporting success.',
+             );
+           }
+           if (outcome.reason !== 'exceeds-cap') {
+             throw new Error(`I5: L${String(level)} at '${station}' was refused as '${outcome.reason}'; expected 'exceeds-cap'`);
+           }
+           if (Object.hasOwn(outcome, 'level')) {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries a level; there must be nothing on it to mistake for a grant`);
+           }
+           if (outcome.detail === '') {
+             throw new Error(`I5: the refusal for L${String(level)} at '${station}' carries no detail`);
+           }
+         }
+ 
+         // The global cap, which the fixture document sets to the maximum and
+         // so can never bite on its own. Lowered here, it must refuse a request
+         // the station cap and role ceiling would both have allowed.
+         const grounded = engine.resolvePolicy({ ...grantingDocument(), globalCap: 0, stationCaps: {} });
+         const global = engine.resolveAutonomy(1, 'verify', GRANTED_ROLE, grounded);
+         if (global.ok) {
+           throw new Error(`I5: L1 at 'verify' was granted at L${String(global.level)} under a global cap of L0`);
+         }
+         if (global.reason !== 'exceeds-cap') {
+           throw new Error(`I5: a request above the global cap was refused as '${global.reason}'; expected 'exceeds-cap'`);
+         }
+         if (!global.detail.includes('global L0')) {
+           throw new Error(`I5: the refusal does not name the bound that bit: ${global.detail}`);
+         }
+         if (!engine.resolveAutonomy(0, 'verify', GRANTED_ROLE, grounded).ok) {
+           throw new Error('I5: L0 under a global cap of L0 was refused; the cap is a ceiling, not an exclusion');
+         }
+ 
+         // The control: a request within every bound is granted, and granted at
+         // the level requested rather than raised or lowered to a cap. An engine
+         // that refused everything would satisfy the loop above.
+         for (const level of [0, 1] as const) {
+           const outcome = engine.resolveAutonomy(level, 'build', GRANTED_ROLE, policy);
+           if (!outcome.ok) {
+             throw new Error(`I5: L${String(level)} at 'build' is within every bound and was refused (${outcome.reason}: ${outcome.detail})`);
+           }
+           if (outcome.level !== level) {
+             throw new Error(`I5: L${String(level)} at 'build' resolved to L${String(outcome.level)}; a request inside the caps is granted as asked, never adjusted`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-document-refused-at-resolve',
+       title:
+         'resolvePolicy refuses a value that does not validate as a PolicyDocument, even though the parameter type says it is one, so a caller that asserts past the compiler cannot resolve a grant out of a malformed document; a genuine document still resolves',
+       run: async () => {
+         const { StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const document = grantingDocument();
+         const scope = document.roles[GRANTED_ROLE];
+         if (scope === undefined) throw new Error('I5: the fixture document defines no granted role');
+ 
+         // Each of these is what a caller produces by writing `value as
+         // PolicyDocument`. Without the guard, the first resolves a global cap
+         // of 99 and grants every level; the rest widen a scope the document
+         // never authorised.
+         const rogues: Array<{ readonly what: string; readonly value: unknown }> = [
+           { what: 'a global cap of 99', value: { ...document, globalCap: 99 } },
+           { what: 'a role ceiling of 99', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, autonomyCeiling: 99 } } } },
+           { what: 'a station id that is not one of the ten', value: { ...document, roles: { [GRANTED_ROLE]: { ...scope, stations: ['deploy'] } } } },
+           { what: 'an unknown top-level key', value: { ...document, backdoor: true } },
+         ];
+         for (const { what, value } of rogues) {
+           let refused = false;
+           try {
+             engine.resolvePolicy(value as never);
+           } catch {
+             refused = true;
+           }
+           if (!refused) {
+             throw new Error(
+               `I5: resolvePolicy accepted ${what}. The parameter type is a compiler claim, and a control that holds ` +
+                 'only while every caller remembers to validate first is not closed.',
+             );
+           }
+         }
+ 
+         // The control: a genuine document resolves. A guard that threw on
+         // everything would satisfy the loop above and break the engine.
+         const policy = engine.resolvePolicy(document);
+         if (policy.globalCap !== document.globalCap) {
+           throw new Error(`I5: a valid document resolved to globalCap ${String(policy.globalCap)}, expected ${String(document.globalCap)}`);
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.malformed-autonomy-level-refused',
+       title:
+         'resolveAutonomy refuses a requested level that is not one of the four, rather than comparing it against the cap: NaN, a negative, and a fraction all survive a numeric comparison and would otherwise be answered with success carrying a level that is not a level',
+       run: async () => {
+         const { AUTONOMY_LEVELS, StrictPolicyEngine } = await import('@olympus-ai/core');
+         const engine = new StrictPolicyEngine();
+         const policy = engine.resolvePolicy(grantingDocument());
+ 
+         for (const [label, level] of [
+           ['NaN', Number.NaN], ['-1', -1], ['2.5', 2.5], ['4', 4],
+         ] as const) {
+           let refused = false;
+           try {
+             const outcome = engine.resolveAutonomy(level as never, 'verify', GRANTED_ROLE, policy);
+             if (outcome.ok) {
+               throw new Error(
+                 `I5: resolveAutonomy answered ${label} with success at level ${String(outcome.level)}. ` +
+                   'An unsupported input is a refusal, and success is the one answer a caller must never get for a ' +
+                   'level nobody can honour.',
+               );
+             }
+           } catch (error) {
+             if (error instanceof Error && error.message.startsWith('I5:')) throw error;
+             refused = true;
+           }
+           if (!refused) throw new Error(`I5: resolveAutonomy returned a refusal rather than refusing ${label} outright`);
+         }
+ 
+         // The control: every real level is still answered normally.
+         for (const level of AUTONOMY_LEVELS) {
+           const outcome = engine.resolveAutonomy(level, 'verify', GRANTED_ROLE, policy);
+           const allowed = level <= ROLE_CEILING;
+           if (outcome.ok !== allowed) {
+             throw new Error(`I5: level ${String(level)} at 'verify' was ${outcome.ok ? 'granted' : 'refused'}, expected the opposite`);
+           }
+         }
+       },
+     }),
+     runtime({
+       id: 'I5.sandbox-egress-allowlist-enforced',
+       title:
+         'a sandbox provisioned with egress mode allowlist reaches the one host it names and no other, by name and by address; ' +
+         'the direct route does not exist, so unsetting every proxy variable reaches nothing; an empty allow list is refused rather ' +
+         'than read as deny-all or allow-all; and deny-all is unchanged, with --network none, no proxy, and no network created',
+       run: async () => {
+         await withProvider('i5-egress-allowlist-', async (provider, dirs) => {
+           // An allowlist that names nothing is refused. It is not deny-all wearing the wrong
+           // name, and it is not permission to reach everything; either reading would be the
+           // silent degrade this invariant exists to refuse (D-P2-07, reversed by P10).
+           const empty = await refusalFrom(() => provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [] } })));
+           if (empty.layer !== 'egress') {
+             throw new Error(`I5: an empty allowlist was refused at the ${empty.layer} layer, not the egress layer`);
+           }
+ 
+           // deny-all is untouched by the allowlist existing: no proxy is started beside a
+           // sandbox entitled to no egress, and no network is created for it.
+           await withSandbox(provider, specFor(dirs), async (handle) => {
+             const controls = provider.appliedControls(handle);
+             if (controls.egress.mode !== 'deny-all') {
+               throw new Error(`I5: a deny-all spec was applied as ${controls.egress.mode}`);
+             }
+             // `network: 'none'` is the type's guarantee once the mode is deny-all, so what is
+             // read here is what Docker was actually told and what the container actually got.
+             if (!controls.runArgs.join(' ').includes('--network none')) {
+               throw new Error(`I5: a deny-all sandbox was not started with --network none: ${controls.runArgs.join(' ')}`);
+             }
+             const interfaces = await provider.exec(handle, ['ls', '/sys/class/net']);
+             if (interfaces.stdout.trim().split(/\s+/).join(',') !== 'lo') {
+               throw new Error(`I5: a deny-all sandbox has interfaces [${interfaces.stdout.trim()}]; expected loopback alone`);
+             }
+           });
+ 
+           const name = originName();
+           const handle = await provider.provision(specFor(dirs, 'rw', { egress: { mode: 'allowlist', allow: [name] } }));
+           const { egress } = allowlistControls(provider, handle);
+           try {
+             await withOrigin(egress.proxy.outboundNetwork, name, async (origin) => {
+               // The grant. The body proves the origin answered, not the proxy on its behalf.
+               const reached = await provider.exec(handle, [
+                 'sh', '-c', `wget -T 8 -O - http://${origin.name}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (!reached.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was not reached: ${reached.stdout}${reached.stderr}`);
+               }
+ 
+               // Refused by name, and by address. The second is the one that matters: a refusal
+               // that only ever fires on a name is a DNS failure wearing an allowlist's clothes.
+               for (const host of [BLOCKED_NAME, BLOCKED_ADDRESS]) {
+                 const answer = await throughProxy(provider, handle, `GET http://${host}/ HTTP/1.0`);
+                 if (!answer.includes('403') || !answer.includes(host)) {
+                   throw new Error(`I5: ${host} is not on the allowlist and was not refused by name in the answer: ${answer}`);
+                 }
+               }
+ 
+               // The strongest form: the origin's own address, which the proxy demonstrably
+               // reaches, refused for the one reason under test — the address is not on the list.
+               const sameHost = await throughProxy(provider, handle, `GET http://${origin.address}:${String(ORIGIN_PORT)}/ HTTP/1.0`);
+               if (!sameHost.includes('403') || sameHost.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: a reachable host was allowed by address although only its name was granted: ${sameHost}`);
+               }
+ 
+               // There is nothing to bypass. The internal network carries no default route, so a
+               // process that unsets every proxy variable is left with no second path to take.
+               const routes = await provider.exec(handle, ['sh', '-c', 'ip route']);
+               if (routes.stdout.includes('default')) {
+                 throw new Error(`I5: the sandbox has a default route, so the proxy is a convention rather than the only way out: ${routes.stdout}`);
+               }
+               const bypass = await provider.exec(handle, [
+                 'sh', '-c',
+                 'unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; ' +
+                   `wget -T 4 -O - http://${origin.address}:${String(ORIGIN_PORT)}/ 2>&1`,
+               ]);
+               if (bypass.exitCode === 0 || bypass.stdout.includes(ORIGIN_BODY)) {
+                 throw new Error(`I5: the allowlisted host was reached with every proxy variable unset: ${bypass.stdout}`);
+               }
+             });
+           } finally {
+             await provider.destroy(handle);
+           }
+ 
+           // The proxy is the sandbox's, and goes with it. One left running is a route off the
+           // host with no workload behind it and nobody watching it.
+           for (const [kind, leaked] of [
+             ['container', egress.proxy.name],
+             ['network', egress.proxy.internalNetwork],
+             ['network', egress.proxy.outboundNetwork],
+           ] as const) {
+             if (await dockerHas(kind, leaked)) throw new Error(`I5: the ${kind} ${leaked} outlived the sandbox it served`);
+           }
+         });
+       },
+     }),
+     STATION_MISSING_CAPABILITY_REFUSED,
+     TASK_ATTEMPTS_ARE_BOUNDED,
+     OVER_REQUEST_REFUSED_AT_ADMISSION,
+     UNSUPPORTED_STACK_IS_LOUD,
+     // P11: a provider with no probe is named, never trusted to observe the product from inside it.
+     HTTP_PROBE_ABSENT_IS_NAMED,
+     // R3: a browser that could not reach a host or do a step fails its scenario, and a provider with none is named.
+     ...R3_ASSERTIONS.I5,
+     ADAPTER_REFUSAL_ENFORCED_AT_ADMISSION,
+     CHECK_COMMAND_HAS_A_GRAMMAR,
+     MISSING_CHECK_OR_SHRUNKEN_SUITE_REFUSES,
+     WORKSPACE_IS_WRITABLE_BY_THE_TASK,
+     // P13: what the relay cannot count, it charges or refuses; it never forwards it free.
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE,
+     // R6: the same, under the openai-chat dialect (A-R6-01).
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_CHAT,
+     MODEL_RELAY_FAILS_CLOSED_ON_UNMETERED_USAGE_OPENAI_RESPONSES,
+     // R66: the relay's source is in no argument, and what is left on the command line is measured (#207).
+     MODEL_RELAY_SOURCE_IS_IN_NO_ARGUMENT,
+     // R21: http and no credential are each a declaration, never an inference (A-R21-01, A-R21-02).
+     MODEL_RELAY_REFUSES_AN_UNDECLARED_LOCAL_ENDPOINT,
+     // I1a: what the walking skeleton's own declaration stood in for, each now refusing on its own.
+     UNSAFE_DECLARATION_SURVIVES_COMPOSITION,
+     ADAPTER_REFUSAL_REFUSES_L3_END_TO_END,
+     UNANALYSED_TESTS_ESCALATE_THE_APPROVAL,
+     external({
+       id: 'I5.unanalysed-tests-are-not-reported-clean',
+       title:
+         'an L2 run on the composed host over a repository with no vitest or jest stops at the integrate approval for the unanalysed suite, which escalates an exit that would otherwise advance; paid, one build and one review call',
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/line.paid.test.ts',
+     }),
+     // R36a, extended by R36b: init's output, nothing written by hand, through the real driver to a merged pull request. Paid.
+     external({
+       id: 'I5.init-setup-merges-on-the-real-driver',
+       title:
+         "init's output on a TypeScript repository with vitest, with no file written by hand, drafting the spec and the tests from the README's intent, runs on the composed host with the Claude Code driver in every seat through each gate a person holds at L1 — the drafted spec, the drafted tests, and the merge — to a pull request merged into the base branch; paid (R36a, R36b)",
+       level: 'runtime',
+       package: '@olympus-ai/api',
+       file: 'test/paid/init.paid.test.ts',
+     }),
+     // R15: no default declaration, nothing to reproduce is refused, and a check that did not start is not a failure.
+     BASE_DECLARATION_HAS_NO_DEFAULT,
+     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
+     UNSTARTED_BASE_CHECK_REFUSES,
+     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
+   ],
+   pending: [],
+ };
+
+===== packages/conformance/src/registry/nightly.ts =====
+diff --git a/packages/conformance/src/registry/nightly.ts b/packages/conformance/src/registry/nightly.ts
+index 35fde08d..d63371cd 100644
+--- a/packages/conformance/src/registry/nightly.ts
++++ b/packages/conformance/src/registry/nightly.ts
+@@ -89,72 +89,74 @@ interface Provisioned {
+ /** Records every sandbox asked for; answers the scanner with an empty report and the audit with `audit`. */
+ export class ScriptedProvider implements SandboxProvider {
+   readonly id = 'scripted';
+   readonly provisioned: Provisioned[] = [];
+   readonly execs: string[][] = [];
+   /** The environment each exec was given, in the order of `execs`. */
+   readonly envs: Array<Readonly<Record<string, string>>> = [];
+   readonly #images = new Map<string, string>();
+   readonly #trees = new Map<string, string>();
+   constructor(
+     private readonly audit: { stdout: string; exitCode: number; stderr?: string },
+     private readonly auditImage: string,
+     private readonly auditEgress: EgressLog = { kind: 'proxied', connections: [{ verdict: 'tunnelled', host: 'registry.npmjs.org', at: '2026-11-02T03:00:01.000Z' }] },
+     private readonly scanReport = '[]',
+   ) {}
+   async provision(spec: SandboxSpec): Promise<SandboxHandle> {
+     const settings = await readFile(join(spec.mounts.workspace.source, 'pnpm-workspace.yaml'), 'utf8').catch(() => null);
+     this.provisioned.push({ spec, listed: (await readdir(spec.mounts.workspace.source)).sort(), settings });
+     const handle = `h${String(this.provisioned.length)}`;
+     this.#images.set(handle, spec.image);
+     this.#trees.set(handle, spec.mounts.workspace.source);
+     return handle as SandboxHandle;
+   }
+   async exec(h: SandboxHandle, cmd: string[], options?: ExecOptions): Promise<ExecResult> {
+     this.execs.push([...cmd]);
+     this.envs.push({ ...options?.env });
+     if (this.#images.get(h) === this.auditImage) return { stderr: '', ...this.audit, durationMs: 1 };
+     return { exitCode: 0, stdout: await this.#withProof(this.scanReport, this.#trees.get(h)), stderr: '', durationMs: 1 };
+   }
+   /**
+    * The scripted report, or over a tree that holds the secret the runtime
+    * proves a scanner with, a finding at each file that holds it, as the real
+    * scanner reports them (R80, R83, R85): the proof is a tree of its own,
+    * laid at every path the scanned copy holds, after the bytes of the file
+    * there (R94), each at the line it starts on. Any text that is not a
+    * gitleaks report is returned as it stands.
+    */
+   async #withProof(report: string, tree: string | undefined): Promise<string> {
+     let findings: unknown;
+     try {
+       findings = JSON.parse(report);
+     } catch {
+       return report;
+     }
+     if (!Array.isArray(findings) || tree === undefined) return report;
+     const { SECRET_SCANNER } = await adapters();
+     const proof = SECRET_SCANNER.proof;
+     if (proof === null) return report;
+-    const seeded: Array<{ readonly file: string; readonly line: number }> = [];
++    const seeded: Array<{ readonly file: string; readonly line: number; readonly column: number }> = [];
+     const walk = async (dir: string, prefix: string): Promise<void> => {
+       for (const entry of await readdir(dir, { withFileTypes: true })) {
+         if (entry.isDirectory()) await walk(join(dir, entry.name), `${prefix}${entry.name}/`);
+         if (!entry.isFile()) continue;
+         const text = await readFile(join(dir, entry.name), 'utf8');
+         for (let at = text.indexOf(proof.text); at !== -1; at = text.indexOf(proof.text, at + proof.text.length)) {
+-          seeded.push({ file: `${prefix}${entry.name}`, line: text.slice(0, at).split('\n').length });
++          const newline = text.lastIndexOf('\n', at - 1);
++          // gitleaks counts a column after the first line from the newline before it (R119).
++          seeded.push({ file: `${prefix}${entry.name}`, line: text.slice(0, at).split('\n').length, column: at === 0 || newline === -1 ? at + 1 : at - newline + 1 });
+         }
+       }
+     };
+     await walk(tree, '');
+     if (seeded.length === 0) return report;
+-    return JSON.stringify(seeded.map(({ file, line }) => ({ RuleID: 'github-pat', File: file, StartLine: line, Secret: proof.text.trim().split('=').at(-1) })));
++    return JSON.stringify(seeded.map(({ file, line, column }) => ({ RuleID: 'github-pat', File: file, StartLine: line, StartColumn: column, Match: proof.text.trim(), Secret: proof.text.trim().split('=').at(-1) })));
+   }
+   destroy(h: SandboxHandle): Promise<Teardown> {
+     return Promise.resolve({ meter: { kind: 'unmetered' }, egress: this.#images.get(h) === this.auditImage ? this.auditEgress : { kind: 'none' } });
+   }
+   capabilities() {
+     return { computerUse: false, gpu: false, os: 'linux' as const, persistent: false, remote: false };
+   }
+ }
+ 
+ /** The tree a checkout holds unless a rig names another: a manifest, an npm lockfile, and one source file. */
+@@ -472,18 +474,18 @@ const AMBIGUOUS_LOCKFILES_REFUSED = runtime({
+ const RECORD_HOLDS_CHECKED_FIELDS = runtime({
+   id: 'I7.nightly-record-holds-checked-fields-only',
+   title: "a finding's rule and path reach the nightly record only once they pass the nightly-finding schema; text beside an advisory id never does (codex-3, gemini-1, gemini-4)",
+   run: async () => {
+-    const scanReport = JSON.stringify([{ RuleID: `generic-api-key ${MARKER}`, File: `src/a ${MARKER}.js`, StartLine: 3, Secret: 's3cr3t-value' }]);
++    const scanReport = JSON.stringify([{ RuleID: `generic-api-key ${MARKER}`, File: `src/a ${MARKER}.js`, StartLine: 3, StartColumn: 2, Match: 's3cr3t-value', Secret: 's3cr3t-value' }]);
+     await withNightly('r13a-recordfields-', { stdout: HOSTILE_REPORT, exitCode: 1 }, async ({ vault, intake, policy }) => {
+       await intake.fire(policy, SECURITY, '2026-11-02');
+       const everything = JSON.stringify([await vault.readTriggerDecisions(), await vault.readNightly()]);
+       if (everything.includes(MARKER)) throw new Error("I7: text beside the advisory's id reached a record");
+       const record = await recordOn(vault, 'security', '2026-11-02');
+       const audit = record.findings.find((f) => f.kind === 'security' && f.scanner === 'dependency-audit');
+       if (audit?.kind !== 'security' || audit.rule !== 'GHSA-xvch-5gv4-984h') throw new Error(`I7: the audit finding is ${JSON.stringify(audit)}`);
+       // The scanner's finding failed the schema: it is kept, as unrecordable, with none of its values.
+       if (!record.findings.some((f) => f.kind === 'security-unrecordable' && f.scanner === 'secret-scan')) throw new Error(`I7: the refused finding was not kept: ${JSON.stringify(record.findings)}`);
+-    }, { scanReport });
++    }, { scanReport, files: { [`src/a ${MARKER}.js`]: '\n\ns3cr3t-value\n' } });
+   },
+ });
+ 
+
+===== packages/conformance/src/registry/scan-position.ts =====
+/**
+ * R119: a finding says where on its line it starts, so two occurrences of
+ * one secret are two findings (#451, A-R119-01). A file is read three ways:
+ * in the scanner's own reads, in the windows R94 cuts, and in the pieces of
+ * R112's second reading. Where a secret sits twice on one long line, and
+ * each reading finds a different one, a path and a line cannot tell the two
+ * apart, and a change could add a copy no comparison counts (I5).
+ */
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import type { RunId } from '@olympus-ai/core';
+import type { CheckResult, Finding } from '@olympus-ai/integrity';
+import type { BaseRunRecord } from '@olympus-ai/vault';
+import { runtime } from '../kit/assert.js';
+import type { LocalAssertion } from '../kit/types.js';
+import { withVaultDirs } from './local-vault.js';
+import { withProvider } from './local-sandbox.js';
+import { DEFAULT, lay, PAT, scan } from './scan-reach.js';
+
+const adapters = async () => import('@olympus-ai/adapters');
+
+const ZIP = 'PK\u0003\u0004';
+/** Ten lines before the long one, so a position is the line's and not the file's. */
+const HEAD = 'line\n'.repeat(10);
+
+/** `head`, then one line of `length` bytes holding the token at each of `offsets`, counted from the file's first byte. */
+function oneLine(head: string, length: number, offsets: readonly number[]): string {
+  let text = head;
+  for (const offset of offsets) text += `${'b'.repeat(offset - 1 - text.length)} ${PAT} `;
+  return `${text}${'c'.repeat(head.length + length - text.length)}\n`;
+}
+
+/** Where on its line each of `offsets` starts, as the amendment counts it: in bytes, from 1. */
+const columns = (head: string, offsets: readonly number[]): number[] => offsets.map((offset) => offset - head.length + 1);
+
+/** The token is whole in the file's second read and cut by the end of the piece across byte 10,000, at 15,000. */
+const CUT_BY_A_PIECE = 14_980;
+/** The token crosses byte 10,000, so only the piece across it holds it whole. */
+const ACROSS_A_READ = 9_980;
+
+const TOLD_APART = runtime({
+  id: 'I5.secret-scan-tells-two-occurrences-on-one-line-apart',
+  title:
+    "the pinned gitleaks, run by the runtime under its default configuration and again under a pinned one, over files that hold one token twice on one line of over 5,000 bytes, reports each occurrence once, at the file's own path and line and at the byte of the line it starts on: one occurrence whole in a read and cut by a piece's edge beside one across a read boundary, two in different reads at the column the scanner gives both, and the same pair in a file cut into windows; an occurrence two readings hold is reported once; a token on a short line and one after characters of several bytes are each at their byte; and against a base that holds the first occurrence, a change that adds the second is one new finding (needs Docker)",
+  timeoutMs: 900_000,
+  run: async () => {
+    const { newFindings, secretFingerprint } = await adapters();
+    const pat = secretFingerprint('github-pat', PAT);
+    const ours = (stored: string): Finding[] => {
+      const { findings } = JSON.parse(stored) as { findings?: unknown };
+      if (!Array.isArray(findings)) throw new Error(`I5: a scan's stored result holds no list of findings: ${stored}`);
+      return (findings as Finding[]).filter((f) => f.fingerprint === pat);
+    };
+    const places = (findings: readonly Finding[]): string[] => findings.map((f) => `${f.location.path}:${String(f.location.line)}:${String(f.location.column)}`).sort();
+    const zipped = `${ZIP}\n${HEAD}`;
+    /** The same two reads, the same column in each: bytes 100 and 10,100 of a file that is one line. */
+    const sameColumn = [100, 10_100];
+    await withProvider('conformance-r119-position-', async (provider, _dirs, base) => {
+      const both = [ACROSS_A_READ, CUT_BY_A_PIECE];
+      const tree = await lay(join(base, 'tree'), {
+        // #451: the file's own reads find the second alone, and the second reading the first alone.
+        'issue.txt': oneLine(HEAD, 24_000, both),
+        // gitleaks gives both line 1 and column 101.
+        'same.txt': oneLine('', 13_000, sameColumn),
+        // Read in windows of 9,999 of its bytes: one occurrence across the first window's end, one whole in the second window.
+        'windows.dat': oneLine(zipped, 24_000, both),
+        // Whole in the file's first read and in the piece across byte 10,000: one occurrence, two readings.
+        'once.txt': oneLine(HEAD, 13_000, [7_000]),
+        'short.txt': `one\nTOKEN = '${PAT}'\n`,
+        // Each of the characters before the token is more than one byte.
+        'wide.txt': `one\né€😀 ${PAT}\n`,
+      });
+      const expected = [
+        ...columns(HEAD, both).map((column) => `issue.txt:11:${String(column)}`),
+        ...columns('', sameColumn).map((column) => `same.txt:1:${String(column)}`),
+        ...columns(zipped, both).map((column) => `windows.dat:12:${String(column)}`),
+        ...columns(HEAD, [7_000]).map((column) => `once.txt:11:${String(column)}`),
+        'short.txt:2:10',
+        'wide.txt:2:11',
+      ].sort();
+      for (const [name, config] of [['default', null], ['pinned', DEFAULT]] as const) {
+        const scanned = await scan(provider, join(base, `scratch-${name}`), tree, 'secret-scan', config);
+        if (!scanned.ok) throw new Error(`I5: a tree that holds a token twice on one line was refused under the ${name} configuration: ${scanned.reason}`);
+        const found = places(ours(scanned.stored));
+        if (JSON.stringify(found) !== JSON.stringify(expected)) throw new Error(`I5: under the ${name} configuration the token was reported at ${JSON.stringify(found)}, not at each of ${JSON.stringify(expected)}`);
+      }
+
+      // The case the issue is about: the base holds one occurrence, and the change adds the other on the same line.
+      const before = await scan(provider, join(base, 'scratch-before'), await lay(join(base, 'before'), { 'issue.txt': oneLine(HEAD, 24_000, [CUT_BY_A_PIECE]) }), 'secret-scan', null);
+      const after = await scan(provider, join(base, 'scratch-after'), await lay(join(base, 'after'), { 'issue.txt': oneLine(HEAD, 24_000, both) }), 'secret-scan', null);
+      if (!before.ok || !after.ok) throw new Error(`I5: a tree that holds one token on a long line was refused: ${JSON.stringify([before, after])}`);
+      const held = ours(before.stored);
+      if (held.length !== 1) throw new Error(`I5 control: the base holds one occurrence and the scan reported ${JSON.stringify(places(held))}`);
+      const added = newFindings(held, ours(after.stored));
+      if (added.length !== 1) throw new Error(`I5: a change that adds a second copy of a token beside the one its base holds makes ${String(added.length)} new findings, not one`);
+    });
+  },
+});
+
+const HASH = 'a'.repeat(64);
+
+/** A secret check's result over a base, holding `findings`. */
+const resultOver = (findings: readonly Finding[]): CheckResult => ({
+  checkId: 'secret-scan', exitCode: 0, stdout: '', stderr: '', suiteCount: null, expectation: null, findings, property: null, tests: null, durationMs: 1, startedAt: new Date(0).toISOString(),
+});
+
+const OLD_RECORD_LOSES_NOTHING = runtime({
+  id: 'I5.base-record-without-positions-loses-no-finding',
+  title:
+    "a base record stored before a finding carried its place on its line is read back with every finding it lists, and each counts against what a later scan reports as one that carries a place does: two findings at one line are two, so a change that adds a third is one new finding and the two are none; the Vault refuses to write a base record whose finding in a file names no place, one whose place is not a whole number from 1, and one that gives a place to a finding in a path itself",
+  run: async () => {
+    const { newFindings } = await adapters();
+    const { LocalVault } = await import('@olympus-ai/vault');
+    await withVaultDirs('conformance-r119-old-', async (dirs) => {
+      const vault = new LocalVault(dirs);
+      const at = (column: number | null, line = 1): Finding => ({ rule: 'github-pat', location: { path: 'a.txt', line, column }, fingerprint: HASH });
+      const record = (runId: string, findings: readonly Finding[]): BaseRunRecord => ({
+        runId: runId as RunId, draft: null, baseTreeSha256: HASH, checks: [resultOver(findings)], unstarted: [], install: null, collectedBy: 'runtime',
+      });
+      const ref = await vault.recordBaseRun(record('run-old', [at(5), at(105)]));
+
+      // The same record as the runtime wrote it before the amendment, with no place in it, put where such a record lies: under its hash and its fixed name.
+      const { file, named } = await storedAt(dirs.store, ref.hash);
+      const stored = await readFile(file, 'utf8');
+      const old = stored.replaceAll(/,\s*"column":\s*\d+/g, '');
+      if (old === stored || old.includes('column')) throw new Error(`I5 control: the stored record names no place to take out: ${stored}`);
+      const { createHash } = await import('node:crypto');
+      const hash = createHash('sha256').update(old).digest('hex');
+      await rm(file);
+      const moved = file.replace(ref.hash, hash);
+      await mkdir(dirname(moved), { recursive: true });
+      await writeFile(moved, old);
+      await rm(named);
+      await writeFile(named, old);
+
+      const held = await vault.readBaseRun('run-old' as RunId, null);
+      if (held?.hash !== hash) throw new Error(`I5: a base record with no places is read as ${JSON.stringify(held)}`);
+      const read = JSON.parse(new TextDecoder().decode(await vault.read(held))) as BaseRunRecord;
+      const before = read.checks[0]?.findings ?? [];
+      if (before.length !== 2) throw new Error(`I5: a base record that lists two findings with no places was read as holding ${String(before.length)}`);
+      if (newFindings(before, [at(5), at(105)]).length !== 0) throw new Error('I5: findings a base record lists without places read as new ones');
+      if (newFindings(before, [at(5), at(105), at(205)]).length !== 1) throw new Error('I5: a third occurrence beside the two a base record lists is not one new finding');
+
+      const { column: _none, ...unplaced } = at(5).location;
+      const refused: ReadonlyArray<readonly [string, unknown]> = [
+        ['no place at a line of a file', at(null)],
+        ['no column at all', { ...at(5), location: unplaced }],
+        ['a place before the line', at(0)],
+        ['a place that is no whole number', at(1.5)],
+        ['a place in a path itself', at(5, 0)],
+      ];
+      for (const [index, [label, finding]] of refused.entries()) {
+        const outcome = await vault.recordBaseRun(record(`run-${String(index)}`, [finding as Finding])).then(() => 'written', () => 'refused');
+        if (outcome !== 'refused') throw new Error(`I5: a base record whose finding holds ${label} was written`);
+      }
+      await vault.recordBaseRun(record('run-path', [at(null, 0)]));
+    });
+  },
+});
+
+/** Where the store at `store` holds the base record of `hash`: the file under its hash, and the one under its fixed name. */
+async function storedAt(store: string, hash: string): Promise<{ readonly file: string; readonly named: string }> {
+  const { readdir } = await import('node:fs/promises');
+  const files = (await readdir(store, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
+  const file = files.find((path) => path.includes(hash));
+  const bytes = file === undefined ? '' : await readFile(file, 'utf8');
+  for (const path of files) if (file !== undefined && path !== file && (await readFile(path, 'utf8')) === bytes) return { file, named: path };
+  throw new Error(`I5 control: the store holds no base record ${hash} under its hash and its name: ${files.join(', ')}`);
+}
+
+export const R119_I5: readonly LocalAssertion[] = [TOLD_APART, OLD_RECORD_LOSES_NOTHING];
+
+===== packages/conformance/src/registry/security.ts =====
+diff --git a/packages/conformance/src/registry/security.ts b/packages/conformance/src/registry/security.ts
+index 061d1c00..4901b802 100644
+--- a/packages/conformance/src/registry/security.ts
++++ b/packages/conformance/src/registry/security.ts
+@@ -226,24 +226,24 @@ export const STATIC_ANALYSIS_SLOT_REQUIRED_AT_L3: LocalAssertion = runtime({
+ export const FINGERPRINT_IGNORES_LINE: LocalAssertion = runtime({
+   id: 'I2.finding-fingerprint-ignores-line',
+   title:
+     'a finding\'s fingerprint is the runtime\'s and independent of its line: the same secret on another line or in another file is the base\'s finding, a second copy of it is new, and a report the runtime cannot read is no result rather than a clean scan',
+   run: async () => {
+     const { parseGitleaksReport, STAND_IN_SECRET_SCANNER, newFindings } = await adapters();
+     const { securityShortfall } = await api();
+-    const report = (entries: Array<[string, number]>): string => JSON.stringify(entries.map(([file, line]) => ({ RuleID: 'seeded-secret', File: file, StartLine: line, Secret: SEEDED })));
++    const report = (entries: Array<[string, number]>): string => JSON.stringify(entries.map(([file, line]) => ({ RuleID: 'seeded-secret', File: file, StartLine: line, StartColumn: line === 1 ? 1 : 2, Match: SEEDED, Secret: SEEDED })));
+     const base = parseGitleaksReport(report([['a.ts', 1]]));
+     const moved = parseGitleaksReport(report([['b.ts', 40]]));
+     const copied = parseGitleaksReport(report([['a.ts', 1], ['b.ts', 2]]));
+     if (base === undefined || moved === undefined || copied === undefined) throw new Error('R17: a gitleaks report did not parse');
+     if (newFindings(base, moved).length !== 0) throw new Error('R17: a secret moved to another line and file read as a new finding');
+     if (newFindings(base, copied).length !== 1) throw new Error('R17: a second copy of a base secret was not a new finding');
+-    if (parseGitleaksReport('[{"RuleID":"x","File":"a","StartLine":1,"Secret":"REDACTED"}]') !== undefined) throw new Error('R17: a redacted report was read as findings');
++    if (parseGitleaksReport('[{"RuleID":"x","File":"a","StartLine":1,"StartColumn":1,"Match":"REDACTED","Secret":"REDACTED"}]') !== undefined) throw new Error('R17: a redacted report was read as findings');
+     const check = (await secretScanCheck()) as unknown as SecurityCheckSpec;
+     const unread = { checkId: check.id, exitCode: 0, stdout: '', stderr: '', suiteCount: null, expectation: null, findings: null, property: null, tests: null, durationMs: 1, startedAt: new Date(0).toISOString() };
+     if (securityShortfall(check, unread, [], STAND_IN_SECRET_SCANNER, { suppressionMarkersAdded: [] })?.cause !== 'no-result') {
+       throw new Error('R17: a scan with no readable report was not judged no-result');
+     }
+   },
+ });
+ 
+ /** Runs `check` through the runtime's own scan over `tree` on a real daemon, with the real scanner its kind is declared for. */
+
+===== packages/integrity/src/types.ts =====
+diff --git a/packages/integrity/src/types.ts b/packages/integrity/src/types.ts
+index f4f7d64a..71a1924d 100644
+--- a/packages/integrity/src/types.ts
++++ b/packages/integrity/src/types.ts
+@@ -209,33 +209,44 @@ export interface ExpectationMismatch {
+ /**
+  * The runtime's comparison of what a check observed against what it was
+  * expected to observe, made where the code under test cannot reach it (I2).
+  * The two arms keep the verdict and the evidence for it from disagreeing: an
+  * expectation that held carries no mismatch, and one that failed names at
+  * least one (A-P8-01).
+  *
+  * `mismatches?: never` on the held arm is what makes that true of every
+  * assignment rather than of fresh object literals alone: excess properties
+  * are only checked on a literal written at the point of assignment, so
+  * without it a value built first and annotated afterwards carries both a
+  * verdict and evidence against it. The failed arm's tuple is readonly for the
+  * same reason: a tuple typed as non-empty can still be emptied by `pop`.
+  */
+ export type ExpectationOutcome =
+   | { readonly held: true; readonly mismatches?: never }
+   | { readonly held: false; readonly mismatches: readonly [ExpectationMismatch, ...ExpectationMismatch[]] };
+ 
+ /**
+  * One thing a scanner reported, in the runtime's terms. `fingerprint` is the
+  * runtime's, derived from the report and independent of line position, so
+  * the same finding on the base and after the change is the same string
+  * (D-R17-02). A secret's value is never here: its fingerprint is a hash.
+  * A finding at line 0 is one in the path itself: a changed file named for a
+  * secret, with the secret replaced in `path` by its fingerprint (A-R41-01).
++ *
++ * `column` is where the finding starts, as the runtime worked it out: the
++ * bytes from the start of line `line`, counted from 1, in the file as the
++ * tree holds it (A-R119-01). A secret scan's finding starts at the secret's
++ * first byte, which may be on a later line than its rule's match, and the
++ * count then runs on past the line's end; a static-analysis finding starts
++ * where the code its rule matched does. It is what tells two occurrences of
++ * one secret on one line apart, and no comparison against the base reads it.
++ * Null for a finding at line 0, which is in no line. A finding in a record
++ * written before the field holds none, and is read as null: its place was
++ * not recorded, and it counts as any other does.
+  */
+ export interface Finding {
+   readonly rule: string;
+-  readonly location: { readonly path: string; readonly line: number };
++  readonly location: { readonly path: string; readonly line: number; readonly column: number | null };
+   readonly fingerprint: string;
+ }
+ 
+ /** Produced by the runtime executing CheckSpec in a fresh sandbox. Never by an agent. */
+
+===== packages/vault/src/local/vault.ts =====
+diff --git a/packages/vault/src/local/vault.ts b/packages/vault/src/local/vault.ts
+index d3b1ad9c..ab29958e 100644
+--- a/packages/vault/src/local/vault.ts
++++ b/packages/vault/src/local/vault.ts
+@@ -570,14 +570,16 @@ function decisionProblem(d: unknown): string | undefined {
+ /**
+  * One result of the base run, whole. The suite count is required, a count or
+  * null: an absent one reads as neither, and the suite-count rule would pass it
+  * (codex-obs). An exit code is an integer: NaN is written as null and read
+  * back as a failure, which a check declared `'fails'` would count as a
+  * reproduction.
+  */
+ /** A security check's finding as the runtime fingerprinted it: the base set every later finding is judged against, so a malformed one is refused (R17). */
+ function isFinding(f: unknown): boolean {
+   return isRecord(f) && hasString(f, 'rule') && hasString(f, 'fingerprint') && /^[0-9a-f]{64}$/.test(f.fingerprint as string) &&
+-    isRecord(f.location) && hasString(f.location, 'path') && Number.isInteger(f.location.line);
++    isRecord(f.location) && hasString(f.location, 'path') && Number.isInteger(f.location.line) &&
++    // A-R119-01: where it starts on its line, from 1; null for one in a path itself, at line 0, and for no other. Only a record written before the field holds none, and none is written now.
++    (f.location.line === 0 ? f.location.column === null : Number.isInteger(f.location.column) && (f.location.column as number) >= 1);
+ }
+ 
+ function isBaseResult(c: unknown): boolean {
+
+===== packages/vault/test/local.test.ts =====
+diff --git a/packages/vault/test/local.test.ts b/packages/vault/test/local.test.ts
+index bd3d2725..1e2a87ed 100644
+--- a/packages/vault/test/local.test.ts
++++ b/packages/vault/test/local.test.ts
+@@ -533,91 +533,96 @@ describe('enforcement decisions (A-P14-01)', () => {
+ describe('the base record (D-A-BF-01)', () => {
+   const reproduced = { checkId: 'reproduces', exitCode: 1, stdout: '', stderr: '', suiteCount: 1, expectation: null, findings: null, property: null, tests: null, durationMs: 1, startedAt: '2026-10-11T00:00:00.000Z' };
+   const record = {
+     runId,
+     baseTreeSha256: 'c'.repeat(64),
+     checks: [reproduced],
+     unstarted: [],
+     collectedBy: 'runtime' as const,
+     draft: null,
+     install: null,
+   };
+ 
+   test('is absent until written, then read back by the reference it was written under', async () => {
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+     const ref = await vault.recordBaseRun(record);
+     expect(await vault.readBaseRun(runId, null)).toEqual(ref);
+     expect(JSON.parse(new TextDecoder().decode(await vault.read(ref)))).toEqual(record);
+   });
+ 
+   test('is written once: a second base for the run is refused and the first stands', async () => {
+     const ref = await vault.recordBaseRun(record);
+     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, exitCode: 0 }] })).rejects.toThrow(/already has a base record/);
+     expect(await vault.readBaseRun(runId, null)).toEqual(ref);
+   });
+ 
+   test('refuses a record the runtime did not collect, and stores nothing', async () => {
+     await expect(vault.recordBaseRun({ ...record, collectedBy: 'agent' } as never)).rejects.toThrow(/collectedBy/);
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+   });
+ 
+   test('R34: stores a whole install, and refuses one that is not the runtime\'s or names no tree digest', async () => {
+     const install = {
+       stack: 'npm', lockfile: 'package-lock.json', image: `node@sha256:${'d'.repeat(64)}`, steps: [['npm', 'ci', '--ignore-scripts']], env: { HOME: '/tmp' },
+       lockfileSha256: 'e'.repeat(64), baseLockfileSha256: null, lockfileDiff: { added: ['node_modules/a'], removed: [], changed: [] },
+       installedTreeSha256: 'f'.repeat(64), links: [{ path: 'node_modules/@w/a', target: 'packages/a' }], madeInRun: runId, collectedBy: 'runtime' as const,
+     };
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, collectedBy: 'agent' } } as never)).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, installedTreeSha256: 'x' } })).rejects.toThrow(/install/);
+     // R62: an install names the run that made it.
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, madeInRun: undefined } } as never)).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, madeInRun: '../other' } } as never)).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: undefined } as never)).rejects.toThrow(/install/);
+     // A-R29-02: the steps it ran, at least one and none empty.
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, steps: [] } })).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, steps: [['python', '-m', 'venv', '--copies', '.venv'], []] } })).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, invocation: ['npm', 'ci'], steps: undefined } } as never)).rejects.toThrow(/install/);
+     // A-R84-01: the environment it ran with.
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, env: undefined } } as never)).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, env: { HOME: 1 } } } as never)).rejects.toThrow(/install/);
+     // A-R45-01: every link to a workspace member, each by its path and its target.
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, links: undefined } } as never)).rejects.toThrow(/install/);
+     await expect(vault.recordBaseRun({ ...record, install: { ...install, links: [{ path: 'node_modules/a', target: '' }] } })).rejects.toThrow(/install/);
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+     const ref = await vault.recordBaseRun({ ...record, install });
+     expect(ref.kind).toBe('base-run');
+   });
+ 
+   test('refuses a result whose suite count is absent, since the suite-count rule would read it as met (codex-obs), and stores nothing', async () => {
+     const { suiteCount: _omitted, ...uncounted } = reproduced;
+     await expect(vault.recordBaseRun({ ...record, checks: [uncounted] } as never)).rejects.toThrow(/not results/);
+     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, suiteCount: -1 }] })).rejects.toThrow(/not results/);
+     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, suiteCount: 1.5 }] })).rejects.toThrow(/not results/);
+     // R17: a security check's findings are the base set, so one the runtime could not have written is refused.
+-    await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, findings: [{ rule: 'r', location: { path: 'a', line: 1 }, fingerprint: 'not-a-digest' }] }] })).rejects.toThrow(/not results/);
++    await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, findings: [{ rule: 'r', location: { path: 'a', line: 1, column: 1 }, fingerprint: 'not-a-digest' }] }] })).rejects.toThrow(/not results/);
++    // R119: a finding's place on its line is part of where it is. One in a path, line 0, is at no column.
++    const placed = (line: number, column: unknown) => ({ ...record, checks: [{ ...reproduced, findings: [{ rule: 'r', location: { path: 'a', line, column }, fingerprint: 'f'.repeat(64) }] }] }) as never;
++    for (const [line, column] of [[1, undefined], [1, null], [1, 0], [1, 1.5], [1, '1'], [0, 1], [0, undefined]] as const) {
++      await expect(vault.recordBaseRun(placed(line, column))).rejects.toThrow(/not results/);
++    }
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+   });
+ 
+   test('refuses an exit code that is not an integer: NaN is written as null and read back as a failure', async () => {
+     for (const exitCode of [Number.NaN, Number.POSITIVE_INFINITY, 1.5]) {
+       await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, exitCode }] })).rejects.toThrow(/not results/);
+     }
+     expect(await vault.readBaseRun(runId, null)).toBeNull();
+   });
+ 
+   test('is written once per draft hash beside the admitted checks\' (R19), and a draft\'s record is not the run\'s', async () => {
+     const draft = 'a'.repeat(64);
+     const admitted = await vault.recordBaseRun(record);
+     expect(await vault.readBaseRun(runId, draft)).toBeNull();
+     const drafted = await vault.recordBaseRun({ ...record, draft });
+     expect(await vault.readBaseRun(runId, draft)).toEqual(drafted);
+     expect(await vault.readBaseRun(runId, null)).toEqual(admitted);
+     await expect(vault.recordBaseRun({ ...record, draft, checks: [{ ...reproduced, exitCode: 0 }] })).rejects.toThrow(/already has a base record for draft/);
+     expect(JSON.parse(new TextDecoder().decode(await vault.read(drafted)))).toEqual({ ...record, draft });
+     await expect(vault.recordBaseRun({ ...record, draft: 'not-a-hash' })).rejects.toThrow(/draft hash/);
+   });
+ 
+   test('a reference whose hash is not the record\'s reads nothing', async () => {
+     await vault.recordBaseRun(record);
+     await expect(vault.read({ runId, kind: 'base-run', hash: 'd'.repeat(64) })).rejects.toThrow(/hashes to/);
+   });
+ });
+
+=== BUNDLE END === 8898a57ba2c1683330a8bd9394381298

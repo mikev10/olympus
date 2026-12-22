@@ -1,7 +1,7 @@
 import { R31_ASSERTIONS } from './panel.js';
 import { compileError, external } from '../kit/assert.js';
 import { ENFORCEMENT_DECISIONS_RECORDED } from './decisions.js';
-import { OUTCOMES_DERIVED_FROM_RUN_RECORDS, REPORT_TOKEN_EFFICIENCY_FROM_USAGE_RECORDS, RUN_REPORT_READS_ONLY_RECORDS } from './integration.js';
+import { OUTCOMES_DERIVED_FROM_RUN_RECORDS, REPORT_TOKEN_EFFICIENCY_FROM_USAGE_RECORDS, RUN_REPORT_READS_ONLY_RECORDS, STATION_FLOW_DERIVED_FROM_RUN_RECORDS } from './integration.js';
 import { R4_I2 } from './parallel.js';
 import { INVARIANTS, type InvariantEntry } from '../kit/types.js';
 import { R17_I2 } from './security.js';
@@ -30,6 +30,7 @@ import { R25_ASSERTIONS } from './property.js';
 import { R28_ASSERTIONS } from './findings.js';
 import { R58_I2 } from './refusals.js';
 import { R41_I2 } from './enforcement-record.js';
+import { PREVIEW_CHANGES_NOTHING_JUDGED } from './preview.js';
 
 /** I2: The runtime derives status; the model never reports it. */
 export const I2: InvariantEntry = {
@@ -117,6 +118,8 @@ export const I2: InvariantEntry = {
     // R2: a rate over every run reads the set the store names, never one a caller chose.
     VAULT_LISTS_EVERY_RUN,
     OUTCOMES_DERIVED_FROM_RUN_RECORDS,
+    // R116: time in station, waiting in station, and runs in flight, from station entries and the approval record.
+    STATION_FLOW_DERIVED_FROM_RUN_RECORDS,
     // R18: a rate is kept per stack, the stack being what admission's adapter detection found.
     ADMISSION_RECORDS_THE_DETECTED_STACK,
     // R12: every span is drawn from a record the runtime wrote and timed by its clock.
@@ -145,6 +148,8 @@ export const I2: InvariantEntry = {
     RESUME_READS_THE_BASE_RECORD,
     // R41: the latest decision is the last recorded, and the record is read whole, referenced or not.
     ...R41_I2,
+    // R32: a person's read-only view of a run's change, at a gate.
+    PREVIEW_CHANGES_NOTHING_JUDGED,
   ],
   pending: [],
 };

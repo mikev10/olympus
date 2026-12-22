@@ -59,7 +59,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R4.md](R4.md) | Amendment: parallel task execution (R4)<br>Unit: parallel task execution (R4)<br>Amendment: a park records its cause (issue #47) |
 | [R5.md](R5.md) | Amendment: R5 splits, and drafting at `plan` gains its spec |
 | [R5a.md](R5a.md) | R5a: Drafting at `plan` |
-| [R5b.md](R5b.md) | Amendment: goal decomposition (R5b) gains its spec, and "goal" joins the spine |
+| [R5b.md](R5b.md) | Amendment: goal decomposition (R5b) gains its spec, and "goal" joins the spine<br>Unit: boundary, assumptions, and where it stops<br>A-R5b-07 to A-R5b-09: goal records for metering and the gate, the integrator's fetch, and a child's spec in four files |
 | [R6.md](R6.md) | R6 — Driver: any OpenAI-compatible endpoint<br>R6 amendments to the contracts |
 | [R7.md](R7.md) | R7: False-done benchmark<br>R7 amendments to the contracts |
 | [R8.md](R8.md) | Amendment: post-merge observation (R8), split into R8a and R8b |
@@ -104,9 +104,13 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R44a.md](R44a.md) | R44a: What a drafted check may be judged by |
 | [R44b.md](R44b.md) | R44b: What the critic and the test drafter are told |
 | [R45.md](R45.md) | A-R45-01: what R45 builds, and the contract changes it opens with<br>D-R45-02: this repository's own lockfile is not R45's to install<br>D-R45-03: what was decided while building |
-| [R46.md](R46.md) | A-R46-01: one version for everything published, and a rehearsal before `5.0.0`<br>A-R46-02: one public package, because the scope belongs to someone else |
+| [R46.md](R46.md) | A-R46-01: one version for everything published, and a rehearsal before `5.0.0`<br>A-R46-02: one public package, because the scope belongs to someone else<br>A-R46-03: R46 splits into the code and the publish<br>A-R46-04: R46b's settings decide who can publish, and come first<br>A-R46-05: R46b's documents come before `5.0.0`'s version |
+| [R46a.md](R46a.md) | D-R46a-01: the unit's start as R46a<br>D-R46a-02: what the two reviews changed, and what they left with R46b<br>D-R46-01: the unit's start<br>D-R46-02: how the packages are carried<br>D-R46-03: what publishes, and when it refuses<br>D-R46-04: the version is not written by this pull request<br>D-R46-05: what was decided while building |
 | [R47.md](R47.md) | A-R47-01: what R47 builds, and the contract changes it opens with |
+| [R48.md](R48.md) | A-R48-01: what R48 builds, and what proves it done |
+| [R49.md](R49.md) | A-R49-01: what R49 builds, and what proves it done |
 | [R50.md](R50.md) | A-R50-01: what R50 builds, and what proves it done |
+| [R51.md](R51.md) | A-R51-01: what R51 builds, and what proves it done |
 | [R52.md](R52.md) | R52: The driver's CLI is current, and Code Mode is off |
 | [R53.md](R53.md) | R53: Harness integrity: the agent CLI by content, the image in evidence<br>A-R53-02: one build of a tag at a time (#231) |
 | [R54.md](R54.md) | R54: The `deep` tier's model, chosen by the benchmark |
@@ -125,6 +129,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R68.md](R68.md) | R68: Instruction files loaded during tool use are covered |
 | [R69.md](R69.md) | D-R69-01: what R69 builds, and what proves it done<br>D-R69-02: assumptions, each verified<br>D-R69-04, D-R69-05: the choices the entry left open<br>D-R69-06: what was shown failing<br>D-R69-07: the libraries the copied interpreter links against |
 | [R70.md](R70.md) | A-R70-01: what R70 builds, and what proves it done |
+| [R71.md](R71.md) | A-R71-01: what R71 builds, and what proves it done |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
 | [R79.md](R79.md) | A-R79-01: what R79 builds, and what proves it done |
@@ -137,15 +142,23 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R89.md](R89.md) | D-R89-01: what R89 builds, and what proves it done<br>D-R89-02: assumptions, each verified<br>D-R89-03: the choices the entry left open<br>D-R89-04: what was shown failing, and the rig's one installer<br>D-R89-05: review fixes, and what the review left with an issue |
 | [R93.md](R93.md) | D-R93-01: what R93 builds, and what proves it done<br>D-R93-02 to D-R93-05: the choices the entry left open<br>D-R93-06: what was shown failing<br>D-R93-07: review fixes |
 | [R94.md](R94.md) | D-R94-01: what R94 builds, and what proves it done<br>D-R94-02 to D-R94-04: the choices the entry left open<br>D-R94-05: what was shown failing, and the rig the proof changed<br>D-R94-06: the review fixes |
+| [R95.md](R95.md) | D-R95-01: what R95 builds, and what proves it done<br>D-R95-02 to D-R95-04: the choices the entry left open |
 | [R97.md](R97.md) | D-R97-01: what R97 builds, and what proves it done<br>D-R97-02: how far an admitted file's bytes travel<br>D-R97-03 to D-R97-07: the choices the entry left open<br>D-R97-08: what was shown failing, and the one read no assertion reaches<br>D-R97-09: review fixes, and what the review left with an issue |
 | [R103.md](R103.md) | D-R103-01: what R103 builds, and what proves it done<br>D-R103-02 to D-R103-06: the choices the entry left open<br>D-R103-07: R97's control names two files, not one<br>D-R103-08: what was shown failing, and what no assertion reaches<br>D-R103-09: review fixes, and what the review left with an owner |
 | [R104.md](R104.md) | D-R104-01: what R104 builds, and what proves it done<br>D-R104-02: which reads throw on a base the runtime wrote<br>D-R104-03: the four reads the entry does not name<br>D-R104-04: what the refusal is<br>D-R104-05: what was shown failing, and what no assertion reaches<br>D-R104-06: review fixes, and what the review left with an owner |
+| [R105.md](R105.md) | D-R105-01: the boundary, every assumption, and the stop before any code<br>A-R105-01: the report gains a field of its own, the gate paths, and the done-when |
 | [R106.md](R106.md) | D-R106-01: what R106 builds, and what proves it done<br>D-R106-02 to D-R106-06: the alphabet, the length, case, device names, the role, and what a refusal says<br>D-R106-07: every place an id or a role is used as more than text |
 | [R107.md](R107.md) | D-R107-01: what R107 builds, and what proves it done<br>D-R107-02: how each tool is pointed at the stand-in<br>D-R107-03: what the stand-in answers<br>D-R107-04: how a seeded request is made<br>D-R107-05: what was shown failing, and what no assertion reaches<br>D-R107-06: review fixes, and what the review left with an owner |
 | [R108.md](R108.md) | D-R108-01: what R108 builds, and what proves it done<br>D-R108-02: the route<br>D-R108-03: a kept report names the run that produced it<br>D-R108-04: the shard assignment is read from the workflow<br>D-R108-05: what cannot be closed on GitHub's own runners<br>D-R108-06: what a fork's run and a same-repository run end as<br>D-R108-07: a re-run's copies are bound to the job that ran<br>D-R108-08: what the full run showed<br>D-R108-09: what the external reviews changed |
 | [R109.md](R109.md) | D-R109-01: what R109 builds, and what proves it done<br>D-R109-02: every statement between taking the base and the record that can throw<br>D-R109-03: a Vault error before the record stays an error<br>D-R109-04: what removes a directory a removal could not<br>D-R109-05: how a removal that fails is named<br>D-R109-06: what was shown failing, and what no assertion reaches<br>D-R109-07: the start-up check reads no Vault<br>D-R109-08: a discard moves only the directory admission made |
+| [R110.md](R110.md) | D-R110-01: what R110 builds, the routes weighed, and why it stops before code<br>A-R110-01: the reading names its cutoff, by one field on four records |
+| [R111.md](R111.md) | D-R111-01: what R111 builds, and what proves it done<br>D-R111-02: what was shown failing, and what no assertion reaches<br>D-R111-03: what the review changed, and what it left with an owner |
 | [R112.md](R112.md) | D-R112-01: what R112 builds, and what proves it done<br>D-R112-02 to D-R112-04: the choices the entry left open<br>D-R112-05: what the second reading adds that the first did not have<br>D-R112-06: what was shown failing, and the scan's time after<br>D-R112-07: the review fixes |
 | [R113.md](R113.md) | D-R113-01: what R113 builds, and what proves it done<br>D-R113-02: the choices the entry left open<br>D-R113-03: the image's default set hides a generic secret by its key's name<br>D-R113-04: what was shown failing<br>D-R113-05: the review fixes |
+| [R116.md](R116.md) | D-R116-01: what R116 builds, and what proves it done<br>D-R116-02: where a run's last station ends<br>D-R116-03: when a parked run's station ends<br>D-R116-04: one sample per run and station, waiting beside it<br>D-R116-05: the figures stay out of the nightly snapshot<br>D-R116-06: what was shown failing<br>D-R116-07: the review fixes |
+| [R119.md](R119.md) | D-R119-01: what R119 builds, and what proves it done<br>A-R119-01: `column` on `Finding.location`<br>D-R119-02: where a match is, found in the bytes<br>D-R119-03: an occurrence is the place of the secret<br>D-R119-04: what does not change<br>D-R119-05: the stand-in scanner reads as gitleaks does<br>D-R119-06: a file named after its secret is at one redacted path<br>D-R119-07: what was shown failing<br>D-R119-08: what the bytes do not settle is refused |
+| [R120.md](R120.md) | D-R120-01: what R120 builds, and what proves it done<br>D-R120-02: the choices the entry left open<br>D-R120-03: how the assertion runs, what was shown failing, and what is not explained<br>D-R120-04: what the maintainer is asked |
+| [R126.md](R126.md) | D-R126-01: what R126 builds, and what proves it done<br>D-R126-02: the choices the entry left open<br>D-R126-03: what was shown failing<br>D-R126-04: the review fixes, and what goes to R46b |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r45.md](amendment-backlog-after-r45.md) | Amendment: the backlog after R45 |
@@ -165,6 +178,8 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-placement-2026-12-12.md](amendment-placement-2026-12-12.md) | Amendment: the backlog after R94 and R30's merge |
 | [amendment-placement-2026-12-14.md](amendment-placement-2026-12-14.md) | Amendment: two units from a reading of two weeks' outside work |
 | [amendment-nightly-placement-2026-12-15.md](amendment-nightly-placement-2026-12-15.md) | Amendment: the backlog after R107, R112 and R113 |
+| [amendment-nightly-placement-2026-12-19.md](amendment-nightly-placement-2026-12-19.md) | Amendment: the backlog after R46a |
+| [amendment-placement-2026-12-19.md](amendment-placement-2026-12-19.md) | Amendment: two open bugs placed after the first publish |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |
@@ -172,6 +187,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-host-refusal-and-script-scan.md](amendment-host-refusal-and-script-scan.md) | Amendment: the host prints its own refusal, and the name scan reads scripts |
 | [amendment-issue-policy.md](amendment-issue-policy.md) | Amendment: what stays open on the Issues tab |
 | [amendment-lockfile-install-and-python.md](amendment-lockfile-install-and-python.md) | Amendment: lockfile install (R34) and Python adapters (R29) |
+| [amendment-merge-decision-evals.md](amendment-merge-decision-evals.md) | Amendment: units that measure the decisions made while a unit is built and merged |
 | [amendment-security-at-the-gate.md](amendment-security-at-the-gate.md) | Amendment: security at the gate, and two recorded constraints |
 | [amendment-shared-lists.md](amendment-shared-lists.md) | Amendment: a unit for the three files every unit edits |
 | [amendment-skills-instructions-properties.md](amendment-skills-instructions-properties.md) | Amendment: workspace skills, repository instructions, property checks, and reachability review |

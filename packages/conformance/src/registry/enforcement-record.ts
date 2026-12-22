@@ -685,7 +685,7 @@ export const APPROVAL_WAIT_PAIRS_IN_RECORDED_ORDER: LocalAssertion = runtime({
     const granted: EnforcementDecision['decision'] = { cause: 'approval-granted', decidedBy: 'approval', key: 'integrate:1', principal: 'maintainer', draft: null };
     const run = (decisions: EnforcementDecision[]): RunRecords => ({
       runId, mergeCommit: null, ending: 'unfinished', requestedLevel: 1, stack: 'vitest@4', startedAt: '2026-11-28T00:00:00.000Z', mergedAt: null, approvalsSpent: 0,
-      tasks: [], decisions, usage: [], cost: null, reviewGrade: 'no-review', critiques: [], lineCoverage: false, observations: [],
+      tasks: [], decisions, usage: [], cost: null, reviewGrade: 'no-review', critiques: [], lineCoverage: false, observations: [], stations: [], endedAt: null,
     });
     // The clock stepped back a minute between the request and the grant.
     const stepped = deriveOutcomes([run([decision('a', '2026-11-28T10:00:00.000Z', required), decision('b', '2026-11-28T09:59:00.000Z', granted)])]);

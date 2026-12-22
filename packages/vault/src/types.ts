@@ -490,7 +490,60 @@ export type DecisionCause =
    * D-R36a-05). Nothing here is a status: the attempt produced no result, and
    * the runtime's count of retries is what bounds it.
    */
-  | { readonly cause: 'attempt-failed'; readonly decidedBy: 'line'; readonly failure: AttemptFailure };
+  | { readonly cause: 'attempt-failed'; readonly decidedBy: 'line'; readonly failure: AttemptFailure }
+  /**
+   * A person opened a view of the run's change, recorded once the server in
+   * the view's sandbox accepted a connection and before any read is forwarded
+   * to it (A-R32-04). `preview` is an id the runtime made, which the closing
+   * names; `principal` is who the token is, as an approval records it; `port`
+   * the one port the view reaches; `diffSha256` the accepted diff whose tree
+   * it shows, as that tree's evidence bundle names it. No read is recorded,
+   * and nothing read is.
+   */
+  | {
+      readonly cause: 'preview-opened';
+      readonly decidedBy: 'preview';
+      readonly preview: string;
+      readonly principal: string;
+      readonly port: number;
+      readonly diffSha256: string;
+    }
+  /** That view ended, and why; `reads` is how many reads the sandbox's server answered through it (A-R32-04). */
+  | { readonly cause: 'preview-closed'; readonly decidedBy: 'preview'; readonly preview: string; readonly reason: PreviewCloseReason; readonly reads: number }
+  /**
+   * A view that was asked for and not opened (A-R32-04). `startExitCode` is
+   * what starting the policy's `serve` command exited with, where the refusal
+   * came after the start; null otherwise. It is the start's, not the server's.
+   */
+  | {
+      readonly cause: 'preview-refused';
+      readonly decidedBy: 'preview';
+      readonly principal: string;
+      readonly reason: PreviewRefusalReason;
+      readonly startExitCode: number | null;
+    };
+
+/**
+ * Why a view ended. `requested`: the close route. `approved`, `rejected`,
+ * `cancelled`: the gate it was opened at was decided. `time-limit`: the
+ * grant's `maxOpenMs`. `sandbox-stopped`: its sandbox or its client ended
+ * before that. `server-stopped`: the service stopped (A-R32-04).
+ */
+export type PreviewCloseReason = 'requested' | 'approved' | 'rejected' | 'cancelled' | 'time-limit' | 'sandbox-stopped' | 'server-stopped';
+
+/**
+ * Why a view was not opened (A-R32-04). `not-granted`: the admitted policy's
+ * `preview` is null. `unavailable`: the provider has no view operation.
+ * `not-awaiting-approval`: the run is at no gate. `nothing-accepted`: no task
+ * has passed. `tree-changed`: the accepted tree is not what its bundle names.
+ * `already-open`: the run has a view. `sandbox-failed`: the view's sandbox
+ * did not start. `never-listened`: the port accepted no connection in time.
+ * `stopped`: the gate was decided, the view closed, or the service stopped
+ * while it was opening.
+ */
+export type PreviewRefusalReason =
+  | 'not-granted' | 'unavailable' | 'not-awaiting-approval' | 'nothing-accepted' | 'tree-changed'
+  | 'already-open' | 'sandbox-failed' | 'never-listened' | 'stopped';
 
 /**
  * Why one attempt failed. `source` and `layer` are the runtime's reading of
@@ -1220,7 +1273,8 @@ export type ObservationSignal =
   | { readonly kind: 'partial-reversal'; readonly commit: string; readonly at: SourcedTime; readonly hunks: number; readonly of: number }
   | { readonly kind: 'check-failure'; readonly commit: string; readonly at: SourcedTime; readonly checkRun: string; readonly conclusion: string }
   | { readonly kind: 'pushed'; readonly commit: string; readonly at: SourcedTime }
-  | { readonly kind: 'deploy'; readonly commit: string; readonly at: SourcedTime; readonly deployment: string; readonly state: DeployState; readonly environment: string }
+  /** A deployment's result, and `producer`, who posted it: `app:<slug>` or `user:<login>`, one the subscription listed (R111). */
+  | { readonly kind: 'deploy'; readonly commit: string; readonly at: SourcedTime; readonly deployment: string; readonly state: DeployState; readonly environment: string; readonly producer: string }
   /**
    * One check the run's plan named, as the runtime judged it when the window
    * closed (R8b, D-A-OB-11). `check` is the plan's locked name, never the

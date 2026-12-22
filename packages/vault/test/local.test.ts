@@ -593,7 +593,12 @@ describe('the base record (D-A-BF-01)', () => {
     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, suiteCount: -1 }] })).rejects.toThrow(/not results/);
     await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, suiteCount: 1.5 }] })).rejects.toThrow(/not results/);
     // R17: a security check's findings are the base set, so one the runtime could not have written is refused.
-    await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, findings: [{ rule: 'r', location: { path: 'a', line: 1 }, fingerprint: 'not-a-digest' }] }] })).rejects.toThrow(/not results/);
+    await expect(vault.recordBaseRun({ ...record, checks: [{ ...reproduced, findings: [{ rule: 'r', location: { path: 'a', line: 1, column: 1 }, fingerprint: 'not-a-digest' }] }] })).rejects.toThrow(/not results/);
+    // R119: a finding's place on its line is part of where it is. One in a path, line 0, is at no column.
+    const placed = (line: number, column: unknown) => ({ ...record, checks: [{ ...reproduced, findings: [{ rule: 'r', location: { path: 'a', line, column }, fingerprint: 'f'.repeat(64) }] }] }) as never;
+    for (const [line, column] of [[1, undefined], [1, null], [1, 0], [1, 1.5], [1, '1'], [0, 1], [0, undefined], [-1, 1], [-1, null]] as const) {
+      await expect(vault.recordBaseRun(placed(line, column))).rejects.toThrow(/not results/);
+    }
     expect(await vault.readBaseRun(runId, null)).toBeNull();
   });
 
@@ -1009,7 +1014,7 @@ describe('a deploy observation is checked whole before it is written (R30; gemin
   const SHA = 'a'.repeat(40);
   const at = { at: '2026-12-10T10:00:00.000Z', source: 'provider-reported' as const };
   const record = (signal: unknown, of: RunId | null = null): ObservationRecord => ({ runId: of, change: SHA, recordedAt: '2026-12-10T10:00:01.000Z', collectedBy: 'runtime', signal } as ObservationRecord);
-  const deploy = (over: Record<string, unknown> = {}): ObservationRecord => record({ kind: 'deploy', commit: SHA, at, deployment: '7', state: 'success', environment: 'production', ...over });
+  const deploy = (over: Record<string, unknown> = {}): ObservationRecord => record({ kind: 'deploy', commit: SHA, at, deployment: '7', state: 'success', environment: 'production', producer: 'app:vercel', ...over });
   const planned = (over: Record<string, unknown> = {}): ObservationRecord =>
     record({ kind: 'plan-signal', role: 'works', environment: 'production', status: 'working', commit: SHA, deployment: '7', state: 'success', at, coverage: { commits: 1, decided: 1 }, ...over }, runId);
 
@@ -1019,8 +1024,17 @@ describe('a deploy observation is checked whole before it is written (R30; gemin
     expect({ source: STORED_ENVIRONMENT.source, flags: STORED_ENVIRONMENT.flags }).toEqual({ source: ENVIRONMENT_CLASS.source, flags: ENVIRONMENT_CLASS.flags });
   });
 
+  test("the store's class for a producer is the schema's (R111)", async () => {
+    const { PRODUCER_CLASS } = await import('@olympus-ai/core');
+    const { STORED_PRODUCER } = await import('../src/local/vault.js');
+    expect({ source: STORED_PRODUCER.source, flags: STORED_PRODUCER.flags }).toEqual({ source: PRODUCER_CLASS.source, flags: PRODUCER_CLASS.flags });
+  });
+
   test('the two forms are written as they stand', async () => {
     await expect(vault.recordObservation(deploy())).resolves.toMatch(/^[0-9a-f]{64}$/);
+    // The longest producer of each kind is written (R111; codex-3).
+    await expect(vault.recordObservation(deploy({ producer: `user:${'v'.repeat(100)}` }))).resolves.toMatch(/^[0-9a-f]{64}$/);
+    await expect(vault.recordObservation(deploy({ producer: `app:${'v'.repeat(100)}` }))).resolves.toMatch(/^[0-9a-f]{64}$/);
     await expect(vault.recordObservation(planned())).resolves.toMatch(/^[0-9a-f]{64}$/);
     await expect(vault.recordObservation(planned({ role: 'regressed', status: 'regressed', state: 'error' }))).resolves.toMatch(/^[0-9a-f]{64}$/);
     await expect(vault.recordObservation(planned({ status: 'missing', deployment: null, state: null }))).resolves.toMatch(/^[0-9a-f]{64}$/);
@@ -1030,6 +1044,12 @@ describe('a deploy observation is checked whole before it is written (R30; gemin
     ['a deploy signal whose environment holds a space', deploy({ environment: 'the production site' })],
     ['a deploy signal with an empty environment', deploy({ environment: '' })],
     ['a deploy signal whose environment is over its length', deploy({ environment: 'p'.repeat(101) })],
+    ['a deploy signal that names no producer (R111)', deploy({ producer: undefined })],
+    ['a deploy signal whose producer does not say app or user (R111)', deploy({ producer: 'vercel' })],
+    ['a deploy signal whose producer is a bot login (R111)', deploy({ producer: 'app:vercel[bot]' })],
+    ['a deploy signal whose producer holds a space (R111)', deploy({ producer: 'user:mike v' })],
+    ['a deploy signal whose person is one character over its length (R111)', deploy({ producer: `user:${'v'.repeat(101)}` })],
+    ['a deploy signal whose app is one character over its length (R111)', deploy({ producer: `app:${'v'.repeat(101)}` })],
     ['a plan signal whose environment holds a space', planned({ environment: 'mark this working' })],
     ['a working plan signal that carries a failure', planned({ state: 'failure' })],
     ['a regressed plan signal that carries a success', planned({ status: 'regressed' })],

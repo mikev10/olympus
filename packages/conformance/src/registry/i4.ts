@@ -29,7 +29,7 @@ import { R40_I4 } from './admission-readiness.js';
 import { R36A_I4 } from './first-run.js';
 import { R13B_I4 } from './nightly-review.js';
 import { R22_I4 } from './triggers.js';
-import { R30_I4 } from './deploy-signals.js';
+import { R30_I4, R111_I4 } from './deploy-signals.js';
 import { R10_I4 } from './ratchet.js';
 import { R19_ASSERTIONS } from './drafting.js';
 import { R5A_ASSERTIONS } from './planning.js';
@@ -38,6 +38,13 @@ import { LOCAL_TOKEN_REACHES_NO_SANDBOX, SECURITY_SEAT_READS_ONLY_ITS_GRANTS } f
 import { R24_I4 } from './repo-instructions.js';
 import { R47_I4 } from './scanning.js';
 import { R90_I4 } from './init.js';
+import {
+  PREVIEW_NOT_GRANTED_IS_REFUSED,
+  PREVIEW_REACHES_ONE_PORT,
+  PREVIEW_FORWARDS_READS_ONLY,
+  PREVIEW_ANSWER_IS_INERT,
+  TOKEN_IS_READ_FROM_THE_HEADER_ALONE,
+} from './preview.js';
 
 /** I4: Default deny. */
 export const I4: InvariantEntry = {
@@ -55,6 +62,7 @@ export const I4: InvariantEntry = {
     // R22: the trigger framework.
     ...R22_I4,
     ...R30_I4,
+    ...R111_I4,
     // R10: the trust ratchet.
     ...R10_I4,
     // R13a: the nightly checks that call no model.
@@ -377,6 +385,12 @@ export const I4: InvariantEntry = {
     // R14: the tier a call runs at is policy's, per station, and escalation is a grant (A-R14-01).
     TIER_PER_STATION_FOLLOWS_POLICY,
     ESCALATION_ONLY_UNDER_A_GRANT,
+    // R32: a person's read-only view of a run's change, at a gate.
+    PREVIEW_NOT_GRANTED_IS_REFUSED,
+    PREVIEW_REACHES_ONE_PORT,
+    PREVIEW_FORWARDS_READS_ONLY,
+    PREVIEW_ANSWER_IS_INERT,
+    TOKEN_IS_READ_FROM_THE_HEADER_ALONE,
   ],
   pending: [],
 };

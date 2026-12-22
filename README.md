@@ -204,8 +204,8 @@ line is a client of that API and nothing more.
 
 ### Install
 
-Neither package is published to npm yet. From a checkout, build, pack, and
-install both executables into an empty directory:
+v2 is not published to npm yet; `olympus-ai` there is still v1. From a
+checkout, build, pack, and install both executables into an empty directory:
 
 ```bash
 pnpm install
@@ -221,8 +221,24 @@ node scripts/local-release.ts $HOME\olympus
 $env:Path = "$HOME\olympus\node_modules\.bin;$env:Path"
 ```
 
-This is the path CI tests: it installs the same tarballs npm would publish,
-then starts `factory-host` and drives it with `olympus-ai`.
+This is the path CI tests: it installs the one tarball a release publishes,
+then starts `factory-host` and drives it with `olympus-ai`. That tarball is
+the `olympus-ai` package, and it carries every other package inside it and
+installs both commands. The `@olympus-ai/*` packages are never published: the
+npm scope of that name is not this project's, so the published package names
+none of them as a dependency, and CI fails if one is put back.
+
+The tarball carries every third-party package the host runs as well, under
+its `dist/node_modules`, at the version and with the bytes this repository's
+`pnpm-lock.yaml` holds, and its manifest names no dependency. So an install by
+npm, pnpm or yarn, from the registry, from a mirror or from the tarball by
+path, holds the packages CI ran, and nothing is resolved from a version range
+on the day you install. The release refuses a tarball whose carried packages
+are not the lockfile's, and CI installs the packed tarball by name from a
+stand-in registry and checks the same. What this costs: the package is about
+25 MB larger unpacked, most of it TypeScript; `npm audit` in a project that
+installs it does not see the packages it carries; and a fix to one of them
+reaches you only in a new release of this package.
 
 ### Configure the host
 
@@ -342,6 +358,15 @@ so it stays current:
   is a pnpm lockfile or workspace file that uses a YAML anchor, alias, merge
   key, or tag, which pnpm and the runtime could read differently. The
   nightly audit gives pnpm the same reduced workspace file.
+  The nightly audit sends its advisory host the names and versions of the
+  packages the lockfile holds. npm sends more when that request fails: it
+  then asks an older endpoint on the same host, and sends the project's name
+  and version, the dependencies its root `package.json` declares, as written
+  there, and the Node version, npm version, platform and architecture. With a
+  lockfile of version 1 or 2 it also sends the whole dependency tree, each
+  package with the URL it was resolved from and its hash, so a private
+  registry's address is in it. pnpm and the Python audit send nothing more
+  after a failure.
 - [examples/roles/](examples/roles): the instructions for each seat. A role
   named in the policy must have a file here. Point `FACTORY_ROLES_DIR` at a
   copy you own, outside the repository.
@@ -429,6 +454,23 @@ approves the merge reads them. The cost `create` prints counts every seat,
 and the security reviewer stays one seat. Neither the example policy nor the
 one `init` writes names a panel.
 
+A person deciding a gate can be let see the change running. A `preview` key
+names the command that serves it, with each argument written out, and the
+one port it listens on:
+
+```yaml
+preview: { serve: [node, server.mjs], port: 8080, readyWithinMs: 30000, maxOpenMs: 600000 }
+```
+
+The command runs as it is written here, without a shell, over the accepted
+change and whatever the runtime installed for it. `readyWithinMs` is how
+long it has to accept a connection, at most five minutes, and must be less
+than `maxOpenMs`, how long a view can stay open, at most one hour. A run is
+held to the grant in the policy it was admitted with, so adding the key does
+not open a run already created. Without the key no view opens. Neither the
+example policy nor the one `init` writes sets it. [Viewing a change at a
+gate](#viewing-a-change-at-a-gate) says how to open one.
+
 Every run is scanned by two security checks the manifest must pin, each with
 the scanner image the runtime declares for it:
 
@@ -490,7 +532,11 @@ laid beside it, the runtime lays one more piece of one read across it, the
 4,999 bytes before the boundary and the 5,000 after, proves and scans it as
 any other, and reports what it finds once at the file's own path and line.
 A match of up to 5,000 bytes, its rule's context included, is whole in one
-read or the other. It also scans the
+read or the other.
+Each finding holds the column it starts at, in bytes from the start of its
+line in the file, so one secret twice on one line is two findings whichever
+read held each. A scan whose report does not settle which bytes a finding
+is at is refused naming the file and the line. It also scans the
 target text of every link, which git stores as the link's content and
 gitleaks does not read, and reports what it finds at the link's path. A
 tree whose root holds `runtime-scan-proof`,
@@ -550,11 +596,6 @@ What these checks do not show:
   reads, or across two of the pieces the runtime lays beside a file gitleaks
   stops reading. It is whole in no read, so it is not reported under its
   own rule.
-- The same secret twice on one line of over 5,000 bytes, one found only by
-  the file's own reads and the other only by a piece because it crosses a
-  read, is reported once. A finding carries a line and no column, so two at
-  one line are told apart only within one reading, and a change that adds
-  the second beside a first the base already holds adds no finding (#451).
 
 A finding the change adds fails the run; one the base already had does not.
 
@@ -753,6 +794,27 @@ The other commands:
 | `telemetry <run id>...` | A finished run as OTLP/JSON traces and metrics, printed or sent to a collector. |
 | `readiness [--revision <rev>] [--manifest <path>] [--json]` | The autonomy ceiling the repository supports at a commit and what to fix to raise it, and with `--manifest`, whether each security check finishes inside its timeout (see Readiness). |
 
+`outcomes` also says where runs spend their time, under `flow`, per
+station. `timeInStation` is how long a finished run stood in a station:
+from entering it to entering the next, or, for the station it ended in, to
+the record that ended it (a cancellation, a halt, a park, the approval that
+passed it, or the close of a merged run's observation window), one sample
+per run, its median and 90th percentile with the sample size. A run parked
+or halted in a station counts there and not in the next. `waitingInStation`
+is the part of that time it stood at an exit waiting for a person to
+approve, from the request to the approval or to when the run left the
+station, and is shown beside it, never as a ratio. `inFlight` counts the
+unfinished runs by the station each last entered; an unfinished run is in
+no time figure. Each is read from the station entries in run state and the
+approval requests and grants in the decision record, on the runtime's
+clock. They are not pull request or review times on GitHub, which are not
+measured, and not a score: a station with a long time is where to look, not
+a verdict. A merged run still being observed, or a run whose state predates
+station entries, is counted (`unended`, `unrecorded`) rather than read as
+zero, and so is a run whose records cannot measure a station, such as a
+clock that stepped back or waiting longer than the time in the station
+(`unmeasured`).
+
 A run is built over the tree of `--base-commit` as git stores it, never over
 the working copy: nothing uncommitted, untracked, or ignored there (a `.env`,
 `node_modules/`, a build output) reaches a model, and uncommitted changes do
@@ -860,6 +922,78 @@ submodule, which no run can be built over. This reports and gates nothing: no ru
 refused and no ceiling lowered by it. Without the flag the command says the
 security checks were not run.
 
+### Viewing a change at a gate
+
+Where the policy has a `preview` key, a run waiting for your approval can be
+opened and looked at. The view is part of the API and not of the command
+line. Every request takes the API's token in the `Authorization` header:
+
+```bash
+auth="Authorization: Bearer $FACTORY_API_TOKEN"
+run=http://127.0.0.1:7300/runs/<run id>
+curl --request POST --header "$auth" "$run/preview"               # open it
+curl --header "$auth" "$run/preview/"                             # read the page at /
+curl --header "$auth" "$run/preview/app.css?v=2"                  # read any other path
+curl --request DELETE --header "$auth" "$run/preview"             # close it
+```
+
+```powershell
+$auth = "Authorization: Bearer $env:FACTORY_API_TOKEN"
+$run = "http://127.0.0.1:7300/runs/<run id>"
+curl.exe --request POST --header $auth "$run/preview"             # open it
+curl.exe --header $auth "$run/preview/"                           # read the page at /
+curl.exe --header $auth "$run/preview/app.css?v=2"                # read any other path
+curl.exe --request DELETE --header $auth "$run/preview"           # close it
+```
+
+Opening starts a new sandbox over the tree the run's latest passing evidence
+names, after checking that the tree is still that one, and runs the policy's
+command in it. The tree is mounted read-only, so a server that must write
+beside its source has nowhere to; `/tmp` is writable. The sandbox has no
+network and publishes no port. The answer to the open says which change is
+shown (`diffSha256`) and when the view closes at the latest (`closesBy`).
+
+A run has one view at a time. It closes when you close it, when the gate is
+approved, when the run is cancelled, when `maxOpenMs` is up, when the sandbox
+stops, and when the host stops. Its sandbox goes with it. If Docker does not
+remove the sandbox, no read is answered from then on, the close answers 500,
+no closing is recorded, and the host tries again until it is gone.
+
+An open is refused, with the reason under `refusal.reason`, when the policy
+grants none (`not-granted`), the run is at no gate
+(`not-awaiting-approval`), no task has passed yet (`nothing-accepted`), the
+accepted tree is not what its evidence names (`tree-changed`), a view is
+already open (`already-open`), or nothing listened on the port in time
+(`never-listened`, with the exit code the command's start gave).
+
+What a view does not do:
+
+- It forwards `GET` and `HEAD` alone, with the path and the query. No body,
+  no header of yours, and no upgrade to a WebSocket reaches the server, so a
+  form cannot be sent and a login cannot be kept.
+- Of the server's headers an answer keeps only the content type and
+  encoding. A redirect shows its status and not where it points.
+- Every answer is marked so that a browser runs none of its scripts and
+  loads images, styles, and frames from the view alone. A page that is drawn
+  by a script shows without it, and one that takes a font or an image from
+  another host shows without that.
+- A browser does not send the token by itself. To look at a page in one, use
+  something that adds the header to addresses under this view's path and to
+  nothing else: added to the whole address, it makes every request the
+  browser sends there yours. A link that begins with `/` leaves the view's
+  path, and is not rewritten. A link you follow goes where it points.
+- A read has ten seconds, its wait behind other reads included, and an answer
+  10 MiB. Past either, the read answers 502 and hands on none of the body. At
+  most 32 reads wait at once.
+- It connects to the one port the policy names. What the server there fetches
+  from inside its own sandbox before it answers is the server's doing.
+
+Each view opened, closed, or refused is in the run's enforcement record, with
+who asked and how many reads it answered. What you see in a view is for your
+own judgement: nothing read through it is kept, and it changes no check,
+figure, or report. It is served by the change itself, so a page that says
+its tests pass is not evidence that they do.
+
 ### Hosted previews
 
 A host that builds a preview for each pull request, such as Vercel, may
@@ -873,6 +1007,9 @@ project collaboration check did exactly this to the pull request of this
 project's own proof run. Adding the token's account to the team does not
 change it, and the identity is not configurable today.
 
+A [view at a gate](#viewing-a-change-at-a-gate) is not a hosted preview: it
+has no address of its own, runs no scripts in a browser, and takes no form.
+
 What works today, when you want to try a change before approving the merge
 at `integrate`:
 
@@ -885,7 +1022,7 @@ at `integrate`:
 
 The preview host's own page on the check is the reference for what it
 allows; for Vercel, see "Troubleshoot project collaboration" in its
-documentation. Nothing in a run depends on a preview: the gate at
+documentation. Nothing in a run depends on a hosted preview: the gate at
 `integrate` waits for a person's approval whether or not one was built.
 
 ## Contributing

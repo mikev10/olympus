@@ -4,7 +4,7 @@
 "@olympus-ai/api": minor
 "@olympus-ai/compiler": minor
 "@olympus-ai/conformance": minor
-"@olympus-ai/cli": patch
+"olympus-ai": patch
 "@olympus-ai/benchmark": patch
 ---
 

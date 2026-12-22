@@ -87,9 +87,9 @@ export async function recordSignal(
     // Held to the kind's schema again here, whole: the state is one of the three the class admits or nothing is written (I5).
     const checked = checkFields('deploy-status', fields);
     if (!checked.ok) throw new Error(`observe: a deploy-status signal's fields do not hold its schema: ${checked.defects.map((d) => `${d.field} ${d.problem}`).join(', ')}`);
-    const { deployment, state, environment } = checked.fields;
+    const { deployment, state, environment, producer } = checked.fields;
     if (state !== 'success' && state !== 'failure' && state !== 'error') throw new Error('observe: a deploy-status signal names no final state');
-    signal = { kind: 'deploy', commit, at, deployment, state, environment };
+    signal = { kind: 'deploy', commit, at, deployment, state, environment, producer };
   } else {
     signal = { kind: 'pushed', commit, at };
   }

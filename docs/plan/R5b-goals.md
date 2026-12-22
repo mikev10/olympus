@@ -19,6 +19,12 @@ D-A-GL-02 to D-A-GL-09 in `docs/decisions/R5b.md`.
 
 Checked against the code on `v2` at 147a4dd.
 
+Amended on 2026-12-18 by A-R5b-07 to A-R5b-09 (`docs/decisions/R5b.md`),
+after the unit stopped before code on four things this spec asked for and
+the contracts could not hold. The last four rows of the table below are that
+amendment's, checked on `v2` at fe38c19; the line numbers in the rows above
+them are still 147a4dd's.
+
 ---
 
 ## What the code holds, verified against it
@@ -39,6 +45,10 @@ Checked against the code on `v2` at 147a4dd.
 | A run's ending is derived | `api/src/outcomes.ts:28`, `RunEnding`; derived at `:377-388` from integration records, cancellation, halt, the spent `integrate` grant, and parks | a goal's status can be a function of its children's endings |
 | The service drives runs | `api/src/http/server.ts:345-400`, the tracked runs and `drive`; `POST` admits and drives at `:500` | the coordinator that starts the next child is the service's, never a CLI loop |
 | `learn` has no implementation | `DECOMPOSITION.md`, R11 Learning loop (M3), specified in `R11-learning.md` since and not built | nothing a child learns can reach another child yet, and this unit adds no way |
+| Every driver call is metered and its egress recorded under a run | `api/src/line.ts:1189`, `runTask`: egress opened at `:1237`, usage at `:1282`, a relay refusal at `:1285`; `UsageRecord` (`vault/src/types.ts:191`) and `EnforcementDecision` (`:519-520`) are keyed by `RunId`, as `DecisionSite` is (`api/src/decisions.ts:14-16`) | a goal seat's call has no record to be metered in unless the goal gets records of its own |
+| A send-back, a floor and a rejection are run records | `api/src/drafting.ts:302`, `recordDecision` with the run's id; `line.ts:489`, `recordFloor`; the attempt's send-back is run state (`drafting.ts:219`) | a goal's gate needs a goal-keyed record for each, or a restart cannot tell where the goal stands |
+| A run's base is read from the person's checkout, and nothing fetches | `api/src/workspace.ts:285-292`, `snapshotBase` → `resolveCommit(checkout, commit)`; `Integrator` has `open` and `merge` alone (`api/src/integrate.ts:64-75`); `git grep -n "git fetch" -- packages/api/src` prints nothing | the commit a child's merge made exists only on the remote, so the next child's base cannot be read until something brings it in |
+| A spec is admitted with its parts and a verification manifest | `api/src/run.ts:181`, `verificationManifest`; `:194`, `specParts` (security, run requirements, questions), parsed at `:672-678` | a child's spec of `spec.md` alone is refused at the `spec` exit, and a child needs a manifest the goal request must name |
 
 ---
 
@@ -46,10 +56,12 @@ Checked against the code on `v2` at 147a4dd.
 
 - **A goal is admitted.** `POST /goals` takes the principal's statement of the
   goal, as an intent is taken (`{ text, from: 'principal' }`, the intent's
-  cap), the base commit, the requested level, and the approved cost. Only the
+  cap), the base commit, the requested level, the approved cost, and the
+  verification manifest, named as a run request names it. Only the
   principal's route takes one; no trigger and no candidate admits a goal. The
   runtime records a goal admission: a `GoalId`, the policy and roles as
-  resolved, the intent, the base commit, and the bound. It holds no status.
+  resolved, the intent, the base commit, the bound, and the manifest's path
+  and the hash of the bytes admission read. It holds no status.
 - **Policy grants decomposition, or the goal is refused.** Policy gains
   `decomposition: { maxSpecs }`. A goal also needs `planning` (R5a), since
   every child drafts its graph, and a graph whose integrator is the runtime's,
@@ -69,15 +81,29 @@ Checked against the code on `v2` at 147a4dd.
   the repository's instructions, the goal's intent, and a fresh read-only copy
   of the base, the spec drafter's three grants, with no egress beyond the
   model relay. It writes `.drafts/<goal id>/goal.json` and one spec per child
-  under `.drafts/<goal id>/specs/`. The runtime reads those paths, hashes the
-  bytes it read, and records the draft. Nothing else it wrote leaves its
-  workspace.
+  under `.drafts/<goal id>/specs/<child id>/`. The runtime reads those
+  paths, hashes the bytes it read, and records the draft. Nothing else it
+  wrote leaves its workspace.
+- **A goal seat's calls are metered and their egress recorded under the
+  goal (A-R5b-07).** A seat runner makes each call through the steps
+  `runTask` uses for a run's seat: the same sandbox, the same model relay,
+  the same egress open and close. It writes a pending `GoalUsageRecord`
+  before the call and the relay's reading after it, and the call's egress
+  and any relay refusal as `GoalDecisionRecord`s. Nothing a goal seat does
+  is recorded under a run id, so the goal is in no list of runs; and no
+  call is made that is recorded nowhere, which would be a model call with
+  no cost metered and no enforcement record, and is refused.
 - **The decomposition holds the specs themselves.** `goal.json` lists each
-  child: an id, a title, its spec file, and the children it depends on. A
-  draft that is not JSON, holds a cycle, holds more children than `maxSpecs`
-  or none, names a spec file it did not write, or exceeds a spec's or the
-  draft's byte cap is sent back with each problem's path and code, as the
-  runtime's own findings.
+  child: an id, a title, its spec directory, and the children it depends
+  on. A child's spec is the four files a spec draft holds (A-R5b-09):
+  `spec.md`, `security.json`, `run-requirements.json` and `questions.json`,
+  each parsed as a run's spec draft is, with the repository's stack facts
+  (R60) composed into the run requirements at decomposition. A draft that
+  is not JSON, holds a cycle, holds more children than `maxSpecs` or none,
+  names a spec directory it did not write, lacks one of a child's four
+  files or holds one that does not parse, leaves a child with an open
+  question, or exceeds a spec's or the draft's byte cap is sent back with
+  each problem's path and code, as the runtime's own findings.
 - **The critic and the gate are R19's.** The critic is seated read-only over
   the recorded draft with the decomposer's grants, the draft, and a new
   default rubric `goal.md`, graded against the decomposer as R19's critics
@@ -86,17 +112,30 @@ Checked against the code on `v2` at 147a4dd.
   L2 needs the draft's shape to hold and a clean critic of another family. A
   grant names the draft's hash and attempt. A third attempt sent back goes to
   a person; a person's rejection of the third ends the goal with
-  `drafts-rejected`.
+  `drafts-rejected`. Every decision at the gate is a `GoalDecisionRecord`
+  (A-R5b-07): a send-back by the runtime, the critic or a person, with a
+  person's notes; the floor applied (`draft-floor-applied`); a rejection;
+  and a cancellation. A goal has no run state to hold an attempt's
+  send-back, so these records are what the next attempt and a restart read.
 - **The lock.** On a passed gate the runtime locks the decomposition and every
   child spec in the Vault against the approved hashes. No seat, the
   decomposer's or any child's, can edit them after it.
 - **Children run one at a time, in the locked order.** The service admits the
   first child whose dependencies have all merged, ties broken by child id,
   over the base branch's head at that moment, and admits the next only after
-  that child's run ends. A child's spec reaches its run from the goal's lock:
-  the runtime writes the locked bytes into the child's artifact root and
-  admits them as `{ source: 'goal', goal, child, sha256 }`, and the line locks
-  them at `spec` as a supplied spec. Its tests and its graph are drafted. Its
+  that child's run ends. The first child's base is the goal's base commit.
+  Before each later child, the integrator brings the base branch's head
+  into the checkout and returns its full object name (`fetchBase`,
+  A-R5b-08), with its own credential and no other. That head must be the
+  `mergeCommit` recorded for the child that merged last, and the child is
+  admitted over it. If it is any other commit, somebody else pushed between
+  two children: the goal admits nothing more and records why, and it never
+  rebases onto the commit it found. A child's spec reaches its run from the
+  goal's lock: the runtime writes the locked bytes of its four files into
+  the child's artifact root and admits them as
+  `{ source: 'goal', goal, child, sha256 }`, with the verification manifest
+  the goal's admission recorded, and the line locks them at `spec` as a
+  supplied spec with its parts. Its tests and its graph are drafted. Its
   effective level is computed at its own admission, readiness scan included.
 - **A child that does not merge stops its dependents.** A child whose run
   ends anything but `merged` (refused at admission included) leaves every
@@ -113,7 +152,9 @@ Checked against the code on `v2` at 147a4dd.
   its locked spec and nothing else.
 - **Resume.** A service restarted mid-goal rederives the next child from the
   goal's lock and its children's Vault records and admits nothing twice: a
-  child whose run exists is driven or read, never admitted again.
+  child whose run exists is driven or read, never admitted again. Before
+  the lock, it rederives the attempt in flight from the goal's draft,
+  critic and decision records.
 - **Roles and rubric.** `decomposer.md` and `decomposition-critic.md` beside
   the shipped roles; `goal.md` beside the shipped rubrics.
 - **The principal's channel.** `POST /goals`, `GET /goals/<id>` (the derived
@@ -141,6 +182,24 @@ Checked against the code on `v2` at 147a4dd.
   `STATION_CONTRACTS` and `CRITIC_CONTRACTS`, with the spec drafter's grants
   and its critic's. `DraftStation` gains no value: a goal is not a run.
 - **A-R5b-06** `DraftingDrivers` gains `decomposer` and `decompositionCritic`.
+- **A-R5b-07** Two more goal records in the Vault, under A-R5b-03's rules (a
+  named operation each, refused unless `collectedBy` is `'runtime'`, a
+  reader keyed by `GoalId`, no status field). `GoalUsageRecord` is a goal
+  seat's call as `UsageRecord` is a run seat's: pending before the call and
+  the relay's reading after it. `GoalDecisionRecord` holds a goal's
+  enforcement decisions: a call's egress opened and closed, a relay refusal,
+  a draft sent back (by the runtime, the critic or a person, with a person's
+  notes), the floor applied, a rejection, and a cancellation.
+  `GoalAdmissionRecord` also holds the verification manifest's path and
+  hash. `UsageRecord` and `EnforcementDecision` do not change, and neither
+  does any reader of them.
+- **A-R5b-08** `Integrator` gains `fetchBase(): Promise<string>`. It brings
+  the base branch's head commit into the checkout's object store with the
+  integrator's own credential and returns the head's full object name. It
+  moves no branch of the person's and writes no file in their working tree.
+- **A-R5b-09** A child's spec is four files, and A-R5b-04's `sha256` covers
+  all four as the goal's lock records them. The unit records the form of
+  that hash in its decision file before any code.
 
 No `RunEnding`, `ParkCause` or `DecisionCause` is added for runs: a child run
 ends as any run does.
@@ -169,8 +228,8 @@ ends as any run does.
 
 Each is a registry assertion in `packages/conformance/src/registry/goals.ts`
 that fails when the capability it covers is deleted (I8), run over the real
-line, the real filesystem Vault, a fake integrator that records merges, and
-stub drivers.
+line, the real filesystem Vault, a fake integrator that records merges and
+answers `fetchBase`, and stub drivers.
 
 - `I5.goal-needs-its-grants`: a goal under a policy with no `decomposition`,
   or no `planning`, or over a graph with no runtime integrator, is refused at
@@ -217,6 +276,18 @@ stub drivers.
 - `I3.children-share-no-workspace`: no path one child's seat wrote appears in
   another child's workspace or context, except through the base its merge
   moved.
+- `I5.goal-seat-calls-are-metered-under-the-goal`: each decomposer and
+  critic call leaves a goal usage record and its egress in the goal's
+  decision records, the store lists no run for the goal, and a seat runner
+  with the recording removed makes no call.
+- `I5.child-base-is-the-previous-merge`: a later child is admitted over the
+  head `fetchBase` returns when it is the recorded `mergeCommit`; when the
+  fake integrator returns any other commit, no child is admitted, nothing is
+  rebased, and the goal records why.
+- `I5.child-spec-holds-its-parts`: a child whose draft lacks its security
+  part or its run requirements, or holds an open question, is sent back
+  with its code; an admitted child's verification manifest is the bytes the
+  goal's admission hashed.
 
 ## Acceptance criteria
 
@@ -256,4 +327,6 @@ part of the goal out, or are ordered badly pass the parser, and the critic and
 the person at the gate are the only judges of that. A child spec is
 model-written text a child is held to, approved once for all children rather
 than at each child's own `spec` gate. Children running one at a time make a
-goal of `maxSpecs` children take that many full runs end to end.
+goal of `maxSpecs` children take that many full runs end to end. A push to
+the base branch by anyone else while a goal's children run stops the goal at
+the next child, and a person starts a new goal over the new head.

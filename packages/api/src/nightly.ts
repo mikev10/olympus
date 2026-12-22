@@ -101,6 +101,30 @@ function settledFigures(runs: readonly RunRecords[]): Omit<ReturnType<typeof der
   return figures;
 }
 
+/**
+ * Groups of figures added to R2's derivation after snapshots were taken
+ * (R116's station flow). Every snapshot taken since holds at least one key
+ * under each, so a prior snapshot that holds none was taken before the group
+ * existed: the group is recorded that night and compared from the next, never
+ * read as drift the night it first appears, while every other figure is
+ * compared as always (D-R116-05).
+ */
+export const ADDED_FIGURE_GROUPS: readonly string[] = ['flow'];
+
+/** Every figure that differs between the prior snapshot and tonight's, by its dotted path, both values as JSON or `absent`. */
+export function rateDrifts(prior: Readonly<Record<string, string>>, figures: Readonly<Record<string, string>>): Array<{ rate: string; snapshot: string; observed: string }> {
+  const under = (group: string, rate: string): boolean => rate === group || rate.startsWith(`${group}.`);
+  const unheld = ADDED_FIGURE_GROUPS.filter((group) => !Object.keys(prior).some((rate) => under(group, rate)));
+  const drifts: Array<{ rate: string; snapshot: string; observed: string }> = [];
+  for (const rate of new Set([...Object.keys(prior), ...Object.keys(figures)])) {
+    if (unheld.some((group) => under(group, rate))) continue;
+    const snapshot = prior[rate] ?? 'absent';
+    const observed = figures[rate] ?? 'absent';
+    if (snapshot !== observed) drifts.push({ rate, snapshot, observed });
+  }
+  return drifts;
+}
+
 /** Every leaf of a JSON value, by its dotted path, as JSON: two snapshots compare figure by figure. */
 export function flattenFigures(value: unknown, prefix = '', out: Record<string, string> = {}): Record<string, string> {
   if (value !== null && typeof value === 'object') {
@@ -312,11 +336,7 @@ export class NightlyJobs {
           }
         }
         const figures = flattenFigures(settledFigures(again));
-        for (const rate of new Set([...Object.keys(priorRates.figures), ...Object.keys(figures)])) {
-          const before = priorRates.figures[rate] ?? 'absent';
-          const now = figures[rate] ?? 'absent';
-          if (before !== now) findings.push({ kind: 'rate-drift', rate, snapshot: before, observed: now });
-        }
+        for (const drift of rateDrifts(priorRates.figures, figures)) findings.push({ kind: 'rate-drift', ...drift });
       }
       const settled = [...records.values()].filter(settledForRates);
       rates = { runs: settled.map((r) => r.runId).sort(), figures: flattenFigures(settledFigures(settled)) };

@@ -50,7 +50,7 @@ export function fencedBlocks(markdown: string): Block[] {
 
 /** What a command block runs, whatever the shell: each program this project documents and each flag, in order. */
 export function commandWords(block: Block): string[] {
-  return block.lines.join('\n').match(/(?<![\w-])(?:--[a-z][a-z-]+|olympus-ai|factory-host|pnpm|npm|npx|git|docker|node)(?![\w-])/gu) ?? [];
+  return block.lines.join('\n').match(/(?<![\w-])(?:--[a-z][a-z-]+|olympus-ai|factory-host|pnpm|npm|npx|git|docker|node|curl)(?![\w-])/gu) ?? [];
 }
 
 /** The shells a block may be tagged for: one shell's own syntax, or `sh` for a block that runs unchanged in both. */

@@ -22,7 +22,7 @@ function bundle(findings: EvidenceBundle['checks'][number]['findings']): Evidenc
 
 describe('the evidence a review seat is given', () => {
   test("carries each security check's findings, rule and location, and tells a clean scan from an unread one", () => {
-    const found = [{ rule: 'seeded-secret', location: { path: 'src/a.ts', line: 3 }, fingerprint: 'f'.repeat(64) }];
+    const found = [{ rule: 'seeded-secret', location: { path: 'src/a.ts', line: 3, column: 5 }, fingerprint: 'f'.repeat(64) }];
     const withFinding = JSON.parse(evidenceFactsOf([bundle(found)])) as Array<{ checks: Array<{ findings: unknown }> }>;
     const clean = evidenceFactsOf([bundle([])]);
     const unread = evidenceFactsOf([bundle(null)]);

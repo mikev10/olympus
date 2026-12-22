@@ -134,20 +134,22 @@ export class ScriptedProvider implements SandboxProvider {
     const { SECRET_SCANNER } = await adapters();
     const proof = SECRET_SCANNER.proof;
     if (proof === null) return report;
-    const seeded: Array<{ readonly file: string; readonly line: number }> = [];
+    const seeded: Array<{ readonly file: string; readonly line: number; readonly column: number }> = [];
     const walk = async (dir: string, prefix: string): Promise<void> => {
       for (const entry of await readdir(dir, { withFileTypes: true })) {
         if (entry.isDirectory()) await walk(join(dir, entry.name), `${prefix}${entry.name}/`);
         if (!entry.isFile()) continue;
         const text = await readFile(join(dir, entry.name), 'utf8');
         for (let at = text.indexOf(proof.text); at !== -1; at = text.indexOf(proof.text, at + proof.text.length)) {
-          seeded.push({ file: `${prefix}${entry.name}`, line: text.slice(0, at).split('\n').length });
+          const newline = text.lastIndexOf('\n', at - 1);
+          // gitleaks counts a column after the first line from the newline before it (R119).
+          seeded.push({ file: `${prefix}${entry.name}`, line: text.slice(0, at).split('\n').length, column: at === 0 || newline === -1 ? at + 1 : at - newline + 1 });
         }
       }
     };
     await walk(tree, '');
     if (seeded.length === 0) return report;
-    return JSON.stringify(seeded.map(({ file, line }) => ({ RuleID: 'github-pat', File: file, StartLine: line, Secret: proof.text.trim().split('=').at(-1) })));
+    return JSON.stringify(seeded.map(({ file, line, column }) => ({ RuleID: 'github-pat', File: file, StartLine: line, StartColumn: column, Match: proof.text.trim(), Secret: proof.text.trim().split('=').at(-1) })));
   }
   destroy(h: SandboxHandle): Promise<Teardown> {
     return Promise.resolve({ meter: { kind: 'unmetered' }, egress: this.#images.get(h) === this.auditImage ? this.auditEgress : { kind: 'none' } });
@@ -473,7 +475,7 @@ const RECORD_HOLDS_CHECKED_FIELDS = runtime({
   id: 'I7.nightly-record-holds-checked-fields-only',
   title: "a finding's rule and path reach the nightly record only once they pass the nightly-finding schema; text beside an advisory id never does (codex-3, gemini-1, gemini-4)",
   run: async () => {
-    const scanReport = JSON.stringify([{ RuleID: `generic-api-key ${MARKER}`, File: `src/a ${MARKER}.js`, StartLine: 3, Secret: 's3cr3t-value' }]);
+    const scanReport = JSON.stringify([{ RuleID: `generic-api-key ${MARKER}`, File: `src/a ${MARKER}.js`, StartLine: 3, StartColumn: 2, Match: 's3cr3t-value', Secret: 's3cr3t-value' }]);
     await withNightly('r13a-recordfields-', { stdout: HOSTILE_REPORT, exitCode: 1 }, async ({ vault, intake, policy }) => {
       await intake.fire(policy, SECURITY, '2026-11-02');
       const everything = JSON.stringify([await vault.readTriggerDecisions(), await vault.readNightly()]);
@@ -483,7 +485,7 @@ const RECORD_HOLDS_CHECKED_FIELDS = runtime({
       if (audit?.kind !== 'security' || audit.rule !== 'GHSA-xvch-5gv4-984h') throw new Error(`I7: the audit finding is ${JSON.stringify(audit)}`);
       // The scanner's finding failed the schema: it is kept, as unrecordable, with none of its values.
       if (!record.findings.some((f) => f.kind === 'security-unrecordable' && f.scanner === 'secret-scan')) throw new Error(`I7: the refused finding was not kept: ${JSON.stringify(record.findings)}`);
-    }, { scanReport });
+    }, { scanReport, files: { [`src/a ${MARKER}.js`]: '\n\ns3cr3t-value\n' } });
   },
 });
 

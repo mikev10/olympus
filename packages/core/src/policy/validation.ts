@@ -31,11 +31,11 @@ import {
 import type {
   ApprovalKey, ApprovalOutcome, CapabilityScope, EscalationGrant, PolicyDocument, TriggerPolicy,
   NightlyPolicy, NightlyScanner, ObservePolicy, TriggerSchedule, TriggerSubscription,
-  DraftedChecksGrant, NarrowedScope, PlanningGrant, ReviewPanelGrant, SensitiveClass,
+  DraftedChecksGrant, NarrowedScope, PlanningGrant, PreviewGrant, ReviewPanelGrant, SensitiveClass,
 } from './types.js';
 import { REVIEWING_ROLES } from '../station/contracts.js';
 import {
-  BUG_FIX_KINDS, CHAR_CLASSES, ENVIRONMENT_CLASS, LABEL_CLASS, SIGNAL_KINDS, SIGNAL_ONLY_KINDS, TEMPLATE_IDS, hasFieldSchema, isJobTemplate, isObserveTemplate, isRunTemplate, isSignalTemplate, isTemplateId,
+  BUG_FIX_KINDS, CHAR_CLASSES, ENVIRONMENT_CLASS, LABEL_CLASS, PRODUCER_CLASS, WORKFLOW_PRODUCER, producerKey, SIGNAL_KINDS, SIGNAL_ONLY_KINDS, TEMPLATE_IDS, hasFieldSchema, isJobTemplate, isObserveTemplate, isRunTemplate, isSignalTemplate, isTemplateId,
   type RunTemplateId, type TemplateId,
 } from '../trigger/schemas.js';
 
@@ -65,7 +65,7 @@ export type DocumentValidation =
 const DOCUMENT_KEYS: Readonly<Record<keyof PolicyDocument, true>> = {
   globalCap: true, stationCaps: true, approvals: true, roles: true,
   protectedPaths: true, sensitivePaths: true, triggers: true, concurrency: true, installRegistries: true,
-  propertyPerAuthorizationRule: true, planning: true, draftedChecks: true, reviewPanel: true,
+  propertyPerAuthorizationRule: true, planning: true, draftedChecks: true, reviewPanel: true, preview: true,
 };
 
 const SCOPE_KEYS: Readonly<Record<keyof CapabilityScope, true>> = {
@@ -117,7 +117,7 @@ const NIGHTLY_SCANNER_KEYS: Readonly<Record<'kind' | 'config', true>> = { kind: 
 export const ADVISORY_HOSTS: readonly string[] = Object.freeze(['registry.npmjs.org', 'api.osv.dev']);
 
 const SUBSCRIPTION_KEYS: Readonly<Record<keyof TriggerSubscription, true>> = {
-  id: true, kind: true, source: true, transport: true, secret: true, trustCeiling: true, labels: true, environments: true,
+  id: true, kind: true, source: true, transport: true, secret: true, trustCeiling: true, labels: true, environments: true, producers: true,
 };
 
 const SCHEDULE_KEYS: Readonly<Record<keyof TriggerSchedule, true>> = { id: true, template: true, at: true };
@@ -145,6 +145,12 @@ const CONCURRENCY_KEYS: Readonly<Record<keyof PolicyDocument['concurrency'], tru
 const DRAFTED_CHECKS_KEYS: Readonly<Record<keyof DraftedChecksGrant, true>> = { timeoutMs: true, propertyRuns: true };
 
 const REVIEW_PANEL_KEYS: Readonly<Record<keyof ReviewPanelGrant, true>> = { families: true };
+
+const PREVIEW_KEYS: Readonly<Record<keyof PreviewGrant, true>> = { serve: true, port: true, readyWithinMs: true, maxOpenMs: true };
+
+/** The longest a view's server has to accept a connection, and the longest a view's sandbox lives (A-R32-02, D-R32-07). */
+export const PREVIEW_READY_CAP_MS = 5 * 60_000;
+export const PREVIEW_OPEN_CAP_MS = 3_600_000;
 
 /**
  * The most seats a review panel may name (A-R31-02, D-R31-01): the host
@@ -699,9 +705,13 @@ function validateSubscription(value: unknown, path: string, defects: PolicyDefec
   const environments = Object.hasOwn(record, 'environments')
     ? readArray<string>(record, 'environments', path, 'an environment of at most 100 characters with no space', (v): v is string => typeof v === 'string' && ENVIRONMENT_CLASS.test(v), defects)
     : [];
+  // Absent, a subscription lists no producer, which lets none through (R111).
+  const producers = Object.hasOwn(record, 'producers')
+    ? readArray<string>(record, 'producers', path, "'app:<slug>' or 'user:<login>', of at most 100 characters after the colon", (v): v is string => typeof v === 'string' && PRODUCER_CLASS.test(v), defects)
+    : [];
   if (
     id === undefined || kind === undefined || source === undefined || transport === undefined
-    || secret === undefined || trustCeiling === undefined || labels === undefined || environments === undefined
+    || secret === undefined || trustCeiling === undefined || labels === undefined || environments === undefined || producers === undefined
   ) return undefined;
   if (kind === 'human' || kind === 'scheduled') {
     defects.push({ path: child(path, 'kind'), problem: `'${kind}' is not delivered by a webhook; a subscription is for a kind a source sends` });
@@ -724,7 +734,26 @@ function validateSubscription(value: unknown, path: string, defects: PolicyDefec
     defects.push({ path: child(path, 'environments'), problem: 'the same environment appears more than once' });
     return undefined;
   }
-  return { id, kind, source, transport, secret, trustCeiling, labels, environments };
+  if (producers.length > 0 && kind !== 'deploy-status') {
+    defects.push({ path: child(path, 'producers'), problem: `only a 'deploy-status' subscription lists producers` });
+    return undefined;
+  }
+  // No producer is implied: a deploy subscription that lists none would let anyone who can write deployments report a result (I4, R111).
+  if (kind === 'deploy-status' && producers.length === 0) {
+    defects.push({ path: child(path, 'producers'), problem: `a 'deploy-status' subscription lists at least one producer; none is implied` });
+    return undefined;
+  }
+  // Every workflow posts as this app, and a change can add a workflow: the change being judged could write the status (I3).
+  if (producers.some((p) => producerKey(p) === producerKey(WORKFLOW_PRODUCER))) {
+    defects.push({ path: child(path, 'producers'), problem: `'${WORKFLOW_PRODUCER}' is the app every workflow posts as, and a change can add a workflow, so it cannot be listed` });
+    return undefined;
+  }
+  // GitHub holds a login unique without regard to case, so two spellings of one are one producer.
+  if (new Set(producers.map(producerKey)).size !== producers.length) {
+    defects.push({ path: child(path, 'producers'), problem: 'the same producer appears more than once' });
+    return undefined;
+  }
+  return { id, kind, source, transport, secret, trustCeiling, labels, environments, producers };
 }
 
 function validateSchedule(value: unknown, path: string, defects: PolicyDefect[]): TriggerSchedule | undefined {
@@ -938,7 +967,9 @@ export function validatePolicyDocument(input: unknown): DocumentValidation {
   const draftedChecks = Object.hasOwn(record, 'draftedChecks') && record.draftedChecks !== null ? validateDraftedChecks(record.draftedChecks, defects) : null;
   // Absent or null in a document written before R31: `review` seats one reviewer (A-R31-02).
   const reviewPanel = Object.hasOwn(record, 'reviewPanel') && record.reviewPanel !== null ? validateReviewPanel(record.reviewPanel, defects) : null;
-  if (defects.length > 0 || planning === undefined || draftedChecks === undefined || reviewPanel === undefined) return { ok: false, defects };
+  // Absent or null in a document written before R32: no run may be previewed under it, and opening a view says so (A-R32-02, I4).
+  const preview = Object.hasOwn(record, 'preview') && record.preview !== null ? validatePreview(record.preview, defects) : null;
+  if (defects.length > 0 || planning === undefined || draftedChecks === undefined || reviewPanel === undefined || preview === undefined) return { ok: false, defects };
   return {
     ok: true,
     document: {
@@ -949,6 +980,7 @@ export function validatePolicyDocument(input: unknown): DocumentValidation {
       ...(planning === null ? {} : { planning }),
       ...(draftedChecks === null ? {} : { draftedChecks }),
       ...(reviewPanel === null ? {} : { reviewPanel }),
+      ...(preview === null ? {} : { preview }),
     },
   };
 }
@@ -974,6 +1006,31 @@ function validateReviewPanel(value: unknown, defects: PolicyDefect[]): ReviewPan
     return undefined;
   }
   return { families };
+}
+
+/**
+ * The preview grant (A-R32-02): a command of at least one argument, none
+ * empty, and three positive integers, each within its stated most. The wait
+ * is shorter than the sandbox's life, which covers it: a grant that could
+ * spend its whole life waiting could open nothing.
+ */
+function validatePreview(value: unknown, defects: PolicyDefect[]): PreviewGrant | undefined {
+  const before = defects.length;
+  const record = shape(value, 'preview', keysOf(PREVIEW_KEYS), defects);
+  if (record === undefined) return undefined;
+  const argument = (v: unknown): v is string => typeof v === 'string' && v !== '' && !v.includes('\0');
+  const serve = readArray<string>(record, 'serve', 'preview', 'a non-empty argument', argument, defects);
+  if (serve?.length === 0) defects.push({ path: 'preview.serve', problem: 'names no command; a view is served by the command written here and by nothing else' });
+  const within = (most: number) => (v: unknown): v is number => isPositiveInteger(v) && v <= most;
+  const port = read(record, 'port', 'preview', 'a port from 1 to 65535', within(65_535), defects);
+  const readyWithinMs = read(record, 'readyWithinMs', 'preview', `a positive integer of at most ${String(PREVIEW_READY_CAP_MS)}`, within(PREVIEW_READY_CAP_MS), defects);
+  const maxOpenMs = read(record, 'maxOpenMs', 'preview', `a positive integer of at most ${String(PREVIEW_OPEN_CAP_MS)}`, within(PREVIEW_OPEN_CAP_MS), defects);
+  if (readyWithinMs !== undefined && maxOpenMs !== undefined && readyWithinMs >= maxOpenMs) {
+    defects.push({ path: 'preview.readyWithinMs', problem: 'is not less than preview.maxOpenMs, which covers it; the wait for the server could spend the whole life of the view' });
+  }
+  const [program, ...rest] = serve ?? [];
+  if (program === undefined || port === undefined || readyWithinMs === undefined || maxOpenMs === undefined || defects.length > before) return undefined;
+  return { serve: [program, ...rest], port, readyWithinMs, maxOpenMs };
 }
 
 /** What a drafted check is built with (A-R60-01): a timeout and a case count, each a positive integer. */

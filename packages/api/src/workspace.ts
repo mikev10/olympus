@@ -658,7 +658,16 @@ export function notCarriedEntries(paths: readonly string[]): string[] {
 
 /** A task's own diff: every path outside `.git` whose content differs between the tree it was handed and the tree it left. */
 export async function ownDiff(start: string, work: string): Promise<DiffEntry[]> {
-  const changes = await diffTrees(start, work, (path) => !excluded(path), DIFF_WALK);
+  return diffOf(start, work, (path) => !excluded(path), DIFF_WALK);
+}
+
+/** Every path whose content differs between two of the runtime's trees, `.git` and dependency trees included (R32). */
+export async function wholeDiff(base: string, tree: string): Promise<DiffEntry[]> {
+  return diffOf(base, tree, () => true, WALK);
+}
+
+async function diffOf(start: string, work: string, included: (path: string) => boolean, walk: WalkOptions): Promise<DiffEntry[]> {
+  const changes = await diffTrees(start, work, included, walk);
   const entries: DiffEntry[] = [];
   for (const { path, change } of changes) {
     entries.push({ path, change, sha256: change === 'removed' ? null : await contentHash(join(work, ...path.split('/'))) });

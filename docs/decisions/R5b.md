@@ -102,3 +102,102 @@ Started by the overnight unit lane 2 from `v2` at 3d0f78f. The boundary was chec
 - **Verified:** a supplied spec with no security part is admitted and refused at the `spec` exit (`packages/api/src/run.ts:189-194`; `packages/api/src/line.ts:213`); drafted tests need the run-requirements part (`run.ts:189-194`); every run request names a verification manifest from the workspace (`run.ts:180-181`). `POST /goals` as specified takes neither.
 - **Choice, if the stop is lifted:** a child's spec is the four files a spec draft holds (`spec.md`, `security.json`, `run-requirements.json`, `questions.json`) under `.drafts/<goal id>/specs/<child id>/`, each parsed as `readSpecDraft` parses them, with R60's stack facts composed into the run requirements at decomposition; a child with an open question is a shape problem. The goal request names its verification manifest, which goal admission reads, hashes and records, and each child is admitted with those bytes. Rejected: a child spec that is `spec.md` alone, which every child would fail at `spec` or at admission.
 - **Reverse:** narrow a child's spec to `spec.md`, and give the line a default security part and run requirements, which R17 and R19 refuse today.
+
+## A-R5b-07 to A-R5b-09: goal records for metering and the gate, the integrator's fetch, and a child's spec in four files
+
+Written on 2026-12-18, read on `v2` at fe38c19. The maintainer answered the
+unit's four questions on pull request #463 on 2026-12-17, each as
+recommended, and asked for the spec to be amended and read before anything
+is built. Merging this amendment is that confirmation. Docs only: the
+contract changes land in R5b's own pull request. The section above,
+"Unit: boundary, assumptions, and where it stops", is lane 2's record,
+carried here from `unit/r5b` unchanged so the answers have the questions
+beside them.
+
+### What was read again, at fe38c19
+
+Each "Verified" line of D-R5b-01 to D-R5b-04 was checked against the code
+and still holds. The four rows this amendment adds to the spec's table
+carry the lines as they are now. No package has a goal in it yet:
+`git grep -n -i goalid -- packages` prints nothing.
+
+### The four answers, and where each went
+
+1. **D-R5b-01, option (a): A-R5b-07.** `GoalUsageRecord` and
+   `GoalDecisionRecord`, written by a seat runner that shares `runTask`'s
+   sandbox, relay and egress steps. In the spec: a deliverable of its own
+   under "Seats", the contract amendment, and the entry
+   `I5.goal-seat-calls-are-metered-under-the-goal`.
+   - **Rejected: widen `UsageRecord` and `EnforcementDecision` to a run or
+     a goal.** Every reader of both would change, and each would have to
+     decide what a goal means to it.
+   - **Rejected: a reserved run id for the goal's seats.** The goal would
+     be listed as a run, which D-A-GL-02 rejected: every rate that counts
+     runs would count one that never builds.
+2. **D-R5b-02, option (a): the same `GoalDecisionRecord`.** It holds a
+   send-back with a person's notes, the floor applied, a rejection and a
+   cancellation. In the spec: under "The critic and the gate are R19's"
+   and under "Resume".
+   - **Rejected: a `GoalGateRecord` beside it.** Two goal-keyed records of
+     decisions would be two places to read where a goal stands.
+3. **D-R5b-03, option (a): A-R5b-08.** `Integrator.fetchBase()`. The next
+   child is admitted over the head it returns, which must be the previous
+   child's recorded `mergeCommit`, or the goal stops. In the spec: under
+   "Children run one at a time", the contract amendment, a known limit,
+   and the entry `I5.child-base-is-the-previous-merge`.
+   - **Rejected: `git fetch` with the host's ambient credential.** It
+     reaches the remote with a credential outside the integrator's grant.
+   - **Rejected: every child over the goal's base commit.** All but the
+     first would halt at `integrate`, so every goal of two children or
+     more would end `incomplete`.
+4. **D-R5b-04: A-R5b-09.** A child's spec is the four files a spec draft
+   holds, and the goal request names the verification manifest. In the
+   spec: under "A goal is admitted", "The decomposition holds the specs
+   themselves" and "Children run one at a time", the contract amendment,
+   and the entry `I5.child-spec-holds-its-parts`.
+   - **Rejected: a child spec of `spec.md` alone.** Every child would be
+     refused at the `spec` exit for want of a security part.
+
+### What this amendment adds beyond the four answers
+
+Two sentences are this session's, not the lane's or the maintainer's, and
+are named here so they can be struck:
+
+- **What `fetchBase` may touch.** The spec says it brings the head commit
+  into the checkout's object store, moves no branch of the person's and
+  writes no file in their working tree. D-R5b-03 said "fetching the base
+  branch into the checkout". The narrower wording is so a goal cannot move
+  what a person has checked out. The integrator talks to GitHub's API with
+  a token today (`packages/api/src/integrate.ts:77-83`, `:176-186`) and
+  runs no git transport, so how the objects arrive is the unit's to
+  decide and record.
+- **The manifest's hash is on `GoalAdmissionRecord`.** D-R5b-04 said goal
+  admission "reads, hashes and records" it and named no record.
+
+### Left to the unit, recorded before code
+
+- The form of the one hash that covers a child's four files (A-R5b-09).
+- Whether `fetchBase` leaves a ref of the runtime's own in the checkout to
+  keep the fetched commit from being pruned.
+
+### Gate paths
+
+Unchanged. `GoalUsageRecord` and `GoalDecisionRecord` are in
+`packages/vault/src/types.ts`, which the spec already declares.
+`packages/api/src/integrate.ts` is not a protected path
+(`.github/protected-paths.txt`).
+
+### Not verified
+
+- That a seat runner can share `runTask`'s steps without `runTask`
+  changing for runs. `runTask` takes a `LineContext`, which is a run's
+  (`packages/api/src/line.ts:1189`), so the shared steps have to be lifted
+  out of it. The unit's entries for runs are what show nothing moved.
+- That a token scoped as D-I1b-06 scopes it can read the commits
+  `fetchBase` needs. It has contents read and write, so it is expected to.
+
+### Reverse
+
+Remove A-R5b-07 to A-R5b-09, the three conformance entries, the four table
+rows and the sentences each answer added, and the spec is as it was at
+fe38c19. The unit then stops again where D-R5b-01 to D-R5b-04 say.

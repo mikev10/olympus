@@ -4,7 +4,7 @@
  * dependency tree are escalated and never carried into the tree the checks
  * judge (D-R15-05), so a dependency tree is the install's, never the change's.
  */
-import { chmod, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SCAN_PROOF_DIR, SCAN_PROOF_FILE, SCAN_PROOF_FILES, SCAN_SET_ASIDE_DIR, STAND_IN_SECRET_SCANNER, STAND_IN_STATIC_ANALYSIS_SCANNER, type SecurityScanner } from '@olympus-ai/adapters';
@@ -172,7 +172,7 @@ test('the scanner\'s own in-tree file replaces the tree\'s, which is set aside a
 test('codex-3: a finding at the seeded file that is not the seeded secret does not prove the scanner', async () => {
   const other: SecurityScanner = {
     ...STAND_IN_SECRET_SCANNER,
-    parse: () => [{ rule: 'token-label', location: { path: SCAN_PROOF_FILE, line: 1 }, fingerprint: 'f'.repeat(64) }],
+    parse: () => [{ rule: 'token-label', location: { path: SCAN_PROOF_FILE, line: 1, column: null }, fingerprint: 'f'.repeat(64) }],
   };
   const { outcome } = await scanWith({ 'a.txt': 'x\n' }, other);
   expect(outcome).toMatchObject({ ok: false, at: 'exec' });
@@ -491,11 +491,11 @@ test('gemini-4: a link with a source extension is a source file the scan must ha
 
 // R94: a stand-in that reads as the pinned gitleaks does: 10,000 bytes at a time, matched one read at a time, and a file is not
 // read past a read that starts with an archive's bytes (`detect/directory.go` at v8.21.2). `anywhere` skips a read that holds them anywhere;
-// `spaced` is a rule whose match may start on the whitespace before the secret, and reports the line the match starts on; `also` adds alternatives to the rule (R112).
+// `spaced` is a rule whose match may start on the newline before the secret, reported as gitleaks does: at column 1 of the line after it, without the newline (R119); `also` adds alternatives to the rule (R112).
 function chunked(anywhere = false, spaced = false, also = ''): SecurityScanner {
   const script = [
     "const fs = require('node:fs'); const path = require('node:path');",
-    `const pattern = /${spaced ? '\\s?' : ''}(SEEDED-SECRET-[A-Z0-9]{20}${also})/g; const zip = Buffer.from([0x50, 0x4b, 3, 4]); const found = [];`,
+    `const pattern = /${spaced ? '\\n?' : ''}(SEEDED-SECRET-[A-Z0-9]{20}${also})/g; const zip = Buffer.from([0x50, 0x4b, 3, 4]); const found = [];`,
     'const walk = (dir) => {',
     '  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {',
     '    const file = path.join(dir, entry.name);',
@@ -506,7 +506,10 @@ function chunked(anywhere = false, spaced = false, also = ''): SecurityScanner {
     '      const read = bytes.subarray(at, at + 10000);',
     `      if (${anywhere ? 'read.includes(zip)' : 'read.subarray(0, 4).equals(zip)'}) break;`,
     "      const text = read.toString('latin1');",
-    "      for (const m of text.matchAll(pattern)) found.push({ RuleID: 'seeded-secret', File: rel, StartLine: lines + text.slice(0, m.index).split('\\n').length, Secret: m[1] });",
+    '      for (const m of text.matchAll(pattern)) {',
+    "        const start = m.index + (m[0].startsWith('\\n') ? 1 : 0); const newline = start === 0 ? -1 : text.lastIndexOf('\\n', start - 1);",
+    "        found.push({ RuleID: 'seeded-secret', File: rel, StartLine: lines + text.slice(0, start).split('\\n').length, StartColumn: newline === -1 ? start + 1 : m.index - newline + 1, Match: m[0].trim(), Secret: m[1] });",
+    '      }',
     "      lines += text.split('\\n').length - 1;",
     '    }',
     '  }',
@@ -593,6 +596,84 @@ test("a finding on a window's leading newline is reported at a line of the file"
   expect(outcome.result.findings?.map((f) => `${f.location.path}:${String(f.location.line)}`)).toEqual(['z.dat:1']);
 });
 
+// R95, #376: a directory's mode governs a rename and an unlink in it on Linux, and no mode refuses root, so these run where it does.
+const MODES_GOVERN = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+/** Makes each of `dirs` under `tree` mode `mode`, deepest first. */
+async function modes(tree: string, dirs: readonly string[], mode: number): Promise<void> {
+  for (const dir of [...dirs].reverse()) await chmod(join(tree, ...dir.split('/')), mode);
+}
+
+test.skipIf(!MODES_GOVERN)('a directory the tree holds read-only is set aside in, moved from and removed in the copy, and the tree keeps its mode', async () => {
+  const tree = join(root, 'tree');
+  const dirs = ['locked', 'locked/node_modules', 'locked/node_modules/pkg'];
+  await mkdir(join(tree, 'locked', 'node_modules', 'pkg'), { recursive: true });
+  // The scanner's in-tree file is set aside by a rename, and a file its default rules hide is moved by one (R85).
+  await writeFile(join(tree, 'locked', '.gitleaksignore'), 'nothing\n');
+  await writeFile(join(tree, 'locked', 'node_modules', 'pkg', 'index.js'), `const t = '${SECRET}';\n`);
+  await modes(tree, dirs, 0o555);
+  try {
+    const { outcome } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+    if (!outcome.ok) throw new Error(outcome.reason);
+    expect(outcome.result.findings?.map((f) => f.location.path)).toEqual(['locked/node_modules/pkg/index.js']);
+    // The scratch directory is gone, and the person's tree is as it was.
+    expect(await readdir(root)).toEqual(['tree']);
+    expect((await stat(join(tree, 'locked'))).mode & 0o777).toBe(0o555);
+  } finally {
+    await chmod(join(tree, 'locked'), 0o755);
+    await modes(tree, dirs.slice(1), 0o755);
+  }
+});
+
+test.skipIf(!MODES_GOVERN)('a scratch directory an earlier scan left with a read-only directory in it is removed, and the scan runs', async () => {
+  const left = join(root, 'scratch', 'tree', 'locked');
+  await mkdir(left, { recursive: true });
+  await writeFile(join(left, 'a.txt'), 'x\n');
+  await chmod(left, 0o555);
+  try {
+    const { outcome } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+    if (!outcome.ok) throw new Error(outcome.reason);
+    expect(await readdir(root)).toEqual(['tree']);
+  } finally {
+    await chmod(left, 0o755).catch(() => undefined);
+  }
+});
+
+// R95 review, codex-1, gemini framing: a file of the tree the runtime cannot read stops the copy, which is a refusal naming it.
+test.skipIf(!MODES_GOVERN)('a file of the tree the runtime cannot read is a refusal naming it, before any sandbox, and the scratch directory is removed', async () => {
+  const tree = join(root, 'tree');
+  await mkdir(join(tree, 'src'), { recursive: true });
+  await writeFile(join(tree, 'src', 'sealed.txt'), `${SECRET}\n`);
+  await chmod(join(tree, 'src', 'sealed.txt'), 0o000);
+  try {
+    const { outcome, trees } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+    expect(outcome).toEqual({ ok: false, at: 'provision', reason: 'its copy of the tree could not be made at src/sealed.txt: EACCES' });
+    expect(trees).toEqual([]);
+    expect(await readdir(root)).toEqual(['tree']);
+  } finally {
+    await chmod(join(tree, 'src', 'sealed.txt'), 0o644);
+  }
+});
+
+// R95 review, gemini-4: the walk that makes the copy the runtime's never follows a link out of it.
+test.skipIf(process.platform === 'win32')('a link in the tree to a read-only directory outside it leaves that directory as it was', async () => {
+  const outside = join(root, 'outside');
+  await mkdir(outside, { recursive: true });
+  await writeFile(join(outside, 'kept.txt'), 'x\n');
+  await chmod(outside, 0o555);
+  const tree = join(root, 'tree');
+  await mkdir(tree, { recursive: true });
+  await symlink(outside, join(tree, 'out'));
+  try {
+    const { outcome } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER);
+    if (!outcome.ok) throw new Error(outcome.reason);
+    expect((await stat(outside)).mode & 0o777).toBe(0o555);
+    expect(await readdir(outside)).toEqual(['kept.txt']);
+  } finally {
+    await chmod(outside, 0o755);
+  }
+});
+
 // R112: the scanner matches each read on its own, so a secret across a read's end is whole in neither read. A second reading covers each boundary.
 /** A file whose secret starts `before` bytes ahead of byte `boundary`: `head`, filler to the line before it, then the secret's line. */
 const across = (head: string, boundary: number, before: number): string => `${head}${'b'.repeat(boundary - before - 1 - head.length)}\n${SECRET}\n`;
@@ -649,4 +730,101 @@ test('a match of up to 5,000 bytes across a boundary is reported, at either edge
     'over.txt': shift(10_000 - 5_000, 'L'.repeat(5_001)),
   };
   expect(at((await scanWith(files, scanner)).outcome)).toEqual(['high.txt:2', 'low.txt:2']);
+});
+
+// R119, #451: each copy of a secret in the file is a finding, wherever on a line it is and whichever reading found it.
+const placesOf = (outcome: Awaited<ReturnType<typeof scanWith>>['outcome']): string[] => {
+  if (!outcome.ok) throw new Error(outcome.reason);
+  return (outcome.result.findings ?? []).map((f) => `${f.location.path}:${String(f.location.line)}:${String(f.location.column)}`).sort();
+};
+/** One line of `length` bytes with the secret at each of `starts`, after `head`. */
+const line = (length: number, starts: readonly number[], head = ''): string => {
+  const bytes = Buffer.alloc(length, 'a');
+  for (const start of starts) bytes.write(SECRET, start);
+  return `${head}${bytes.toString()}\n`;
+};
+
+test('#451: the same secret twice on one line is two findings, one seen only in a read and one only across a boundary', async () => {
+  const files = {
+    'a.txt': 'x\n',
+    // One whole in the first read and outside the piece, one across the boundary: each reading holds one.
+    'issue.txt': line(16_000, [100, 9_990]),
+    // At one column of two reads, so the report gives both the same line and column.
+    'same.txt': line(30_000, [100, 10_100]),
+    // One in the file's own read and the piece both, after another line: one finding.
+    'once.txt': line(16_000, [7_000], 'one\n'),
+  };
+  expect(placesOf((await scanWith(files, chunked())).outcome)).toEqual(['issue.txt:1:101', 'issue.txt:1:9991', 'once.txt:2:7001', 'same.txt:1:101', 'same.txt:1:10101']);
+});
+
+test('#451: in a file read in windows, each copy on a line is one finding at its place in the file', async () => {
+  // In the first window; across its end; in the second window and the piece across its start; in the third window.
+  const text = `${ZIP}${line(30_000, [200, 9_990, 14_000, 25_000])}`;
+  const expected: string[] = [];
+  for (let found = text.indexOf(SECRET); found !== -1; found = text.indexOf(SECRET, found + 1)) expected.push(`w.dat:1:${String(found + 1)}`);
+  expect(expected).toHaveLength(4);
+  expect(placesOf((await scanWith({ 'a.txt': 'x\n', 'w.dat': text }, chunked())).outcome)).toEqual([...expected].sort());
+});
+
+// R119 review, codex-1 and gemini-1, codex-2, codex-3, gemini-2.
+/** The stand-in that reads as gitleaks does, under the rule `pattern`, whose first group is the secret. */
+function ruled(pattern: string): SecurityScanner {
+  const script = chunked().invocation('').at(-1) ?? '';
+  const other = script.replace(/const pattern = .*?\/g;/, () => `const pattern = /${pattern}/g;`);
+  expect(other).not.toBe(script);
+  return { ...STAND_IN_SECRET_SCANNER, invocation: () => ['node', '-e', other] };
+}
+/** One line of `length` bytes with each text at its offset, between characters no rule here reads as part of a word. */
+const among = (length: number, texts: Readonly<Record<number, string>>): string => {
+  const bytes = Buffer.alloc(length, '.');
+  for (const [start, text] of Object.entries(texts)) bytes.write(text, Number(start));
+  return `${bytes.toString()}\n`;
+};
+
+test('codex-1, gemini-1: text the rule did not match, at the column of one it did, is never counted as a second finding', async () => {
+  const bounded = ruled('\\b(SEEDED-SECRET-[A-Z0-9]{20})\\b');
+  const both = await scanWith({ 'a.txt': 'x\n', 'b.txt': among(13_000, { 100: SECRET, 10_100: SECRET }) }, bounded);
+  expect(placesOf(both.outcome)).toEqual(['b.txt:1:101', 'b.txt:1:10101']);
+  await fresh();
+  // The second is inside a word, so the scanner reports the column once and two reads hold the text at it.
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'b.txt': among(13_000, { 100: SECRET, 10_099: `a${SECRET}` }) }, bounded);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) {
+    expect(outcome.reason).toContain('reported a secret at line 1 of b.txt');
+    expect(outcome.reason).not.toContain(SECRET);
+  }
+});
+
+test('codex-2: two reports that may be of two copies, one inside the match of the other, are never taken for one', async () => {
+  const repeated = ruled(`(${SECRET.slice(0, 14)}[A-Z0-9]{20})(?: end ${SECRET})?`);
+  const pair = `${SECRET} end ${SECRET}`;
+  // Only the file's own read holds either copy, so there is one report and nothing to tell it from.
+  expect((placesOf((await scanWith({ 'a.txt': 'x\n', 'b.txt': among(13_000, { 100: pair }) }, repeated)).outcome))).toHaveLength(1);
+  await fresh();
+  // The piece across byte 10,000 starts at 5,001, inside the first copy, and reports the second alone.
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'b.txt': among(13_000, { 4_990: pair }) }, repeated);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) expect(outcome.reason).toContain('reported a secret at line 1 of b.txt');
+});
+
+test('a file named after the secret it holds is at one redacted path, whichever reading found the secret', async () => {
+  // One copy whole in the first read, one only in the piece across its end.
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', [`${SECRET}.txt`]: line(16_000, [100, 9_990]) }, chunked());
+  if (!outcome.ok) throw new Error(outcome.reason);
+  const [finding] = outcome.result.findings ?? [];
+  const path = `[redacted:${finding?.fingerprint ?? ''}].txt`;
+  expect(placesOf(outcome)).toEqual([`${path}:1:101`, `${path}:1:9991`]);
+  expect(JSON.stringify(outcome)).not.toContain(SECRET);
+});
+
+test('a finding whose text is not in the bytes at the place the scanner gives refuses the scan, naming the file and not the secret', async () => {
+  const scanner = chunked();
+  const script = scanner.invocation('').at(-1) ?? '';
+  const shifted: SecurityScanner = { ...scanner, invocation: () => ['node', '-e', script.replace('process.stdout.write(JSON.stringify(found));', "process.stdout.write(JSON.stringify(found.map((f) => f.File === 'b.txt' ? { ...f, StartColumn: f.StartColumn + 3 } : f)));")] };
+  const { outcome } = await scanWith({ 'a.txt': 'x\n', 'b.txt': `key ${SECRET}\n` }, shifted);
+  expect(outcome).toMatchObject({ ok: false, at: 'exec' });
+  if (!outcome.ok) {
+    expect(outcome.reason).toContain('reported a secret at line 1 of b.txt that the runtime could not find in the bytes it scanned');
+    expect(outcome.reason).not.toContain(SECRET);
+  }
 });

@@ -35,6 +35,7 @@ export {
   ownDiff,
   removeDiscarded,
   treeDigest,
+  treePath,
   within,
   type ContainerUser,
   type LeftBehind,
@@ -72,7 +73,7 @@ export {
 } from './security.js';
 export { Intake, utcHour, type DeliveryOutcome, type IntakeOptions, type SecretSource } from './intake.js';
 export { firingTime, lastCovered, missedDates, startSchedules, utcDate, type Scheduler } from './schedule.js';
-export { NightlyJobs, SETTLED, flattenFigures, settledForRates, type NightlyOptions, type NightlyTarget } from './nightly.js';
+export { ADDED_FIGURE_GROUPS, NightlyJobs, SETTLED, flattenFigures, rateDrifts, settledForRates, type NightlyOptions, type NightlyTarget } from './nightly.js';
 export { planOf, recordSignal, walkHistory, type ObserveTarget, type RunPlan, type Walked } from './observe.js';
 export {
   FAILING_CONCLUSIONS, decidingDeploy, decidingRun, isDeployRef, judgePlan, ungrantedEnvironments, type JudgedDeploy, parsePlan, planDraftPath,

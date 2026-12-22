@@ -172,6 +172,14 @@ export interface TriggerSubscription {
    * for any other environment is ignored. Empty on every other kind. Absent from a policy file, it is empty (A-R30-04).
    */
   environments: string[];
+  /**
+   * For a `deploy-status` subscription, who may report a deployment's result here, at least one: `app:<slug>` or
+   * `user:<login>`, as the signed body names the status's creator; a status from any other is ignored. Never
+   * `app:github-actions`, which every workflow posts as. Empty on every other kind. Absent from a policy file, it is
+   * empty (R111). A listed producer is only as independent of the change as its credentials: one whose token or
+   * private key a repository workflow can read is one the change can post as, and nothing signed tells the two apart.
+   */
+  producers: string[];
 }
 
 /** One daily firing at a UTC time, `HH:MM`, of a registered template (D-A-TF-08). */
@@ -223,6 +231,23 @@ export interface ReviewPanelGrant {
   families: ModelFamily[];
 }
 
+/**
+ * A person's read-only view of a run's change, served by the change itself
+ * (A-R32-02). At a gate the runtime starts `serve`, exactly as written and
+ * with no shell, in a sandbox over the run's accepted tree, and a view reaches
+ * `port` on that sandbox's loopback and nothing else. `readyWithinMs` is how
+ * long the port has to accept a connection, at most five minutes, and
+ * `maxOpenMs` the longest the sandbox lives, at most one hour and longer than
+ * `readyWithinMs`. A person's edit here: no agent and no request names the
+ * command or the port (I4).
+ */
+export interface PreviewGrant {
+  serve: [string, ...string[]];
+  port: number;
+  readyWithinMs: number;
+  maxOpenMs: number;
+}
+
 export interface PolicyDocument {
   globalCap: AutonomyLevel;                                    // ships as 2
   stationCaps: Partial<Record<StationId, AutonomyLevel>>;
@@ -264,6 +289,12 @@ export interface PolicyDocument {
    * resolved form's spelling of absent, as for `planning` (A-R31-02).
    */
   reviewPanel?: ReviewPanelGrant | null;
+  /**
+   * Absent or null, no run may be previewed: opening a view is refused,
+   * naming this field (A-R32-02, I4). Null is the resolved form's spelling of
+   * absent, as for `planning`.
+   */
+  preview?: PreviewGrant | null;
 }
 
 /**
@@ -295,6 +326,8 @@ export interface Policy {
   draftedChecks: DraftedChecksGrant | null;
   /** The families of the review panel's seats, or null where policy names none; never undefined (A-R31-02). */
   reviewPanel: ReviewPanelGrant | null;
+  /** What a person's view of a run's change is served by, or null where policy grants none; never undefined (A-R32-02). */
+  preview: PreviewGrant | null;
 }
 
 export interface PolicyRefusal {
