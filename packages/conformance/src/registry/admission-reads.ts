@@ -173,7 +173,7 @@ export const ADMISSION_REFUSES_AN_ARTIFACT_THAT_IS_NOT_A_BOUNDED_REGULAR_FILE: L
   run: async () => {
     const { WORKSPACE_FILE_MAX_BYTES } = await api();
     // The size is stated, so it is held to the figure and not to whatever the code exports (review, codex-2).
-    if (WORKSPACE_FILE_MAX_BYTES !== 1024 * 1024) throw new Error(`R97: the stated size is ${String(WORKSPACE_FILE_MAX_BYTES)} bytes, not the 1 MiB the README states`);
+    if (WORKSPACE_FILE_MAX_BYTES !== 1024 * 1024) throw new Error(`R97: the stated size is ${String(WORKSPACE_FILE_MAX_BYTES)} bytes, not the 1 MiB the runs guide (docs/guide/runs.md) states`);
     await withLine('r97-dir-', async (rig) => {
       const run = await started(rig, () => mkdir(join(rig.dirs.artifacts, 'folder')), { ...ARTIFACTS, spec: ['folder'] });
       const message = await refusedBeforeAnySpend(rig, 'a spec that is a directory', run, 'artifacts.spec[0]', 'unreadable');

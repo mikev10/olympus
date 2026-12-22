@@ -1,9 +1,11 @@
 /**
- * What the README tells a first user, held to the code (R42): every command
- * block written for bash has a PowerShell variant directly after it (#133),
- * and the table of tiers names the model each driver resolves a tier to
- * (#144). A README sentence nothing checks goes false.
+ * What the README and the guides under docs/guide tell a person running
+ * Olympus, held to the code (R42): every command block written for bash has a
+ * PowerShell variant directly after it (#133), and the table of tiers names
+ * the model each driver resolves a tier to (#144). A sentence nothing checks
+ * goes false.
  */
+import { readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +16,14 @@ import { CodexDriver } from '@olympus-ai/driver-codex';
 import { StubSandboxProvider } from '@olympus-ai/sandbox';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+/** The documents a person running Olympus reads: the README and every guide. A guide added is held to the same rules. */
+const USER_DOCS: readonly string[] = ['README.md', ...readdirSync(join(ROOT, 'docs', 'guide')).filter((f) => f.endsWith('.md')).sort().map((f) => `docs/guide/${f}`)];
+
+/** Every fenced block of every user document, with the document it is in. */
+async function userBlocks(): Promise<Array<{ readonly doc: string; readonly blocks: Block[] }>> {
+  return Promise.all(USER_DOCS.map(async (doc) => ({ doc, blocks: fencedBlocks(await readFile(join(ROOT, doc), 'utf8')) })));
+}
 
 /** A fenced block: the tag on its opening fence, its lines, and the line it opens on. */
 interface Block {
@@ -58,26 +68,29 @@ const SHELL_TAGS = ['bash', 'powershell', 'sh'];
 /** What a block that is not a command may be tagged. */
 const OTHER_TAGS = ['text', 'yaml', 'json'];
 
-describe('the README, held to the code (R42)', () => {
+describe('the README and the guides, held to the code (R42)', () => {
+  test('the guides are there to be checked', () => {
+    for (const guide of ['getting-started.md', 'configuration.md']) expect(USER_DOCS).toContain(`docs/guide/${guide}`);
+  });
+
   test('every fenced block says what it is', async () => {
-    for (const block of fencedBlocks(await readFile(join(ROOT, 'README.md'), 'utf8'))) {
-      expect([...SHELL_TAGS, ...OTHER_TAGS], `README.md:${String(block.line)} opens a block tagged '${block.tag}'`).toContain(block.tag);
+    for (const { doc, blocks } of await userBlocks()) {
+      for (const block of blocks) expect([...SHELL_TAGS, ...OTHER_TAGS], `${doc}:${String(block.line)} opens a block tagged '${block.tag}'`).toContain(block.tag);
     }
   });
 
   test('every bash block has a PowerShell variant directly after it, with nothing but a line of prose between', async () => {
-    const blocks = fencedBlocks(await readFile(join(ROOT, 'README.md'), 'utf8'));
-    const bash = blocks.filter((b) => b.tag === 'bash');
-    expect(bash.length).toBeGreaterThan(0);
-    blocks.forEach((block, i) => {
+    const all = await userBlocks();
+    expect(all.flatMap(({ blocks }) => blocks).filter((b) => b.tag === 'bash').length).toBeGreaterThan(0);
+    for (const { doc, blocks } of all) blocks.forEach((block, i) => {
       if (block.tag !== 'bash') return;
       const next = blocks[i + 1];
-      expect(next?.tag, `README.md:${String(block.line)} is a bash block with no PowerShell block after it`).toBe('powershell');
+      expect(next?.tag, `${doc}:${String(block.line)} is a bash block with no PowerShell block after it`).toBe('powershell');
       const prose = (next?.before ?? []).filter((line) => line.trim() !== '');
-      expect(prose.length, `README.md:${String(block.line)}: its PowerShell variant is not directly after it`).toBeLessThanOrEqual(1);
+      expect(prose.length, `${doc}:${String(block.line)}: its PowerShell variant is not directly after it`).toBeLessThanOrEqual(1);
       // A variant runs the same programs with the same flags: a block of the right tag that does something else is not one.
-      expect(next === undefined ? [] : commandWords(next), `README.md:${String(block.line)}: its PowerShell variant does not run what it runs`).toEqual(commandWords(block));
-      expect(commandWords(block).length, `README.md:${String(block.line)} names no program or flag this test knows, so its variant cannot be compared`).toBeGreaterThan(0);
+      expect(next === undefined ? [] : commandWords(next), `${doc}:${String(block.line)}: its PowerShell variant does not run what it runs`).toEqual(commandWords(block));
+      expect(commandWords(block).length, `${doc}:${String(block.line)} names no program or flag this test knows, so its variant cannot be compared`).toBeGreaterThan(0);
     });
   });
 
@@ -94,24 +107,28 @@ describe('the README, held to the code (R42)', () => {
     // What made the bash-only blocks fail in PowerShell (#133): a home directory written as ~, a line continued with a
     // backslash, export, and a variable read as $NAME.
     const bashOnly = [/(^|\s)~\//u, /\\$/u, /^\s*export\s/u, /\$[A-Z_]+\b/u, /\$env:/u, /`$/u];
-    for (const block of fencedBlocks(await readFile(join(ROOT, 'README.md'), 'utf8')).filter((b) => b.tag === 'sh')) {
-      for (const line of block.lines) {
-        for (const pattern of bashOnly) expect(pattern.test(line), `README.md:${String(block.line)}: '${line}' is not the same in both shells`).toBe(false);
+    for (const { doc, blocks } of await userBlocks()) {
+      for (const block of blocks.filter((b) => b.tag === 'sh')) {
+        for (const line of block.lines) {
+          for (const pattern of bashOnly) expect(pattern.test(line), `${doc}:${String(block.line)}: '${line}' is not the same in both shells`).toBe(false);
+        }
       }
     }
   });
 
   test('a PowerShell block uses nothing PowerShell does not read', async () => {
     const notPowerShell = [/(^|\s)~\//u, /\\$/u, /^\s*export\s/u];
-    for (const block of fencedBlocks(await readFile(join(ROOT, 'README.md'), 'utf8')).filter((b) => b.tag === 'powershell')) {
-      for (const line of block.lines) {
-        for (const pattern of notPowerShell) expect(pattern.test(line), `README.md:${String(block.line)}: '${line}' does not run in PowerShell`).toBe(false);
+    for (const { doc, blocks } of await userBlocks()) {
+      for (const block of blocks.filter((b) => b.tag === 'powershell')) {
+        for (const line of block.lines) {
+          for (const pattern of notPowerShell) expect(pattern.test(line), `${doc}:${String(block.line)}: '${line}' does not run in PowerShell`).toBe(false);
+        }
       }
     }
   });
 
-  test('the table of tiers names the model each driver resolves the tier to', async () => {
-    const readme = await readFile(join(ROOT, 'README.md'), 'utf8');
+  test('the table of tiers in the configuration guide names the model each driver resolves the tier to', async () => {
+    const readme = await readFile(join(ROOT, 'docs', 'guide', 'configuration.md'), 'utf8');
     // The columns are in the order the cells are compared in below: a header that swapped them would make every cell false.
     const all = readme.split(/\r?\n/u);
     const first = all.findIndex((line) => line.startsWith('| `fast` |'));
@@ -122,8 +139,8 @@ describe('the README, held to the code (R42)', () => {
     const codex = new CodexDriver({ provider });
     for (const tier of MODEL_TIERS) {
       const row = rows.find((cells) => cells[0] === `\`${tier}\``);
-      expect(row, `README.md has no row for the tier ${tier}`).toBeDefined();
-      expect(row?.slice(1), `README.md's row for ${tier}`).toEqual([`\`${claude.resolveModel(tier).model}\``, `\`${codex.resolveModel(tier).model}\``]);
+      expect(row, `docs/guide/configuration.md has no row for the tier ${tier}`).toBeDefined();
+      expect(row?.slice(1), `docs/guide/configuration.md's row for ${tier}`).toEqual([`\`${claude.resolveModel(tier).model}\``, `\`${codex.resolveModel(tier).model}\``]);
     }
   });
 });

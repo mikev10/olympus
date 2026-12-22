@@ -30,9 +30,11 @@ A change to documentation alone needs no changeset and no five-part rule. A
 change to a package needs a changeset (`pnpm changeset`), and a change to a
 protected path needs the `gate-change` label, which a maintainer adds.
 
-Read [README.md](README.md) first. It states the mission, the claim, the ten
-invariants, and the open-source boundary. Everything a contributor needs is in
-the README, this file, `CLAUDE.md`, the planning documents under
+Read [README.md](README.md) first. It states the mission, the claim, and the
+open-source boundary; [How Olympus works](docs/guide/how-it-works.md) states
+the ten invariants, and the guides under [docs/guide](docs/guide) say what the
+runtime does for the person running it. Everything a contributor needs is in
+the README, the guides, this file, `CLAUDE.md`, the planning documents under
 [docs/plan](docs/plan), and the package you are working in.
 
 The planning documents are three kinds of file. The spine
@@ -45,6 +47,63 @@ source of truth for what is done; `node scripts/unit-status.ts` prints what
 can start next. A unit that needs
 more than an entry has its own spec beside them (`F2-contracts.md`,
 `S1-skeleton.md`).
+
+## Building and testing
+
+Requires Node 22 or later, pnpm 12 (the `packageManager` field pins the
+exact version), and a Docker daemon. Without Docker the suites fail rather
+than skip: the Vault boundary is enforced where the sandbox is mounted, and
+there is no way to observe that without a container.
+
+```sh
+pnpm install
+pnpm typecheck     # every package, strict
+pnpm lint          # one ESLint configuration for the whole workspace
+pnpm test          # every package's tests
+pnpm conformance   # the invariant registry and its report
+```
+
+CI runs these four on every push and pull request to `v2`, along with the
+maintainer tooling's own typecheck and tests. `node scripts/local-check.ts
+preflight` runs the quick subset for the packages a branch changed, and
+`node scripts/local-check.ts full` runs everything in the order CI does. On a pull request, the tests
+that call a paid model run only once a maintainer applies the `run-driver`
+label, and the registry fails until they have run for that tree. A push
+reuses the report of an earlier run of the same tree.
+
+### Repository layout
+
+```text
+packages/
+  core/         runs, tasks, the driver contract, policy, stations
+  vault/        locked artifacts, evidence bundles, run state
+  integrity/    checks, results, tamper analysis, violations
+  sandbox/      the mount table and the sandbox provider contract
+  triggers/     the untrusted-input envelope
+  adapters/     per-stack test, coverage, mutation, behavioral hooks
+  readiness/    the autonomy ceiling a repository supports, from probes that ran
+  compiler/     the roles a person wrote, compiled and versioned by hash
+  benchmark/    the false-done benchmark: seeded false-dones and clean controls, carried through the line
+  api/          the runtime as a service: the line, the HTTP API, factory-host
+  cli/          the command line, a client of the HTTP API and nothing more
+  conformance/  the kit that proves invariants, and the registry
+  drivers/
+    claude-code/  the Claude Code CLI, run inside a provisioned sandbox
+    codex/        the Codex CLI, run inside a provisioned sandbox
+    openai-compatible/  any OpenAI-compatible chat endpoint; the loop on the host, every tool in the sandbox
+docs/
+  guide/        the guides for running Olympus: install, configuration, runs, checks, readiness, previews
+  progress.md   what works today, and what is still being built
+  plan/         the spine, the decomposition into units, unit specs, and the status of every unit
+  decisions/    every judgment call made while building each unit, one file per unit
+  reviews/      external review findings and how each was resolved
+  benchmark/    committed benchmark results
+  proof/        recorded proof runs
+  brand/        the banner, the diagrams, and the logo
+```
+
+Packages import each other only through their published entry, never through
+a sibling's `src/`. `core` is the root of the graph.
 
 ## The five-part rule
 
@@ -286,7 +345,8 @@ type, so omitting one is a compile error.
   registry last, as CI orders them. It names the entries only CI's paid
   suites can prove as `NOT RUN HERE`, never as passed.
 - **Keep the documents current in the same pull request.** A change that
-  makes a sentence in the README, this file, or `docs/plan/` false corrects
+  makes a sentence in the README, a guide under `docs/guide/`, this file, or
+  `docs/plan/` false corrects
   that sentence. A unit's pull request also marks the unit done:
   `node scripts/unit-status.ts write --done <id>` regenerates
   [STATUS.md](docs/plan/STATUS.md), and a test fails when that file is not
