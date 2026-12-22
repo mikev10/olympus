@@ -224,9 +224,11 @@ and nothing is run there. What Go support does not do:
   only where it names every test file of that package. Put a new
   acceptance test in a package of its own.
 - A subtest whose name the source does not spell (`t.Run(fmt.Sprintf(...))`)
-  outside a table the parse can read is refused, as is a test value stored
-  where the parse cannot follow it. Over two public repositories this
-  refused 6 of 57 test files.
+  outside a table the parse can read, or one started in a helper function,
+  is refused, as is a test value stored where the parse cannot follow it,
+  a test value's method taken without being called, and a name of the
+  test value declared again. Over two public repositories this refused 6
+  of 57 test files.
 - A `go.work`, a `vendor/` directory, a `go` line newer than go1.27.5, and
   a `replace` to a directory outside the repository are refused by name.
 - cgo is off in every check: a package that builds only with it fails.
