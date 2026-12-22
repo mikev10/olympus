@@ -181,6 +181,8 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-nightly-placement-2026-12-15.md](amendment-nightly-placement-2026-12-15.md) | Amendment: the backlog after R107, R112 and R113 |
 | [amendment-nightly-placement-2026-12-19.md](amendment-nightly-placement-2026-12-19.md) | Amendment: the backlog after R46a |
 | [amendment-placement-2026-12-19.md](amendment-placement-2026-12-19.md) | Amendment: two open bugs placed after the first publish |
+| [amendment-learning-path.md](amendment-learning-path.md) | Amendment: R11 starts beside the publish, and the model-drafted half of the loop is R127 |
+| [amendment-config-files-and-cost.md](amendment-config-files-and-cost.md) | Amendment: files an agent obeys, and what parallel work and a migration cost |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |
