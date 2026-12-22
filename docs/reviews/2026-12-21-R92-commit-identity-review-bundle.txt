@@ -1,0 +1,2444 @@
+BASE: 56618dc5
+HEAD: 3ac003df
+
+=== COMMITS ===
+3ac003df R92: The host can name the identity its commits carry
+b49141fc R92: the host names the identity its commits carry, checked at start-up and by the integrator, and init offers it commented out (#370)
+2d78a695 R92: integrate names the Workflows permission and the files when GitHub refuses a workflow file (#408, from agent/issue-408 at 593ad00, with its reviews and triage)
+5217ac19 R92: the boundary, its assumptions verified, and the entry's done-when (D-R92-01)
+02bafb66 R46b: the release code takes R126's five findings (D-R46b-04) (#486)
+
+=== CHANGED ===
+ .changeset/issue-408-workflows-refusal.md          |  11 +
+ .changeset/r46b-release-hardening.md               |   5 +
+ .changeset/r92-commit-identity.md                  |  15 +
+ .env.example                                       |   5 +
+ .github/workflows/release.yml                      |  18 +-
+ README.md                                          |  41 +-
+ docs/decisions/R92.md                              | 236 ++++++++++++
+ docs/decisions/README.md                           |   1 +
+ docs/plan/DECOMPOSITION.md                         |  12 +
+ docs/plan/STATUS.md                                |   2 +-
+ ...8-integrate-workflows-refusal-review-bundle.txt | 423 +++++++++++++++++++++
+ ...408-integrate-workflows-refusal-review-codex.md |  55 +++
+ ...tegrate-workflows-refusal-review-codex.run.json |  59 +++
+ ...te-workflows-refusal-review-codex.session.jsonl |   4 +
+ ...08-integrate-workflows-refusal-review-gemini.md |  50 +++
+ ...egrate-workflows-refusal-review-gemini.run.json |  71 ++++
+ ...e-workflows-refusal-review-gemini.session.jsonl |   1 +
+ ...8-integrate-workflows-refusal-review-prompt.txt | 133 +++++++
+ ...issue-408-integrate-workflows-refusal-triage.md |  77 ++++
+ packages/api/src/host/config.ts                    |  26 +-
+ packages/api/src/index.ts                          |   2 +-
+ packages/api/src/init.ts                           |  18 +
+ packages/api/src/integrate.ts                      |  95 ++++-
+ packages/api/test/host-config.test.ts              |  39 ++
+ packages/api/test/init.test.ts                     |  55 ++-
+ packages/api/test/integrate.test.ts                | 324 +++++++++++++++-
+ packages/conformance/src/registry/release.ts       | 129 +++++--
+ packages/conformance/test/registry-install.test.ts | 111 +++++-
+ scripts/release-pack.ts                            |  11 +-
+ scripts/release-tree.ts                            |  24 +-
+ scripts/test/release-tree.test.ts                  |  41 +-
+ 31 files changed, 1994 insertions(+), 100 deletions(-)
+
+
+===== .changeset/issue-408-workflows-refusal.md =====
+---
+"@olympus-ai/api": patch
+---
+
+`integrate` says which permission to check when GitHub refuses a workflow
+file (#408). When GitHub answers 403 to the change's tree and the accepted
+change adds or edits a file under `.github/workflows/`, the refusal now
+names "Workflows: Read and write" and each such file, and still carries
+GitHub's own answer. Before, it was GitHub's 403 alone, which names neither.
+A 403 for a change that writes no workflow file, and every other failure,
+read as they did.
+
+===== .changeset/r46b-release-hardening.md =====
+---
+'@olympus-ai/conformance': patch
+---
+
+The release drives configure the host with the installed `factory-host init`, the published drive's npm uses a cache and configuration of its own and retries only while the registry does not serve the version yet, and the npm the release pins is held to the integrity the release workflow pins.
+
+===== .changeset/r92-commit-identity.md =====
+---
+"@olympus-ai/api": minor
+---
+
+The host can name the identity its commits carry (R92, #370). Set
+`FACTORY_COMMIT_NAME` and `FACTORY_COMMIT_EMAIL`, both or neither, and both
+commits `integrate` makes, the acceptance tests a run drafted and the
+change, are authored and committed as that name and address, so a preview
+host that builds only for its team's members can build the run's pull
+request. Unset, they are `Factory runtime <runtime@factory.invalid>` as
+before. Half the pair, a blank or padded name, a name holding `<`, `>` or a
+control character, and an address that is not `name@domain.tld` stop the
+host before it listens. The run's record and the commit messages are the
+same whatever identity is set: they still say the runtime made each commit.
+`init` writes the two lines into `host.env`, commented out.
+
+===== .env.example =====
+# Every variable factory-host reads. factory-host init writes a filled-in file
+# for you (host.env); to write one by hand, copy this to .env, fill it in, and
+# start the host with: factory-host --env-file .env
+# README.md, "Configure the host", says what each one is for. A missing or
+# invalid variable stops the host before it listens, listing every problem.
+# Never commit a filled-in copy: .env is gitignored.
+
+# --- Required ---------------------------------------------------------------
+
+# The local token every request must bear, at least 32 characters.
+# One way to make one: node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+FACTORY_API_TOKEN=
+FACTORY_LISTEN_PORT=7300
+# The policy every run is admitted under; examples/policy.yaml is a start.
+FACTORY_POLICY_FILE=
+# Roles and rubrics live outside the repository and the trees; examples/ holds both.
+FACTORY_ROLES_DIR=
+FACTORY_VAULT_STORE=
+# The git working copy runs are admitted from. `olympus-ai create --workspace` names this path.
+FACTORY_REPOSITORY=
+# Must allow symbolic links: on Windows, use WSL2 or enable Developer Mode.
+FACTORY_TREES=
+ANTHROPIC_API_KEY=
+# The GitHub repository a passed run merges into (owner/name), its base branch, and the merge token.
+# Leave the base branch empty so startup lists it as missing. For a trial, create and push a
+# disposable branch such as olympus-trial, check it out before taking the --base-commit SHA,
+# and do not push to it while a run is in flight.
+FACTORY_GIT_REPOSITORY=
+FACTORY_GIT_BASE_BRANCH=
+# The repository must allow merge commits and the base branch must not require linear history.
+# Fine-grained token restricted to this repository: Contents and Pull requests read/write.
+# It is granted for the repository, not a branch: protect main with a rule, or use a scratch repository.
+# A run that adds or edits a file under .github/workflows/ needs Workflows read/write as well.
+FACTORY_GIT_TOKEN=
+
+# --- Optional ---------------------------------------------------------------
+
+# Default 127.0.0.1.
+# FACTORY_LISTEN_HOST=
+# Required for any run that drafts its spec or tests (--draft-spec, --draft-tests).
+# FACTORY_RUBRICS_DIR=
+# Who a request bearing the token is, as approvals record it. Default local.
+# FACTORY_PRINCIPAL=
+# Who sandboxes run as, both or neither. Required on a host with no uids, such as native Windows.
+# FACTORY_CONTAINER_UID=
+# FACTORY_CONTAINER_GID=
+# An OpenAI-compatible endpoint (a JSON file) and its credential.
+# FACTORY_ENDPOINT_CONFIG=
+# FACTORY_ENDPOINT_KEY=
+# The seats the Codex driver fills, comma-separated, and its OpenAI key: both or neither.
+# FACTORY_CODEX_SEATS=
+# FACTORY_CODEX_KEY=
+# Reads check runs, for runs with an observation window.
+# FACTORY_CHECKS_TOKEN=
+# The name and address the runtime's commits carry, both or neither. Unset, Factory runtime
+# <runtime@factory.invalid>. A preview host that builds only for its team's members needs an
+# address one of them holds, such as the token account's GitHub noreply address.
+# FACTORY_COMMIT_NAME=
+# FACTORY_COMMIT_EMAIL=
+# Each webhook subscription's secret, by the full name the policy gives it.
+# FACTORY_WEBHOOK_*=
+
+===== .github/workflows/release.yml =====
+# Publishes the one package (R46a). It runs on a pushed tag and on nothing
+# else: no push to a branch, no merge, and no manual run publishes.
+#
+# A published version can never be replaced, so everything that can be
+# checked is checked before `npm publish`, and each check refuses:
+#
+# - the tagged commit is on v2, so what is published was reviewed and merged;
+# - CI's gate passed on that commit;
+# - the tag is `v` plus the version every released manifest already carries,
+#   so a version is written by a pull request and never by a tag's name;
+# - the tarball's manifest names no package in the workspace's npm scope,
+#   which belongs to someone else (A-R46-02). `scripts/release-pack.ts` reads
+#   the manifest back out of the tarball it made and refuses there.
+#
+# These checks stop a mistake, not a person who can push a tag. A tag runs
+# the copy of this file in the commit it names, so a tag on a commit that is
+# not on v2 can carry a copy with every check above taken out. What stands
+# between that tag and a publish is outside this file: who may push to this
+# repository at all, and the `npm` environment, where the maintainer requires
+# their own approval and approves only a commit they have found on v2.
+#
+# It holds no npm token. npm trusts this repository, this file's name, and
+# the `npm` environment (trusted publishing), and the registry records where
+# the tarball was built (provenance).
+#
+# A prerelease is published under its own name (`v5.0.0-rc.0` under `rc`),
+# so `latest` moves only for a version with no prerelease part.
+#
+# The second job installs what was published, from the registry, into an
+# empty directory, and drives it as `I9.packaged-host-runs` drives the
+# packed tarball. A failure there is a published version that does not
+# work: the fix is a new version, since this one cannot be withdrawn.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+# Two tags are published one after the other, never side by side, and a
+# release that has started is never cancelled halfway.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: publish the one package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: npm
+    permissions:
+      contents: read
+      # To read the gate's result for the tagged commit.
+      checks: read
+      # To ask GitHub for the identity npm trusts in place of a token.
+      id-token: write
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      dist-tag: ${{ steps.tag.outputs.dist-tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: The tagged commit is on v2
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin v2
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/v2; then
+            echo "::error::${GITHUB_REF_NAME} names ${GITHUB_SHA}, which is not on v2. A release is published from merged code."
+            exit 1
+          fi
+
+      - name: CI's gate passed on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          conclusion="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?per_page=100" --paginate \
+            --jq '.check_runs[] | select(.name == "typecheck, lint, test, conformance" and .app.slug == "github-actions") | .conclusion // "pending"' | sort -u | tr '\n' ' ')"
+          if [ "$conclusion" != "success " ]; then
+            echo "::error::CI's gate on ${GITHUB_SHA} is '${conclusion}', not 'success'. Publish the commit CI passed, or run this again when it has."
+            exit 1
+          fi
+
+      # Reads the pnpm version from the packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+          # A release is built from the lockfile and the registry, never from a cache an earlier run wrote.
+          package-manager-cache: false
+
+      # Trusted publishing needs npm 11.5.1 or later. Pinned by version and by the integrity of its
+      # tarball, so the client that publishes is a known one, byte for byte; a tarball that does not
+      # match is refused before it is installed.
+      - name: The npm that publishes
+        env:
+          NPM_PIN_VERSION: 11.21.3
+          NPM_PIN_INTEGRITY: sha512-5Cf+jE+XctbhH/zjOOqXC+ity7eec/Tkk4Ql38tf6w+1htp2wYPHmE4c1R1Es3DY227Ac14+SLrlYJwkBicbTg==
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pinned-npm"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/pinned-npm/npm.tgz" "https://registry.npmjs.org/npm/-/npm-${NPM_PIN_VERSION}.tgz"
+          held="sha512-$(openssl dgst -sha512 -binary "$RUNNER_TEMP/pinned-npm/npm.tgz" | base64 -w 0)"
+          if [ "$held" != "$NPM_PIN_INTEGRITY" ]; then
+            echo "::error::npm-${NPM_PIN_VERSION}.tgz is $held, not the pinned $NPM_PIN_INTEGRITY"
+            exit 1
+          fi
+          npm install --global "$RUNNER_TEMP/pinned-npm/npm.tgz"
+          test "$(npm --version)" = "$NPM_PIN_VERSION"
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: The tag is the version the manifests carry
+        id: tag
+        run: node scripts/release-pack.ts --check-tag "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Build and pack the one package
+        id: pack
+        env:
+          # Packing runs each package's own scripts, so the version that came out is held to the one the tag was checked against.
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          tarball="$(node scripts/release-pack.ts "$RUNNER_TEMP/release" --repository "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" --version "$VERSION" | tail -n 1)"
+          test -f "$tarball"
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+
+      # The tarball's own manifest, once more, by the command the conformance registry holds to its refusals
+      # (I5.release-refuses-a-workspace-dependency): the last thing read before the publish.
+      - name: The tarball's manifest names no workspace package
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/read-back"
+          tar -xzf "$TARBALL" -C "$RUNNER_TEMP/read-back" package/package.json
+          node scripts/release-pack.ts --check-manifest "$RUNNER_TEMP/read-back/package/package.json"
+
+      # No token: npm exchanges the workflow's identity for the right to publish this one package.
+      # --provenance is asked for by name so that a publish that could not record its origin fails.
+      - name: Publish
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+          DIST_TAG: ${{ steps.tag.outputs.dist-tag }}
+        run: npm publish "$TARBALL" --tag "$DIST_TAG" --access public --provenance
+
+  installed:
+    name: the published version, installed from the registry, runs
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - run: pnpm install --frozen-lockfile
+
+      # The configured host composes its sandbox, which needs a daemon; one that is missing fails here, by name.
+      - name: Docker daemon
+        run: docker version --format 'server {{.Server.Version}}, {{.Server.Os}} containers'
+
+      - name: Install from the registry into an empty directory and drive both commands
+        env:
+          RELEASE_VERSION: ${{ needs.publish.outputs.version }}
+        run: pnpm --filter @olympus-ai/conformance exec vitest run --config vitest.config.published.ts
+
+      - name: The registry's tags are what this release meant them to be
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+          DIST_TAG: ${{ needs.publish.outputs.dist-tag }}
+        run: |
+          set -euo pipefail
+          tags="$(npm view olympus-ai dist-tags --json)"
+          echo "$tags"
+          test "$(echo "$tags" | jq -r --arg tag "$DIST_TAG" '.[$tag]')" = "$VERSION"
+          if [ "$DIST_TAG" != "latest" ] && [ "$(echo "$tags" | jq -r '.latest')" = "$VERSION" ]; then
+            echo "::error::${VERSION} is a prerelease and the registry serves it as latest"
+            exit 1
+          fi
+
+===== README.md =====
+diff --git a/README.md b/README.md
+index 1f2e41b3..5d750c59 100644
+--- a/README.md
++++ b/README.md
+@@ -249,26 +249,28 @@ missing or invalid one stops the host before it listens, and the host prints
+ every problem in one list.
+ 
+ | Variable | Required | Secret | Purpose |
+ |---|---|---|---|
+ | `FACTORY_API_TOKEN` | yes | yes | The local token every request must bear, at least 32 characters. |
+ | `FACTORY_LISTEN_PORT` | yes | no | The port the API listens on. |
+ | `FACTORY_LISTEN_HOST` | no | no | The address the API listens on. Default `127.0.0.1`. |
+ | `FACTORY_POLICY_FILE` | yes | no | The `policy.yaml` every run is admitted under. |
+ | `FACTORY_ROLES_DIR` | yes | no | The roles directory seats are compiled from, outside the repository and the trees. |
+ | `FACTORY_RUBRICS_DIR` | no | no | The rubrics a drafting run's critics are given. Unset, a run that drafts is refused at admission. |
+ | `FACTORY_VAULT_STORE` | yes | no | The directory the Vault owns. |
+ | `FACTORY_REPOSITORY` | yes | no | The git working copy runs are admitted from. `create --workspace` names this path. A run reads it at admission and never writes to it. |
+ | `FACTORY_TREES` | yes | no | Where each run's trees are kept. It must allow symbolic links. |
+ | `ANTHROPIC_API_KEY` | yes | yes | The model key, held by the host's relays and given to no sandbox. |
+ | `FACTORY_PRINCIPAL` | no | no | Who a request bearing the token is, as approvals record it. Default `local`. |
+ | `FACTORY_GIT_REPOSITORY` | yes | no | The GitHub repository a passed run merges into, as `owner/name`. |
+ | `FACTORY_GIT_BASE_BRANCH` | yes | no | The pushed GitHub branch a passed run's pull request targets. Check that branch out before taking the run's `--base-commit` SHA, and keep its head unchanged while the run is in flight. For a first experiment, use a disposable branch such as `olympus-trial` rather than `main`. |
+ | `FACTORY_GIT_TOKEN` | yes | yes | The token that creates the run branch and pull request and merges it, held by the host and given to no sandbox. Use the fine-grained permissions described below. |
++| `FACTORY_COMMIT_NAME` | no | no | The name the runtime's commits are authored and committed as. With `FACTORY_COMMIT_EMAIL`, both or neither. Unset, `Factory runtime`. See [Hosted previews](#hosted-previews). |
++| `FACTORY_COMMIT_EMAIL` | no | no | The address those commits carry. With `FACTORY_COMMIT_NAME`, both or neither. Unset, `runtime@factory.invalid`. A blank or padded name, a name holding `<`, `>` or a control character, and an address that is not `name@domain.tld` stop the host before it listens. |
+ | `FACTORY_CONTAINER_UID` | no | no | The uid sandboxes run as. Both or neither with the gid. Required on a host with no uids, such as native Windows, where the host refuses to start without it; any non-root uid works there, and `init` writes `1000`. |
+ | `FACTORY_CONTAINER_GID` | no | no | The gid sandboxes run as. |
+ | `FACTORY_ENDPOINT_CONFIG` | no | no | A JSON file naming an OpenAI-compatible endpoint, the seats it fills, and optionally `keyCheckPath`, a path start-up may `GET` to check the key. |
+ | `FACTORY_ENDPOINT_KEY` | no | yes | That endpoint's credential. Not set for an endpoint declaring scheme `none`. |
+ | `FACTORY_CODEX_SEATS` | no | no | The seats the Codex driver fills, comma-separated. Both or neither with its key. |
+ | `FACTORY_CODEX_KEY` | no | yes | The OpenAI key the Codex relay is given. It needs permission to write responses and no other. |
+ | `FACTORY_CHECKS_TOKEN` | no | yes | Reads check runs, for runs with an observation window. Unset, such a run is refused when its window closes, and a run that drafts its observation plan is refused at admission: a drafted plan may name only checks reported on the run's base commit. |
+ | `FACTORY_WEBHOOK_*` | no | yes | Each webhook subscription's secret, by the full name the policy gives it. Unset, that subscription verifies no delivery. |
+@@ -637,6 +639,11 @@ the Codex driver, so the family that builds a change does not also judge its
+ drafts, write its tests, or review it. Those seats then bill that OpenAI
+ account, within the same per-task budgets the policy sets.
+ 
++It holds the commits' identity too, commented out and empty:
++`FACTORY_COMMIT_NAME` and `FACTORY_COMMIT_EMAIL`. As written, the runtime's
++commits carry its own name and address; see [Hosted previews](#hosted-previews)
++for when to set them.
++
+ It ends by printing the next three commands. Start the host with the model key
+ and the git token set in its environment. In bash:
+ 
+@@ -999,23 +1006,39 @@ its tests pass is not evidence that they do.
+ A host that builds a preview for each pull request, such as Vercel, may
+ refuse to build the ones a run opens. The cause is who the commits are from.
+ The pull request is opened by the account `FACTORY_GIT_TOKEN` belongs to,
+-but each commit in it is authored and committed by the runtime itself, as
+-`Factory runtime <runtime@factory.invalid>`. That address belongs to no
+-account anywhere, so a preview host that builds only for commit authors it
+-knows sees an author outside the team and blocks the deployment. Vercel's
+-project collaboration check did exactly this to the pull request of this
+-project's own proof run. Adding the token's account to the team does not
+-change it, and the identity is not configurable today.
++but each commit in it is authored and committed by the runtime itself, by
++default as `Factory runtime <runtime@factory.invalid>`. That address belongs
++to no account anywhere, so a preview host that builds only for commit
++authors it knows sees an author outside the team and blocks the deployment.
++Vercel's project collaboration check did exactly this to the pull request of
++this project's own proof run. Adding the token's account to the team does
++not change it.
++
++Set `FACTORY_COMMIT_NAME` and `FACTORY_COMMIT_EMAIL` to give the commits an
++identity the preview host knows, such as a team member's name and the
++address their account on the host is linked to; for an account on GitHub,
++its noreply address (`<id>+<login>@users.noreply.github.com`) is one. Set
++both or neither. `init` writes the two lines into `host.env`, commented out.
++Both commits a run's pull request can hold, the acceptance tests it drafted
++and the change, carry the identity as author and committer. The merge
++commit is GitHub's, made as the token's account, as before.
++
++The identity is a label for the host outside, not a record of who did the
++work. The run's record does not hold it, and each commit's message still
++says the runtime wrote it. A run's commits are rebuilt the same on a resume,
++so change the identity between runs: a run resumed at `integrate` under
++another identity builds a different commit, and is refused rather than
++forced over its branch.
+ 
+ A [view at a gate](#viewing-a-change-at-a-gate) is not a hosted preview: it
+ has no address of its own, runs no scripts in a browser, and takes no form.
+ 
+-What works today, when you want to try a change before approving the merge
+-at `integrate`:
++Without an identity the host knows, or to try a change before approving the
++merge at `integrate` whatever the host builds:
+ 
+ - Deploy the run's branch yourself. The branch is `factory/<run id>` on
+   `FACTORY_GIT_REPOSITORY`. Fetch it and deploy it with the preview host's
+   own command line, which deploys as you and not as the commit's author:
+   `git fetch origin factory/<run id>`, check it out in a separate worktree,
+   and run, for Vercel, `vercel deploy` there.
+ - Run the change locally from that same branch.
+
+===== packages/api/src/host/config.ts =====
+diff --git a/packages/api/src/host/config.ts b/packages/api/src/host/config.ts
+index 47770d50..e2b301d3 100644
+--- a/packages/api/src/host/config.ts
++++ b/packages/api/src/host/config.ts
+@@ -13,6 +13,7 @@ import { WEBHOOK_SECRET_PREFIX } from '@olympus-ai/core';
+ import { readFile } from 'node:fs/promises';
+ import { parseEnv } from 'node:util';
+ import { MIN_TOKEN_LENGTH } from '../http/server.js';
++import { commitIdentityProblems, type CommitIdentity } from '../integrate.js';
+ import { containerUser, parseCodexSeats, parseEndpointFile, type HostCodex, type HostEndpoint } from './compose.js';
+ import { probeCodexKey, probeEndpointKey, probeModelKey, type KeyProbe, type OtherKeyProbes } from './key-probe.js';
+ import { probeSymlinks, type MakeLink } from './symlinks.js';
+@@ -35,53 +36,56 @@ export const CONFIG_DOCS = 'README.md, "Configure the host", and .env.example';
+ export const HOST_VARIABLES: readonly HostVariable[] = [
+   { name: 'FACTORY_API_TOKEN', required: true, secret: true, purpose: 'the local token every request must bear, at least 32 characters' },
+   { name: 'FACTORY_LISTEN_PORT', required: true, secret: false, purpose: 'the port the API listens on' },
+   { name: 'FACTORY_LISTEN_HOST', required: false, secret: false, purpose: 'the address the API listens on; default 127.0.0.1' },
+   { name: 'FACTORY_POLICY_FILE', required: true, secret: false, purpose: 'the policy.yaml every run is admitted under' },
+   { name: 'FACTORY_ROLES_DIR', required: true, secret: false, purpose: 'the roles directory seats are compiled from, outside the repository and the trees' },
+   { name: 'FACTORY_RUBRICS_DIR', required: false, secret: false, purpose: 'the rubrics a drafting run\'s critics are given; unset, a run that drafts is refused at admission' },
+   { name: 'FACTORY_VAULT_STORE', required: true, secret: false, purpose: 'the directory the Vault owns' },
+   { name: 'FACTORY_REPOSITORY', required: true, secret: false, purpose: 'the git working copy runs are admitted from; --workspace names it' },
+   { name: 'FACTORY_TREES', required: true, secret: false, purpose: 'where each run\'s trees are kept; must allow symbolic links' },
+   { name: 'ANTHROPIC_API_KEY', required: true, secret: true, purpose: 'the model key, held by the host\'s relays and given to no sandbox' },
+   { name: 'FACTORY_PRINCIPAL', required: false, secret: false, purpose: 'who a request bearing the token is, as approvals record it; default local' },
+   { name: 'FACTORY_GIT_REPOSITORY', required: true, secret: false, purpose: 'the GitHub repository a passed run merges into, as owner/name' },
+   { name: 'FACTORY_GIT_BASE_BRANCH', required: true, secret: false, purpose: 'the branch a passed run merges into' },
+   { name: 'FACTORY_GIT_TOKEN', required: true, secret: true, purpose: 'the token that merges, held by the host and given to no sandbox' },
++  { name: 'FACTORY_COMMIT_NAME', required: false, secret: false, purpose: 'the name the runtime\'s commits are authored and committed as; with FACTORY_COMMIT_EMAIL, both or neither; unset, Factory runtime' },
++  { name: 'FACTORY_COMMIT_EMAIL', required: false, secret: false, purpose: 'the address those commits carry, such as one a preview host knows as a member\'s; with FACTORY_COMMIT_NAME, both or neither; unset, runtime@factory.invalid' },
+   { name: 'FACTORY_CONTAINER_UID', required: false, secret: false, purpose: 'the uid sandboxes run as; with FACTORY_CONTAINER_GID, both or neither; required on a host with no uids, such as Windows' },
+   { name: 'FACTORY_CONTAINER_GID', required: false, secret: false, purpose: 'the gid sandboxes run as; with FACTORY_CONTAINER_UID, both or neither' },
+   { name: 'FACTORY_ENDPOINT_CONFIG', required: false, secret: false, purpose: 'a JSON file naming an OpenAI-compatible endpoint and the seats it fills' },
+   { name: 'FACTORY_ENDPOINT_KEY', required: false, secret: true, purpose: 'that endpoint\'s credential; not set for an endpoint declaring scheme none' },
+   { name: 'FACTORY_CODEX_SEATS', required: false, secret: false, purpose: 'the seats the Codex driver fills, comma-separated; with FACTORY_CODEX_KEY, both or neither' },
+   { name: 'FACTORY_CODEX_KEY', required: false, secret: true, purpose: 'the OpenAI key the Codex relay is given' },
+   { name: 'FACTORY_CHECKS_TOKEN', required: false, secret: true, purpose: 'a token that reads check runs, for observation windows; unset, a run with an observation plan is refused at its window\'s close' },
+   { name: WEBHOOK_SECRET_PREFIX, prefix: true, required: false, secret: true, purpose: 'each webhook subscription\'s secret, the full name given by the policy; unset, that subscription verifies no delivery' },
+ ];
+ 
+ /** The host's settings, read and checked: everything `main.ts` needs before it composes. */
+ export interface HostSettings {
+   readonly token: string;
+   readonly port: number;
+   readonly listenHost: string;
+   readonly policyFile: string;
+   readonly rolesDirectory: string;
+   readonly rubricsDirectory: string | null;
+   readonly store: string;
+   readonly repository: string;
+   readonly trees: string;
+   readonly modelKey: string;
+   readonly principal: string;
+-  readonly git: { readonly repository: string; readonly baseBranch: string; readonly token: string };
++  /** `identity` is null when the host names none, and the integrator takes the runtime's own (R92). */
++  readonly git: { readonly repository: string; readonly baseBranch: string; readonly token: string; readonly identity: CommitIdentity | null };
+   readonly containerUser: ContainerUser | undefined;
+   /** The endpoint file's path and key; the file is read by `main.ts`, after this check. */
+   readonly endpoint: { readonly file: string; readonly key: string } | null;
+   readonly codex: HostCodex | null;
+   readonly checksToken: string | null;
+   /** A subscription's secret by its full name, and only a name with the webhook prefix (D-A-TF-05). */
+   readonly webhookSecret: (name: string) => string | undefined;
+ }
+ 
+ /**
+  * A refusal still carries the three inputs whose own checks can run without
+  * the rest, so start-up reports their problems in the same list (review:
+  * codex-5, R55).
+  */
+@@ -107,74 +111,92 @@ export function hostFacts(): HostFacts {
+ /**
+  * Reads and checks the host's environment, collecting every problem rather
+  * than stopping at the first. Nothing outside the table is read: asking for
+  * an undeclared name is a programming error and throws.
+  */
+ export function readHostConfig(env: Readonly<Record<string, string | undefined>>, facts: HostFacts = hostFacts()): HostConfigResult {
+   const problems: string[] = [];
+   const get = (name: string): string => {
+     if (declared(name) === undefined) throw new Error(`factory-host: ${name} is read but not declared in HOST_VARIABLES`);
+     return env[name] ?? '';
+   };
+   const required = (name: string): string => {
+     const value = get(name);
+     if (value === '') problems.push(`${name} is not set: ${declared(name)?.purpose ?? ''}`);
+     return value;
+   };
+   const optional = (name: string): string | null => {
+     const value = get(name);
+     return value === '' ? null : value;
+   };
+   // Each check that throws is caught here and listed, so one bad pair does not hide the rest.
+   const checked = <T>(read: () => T, fallback: T): T => {
+     try {
+       return read();
+     } catch (error) {
+       problems.push((error instanceof Error ? error.message : String(error)).replace(/^factory-host: /u, ''));
+       return fallback;
+     }
+   };
+ 
+   const token = required('FACTORY_API_TOKEN');
+   if (token !== '' && token.length < MIN_TOKEN_LENGTH) problems.push(`FACTORY_API_TOKEN is shorter than ${String(MIN_TOKEN_LENGTH)} characters`);
+   const portText = required('FACTORY_LISTEN_PORT');
+   const port = Number(portText);
+   if (portText !== '' && (!/^\d+$/u.test(portText) || port > 65535)) problems.push(`FACTORY_LISTEN_PORT is not a port: ${portText}`);
+   const policyFile = required('FACTORY_POLICY_FILE');
+   const rolesDirectory = required('FACTORY_ROLES_DIR');
+   const store = required('FACTORY_VAULT_STORE');
+   const repository = required('FACTORY_REPOSITORY');
+   const trees = required('FACTORY_TREES');
+   const modelKey = required('ANTHROPIC_API_KEY');
+-  const git = { repository: required('FACTORY_GIT_REPOSITORY'), baseBranch: required('FACTORY_GIT_BASE_BRANCH'), token: required('FACTORY_GIT_TOKEN') };
++  const identity = commitIdentity(get('FACTORY_COMMIT_NAME'), get('FACTORY_COMMIT_EMAIL'), problems);
++  const git = { repository: required('FACTORY_GIT_REPOSITORY'), baseBranch: required('FACTORY_GIT_BASE_BRANCH'), token: required('FACTORY_GIT_TOKEN'), identity };
+   const user = checked(() => containerUser({ FACTORY_CONTAINER_UID: get('FACTORY_CONTAINER_UID'), FACTORY_CONTAINER_GID: get('FACTORY_CONTAINER_GID') }), undefined);
+   // On a host with no uids there is none to derive, so the pair is required here, in this list, not at composition (#136).
+   if (!facts.uids && get('FACTORY_CONTAINER_UID') === '' && get('FACTORY_CONTAINER_GID') === '') {
+     problems.push('FACTORY_CONTAINER_UID and FACTORY_CONTAINER_GID are not set, and this host has no uids to run sandboxes as: set both, such as 1000 and 1000 (init writes them)');
+   }
+   const endpointFile = get('FACTORY_ENDPOINT_CONFIG');
+   const endpointKey = get('FACTORY_ENDPOINT_KEY');
+   // A key with no file is half a configuration. A file with no key is the file's to allow: only one declaring scheme 'none' does.
+   if (endpointFile === '' && endpointKey !== '') problems.push('FACTORY_ENDPOINT_KEY is set without FACTORY_ENDPOINT_CONFIG');
+   const codex = checked(() => parseCodexSeats(get('FACTORY_CODEX_SEATS'), get('FACTORY_CODEX_KEY')), null);
+   const listenHost = optional('FACTORY_LISTEN_HOST') ?? '127.0.0.1';
+   const principal = optional('FACTORY_PRINCIPAL') ?? 'local';
+   const rubricsDirectory = optional('FACTORY_RUBRICS_DIR');
+   const checksToken = optional('FACTORY_CHECKS_TOKEN');
+ 
+   if (problems.length > 0) return { ok: false, problems, trees, modelKey, codexKey: codex?.key ?? '', endpoint: endpointFile === '' ? null : { file: endpointFile, key: endpointKey } };
+   return {
+     ok: true,
+     settings: {
+       token, port, listenHost, policyFile, rolesDirectory, rubricsDirectory, store, repository, trees, modelKey, principal, git,
+       containerUser: user,
+       endpoint: endpointFile === '' ? null : { file: endpointFile, key: endpointKey },
+       codex, checksToken,
+       // Only a name with the webhook prefix is ever read, so a policy cannot name another host secret as one.
+       webhookSecret: (name) => (name.startsWith(WEBHOOK_SECRET_PREFIX) && name.length > WEBHOOK_SECRET_PREFIX.length ? optional(name) ?? undefined : undefined),
+     },
+   };
+ }
+ 
++/**
++ * The commits' identity from its two variables: both or neither, since a name
++ * alone keeps an address no preview host can match, and an address alone the
++ * runtime's name (D-R92-02). Each problem is added to the one list, by the
++ * variable it is in, so it is met at start-up and never mid-run (I5).
++ */
++function commitIdentity(name: string, email: string, problems: string[]): CommitIdentity | null {
++  if (name === '' && email === '') return null;
++  if (name === '' || email === '') {
++    problems.push(`FACTORY_COMMIT_NAME and FACTORY_COMMIT_EMAIL are set together or not at all: ${name === '' ? 'FACTORY_COMMIT_EMAIL' : 'FACTORY_COMMIT_NAME'} is set alone`);
++    return null;
++  }
++  const wrong = commitIdentityProblems({ name, email });
++  for (const w of wrong) problems.push(`${w.field === 'name' ? 'FACTORY_COMMIT_NAME' : 'FACTORY_COMMIT_EMAIL'}: ${w.problem}`);
++  return wrong.length > 0 ? null : { name, email };
++}
++
+ /** The refusal start-up prints: every problem, then where the docs are. No stack trace. */
+ export function refusalText(problems: readonly string[]): string {
+   return [
+
+===== packages/api/src/index.ts =====
+diff --git a/packages/api/src/index.ts b/packages/api/src/index.ts
+index 4f7dee95..737d4267 100644
+--- a/packages/api/src/index.ts
++++ b/packages/api/src/index.ts
+@@ -54,7 +54,7 @@ export * from './host/compose.js';
+ export { checkStartup, ENDPOINT_KEY_UNCHECKED, LOCAL_ENDPOINT_KEY_UNCHECKED, HOST_VARIABLES, hostFacts, mergeEnvFile, readHostConfig, type HostFacts, type HostVariable } from './host/config.js';
+ export { CODEX_KEY_ACCEPTED_STATUS, CODEX_KEY_PROBE_BODY, CODEX_KEY_PROBE_URL, MODEL_KEY_PROBE_URL, probeCodexKey, probeEndpointKey, probeModelKey, type EndpointKeyCheck, type EndpointKeyProbe, type KeyProbe, type OtherKeyProbes } from './host/key-probe.js';
+ export { awaitingKey, readDraft, type DraftRead } from './draft-view.js';
+-export { CONFIG_DIRECTORY_NAME, DEFAULT_PORT, githubRepository, HOST_ENV_FILE, INIT_GRAPH, initReport, initSetup, NO_UID_CONTAINER_USER, RUN_FILES_DIRECTORY, SECOND_FAMILY_LINES, SECOND_FAMILY_SEATS, SETUP_DIRECTORY, stackManifest, stackPolicy, type InitOutcome, type InitRefusal, type InitRequest } from './init.js';
++export { COMMIT_IDENTITY_LINES, CONFIG_DIRECTORY_NAME, DEFAULT_PORT, githubRepository, HOST_ENV_FILE, INIT_GRAPH, initReport, initSetup, NO_UID_CONTAINER_USER, RUN_FILES_DIRECTORY, SECOND_FAMILY_LINES, SECOND_FAMILY_SEATS, SETUP_DIRECTORY, stackManifest, stackPolicy, type InitOutcome, type InitRefusal, type InitRequest } from './init.js';
+ export type * from './http/wire.js';
+ export { NAMES_FILE, SCAN_CONFIG, scanNames, scanTree, SET_ASIDE_SUFFIX, unableToFind, type NameScanOutcome, type ScanOptions, type ScanOutcome } from './scan.js';
+ export {
+
+===== packages/api/src/init.ts =====
+diff --git a/packages/api/src/init.ts b/packages/api/src/init.ts
+index 5939aec8..5f4ff537 100644
+--- a/packages/api/src/init.ts
++++ b/packages/api/src/init.ts
+@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
+ import { parseEnv, promisify } from 'node:util';
+ import { buildAdapterSet, PYPI_REGISTRIES, SECRET_SCAN_IMAGE, STATIC_ANALYSIS_IMAGE } from '@olympus-ai/adapters';
+ import { DEFAULT_RUBRICS_DIRECTORY } from './rubrics.js';
++import { DEFAULT_COMMIT_IDENTITY } from './integrate.js';
+ 
+ const run = promisify(execFile);
+ 
+@@ -68,6 +69,22 @@ export const SECOND_FAMILY_LINES: readonly string[] = [
+   '# FACTORY_CODEX_KEY=',
+ ];
+ 
++/**
++ * The commits' identity as `init` writes it (R92, #370): commented out and
++ * empty, so a host started on the file as written carries the runtime's own
++ * identity, exactly as it did before these lines.
++ */
++export const COMMIT_IDENTITY_LINES: readonly string[] = [
++  '#',
++  '# The name and address the runtime\'s commits carry, off until both lines below are uncommented and filled in.',
++  `# Unset, each commit is authored and committed as ${DEFAULT_COMMIT_IDENTITY.name} <${DEFAULT_COMMIT_IDENTITY.email}>. A preview host`,
++  '# that builds only for commits from its team\'s members refuses that address: give a name and an address a member',
++  '# holds, such as the GitHub noreply address of that member\'s account. The run\'s record still says the runtime made',
++  '# each commit: the identity is a label for the host outside, not evidence of who did the work.',
++  '# FACTORY_COMMIT_NAME=',
++  '# FACTORY_COMMIT_EMAIL=',
++];
++
+ export interface InitRequest {
+   /** The repository's working copy, or any directory in it; its top level is what runs are admitted from. */
+   readonly repository: string;
+@@ -190,95 +207,96 @@ export function stackPolicy(shipped: string, language: 'node' | 'python'): strin
+ /**
+  * Writes the setup for `request.repository`, or refuses before writing
+  * anything. The environment file holds no model key and no git token:
+  * those are set in the host's environment by hand.
+  */
+ export async function initSetup(request: InitRequest): Promise<InitOutcome> {
+   if (!isAbsolute(request.configDirectory)) return refused('unwritable-value', `the configuration directory must be an absolute path, not ${request.configDirectory}`);
+   const top = await git(resolve(request.repository), 'rev-parse', '--show-toplevel');
+   if (top === null || top === '') return refused('not-a-repository', `${request.repository} is not in a git working copy`);
+   const repository = resolve(top);
+   const remote = await git(repository, 'remote', 'get-url', 'origin');
+   const target = remote === null ? null : githubRepository(remote);
+   if (target === null) {
+     return refused('not-github', remote === null ? 'the repository has no origin remote, and a passed run merges into a GitHub repository' : `origin is ${remote}, which is not a GitHub repository; a passed run merges into one`);
+   }
+   if (request.baseBranch === '' || (await git(repository, 'check-ref-format', '--branch', request.baseBranch)) === null) {
+     return refused('bad-branch', `'${request.baseBranch}' is not a branch name`);
+   }
+   const config = resolve(request.configDirectory);
+   if (within(repository, config) || within(config, repository)) {
+     return refused('config-inside-repository', `the configuration directory ${config} and the repository ${repository} overlap; policy, roles, and rubrics must stay outside every tree a model can write`);
+   }
+ 
+   // The one detector (P8, R29): what it calls unsupported, nothing here backs.
+   const set = await buildAdapterSet(repository, { provider: null, coverage: null });
+   if (set.test === null) {
+     return refused('unsupported-stack', `no supported stack was found in ${repository}: ${set.reasons.get('test') ?? 'no test framework is declared'}. Supported: vitest or jest in package.json, or pytest`);
+   }
+   const language = set.stack.startsWith('pytest@') ? 'python' : 'node';
+ 
+   const roles = (await readdir(join(SETUP_DIRECTORY, 'roles'))).filter((f) => f.endsWith('.md')).sort();
+   const rubrics = (await readdir(DEFAULT_RUBRICS_DIRECTORY)).filter((f) => f.endsWith('.md')).sort();
+   const runFiles = join(repository, RUN_FILES_DIRECTORY);
+   const paths = {
+     policy: join(config, 'policy.yaml'),
+     roles: join(config, 'roles'),
+     rubrics: join(config, 'rubrics'),
+     vault: join(config, 'vault'),
+     trees: join(config, 'trees'),
+     env: join(config, HOST_ENV_FILE),
+     manifest: join(runFiles, 'verify.json'),
+     graph: join(runFiles, 'graph.json'),
+   };
+ 
+   const env: Array<[string, string]> = [
+     ['FACTORY_API_TOKEN', randomBytes(32).toString('hex')],
+     ['FACTORY_LISTEN_PORT', String(DEFAULT_PORT)],
+     ['FACTORY_POLICY_FILE', paths.policy],
+     ['FACTORY_ROLES_DIR', paths.roles],
+     ['FACTORY_RUBRICS_DIR', paths.rubrics],
+     ['FACTORY_VAULT_STORE', paths.vault],
+     ['FACTORY_REPOSITORY', repository],
+     ['FACTORY_TREES', paths.trees],
+     ['FACTORY_GIT_REPOSITORY', target],
+     ['FACTORY_GIT_BASE_BRANCH', request.baseBranch],
+     ...(request.hostHasUids ? [] : [['FACTORY_CONTAINER_UID', String(NO_UID_CONTAINER_USER.uid)], ['FACTORY_CONTAINER_GID', String(NO_UID_CONTAINER_USER.gid)]] as Array<[string, string]>),
+   ];
+   const envText = [
+     `# The host's configuration, written by init for ${repository}.`,
+     '# Start the host with: factory-host --env-file <this file>',
+     '# init writes no secret: set ANTHROPIC_API_KEY and FACTORY_GIT_TOKEN in the environment, or add them to this file.',
+     ...env.map(([name, value]) => `${name}=${value}`),
+     ...SECOND_FAMILY_LINES,
++    ...COMMIT_IDENTITY_LINES,
+     '',
+   ].join('\n');
+   // A value the file cannot carry back unchanged (a quote, a #, a line break in a path) is refused, not mangled.
+   const parsed = parseEnv(envText);
+   const unwritable = env.filter(([name, value]) => parsed[name] !== value).map(([name]) => name);
+   if (unwritable.length > 0) return refused('unwritable-value', `these values cannot be written to an environment file unchanged: ${unwritable.join(', ')}`);
+ 
+   const files = [
+     paths.policy, paths.env, paths.manifest, paths.graph,
+     ...roles.map((f) => join(paths.roles, f)),
+     ...rubrics.map((f) => join(paths.rubrics, f)),
+   ];
+   const present = (await Promise.all(files.map(async (f) => ((await exists(f)) ? f : null)))).filter((f): f is string => f !== null);
+   if (present.length > 0) return refused('exists', `refused to overwrite, and nothing was written: ${present.join(', ')}`);
+ 
+   const policy = stackPolicy(await readFile(join(SETUP_DIRECTORY, 'policy.yaml'), 'utf8'), language);
+   for (const dir of [paths.roles, paths.rubrics, paths.vault, paths.trees, runFiles]) await mkdir(dir, { recursive: true });
+   // `wx`: a file that appeared since the check above is still not overwritten.
+   const write = (path: string, text: string): Promise<void> => writeFile(path, text, { flag: 'wx' });
+   await write(paths.policy, policy);
+   for (const f of roles) await copyFile(join(SETUP_DIRECTORY, 'roles', f), join(paths.roles, f), constants.COPYFILE_EXCL);
+   for (const f of rubrics) await copyFile(join(DEFAULT_RUBRICS_DIRECTORY, f), join(paths.rubrics, f), constants.COPYFILE_EXCL);
+   await mkdir(dirname(paths.env), { recursive: true });
+   await writeFile(paths.env, envText, { flag: 'wx', mode: 0o600 });
+   // The token is a secret: readable by its owner alone, where the host has modes.
+   if (request.hostHasUids) await chmod(paths.env, 0o600);
+   await write(paths.manifest, `${JSON.stringify(stackManifest(), null, 2)}\n`);
+   await write(paths.graph, `${JSON.stringify(INIT_GRAPH, null, 2)}\n`);
+   return { ok: true, repository, stack: set.stack, envFile: paths.env, manifest: paths.manifest, graph: paths.graph, written: files };
+ }
+ 
+ /** The client's executable name, exactly: the one spelling the name scan exempts. */
+
+===== packages/api/src/integrate.ts =====
+diff --git a/packages/api/src/integrate.ts b/packages/api/src/integrate.ts
+index 0a0944cf..f634eedb 100644
+--- a/packages/api/src/integrate.ts
++++ b/packages/api/src/integrate.ts
+@@ -77,13 +77,55 @@ export interface Integrator {
+ export interface GitHubIntegratorOptions {
+   /** `owner/name`. */
+   readonly repository: string;
+   readonly baseBranch: string;
+   /** A fine-grained token scoped to `repository`: contents and pull requests, read and write (D-I1b-06), and workflows where a run may add or edit a workflow file (D-R42-04). */
+   readonly token: string;
+   /** Defaults to `https://api.github.com`. */
+   readonly apiBase?: string;
+   /** Per request. Defaults to 30 s. */
+   readonly timeoutMs?: number;
++  /** The name and address both commits carry as author and committer (R92). Absent or null, `DEFAULT_COMMIT_IDENTITY`. */
++  readonly identity?: CommitIdentity | null;
++}
++
++/**
++ * The name and address a commit the runtime makes is authored and committed
++ * as. It is a label for a service outside, such as a preview host that builds
++ * only for its team's members (#370): no record reads it, and the run's
++ * record and the commit messages say the runtime made the commit whatever it
++ * holds (D-R92-05).
++ */
++export interface CommitIdentity {
++  readonly name: string;
++  readonly email: string;
++}
++
++/** Who the runtime's commits are from when the host names no one. */
++export const DEFAULT_COMMIT_IDENTITY: CommitIdentity = Object.freeze({ name: 'Factory runtime', email: 'runtime@factory.invalid' });
++
++/**
++ * One `local@domain`: a dot-atom local part, and a domain of two or more
++ * labels. It takes GitHub's noreply form and refuses a bare host, a quoted
++ * local part and an address literal, none of which a preview host matches to
++ * a member (D-R92-03).
++ */
++const ADDRESS = /^(?!\.)(?!.*\.\.)[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+(?<!\.)@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/u;
++
++/**
++ * What is wrong with an identity, by field, each as one sentence; empty when
++ * nothing is. A name git's author line cannot carry as written (blank,
++ * padded, or holding `<`, `>` or a control character) and an address that is
++ * not one are refused, so what is configured is what the commit carries, and
++ * GitHub never refuses it mid-run (I5).
++ */
++export function commitIdentityProblems(identity: CommitIdentity): ReadonlyArray<{ readonly field: 'name' | 'email'; readonly problem: string }> {
++  const problems: Array<{ field: 'name' | 'email'; problem: string }> = [];
++  const { name, email } = identity;
++  if (name.trim() === '') problems.push({ field: 'name', problem: 'the name is blank' });
++  else if (name.trim() !== name) problems.push({ field: 'name', problem: `the name ${JSON.stringify(name)} begins or ends with whitespace, which git strips` });
++  if (/[<>\p{Cc}]/u.test(name)) problems.push({ field: 'name', problem: `the name ${JSON.stringify(name)} holds <, > or a control character, which a commit's author line cannot carry` });
++  if (!ADDRESS.test(email)) problems.push({ field: 'email', problem: `${JSON.stringify(email)} is not an address of the form name@domain.tld` });
++  return problems;
+ }
+ 
+ const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+@@ -167,201 +209,246 @@ export function testsNote(tests: readonly LockedTest[], commit: string | null):
+   return `\n\nThe acceptance tests this change was verified against were locked before its build. ${where}\n\n${lines.join('\n')}`;
+ }
+ 
+-class GitHubError extends Error {}
++/** A request GitHub did not answer with success, with the status it gave. */
++class GitHubError extends Error {
++  readonly status: number;
++
++  constructor(message: string, status: number) {
++    super(message);
++    this.status = status;
++  }
++}
++
++/** Where GitHub keeps workflow files: a tree that writes one needs the Workflows permission as well as Contents (D-R42-04). */
++const WORKFLOWS_DIR = '.github/workflows/';
++
++/**
++ * A refusal of the change's tree, with what the runtime knows beside it
++ * (#408). GitHub answers 403 to a tree that adds or edits a workflow file
++ * from a token that holds Contents and not Workflows, and its message names
++ * neither the permission nor the files (measured for R42,
++ * `docs/proof/r42/github-answers.md`). So a 403 for a change that writes a
++ * workflow file names the permission to check and the files, and keeps
++ * GitHub's answer as `#call` recorded it, its first 300 characters: a 403
++ * has other causes, and the answer is what tells them apart. Removing a workflow file was accepted without the
++ * permission, so a change that only removes one is left as it was, as is
++ * every other failure.
++ */
++function treeRefusal(error: unknown, diff: readonly DiffEntry[]): unknown {
++  if (!(error instanceof GitHubError) || error.status !== 403) return error;
++  const written = diff.filter((change) => change.change !== 'removed' && change.path.startsWith(WORKFLOWS_DIR)).map((change) => change.path).sort();
++  if (written.length === 0) return error;
++  const files = written.length === 1 ? 'a workflow file' : 'workflow files';
++  return new GitHubError(
++    `integrate: GitHub refused the change's tree with 403, and the accepted change adds or edits ${files} (${written.join(', ')}). `
++    + 'GitHub gives this answer to a token without "Workflows: Read and write" when a tree writes a workflow file, so check that permission first. '
++    + `This attempt created no branch and no pull request. ${error.message.replace(/^integrate: /u, '')}`,
++    error.status,
++  );
++}
+ 
+ export class GitHubIntegrator implements Integrator {
+   readonly repository: string;
+   readonly baseBranch: string;
+   readonly remoteDomains: readonly string[];
+   readonly #token: string;
+   readonly #api: string;
+   readonly #timeoutMs: number;
++  readonly #identity: CommitIdentity;
+ 
+   constructor(options: GitHubIntegratorOptions) {
+     if (!REPOSITORY.test(options.repository)) throw new Error(`integrate: ${options.repository} is not owner/name`);
+     if (options.baseBranch === '' || options.baseBranch.includes('..')) throw new Error('integrate: the base branch is not a branch name');
+     if (options.token === '') throw new Error('integrate: no token');
++    // Checked here as well as at start-up, so no caller can carry an identity GitHub would refuse into a run (D-R92-04).
++    const identity = options.identity ?? DEFAULT_COMMIT_IDENTITY;
++    const wrong = commitIdentityProblems(identity);
++    if (wrong.length > 0) throw new Error(`integrate: the commit identity is refused: ${wrong.map((w) => w.problem).join('; ')}`);
++    this.#identity = Object.freeze({ name: identity.name, email: identity.email });
+     this.repository = options.repository;
+     this.baseBranch = options.baseBranch;
+     this.#token = options.token;
+     this.#api = (options.apiBase ?? 'https://api.github.com').replace(/\/+$/u, '');
+     this.#timeoutMs = options.timeoutMs ?? 30_000;
+     const apiHost = new URL(this.#api).hostname.toLowerCase();
+     this.remoteDomains = Object.freeze([...new Set(['github.com', 'githubusercontent.com', apiHost])]);
+   }
+ 
+   async open(req: OpenRequest): Promise<IntegrationOpened> {
+     const branch = branchFor(req.runId);
+     if (req.diff.length === 0) throw new Error(`integrate: run ${req.runId} accepted no change, so there is nothing to merge`);
+     await this.#baseUnmoved(req.baseCommit);
+ 
+     const baseTree = (await this.#call<{ tree: { sha: string } }>('GET', `/git/commits/${req.baseCommit}`)).tree.sha;
+     const listing = await this.#call<{ tree: TreeEntry[]; truncated: boolean }>('GET', `/git/trees/${baseTree}?recursive=1`);
+     if (listing.truncated) throw new Error(`integrate: the tree of ${req.baseCommit} is too large to list whole, so the base cannot be compared`);
+     const mismatches = await baseMismatches(req.base, listing.tree);
+     if (mismatches.length > 0) {
+       throw new Error(`integrate: the base commit is not the base the run was verified over (D-I1b-03): ${mismatches.slice(0, 10).join('; ')}`);
+     }
+ 
+     // The locked tests, held to the manifest before anything is written to the remote (R63, I3, I5).
+     const shipped: Array<{ path: string; bytes: Uint8Array }> = [];
+     for (const test of [...req.lockedTests].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+       if (req.diff.some((change) => change.path === test.path)) {
+         throw new Error(`integrate: ${test.path} is an acceptance test the run locked and the accepted diff changes it; refused rather than merged (R63)`);
+       }
+       const verified = await blobOf(req.tree, test.path);
+       if (verified === null) throw new Error(`integrate: ${test.path} is an acceptance test the run locked and is not in the tree the change was verified over`);
+       if (verified.symlink) throw new Error(`integrate: ${test.path} is an acceptance test the run locked and is a symlink in the tree the change was verified over`);
+       const actual = createHash('sha256').update(verified.bytes).digest('hex');
+       if (actual !== test.sha256) {
+         throw new Error(`integrate: ${test.path} is ${actual} in the tree the change was verified over, not the ${test.sha256} the run locked; refused rather than merged (R63)`);
+       }
+       // One the base commit already holds with these bytes is not pushed again.
+       if (listing.tree.some((e) => e.path === test.path && e.type === 'blob' && e.sha === gitBlobSha(verified.bytes))) continue;
+       shipped.push({ path: test.path, bytes: verified.bytes });
+     }
+ 
+     const modes = new Map(listing.tree.map((e) => [e.path, e.mode]));
+     const entries: Array<{ path: string; mode: string; type: 'blob'; sha: string | null }> = [];
+     for (const change of [...req.diff].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+       if (change.change === 'removed') {
+         entries.push({ path: change.path, mode: modes.get(change.path) ?? '100644', type: 'blob', sha: null });
+         continue;
+       }
+       const verified = await blobOf(req.tree, change.path);
+       if (verified === null) throw new Error(`integrate: ${change.path} is in the accepted diff and not in the tree it was verified over`);
+       const blob = await this.#call<{ sha: string }>('POST', '/git/blobs', { content: Buffer.from(verified.bytes).toString('base64'), encoding: 'base64' });
+       if (blob.sha !== gitBlobSha(verified.bytes)) throw new Error(`integrate: the remote stored ${change.path} as other bytes than were sent`);
+       // The kind is the verified tree's; a regular file keeps the base's executable bit, which is not compared (D-I1b-03).
+       const mode = verified.symlink ? SYMLINK : modes.get(change.path) === '100755' ? '100755' : '100644';
+       entries.push({ path: change.path, mode, type: 'blob', sha: blob.sha });
+     }
+-    const who = { name: 'Factory runtime', email: 'runtime@factory.invalid', date: req.admittedAt };
++    // The host's identity, or the runtime's own; the messages below say the runtime wrote both commits either way (R92).
++    const who = { name: this.#identity.name, email: this.#identity.email, date: req.admittedAt };
+ 
+     // The tests commit: the runtime's files, beneath the change and apart from it (R63).
+     const tests: Array<{ path: string; mode: string; type: 'blob'; sha: string }> = [];
+     for (const test of shipped) {
+       const blob = await this.#call<{ sha: string }>('POST', '/git/blobs', { content: Buffer.from(test.bytes).toString('base64'), encoding: 'base64' });
+       if (blob.sha !== gitBlobSha(test.bytes)) throw new Error(`integrate: the remote stored ${test.path} as other bytes than were sent`);
+       tests.push({ path: test.path, mode: '100644', type: 'blob', sha: blob.sha });
+     }
+     let parent = req.baseCommit;
+     let parentTree = baseTree;
+     let testsCommit: string | null = null;
+     if (tests.length > 0) {
+       const testsTree = await this.#call<{ sha: string }>('POST', '/git/trees', { base_tree: baseTree, tree: tests });
+       testsCommit = (await this.#call<{ sha: string }>('POST', '/git/commits', {
+         message: `factory: run ${req.runId}, acceptance tests\n\nThe tests the run locked before its build, byte for byte as recorded. Written by the runtime; no builder could write them.`,
+         tree: testsTree.sha,
+         parents: [req.baseCommit],
+         author: who,
+         committer: who,
+       })).sha;
+       parent = testsCommit;
+       parentTree = testsTree.sha;
+     }
+ 
+-    const tree = await this.#call<{ sha: string }>('POST', '/git/trees', { base_tree: parentTree, tree: entries });
++    const tree = await this.#call<{ sha: string }>('POST', '/git/trees', { base_tree: parentTree, tree: entries }).catch((error: unknown) => {
++      throw treeRefusal(error, req.diff);
++    });
+     const commit = (await this.#call<{ sha: string }>('POST', '/git/commits', {
+       message: `factory: run ${req.runId}\n\nBuilt over ${req.baseCommit}. Every check and review gate passed; merged by the runtime after a human approved integrate.`,
+       tree: tree.sha,
+       parents: [parent],
+       author: who,
+       committer: who,
+     })).sha;
+ 
+     const existing = await this.#call<{ object: { sha: string } } | null>('GET', `/git/ref/heads/${branch}`, undefined, true);
+     if (existing === null) await this.#call('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: commit });
+     else if (existing.object.sha !== commit) {
+       throw new Error(`integrate: ${branch} already exists at ${existing.object.sha}, not at the commit this run built (${commit}); refused rather than forced`);
+     }
+ 
+     const owner = this.repository.split('/')[0] ?? '';
+     const found = await this.#call<PullRequest[]>('GET', `/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}`);
+     const pull = found.find((p) => p.head.ref === branch) ?? await this.#call<PullRequest>('POST', '/pulls', {
+       title: `factory: run ${req.runId}`,
+       head: branch,
+       base: this.baseBranch,
+       body: `Opened by the factory runtime for run \`${req.runId}\`, built over \`${req.baseCommit}\`. It merges after a human approves the run's integrate gate.${testsNote(req.lockedTests, testsCommit)}`,
+     });
+     this.#targetsBase(pull);
+     if (pull.state === 'closed' && pull.merged_at === null) throw new Error(`integrate: pull request #${String(pull.number)} was closed without merging`);
+     if (pull.head.sha !== commit) throw new Error(`integrate: pull request #${String(pull.number)} is at ${pull.head.sha}, not at ${commit}`);
+     return {
+       runId: req.runId,
+       kind: 'opened',
+       repository: this.repository,
+       baseBranch: this.baseBranch,
+       baseCommit: req.baseCommit,
+       branch,
+       commit,
+       pullRequest: pull.number,
+       url: pull.html_url,
+       collectedBy: 'runtime',
+     };
+   }
+ 
+   async merge(opened: IntegrationOpened): Promise<IntegrationMerged> {
+     if (opened.repository !== this.repository) throw new Error(`integrate: the run opened its pull request on ${opened.repository}, not ${this.repository}`);
+     const pull = await this.#call<PullRequest>('GET', `/pulls/${String(opened.pullRequest)}`);
+     this.#targetsBase(pull);
+     if (pull.head.sha !== opened.commit) throw new Error(`integrate: pull request #${String(pull.number)} moved to ${pull.head.sha} from ${opened.commit}`);
+     let mergeCommit: string;
+     let mergedAt: string | null;
+     if (pull.merged_at !== null) {
+       // Merged by an earlier drive whose record was lost to a stop: the same act, recorded now.
+       if (pull.merge_commit_sha === null) throw new Error(`integrate: pull request #${String(pull.number)} is merged and names no merge commit`);
+       mergeCommit = pull.merge_commit_sha;
+       mergedAt = pull.merged_at;
+     } else {
+       if (pull.state !== 'open') throw new Error(`integrate: pull request #${String(pull.number)} is closed`);
+       await this.#baseUnmoved(opened.baseCommit);
+       const merged = await this.#call<{ merged: boolean; sha: string }>('PUT', `/pulls/${String(opened.pullRequest)}/merge`, { sha: opened.commit, merge_method: 'merge' });
+       if (!merged.merged) throw new Error(`integrate: GitHub did not merge pull request #${String(opened.pullRequest)}`);
+       mergeCommit = merged.sha;
+       // The merge answer carries no time; GitHub's, read back, is what a resume would read too (A-R2-01).
+       mergedAt = (await this.#call<PullRequest>('GET', `/pulls/${String(opened.pullRequest)}`)).merged_at;
+     }
+     if (mergedAt === null) throw new Error(`integrate: GitHub reports pull request #${String(pull.number)} merged with no merge time`);
+     // Either way, the merge must be over the commit the run was verified over. GitHub's merge pins the
+     // head and not the base, so a push between `#baseUnmoved` and the merge is merged in; this refuses
+     // to record it, and the run halts (D-I1b-04). The merge itself is not undone (D-I1b-13).
+     const parents = (await this.#call<{ parents: Array<{ sha: string }> }>('GET', `/git/commits/${mergeCommit}`)).parents.map((p) => p.sha);
+     if (parents.length !== 2 || parents[0] !== opened.baseCommit || parents[1] !== opened.commit) {
+       throw new Error(`integrate: pull request #${String(pull.number)} merged as ${mergeCommit} over ${parents.join(', ')}, not over ${opened.baseCommit}, the commit the run was verified over (D-I1b-03)`);
+     }
+     return { ...opened, kind: 'merged', mergeCommit, mergedAt };
+   }
+ 
+   /** The pull request merges into the base branch, not another a collaborator retargeted it to. */
+   #targetsBase(pull: PullRequest): void {
+     if (pull.base.ref !== this.baseBranch) throw new Error(`integrate: pull request #${String(pull.number)} targets ${pull.base.ref}, not ${this.baseBranch}`);
+   }
+ 
+   /** The base branch still points at the commit the run was built over ("evidence is void if the base moves"). */
+   async #baseUnmoved(baseCommit: string): Promise<void> {
+     const head = await this.#call<{ object: { sha: string } }>('GET', `/git/ref/heads/${this.baseBranch}`);
+     if (head.object.sha !== baseCommit) {
+       throw new Error(`integrate: ${this.baseBranch} moved to ${head.object.sha} from ${baseCommit}, the commit the run was verified over (D-I1b-03)`);
+     }
+   }
+ 
+   /** One request. A 404 is null only where `absentIsNull`; any other failure throws, without the token. */
+   async #call<T>(method: string, path: string, body?: unknown, absentIsNull = false): Promise<T> {
+     const response = await fetch(`${this.#api}/repos/${this.repository}${path}`, {
+       method,
+       headers: {
+         authorization: `Bearer ${this.#token}`,
+         accept: 'application/vnd.github+json',
+         'x-github-api-version': '2022-11-28',
+         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+       },
+       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+       signal: AbortSignal.timeout(this.#timeoutMs),
+     });
+     if (absentIsNull && response.status === 404) return null as T;
+     const text = await response.text();
+-    if (!response.ok) throw new GitHubError(`integrate: GitHub answered ${method} ${path} with ${String(response.status)}: ${text.slice(0, 300)}`);
++    if (!response.ok) throw new GitHubError(`integrate: GitHub answered ${method} ${path} with ${String(response.status)}: ${text.slice(0, 300)}`, response.status);
+     return JSON.parse(text) as T;
+   }
+ }
+
+===== packages/api/test/host-config.test.ts =====
+diff --git a/packages/api/test/host-config.test.ts b/packages/api/test/host-config.test.ts
+index f8739477..072c83d7 100644
+--- a/packages/api/test/host-config.test.ts
++++ b/packages/api/test/host-config.test.ts
+@@ -225,3 +225,42 @@ describe('the environment file (#134)', () => {
+     );
+   });
+ });
++
++describe('the identity the runtime\'s commits carry (R92, #370)', () => {
++  const NOREPLY = '12345+member@users.noreply.github.com';
++  const problems = (env: Record<string, string>): string => {
++    const result = readHostConfig({ ...FULL, ...env }, HAS_UIDS);
++    return result.ok ? '' : result.problems.join('\n');
++  };
++
++  test('unset, the settings name no identity, and the integrator takes the runtime\'s own', () => {
++    const result = readHostConfig(FULL, HAS_UIDS);
++    expect(result.ok && result.settings.git.identity).toBe(null);
++  });
++
++  test('both set, the settings carry them to the integrator', () => {
++    const result = readHostConfig({ ...FULL, FACTORY_COMMIT_NAME: 'Preview Member', FACTORY_COMMIT_EMAIL: NOREPLY }, HAS_UIDS);
++    expect(result.ok && result.settings.git.identity).toEqual({ name: 'Preview Member', email: NOREPLY });
++  });
++
++  test('half the pair is refused, naming the one that is set alone', () => {
++    expect(problems({ FACTORY_COMMIT_NAME: 'Preview Member' })).toMatch(/FACTORY_COMMIT_NAME and FACTORY_COMMIT_EMAIL are set together or not at all: FACTORY_COMMIT_NAME is set alone/u);
++    expect(problems({ FACTORY_COMMIT_EMAIL: NOREPLY })).toMatch(/FACTORY_COMMIT_NAME and FACTORY_COMMIT_EMAIL are set together or not at all: FACTORY_COMMIT_EMAIL is set alone/u);
++  });
++
++  test('a blank or unwritable name and an address that is not one are refused at start-up, each in the one list beside the rest', () => {
++    expect(problems({ FACTORY_COMMIT_NAME: '   ', FACTORY_COMMIT_EMAIL: NOREPLY })).toMatch(/^FACTORY_COMMIT_NAME: the name is blank$/mu);
++    expect(problems({ FACTORY_COMMIT_NAME: 'A <b>', FACTORY_COMMIT_EMAIL: NOREPLY })).toMatch(/^FACTORY_COMMIT_NAME: the name "A <b>" holds </mu);
++    expect(problems({ FACTORY_COMMIT_NAME: 'Member', FACTORY_COMMIT_EMAIL: 'me@localhost' })).toMatch(/^FACTORY_COMMIT_EMAIL: "me@localhost" is not an address/mu);
++    const both = problems({ FACTORY_LISTEN_PORT: 'eighty', FACTORY_COMMIT_NAME: 'Line\nbreak', FACTORY_COMMIT_EMAIL: 'not an address' });
++    expect(both).toMatch(/FACTORY_LISTEN_PORT is not a port/u);
++    expect(both).toMatch(/^FACTORY_COMMIT_NAME: /mu);
++    expect(both).toMatch(/^FACTORY_COMMIT_EMAIL: /mu);
++  });
++
++  test('the identity is neither secret nor required', () => {
++    for (const name of ['FACTORY_COMMIT_NAME', 'FACTORY_COMMIT_EMAIL']) {
++      expect(HOST_VARIABLES.find((v) => v.name === name)).toMatchObject({ required: false, secret: false });
++    }
++  });
++});
+
+===== packages/api/test/init.test.ts =====
+diff --git a/packages/api/test/init.test.ts b/packages/api/test/init.test.ts
+index 289daa34..f3454aaf 100644
+--- a/packages/api/test/init.test.ts
++++ b/packages/api/test/init.test.ts
+@@ -1,17 +1,20 @@
+ /**
+  * `init`'s parts (R36b). What it writes is copied from the shipped examples,
+  * which R36a's tests admit, so the copies are held equal to them here; the
+  * whole of `init` against admission is the conformance suite's.
+  */
+-import { readdir, readFile } from 'node:fs/promises';
++import { execFileSync } from 'node:child_process';
++import { cp, mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
+ import { dirname, join } from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ import { describe, expect, test } from 'vitest';
+ import { PYPI_REGISTRIES } from '@olympus-ai/adapters';
+ import { DEFAULT_RUBRICS_DIRECTORY } from '../src/rubrics.js';
+-import { githubRepository, INIT_GRAPH, initReport, SECOND_FAMILY_LINES, SECOND_FAMILY_SEATS, SETUP_DIRECTORY, stackManifest, stackPolicy } from '../src/init.js';
++import { commitFixture } from '@olympus-ai/conformance/git';
++import { COMMIT_IDENTITY_LINES, githubRepository, INIT_GRAPH, initReport, initSetup, SECOND_FAMILY_LINES, SECOND_FAMILY_SEATS, SETUP_DIRECTORY, stackManifest, stackPolicy } from '../src/init.js';
+ import { parseCodexSeats } from '../src/host/compose.js';
+-import { mergeEnvFile } from '../src/host/config.js';
++import { mergeEnvFile, readHostConfig } from '../src/host/config.js';
+ import { buildManifest, parseDeclarations, parseGraph, parseManifest } from '../src/index.js';
+ 
+ const EXAMPLES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'examples');
+@@ -143,3 +146,49 @@ describe('what init prints next (R64)', () => {
+     expect(line).toMatch(/OpenAI account/u);
+   });
+ });
++
++describe('the commit identity init offers (R92, #370)', () => {
++  test('every line is a comment, so a host started on the file as written carries the runtime\'s own identity as before', () => {
++    for (const line of COMMIT_IDENTITY_LINES) expect(line.startsWith('#'), line).toBe(true);
++    expect(mergeEnvFile('host.env', COMMIT_IDENTITY_LINES.join('\n'), {})).toEqual({ ok: true, env: {} });
++  });
++
++  test('uncommented and filled in, the two lines are the pair the host carries to its commits', () => {
++    const lines = COMMIT_IDENTITY_LINES.filter((line) => /^# FACTORY_COMMIT_(?:NAME|EMAIL)=/u.test(line)).map((line) => line.slice(2));
++    expect(lines).toEqual(['FACTORY_COMMIT_NAME=', 'FACTORY_COMMIT_EMAIL=']);
++    const merged = mergeEnvFile('host.env', 'FACTORY_COMMIT_NAME=Preview Member\nFACTORY_COMMIT_EMAIL=12345+member@users.noreply.github.com', {});
++    if (!merged.ok) throw new Error(merged.problems.join('; '));
++    expect(merged.env).toEqual({ FACTORY_COMMIT_NAME: 'Preview Member', FACTORY_COMMIT_EMAIL: '12345+member@users.noreply.github.com' });
++  });
++
++  test('the comment says what the identity is for, and that the record still says the runtime made the commit', () => {
++    const text = COMMIT_IDENTITY_LINES.join('\n');
++    expect(text).toMatch(/Factory runtime <runtime@factory\.invalid>/u);
++    expect(text).toMatch(/preview host/u);
++    expect(text).toMatch(/still says the runtime made/u);
++  });
++
++  test('init writes the lines into host.env, and the host started on the file as written names no identity', async () => {
++    const root = await mkdtemp(join(tmpdir(), 'init-identity-'));
++    try {
++      const repository = join(root, 'repo');
++      const calc = join(EXAMPLES, '..', 'corpus', 'v1', 'repos', 'calc');
++      await mkdir(join(repository, 'test'), { recursive: true });
++      for (const file of ['package.json', 'package-lock.json']) await cp(join(calc, file), join(repository, file));
++      await cp(join(calc, 'src'), join(repository, 'src'), { recursive: true });
++      await cp(join(calc, 'test', 'math.test.ts'), join(repository, 'test', 'math.test.ts'));
++      commitFixture(repository);
++      execFileSync('git', ['-C', repository, 'remote', 'add', 'origin', 'https://github.com/example/calc.git'], { stdio: 'ignore' });
++      const outcome = await initSetup({ repository, configDirectory: join(root, 'config'), baseBranch: 'trial', hostHasUids: true });
++      if (!outcome.ok) throw new Error(JSON.stringify(outcome));
++      const text = await readFile(outcome.envFile, 'utf8');
++      expect(text).toContain(COMMIT_IDENTITY_LINES.join('\n'));
++      const merged = mergeEnvFile(outcome.envFile, text, { ANTHROPIC_API_KEY: 'k', FACTORY_GIT_TOKEN: 't' });
++      if (!merged.ok) throw new Error(merged.problems.join('; '));
++      const read = readHostConfig(merged.env, { uids: true });
++      expect(read.ok && read.settings.git.identity).toBe(null);
++    } finally {
++      await rm(root, { recursive: true, force: true });
++    }
++  });
++});
+
+===== packages/api/test/integrate.test.ts =====
+diff --git a/packages/api/test/integrate.test.ts b/packages/api/test/integrate.test.ts
+index 1c9d352f..f663ef27 100644
+--- a/packages/api/test/integrate.test.ts
++++ b/packages/api/test/integrate.test.ts
+@@ -1,12 +1,14 @@
+ import { createHash } from 'node:crypto';
+ import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
++import { createServer } from 'node:http';
++import type { AddressInfo } from 'node:net';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import type { RunId } from '@olympus-ai/core';
+ import { withFakeGitHub, type FakeGitHub } from '@olympus-ai/conformance/fake-github';
+ import type { IntegrationOpened } from '@olympus-ai/vault';
+-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+-import { baseMismatches, GitHubIntegrator, gitBlobSha, reachesRemote, type LockedTest, type OpenRequest } from '../src/index.js';
++import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
++import { baseMismatches, DEFAULT_COMMIT_IDENTITY, GitHubIntegrator, gitBlobSha, reachesRemote, type CommitIdentity, type LockedTest, type OpenRequest } from '../src/index.js';
+ 
+ let root: string;
+ 
+@@ -255,3 +257,321 @@ describe('the acceptance tests a run locked ship with its change (R63)', () => {
+     });
+   });
+ });
++
++describe('a workflow file GitHub refuses a token that lacks Workflows (#408)', () => {
++  const token = 'integrate-workflows-token';
++  const runId = 'run-workflow-file' as RunId;
++  const ADDED = '.github/workflows/ci.yml';
++  const EDITED = '.github/workflows/existing.yml';
++  /** GitHub's answer to such a tree from a token with Contents and Pull requests alone, as R42 measured it (`docs/proof/r42/github-answers.md`). */
++  const MEASURED = 'Resource not accessible by personal access token';
++
++  type TreeEntry = { readonly path: string; readonly sha: string | null };
++  /** Refusals beside the tree's: any request `other` gives a status for, a `message` other than the measured one, and a locked test to ship. */
++  type Refusals = { readonly other?: (method: string, url: string) => number | null; readonly message?: string; readonly locked?: boolean };
++  const LOCKED = 'checks/feature.check.cjs';
++  const LOCKED_BYTES = 'process.exit(0);';
++
++  /**
++   * The fake GitHub behind a server that answers `POST /git/trees` itself
++   * wherever `answer` gives a status for the tree's entries, and any request
++   * `other` gives a status for, with `message` (GitHub's measured one unless
++   * given), and hands every other request on unchanged.
++   */
++  async function behind<T>(github: FakeGitHub, answer: (entries: readonly TreeEntry[]) => number | null, body: (apiBase: string) => Promise<T>, over: Refusals = {}): Promise<T> {
++    const server = createServer((req, res) => {
++      const chunks: Buffer[] = [];
++      req.on('data', (chunk: Buffer) => chunks.push(chunk));
++      req.on('end', () => {
++        const sent = Buffer.concat(chunks);
++        const url = req.url ?? '/';
++        const method = req.method ?? 'GET';
++        const status = over.other?.(method, url) ?? (method === 'POST' && url.endsWith('/git/trees') ? answer((JSON.parse(sent.toString('utf8')) as { tree: TreeEntry[] }).tree) : null);
++        if (status !== null) {
++          res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ message: over.message ?? MEASURED }));
++          return;
++        }
++        const headers: Record<string, string> = { authorization: req.headers.authorization ?? '' };
++        if (sent.length > 0) headers['content-type'] = 'application/json';
++        fetch(`${github.apiBase}${url}`, { method: req.method ?? 'GET', headers, ...(sent.length > 0 ? { body: sent } : {}) })
++          .then(async (answered) => { res.writeHead(answered.status, { 'content-type': 'application/json' }).end(await answered.text()); })
++          .catch((error: unknown) => { res.writeHead(502).end(error instanceof Error ? error.message : 'error'); });
++      });
++    });
++    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
++    try {
++      return await body(`http://127.0.0.1:${String((server.address() as AddressInfo).port)}`);
++    } finally {
++      await new Promise<void>((resolve) => { server.close(() => { resolve(); }); });
++    }
++  }
++
++  /** As GitHub does without Workflows: a tree that writes a file under `.github/workflows/` is refused, and one that removes it is not. */
++  const withoutWorkflows = (entries: readonly TreeEntry[]): number | null => (entries.some((e) => e.sha !== null && e.path.startsWith('.github/workflows/')) ? 403 : null);
++
++  /**
++   * A base commit that holds one workflow file and one other file, a verified
++   * tree that adds a workflow file, edits the existing one, adds a file
++   * elsewhere under `.github/`, adds one under a sibling of the workflows
++   * directory and adds `feature.txt`, and an `open` for any accepted diff over
++   * them, which ships a locked test where `over.locked` says so.
++   */
++  async function workflowRun<T>(answer: (entries: readonly TreeEntry[]) => number | null, body: (open: (diff: OpenRequest['diff']) => Promise<IntegrationOpened>, github: FakeGitHub) => Promise<T>, over: Refusals = {}): Promise<T> {
++    const base = await mkdtemp(join(tmpdir(), 'integrate-base-'));
++    const tree = await mkdtemp(join(tmpdir(), 'integrate-tree-'));
++    try {
++      await mkdir(join(base, '.github', 'workflows'), { recursive: true });
++      await writeFile(join(base, 'hello.txt'), 'hello');
++      await writeFile(join(base, ...EDITED.split('/')), 'on: push');
++      return await withFakeGitHub(base, { token }, async (github, baseCommit) => {
++        await cp(base, tree, { recursive: true });
++        await writeFile(join(tree, 'feature.txt'), 'feature');
++        await writeFile(join(tree, ...ADDED.split('/')), 'on: pull_request');
++        await writeFile(join(tree, ...EDITED.split('/')), 'on: [push, pull_request]');
++        await writeFile(join(tree, '.github', 'notes.txt'), 'notes');
++        await mkdir(join(tree, '.github', 'workflows-other'), { recursive: true });
++        await writeFile(join(tree, '.github', 'workflows-other', 'ci.yml'), 'not a workflow');
++        const lockedTests: LockedTest[] = [];
++        if (over.locked === true) {
++          for (const dir of [base, tree]) {
++            await mkdir(join(dir, 'checks'), { recursive: true });
++            await writeFile(join(dir, ...LOCKED.split('/')), LOCKED_BYTES);
++          }
++          lockedTests.push({ path: LOCKED, sha256: createHash('sha256').update(LOCKED_BYTES).digest('hex'), lockedBy: 'test-design' });
++        }
++        return behind(github, answer, async (apiBase) => {
++          const integrator = new GitHubIntegrator({ repository: github.repository, baseBranch: github.baseBranch, token, apiBase });
++          return body((diff) => integrator.open({ runId, baseCommit, base, tree, diff, admittedAt: new Date(0).toISOString(), lockedTests }), github);
++        }, over);
++      });
++    } finally {
++      await rm(base, { recursive: true, force: true });
++      await rm(tree, { recursive: true, force: true });
++    }
++  }
++
++  const feature = { path: 'feature.txt', change: 'added', sha256: null } as const;
++
++  test('a refused tree that adds a workflow file names the Workflows permission and the file, and keeps GitHub\'s own answer', async () => {
++    await workflowRun(withoutWorkflows, async (open, github) => {
++      const refused = await open([feature, { path: ADDED, change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
++      expect(refused).toBeInstanceOf(Error);
++      const message = refused instanceof Error ? refused.message : '';
++      expect(message).toContain('Workflows: Read and write');
++      expect(message).toContain(ADDED);
++      expect(message).toContain(`GitHub answered POST /git/trees with 403`);
++      expect(message).toContain(MEASURED);
++      expect(message).toContain('created no branch and no pull request');
++      expect(github.requests.filter((r) => r.method === 'POST' && (r.path.endsWith('/git/refs') || r.path.endsWith('/pulls')))).toEqual([]);
++      expect(github.pulls()).toHaveLength(0);
++    });
++  });
++
++  test('every workflow file the change adds or edits is named, and no other file is', async () => {
++    await workflowRun(withoutWorkflows, async (open) => {
++      const diff = [feature, { path: EDITED, change: 'modified', sha256: null }, { path: ADDED, change: 'added', sha256: null }, { path: '.github/notes.txt', change: 'added', sha256: null }] as const;
++      const refused = await open(diff).then(() => null, (error: unknown) => error);
++      const message = refused instanceof Error ? refused.message : '';
++      expect(message).toContain(`${ADDED}, ${EDITED}`);
++      expect(message).not.toContain('notes.txt');
++      expect(message).not.toContain('feature.txt');
++    });
++  });
++
++  test('removing a workflow file, and adding another file under .github/, are accepted without it, as measured', async () => {
++    await workflowRun(withoutWorkflows, async (open, github) => {
++      const record = await open([feature, { path: EDITED, change: 'removed', sha256: null }, { path: '.github/notes.txt', change: 'added', sha256: null }]);
++      expect([...github.files(record.commit).keys()].sort()).toEqual(['.github/notes.txt', 'feature.txt', 'hello.txt']);
++    });
++  });
++
++  test('a 403 for a change that writes no workflow file is GitHub\'s answer and nothing more', async () => {
++    await workflowRun(() => 403, async (open) => {
++      for (const diff of [[feature], [feature, { path: EDITED, change: 'removed', sha256: null }]] as const) {
++        const refused = await open(diff).then(() => null, (error: unknown) => error);
++        const message = refused instanceof Error ? refused.message : '';
++        expect(message).toBe(`integrate: GitHub answered POST /git/trees with 403: ${JSON.stringify({ message: MEASURED })}`);
++      }
++    });
++  });
++
++  test('another refusal of a tree that adds a workflow file is not put down to the permission', async () => {
++    await workflowRun(() => 422, async (open) => {
++      const refused = await open([feature, { path: ADDED, change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
++      const message = refused instanceof Error ? refused.message : '';
++      expect(message).toBe(`integrate: GitHub answered POST /git/trees with 422: ${JSON.stringify({ message: MEASURED })}`);
++    });
++  });
++
++  test('another refusal whose answer mentions 403 is still not put down to the permission: the status decides', async () => {
++    const message = 'Forbidden: 403 from an upstream check';
++    await workflowRun(() => 422, async (open) => {
++      const refused = await open([feature, { path: ADDED, change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
++      expect(refused instanceof Error ? refused.message : '').toBe(`integrate: GitHub answered POST /git/trees with 422: ${JSON.stringify({ message })}`);
++    }, { message });
++  });
++
++  test('a change of one workflow file alone, refused, names the permission and the file', async () => {
++    await workflowRun(withoutWorkflows, async (open) => {
++      const refused = await open([{ path: ADDED, change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
++      const message = refused instanceof Error ? refused.message : '';
++      expect(message).toContain('Workflows: Read and write');
++      expect(message).toContain(ADDED);
++    });
++  });
++
++  test('a refused change that adds one workflow file and removes another names only the one it adds', async () => {
++    await workflowRun(withoutWorkflows, async (open) => {
++      const refused = await open([feature, { path: ADDED, change: 'added', sha256: null }, { path: EDITED, change: 'removed', sha256: null }]).then(() => null, (error: unknown) => error);
++      const message = refused instanceof Error ? refused.message : '';
++      expect(message).toContain(`adds or edits a workflow file (${ADDED})`);
++      expect(message).not.toContain(EDITED);
++    });
++  });
++
++  test('a 403 for a file under a sibling of the workflows directory is GitHub\'s answer and nothing more', async () => {
++    await workflowRun(() => 403, async (open) => {
++      const refused = await open([feature, { path: '.github/workflows-other/ci.yml', change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
++      expect(refused instanceof Error ? refused.message : '').toBe(`integrate: GitHub answered POST /git/trees with 403: ${JSON.stringify({ message: MEASURED })}`);
++    });
++  });
++
++  test('a 403 after the change\'s tree, for the branch or the pull request, is GitHub\'s answer and nothing more', async () => {
++    for (const path of ['/git/refs', '/pulls']) {
++      await workflowRun(() => null, async (open) => {
++        const refused = await open([feature, { path: ADDED, change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
++        expect(refused instanceof Error ? refused.message : '').toBe(`integrate: GitHub answered POST ${path} with 403: ${JSON.stringify({ message: MEASURED })}`);
++      }, { other: (method, url) => (method === 'POST' && url.endsWith(path) ? 403 : null) });
++    }
++  });
++
++  test('a 403 for the tree of the locked tests, before the change\'s, is GitHub\'s answer and nothing more', async () => {
++    await workflowRun((entries) => (entries.some((e) => e.path === LOCKED) ? 403 : null), async (open) => {
++      const refused = await open([feature, { path: ADDED, change: 'added', sha256: null }]).then(() => null, (error: unknown) => error);
++      expect(refused instanceof Error ? refused.message : '').toBe(`integrate: GitHub answered POST /git/trees with 403: ${JSON.stringify({ message: MEASURED })}`);
++    }, { locked: true });
++  });
++});
++
++describe('the identity the runtime\'s commits carry (R92, #370)', () => {
++  const token = 'integrate-identity-token';
++  const runId = 'run-identity' as RunId;
++  const TEST = 'checks/feature.check.cjs';
++  const BYTES = 'process.exit(0);';
++  const locked: LockedTest = { path: TEST, sha256: createHash('sha256').update(BYTES).digest('hex'), lockedBy: 'test-design' };
++  const NAMED: CommitIdentity = { name: 'Preview Member', email: '12345+member@users.noreply.github.com' };
++
++  interface SentCommit { readonly message: string; readonly author: { readonly name: string; readonly email: string }; readonly committer: { readonly name: string; readonly email: string } }
++
++  /**
++   * A run that drafted its tests, so `integrate` makes both of its commits,
++   * opened and merged with the integrator built over `identity`. The commits
++   * are read from the requests `integrate` sends, as GitHub receives them.
++   */
++  async function integrated(identity: CommitIdentity | null | undefined): Promise<{ commits: SentCommit[]; opened: IntegrationOpened; merged: unknown }> {
++    const base = await mkdtemp(join(tmpdir(), 'integrate-base-'));
++    const tree = await mkdtemp(join(tmpdir(), 'integrate-tree-'));
++    const commits: SentCommit[] = [];
++    const real = globalThis.fetch;
++    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
++      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
++      if (init?.method === 'POST' && url.endsWith('/git/commits') && typeof init.body === 'string') commits.push(JSON.parse(init.body) as SentCommit);
++      return real(input, init);
++    });
++    try {
++      await writeFile(join(base, 'hello.txt'), 'hello');
++      return await withFakeGitHub(base, { token }, async (github, baseCommit) => {
++        await mkdir(join(base, 'checks'), { recursive: true });
++        await writeFile(join(base, ...TEST.split('/')), BYTES);
++        await cp(base, tree, { recursive: true });
++        await writeFile(join(tree, 'feature.txt'), 'feature');
++        const integrator = new GitHubIntegrator({
++          repository: github.repository, baseBranch: github.baseBranch, token, apiBase: github.apiBase,
++          ...(identity === undefined ? {} : { identity }),
++        });
++        const opened = await integrator.open({
++          runId, baseCommit, base, tree, diff: [{ path: 'feature.txt', change: 'added', sha256: null }], admittedAt: new Date(0).toISOString(), lockedTests: [locked],
++        });
++        const merged = await integrator.merge(opened);
++        return { commits, opened, merged };
++      });
++    } finally {
++      spy.mockRestore();
++      await rm(base, { recursive: true, force: true });
++      await rm(tree, { recursive: true, force: true });
++    }
++  }
++
++  const who = (c: SentCommit): Array<{ name: string; email: string }> => [c.author, c.committer].map(({ name, email }) => ({ name, email }));
++
++  test('a configured identity is the author and the committer of both commits integrate makes', async () => {
++    const { commits } = await integrated(NAMED);
++    expect(commits).toHaveLength(2);
++    for (const commit of commits) expect(who(commit)).toEqual([NAMED, NAMED]);
++  });
++
++  test('with no identity configured, both commits are the runtime\'s as before', async () => {
++    expect(DEFAULT_COMMIT_IDENTITY).toEqual({ name: 'Factory runtime', email: 'runtime@factory.invalid' });
++    for (const identity of [undefined, null]) {
++      const { commits } = await integrated(identity);
++      expect(commits).toHaveLength(2);
++      for (const commit of commits) expect(who(commit)).toEqual([DEFAULT_COMMIT_IDENTITY, DEFAULT_COMMIT_IDENTITY]);
++    }
++  });
++
++  test('the record and both commit messages are the same with and without an identity, but for the commit ids, and hold neither name nor address', async () => {
++    const plain = await integrated(null);
++    const named = await integrated(NAMED);
++    const ids = new Set([plain.opened.commit, named.opened.commit]);
++    expect(ids.size).toBe(2);
++    const strip = (record: unknown): unknown => JSON.parse(JSON.stringify(record, (key, value: unknown) => (key === 'commit' || key === 'mergeCommit' ? '<id>' : value)));
++    expect(strip(named.opened)).toEqual(strip(plain.opened));
++    expect(strip(named.merged)).toEqual(strip(plain.merged));
++    expect(named.opened.collectedBy).toBe('runtime');
++    for (const record of [named.opened, named.merged]) {
++      expect(JSON.stringify(record)).not.toContain(NAMED.name);
++      expect(JSON.stringify(record)).not.toContain(NAMED.email);
++    }
++    expect(named.commits.map((c) => c.message)).toEqual(plain.commits.map((c) => c.message));
++    expect(named.commits.map((c) => c.message).join('\n')).toMatch(/Written by the runtime[\s\S]*merged by the runtime/u);
++  });
++
++  test('an identity a commit cannot carry, or that a preview host could not match, is refused when the integrator is built', () => {
++    const build = (identity: CommitIdentity): GitHubIntegrator => new GitHubIntegrator({ repository: 'o/r', baseBranch: 'main', token: 't', identity });
++    expect(() => build(NAMED)).not.toThrow();
++    expect(() => build({ name: 'Ops Bot', email: 'ops.bot@example.co.uk' })).not.toThrow();
++    for (const name of ['', '   ', ' Padded', 'Padded ', 'Angle <bracket', 'Angle > bracket', 'Line\nbreak', 'Tab\tname', 'Null\0name']) {
++      expect(() => build({ name, email: NAMED.email }), JSON.stringify(name)).toThrow(/^integrate: the commit identity is refused: the name /u);
++    }
++    for (const email of ['', 'no-at-sign', '@example.com', 'me@', 'me@localhost', 'two@@example.com', 'a@b@example.com', 'sp ace@example.com', 'me@exa mple.com',
++      '<me@example.com>', '.lead@example.com', 'trail.@example.com', 'dou..ble@example.com', 'me@-host.example.com', 'me@host-.example.com', 'me@example..com',
++      'me@[192.0.2.1]', '"quoted"@example.com', 'line\n@example.com']) {
++      expect(() => build({ name: NAMED.name, email }), JSON.stringify(email)).toThrow(/^integrate: the commit identity is refused: .* is not an address/u);
++    }
++  });
++});
++
++describe('a run resumed at integrate under another identity (R92, D-R92-05)', () => {
++  test('builds another commit, and is refused rather than forced over its branch', async () => {
++    const token = 'integrate-resume-token';
++    const base = await mkdtemp(join(tmpdir(), 'integrate-base-'));
++    const tree = await mkdtemp(join(tmpdir(), 'integrate-tree-'));
++    try {
++      await writeFile(join(base, 'hello.txt'), 'hello\n');
++      await cp(base, tree, { recursive: true });
++      await writeFile(join(tree, 'feature.txt'), 'feature\n');
++      await withFakeGitHub(base, { token }, async (github, baseCommit) => {
++        const open = (identity: CommitIdentity | null): Promise<IntegrationOpened> => new GitHubIntegrator({ repository: github.repository, baseBranch: github.baseBranch, token, apiBase: github.apiBase, identity }).open({
++          runId: 'run-resumed' as RunId, baseCommit, base, tree, diff: [{ path: 'feature.txt', change: 'added', sha256: null }], admittedAt: new Date(0).toISOString(), lockedTests: [],
++        });
++        const first = await open(null);
++        expect((await open(null)).commit).toBe(first.commit);
++        await expect(open({ name: 'Preview Member', email: 'member@example.com' })).rejects.toThrow(`integrate: factory/run-resumed already exists at ${first.commit}`);
++        expect(github.head('factory/run-resumed')).toBe(first.commit);
++      });
++    } finally {
++      await rm(base, { recursive: true, force: true });
++      await rm(tree, { recursive: true, force: true });
++    }
++  });
++});
+
+===== packages/conformance/src/registry/release.ts =====
+diff --git a/packages/conformance/src/registry/release.ts b/packages/conformance/src/registry/release.ts
+index a381651d..84b330a9 100644
+--- a/packages/conformance/src/registry/release.ts
++++ b/packages/conformance/src/registry/release.ts
+@@ -37,7 +37,6 @@
+  * serves for one version, which the release workflow runs after it publishes.
+  */
+ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+-import { randomBytes } from 'node:crypto';
+ import { existsSync, readdirSync, readFileSync } from 'node:fs';
+ import { cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+ import { createHash } from 'node:crypto';
+@@ -46,8 +45,10 @@ import { createServer } from 'node:net';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import { pathToFileURL } from 'node:url';
++import { parseEnv } from 'node:util';
+ import { runtime } from '../kit/assert.js';
+ import { workspaceRoot } from '../kit/workspace.js';
++import { asClone, vitestRepository } from './init.js';
+ 
+ const BUILD_MS = 600_000;
+ const LISTEN_MS = 600_000;
+@@ -149,11 +150,6 @@ function freePort(): Promise<number> {
+   });
+ }
+ 
+-async function git(cwd: string, ...args: string[]): Promise<void> {
+-  const ran = await run('git', ['-c', 'user.name=conformance', '-c', 'user.email=conformance@invalid', ...args], { cwd, timeoutMs: 60_000 });
+-  if (ran.code !== 0) throw new Error(`I9: git ${args.join(' ')} exited ${String(ran.code)}: ${ran.stderr}`);
+-}
+-
+ /** The one package the release publishes, and the command it is named for. */
+ const ONE_PACKAGE = 'olympus-ai';
+ 
+@@ -175,10 +171,27 @@ const SHIPPED_BESIDE_CODE: ReadonlyArray<readonly [string, string]> = [
+ ];
+ 
+ /** npm, which on Windows is a `.cmd` shim only a shell starts. No argument here carries a shell character. */
+-function npm(args: readonly string[], cwd: string, timeoutMs: number): Promise<Ran> {
++function npm(args: readonly string[], cwd: string, timeoutMs: number, config: Record<string, string> = {}): Promise<Ran> {
++  const env = { ...baseEnv(), ...config };
+   return process.platform === 'win32'
+-    ? run(['npm', ...args].map((a) => `"${a}"`).join(' '), [], { cwd, timeoutMs, shell: true })
+-    : run('npm', args, { cwd, timeoutMs });
++    ? run(['npm', ...args].map((a) => `"${a}"`).join(' '), [], { cwd, env, timeoutMs, shell: true })
++    : run('npm', args, { cwd, env, timeoutMs });
++}
++
++/**
++ * An npm configuration of the drive's own under `dir`: a cache, a user and a
++ * global configuration, none of them the runner's, so nothing an earlier
++ * step cached or configured reaches the install (R126 review: gemini-6).
++ * `registry`, when given, is where every package is fetched from.
++ */
++export async function isolatedNpm(dir: string, registry?: string): Promise<Record<string, string>> {
++  await mkdir(join(dir, 'npm-cache'), { recursive: true });
++  await writeFile(join(dir, 'npmrc'), '');
++  await writeFile(join(dir, 'global-npmrc'), '');
++  return {
++    npm_config_cache: join(dir, 'npm-cache'), npm_config_userconfig: join(dir, 'npmrc'), npm_config_globalconfig: join(dir, 'global-npmrc'),
++    npm_config_update_notifier: 'false', ...(registry === undefined ? {} : { npm_config_registry: registry }),
++  };
+ }
+ 
+ export async function assertPackagedHostRuns(): Promise<void> {
+@@ -201,49 +214,64 @@ const REGISTRY_WAIT_MS = 30_000;
+ /**
+  * The registry serves a package's version list with `max-age=300`, and
+  * `npm install` answers from its cache while that holds. Without
+  * `--prefer-online` every try after a first that missed the new version reads
+  * the same cached list, so ten tries 30 seconds apart ask the registry once
+  * (5.0.0-rc.0's first drive, run 50871152805). `npm view` asks every time.
+  */
+ export const REGISTRY_INSTALL_ARGS: readonly string[] = ['install', '--prefer-online', '--no-audit', '--no-fund', '--loglevel=error'];
+ 
++/** The npm codes that mean the registry does not serve the version yet: the one failure a later try can mend. */
++const NOT_SERVED_YET = /\bnpm error code (?:ETARGET|E404)\b/u;
++
++/**
++ * Installs the manifest at `install` with npm, configured by `config`, trying
++ * again while the registry does not serve the version yet and giving up at
++ * once on any other failure (R126 review: codex-4, gemini-3). Returns how
++ * many tries it took.
++ */
++export async function installFromRegistry(install: string, config: Record<string, string>, tries: number, waitMs: number): Promise<number> {
++  for (let attempt = 1; ; attempt += 1) {
++    const installed = await npm(REGISTRY_INSTALL_ARGS, install, BUILD_MS, config);
++    if (installed.code === 0) return attempt;
++    if (!NOT_SERVED_YET.test(installed.stderr)) throw new Error(`I9: the registry install failed on try ${String(attempt)} with an error no later try can mend\n${installed.stderr}`);
++    if (attempt >= tries) throw new Error(`I9: the registry did not serve the version in ${String(tries)} tries\n${installed.stderr}`);
++    await new Promise((r) => setTimeout(r, waitMs));
++  }
++}
++
+ /**
+  * The drive over a published version (R46a): the one package, installed by
+  * name and exact version from the registry into an empty directory, with
+  * nothing from the checkout in it. It must be the version asked for, and
+  * the registry must hold a provenance statement for it.
+  */
+ export async function assertPublishedInstallRuns(version: string): Promise<void> {
+   if (!VERSION.test(version)) throw new Error(`I9: ${JSON.stringify(version)} is not a version this drive can install`);
+   const root = workspaceRoot();
+   const dir = await mkdtemp(join(tmpdir(), 'r46-published-'));
+   try {
+     const install = join(dir, 'install');
+     await mkdir(install);
+     await writeFile(join(install, 'package.json'), `${JSON.stringify({ name: 'factory-published-release', private: true, dependencies: { [ONE_PACKAGE]: version } }, null, 2)}\n`);
+-    for (let attempt = 1; ; attempt += 1) {
+-      const installed = await npm(REGISTRY_INSTALL_ARGS, install, BUILD_MS);
+-      if (installed.code === 0) break;
+-      if (attempt === REGISTRY_TRIES) throw new Error(`I9: ${ONE_PACKAGE}@${version} did not install from the registry in ${String(REGISTRY_TRIES)} tries\n${installed.stderr}`);
+-      await new Promise((r) => setTimeout(r, REGISTRY_WAIT_MS));
+-    }
++    const config = await isolatedNpm(join(dir, 'npm'));
++    await installFromRegistry(install, config, REGISTRY_TRIES, REGISTRY_WAIT_MS);
+     const held = (JSON.parse(readFileSync(join(install, 'node_modules', ONE_PACKAGE, 'package.json'), 'utf8')) as { version?: unknown }).version;
+     if (held !== version) throw new Error(`I9: the registry install holds ${JSON.stringify(held)}, not ${version}`);
+-    const statement = await npm(['view', `${ONE_PACKAGE}@${version}`, 'dist.attestations.provenance.predicateType'], install, 120_000);
++    const statement = await npm(['view', `${ONE_PACKAGE}@${version}`, 'dist.attestations.provenance.predicateType'], install, 120_000, config);
+     if (statement.code !== 0 || !statement.stdout.includes('slsa.dev/provenance')) {
+       throw new Error(`I9: the registry holds no provenance statement for ${ONE_PACKAGE}@${version}\n${statement.stdout}${statement.stderr}`);
+     }
+     // The signatures and the statement, verified by npm against what was installed.
+-    const audited = await npm(['audit', 'signatures'], install, 300_000);
++    const audited = await npm(['audit', 'signatures'], install, 300_000, config);
+     if (audited.code !== 0) throw new Error(`I9: npm could not verify the signatures of the registry install\n${audited.stdout}${audited.stderr}`);
+     await drivePackagedInstall(root, dir, install);
+   } finally {
+     await rm(dir, { recursive: true, force: true });
+   }
+ }
+ 
+ /**
+  * The install's third-party tree, held to `pnpm-lock.yaml` at `root` by the
+  * release's own command (R126): what both drives run, and what the seeded
+  * installs below are refused by.
+  */
+@@ -254,128 +282,138 @@ function checkInstalledTree(root: string, install: string, env: Record<string, s
+ /**
+  * What both drives share: `install` holds the one package, however it got
+  * there, and `dir` is a scratch directory beside it that the caller removes.
+  */
+ async function drivePackagedInstall(root: string, dir: string, install: string): Promise<void> {
+   let host: ChildProcess | undefined;
+   try {
+     // Fetched by name, a workspace package would come from a scope a third party controls (A-R46-02).
+     if (existsSync(join(install, 'node_modules', SCOPE_DIRECTORY))) throw new Error(`I9: the install holds node_modules/${SCOPE_DIRECTORY}, so a workspace package was installed beside the one package`);
+     const checked = await run(process.execPath, [join(root, 'scripts', 'release-pack.ts'), '--check-manifest', join(install, 'node_modules', ONE_PACKAGE, 'package.json')], { cwd: root, timeoutMs: 60_000 });
+     if (checked.code !== 0) throw new Error(`I9: the installed manifest is not one the release may publish\n${checked.stderr}`);
+     // Every third-party package at the lockfile's version and bytes, and nothing installed beside the one package (R126).
+     const tree = await checkInstalledTree(root, install);
+     if (tree.code !== 0) throw new Error(`I9: the install does not hold the third-party tree pnpm-lock.yaml holds\n${tree.stderr}`);
+     for (const [name, directory] of SHIPPED_BESIDE_CODE) {
+       const shipped = join(install, 'node_modules', ONE_PACKAGE, 'dist', 'node_modules', SCOPE_DIRECTORY, name, directory);
+       if (!existsSync(shipped) || readdirSync(shipped).length === 0) throw new Error(`I9: the install holds no ${directory} for ${name}, which that package ships beside its code and reads from there`);
+     }
+     const hostBin = installedBin(install, ONE_PACKAGE, 'factory-host');
+     const cliBin = installedBin(install, ONE_PACKAGE, ONE_PACKAGE);
+     if (hostBin.startsWith(root) || cliBin.startsWith(root)) throw new Error('I9: an installed bin resolves into the checkout');
+     // Each command is then run as the README says to, from node_modules/.bin, never as node <file> (review: codex-2, gemini-4).
+     const hostCmd = linkedBin(install, 'factory-host');
+     const cliCmd = linkedBin(install, 'olympus-ai');
+     const runLinked = (linked: Linked, args: readonly string[], env: Record<string, string>): Promise<Ran> => {
+       const call = invoke(linked, args);
+       return run(call.command, call.args, { cwd: dir, env, timeoutMs: 60_000, shell: call.shell });
+     };
+ 
+     // Nothing set: one refusal naming every required variable, no frame, a non-zero exit.
+     const refused = await runLinked(hostCmd, [], baseEnv());
+     if (refused.code === 0) throw new Error('I9: factory-host started with nothing set');
+     const missing = REQUIRED.filter((name) => !refused.stderr.includes(`${name} is not set`));
+     if (missing.length > 0) throw new Error(`I9: the refusal does not name ${missing.join(', ')}\n${refused.stderr}`);
+     if (/^\s+at /mu.test(refused.stderr)) throw new Error(`I9: the refusal prints a stack trace\n${refused.stderr}`);
+     // The executable prints the list itself (A-HS-01): its first line is the refusal, not Node's report of an uncaught throw.
+     if (!refused.stderr.startsWith('factory-host: not started;') || refused.stderr.includes('node:internal')) {
+       throw new Error(`I9: the refusal is not printed by the executable as one list\n${refused.stderr}`);
+     }
+     if (!refused.stderr.includes('.env.example')) throw new Error(`I9: the refusal does not say where the variables are described\n${refused.stderr}`);
+ 
+-    // Configured from the shipped examples: the host listens and the CLI reaches it.
++    // Configured as the README says, by the installed `factory-host init`, from the setup the package ships: nothing
++    // of the host's configuration comes from the checkout (R126 review: codex-3). The repository is a user's clone.
+     const repository = join(dir, 'repo');
+     await mkdir(repository);
+-    await git(repository, 'init', '--quiet', '--initial-branch=main');
+-    await writeFile(join(repository, 'README.md'), 'a repository for the packaged-host assertion\n');
+-    await git(repository, 'add', 'README.md');
+-    await git(repository, 'commit', '--quiet', '-m', 'base');
+-    await cp(join(root, 'examples', 'roles'), join(dir, 'roles'), { recursive: true });
+-    const token = randomBytes(24).toString('hex');
++    await vitestRepository(repository);
++    asClone(repository);
++    const configDir = join(dir, 'config');
++    const initialized = await runLinked(hostCmd, ['init', '--base-branch', 'main', '--repository', repository, '--config-dir', configDir], baseEnv());
++    if (initialized.code !== 0) throw new Error(`I9: the installed factory-host init did not write a setup\n${initialized.stderr}`);
++    // The one line an operator edits: the port init writes may be taken here.
++    const envFile = join(configDir, 'host.env');
++    const port = await freePort();
++    const written = await readFile(envFile, 'utf8');
++    const ported = written.replace(/^FACTORY_LISTEN_PORT=\d+$/mu, `FACTORY_LISTEN_PORT=${String(port)}`);
++    if (ported === written) throw new Error(`I9: the host.env init wrote sets no FACTORY_LISTEN_PORT\n${written}`);
++    await writeFile(envFile, ported);
++    const configured = Object.fromEntries(Object.entries(parseEnv(ported)).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1] !== ''));
++    const token = configured.FACTORY_API_TOKEN;
++    if (token === undefined) throw new Error('I9: the host.env init wrote sets no FACTORY_API_TOKEN');
++    for (const name of ['FACTORY_POLICY_FILE', 'FACTORY_ROLES_DIR', 'FACTORY_RUBRICS_DIR']) {
++      const value = configured[name];
++      if (value === undefined || !value.startsWith(configDir) || value.startsWith(root)) throw new Error(`I9: ${name} is ${String(value)}, not under the directory init wrote`);
++    }
+     const standIn = join(dir, 'provider-stand-in.mjs');
+     await writeFile(standIn, PROVIDER_STAND_IN);
+     const { MODEL_KEY_PROBE_URL } = await import('@olympus-ai/api');
+-    const port = await freePort();
+-    const env: Record<string, string> = {
+-      ...baseEnv(),
+-      FACTORY_API_TOKEN: token, FACTORY_LISTEN_PORT: String(port), FACTORY_POLICY_FILE: join(root, 'examples', 'policy.yaml'),
+-      FACTORY_ROLES_DIR: join(dir, 'roles'), FACTORY_VAULT_STORE: join(dir, 'store'), FACTORY_REPOSITORY: repository, FACTORY_TREES: join(dir, 'trees'),
+-      ANTHROPIC_API_KEY: MADE_UP_KEY, FACTORY_GIT_REPOSITORY: 'example/unused', FACTORY_GIT_BASE_BRANCH: 'main', FACTORY_GIT_TOKEN: 'unused',
+-      // A host with no uids names who sandboxes run as (D-I1b-10); one with them derives it.
+-      ...(process.getuid === undefined ? { FACTORY_CONTAINER_UID: '1000', FACTORY_CONTAINER_GID: '1000' } : {}),
+-      // The provider accepts the key, as far as this host can tell (R55).
+-      NODE_OPTIONS: `--import ${pathToFileURL(standIn).href}`, CONFORMANCE_KEY_PROBE_URL: MODEL_KEY_PROBE_URL, CONFORMANCE_KEY_PROBE_STATUS: '200',
+-    };
++    // What init leaves to the environment: the two secrets, which it never writes.
++    const secrets = { ANTHROPIC_API_KEY: MADE_UP_KEY, FACTORY_GIT_TOKEN: 'unused' };
++    // The provider accepts the key, as far as this host can tell (R55).
++    const probe = { NODE_OPTIONS: `--import ${pathToFileURL(standIn).href}`, CONFORMANCE_KEY_PROBE_URL: MODEL_KEY_PROBE_URL, CONFORMANCE_KEY_PROBE_STATUS: '200' };
++    // The refusals below change one value each, so they are given the file's values as variables.
++    const env: Record<string, string> = { ...baseEnv(), ...configured, ...secrets, ...probe };
+     let hostErr = '';
+     // Trees under a regular file cannot hold a link: start-up must refuse there, with everything else valid, so a
+     // host whose start-up skipped the probe fails here (review: codex-3).
+     const blocker = join(dir, 'a-file');
+     await writeFile(blocker, 'not a directory');
+     const unlinkable = await runLinked(hostCmd, [], { ...env, FACTORY_TREES: join(blocker, 'trees') });
+     if (unlinkable.code === 0 || !unlinkable.stderr.includes('cannot hold a symbolic link')) {
+       throw new Error(`I9: factory-host did not refuse trees that cannot hold a symbolic link\n${unlinkable.stderr}`);
+     }
+     // A key the provider rejects: start-up must refuse there, with everything else valid, naming the variable and
+     // never its value, so an installed host whose start-up skipped the check fails here (R55, #176).
+     const rejected = await runLinked(hostCmd, [], { ...env, CONFORMANCE_KEY_PROBE_STATUS: '401' });
+     if (rejected.code === 0 || !rejected.stderr.includes('ANTHROPIC_API_KEY was rejected') || rejected.stderr.includes(MADE_UP_KEY)) {
+       throw new Error(`I9: factory-host did not refuse a model key the provider rejects
+ ${rejected.stderr}`);
+     }
+     // The host that listens holds an endpoint key its file declares no check for: the installed executable must say
+     // so on stderr before it says it listens, so one that dropped the line fails here (R65, review: codex-4, gemini-3).
+     const endpointFile = join(dir, 'endpoint.json');
+     const price = { inputPerMTok: 1, outputPerMTok: 1, cacheReadPerMTok: 1, cacheWritePerMTok: 0, cacheWrite1hPerMTok: 0 };
+     await writeFile(endpointFile, JSON.stringify({
+       upstream: 'https://models.invalid', path: '/v1/chat/completions', header: 'authorization', scheme: 'bearer',
+       provider: 'example', family: 'example-family', version: '1', models: { fast: 'm', standard: 'm', deep: 'm' }, prices: { m: price },
+       maxOutputTokens: 1024, ceilingField: 'max_tokens', parallelism: 1, maxTurns: 10, seats: ['reviewer'],
+     }));
+-    const listening = { ...env, FACTORY_ENDPOINT_CONFIG: endpointFile, FACTORY_ENDPOINT_KEY: MADE_UP_ENDPOINT_KEY };
+-    const launch = invoke(hostCmd, []);
++    // Started as init's report says to, with --env-file, and given only what init leaves to the environment.
++    const listening = { ...baseEnv(), ...secrets, ...probe, FACTORY_ENDPOINT_CONFIG: endpointFile, FACTORY_ENDPOINT_KEY: MADE_UP_ENDPOINT_KEY };
++    const launch = invoke(hostCmd, ['--env-file', envFile]);
+     const started = spawn(launch.command, launch.args, { cwd: dir, env: listening, stdio: ['ignore', 'ignore', 'pipe'], shell: launch.shell });
+     host = started;
+     started.stderr.on('data', (chunk: Buffer) => { hostErr += chunk.toString('utf8'); });
+     const url = `http://127.0.0.1:${String(port)}`;
+     const cli = (...args: string[]): Promise<Ran> => runLinked(cliCmd, [...args, '--url', url, '--token', token], baseEnv());
+     const deadline = Date.now() + LISTEN_MS;
+     for (;;) {
+       if (started.exitCode !== null) throw new Error(`I9: the configured factory-host exited ${String(started.exitCode)}\n${hostErr}`);
+       const ran = await cli('outcomes');
+       if (ran.code === 0) {
+         JSON.parse(ran.stdout);
+         break;
+       }
+       if (Date.now() > deadline) throw new Error(`I9: factory-host did not answer within ${String(LISTEN_MS)} ms\n${ran.stderr}\n${hostErr}`);
+       await new Promise((r) => setTimeout(r, 1000));
+     }
+     const { ENDPOINT_KEY_UNCHECKED } = await import('@olympus-ai/api');
+     const said = hostErr.indexOf(`factory-host: ${ENDPOINT_KEY_UNCHECKED}\n`);
+     const listened = hostErr.indexOf('factory-host: listening on ');
+     if (said === -1 || listened === -1 || said > listened || hostErr.includes(MADE_UP_ENDPOINT_KEY)) {
+       throw new Error(`I9: the installed factory-host did not say, before it listened and without printing the key, that its endpoint key is unchecked\n${hostErr.replaceAll(MADE_UP_ENDPOINT_KEY, '<the key>')}`);
+     }
+     const unknown = await cli('status', 'no-such-run');
+     if (unknown.code !== 1 || !unknown.stderr.includes('error 404')) throw new Error(`I9: the CLI did not report the host's 404 for an unknown run\n${unknown.stderr}`);
+     const help = await runLinked(cliCmd, ['create', '--help'], baseEnv());
+     if (help.code !== 0 || !help.stdout.includes('--workspace')) throw new Error(`I9: the installed CLI's create --help failed\n${help.stderr}`);
+   } finally {
+     if (host?.exitCode === null) {
+       const exited = new Promise((r) => host?.once('exit', r));
+       // Under a shell (Windows), the child is cmd.exe; the host is its child, so the whole tree is stopped.
+       stop(host);
+       await exited;
+     }
+   }
+ }
+ 
+ /** A manifest the release may publish, as `scripts/release-pack.ts` writes one. */
+@@ -457,50 +495,57 @@ function digests(bytes: Buffer): { readonly bytes: Buffer; readonly integrity: s
+ /** A registry stand-in on the loopback: a document per package name, and the tarballs those documents point at. */
+ async function standInRegistry(documents: ReadonlyMap<string, (base: string) => unknown>, tarballs: ReadonlyMap<string, Buffer>): Promise<{ readonly server: Server; readonly url: string; readonly asked: string[] }> {
+   const asked: string[] = [];
+   let base = '';
+   const server = createHttpServer((request, response) => {
+     const path = decodeURIComponent((request.url ?? '/').split('?')[0] ?? '/');
+     asked.push(path);
+     const document = documents.get(path.slice(1));
+     const tarball = tarballs.get(path);
+     if (document !== undefined) {
+       response.setHeader('content-type', 'application/json');
+       response.end(JSON.stringify(document(base)));
+     } else if (tarball !== undefined) {
+       response.setHeader('content-type', 'application/octet-stream');
+       response.end(tarball);
+     } else {
+       response.statusCode = 404;
+       response.end('{"error":"not found"}');
+     }
+   });
+   await new Promise<void>((resolveListen, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => { resolveListen(); }); });
+   const address = server.address();
+   if (address === null || typeof address === 'string') throw new Error('I5: the registry stand-in has no port');
+   base = `http://127.0.0.1:${String(address.port)}`;
+   return { server, url: `${base}/`, asked };
+ }
+ 
+ /**
+  * The npm the release workflow pins for its publish, fetched from the
+  * configured registry into `dir` and run by its own entry, so the install
+- * below is made by the client that publishes. The version is read from the
+- * workflow, which must name exactly one.
++ * below is made by the client that publishes. The version and its tarball's
++ * integrity are read from the workflow, which must name exactly one of each,
++ * and the fetched tarball is held to that integrity (R126 review: gemini-7).
+  */
+ async function pinnedNpm(root: string, dir: string): Promise<{ readonly cli: string; readonly version: string }> {
+   const workflow = await readFile(join(root, '.github', 'workflows', 'release.yml'), 'utf8');
+-  const pins = [...new Set([...workflow.matchAll(/npm install --global npm@(\d+\.\d+\.\d+)\b/gu)].map((m) => m[1]))];
+-  const [version] = pins;
+-  if (pins.length !== 1 || version === undefined) throw new Error(`I5: the release workflow pins ${String(pins.length)} versions of npm, and the install is made by the one it publishes with`);
++  const pinned = (key: string, shape: string): string[] => [...new Set([...workflow.matchAll(new RegExp(`^\\s*${key}: (${shape})\\s*$`, 'gmu'))].map((m) => m[1] ?? ''))];
++  const versions = pinned('NPM_PIN_VERSION', '\\d+\\.\\d+\\.\\d+');
++  const integrities = pinned('NPM_PIN_INTEGRITY', 'sha512-[A-Za-z0-9+/]{86}==');
++  const [version] = versions;
++  const [integrity] = integrities;
++  if (versions.length !== 1 || version === undefined) throw new Error(`I5: the release workflow pins ${String(versions.length)} versions of npm, and the install is made by the one it publishes with`);
++  if (integrities.length !== 1 || integrity === undefined) throw new Error(`I5: the release workflow pins ${String(integrities.length)} integrities for npm@${version}, and the one it publishes with is held to exactly one`);
+   await mkdir(join(dir, 'pinned-npm'));
+   const fetched = await npm(['pack', `npm@${version}`, '--pack-destination', join(dir, 'pinned-npm'), '--loglevel=error'], dir, BUILD_MS);
+   if (fetched.code !== 0) throw new Error(`I5: npm@${version}, which the release workflow pins, could not be fetched\n${fetched.stderr}`);
++  const held = digests(await readFile(join(dir, 'pinned-npm', `npm-${version}.tgz`))).integrity;
++  if (held !== integrity) throw new Error(`I5: npm-${version}.tgz is ${held}, not the ${integrity} the release workflow pins`);
+   const unpacked = await run('tar', ['-xzf', `npm-${version}.tgz`], { cwd: join(dir, 'pinned-npm'), timeoutMs: 120_000 });
+   if (unpacked.code !== 0) throw new Error(`I5: npm-${version}.tgz could not be unpacked\n${unpacked.stderr}`);
+   const cli = join(dir, 'pinned-npm', 'package', 'bin', 'npm-cli.js');
+   const said = await run(process.execPath, [cli, '--version'], { cwd: dir, timeoutMs: 60_000 });
+   if (said.code !== 0 || said.stdout.trim() !== version) throw new Error(`I5: the fetched npm says it is ${JSON.stringify(said.stdout.trim())}, not ${version}\n${said.stderr}`);
+   return { cli, version };
+ }
+ 
+ /** `carries <name>@<version> <integrity>` lines, as the pack and the install check print them, sorted. */
+
+===== packages/conformance/test/registry-install.test.ts =====
+diff --git a/packages/conformance/test/registry-install.test.ts b/packages/conformance/test/registry-install.test.ts
+index 239fea01..739da8a5 100644
+--- a/packages/conformance/test/registry-install.test.ts
++++ b/packages/conformance/test/registry-install.test.ts
+@@ -1,15 +1,104 @@
+ /**
+  * The drive over a published version retries its install while the registry
+- * catches up. A retry that reads npm's cached version list never sees the
+- * new version, so each try must ask the registry again (5.0.0-rc.0's first
+- * drive failed this way).
++ * catches up. Driven here with npm against a stand-in registry that serves
++ * the version list as npmjs.org does, with `max-age=300` (R126 review:
++ * codex-4, gemini-3). Without `--prefer-online` the second try reads npm's
++ * cached list, which lacks the version, and the first test fails
++ * (5.0.0-rc.0's first drive failed this way).
+  */
+-import { expect, test } from 'vitest';
+-import { REGISTRY_INSTALL_ARGS } from '../src/registry/release.js';
+-
+-test('each registry install try asks the registry, not npm\'s cache', () => {
+-  expect(REGISTRY_INSTALL_ARGS[0]).toBe('install');
+-  expect(REGISTRY_INSTALL_ARGS).toContain('--prefer-online');
+-  expect(REGISTRY_INSTALL_ARGS).not.toContain('--prefer-offline');
+-  expect(REGISTRY_INSTALL_ARGS).not.toContain('--offline');
++import { execFileSync } from 'node:child_process';
++import { createHash } from 'node:crypto';
++import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
++import { createServer, type Server } from 'node:http';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { afterEach, expect, test } from 'vitest';
++import { installFromRegistry, isolatedNpm } from '../src/registry/release.js';
++
++const NAME = 'probe-pkg';
++const dirs: string[] = [];
++const servers: Server[] = [];
++
++afterEach(async () => {
++  for (const server of servers.splice(0)) await new Promise((r) => server.close(r));
++  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+ });
++
++function tarball(dir: string, version: string): Buffer {
++  const source = join(dir, `src-${version}`, 'package');
++  mkdirSync(source, { recursive: true });
++  writeFileSync(join(source, 'package.json'), JSON.stringify({ name: NAME, version }));
++  execFileSync('tar', ['-czf', `${version}.tgz`, '-C', `src-${version}`, 'package'], { cwd: dir });
++  return readFileSync(join(dir, `${version}.tgz`));
++}
++
++const integrity = (bytes: Buffer): string => `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
++
++/** Serves NAME's version list, which `versions()` gives at each ask, and the tarballs; counts the asks for the list. */
++async function standIn(versions: () => Record<string, Buffer>, served: ReadonlyMap<string, Buffer>): Promise<{ readonly url: string; readonly asks: () => number }> {
++  let asks = 0;
++  let base = '';
++  const server = createServer((request, response) => {
++    const path = (request.url ?? '/').split('?')[0] ?? '/';
++    if (path === `/${NAME}`) {
++      asks += 1;
++      const list = versions();
++      const entries = Object.entries(list).map(([version, bytes]): [string, unknown] => [version, { name: NAME, version, dist: { tarball: `${base}/${NAME}/-/${version}.tgz`, integrity: integrity(bytes) } }]);
++      response.setHeader('content-type', 'application/json');
++      response.setHeader('cache-control', 'public, max-age=300');
++      response.end(JSON.stringify({ name: NAME, 'dist-tags': { latest: Object.keys(list).at(-1) }, versions: Object.fromEntries(entries) }));
++      return;
++    }
++    const bytes = served.get(path);
++    if (bytes === undefined) {
++      response.statusCode = 404;
++      response.end('{"error":"not found"}');
++      return;
++    }
++    response.setHeader('content-type', 'application/octet-stream');
++    response.end(bytes);
++  });
++  servers.push(server);
++  await new Promise<void>((r) => { server.listen(0, '127.0.0.1', r); });
++  const address = server.address();
++  if (address === null || typeof address === 'string') throw new Error('the stand-in has no port');
++  base = `http://127.0.0.1:${String(address.port)}`;
++  return { url: `${base}/`, asks: () => asks };
++}
++
++function project(dir: string, version: string): string {
++  const install = join(dir, 'install');
++  mkdirSync(install);
++  writeFileSync(join(install, 'package.json'), JSON.stringify({ name: 'factory-published-release', private: true, dependencies: { [NAME]: version } }));
++  return install;
++}
++
++test('a version the registry starts serving between tries is installed on the next try, though the list it served first may be cached for five minutes', async () => {
++  const dir = mkdtempSync(join(tmpdir(), 'registry-install-'));
++  dirs.push(dir);
++  const old = tarball(dir, '1.0.0');
++  const fresh = tarball(dir, '1.0.1');
++  let published = false;
++  const registry = await standIn(() => {
++    const list: Record<string, Buffer> = published ? { '1.0.0': old, '1.0.1': fresh } : { '1.0.0': old };
++    published = true;
++    return list;
++  }, new Map([[`/${NAME}/-/1.0.0.tgz`, old], [`/${NAME}/-/1.0.1.tgz`, fresh]]));
++  const install = project(dir, '1.0.1');
++  const tries = await installFromRegistry(install, await isolatedNpm(join(dir, 'npm'), registry.url), 3, 100);
++  expect(tries).toBe(2);
++  expect((JSON.parse(readFileSync(join(install, 'node_modules', NAME, 'package.json'), 'utf8')) as { version: string }).version).toBe('1.0.1');
++}, 180_000);
++
++test('a failure no later try can mend, a tarball whose bytes are not its integrity, stops the install at the first try', async () => {
++  const dir = mkdtempSync(join(tmpdir(), 'registry-install-'));
++  dirs.push(dir);
++  const listed = tarball(dir, '1.0.0');
++  const other = tarball(dir, '1.0.1');
++  const registry = await standIn(() => ({ '1.0.0': listed }), new Map([[`/${NAME}/-/1.0.0.tgz`, other]]));
++  const install = project(dir, '1.0.0');
++  // npm's own fetch retries, which back off for minutes on a bad tarball, are off: the loop's answer is what is asked.
++  const config = { ...(await isolatedNpm(join(dir, 'npm'), registry.url)), npm_config_fetch_retries: '0' };
++  await expect(installFromRegistry(install, config, 3, 100)).rejects.toThrow(/failed on try 1 with an error no later try can mend/u);
++  expect(registry.asks()).toBe(1);
++}, 180_000);
+
+===== scripts/release-pack.ts =====
+diff --git a/scripts/release-pack.ts b/scripts/release-pack.ts
+index ab6624a1..7c867a21 100644
+--- a/scripts/release-pack.ts
++++ b/scripts/release-pack.ts
+@@ -31,7 +31,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
+ import { tmpdir } from 'node:os';
+ import { dirname, join, relative, resolve } from 'node:path';
+ import { fileURLToPath } from 'node:url';
+-import { assertCarriedTree, assertInstalledTree, ROOT_ENTRIES, carryTree, expectedTree, filesUnder, npmFetch, run, type Fetcher, type LockedEntry, type TreeRoots } from './release-tree.ts';
++import { assertCarriedTree, assertInstalledTree, ROOT_ENTRIES, carryTree, expectedTree, filesUnder, npmFetch, run, type Fetcher, type LockedEntry, type TreeRoots, type Workspace } from './release-tree.ts';
+ 
+ export { run } from './release-tree.ts';
+ 
+@@ -48,17 +48,22 @@ export interface ReleasedPackage {
+ /** Every workspace package with a `build` script: the packages the release ships. */
+ export function releasedPackages(root: string = ROOT): ReleasedPackage[] {
+   const out: ReleasedPackage[] = [];
+   for (const parent of [join(root, 'packages'), join(root, 'packages', 'drivers')]) {
+     for (const entry of readdirSync(parent, { withFileTypes: true })) {
+       const file = join(parent, entry.name, 'package.json');
+       if (!entry.isDirectory() || !existsSync(file)) continue;
+       const pkg = JSON.parse(readFileSync(file, 'utf8')) as { name?: unknown; scripts?: Record<string, unknown> };
+       if (typeof pkg.name === 'string' && typeof pkg.scripts?.build === 'string') out.push({ name: pkg.name, dir: join(parent, entry.name) });
+     }
+   }
+   return out;
+ }
+ 
++/** The workspace's scope, and the released packages in it: what the one package carries of the workspace's own. */
++export function workspace(root: string = ROOT): Workspace {
++  return { scope: SCOPE, released: releasedPackages(root).map((p) => p.name).filter((name) => name.startsWith(SCOPE)).sort() };
++}
++
+ /** One exact version: no range, no tag, no alias, no path, no URL. */
+ const EXACT = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
+ 
+@@ -269,78 +274,78 @@ export function assertRootsAgree(source: TreeRoots, packed: TreeRoots): void {
+ /**
+  * Builds every released package and writes the one tarball into `directory`.
+  * `repository` is the URL the manifest names as its source; without it the
+  * tarball installs and runs the same and cannot be published with provenance.
+  * `version` is the version it must come out at, and it refuses at any other.
+  */
+ export function packRelease(directory: string, options: { readonly root?: string; readonly repository?: string; readonly version?: string; readonly fetch?: Fetcher } = {}): PackedRelease {
+   const root = options.root ?? ROOT;
+   const dest = resolve(directory);
+   const packages = releasedPackages(root);
+   const unscoped = packages.filter((p) => !p.name.startsWith(SCOPE));
+   const [cliPackage] = unscoped;
+   if (unscoped.length !== 1 || cliPackage === undefined) throw new Error(`release: ${String(unscoped.length)} released packages are outside the workspace's scope; exactly one is published`);
+   mkdirSync(dest, { recursive: true });
+   const work = join(dest, 'work');
+   if (existsSync(work)) throw new Error(`release: ${work} exists; it is this script's own and is removed when it finishes`);
+   // A file deleted from src/ must not survive in dist/ from an earlier build.
+   for (const pkg of packages) rmSync(join(pkg.dir, 'dist'), { recursive: true, force: true });
+   run('pnpm', ['build'], root);
+   try {
+     mkdirSync(join(work, 'tarballs'), { recursive: true });
+     const packed = new Map<string, string>();
+     for (const pkg of packages) {
+       const before = new Set(readdirSync(join(work, 'tarballs')));
+       run('pnpm', ['pack', '--pack-destination', join(work, 'tarballs')], pkg.dir);
+       const made = readdirSync(join(work, 'tarballs')).filter((f) => !before.has(f));
+       if (made.length !== 1 || made[0] === undefined) throw new Error(`release: packing ${pkg.name} made ${String(made.length)} tarballs`);
+       packed.set(pkg.name, `tarballs/${made[0]}`);
+     }
+     const tarballOf = (name: string): string => {
+       const tarball = packed.get(name);
+       if (tarball === undefined) throw new Error(`release: ${name} was not packed`);
+       return tarball;
+     };
+     const stage = unpack(work, tarballOf(cliPackage.name), 'stage');
+     const cli = readPacked(join(stage, 'package.json'));
+     const carried: PackedManifest[] = [];
+     packages.filter((p) => p !== cliPackage).forEach((pkg, index) => {
+       const unpacked = unpack(work, tarballOf(pkg.name), `carried-${String(index)}`);
+       const manifest = readPacked(join(unpacked, 'package.json'));
+       if (manifest.name !== pkg.name) throw new Error(`release: ${pkg.name}'s tarball holds ${manifest.name}`);
+       const target = join(stage, ...carriedAt(pkg.name).split('/'));
+       if (existsSync(target)) throw new Error(`release: ${carriedAt(pkg.name)} is already in the CLI's tarball`);
+       mkdirSync(dirname(target), { recursive: true });
+       renameSync(unpacked, target);
+       carried.push(manifest);
+     });
+     // The third-party tree, from the lockfile, each tarball held to its integrity before a byte is carried (R126).
+     const roots = treeRoots(root);
+     const byName = new Map([cli, ...carried].map((p) => [p.name, p]));
+     assertRootsAgree(roots, new Map(packages.map((pkg) => [relative(root, pkg.dir).split(/[\\/]/u).join('/'), Object.fromEntries(Object.entries(byName.get(pkg.name)?.dependencies ?? {}).filter(([name]) => !name.startsWith(SCOPE)))])));
+     const tree = expectedTree(root, roots, join(work, 'tree'), options.fetch ?? npmFetch);
+     carryTree(stage, tree);
+     const manifest = publishedManifest(cli, carried, { ...(options.repository === undefined ? {} : { repository: options.repository }), ...(options.version === undefined ? {} : { version: options.version }) });
+     writeFileSync(join(stage, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+     // What the registry shows beside the package, and the terms it is offered under.
+     for (const file of ['README.md', 'LICENSE']) copyFileSync(join(root, file), join(stage, file));
+     const staged = filesUnder(stage);
+     for (const bin of Object.values(manifest.bin)) {
+       if (!staged.has(bin.replace(/^\.\//u, ''))) throw new Error(`release: the manifest's bin names ${bin}, which is not staged`);
+     }
+     const before = new Set(readdirSync(dest));
+     run('npm', ['pack', '--pack-destination', dest, '--loglevel=error'], stage);
+     const made = readdirSync(dest).filter((f) => !before.has(f));
+     if (made.length !== 1 || made[0] === undefined) throw new Error(`release: packing the one package made ${String(made.length)} tarballs`);
+     // What was made is what is trusted: the manifest and the file list are read back out of the tarball.
+     copyFileSync(join(dest, made[0]), join(work, 'made.tgz'));
+     const verify = unpack(work, 'made.tgz', 'verify');
+     const verified: unknown = JSON.parse(readFileSync(join(verify, 'package.json'), 'utf8'));
+     assertPublishedManifest(verified);
+     if (JSON.stringify(verified) !== JSON.stringify(manifest)) throw new Error('release: the tarball\'s manifest is not the one that was written');
+     assertSamePackage(staged, filesUnder(verify));
+-    const carriedTree = assertCarriedTree(verify, tree, SCOPE);
++    const carriedTree = assertCarriedTree(verify, tree, { scope: SCOPE, released: carried.map((p) => p.name) });
+     return { file: join(dest, made[0]), name: cli.name, version: cli.version, carried: carried.map((p) => p.name), tree: carriedTree };
+   } finally {
+     rmSync(work, { recursive: true, force: true });
+   }
+ }
+@@ -389,18 +394,18 @@ function packFlags(args: readonly string[]): { repository?: string; version?: st
+ /**
+  * The install at `install` holds the one package and the tree
+  * `pnpm-lock.yaml` at `root` holds for it, and nothing else. The tree's
+  * tarballs are fetched into a directory of their own, removed after.
+  */
+ export function checkInstalledTree(install: string, root: string = ROOT, fetch: Fetcher = npmFetch): LockedEntry[] {
+   const unscoped = releasedPackages(root).filter((p) => !p.name.startsWith(SCOPE));
+   const [one] = unscoped;
+   if (unscoped.length !== 1 || one === undefined) throw new Error(`release: ${String(unscoped.length)} released packages are outside the workspace's scope; exactly one is published`);
+   const work = mkdtempSync(join(tmpdir(), 'release-tree-'));
+   try {
+-    return assertInstalledTree(resolve(install), one.name, expectedTree(root, treeRoots(root), work, fetch), SCOPE);
++    return assertInstalledTree(resolve(install), one.name, expectedTree(root, treeRoots(root), work, fetch), workspace(root));
+   } finally {
+     rmSync(work, { recursive: true, force: true });
+   }
+ }
+ 
+ /** One line per carried third-party package, as the pack and the install check print them. */
+
+===== scripts/release-tree.ts =====
+diff --git a/scripts/release-tree.ts b/scripts/release-tree.ts
+index d01a19d1..4fe37bba 100644
+--- a/scripts/release-tree.ts
++++ b/scripts/release-tree.ts
+@@ -270,6 +270,12 @@ export const npmFetch: Fetcher = (name, version, dir) => {
+   return join(dir, made[0]);
+ };
+ 
++/** The workspace's scope (`@name/`), and the names of its packages the release carries. */
++export interface Workspace {
++  readonly scope: string;
++  readonly released: readonly string[];
++}
++
+ export interface FetchedEntry {
+   readonly entry: LockedEntry;
+   /** The unpacked package, whose contents are carried. */
+@@ -351,49 +357,57 @@ function packagesIn(dir: string): string[] {
+ /** The first `node_modules` directory anywhere under `dir`, as a path from it, or undefined. */
+ function nestedModules(dir: string, prefix = ''): string | undefined {
+   for (const entry of readdirSync(dir, { withFileTypes: true })) {
+     if (!entry.isDirectory()) continue;
+     const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+     if (entry.name === 'node_modules') return path;
+     const inner = nestedModules(join(dir, entry.name), path);
+     if (inner !== undefined) return inner;
+   }
+   return undefined;
+ }
+ 
+ /**
+  * The one package at `packageDir` carries the tree and no other third-party
+  * package: each entry under `dist/node_modules`, at the lockfile's version,
+  * with exactly the files of the tarball whose integrity the lockfile holds.
+- * `scope` is the workspace's (`@name/`), whose packages R46a carries and
+- * checks. Returns what was found, which is the tree.
++ * `workspace.scope` is the workspace's (`@name/`), whose packages R46a
++ * carries: exactly `workspace.released`, no more and no fewer. Returns what
++ * was found, which is the tree.
+  */
+-export function assertCarriedTree(packageDir: string, tree: ReadonlyMap<string, FetchedEntry>, scope: string): LockedEntry[] {
++export function assertCarriedTree(packageDir: string, tree: ReadonlyMap<string, FetchedEntry>, workspace: Workspace): LockedEntry[] {
++  const { scope, released } = workspace;
+   const modules = join(packageDir, 'dist', 'node_modules');
+   const carried = existsSync(modules) ? packagesIn(modules) : [];
++  // The workspace's own packages are the released set: one added or one dropped is a package nobody released (R126 review: gemini-2).
++  const scoped = carried.filter((name) => name.startsWith(scope));
++  const unreleased = scoped.filter((name) => !released.includes(name));
++  if (unreleased.length > 0) throw new Error(`release: the one package carries ${unreleased.join(', ')}, in the workspace's scope but not a released package`);
++  const dropped = released.filter((name) => !scoped.includes(name));
++  if (dropped.length > 0) throw new Error(`release: the one package leaves out ${dropped.join(', ')}, which the release carries`);
+   // No carried package, the workspace's own included, holds packages of its own: Node would find them before the tree.
+   for (const name of carried) {
+     const nested = nestedModules(join(modules, ...name.split('/')));
+     if (nested !== undefined) throw new Error(`release: ${name}, carried in the one package, holds a node_modules directory (${nested}), whose packages Node would find before the tree's`);
+   }
+   const found = carried.filter((name) => !name.startsWith(scope));
+   const stray = found.filter((name) => !tree.has(name));
+   if (stray.length > 0) throw new Error(`release: the one package carries ${stray.join(', ')}, which pnpm-lock.yaml does not reach from the released packages`);
+   const out: LockedEntry[] = [];
+   for (const { entry, files } of tree.values()) {
+     const dir = join(modules, ...entry.name.split('/'));
+     if (!found.includes(entry.name)) throw new Error(`release: the one package leaves out ${entry.name}@${entry.version}, which pnpm-lock.yaml reaches from the released packages`);
+     const version = (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { version?: unknown }).version;
+     if (version !== entry.version) throw new Error(`release: the one package carries ${entry.name} at ${JSON.stringify(version)}, and pnpm-lock.yaml holds ${entry.version}`);
+     const held = filesUnder(dir);
+     const lost = [...files.keys()].filter((f) => !held.has(f));
+     const added = [...held.keys()].filter((f) => !files.has(f));
+     const changed = [...files.keys()].filter((f) => held.has(f) && held.get(f) !== files.get(f));
+     if (lost.length + added.length + changed.length > 0) {
+       throw new Error(`release: the one package carries ${entry.name}@${entry.version} with files other than the tarball whose integrity pnpm-lock.yaml holds (${entry.integrity}): ${String(lost.length)} missing (${lost.slice(0, 3).join(', ')}), ${String(added.length)} unexpected (${added.slice(0, 3).join(', ')}), ${String(changed.length)} changed (${changed.slice(0, 3).join(', ')})`);
+     }
+     out.push(entry);
+   }
+   return out.sort((a, b) => (a.name < b.name ? -1 : 1));
+ }
+ 
+ /** What the one package holds at its root: its manifest, what the registry shows beside it, and its build. */
+@@ -405,47 +419,47 @@ const NPM_BOOKKEEPING = new Set(['.bin', '.package-lock.json']);
+ /**
+  * An install of the one package holds the tree and nothing beside it: its
+  * `node_modules` holds the one package and npm's own bookkeeping, the
+  * carried tree is the lockfile's, and Node resolves every dependency each
+  * carried package declares to the copy carried beside it.
+  */
+-export function assertInstalledTree(install: string, onePackage: string, tree: ReadonlyMap<string, FetchedEntry>, scope: string): LockedEntry[] {
++export function assertInstalledTree(install: string, onePackage: string, tree: ReadonlyMap<string, FetchedEntry>, workspace: Workspace): LockedEntry[] {
+   const modules = join(install, 'node_modules');
+   const beside = readdirSync(modules).filter((name) => name !== onePackage && !NPM_BOOKKEEPING.has(name));
+   if (beside.length > 0) throw new Error(`release: the install holds ${beside.join(', ')} beside ${onePackage}, so a package was resolved outside the tree it carries`);
+   const packageDir = join(modules, onePackage);
+   const extra = readdirSync(packageDir).filter((entry) => !ROOT_ENTRIES.has(entry));
+   if (extra.length > 0) throw new Error(`release: the installed ${onePackage} holds ${extra.join(', ')} at its root, where only ${[...ROOT_ENTRIES].join(', ')} belong`);
+-  const entries = assertCarriedTree(packageDir, tree, scope);
++  const entries = assertCarriedTree(packageDir, tree, workspace);
+   const carriedRoot = resolve(packageDir, 'dist', 'node_modules');
+   const carried = new Set(packagesIn(carriedRoot));
+   const resolvesBeside = (name: string, from: string, dependency: string): void => {
+     let resolved: string | undefined;
+     try {
+       resolved = findPackageJSON(dependency, pathToFileURL(from).href);
+     } catch {
+       resolved = undefined;
+     }
+     const expected = join(carriedRoot, ...dependency.split('/'), 'package.json');
+     if (resolved === undefined || resolve(resolved) !== expected) {
+       throw new Error(`release: ${name}, carried in the one package, resolves ${dependency} to ${String(resolved)}, not to the copy carried beside it`);
+     }
+   };
+   for (const name of carried) {
+     const at = join(carriedRoot, ...name.split('/'));
+     const manifest = JSON.parse(readFileSync(join(at, 'package.json'), 'utf8')) as {
+       dependencies?: Record<string, string>; optionalDependencies?: Record<string, string>;
+       peerDependencies?: Record<string, string>; peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+     };
+     const wanted = Object.keys(manifest.dependencies ?? {});
+     // An optional dependency or an optional peer may be absent; one that is carried resolves like any other.
+     for (const optional of Object.keys(manifest.optionalDependencies ?? {})) if (carried.has(optional)) wanted.push(optional);
+     for (const peer of Object.keys(manifest.peerDependencies ?? {})) {
+       if (carried.has(peer)) wanted.push(peer);
+       else if (manifest.peerDependenciesMeta?.[peer]?.optional !== true) throw new Error(`release: ${name} requires the peer ${peer}, which the one package does not carry`);
+     }
+     for (const dependency of wanted) resolvesBeside(name, join(at, 'package.json'), dependency);
+   }
+   // And from the one package's own build: every carried third-party package is the one its code finds.
+   for (const { entry } of tree.values()) resolvesBeside(onePackage, join(packageDir, 'dist', 'package.json'), entry.name);
+   return entries;
+ }
+
+===== scripts/test/release-tree.test.ts =====
+diff --git a/scripts/test/release-tree.test.ts b/scripts/test/release-tree.test.ts
+index 6babd3a1..7c484fc1 100644
+--- a/scripts/test/release-tree.test.ts
++++ b/scripts/test/release-tree.test.ts
+@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import { afterAll, describe, expect, test } from 'vitest';
+ import { assertRootsAgree, ROOT, SCOPE, treeRoots } from '../release-pack.ts';
+-import { assertCarriedTree, assertInstalledTree, carryTree, fetchTree, lockedTree, readLockfile, run, verifiedEntry, type FetchedEntry, type LockedEntry } from '../release-tree.ts';
++import { assertCarriedTree, assertInstalledTree, carryTree, fetchTree, lockedTree, readLockfile, run, verifiedEntry, type FetchedEntry, type LockedEntry, type Workspace } from '../release-tree.ts';
+ 
+ const scratch = mkdtempSync(join(tmpdir(), 'release-tree-test-'));
+ afterAll(() => { rmSync(scratch, { recursive: true, force: true }); });
+@@ -127,52 +127,65 @@ function staged(api: Record<string, unknown> = { dependencies: { a: '1.0.0', '@s
+   return { packageDir, tree };
+ }
+ 
++/** The staged package's workspace: one released package in it, `api`. */
++const WORKSPACE: Workspace = { scope: SCOPE, released: [`${SCOPE}api`] };
++
+ describe('assertCarriedTree', () => {
+   test('passes the tree as carried, and reports it', () => {
+     const { packageDir, tree } = staged();
+-    expect(assertCarriedTree(packageDir, tree, SCOPE).map((e) => `${e.name}@${e.version}`)).toEqual(['@s/b@2.0.0', 'a@1.0.0']);
++    expect(assertCarriedTree(packageDir, tree, WORKSPACE).map((e) => `${e.name}@${e.version}`)).toEqual(['@s/b@2.0.0', 'a@1.0.0']);
++  });
++
++  test('refuses a package of the workspace\'s scope that was not released, and a released one left out, naming each (R126 review: gemini-2)', () => {
++    const { packageDir, tree } = staged();
++    const stray = join(packageDir, 'dist', 'node_modules', `${SCOPE}stray`);
++    mkdirSync(stray, { recursive: true });
++    writeFileSync(join(stray, 'package.json'), JSON.stringify({ name: `${SCOPE}stray`, version: '5.0.0' }));
++    expect(() => assertCarriedTree(packageDir, tree, WORKSPACE)).toThrow(new RegExp(`carries ${SCOPE}stray, in the workspace's scope but not a released package`, 'u'));
++    const { packageDir: other, tree: otherTree } = staged();
++    expect(() => assertCarriedTree(other, otherTree, { scope: SCOPE, released: [`${SCOPE}api`, `${SCOPE}core`] })).toThrow(new RegExp(`leaves out ${SCOPE}core, which the release carries`, 'u'));
+   });
+ 
+   test('refuses an entry at another version, naming it', () => {
+     const { packageDir, tree } = staged();
+     writeFileSync(join(packageDir, 'dist', 'node_modules', 'a', 'package.json'), JSON.stringify({ name: 'a', version: '1.0.1', main: 'index.js' }));
+-    expect(() => assertCarriedTree(packageDir, tree, SCOPE)).toThrow(/carries a at "1\.0\.1", and pnpm-lock\.yaml holds 1\.0\.0/u);
++    expect(() => assertCarriedTree(packageDir, tree, WORKSPACE)).toThrow(/carries a at "1\.0\.1", and pnpm-lock\.yaml holds 1\.0\.0/u);
+   });
+ 
+   test('refuses an entry whose files are not the tarball the integrity names, naming it', () => {
+     const { packageDir, tree } = staged();
+     writeFileSync(join(packageDir, 'dist', 'node_modules', '@s', 'b', 'index.js'), 'module.exports = "changed";\n');
+-    expect(() => assertCarriedTree(packageDir, tree, SCOPE)).toThrow(/carries @s\/b@2\.0\.0 with files other than the tarball .* 1 changed \(index\.js\)/u);
++    expect(() => assertCarriedTree(packageDir, tree, WORKSPACE)).toThrow(/carries @s\/b@2\.0\.0 with files other than the tarball .* 1 changed \(index\.js\)/u);
+   });
+ 
+   test('refuses a tree that leaves out an entry the lockfile reaches, naming it', () => {
+     const { packageDir, tree } = staged();
+     rmSync(join(packageDir, 'dist', 'node_modules', 'a'), { recursive: true });
+-    expect(() => assertCarriedTree(packageDir, tree, SCOPE)).toThrow(/leaves out a@1\.0\.0/u);
++    expect(() => assertCarriedTree(packageDir, tree, WORKSPACE)).toThrow(/leaves out a@1\.0\.0/u);
+   });
+ 
+   test('refuses a package the lockfile does not reach, naming it', () => {
+     const { packageDir, tree } = staged();
+     mkdirSync(join(packageDir, 'dist', 'node_modules', 'left-pad'));
+-    expect(() => assertCarriedTree(packageDir, tree, SCOPE)).toThrow(/carries left-pad, which pnpm-lock\.yaml does not reach/u);
++    expect(() => assertCarriedTree(packageDir, tree, WORKSPACE)).toThrow(/carries left-pad, which pnpm-lock\.yaml does not reach/u);
+   });
+ 
+   // review: gemini-2, codex-1. A node_modules inside a carried package holds code the tree does not list, and Node finds it first.
+   test('refuses a node_modules directory inside a carried workspace package, naming it', () => {
+     const { packageDir, tree } = staged();
+     const carried = join(packageDir, 'dist', 'node_modules');
+     cpSync(join(carried, 'a'), join(carried, `${SCOPE}api`, 'dist', 'node_modules', 'a'), { recursive: true });
+-    expect(() => assertCarriedTree(packageDir, tree, SCOPE)).toThrow(new RegExp(`${SCOPE}api, carried in the one package, holds a node_modules directory`, 'u'));
++    expect(() => assertCarriedTree(packageDir, tree, WORKSPACE)).toThrow(new RegExp(`${SCOPE}api, carried in the one package, holds a node_modules directory`, 'u'));
+   });
+ 
+   // review: gemini-10. A carried file keeps the mode the tarball gave it.
+   test.skipIf(process.platform === 'win32')('carries each file with its mode', () => {
+     const { packageDir } = staged();
+     expect(statSync(join(packageDir, 'dist', 'node_modules', 'a', 'bin.js')).mode & 0o111).not.toBe(0);
+   });
+ 
+   test('refuses to carry onto a package already there', () => {
+     const { packageDir, tree } = staged();
+     expect(() => { carryTree(packageDir, tree); }).toThrow(/dist\/node_modules\/(a|@s\/b) is already in the one package/u);
+   });
+ });
+@@ -180,58 +193,58 @@ describe('assertCarriedTree', () => {
+ describe('assertInstalledTree', () => {
+   function installed(api?: Record<string, unknown>): { install: string; tree: Map<string, FetchedEntry> } {
+     const { packageDir, tree } = staged(api);
+     const install = fresh();
+     mkdirSync(join(install, 'node_modules', '.bin'), { recursive: true });
+     writeFileSync(join(install, 'node_modules', '.package-lock.json'), '{}');
+     cpSync(packageDir, join(install, 'node_modules', 'one'), { recursive: true });
+     return { install, tree };
+   }
+ 
+-  const installedArgs = (api: Record<string, unknown>): [string, string, Map<string, FetchedEntry>, string] => {
++  const installedArgs = (api: Record<string, unknown>): [string, string, Map<string, FetchedEntry>, Workspace] => {
+     const { install, tree } = installed(api);
+-    return [install, 'one', tree, SCOPE];
++    return [install, 'one', tree, WORKSPACE];
+   };
+ 
+   test('passes an install that holds the one package and its tree, each dependency resolving to the carried copy', () => {
+     const { install, tree } = installed();
+-    expect(assertInstalledTree(install, 'one', tree, SCOPE)).toHaveLength(2);
++    expect(assertInstalledTree(install, 'one', tree, WORKSPACE)).toHaveLength(2);
+   });
+ 
+   test('refuses a package installed beside the one package, naming it', () => {
+     const { install, tree } = installed();
+     mkdirSync(join(install, 'node_modules', 'a'));
+-    expect(() => assertInstalledTree(install, 'one', tree, SCOPE)).toThrow(/holds a beside one/u);
++    expect(() => assertInstalledTree(install, 'one', tree, WORKSPACE)).toThrow(/holds a beside one/u);
+   });
+ 
+   test('refuses a carried package whose dependency resolves past the copy carried beside it', () => {
+     const { install, tree } = installed({ dependencies: { a: '1.0.0', zzz: '1.0.0' } });
+-    expect(() => assertInstalledTree(install, 'one', tree, SCOPE)).toThrow(new RegExp(`${SCOPE}api, carried in the one package, resolves zzz to undefined, not to the copy carried beside it`, 'u'));
++    expect(() => assertInstalledTree(install, 'one', tree, WORKSPACE)).toThrow(new RegExp(`${SCOPE}api, carried in the one package, resolves zzz to undefined, not to the copy carried beside it`, 'u'));
+   });
+ 
+   test('refuses a carried package whose own copy of a dependency shadows the tree\'s', () => {
+     const { install, tree } = installed();
+     const carried = join(install, 'node_modules', 'one', 'dist', 'node_modules');
+     cpSync(join(carried, 'a'), join(carried, `${SCOPE}api`, 'node_modules', 'a'), { recursive: true });
+-    expect(() => assertInstalledTree(install, 'one', tree, SCOPE)).toThrow(/node_modules directory/u);
++    expect(() => assertInstalledTree(install, 'one', tree, WORKSPACE)).toThrow(/node_modules directory/u);
+   });
+ 
+   // review: codex-1, gemini-11. A peer the package requires is part of what it runs.
+   test('refuses a required peer that is not carried, and passes an optional one that is not', () => {
+     expect(() => assertInstalledTree(...installedArgs({ dependencies: { a: '1.0.0' }, peerDependencies: { zzz: '1' } }))).toThrow(new RegExp(`${SCOPE}api requires the peer zzz, which the one package does not carry`, 'u'));
+     expect(assertInstalledTree(...installedArgs({ dependencies: { a: '1.0.0' }, peerDependencies: { zzz: '1' }, peerDependenciesMeta: { zzz: { optional: true } } }))).toHaveLength(2);
+   });
+ 
+   // review: codex-1. An optional dependency that is carried resolves to the carried copy like any other.
+   test('resolves a carried optional dependency, and passes an optional one that is not carried', () => {
+     expect(assertInstalledTree(...installedArgs({ optionalDependencies: { '@s/b': '2.0.0', zzz: '1.0.0' } }))).toHaveLength(2);
+   });
+ 
+   // review: gemini-1. Beside dist, the one package holds what the release put there and nothing an install added.
+   test('refuses anything at the one package\'s root beyond its manifest, its notices and its build', () => {
+     const { install, tree } = installed();
+     mkdirSync(join(install, 'node_modules', 'one', 'node_modules', 'x'), { recursive: true });
+-    expect(() => assertInstalledTree(install, 'one', tree, SCOPE)).toThrow(/one holds node_modules at its root/u);
++    expect(() => assertInstalledTree(install, 'one', tree, WORKSPACE)).toThrow(/one holds node_modules at its root/u);
+   });
+ });
+ 
+ // review: gemini-9. The tree is read for the dependencies the packed manifests name, not only the source ones.
+
+=== BUNDLE END === f7271f20852fb358bd10d89f7990fb19
