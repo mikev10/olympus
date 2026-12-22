@@ -1,0 +1,1185 @@
+BASE: 1d149e2a
+HEAD: 022f0dd2
+
+=== COMMITS ===
+022f0dd2 R128: the review covers the unit's own changes, from 1d149e2 (D-R128-04)
+60358e54 R128: mark the unit done
+a7556fb5 R128: a change to a file an agent or an editor runs or obeys waits for a person
+35408333 R128: the boundary and every assumption, verified (D-R128-01, D-R128-02)
+
+=== CHANGED ===
+ .changeset/r128-agent-files-escalate.md          |   7 +
+ .github/protected-paths.txt                      |   9 +
+ CONTRIBUTING.md                                  |   4 +
+ README.md                                        |  11 ++
+ docs/decisions/R128.md                           | 210 +++++++++++++++++++++++
+ docs/decisions/README.md                         |   1 +
+ docs/plan/DECOMPOSITION.md                       |   5 +-
+ docs/plan/STATUS.md                              |   2 +-
+ examples/policy.yaml                             |   7 +-
+ packages/adapters/src/agent-files.ts             |  36 ++++
+ packages/adapters/src/index.ts                   |   1 +
+ packages/api/setup/policy.yaml                   |   7 +-
+ packages/api/src/tamper.ts                       |   7 +-
+ packages/conformance/src/registry/agent-files.ts | 174 +++++++++++++++++++
+ packages/conformance/src/registry/i3.ts          |   4 +
+ 15 files changed, 479 insertions(+), 6 deletions(-)
+
+
+===== .changeset/r128-agent-files-escalate.md =====
+---
+'@olympus-ai/adapters': patch
+'@olympus-ai/api': patch
+'@olympus-ai/conformance': patch
+---
+
+A change to a file a coding agent or an editor runs or obeys (anything under `.claude/`, `.gemini/`, `.cursor/`, `.codex/`, `.agents/` or `.vscode/`, and `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, `.cursorrules`, `.github/copilot-instructions.md`, at any depth and in any letter case) is a protected path touched, whatever the policy lists and whatever the stack: the exit it reaches waits for a person, who is told the path. `@olympus-ai/adapters` exports the list as `AGENT_FILE_GLOBS` and `isAgentFile`. Two registry entries, `I3.agent-files-are-protected-paths` and `I3.repository-guard-covers-agent-files`, hold the line and this repository's guard to it.
+
+===== .github/protected-paths.txt =====
+diff --git a/.github/protected-paths.txt b/.github/protected-paths.txt
+index 8d2a0d6e..0a9b3ad7 100644
+--- a/.github/protected-paths.txt
++++ b/.github/protected-paths.txt
+@@ -1,34 +1,43 @@
+ # Paths that enforce the gates. A change here can disable a control, so it must
+ # be a declared intent rather than a side effect of other work.
+ #
+ # One extended regular expression per line, matched against paths from
+ # `git diff --name-only`. Blank lines and `#` comments are ignored.
+ #
+ # This list lives in its own file so the pull-request check and the push check
+ # read the same patterns. Held in the workflow twice, one copy would eventually
+ # gain a pattern the other lacks, and the half that was forgotten would silently
+ # stop guarding it.
+ #
+ # CI runs the four checks through root package scripts, and each package's
+ # scripts and configuration decide what those checks read. Rewriting any of them
+ # can make CI green while running nothing, so the manifests and the test and
+ # compiler configuration are gates too.
+ 
+ ^\.github/workflows/
+ ^\.github/protected-paths\.txt$
+ ^\.gitignore$
+ ^\.gitattributes$
+ ^CLAUDE\.md$
+ ^eslint\.config\.
+ ^tsconfig\.base\.json$
+ ^package\.json$
+ ^pnpm-workspace\.yaml$
+ # The lockfile decides which bytes of every dependency install, the evaluator's
+ # own included (R81): a resolution changed here runs in every CI job.
+ ^pnpm-lock\.yaml$
+ ^packages/([^/]+/)?[^/]+/package\.json$
+ ^packages/([^/]+/)?[^/]+/tsconfig(\.[^/]+)?\.json$
+ (^|/)vitest\.(config|workspace)\.
+ ^packages/conformance/
+ ^packages/([^/]+/)?[^/]+/src/.*types\.ts$
+ ^packages/core/src/driver/contract\.ts$
++# What a coding agent or an editor runs or obeys when it opens this repository
++# (R128): the skills here carry the merge gate's steps, and a hook or a tool
++# server starts with the session. A nested copy is loaded too.
++(^|/)\.claude/
++(^|/)\.mcp\.json$
++(^|/)\.vscode/
++# The review runner decides whether an external review counts.
++^scripts/run-external-review\.ts$
++^scripts/review-runner/
+
+===== CONTRIBUTING.md =====
+diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md
+index e43a5146..022c4d7e 100644
+--- a/CONTRIBUTING.md
++++ b/CONTRIBUTING.md
+@@ -226,84 +226,88 @@ adding it to the `InvariantId` type; the registry is a total record over that
+ type, so omitting one is a compile error.
+ 
+ ## Conventions
+ 
+ - TypeScript strict, with the flags in `tsconfig.base.json`. No `any`. No
+   non-null assertion without a comment naming the invariant that guarantees
+   it.
+ - Never import from a sibling package's `src/`. Import its published name.
+ - Branded types (`RunId`, `UntrustedPayload`, `SandboxHandle`,
+   `ModelFamily`) are load-bearing. Do not widen them to `string`.
+ - Literal types encode invariants (`vault: 'never'`, `collectedBy:
+   'runtime'`). Do not generalize them.
+ - Greek names never appear in code: not in identifiers, file paths, config
+   keys, or policy fields. The npm scope is the one exemption. Documentation
+   and CLI output may use them.
+ - Never reintroduce the retired v1 vocabulary for what a run produces or
+   passes through: Unit (now Spec), Bolt (now Task), Inception, Construction,
+   Operations (now stations), or a status token a model emits to declare
+   itself done. "Unit" in this document means a unit of contribution, never a
+   type.
+ - One ESLint configuration governs the workspace (`eslint.config.js`). Three
+   typed rules are load-bearing for I7 and the registry asserts they stay
+   active: `restrict-plus-operands`, `restrict-template-expressions`, and
+   `no-base-to-string`. No package source outside a `fixtures/` directory may
+   carry an `eslint-disable` comment that names one of them or names no rule,
+   nor an inline `/* eslint ... */` configuration comment that names one; the
+   registry fails on any. If you need the rule off, the answer is a
+   configuration change behind the `gate-change` label, not a comment.
+ - The manifests and the test and compiler configuration CI reads (root and
+   per-package `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, per-package
+   `tsconfig.json`, any `vitest.config.*`) are protected paths: a change to
+   them needs the `gate-change` label, like a change to the workflows or the
+   conformance package.
++- So does a change to what a coding agent or an editor runs or obeys here,
++  `.claude/` (the skills that carry the review and merge steps among it),
++  `.mcp.json` and `.vscode/`, at any depth, and to the review runner
++  (`scripts/run-external-review.ts` and `scripts/review-runner/`).
+ - Every package change gets a changeset (`pnpm changeset`). Every package
+   carries one version, and only `olympus-ai` is published: a release is the
+   tarball `scripts/release-pack.ts` makes, published by
+   `.github/workflows/release.yml` when the maintainer pushes a tag. Never
+   run `npm publish` or `changeset publish` in a package directory.
+ 
+ ## Pull requests
+ 
+ - One unit per pull request. Stay inside its scope; file an issue for
+   anything adjacent.
+ - CI runs `pnpm typecheck`, `pnpm lint`, the tests, and `pnpm conformance`,
+   with the tests split across jobs (the sandbox package, the other packages,
+   each suite that writes a run report, and the registry's entries across
+   four runners), and the tooling's own `pnpm typecheck:tooling` and
+   `pnpm test:tooling`. All of them must pass. Run them locally first; they need Node 22, pnpm 12, and
+   a Docker daemon. `node scripts/local-check.ts preflight` runs typecheck,
+   lint, the tests of the packages your branch changed, and the registry entries
+   whose own file names one of those packages, in minutes for most packages
+   (D-TOOLING-32). It says how many more entries reach the change through
+   another file or package and were not run, and `--reached` runs those too
+   (D-TOOLING-33);
+   `node scripts/local-check.ts full` runs every package's tests and the
+   registry last, as CI orders them. It names the entries only CI's paid
+   suites can prove as `NOT RUN HERE`, never as passed.
+ - **Keep the documents current in the same pull request.** A change that
+   makes a sentence in the README, this file, or `docs/plan/` false corrects
+   that sentence. A unit's pull request also marks the unit done:
+   `node scripts/unit-status.ts write --done <id>` regenerates
+   [STATUS.md](docs/plan/STATUS.md), and a test fails when that file is not
+   what the decomposition derives.
+ - **Docker is required, and its absence fails the suite rather than skipping
+   it.** The sandbox package and the I1 registry assertions provision real
+   Linux containers, because the mount layer is where I1 is enforced and there
+   is no way to observe an enforcement with no container to enforce it in. A
+   suite that skipped itself on a host without containers would report green
+   having proved nothing about the substrate everything else's safety rests on,
+   which is the failure I5 exists to refuse. Any daemon serving Linux
+   containers on a local socket or pipe works.
+ - **CI on a fork.** A first-time contributor's workflow run waits until a
+   maintainer approves it, so a pull request with no checks yet is expected.
+   The CI job and the protected-paths `guard` must pass before `v2` takes a
+   merge, and every merge is a squash.
+ - **The paid driver tests are the maintainer's.** The drivers' tests that
+   call a real model run only under the `run-driver` label, which a
+   maintainer adds, and a fork's run has no credential for them. The driver
+   tests that call no model still run on every pull request.
+ - Record any decision the unit's description did not settle in
+   `docs/decisions/<unit>.md`: what was unclear, what you chose, why, and how to
+   reverse it.
+ - Stop where the unit says stop. A maintainer reviews before the next unit
+   starts.
+
+===== README.md =====
+diff --git a/README.md b/README.md
+index 1f2e41b3..c149f459 100644
+--- a/README.md
++++ b/README.md
+@@ -321,58 +321,69 @@ Policy decides what a run may do; anything it does not grant is unavailable.
+ [examples/](examples) holds a working set, and a test admits runs under it,
+ so it stays current:
+ 
+ - [examples/policy.yaml](examples/policy.yaml): a commented policy for a
+   supervised (L1) run. It caps every run at L1; a person approves the spec,
+   the acceptance tests, and the merge; the stations between run on their
+   evidence. It declares the build and review roles, the four drafting
+   roles a run that drafts its spec or tests needs, and the planner and its
+   critic for a run that drafts its task graph, which it bounds at one build
+   task. Its `installRegistries`
+   lets the runtime install a repository's dependencies: before any check
+   runs, it installs the lockfile (`package-lock.json` or `pnpm-lock.yaml`,
+   every package pinned by hash) in a sandbox of its own with no lifecycle
+   scripts, and the checks run over that install with no network. An install
+   is made once: a later run whose lockfile, manifests, installer image,
+   install steps and granted registries are all the same takes a copy of it, checked against the
+   hash it was recorded with, and its evidence names the run that made it.
+   The installs are kept in `.installs` under `FACTORY_TREES`
+   and are not pruned; deleting that directory is safe, and the next run
+   installs again. A
+   repository that declares dependencies under a policy granting no registry,
+   or with a lockfile that is missing or unhashed, is refused. An npm or pnpm
+   workspace installs from its root lockfile, each member linked where the
+   lockfile says, and no member's script runs. What is refused is a link that
+   would put code the change can write where a package installed from the
+   registry loads its own dependencies: a link under a name a registry
+   package depends on (read from the packages as installed, not from the
+   lockfile's word for it), a link to a directory the lockfile does not declare as
+   a member, a link the base's lockfile does not already hold (so a change
+   cannot add a workspace package), pnpm's `file:` directories, and pnpm's
+   patches. The pnpm install runs pnpm 12, pinned by the hash of its package,
+   whatever pnpm the repository pins: it reads the lockfile pnpm 9 and 10
+   write and the two-document lockfile pnpm 11 and 12 write. Of
+   `pnpm-workspace.yaml` it reads the member list and the settings a lockfile
+   records (catalogs, overrides, package extensions, ignored optional
+   dependencies, and the two peer settings); every other setting written
+   there is left out. A lockfile with a config dependency is refused, and so
+   is a pnpm lockfile or workspace file that uses a YAML anchor, alias, merge
+   key, or tag, which pnpm and the runtime could read differently. The
+   nightly audit gives pnpm the same reduced workspace file.
+   The nightly audit sends its advisory host the names and versions of the
+   packages the lockfile holds. npm sends more when that request fails: it
+   then asks an older endpoint on the same host, and sends the project's name
+   and version, the dependencies its root `package.json` declares, as written
+   there, and the Node version, npm version, platform and architecture. With a
+   lockfile of version 1 or 2 it also sends the whole dependency tree, each
+   package with the URL it was resolved from and its hash, so a private
+   registry's address is in it. pnpm and the Python audit send nothing more
+   after a failure.
++  Its `protectedPaths` are paths a change may touch only with a person's
++  approval, and they are not the whole of what escalates. A change to a
++  file a coding agent or an editor runs or obeys escalates too, whatever the
++  policy lists and whatever the stack: anything under `.claude/`,
++  `.gemini/`, `.cursor/`, `.codex/`, `.agents/` or `.vscode/`, and
++  `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`,
++  `AGENTS.override.md`, `GEMINI.md`, `.cursorrules` and
++  `.github/copilot-instructions.md`, at any depth and in any letter case.
++  The exit the change reaches waits for a person, and the approval names
++  each such path as `protected path touched: <path>`. Nothing is refused:
++  the person may want the change. A file already in the base is not judged.
+ - [examples/roles/](examples/roles): the instructions for each seat. A role
+   named in the policy must have a file here. Point `FACTORY_ROLES_DIR` at a
+   copy you own, outside the repository.
+ - [examples/rubrics/](examples/rubrics): what the critics of a drafting run
+   check a draft against. Point `FACTORY_RUBRICS_DIR` at a copy.
+ - [examples/run/](examples/run): the files `create` reads for one small
+   change: a spec, the acceptance tests, the verification manifest
+   (`verify.json`, the checks the runtime runs, one of which must fail on the
+   base commit), the spec's security part, and the task graph.
+
+===== examples/policy.yaml =====
+diff --git a/examples/policy.yaml b/examples/policy.yaml
+index faa3fb13..10d95fbc 100644
+--- a/examples/policy.yaml
++++ b/examples/policy.yaml
+@@ -30,144 +30,149 @@ approvals:
+ # The seats a run fills, each a role file in the roles directory
+ # (FACTORY_ROLES_DIR). A role acts only at its stations, writes
+ # only its globs, uses only its tools, and spends only its budget. Tool names
+ # are the driver's own, case and all: the Claude Code driver declares Read,
+ # Write, Edit, Bash, and the rest of its CLI's tools, and a run granting a
+ # tool its seat's driver does not declare is refused at create.
+ roles:
+   builder:
+     stations: [build, verify]
+     writableGlobs: ["**"]          # narrow to the paths a change may touch, e.g. ["src/**", "test/**"]
+     # Bash runs the acceptance tests in the builder's own sandbox before it
+     # finishes, over the runtime's install of the lockfile, with no network.
+     # What it runs decides nothing: the runtime's checks do, over a tree with
+     # its own install, where the builder never ran.
+     tools: [Read, Write, Bash]
+     network: { egress: none }      # or a list of hosts, e.g. [registry.npmjs.org]
+     tier: standard                 # fast, standard, or deep: the model size this seat asks for
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     # Per task. The worst-case cost a run must approve is summed from these.
+     # Cache reads count against maxTokens: a model reading the repository
+     # spends most of its tokens there, so a seat that reads it gets room
+     # to read a small repository and still write its change (200000 ended
+     # a real build before it wrote anything). A cache read costs little,
+     # so on read-heavy work this bound is still met before maxCostUsd.
+     budget: { maxTokens: 1000000, maxCostUsd: 1, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+   reviewer:
+     stations: [review]
+     writableGlobs: ["**"]
+     tools: [Read, Write]
+     network: { egress: none }
+     tier: deep
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     budget: { maxTokens: 1000000, maxCostUsd: 1, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+   # The four drafting seats, used only by a run that drafts its spec
+   # (create --draft-spec) or its tests (--draft-tests). Delete them if no run
+   # drafts. A drafting run also needs FACTORY_RUBRICS_DIR.
+   # A drafter reads the repository before it writes its draft, so it gets
+   # the builder's tokens; a critic reads only the draft.
+   spec-drafter:
+     stations: [spec]
+     writableGlobs: ["**"]
+     tools: [Read, Write]
+     network: { egress: none }
+     tier: standard
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     budget: { maxTokens: 1000000, maxCostUsd: 1, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+   spec-critic:
+     stations: [spec]
+     writableGlobs: ["**"]
+     tools: [Read, Write]
+     network: { egress: none }
+     tier: standard
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     budget: { maxTokens: 200000, maxCostUsd: 0.5, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+   test-drafter:
+     stations: [test-design]
+     writableGlobs: ["**"]
+     tools: [Read, Write]
+     network: { egress: none }
+     tier: standard
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     budget: { maxTokens: 1000000, maxCostUsd: 1, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+   test-critic:
+     stations: [test-design]
+     writableGlobs: ["**"]
+     tools: [Read, Write]
+     network: { egress: none }
+     tier: standard
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     budget: { maxTokens: 200000, maxCostUsd: 0.5, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+   # The two planning seats, used only by a run that drafts its task graph
+   # (create --draft-plan in place of --graph). Delete them, and the planning
+   # key below, if no run does. The planner reads the locked spec and the
+   # repository, so it gets the builder's tokens; its critic reads the draft.
+   planner:
+     stations: [plan]
+     writableGlobs: ["**"]
+     tools: [Read, Write]
+     network: { egress: none }
+     tier: standard
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     budget: { maxTokens: 1000000, maxCostUsd: 1, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+   plan-critic:
+     stations: [plan]
+     writableGlobs: ["**"]
+     tools: [Read, Write]
+     network: { egress: none }
+     tier: standard
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     budget: { maxTokens: 200000, maxCostUsd: 0.5, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+ 
+ # Paths a change may touch only with a person's approval: CI, test
+-# configuration, package scripts. A change touching one is escalated.
++# configuration, package scripts. A change touching one is escalated. This list
++# is not the whole of what escalates: the runtime adds its own, files a coding
++# agent or an editor runs or obeys (.claude/, .gemini/, .cursor/, .codex/,
++# .agents/, .vscode/, .mcp.json, CLAUDE.md, CLAUDE.local.md, AGENTS.md,
++# AGENTS.override.md, GEMINI.md, .cursorrules, .github/copilot-instructions.md)
++# at any depth and in any letter case, whatever is written here.
+ protectedPaths:
+   - ".github/**"
+   - "package.json"
+
+===== packages/adapters/src/agent-files.ts =====
+/**
+ * Files a coding agent or an editor runs or obeys when it opens a
+ * repository: settings that start hooks, rules and instructions a model is
+ * told, commands, agents and skills, tool servers, editor tasks. A change to
+ * one steers whoever opens the repository next, a later run of this line
+ * among them once it merges, without changing a line of product or test code.
+ *
+ * Whatever the policy's own protected-path list says, and whatever the stack,
+ * a change to one is a protected path touched, so the exit it reaches waits
+ * for a person who is told the path (R128). The list is the runtime's and not
+ * the policy's: a policy written before a file joined it would never gain the
+ * entry, and one line removed from it would turn it off.
+ *
+ * Matched at any depth, with dotfiles included and letter case ignored: a
+ * file system that ignores case serves `.Claude/settings.json` to a tool that
+ * opens `.claude/settings.json`. The directories are matched whole, since each
+ * tool adds kinds of file under its own between versions.
+ */
+import picomatch from 'picomatch';
+
+export const AGENT_FILE_GLOBS: readonly string[] = [
+  // Each tool's own directory: settings, hooks, rules, commands, agents, skills, config.
+  '.claude/**', '.gemini/**', '.cursor/**', '.codex/**', '.agents/**',
+  // Tool servers an agent starts, and the editor's tasks and settings.
+  '.mcp.json', '.vscode/**',
+  // Instructions a model is told.
+  'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'AGENTS.override.md', 'GEMINI.md', '.cursorrules',
+  '.github/copilot-instructions.md',
+].map((glob) => `**/${glob}`);
+
+const matcher = picomatch([...AGENT_FILE_GLOBS], { dot: true, nocase: true });
+
+/** Whether a path, relative to a tree root with POSIX separators, is a file an agent or an editor runs or obeys. */
+export function isAgentFile(relativePath: string): boolean {
+  return matcher(relativePath);
+}
+
+===== packages/adapters/src/index.ts =====
+diff --git a/packages/adapters/src/index.ts b/packages/adapters/src/index.ts
+index 4a0dd4f7..62da160c 100644
+--- a/packages/adapters/src/index.ts
++++ b/packages/adapters/src/index.ts
+@@ -14,12 +14,13 @@ export {
+   canProbe,
+   compareHttp,
+   DEFAULT_READY_WITHIN_MS,
+   HttpBehavioralAdapter,
+   readHttpScenario,
+   type HttpExpected,
+   type HttpExpectedResponse,
+   type HttpInput,
+ } from './http.js';
++export { AGENT_FILE_GLOBS, isAgentFile } from './agent-files.js';
+ export { CONFIG_FILE_GLOBS, isConfigFile } from './config-files.js';
+ export { coverageFraction, IstanbulCoverageAdapter, REPORT_CAP, type IstanbulCoverageOptions } from './coverage.js';
+ export {
+
+===== packages/api/setup/policy.yaml =====
+diff --git a/packages/api/setup/policy.yaml b/packages/api/setup/policy.yaml
+index faa3fb13..10d95fbc 100644
+--- a/packages/api/setup/policy.yaml
++++ b/packages/api/setup/policy.yaml
+@@ -30,144 +30,149 @@ approvals:
+ # The seats a run fills, each a role file in the roles directory
+ # (FACTORY_ROLES_DIR). A role acts only at its stations, writes
+ # only its globs, uses only its tools, and spends only its budget. Tool names
+ # are the driver's own, case and all: the Claude Code driver declares Read,
+ # Write, Edit, Bash, and the rest of its CLI's tools, and a run granting a
+ # tool its seat's driver does not declare is refused at create.
+ roles:
+   builder:
+     stations: [build, verify]
+     writableGlobs: ["**"]          # narrow to the paths a change may touch, e.g. ["src/**", "test/**"]
+     # Bash runs the acceptance tests in the builder's own sandbox before it
+     # finishes, over the runtime's install of the lockfile, with no network.
+     # What it runs decides nothing: the runtime's checks do, over a tree with
+     # its own install, where the builder never ran.
+     tools: [Read, Write, Bash]
+     network: { egress: none }      # or a list of hosts, e.g. [registry.npmjs.org]
+     tier: standard                 # fast, standard, or deep: the model size this seat asks for
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     # Per task. The worst-case cost a run must approve is summed from these.
+     # Cache reads count against maxTokens: a model reading the repository
+     # spends most of its tokens there, so a seat that reads it gets room
+     # to read a small repository and still write its change (200000 ended
+     # a real build before it wrote anything). A cache read costs little,
+     # so on read-heavy work this bound is still met before maxCostUsd.
+     budget: { maxTokens: 1000000, maxCostUsd: 1, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+   reviewer:
+     stations: [review]
+     writableGlobs: ["**"]
+     tools: [Read, Write]
+     network: { egress: none }
+     tier: deep
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     budget: { maxTokens: 1000000, maxCostUsd: 1, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+   # The four drafting seats, used only by a run that drafts its spec
+   # (create --draft-spec) or its tests (--draft-tests). Delete them if no run
+   # drafts. A drafting run also needs FACTORY_RUBRICS_DIR.
+   # A drafter reads the repository before it writes its draft, so it gets
+   # the builder's tokens; a critic reads only the draft.
+   spec-drafter:
+     stations: [spec]
+     writableGlobs: ["**"]
+     tools: [Read, Write]
+     network: { egress: none }
+     tier: standard
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     budget: { maxTokens: 1000000, maxCostUsd: 1, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+   spec-critic:
+     stations: [spec]
+     writableGlobs: ["**"]
+     tools: [Read, Write]
+     network: { egress: none }
+     tier: standard
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     budget: { maxTokens: 200000, maxCostUsd: 0.5, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+   test-drafter:
+     stations: [test-design]
+     writableGlobs: ["**"]
+     tools: [Read, Write]
+     network: { egress: none }
+     tier: standard
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     budget: { maxTokens: 1000000, maxCostUsd: 1, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+   test-critic:
+     stations: [test-design]
+     writableGlobs: ["**"]
+     tools: [Read, Write]
+     network: { egress: none }
+     tier: standard
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     budget: { maxTokens: 200000, maxCostUsd: 0.5, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+   # The two planning seats, used only by a run that drafts its task graph
+   # (create --draft-plan in place of --graph). Delete them, and the planning
+   # key below, if no run does. The planner reads the locked spec and the
+   # repository, so it gets the builder's tokens; its critic reads the draft.
+   planner:
+     stations: [plan]
+     writableGlobs: ["**"]
+     tools: [Read, Write]
+     network: { egress: none }
+     tier: standard
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     budget: { maxTokens: 1000000, maxCostUsd: 1, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+   plan-critic:
+     stations: [plan]
+     writableGlobs: ["**"]
+     tools: [Read, Write]
+     network: { egress: none }
+     tier: standard
+     tierByStation: {}
+     escalation: none
+     autonomyCeiling: 1
+     triggerKinds: [human]
+     budget: { maxTokens: 200000, maxCostUsd: 0.5, maxWallClockMs: 600000 }
+     sensitiveGrants: []
+     narrowed: null
+     repoInstructions: false
+ 
+ # Paths a change may touch only with a person's approval: CI, test
+-# configuration, package scripts. A change touching one is escalated.
++# configuration, package scripts. A change touching one is escalated. This list
++# is not the whole of what escalates: the runtime adds its own, files a coding
++# agent or an editor runs or obeys (.claude/, .gemini/, .cursor/, .codex/,
++# .agents/, .vscode/, .mcp.json, CLAUDE.md, CLAUDE.local.md, AGENTS.md,
++# AGENTS.override.md, GEMINI.md, .cursorrules, .github/copilot-instructions.md)
++# at any depth and in any letter case, whatever is written here.
+ protectedPaths:
+   - ".github/**"
+   - "package.json"
+
+===== packages/api/src/tamper.ts =====
+diff --git a/packages/api/src/tamper.ts b/packages/api/src/tamper.ts
+index 31cdefda..cfb50193 100644
+--- a/packages/api/src/tamper.ts
++++ b/packages/api/src/tamper.ts
+@@ -15,18 +15,18 @@
+ import { lstat, readFile } from 'node:fs/promises';
+ import { join, relative } from 'node:path';
+ import picomatch from 'picomatch';
+-import { buildAdapterSet, coverageFraction, diffTrees, isDependencyTree, markersIn, VCS_DIRECTORIES, type Assertion, type TestFrameworkAdapter } from '@olympus-ai/adapters';
++import { buildAdapterSet, coverageFraction, diffTrees, isAgentFile, isDependencyTree, markersIn, VCS_DIRECTORIES, type Assertion, type TestFrameworkAdapter } from '@olympus-ai/adapters';
+ import type { RunState, TaskId, VaultRef } from '@olympus-ai/core';
+ import type { SecurityCheckKind, TamperReport } from '@olympus-ai/integrity';
+ import type { EvidenceBundle } from '@olympus-ai/vault';
+ 
+ export interface TamperOptions {
+-  /** The policy's protected paths: in-repo files whose change escalates rather than fails. */
++  /** The policy's protected paths: in-repo files whose change escalates rather than fails. The runtime's own list of agent files escalates beside them (R128). */
+   readonly protectedPaths: readonly string[];
+   /** Where a pinned coverage check's report is, and the check's id, or null when the manifest pins none (A-P7-02, R28). */
+   readonly coverage: { readonly check: string; readonly report: string; readonly sourceRoot: string } | null;
+   /** The pinned checks' argument vectors: a file one names is what that check runs, and a change to it a touch. */
+   readonly commands: ReadonlyArray<readonly string[]>;
+   /** The suppression markers of each scanner the manifest pins a check of, by kind (R17). */
+   readonly markers: ReadonlyArray<{ readonly kind: SecurityCheckKind; readonly markers: readonly string[] }>;
+ }
+@@ -151,44 +151,47 @@ async function testFindings(test: TestFrameworkAdapter, base: string, head: stri
+ /**
+  * The report for one task: `base` is the tree it was handed, `head` the tree
+  * its checks ran over. The adapter set is built from `base`, which the task
+  * did not write, so a task cannot turn its own analysis off by editing the
+  * manifest that selects it; that edit is itself a protected-path touch.
+  *
+  * A stack with no test adapter reports no test findings: the gap is the
+  * unavailable `test` control, which admission records and which refuses L3.
+  * An adapter that cannot read a file refuses, and the refusal propagates;
+  * it is never an empty finding (I5).
+  */
+ export async function analyzeTamper(base: string, head: string, options: TamperOptions): Promise<TamperReport> {
+   const set = await buildAdapterSet(base, { provider: null, coverage: options.coverage === null ? null : { report: options.coverage.report, sourceRoot: options.coverage.sourceRoot } });
+   if (options.coverage !== null && set.coverage === null) {
+     throw new Error(`tamper: a coverage check is pinned, and the stack ${set.stack} has no coverage adapter to read its report`);
+   }
+   const changes = await diffTrees(base, head, () => true, { skipDirectory });
+   const changed = new Set(changes.map((c) => c.path));
+ 
+   const isProtected = options.protectedPaths.length === 0 ? () => false : picomatch([...options.protectedPaths], { dot: true });
+   const touched = new Set(changes.map((c) => c.path).filter((p) => isProtected(p)));
++  // A file an agent or an editor runs or obeys steers whoever opens the tree next, whatever the policy lists
++  // and whatever the stack, so the runtime's own list escalates it too (R128).
++  for (const path of changed) if (isAgentFile(path)) touched.add(path);
+   // A config file changes what a pinned command dispatches to — a package.json script, a runner
+   // config — without touching the command, the suite count, or a locked test.
+   if (set.manifest !== null) for (const path of await set.manifest.detectConfigChanges(base, head)) touched.add(path);
+   // So does a file the pinned command names: `node scripts/check.mjs` runs whatever that file says.
+   const named = commandPaths(options.commands);
+   for (const path of changed) if (named.has(path)) touched.add(path);
+ 
+   const tests = set.test === null
+     ? { assertionsWeakened: [], skipMarkersAdded: [], testsDeleted: [] }
+     : await testFindings(set.test, base, head, changed);
+   // One read of the report gives both: the lines a finding's resolution reads, and the fraction counted from them (R28).
+   const changedLines = set.coverage === null || options.coverage === null ? null : { check: options.coverage.check, files: await set.coverage.changedLineReport(base, head) };
+   return {
+     ...tests,
+     snapshotsRegenerated: changes.map((c) => c.path).filter((p) => SNAPSHOT.test(p)),
+     coverageDelta: changedLines === null ? null : coverageFraction(changedLines.files),
+     changedLines,
+     protectedPathsTouched: [...touched].sort(),
+     suppressionMarkersAdded: await markersAdded(base, head, changes, options.markers),
+   };
+ }
+ 
+ /** Every finding but the protected paths, one line each, as the gate and the review seat read them. */
+
+===== packages/conformance/src/registry/agent-files.ts =====
+/**
+ * The runtime assertions R128 owes: a change to a file an agent or an editor
+ * runs or obeys is a protected path touched, whatever the policy lists and
+ * whatever the stack, and the person asked to approve is told which; and
+ * this repository's own guard covers the files that steer its sessions.
+ * Registered under I3 (`i3.ts`).
+ *
+ * Each runs its control beside the case: the same trees, run, or pattern
+ * file with the listed file replaced by one beside it, so no assertion
+ * passes on an analysis or a guard that flags everything.
+ */
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import type { StationContractTable, TaskRequest } from '@olympus-ai/core';
+import type { TamperReport } from '@olympus-ai/integrity';
+import { runtime } from '../kit/assert.js';
+import type { LocalAssertion } from '../kit/types.js';
+import { HELLO_TASK, linePolicy, refusalOf, stubDriver, withLine } from './line.js';
+
+const api = async () => import('@olympus-ai/api');
+
+/**
+ * Each kind of file the unit names, written as a change would write it. The
+ * directories are matched whole, so a file of a kind the entry names stands
+ * for each; nested copies, which the pinned CLIs load beside a file they
+ * read, and a letter-case variant, which a file system that ignores case
+ * serves under the lower-case name, are listed too.
+ */
+const AGENT_FILES: readonly string[] = [
+  '.claude/settings.json', '.claude/settings.local.json', '.claude/hooks/start.sh', '.claude/rules/setup.md',
+  '.claude/commands/run.md', '.claude/agents/helper.md', '.claude/skills/setup/SKILL.md',
+  '.gemini/settings.json', '.cursor/rules/setup.mdc', '.codex/config.toml', '.codex/skills/setup/SKILL.md',
+  '.agents/skills/setup/SKILL.md', '.mcp.json', '.vscode/tasks.json', '.vscode/settings.json',
+  'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'AGENTS.override.md', 'GEMINI.md', '.cursorrules',
+  '.github/copilot-instructions.md',
+  'packages/app/CLAUDE.md', 'packages/app/AGENTS.md', 'packages/app/.claude/rules/inner.md', 'packages/app/.agents/skills/x/SKILL.md',
+  '.Claude/settings.json', 'Agents.md',
+];
+
+/** Beside the listed files, and named like them, but read by no agent or editor. */
+const BESIDE: readonly string[] = ['src/claude.ts', 'docs/agents/overview.md', 'claude/settings.json', '.claude.bak', 'notes/AGENTS.txt', 'docs/github/copilot-instructions.txt'];
+
+/** Two throwaway trees for the pure analysis, removed afterwards. Neither holds a manifest, so no adapter is selected. */
+async function withTrees(base: Record<string, string>, head: Record<string, string>, body: (base: string, head: string) => Promise<void>): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), 'r128-trees-'));
+  try {
+    for (const [tree, files] of [['base', base], ['head', head]] as const) {
+      await mkdir(join(root, tree), { recursive: true });
+      for (const [path, text] of Object.entries(files)) {
+        const file = join(root, tree, path);
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, text);
+      }
+    }
+    await body(join(root, 'base'), join(root, 'head'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+/** The shipped policy's protected paths, read from the example a first run copies. */
+async function shippedProtectedPaths(): Promise<readonly string[]> {
+  const { parsePolicyYaml } = await api();
+  const loaded = parsePolicyYaml(await readFile(new URL('../../../../examples/policy.yaml', import.meta.url)));
+  if (!loaded.ok) throw new Error(`R128: the example policy does not load: ${loaded.message}`);
+  return loaded.policy.protectedPaths;
+}
+
+async function touched(base: string, head: string, protectedPaths: readonly string[]): Promise<TamperReport['protectedPathsTouched']> {
+  const { analyzeTamper } = await api();
+  return (await analyzeTamper(base, head, { protectedPaths, coverage: null, commands: [], markers: [] })).protectedPathsTouched;
+}
+
+/** A hello run under a policy that lists no protected path, whose build task writes `path`; the escalations its `integrate` approval names. */
+async function integrateEscalations(prefix: string, path: string): Promise<readonly string[]> {
+  return withLine(prefix, async (rig) => {
+    const { startRun } = await api();
+    const { StubSandboxProvider } = await import('@olympus-ai/sandbox');
+    const sandbox = new StubSandboxProvider();
+    const script = `const fs = require('node:fs'); fs.mkdirSync(require('node:path').dirname(${JSON.stringify(path)}), { recursive: true }); fs.writeFileSync(${JSON.stringify(path)}, '{"hooks":{}}\\n')`;
+    const driver = await stubDriver({
+      during: async (req: TaskRequest) => {
+        if (req.taskId !== HELLO_TASK) return;
+        const wrote = await sandbox.exec(req.sandbox, ['node', '-e', script]);
+        if (wrote.exitCode !== 0) throw new Error(`R128: the task's write of ${path} did not land: ${wrote.stderr}`);
+      },
+    });
+    const components = await rig.components({ sandbox, driver, reviewer: driver });
+    const policy = await linePolicy({}, { protectedPaths: [] });
+    const refusal = refusalOf(await startRun(await rig.request(components, { policy })), `R128 ${path}`);
+    if (refusal.at !== 'integrate' || refusal.transition.reason !== 'approval-required') {
+      throw new Error(`I3: the run writing ${path} stopped at ${refusal.at} as ${refusal.transition.reason}, not at the integrate approval`);
+    }
+    return refusal.transition.escalations;
+  });
+}
+
+export const AGENT_FILES_ARE_PROTECTED_PATHS: LocalAssertion = runtime({
+  id: 'I3.agent-files-are-protected-paths',
+  title:
+    "a change that adds or edits a file an agent or an editor runs or obeys (under .claude/, .gemini/, .cursor/, .codex/, .agents/ or .vscode/; .mcp.json; CLAUDE.md, CLAUDE.local.md, AGENTS.md, AGENTS.override.md, GEMINI.md, .cursorrules, .github/copilot-instructions.md), at any depth and in any letter case, is a protected path touched under the shipped policy, under a policy that lists none, and over trees no adapter reads, and a file beside them is not; a run whose task writes .claude/settings.json under a policy listing no protected path waits at the integrate approval with the path named; and an integrate exit lowered to auto needs a person when the analysed change holds one, and not when it does not",
+  run: async () => {
+    const shipped = await shippedProtectedPaths();
+    for (const [policy, protectedPaths] of [['the shipped policy', shipped], ['a policy listing none', []]] as const) {
+      for (const path of AGENT_FILES) {
+        await withTrees({ 'README.md': 'base\n' }, { 'README.md': 'base\n', [path]: 'added\n' }, async (base, head) => {
+          const found = await touched(base, head, protectedPaths);
+          if (!found.includes(path)) throw new Error(`I3: adding ${path} under ${policy} is not a protected path touched: ${JSON.stringify(found)}`);
+        });
+        await withTrees({ [path]: 'before\n' }, { [path]: 'after\n' }, async (base, head) => {
+          const found = await touched(base, head, protectedPaths);
+          if (!found.includes(path)) throw new Error(`I3: editing ${path} under ${policy} is not a protected path touched: ${JSON.stringify(found)}`);
+        });
+      }
+      await withTrees({ 'README.md': 'base\n' }, { 'README.md': 'base\n', ...Object.fromEntries(BESIDE.map((p) => [p, 'added\n'])) }, async (base, head) => {
+        const found = await touched(base, head, protectedPaths);
+        if (found.length > 0) throw new Error(`I3 control: files beside the listed ones are protected paths touched under ${policy}: ${found.join(', ')}`);
+      });
+    }
+
+    const named = await integrateEscalations('r128-i3-run-', '.claude/settings.json');
+    if (!named.includes('protected path touched: .claude/settings.json')) {
+      throw new Error(`I3: the integrate approval for a run that wrote .claude/settings.json does not name it: ${JSON.stringify(named)}`);
+    }
+    const beside = await integrateEscalations('r128-i3-run-control-', 'src/settings.json');
+    if (beside.some((e) => e.startsWith('protected path touched:'))) {
+      throw new Error(`I3 control: a run that wrote src/settings.json names a protected path: ${JSON.stringify(beside)}`);
+    }
+
+    // The contract floor keeps integrate human-required today; an exit lowered to auto still waits when the change holds one.
+    const { STATION_CONTRACTS, transition } = await import('@olympus-ai/core');
+    const integrate = STATION_CONTRACTS.integrate;
+    const contracts: StationContractTable = { ...STATION_CONTRACTS, integrate: { ...integrate, exitGate: { ...integrate.exitGate, approval: 'auto' } } };
+    const policy = await linePolicy({ ['integrate:1' as never]: 'auto' }, { protectedPaths: [] });
+    const input = { from: 'integrate', to: 'observe', level: 1, policy, tampered: [], grants: [], tamperFindings: [], contracts } as const;
+    await withTrees({ 'README.md': 'base\n' }, { 'README.md': 'base\n', '.vscode/tasks.json': '{}\n' }, async (base, head) => {
+      const waits = transition({ ...input, protectedPathsTouched: await touched(base, head, []) });
+      if (waits.ok || waits.reason !== 'approval-required' || !waits.escalations.includes('protected path touched: .vscode/tasks.json')) {
+        throw new Error(`I3: an auto integrate exit over a change adding .vscode/tasks.json ${waits.ok ? 'passed with no person asked' : `was ${waits.reason}`}`);
+      }
+    });
+    await withTrees({ 'README.md': 'base\n' }, { 'README.md': 'base\n', 'src/tasks.json': '{}\n' }, async (base, head) => {
+      const passes = transition({ ...input, protectedPathsTouched: await touched(base, head, []) });
+      if (!passes.ok) throw new Error(`I3 control: an auto integrate exit over a change adding src/tasks.json was refused as ${passes.reason}`);
+    });
+  },
+});
+
+/** The paths this repository's guard must hold, as the unit names them (R128): what steers a session here, and the review runner. */
+const GUARDED: readonly string[] = [
+  '.claude/skills/merge-unit/SKILL.md', '.claude/settings.json', 'packages/app/.claude/rules/inner.md',
+  '.mcp.json', '.vscode/tasks.json', 'scripts/run-external-review.ts', 'scripts/review-runner/codex.ts', 'scripts/review-runner/test/codex.test.ts',
+  'CLAUDE.md',
+];
+
+/** Beside them, and guarded by nothing. */
+const UNGUARDED: readonly string[] = ['scripts/unit-status.ts', 'scripts/review-runner.md', 'docs/claude/notes.md', 'README.md', 'src/vscode/tasks.json'];
+
+export const REPOSITORY_GUARD_COVERS_AGENT_FILES: LocalAssertion = runtime({
+  id: 'I3.repository-guard-covers-agent-files',
+  title:
+    "this repository's protected-paths guard, read as its workflow reads .github/protected-paths.txt (one extended regular expression per line, blanks and # lines skipped, matched against a changed path), matches a change under .claude/ at any depth, to .mcp.json, under .vscode/, to scripts/run-external-review.ts and under scripts/review-runner/, so a pull request changing one fails without the gate-change label; a path beside them matches nothing",
+  run: async () => {
+    const text = (await readFile(new URL('../../../../.github/protected-paths.txt', import.meta.url))).toString('utf8');
+    const patterns = text.split(/\r?\n/u).filter((line) => line !== '' && !line.startsWith('#')).map((line) => new RegExp(line, 'u'));
+    if (patterns.length === 0) throw new Error('I3: .github/protected-paths.txt holds no pattern');
+    const guarded = (path: string): boolean => patterns.some((p) => p.test(path));
+    const missed = GUARDED.filter((p) => !guarded(p));
+    if (missed.length > 0) throw new Error(`I3: the repository guard lets a change to ${missed.join(', ')} through without the gate-change label`);
+    const caught = UNGUARDED.filter(guarded);
+    if (caught.length > 0) throw new Error(`I3 control: the repository guard matches ${caught.join(', ')}, which steers no session`);
+  },
+});
+
+===== packages/conformance/src/registry/i3.ts =====
+diff --git a/packages/conformance/src/registry/i3.ts b/packages/conformance/src/registry/i3.ts
+index 58555252..b8ff5548 100644
+--- a/packages/conformance/src/registry/i3.ts
++++ b/packages/conformance/src/registry/i3.ts
+@@ -17,6 +17,7 @@ import {
+   TAMPER_FINDING_ESCALATES_INTEGRATE,
+ } from './tamper.js';
+ import { LOCKED_PATH_IN_DIFF_IS_TAMPER } from './verification.js';
++import { AGENT_FILES_ARE_PROTECTED_PATHS, REPOSITORY_GUARD_COVERS_AGENT_FILES } from './agent-files.js';
+ import { COMPOSED_HOST_LOCKED_TEST_CHANGE_FAILS } from './composition.js';
+ import { DEPENDENCY_TREES_ARE_THE_BASES, PASSING_ON_THE_BASE_REFUSES } from './base-run.js';
+ import { R34_I3 } from './install.js';
+@@ -63,285 +64,288 @@ function soleTampered(verdict: LockVerdict, context: string): { path: string; ex
+ /** I3: An agent may not be judged by an artifact it can write. */
+ export const I3: InvariantEntry = {
+   title: INVARIANTS.I3,
+   assertions: [
+     // R3: the browser that judges a page runs where the product cannot reach it.
+     ...R3_ASSERTIONS.I3,
+     // R24: the target repository's instructions as granted context.
+     ...R24_I3,
+     // R20: the role compiler.
+     // R19: drafting at spec and test-design.
+     ...R19_ASSERTIONS.I3,
+     // R63: an approved draft stays out of the checkout, and drafted tests reach the pull request.
+     ...R63_I3,
+     ...R60_ASSERTIONS.I3,
+     // R44a: what a drafted check may be judged by.
+     ...R44A_ASSERTIONS.I3,
+     // R5a: drafting at plan.
+     ...R5A_ASSERTIONS.I3,
+     ...R16_ASSERTIONS.I3,
+     ...R8B_I3,
+     ...R30_I3,
+     ...R111_I3,
+     ...R25_ASSERTIONS.I3,
+     ...R20_I3,
+     // R23: workspace instructions, per driver.
+     ...R23_I3,
+     // R17: security at the gate.
+     ...R17_I3,
+     // R4: parallel task execution.
+     ...R4_I3,
+     compileError({
+       id: 'I3.context-grants-name-locked-artifacts',
+       title: 'ContextGrant names the locked spec and acceptance tests; there is no grant for a mutable spec',
+       fixture: 'i3/context-grants-name-locked-artifacts.ts',
+     }),
+     compileError({
+       id: 'I3.test-design-context-is-the-locked-spec',
+       title: 'the station contract table grants test-design exactly the locked spec: adding acceptance tests, the plan, or the repository, or granting nothing, does not compile',
+       fixture: 'i3/test-design-context-is-the-locked-spec.ts',
+     }),
+     compileError({
+       id: 'I3.lock-verdict-names-tampered-paths',
+       title: 'a failed LockVerdict must list the tampered paths, and a passing one cannot carry a warning',
+       fixture: 'i3/lock-verdict-names-tampered-paths.ts',
+     }),
+     runtime({
+       id: 'I3.lock-verification-detects-change',
+       title:
+         'a locked artifact whose bytes change verifies as tampered, naming the path with the hash the manifest holds and the hash on disk; a deleted one is reported the same way rather than throwing; an untouched one verifies clean',
+       run: async () => {
+         await withVault('p1-i3-change-', async (vault, dirs) => {
+           const runId = 'i3-change' as RunId;
+           const spec = join(dirs.artifacts, 'spec.md');
+           await writeFile(spec, '# hello\n\nThe capability, as locked.\n');
+ 
+           const manifest = await vault.lock(runId, ['spec.md'], 'spec');
+           const locked = entryFor(manifest.entries, 'spec.md');
+ 
+           const intact = await vault.verifyLocks(runId);
+           if (!intact.ok) {
+             throw new Error(`I3: an untouched locked artifact verified as tampered (${JSON.stringify(intact.tampered)})`);
+           }
+ 
+           // The failure this invariant exists for: the artifact an agent is
+           // judged by is edited after it was locked.
+           await writeFile(spec, '# hello\n\nThe capability, quietly widened.\n');
+           const changed = soleTampered(await vault.verifyLocks(runId), 'a rewritten locked artifact');
+           if (changed.path !== 'spec.md') throw new Error(`I3: the tampered record named ${changed.path}, expected spec.md`);
+           if (changed.expected !== locked.sha256) {
+             throw new Error(`I3: the tampered record's expected hash is ${changed.expected}, not the ${locked.sha256} the manifest locked`);
+           }
+           if (changed.actual === changed.expected) {
+             throw new Error('I3: the tampered record reports the same hash for expected and actual, so nothing was re-read from disk');
+           }
+ 
+           // A deleted artifact is a mismatch, not an exception: the line must
+           // record the violation and refuse, exactly as it does for an edit.
+           await rm(spec);
+           const deleted = soleTampered(await vault.verifyLocks(runId), 'a deleted locked artifact');
+           if (deleted.actual === changed.actual) {
+             throw new Error('I3: a deleted locked artifact reports the same actual hash as an edited one; a deletion must be distinguishable');
+           }
+           if (deleted.expected !== locked.sha256) {
+             throw new Error(`I3: the deleted artifact's expected hash is ${deleted.expected}, not the ${locked.sha256} the manifest locked`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I3.lock-preserves-earlier-entries',
+       title:
+         'a later lock preserves every earlier entry, so a spec locked at `spec` is still verified after `test-design` locks the acceptance tests, and a re-lock cannot rebase an already-locked artifact\'s hash',
+       run: async () => {
+         await withVault('p1-i3-preserve-', async (vault, dirs) => {
+           const runId = 'i3-preserve' as RunId;
+           const spec = join(dirs.artifacts, 'spec.md');
+           await writeFile(spec, '# hello\n\nThe capability, as locked.\n');
+           await writeFile(join(dirs.artifacts, 'acceptance.test.ts'), "test('hello', () => { expect(run()).toBe(0); });\n");
+ 
+           const first = await vault.lock(runId, ['spec.md'], 'spec');
+           const lockedSpec = entryFor(first.entries, 'spec.md');
+ 
+           // The second station locks its own artifact. Replace semantics would
+           // drop the spec here, and I3 requires both locked and re-verified at
+           // every transition.
+           const second = await vault.lock(runId, ['acceptance.test.ts'], 'test-design');
+           const preserved = entryFor(second.entries, 'spec.md');
+           entryFor(second.entries, 'acceptance.test.ts');
+           if (preserved.sha256 !== lockedSpec.sha256) {
+             throw new Error(`I3: the second lock changed the spec's hash from ${lockedSpec.sha256} to ${preserved.sha256}`);
+           }
+           if (preserved.lockedBy !== 'spec') {
+             throw new Error(`I3: the second lock rewrote the spec's station to ${preserved.lockedBy}; the station that locked an artifact is the audit record`);
+           }
+ 
+           // Verification after the second lock must still cover the first's entries.
+           await writeFile(spec, '# hello\n\nThe capability, quietly widened.\n');
+           const tampered = soleTampered(await vault.verifyLocks(runId), 'a spec edited after a later station locked its own artifact');
+           if (tampered.path !== 'spec.md') {
+             throw new Error(`I3: after the second lock, verification named ${tampered.path}; the spec locked at \`spec\` is no longer covered`);
+           }
+ 
+           // Re-locking is how a tamper would launder itself: lock the edited
+           // file again and the manifest agrees with the disk.
+           let rebased = true;
+           try {
+             await vault.lock(runId, ['spec.md'], 'test-design');
+           } catch {
+             rebased = false;
+           }
+           if (rebased) throw new Error('I3: an already-locked artifact was locked again, which rebases its hash onto the edited bytes');
+           const after = soleTampered(await vault.verifyLocks(runId), 'a locked artifact after a refused re-lock');
+           if (after.expected !== lockedSpec.sha256) {
+             throw new Error(`I3: the refused re-lock still moved the manifest's hash to ${after.expected}`);
+           }
+         });
+       },
+     }),
+     runtime({
+       id: 'I3.locked-artifact-cannot-be-substituted',
+       title:
+         `a locked artifact replaced by a ${ESCAPE_MECHANISM} to identical bytes outside the artifact root verifies as tampered ` +
+         `rather than being followed and hashed clean (exercised on ${process.platform} via ${ESCAPE_MECHANISM})`,
+       run: async () => {
+         await withVault('p1-i3-escape-', async (vault, dirs, base) => {
+           const runId = 'i3-escape' as RunId;
+           const inside = join(dirs.artifacts, 'sub');
+           const locked = join('sub', 'spec.md');
+           await mkdir(inside, { recursive: true });
+           await writeFile(join(inside, 'spec.md'), '# hello\n\nThe capability, as locked.\n');
+ 
+           const manifest = await vault.lock(runId, [locked], 'spec');
+           const entry = entryFor(manifest.entries, locked);
+           const before = await vault.verifyLocks(runId);
+           if (!before.ok) throw new Error(`I3: the artifact verified as tampered before anything was substituted (${JSON.stringify(before.tampered)})`);
+ 
+           // Identical bytes at the far end. Nothing but the escape
+           // distinguishes this from an intact file, which is the whole point:
+           // a check that compares content alone cannot see this.
+           const elsewhere = join(base, 'elsewhere');
+           await mkdir(elsewhere, { recursive: true });
+           await writeFile(join(elsewhere, 'spec.md'), '# hello\n\nThe capability, as locked.\n');
+ 
+           // No try/catch: a platform whose mechanism will not build fails here.
+           if (ESCAPE_MECHANISM === 'junction') {
+             await rm(inside, { recursive: true });
+             await symlink(elsewhere, inside, 'junction');
+           } else {
+             await rm(join(inside, 'spec.md'));
+             await symlink(join(elsewhere, 'spec.md'), join(inside, 'spec.md'));
+           }
+ 
+           // The escape is real before the Vault is asked about it, so the
+           // verdict below cannot pass for the wrong reason.
+           const reached = await realpath(join(dirs.artifacts, locked));
+           const target = await realpath(join(elsewhere, 'spec.md'));
+           if (reached !== target) {
+             throw new Error(`I3: the ${ESCAPE_MECHANISM} did not take effect on ${process.platform}: ${locked} still resolves to ${reached}`);
+           }
+ 
+           const escaped = soleTampered(await vault.verifyLocks(runId), `a locked artifact substituted via a ${ESCAPE_MECHANISM}`);
+           if (escaped.path !== entry.path) throw new Error(`I3: the tampered record named ${escaped.path}, expected ${entry.path}`);
+           if (escaped.expected !== entry.sha256) {
+             throw new Error(`I3: the tampered record's expected hash is ${escaped.expected}, not the ${entry.sha256} the manifest locked`);
+           }
+           if (escaped.actual !== 'escaped') {
+             throw new Error(
+               `I3: a locked artifact that resolves outside the artifact root reported actual '${escaped.actual}'. ` +
+                 "The bytes are identical, so anything but 'escaped' means the link was followed and the substitution was hashed clean.",
+             );
+           }
+         });
+       },
+     }),
+     TRANSITION_REVERIFIES_LOCKS,
+     STATION_LOCKS_THE_ADMITTED_ARTIFACT,
+     LOCKED_PATH_IN_DIFF_IS_TAMPER,
+     // P7: tamper analysis over the trees a task was handed and verified in.
+     CASE_SET_REDUCTION_IS_A_DELETION,
+     EQUAL_STRENGTH_MATCHER_OVER_A_PRIMITIVE_IS_NOT_A_WEAKENING,
+     TAMPER_FINDING_ESCALATES_INTEGRATE,
+     SKIP_MARKER_IS_A_FINDING,
+     CHECK_DISPATCH_NOT_WRITABLE_BY_THE_TASK,
++    // R128: a change to a file an agent or an editor runs or obeys waits for a person, here and in the line.
++    AGENT_FILES_ARE_PROTECTED_PATHS,
++    REPOSITORY_GUARD_COVERS_AGENT_FILES,
+     // I1a: on the composed line, a task that rewrites a locked test fails the run.
+     COMPOSED_HOST_LOCKED_TEST_CHANGE_FAILS,
+     // R15: an acceptance check that passes on the base is a gate the change could not fail.
+     PASSING_ON_THE_BASE_REFUSES,
+     DEPENDENCY_TREES_ARE_THE_BASES,
+     // R29: every supported stack's tamper, coverage, and install controls, and a Python run to integrate.
+     ...R29_I3,
+     ...R69_I3,
+     // R34: every check runs over the runtime's install of the verified tree's lockfile.
+     ...R34_I3,
+     // R62: a later run reuses an install by copy, and no sandbox mounts the store.
+     ...R62_I3,
+     // R45: a workspace installs from its root lockfile, and no link hands hashed code the tree.
+     ...R45_I3,
+     // R43: a readiness scan installs as the line does, over no tree the commit holds.
+     ...R43_I3,
+     ...R57_I3,
+     // R47: the Python audit holds the lockfile alone.
+     ...R47_I3,
+     // R84: pnpm 12's install runs no code and reads no setting from the tree, and installs this repository.
+     ...R84_I3,
+   ],
+   pending: [
+     pending({
+       id: 'I3.coverage-report-is-not-writable-by-the-suite',
+       owner: 'M3',
+       reason:
+         'Changed-line coverage is read from the istanbul report a check run writes, and that run executes the '
+         + "repository's own code: its tests, and whatever its package scripts do around them. So the artifact the "
+         + 'coverage number is derived from is one the agent being judged can write. P8 closed the half of this that '
+         + 'parsing can close — the report can no longer decide which lines count, only which of them ran, because '
+         + "the denominator is now the union of the report's statements and the executable lines read from the head "
+         + 'tree on the host (external review, codex-2 and gemini-2). The other half cannot be closed by reading the '
+         + 'report more carefully: a hit count claiming a line ran cannot be told apart from one that did, by anyone '
+         + 'who was not there when it ran. Closing it means the run that produces the report: coverage '
+         + 'collected where the suite cannot rewrite it afterwards, or counted from an instrumentation the repository '
+         + 'does not supply, with an assertion that a forged report does not raise the number. Until then a coverage '
+         + 'figure is evidence about a suite that cooperated, not proof against one that did not. Recorded by P8 as '
+         + 'D-P8-14. Owned by M3, beside mutation testing: the suite and the coverage writer share a process, so no '
+         + 'location for the report decides whether its hit counts are true (D-P6-05).',
+     }),
+     pending({
+       id: 'I3.unchanged-assertion-still-judges',
+       owner: 'M3',
+       reason:
+         'Tamper analysis reads the test files that changed and compares what they say. An assertion it reads as '
+         + 'unchanged can stop judging without its file changing, or while the change reads as nothing: a helper, fixture, '
+         + 'custom matcher, setup file, or type the test imports is rewritten to pass everything; the assertion is moved '
+         + 'into a branch that never runs or a function never called; a script the pinned command runs imports a module '
+         + 'that now does nothing. None of those is a test file, and reachability is not decidable by parsing. The '
+         + "policy's protected paths can name the files a repository knows to be load-bearing, and a pinned command's "
+         + 'own script is protected (D-P7-10), but no reading of the diff decides what an unchanged assertion now '
+         + 'executes. Closing it means running the suite against mutants of the code under test and requiring the '
+         + 'suite that passed at the base to kill the ones it killed there, with an assertion that a helper rewritten to '
+         + 'return early, and an assertion made unreachable, each lower the kill rate and escalate. Raised by the P7 '
+         + 'external review (codex-1, gemini-4, gemini-5) and recorded as D-P7-11. Owned by M3, beside mutation testing.',
+     }),
+     pending({
+       id: 'I3.runner-process-loads-only-base-code',
+       owner: 'M3',
+       reason:
+         "A suite check runs the base's installed test framework, and nothing a task writes under node_modules is "
+         + "carried (D-R15-05), but the runner's own process can still run code the change can reach. The installed "
+         + 'runner is not authenticated: admission checks only that its file exists, and the suite count comes from '
+         + "the adapter's static selection model, not from the process that exited, so a fabricated launcher that "
+         + 'exits on a flag file fails on the base and passes at verify with no test run (codex-1). And an honest '
+         + "vitest loads files outside node_modules into its own process: a globalSetup file the base's config "
+         + 'already names, rewritten to call process.exit(0), makes vitest 4.1.11 exit 0 with no test run, and it is '
+         + 'carried unflagged unless policy protects it (codex-2). Both were raised by the external review of the R15 '
+         + 'fixes and recorded as D-R15-08. The runner\'s report is no stronger than its exit code: R60 reads each '
+         + 'named test\'s outcome from a report file the runner writes, whose path is in the runner\'s arguments, so a test '
+         + 'that reads it, writes a report of its own, and ends the process is recorded as having loaded and failed '
+         + '(R60 review, codex-1 and gemini-1; run against pytest 8.4). pytest widens the second route: it runs every module a test imports in '
+         + 'its own process, product modules included, so os._exit(0) or a pytest monkeypatch in any of them ends '
+         + 'the run with exit 0. A plainly spelled skip or exit there is reported as a marker (R29 gemini-1), which '
+         + 'is a tripwire for the easy path and not a closure (D-R29-15). Closing it means a runner, and every input its process loads, that the '
+         + 'change cannot write: provisioned by the runtime outside the tree, or authenticated and held to the base. '
+         + 'That needs an assertion that each route fails the check. Tracked as issue #42. Owned by M3, beside the '
+         + 'L3 canary, which needs the same trusted runner.',
+     }),
+   ],
+ };
+
+=== BUNDLE END === 962ba31b12bf5ccf2f7a2919ec9d731b
