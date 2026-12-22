@@ -8,7 +8,7 @@
  */
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { parseGo } from '../src/go/parse.js';
+import { leftOut, parseGo } from '../src/go/parse.js';
 import { readGoFile } from '../src/go/tests.js';
 import { AdapterRefusal } from '../src/refusal.js';
 import { cleanup } from './repo.js';
@@ -352,3 +352,21 @@ describe('what the review found the reader let through', () => {
 });
 
 type GoTestFileAssertions = ReturnType<typeof readGoFile>['assertions'];
+
+describe('build constraints, as the pinned toolchain reads them', () => {
+  const AMD64 = { os: 'linux', arch: 'amd64', minor: 27 } as const;
+  test("the toolchain's tool tags hold: a feature level and an experiment (R51 review, codex-1, gemini-3)", () => {
+    expect(leftOut('a_test.go', '//go:build !amd64.v1\n\npackage a\n', AMD64, 'a_test.go')).toBe('//go:build !amd64.v1');
+    expect(leftOut('a_test.go', '//go:build amd64.v1\n\npackage a\n', AMD64, 'a_test.go')).toBeNull();
+    expect(leftOut('a_test.go', '//go:build !goexperiment.jsonv2\n\npackage a\n', AMD64, 'a_test.go')).toBe('//go:build !goexperiment.jsonv2');
+    expect(leftOut('a_test.go', '//go:build arm64.v8.0\n\npackage a\n', { ...AMD64, arch: 'arm64' }, 'a_test.go')).toBeNull();
+    expect(leftOut('a_test.go', '//go:build amd64.v2\n\npackage a\n', AMD64, 'a_test.go')).toBe('//go:build amd64.v2');
+    expect(() => leftOut('a_test.go', '//go:build !s390x.z13\n\npackage a\n', { ...AMD64, arch: 's390x' }, 'a_test.go')).toThrow(/was not read/u);
+  });
+
+  test('a second //go:build line is refused, and a constraint after the package clause is none (R51 review, gemini-11)', () => {
+    expect(() => leftOut('a_test.go', '//go:build linux\n//go:build ignore\n\npackage a\n', AMD64, 'a_test.go')).toThrow(/more than one \/\/go:build line/u);
+    expect(leftOut('a_test.go', '/* c */ package a\n\n// +build ignore\n', AMD64, 'a_test.go')).toBeNull();
+    expect(leftOut('a_test.go', '/* a\n b */ // +build ignore\n\npackage a\n', AMD64, 'a_test.go')).toBe('// +build ignore');
+  });
+});

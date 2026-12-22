@@ -105,7 +105,8 @@ export async function moduleRootOf(file: string): Promise<string | null> {
 export async function whyLeftOut(file: string, platform: GoPlatform): Promise<string | null> {
   const root = await moduleRootOf(file);
   if (root === null) return 'it is in no module';
-  if (dirname(root) !== root && (await moduleRootOf(root)) === root && (await moduleRootOf(join(dirname(root), '_'))) !== null) return 'it is in a module of its own';
+  // `moduleRootOf(root)` starts at the directory above the root: a module found there holds this one (R51 review, codex-9, gemini-6).
+  if ((await moduleRootOf(root)) !== null) return 'it is in a module of its own';
   const rel = toPosix(file).slice(toPosix(root).replace(/\/+$/u, '').length + 1);
   const parts = rel.split('/').slice(0, -1);
   for (const part of parts) {

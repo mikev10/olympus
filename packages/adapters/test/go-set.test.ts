@@ -32,12 +32,20 @@ describe('which test files are suites (run 5)', () => {
       'a/_d_test.go': PASSING.replace('TestA', 'TestD'),
       'a/testdata/e_test.go': PASSING.replace('TestA', 'TestE'),
       '.hidden/f_test.go': PASSING.replace('TestA', 'TestF'),
+      'sub/go.mod': 'module example.com/sub\n\ngo 1.24\n',
+      'sub/g_test.go': PASSING.replace('TestA', 'TestG'),
+      'sub/deep/h_test.go': PASSING.replace('TestA', 'TestH'),
+      'i/i_test.go': `/* c */ package a\n\n// +build ignore\n\n${PASSING.replace('package a\n', '').replace('TestA', 'TestI')}`,
     });
     const go = new GoTestAdapter(PLATFORM);
-    expect(await go.enumerateSuites(root)).toEqual([join(root, 'a', 'a_test.go')]);
+    expect(await go.enumerateSuites(root)).toEqual([join(root, 'a', 'a_test.go'), join(root, 'i', 'i_test.go')]);
     expect((await go.detectSkipMarkers(join(root, 'a', 'b_windows_test.go'))).join('\n')).toMatch(/^left out of the build: .*windows/u);
     expect((await go.detectSkipMarkers(join(root, 'a', 'c_test.go'))).join('\n')).toMatch(/^left out of the build: .*ignore/u);
     expect((await go.detectSkipMarkers(join(root, 'a', 'a_test.go')))).toEqual([]);
+    // A nested module's tests are its own module's, which go test ./... does not run (R51 review, codex-9, gemini-6).
+    for (const nested of [['sub', 'g_test.go'], ['sub', 'deep', 'h_test.go']]) expect((await go.detectSkipMarkers(join(root, ...nested))).join('\n')).toMatch(/^left out of the build: it is in a module of its own/u);
+    // A constraint after the package clause is not one (R51 review, gemini-11).
+    expect(await go.detectSkipMarkers(join(root, 'i', 'i_test.go'))).toEqual([]);
     expect(await go.skipSources(root)).toContain(join(root, 'a', 'a.go'));
   });
 

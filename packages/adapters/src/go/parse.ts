@@ -165,13 +165,40 @@ export function hostArch(arch: string = process.arch): string | undefined {
   return ({ x64: 'amd64', arm64: 'arm64', ia32: '386', arm: 'arm', ppc64: 'ppc64le', s390x: 's390x', riscv64: 'riscv64', loong64: 'loong64' } as Readonly<Record<string, string>>)[arch];
 }
 
-/** Whether a build tag holds on `platform`. `unix` holds on Linux; cgo, and every custom tag, does not. */
+/**
+ * The tool tags the pinned image's toolchain (go1.27.5) sets for each
+ * architecture, as `go list -f '{{context.ToolTags}}'` printed them under
+ * GOARCH set to each: the experiments it was built with and the
+ * architecture's feature levels at their defaults. Each holds as a build tag,
+ * so `//go:build !amd64.v1` leaves a file out (R51 review, codex-1, gemini-3).
+ */
+const TOOL_TAGS: Readonly<Record<string, readonly string[]>> = (() => {
+  const experiments = ['goexperiment.dwarf5', 'goexperiment.jsonv2', 'goexperiment.greenteagc', 'goexperiment.randomizedheapbase64', 'goexperiment.sizespecializedmalloc'];
+  const regabi = ['goexperiment.regabiwrappers', 'goexperiment.regabiargs'];
+  return {
+    amd64: [...regabi, ...experiments, 'amd64.v1'],
+    arm64: [...regabi, ...experiments, 'arm64.v8.0'],
+    '386': [...experiments, '386.sse2'],
+    arm: [...experiments, 'arm.5', 'arm.6', 'arm.7'],
+    ppc64le: [...regabi, ...experiments, 'ppc64le.power8'],
+    riscv64: [...regabi, ...experiments, 'riscv64.rva20u64'],
+  };
+})();
+
+/**
+ * Whether a build tag holds on `platform`. `unix` holds on Linux, and each of
+ * the toolchain's tool tags for the architecture; cgo, and every custom tag,
+ * does not. A dotted tag on an architecture whose tool tags were not read
+ * throws, which the caller refuses.
+ */
 export function tagHolds(tag: string, platform: GoPlatform): boolean {
   if (tag === platform.os || tag === platform.arch || tag === 'gc') return true;
   if (tag === 'unix') return platform.os !== 'windows' && platform.os !== 'plan9' && platform.os !== 'js' && platform.os !== 'wasip1' && platform.os !== 'zos';
   const release = /^go1\.(\d+)$/u.exec(tag);
   if (release?.[1] !== undefined) return Number(release[1]) <= platform.minor;
-  return false;
+  const tools = TOOL_TAGS[platform.arch];
+  if (tools === undefined && tag.includes('.')) throw new Error(`the build tag '${tag}' is one whose value on ${platform.arch} was not read`);
+  return tools?.includes(tag) ?? false;
 }
 
 /**
@@ -194,25 +221,40 @@ export function nameHolds(name: string, platform: GoPlatform): boolean {
   return true;
 }
 
-/** The constraint lines before the package clause: the `//go:build` line, or else every `// +build` line. */
+/**
+ * The constraint lines before the package clause: the `//go:build` line, or
+ * else every `// +build` line. Reading stops at the first code, including
+ * code after a block comment on its line (R51 review, gemini-11); a second
+ * `//go:build` line throws, as the go command refuses the file.
+ */
 export function constraintLines(text: string): { readonly goBuild: string | null; readonly plusBuild: readonly string[] } {
   let goBuild: string | null = null;
   const plusBuild: string[] = [];
   let inBlock = false;
   for (const raw of text.split('\n')) {
-    const line = raw.trim();
+    let line = raw.trim();
     if (inBlock) {
-      if (line.includes('*/')) inBlock = false;
-      continue;
+      const end = line.indexOf('*/');
+      if (end < 0) continue;
+      inBlock = false;
+      line = line.slice(end + 2).trim();
+    }
+    // Block comments that open and close on the line are dropped; one left open carries on to the next.
+    for (let open = line.indexOf('/*'); open === 0; open = line.indexOf('/*')) {
+      const close = line.indexOf('*/', 2);
+      if (close < 0) {
+        inBlock = true;
+        line = '';
+        break;
+      }
+      line = line.slice(close + 2).trim();
     }
     if (line === '') continue;
-    if (line.startsWith('/*')) {
-      inBlock = !line.includes('*/');
-      continue;
-    }
     if (!line.startsWith('//')) break;
-    if (/^\/\/go:build(\s|$)/u.test(line)) goBuild ??= line.slice('//go:build'.length).trim();
-    else if (/^\/\/\s*\+build(\s|$)/u.test(line)) plusBuild.push(line.replace(/^\/\/\s*\+build/u, '').trim());
+    if (/^\/\/go:build(\s|$)/u.test(line)) {
+      if (goBuild !== null) throw new Error('the file has more than one //go:build line');
+      goBuild = line.slice('//go:build'.length).trim();
+    } else if (/^\/\/\s*\+build(\s|$)/u.test(line)) plusBuild.push(line.replace(/^\/\/\s*\+build/u, '').trim());
   }
   return { goBuild, plusBuild };
 }
@@ -283,9 +325,9 @@ export function evaluatePlusBuild(lines: readonly string[], holds: (tag: string)
 export function leftOut(name: string, text: string, platform: GoPlatform, file: string): string | null {
   if (name.startsWith('_') || name.startsWith('.')) return `its name begins with '${name[0] ?? ''}'`;
   if (!nameHolds(name, platform)) return `the suffix of its name, ${name}, builds it only for a platform other than ${platform.os}/${platform.arch}`;
-  const { goBuild, plusBuild } = constraintLines(text);
   const holds = (tag: string): boolean => tagHolds(tag, platform);
   try {
+    const { goBuild, plusBuild } = constraintLines(text);
     if (goBuild !== null) return evaluateBuild(goBuild, holds) ? null : `//go:build ${goBuild}`;
     if (plusBuild.length > 0) return evaluatePlusBuild(plusBuild, holds) ? null : `// +build ${plusBuild.join(' / ')}`;
   } catch (error) {
