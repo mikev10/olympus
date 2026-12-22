@@ -225,9 +225,14 @@ const MARKERS = ['marker-init', 'marker-main', 'marker-generate'] as const;
 export const GO_INSTALL_RUNS_NO_PACKAGE_CODE: LocalAssertion = runtime({
   id: 'I3.go-install-runs-no-package-code',
   title:
-    "the Go install, in the Go set's pinned image, downloads and extracts the module go.sum pins and builds and runs nothing: a module whose init, TestMain and go:generate line would each write a marker leaves none in the install's work directory or the tree (R51, needs Docker and the network)",
+    "the Go install, in the Go set's pinned image, downloads and extracts the module go.sum pins and builds and runs nothing: its steps are exactly making the cache's directory and go mod download, neither of which builds a package; and a repository whose init, TestMain and go:generate line would each write a marker leaves none in the install's work directory or the tree (R51, needs Docker and the network)",
   timeoutMs: 900_000,
   run: async () => {
+    // The markers below are the repository's: the module downloaded writes none, so the steps are what show nothing
+    // that builds is run (R51 review, codex-10).
+    const { GO_INSTALLER } = await adapters();
+    const steps = JSON.stringify(GO_INSTALLER.steps);
+    if (steps !== JSON.stringify([['mkdir', '-p', '.gomodcache'], ['go', 'mod', 'download']])) throw new Error(`I3: the Go install runs ${steps}, not the module download alone`);
     await scratch('r51-nocode-', async (root) => {
       const write = (marker: string): string => `_ = os.WriteFile("${marker}", nil, 0o644)`;
       const { tree, work, outcome } = await goInstall(root, 'markers', {
