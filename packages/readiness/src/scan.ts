@@ -621,7 +621,9 @@ async function pythonSuite(ctx: Context, test: AdapterSet['test'], kind: 'green'
  * the build cache outside it (R51).
  */
 function goSpec(test: AdapterSet['test']): { image: string; env: Readonly<Record<string, string>> } {
-  const environment = test instanceof GoTestAdapter ? test.environment : {};
+  // The adapter's variables, whether or not the set took the tree: a build of a tree it refused is still started
+  // under them, so a vendor directory or a go.work is not read (R51 review, gemini-7).
+  const environment = (test instanceof GoTestAdapter ? test : new GoTestAdapter()).environment;
   return { image: GO_IMAGE, env: { ...environment, HOME: `${MOUNT}/home`, GOMODCACHE: `${TREE}/${GO_INSTALLER.trees[0] ?? '.gomodcache'}`, GOCACHE: '/tmp/go-build', GOTMPDIR: '/tmp' } };
 }
 

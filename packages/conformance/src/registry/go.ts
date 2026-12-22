@@ -173,21 +173,29 @@ export const GO_INIT_SETUP: LocalAssertion = runtime({
 export const GO_READINESS_CLEARS_L0: LocalAssertion = runtime({
   id: 'I5.go-readiness-scan-clears-l0',
   title:
-    "a readiness scan of a Go repository with a go.mod, an empty go.sum and a passing test answers the pinned-manifest, install, build, suite, coverage, adapter, enumeration and tamper probes supported, each run in the Go image over the module cache the install wrote, and derives a ceiling above L0 held by a named probe; the same repository with no go.sum has its pinned-manifest probe absent, naming go.sum (R51, needs Docker)",
+    "a readiness scan of a Go repository with a go.mod, an empty go.sum and a passing test answers the pinned-manifest, install, build, suite, coverage, adapter, enumeration and tamper probes supported, each run in the Go image over the module cache the install wrote, and derives a ceiling above L0 held by a named probe; the same repository with no go.sum has its pinned-manifest probe absent, naming go.sum; and one whose vendor directory the set refuses is still built under the adapter's variables, its build supported where reading that vendor directory fails it (R51, needs Docker)",
   timeoutMs: 900_000,
   run: async () => {
     const { scan } = await import('@olympus-ai/readiness');
     const { GO_PROXY_REGISTRIES } = await adapters();
-    for (const sum of [true, false]) {
+    // A tree the set refuses (a vendor directory) is still built under the adapter's variables (R51 review, gemini-7):
+    // go build would otherwise read vendor/modules.txt, which here names nothing the tree requires.
+    for (const shape of ['summed', 'unsummed', 'vendored'] as const) {
+      const sum = shape !== 'unsummed';
       await withProvider('conformance-r51-readiness-', async (provider, dirs) => {
         const { 'go.sum': _sum, ...unsummed } = GO_BASE;
-        await writeFiles(dirs.readable, { ...(sum ? GO_BASE : unsummed), 'AGENTS.md': '# Agents\n' });
+        await writeFiles(dirs.readable, { ...(sum ? GO_BASE : unsummed), 'AGENTS.md': '# Agents\n', ...(shape === 'vendored' ? { 'vendor/modules.txt': '# example.com/x v1.0.0\n## explicit\nexample.com/x\n' } : {}) });
         await commitAll(dirs.readable);
         const report = await scan({ ...(await scanOptions(provider, dirs.readable)), registries: GO_PROXY_REGISTRIES, protectedPaths: ['go.mod'] });
         const probe = (id: string) => report.probes.find((p) => p.probe === id);
         if (!sum) {
           const pinned = probe('build.pinned-manifest');
           if (pinned?.outcome !== 'absent' || !pinned.detail.includes('go.sum')) throw new Error(`I5: a go.mod with no go.sum was answered ${pinned?.outcome ?? 'missing'}: ${pinned?.detail ?? ''}`);
+          return;
+        }
+        if (shape === 'vendored') {
+          if (probe('testing.adapter')?.outcome !== 'absent') throw new Error(`I5 control: a vendored Go tree's adapter was ${probe('testing.adapter')?.outcome ?? 'missing'}`);
+          if (probe('build.clean')?.outcome !== 'supported') throw new Error(`I5: a Go tree the set refuses was built without the adapter's variables: build.clean was ${probe('build.clean')?.outcome ?? 'missing'}: ${probe('build.clean')?.detail ?? ''}`);
           return;
         }
         for (const id of ['build.pinned-manifest', 'build.install', 'build.clean', 'testing.adapter', 'testing.enumerate', 'testing.tamper-analysis', 'testing.green-at-base', 'testing.coverage']) {
