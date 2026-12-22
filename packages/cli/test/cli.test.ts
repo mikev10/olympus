@@ -396,14 +396,14 @@ describe('the learning loop (R11)', () => {
     const granted = resolved(learningPolicy(['build', 'verify']));
     await seed(granted);
 
-    expect(JSON.parse((await cli(remote('proposals'))).out.join('\n'))).toEqual({ record: null, window: null, proposals: [], lapsed: [], notMeasured: [] });
+    expect(JSON.parse((await cli(remote('proposals'))).out.join('\n'))).toEqual({ record: null, refusedSince: null, window: null, proposals: [], lapsed: [], notMeasured: [] });
     await intake.fire(granted, LEARN, '2026-12-01');
     const first = JSON.parse((await cli(remote('proposals'))).out.join('\n')) as ProposalsView;
     const verify = first.proposals.find((p) => p.target.kind === 'station' && p.target.station === 'verify');
     const reviewer = first.proposals.find((p) => p.target.kind === 'role' && p.target.role === 'reviewer');
     if (verify === undefined || reviewer === undefined) throw new Error(`the unused station and role were not proposed: ${JSON.stringify(first.proposals)}`);
     expect(verify.state).toEqual({ kind: 'open' });
-    expect(first.notMeasured).toEqual(expect.arrayContaining([{ grant: 'tools', role: 'builder', cause: 'no-use-record', sandboxes: 0 }]));
+    expect(first.notMeasured).toEqual(expect.arrayContaining([{ grant: 'tools', role: 'builder', cause: 'no-use-record', count: 0 }]));
 
     // A dismissal is a cause from the closed set: one outside it, a second, and an id no firing derived are refused.
     expect((await cli(remote('dismiss-proposal', reviewer.id, '--cause', 'applied'))).err[0]).toMatch(/^error 400/);
