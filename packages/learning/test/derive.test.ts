@@ -44,6 +44,8 @@ interface RunSpec {
   readonly status?: TaskStatus;
   readonly settled?: boolean;
   readonly narrowed?: boolean;
+  readonly atRest?: boolean;
+  readonly reusedInstall?: boolean;
   readonly policy?: Policy;
   readonly decisions?: (runId: RunId) => Array<{ record: EnforcementDecision; sha256: string }>;
   readonly calls?: (runId: RunId) => Array<{ record: UsageRecord; sha256: string }>;
@@ -52,7 +54,7 @@ interface RunSpec {
 function run(i: number, spec: RunSpec = {}): LearningRun {
   const runId = `run-${String(i)}` as RunId;
   return {
-    runId, admission: HASH(1000 + i), policy: spec.policy ?? policy(), narrowed: spec.narrowed ?? false, settled: spec.settled ?? true,
+    runId, admission: HASH(1000 + i), policy: spec.policy ?? policy(), narrowed: spec.narrowed ?? false, atRest: spec.atRest ?? true, reusedInstall: spec.reusedInstall ?? false, settled: spec.settled ?? true,
     tasks: [{ taskId: 't1' as TaskId, status: spec.status ?? 'passed' }],
     usage: spec.calls?.(runId) ?? [call(runId, 't1', 'build')],
     decisions: spec.decisions?.(runId) ?? [],
@@ -99,8 +101,28 @@ describe('unused grants', () => {
     expect(deriveLearning(input(used)).proposals).toEqual([]);
   });
 
-  test('one run short of the least sample derives nothing', () => {
-    expect(deriveLearning(input(runs(4))).proposals).toEqual([]);
+  test('one run short of the least sample derives nothing, and each kind that fell short is listed (codex-8)', () => {
+    const out = deriveLearning(input(runs(4)));
+    expect(out.proposals).toEqual([]);
+    for (const [grant, role] of [['station', 'builder'], ['egress-host', 'builder'], ['escalation', 'builder'], ['install-registry', null]] as const) {
+      expect(out.notMeasured).toContainEqual({ grant, role, cause: 'below-least-sample', count: 1 });
+    }
+  });
+
+  test('a run still in motion is in no sample, and a use in it counts (gemini-1)', () => {
+    const moving = Array.from({ length: 5 }, (_, i) => run(i, { atRest: false, settled: false, status: 'pending', calls: () => [] }));
+    expect(deriveLearning(input(moving)).proposals).toEqual([]);
+    const used = run(9, { atRest: false, settled: false, status: 'running', calls: (id) => [call(id, 't1', 'verify')] });
+    expect(targets(deriveLearning(input([...runs(5), used])))).not.toContain(JSON.stringify({ kind: 'station', role: 'builder', station: 'verify' }));
+    const sample = deriveLearning(input([...runs(5), ...moving.map((r, i) => ({ ...r, runId: `moving-${String(i)}` as RunId }))])).proposals.find((p) => p.target.kind === 'station');
+    expect(sample?.kind === 'remove-grant' ? sample.sample : -1).toBe(5);
+  });
+
+  test("a run that reused another run's install keeps every registry from being proposed, and says so (gemini-8)", () => {
+    const out = deriveLearning(input([...runs(5), run(9, { reusedInstall: true })]));
+    expect(out.proposals.some((p) => p.target.kind === 'install-registry')).toBe(false);
+    expect(out.proposals.some((p) => p.target.kind === 'egress-host')).toBe(true);
+    expect(out.notMeasured).toContainEqual({ grant: 'install-registry', role: null, cause: 'install-reused', count: 1 });
   });
 
   test('a sandbox opened and never closed on a task of the role keeps its hosts from being proposed, and says so', () => {

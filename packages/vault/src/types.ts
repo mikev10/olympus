@@ -1299,7 +1299,7 @@ export type LearningProposal =
       readonly id: string;
       readonly kind: 'remove-grant';
       readonly target: GrantTarget;
-      /** The window's runs whose admitted policy held the grant. */
+      /** The window's runs at rest whose admitted policy held the grant (D-R11-24). */
       readonly sample: number;
       readonly evidence: ProposalEvidence;
     }
@@ -1333,18 +1333,20 @@ export type UnmeasuredGrant =
  * Why: `no-use-record` no record names the use (a tool); `not-in-scope` not
  * measured by this loop; `sandbox-never-closed` a sandbox opened in the
  * sample and never closed could hold a use, or a denial, the record does not
- * (D-R11-09, D-R11-22); `role-not-recorded` more than one role could have
+ * (D-R11-09, D-R11-22); `install-reused` a run took an install another run
+ * made, so no connection of its own names the registries it depends on
+ * (D-R11-25); `role-not-recorded` more than one role could have
  * been the one a review seat ran under, so its denials are no role's
  * (D-R11-22); `below-least-sample` fewer runs than the least could show it.
  */
-export type UnmeasuredCause = 'no-use-record' | 'not-in-scope' | 'sandbox-never-closed' | 'role-not-recorded' | 'below-least-sample';
+export type UnmeasuredCause = 'no-use-record' | 'not-in-scope' | 'sandbox-never-closed' | 'install-reused' | 'role-not-recorded' | 'below-least-sample';
 
 export interface UnmeasuredEntry {
   readonly grant: UnmeasuredGrant;
   /** The role it was not measured for, or null for a grant of no role or of every role. */
   readonly role: RoleId | null;
   readonly cause: UnmeasuredCause;
-  /** Sandboxes for `sandbox-never-closed`, tasks for `role-not-recorded`, grants or denials for `below-least-sample`; zero otherwise. */
+  /** Sandboxes for `sandbox-never-closed`, runs for `install-reused`, tasks for `role-not-recorded`, grants or denials for `below-least-sample`; zero otherwise. */
   readonly count: number;
 }
 

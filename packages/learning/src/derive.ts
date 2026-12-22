@@ -9,8 +9,8 @@
  * - **An unused grant is proposed for removal**, for five kinds whose use a
  *   record could show: a role, a station in a role's list, a host in a
  *   role's egress, a host in `installRegistries`, a role's escalation grant.
- *   The sample is the window's runs whose admitted policy held the grant;
- *   one use in any of them, finished or not, and no proposal.
+ *   The sample is the window's runs at rest whose admitted policy held the
+ *   grant; one use in any run that held it, at rest or not, and no proposal.
  * - **A denial that recurs on failed work is proposed for review**: a
  *   refused connection by its host, or a refused relay request by the bound
  *   that ran out, among the tasks of one role at one station. Made only
@@ -29,7 +29,7 @@ import {
 } from '@olympus-ai/core';
 import type {
   DenialSide, DenialTarget, EnforcementDecision, GrantTarget, LapseReason, LearningCoverage, LearningProposal, ProposalEvidence,
-  ProposalTarget, UnmeasuredEntry, UsageRecord,
+  ProposalTarget, UnmeasuredCause, UnmeasuredEntry, UsageRecord,
 } from '@olympus-ai/vault';
 
 /** The most record hashes a proposal carries; the rest are counted (D-R11-15). */
@@ -53,6 +53,10 @@ export interface LearningRun {
   readonly policy: Policy;
   /** Whether the run was narrowed: its sandboxes took a narrowed egress, so it is in no host sample (D-R11-08). */
   readonly narrowed: boolean;
+  /** Whether the run has stopped moving, at whatever end: one still in motion may yet use a grant, so it is in no grant's sample (D-R11-24). */
+  readonly atRest: boolean;
+  /** Whether a tree of the run took an install another run made: its registries were reached then, and no connection of this run says so (D-R11-25). */
+  readonly reusedInstall: boolean;
   /** Whether the run can no longer change (`settledForRates`): a failed task on an unsettled run is unsettled. */
   readonly settled: boolean;
   /** Every task run state holds, with its status. */
@@ -227,7 +231,7 @@ function isNoEscalation(grant: EscalationGrant): boolean {
 type Verdict =
   | { readonly kind: 'proposed'; readonly proposal: LearningProposal }
   | { readonly kind: 'lapsed'; readonly reason: LapseReason }
-  | { readonly kind: 'not-measured'; readonly sandboxes: number };
+  | { readonly kind: 'not-measured'; readonly cause: Extract<UnmeasuredCause, 'sandbox-never-closed' | 'install-reused'>; readonly count: number };
 
 interface Derivation {
   readonly input: LearningInput;
@@ -241,11 +245,14 @@ function grantVerdict(d: Derivation, target: GrantTarget): Verdict {
   const { input } = d;
   if (!holds(input.policy, target)) return { kind: 'lapsed', reason: 'applied' };
   const host = target.kind === 'egress-host' || target.kind === 'install-registry';
-  // A narrowed run took a narrowed egress, so it could not show a host's use (D-R11-08).
-  const sample = input.runs.filter((r) => holds(r.policy, target) && !(target.kind === 'egress-host' && r.narrowed));
+  const holders = input.runs.filter((r) => holds(r.policy, target));
+  // A run in motion may yet use the grant (D-R11-24), and a narrowed run took a narrowed egress, so it could not show a host's use (D-R11-08).
+  const sample = holders.filter((r) => r.atRest && !(target.kind === 'egress-host' && r.narrowed));
   let used = false;
   let unclosed = 0;
-  for (const run of sample) {
+  let reused = 0;
+  // A use counts wherever it is on record, so every run that held the grant is read, in the sample or not.
+  for (const run of holders) {
     const u = d.uses.get(run.runId);
     if (u === undefined) continue;
     switch (target.kind) {
@@ -258,6 +265,7 @@ function grantVerdict(d: Derivation, target: GrantTarget): Verdict {
       case 'install-registry':
         used ||= u.allHosts.has(target.host);
         unclosed += [...u.unclosed.values()].reduce((a, b) => a + b, 0) + u.unclosedAnyRole;
+        if (run.reusedInstall) reused += 1;
         break;
       case 'escalation': used ||= u.escalated.has(target.role) || u.anyRoleEscalated; break;
     }
@@ -268,7 +276,8 @@ function grantVerdict(d: Derivation, target: GrantTarget): Verdict {
   if (target.kind === 'egress-host') used ||= d.nightlyHosts.get(target.role)?.has(target.host) ?? false;
   if (target.kind === 'install-registry') used ||= [...d.nightlyHosts.values()].some((s) => s.has(target.host));
   if (used) return { kind: 'lapsed', reason: 'used' };
-  if (host && unclosed > 0) return { kind: 'not-measured', sandboxes: unclosed };
+  if (host && unclosed > 0) return { kind: 'not-measured', cause: 'sandbox-never-closed', count: unclosed };
+  if (reused > 0) return { kind: 'not-measured', cause: 'install-reused', count: reused };
   if (sample.length < input.leastSample) return { kind: 'lapsed', reason: 'below-least-sample' };
   return {
     kind: 'proposed',
@@ -452,7 +461,7 @@ function denialVerdict(input: LearningInput, tasks: readonly GroupTask[] | undef
   if (runs < input.leastSample) return { kind: 'lapsed', reason: 'below-least-sample' };
   // A task whose verdicts were never read may belong on the other side, so the two rates are not known (I5, D-R11-22).
   const unread = notMet.reduce((n, t) => n + t.unread, 0);
-  if (unread > 0) return { kind: 'not-measured', sandboxes: unread };
+  if (unread > 0) return { kind: 'not-measured', cause: 'sandbox-never-closed', count: unread };
   // Both sides are the comparison: a rate over one run's tasks is one run's, however many tasks it holds (D-R11-22).
   if (runsOf(notMet) < input.leastSample) return { kind: 'lapsed', reason: 'below-least-sample' };
   // Counted against the proposal: unsettled tasks that met the denial as passed, the rest as failed.
@@ -499,7 +508,7 @@ class Gaps {
     const denial = target.kind === 'refused-connection' || target.kind === 'refused-relay';
     const grant = denial ? 'denial' : target.kind;
     const role = target.kind === 'install-registry' ? null : target.role;
-    if (verdict.kind === 'not-measured') this.add({ grant, role, cause: 'sandbox-never-closed', count: verdict.sandboxes }, 'most');
+    if (verdict.kind === 'not-measured') this.add({ grant, role, cause: verdict.cause, count: verdict.count }, 'most');
     if (verdict.kind === 'lapsed' && verdict.reason === 'below-least-sample') this.add({ grant, role, cause: 'below-least-sample', count: 1 }, 'sum');
   }
 

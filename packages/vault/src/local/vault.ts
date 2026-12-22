@@ -912,7 +912,7 @@ const LOCAL_PROPOSAL_DISMISSAL_CAUSES: ReadonlySet<string> = new Set(['grant-sti
 const RELAY_BOUNDS: ReadonlySet<string> = new Set(['none', 'tokens', 'cost', 'unreadable']);
 const LAPSE_REASONS: ReadonlySet<string> = new Set(['applied', 'used', 'below-least-sample', 'rates-no-longer-differ', 'not-measured']);
 const UNMEASURED_GRANTS: ReadonlySet<string> = new Set(['tools', 'writable-globs', 'sensitive-grants', 'trigger-kinds', 'subscriptions', 'egress-host', 'install-registry', 'role', 'station', 'escalation', 'denial']);
-const UNMEASURED_CAUSES: ReadonlySet<string> = new Set(['no-use-record', 'not-in-scope', 'sandbox-never-closed', 'role-not-recorded', 'below-least-sample']);
+const UNMEASURED_CAUSES: ReadonlySet<string> = new Set(['no-use-record', 'not-in-scope', 'sandbox-never-closed', 'install-reused', 'role-not-recorded', 'below-least-sample']);
 /** Repeated from core's one-host rule (`isHostLiteral`): no wildcard, path, prefix length, backslash or whitespace. */
 const NOT_ONE_HOST = /[*?/\\\s]/u;
 

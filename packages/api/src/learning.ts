@@ -14,7 +14,7 @@ import type { Policy, RunId, VaultRef } from '@olympus-ai/core';
 import { deriveLearning, type Hashed, type LearningRun, type NightlySeatUse } from '@olympus-ai/learning';
 import {
   isNoRunState,
-  type AdmissionRecord, type EnforcementDecision, type LearningCoverage, type LearningProposal, type NightlyEntry, type NightlyRefusal,
+  type AdmissionRecord, type EnforcementDecision, type InstallRecord, type LearningCoverage, type LearningProposal, type NightlyEntry, type NightlyRefusal,
   type ProposalDismissalCause, type ProposalTarget, type UsageRecord, type Vault,
 } from '@olympus-ai/vault';
 import { settledForRates } from './nightly.js';
@@ -60,6 +60,22 @@ async function assertNeverAdmitted(vault: Vault, runId: RunId): Promise<void> {
   throw lost('a state');
 }
 
+/**
+ * Whether the run's base or any tree it judged took an install another run
+ * made (R62). The install record says so (`madeInRun`), and no connection
+ * does: the registries were reached by the run that made it (D-R11-25).
+ */
+async function reusedAnInstall(vault: Vault, runId: RunId, draftBases: readonly VaultRef[]): Promise<boolean> {
+  const base = await vault.readBaseRun(runId, null);
+  const refs = [...(await vault.readEvidence(runId)), ...draftBases, ...(base === null ? [] : [base])];
+  for (const ref of refs) {
+    // A record from before R34 carries no install, and is read as none.
+    const { install } = decode(await vault.read(ref)) as { readonly install?: InstallRecord | null };
+    if (install != null && install.madeInRun !== runId) return true;
+  }
+  return false;
+}
+
 /** One run, if it was admitted in the window; null otherwise. Throws on any record it cannot read (I5). */
 async function learningRun(vault: Vault, runId: RunId, from: number, to: number): Promise<LearningRun | null> {
   const admissionRef = await vault.readAdmission(runId);
@@ -75,14 +91,19 @@ async function learningRun(vault: Vault, runId: RunId, from: number, to: number)
   const decisions = await hashed<EnforcementDecision>(vault, await vault.readDecisions(runId));
   const usage = await hashed<UsageRecord>(vault, await vault.readUsage(runId));
   let narrowed = decisions.some((d) => d.record.decision.cause === 'capability-narrowed');
+  // Each test draft's base run is named by the attempt that made it, and the declared checks' by the run alone.
+  let draftBases: readonly VaultRef[] = [];
   try {
-    narrowed ||= (await vault.readRunState(runId)).narrowed !== null;
+    const state = await vault.readRunState(runId);
+    narrowed ||= state.narrowed !== null;
+    draftBases = (state.drafts['test-design']?.attempts ?? []).flatMap((a) => (a.baseRun === null ? [] : [a.baseRun]));
   } catch (error) {
     // A run admitted and stopped before its first state has none; a state that cannot be read is a fault (I5).
     if (!isNoRunState(error)) throw error;
   }
   return {
-    runId, admission: admissionRef.hash, policy: admission.policy, narrowed, settled: settledForRates(records),
+    runId, admission: admissionRef.hash, policy: admission.policy, narrowed, atRest: records.ending !== 'unfinished',
+    reusedInstall: await reusedAnInstall(vault, runId, draftBases), settled: settledForRates(records),
     tasks: records.tasks.map((t) => ({ taskId: t.taskId, status: t.status })), usage, decisions,
   };
 }
