@@ -2,7 +2,7 @@
  * Every variable `factory-host` reads, declared once (R35, #121, #127). The
  * host reads its environment only through `readHostConfig`, which asks for
  * nothing this table does not name; the shipped `.env.example` and the
- * README's configuration table are checked against it, so a variable the
+ * configuration guide's table (docs/guide/configuration.md) are checked against it, so a variable the
  * host reads and the docs do not list fails a test.
  *
  * Start-up collects every missing or invalid variable and refuses with one
@@ -31,7 +31,7 @@ export interface HostVariable {
 }
 
 /** Where the docs for every variable live, named in every refusal. */
-export const CONFIG_DOCS = 'README.md, "Configure the host", and .env.example';
+export const CONFIG_DOCS = 'the repository\'s docs/guide/configuration.md, "Configure the host", and .env.example';
 
 export const HOST_VARIABLES: readonly HostVariable[] = [
   { name: 'FACTORY_API_TOKEN', required: true, secret: true, purpose: 'the local token every request must bear, at least 32 characters' },
