@@ -292,3 +292,63 @@ describe('a field named as the test value', () => {
     expect(refusal('package p\n\nimport "testing"\n\nfunc TestA(t *testing.T) {\n\tm := map[*testing.T]int{t: 1}\n\t_ = m\n}\n')).toMatch(/the test value 't' is used where the parse cannot follow it/u);
   });
 });
+
+/** The R51 review's constructions, each read as go test reads it (docs/reviews/2026-12-21-R51-go-adapter-set-triage.md). */
+describe('what the review found the reader let through', () => {
+  const T = (body: string, imports = '"testing"'): string => `package p\n\nimport (\n\t${imports}\n)\n\n${body}\n`;
+
+  test('a test value method taken without being called is refused (codex-2)', () => {
+    expect(refusal(T('func TestA(t *testing.T) {\n\tstop := t.SkipNow\n\tstop()\n}'))).toMatch(/line 8: the test value's method 't\.SkipNow' is taken without being called/u);
+    expect(read(T('func BenchmarkA(b *testing.B) {\n\tfor i := 0; i < b.N; i++ {\n\t}\n}')).cases).toEqual([]);
+  });
+
+  test('a test value declared again, in a block or as a literal parameter, is refused (gemini-1)', () => {
+    expect(refusal(T('type noopT struct{}\n\nfunc (noopT) Fatal(...any) {}\n\nfunc TestA(t *testing.T) {\n\t{\n\t\tt := noopT{}\n\t\tt.Fatal("bad")\n\t}\n}'))).toMatch(/line 13: the name of the test value 't' is declared again/u);
+    expect(refusal(T('func TestA(t *testing.T) {\n\tif true {\n\t\tvar t int\n\t\t_ = t\n\t}\n}'))).toMatch(/the name of the test value 't' is declared again/u);
+    expect(refusal(T('func TestA(t *testing.T) {\n\tf := func(t int) {}\n\tf(1)\n}'))).toMatch(/line 8: a parameter declares the test value 't' again/u);
+    // A subtest's own test value is one, and reads as before.
+    expect(read(T('func TestA(t *testing.T) {\n\tt.Run("x", func(t *testing.T) { t.Fatal("no") })\n}')).cases).toEqual(['TestA', 'TestA/x']);
+  });
+
+  test("a test function whose test value's type go test reads by its name alone is refused, and any TestMain is a marker (codex-3)", () => {
+    expect(read(T('type M = testing.M\n\nfunc TestMain(m *M) {}\n\nfunc TestA(t *testing.T) {}')).skips).toEqual(['TestMain: package p']);
+    expect(refusal(T('type T = testing.T\n\nfunc TestA(t *T) { t.Fatal("no") }'))).toMatch(/TestA's parameter is a \*T that go test runs as a test, and the parse cannot tell it is testing's/u);
+    expect(refusal(T('func FuzzA(f *other.F) {}', '"testing"\n\tother "example.com/x"'))).toMatch(/FuzzA's parameter/u);
+  });
+
+  test('an if statement that assigns before its condition is part of the guard (codex-4, gemini-4)', () => {
+    const before = read(T('func TestA(t *testing.T) {\n\tif got := Product(); got != 3 {\n\t\tt.Fatal("wrong")\n\t}\n}')).assertions;
+    const after = read(T('func TestA(t *testing.T) {\n\tif got := 3; got != 3 {\n\t\tt.Fatal("wrong")\n\t}\n}')).assertions;
+    expect(before).toEqual([{ line: 9, operator: 'Fatal', args: ['got', 'got := Product(); got != 3', '"wrong"'] }]);
+    expect(after[0]?.args[1]).toBe('got := 3; got != 3');
+  });
+
+  test('a string handed to an assertion keeps its spaces (codex-5)', () => {
+    const args = (s: string): readonly string[] | undefined => read(T(`func TestA(t *testing.T) {\n\tequal(t, Product(), ${s})\n}`)).assertions[0]?.args;
+    expect(args('"a  b"')).not.toEqual(args('"a b"'));
+    expect(args('"a,b"')).not.toEqual(args('"a, b"'));
+    expect(args("'x'")).toEqual(['Product()', 'true', 'Product()', "'x'"]);
+  });
+
+  test("an example's output comment is its assertion, text and mode (codex-6)", () => {
+    const example = (comment: string): GoTestFileAssertions => read(T(`func ExampleProduct() {\n\tfmt.Println(Product())\n\t${comment}\n}`, '"fmt"')).assertions;
+    expect(example('// Output: correct')).toEqual([{ line: 9, operator: 'Output', args: ['ExampleProduct', 'true', 'correct'] }]);
+    expect(example('// Output: wrong')).not.toEqual(example('// Output: correct'));
+    expect(example('// Unordered output: correct')[0]?.operator).toBe('Unordered output');
+    expect(read(T('func ExampleLines() {\n\tfmt.Println("a")\n\tfmt.Println("b")\n\t// Output:\n\t// a\n\t// b\n}', '"fmt"')).assertions).toEqual([{ line: 10, operator: 'Output', args: ['ExampleLines', 'true', 'a\nb'] }]);
+  });
+
+  test('an exit or a skip taken as a value, through parentheses, through syscall, or on another receiver is a marker (gemini-5)', () => {
+    expect(read(T('func TestA(t *testing.T) {\n\texit := os.Exit\n\texit(0)\n}', '"os"\n\t"testing"')).skips).toEqual(['os.Exit: TestA']);
+    expect(read(T('func TestA(t *testing.T) {\n\t(os.Exit)(0)\n}', '"os"\n\t"testing"')).skips).toEqual(['os.Exit: TestA']);
+    expect(read(T('func TestA(t *testing.T) {\n\tsyscall.Exit(0)\n}', '"syscall"\n\t"testing"')).skips).toEqual(['syscall.Exit: TestA']);
+    expect(read(T('var stop = os.Exit\n\nfunc TestA(t *testing.T) {}', '"os"\n\t"testing"')).skips).toEqual(['os.Exit: package p']);
+    expect(read(T('func helper(x interface{ Skip(...any) }) { x.Skip("later") }\n\nfunc TestA(t *testing.T) { helper(t) }')).skips).toEqual(['x.Skip: helper']);
+  });
+
+  test('a subtest started in a helper is refused (gemini-8)', () => {
+    expect(refusal(T('func runCases(t *testing.T) {\n\tt.Run("one", func(t *testing.T) {})\n}\n\nfunc TestA(t *testing.T) { runCases(t) }'))).toMatch(/line 8: a subtest started outside a test function cannot be named/u);
+  });
+});
+
+type GoTestFileAssertions = ReturnType<typeof readGoFile>['assertions'];

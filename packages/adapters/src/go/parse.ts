@@ -77,6 +77,8 @@ export function textOf(go: GoFile, node: SyntaxNode): string {
 
 /** A node's text with whitespace collapsed outside string and rune literals, so a reformatted line reads the same. */
 export function flatText(go: GoFile, node: SyntaxNode): string {
+  // A literal handed in whole is kept as written, as one inside it is (R51 review, codex-5).
+  if (node.name === 'String' || node.name === 'Rune') return textOf(go, node);
   const inside: SyntaxNode[] = [];
   const walk = (parent: SyntaxNode): void => {
     for (let child = parent.firstChild; child !== null; child = child.nextSibling) {
