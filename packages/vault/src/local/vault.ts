@@ -37,6 +37,7 @@ import type { IntegrityViolation } from '@olympus-ai/integrity';
 import type {
   AdmissionRecord, BaseRunRecord, CandidateRecord, CountedRefusalCause, CriticRecord, DecisionCause, DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntakeEntry, IntegrationRecord, IntentRecord, NightlyEntry, NightlyRecord, RefusedDeliveryCount, StoredObject, TriggerDecision,
   LockEntry, LockManifest, LockVerdict, NoRunState, ObservationEntry, ObservationRecord, RubricRecord, UsageRecord, Vault, DismissalCause, CriticFinding, FindingOutcomeEntry, FindingOutcomeRecord, FindingRef, ReviewFindingsRecord, ReviewPanelRecord,
+  ProposalDismissalEntry, ProposalDismissalRecord,
 } from '../types.js';
 
 /** Repeated from `DISMISSAL_CAUSES` in the contract: this module carries no value import (header). */
@@ -120,6 +121,9 @@ const NIGHTLY_DIR = 'nightly';
  * its hash.
  */
 const FINDING_OUTCOMES_DIR = 'finding-outcomes';
+
+/** Where proposal dismissals are kept, beside the runs (R11): named once by the proposal under `by-proposal/`, the write-once mark, and once by hash. */
+const PROPOSAL_DISMISSALS_DIR = 'proposal-dismissals';
 
 /** Where observations are kept: `runs/<id>/observations/` for a run's, and this directory beside the runs for the rest (D-R8a-03). */
 const OBSERVATIONS_DIR = 'observations';
@@ -234,7 +238,7 @@ const CONTENT_NAME = /^([0-9a-f]{64})\.json$/;
 function contentNamed(parts: readonly string[]): boolean {
   const name = parts.at(-1) ?? '';
   if (!CONTENT_NAME.test(name)) return false;
-  if (parts.length === 2 && (parts[0] === NIGHTLY_DIR || parts[0] === OBSERVATIONS_DIR || parts[0] === FINDING_OUTCOMES_DIR)) return true;
+  if (parts.length === 2 && (parts[0] === NIGHTLY_DIR || parts[0] === OBSERVATIONS_DIR || parts[0] === FINDING_OUTCOMES_DIR || parts[0] === PROPOSAL_DISMISSALS_DIR)) return true;
   if (parts.length === 4 && parts[0] === 'runs' && parts[2] === OBSERVATIONS_DIR) return true;
   return parts.length === 5 && parts[0] === 'runs' && parts[2] === 'objects' && KINDS.includes(parts[3] as VaultRefKind);
 }
@@ -899,6 +903,109 @@ export function findingOutcomeProblem(r: unknown): string | undefined {
   }
   if (outcome.kind === 'addressed') return resolutionProblem(outcome.resolution, (r.finding as { source: unknown }).source);
   return 'an outcome is addressed or dismissed; open is never written';
+}
+
+/** Every station, repeated from core's vocabulary: what a learning target may name (R11). */
+const LOCAL_STATIONS: ReadonlySet<string> = new Set(['intake', 'spec', 'test-design', 'plan', 'build', 'verify', 'review', 'integrate', 'observe', 'learn']);
+/** Repeated from `PROPOSAL_DISMISSAL_CAUSES` (R11, D-R11-14). */
+const LOCAL_PROPOSAL_DISMISSAL_CAUSES: ReadonlySet<string> = new Set(['grant-still-needed', 'use-not-recorded', 'denial-intended', 'not-a-cause']);
+const RELAY_BOUNDS: ReadonlySet<string> = new Set(['none', 'tokens', 'cost', 'unreadable']);
+const LAPSE_REASONS: ReadonlySet<string> = new Set(['applied', 'used', 'below-least-sample', 'rates-no-longer-differ']);
+/** Repeated from core's one-host rule (`isHostLiteral`): no wildcard, path, prefix length, backslash or whitespace. */
+const NOT_ONE_HOST = /[*?/\\\s]/u;
+
+function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  const own = Object.keys(value);
+  return own.length === keys.length && keys.every((k) => Object.hasOwn(value, k));
+}
+
+function isNamed(value: unknown): value is string {
+  return typeof value === 'string' && value !== '';
+}
+
+function isGrantedHost(value: unknown): boolean {
+  return isNamed(value) && !NOT_ONE_HOST.test(value);
+}
+
+/**
+ * R11, I3: a learning target is one of five grants or two denials, with
+ * exactly its own fields. Anything else, a test, a manifest, a rubric, a
+ * metric, an approval, a cap or a path among them, is refused here even
+ * where it reached the Vault past the compiler.
+ */
+export function proposalTargetProblem(t: unknown): string | undefined {
+  if (!isRecord(t)) return 'its target is not a record';
+  const station = (): boolean => typeof t.station === 'string' && LOCAL_STATIONS.has(t.station);
+  switch (t.kind) {
+    case 'role':
+      return exactKeys(t, ['kind', 'role']) && isNamed(t.role) ? undefined : 'a role target names a role and nothing else';
+    case 'escalation':
+      return exactKeys(t, ['kind', 'role']) && isNamed(t.role) ? undefined : 'an escalation target names a role and nothing else';
+    case 'station':
+      return exactKeys(t, ['kind', 'role', 'station']) && isNamed(t.role) && station() ? undefined : 'a station target names a role and a station and nothing else';
+    case 'egress-host':
+      return exactKeys(t, ['kind', 'role', 'host']) && isNamed(t.role) && isGrantedHost(t.host) ? undefined : 'an egress target names a role and one host and nothing else';
+    case 'install-registry':
+      return exactKeys(t, ['kind', 'host']) && isGrantedHost(t.host) ? undefined : 'an install-registry target names one host and nothing else';
+    case 'refused-connection':
+      return exactKeys(t, ['kind', 'role', 'station', 'host']) && isNamed(t.role) && station() && (t.host === null || isGrantedHost(t.host))
+        ? undefined : 'a refused-connection target names a role, a station, and one host or none, and nothing else';
+    case 'refused-relay':
+      return exactKeys(t, ['kind', 'role', 'station', 'bound']) && isNamed(t.role) && station() && typeof t.bound === 'string' && RELAY_BOUNDS.has(t.bound)
+        ? undefined : 'a refused-relay target names a role, a station and a relay bound, and nothing else';
+    default:
+      return `'${String(t.kind)}' is not a grant or a denial a proposal can name`;
+  }
+}
+
+function evidenceProblem(e: unknown): string | undefined {
+  if (!isRecord(e) || !exactKeys(e, ['records', 'omitted'])) return 'its evidence is not records and a count left out';
+  if (!Array.isArray(e.records) || !e.records.every((h) => typeof h === 'string' && SHA256_HEX.test(h)) || !isCount(e.omitted, 0)) return 'its evidence is not record hashes and a count';
+  return undefined;
+}
+
+/** R11, A-R11-03: a nightly record's `learning` part, whole, every target inside the union and no field outside the shape (I3, I7). */
+export function learningProblem(l: unknown): string | undefined {
+  if (l === null || l === undefined) return undefined;
+  if (!isRecord(l) || l.collectedBy !== 'runtime') return "its learning part is not collected by the runtime";
+  if (!isRecord(l.window) || !isTime(l.window.from) || !isTime(l.window.to)) return 'its learning part carries no window';
+  if (typeof l.policySha256 !== 'string' || !SHA256_HEX.test(l.policySha256)) return 'its learning part names no policy hash';
+  if (!isCount(l.leastSample, 1) || !isCount(l.unsettledTasks, 0)) return 'its learning part carries no least sample or unsettled count';
+  if (!Array.isArray(l.proposals) || !Array.isArray(l.lapsed) || !Array.isArray(l.notMeasured)) return 'its learning part is not lists of proposals, lapses and gaps';
+  for (const p of l.proposals) {
+    if (!isRecord(p) || typeof p.id !== 'string' || !SHA256_HEX.test(p.id)) return 'a proposal carries no id';
+    const target = proposalTargetProblem(p.target);
+    if (target !== undefined) return target;
+    const evidence = evidenceProblem(p.evidence);
+    if (evidence !== undefined) return evidence;
+    const denial = isRecord(p.target) && (p.target.kind === 'refused-connection' || p.target.kind === 'refused-relay');
+    if (p.kind === 'remove-grant') {
+      if (denial || !exactKeys(p, ['id', 'kind', 'target', 'sample', 'evidence']) || !isCount(p.sample, 0)) return 'a removal names a grant, its sample and its evidence, and nothing else';
+    } else if (p.kind === 'review-denial') {
+      if (!denial || !exactKeys(p, ['id', 'kind', 'target', 'runs', 'met', 'notMet', 'evidence']) || !isCount(p.runs, 0)) return 'a review names a denial, its runs, both sides and its evidence, and nothing else';
+      for (const side of [p.met, p.notMet]) {
+        if (!isRecord(side) || !exactKeys(side, ['failed', 'passed', 'unsettled', 'rate']) || !isCount(side.failed, 0) || !isCount(side.passed, 0) || !isCount(side.unsettled, 0) || !isRecord(side.rate)) {
+          return 'a side of a denial is counts and a rate, and nothing else';
+        }
+      }
+    } else return 'a proposal removes a grant or reviews a denial';
+  }
+  for (const lapse of l.lapsed) {
+    if (!isRecord(lapse) || !exactKeys(lapse, ['id', 'target', 'reason']) || typeof lapse.id !== 'string' || !SHA256_HEX.test(lapse.id)) return 'a lapse names a proposal, its target and a reason, and nothing else';
+    const target = proposalTargetProblem(lapse.target);
+    if (target !== undefined) return target;
+    if (typeof lapse.reason !== 'string' || !LAPSE_REASONS.has(lapse.reason)) return 'a lapse reason is not one of the four';
+  }
+  return undefined;
+}
+
+/** R11, A-R11-04: a proposal's dismissal, whole. */
+export function proposalDismissalProblem(r: unknown): string | undefined {
+  if (!isRecord(r) || r.collectedBy !== 'runtime') return "collectedBy is not 'runtime'";
+  if (!exactKeys(r, ['proposal', 'cause', 'at', 'collectedBy'])) return 'a dismissal names a proposal, a cause and a time, and nothing else';
+  if (typeof r.proposal !== 'string' || !SHA256_HEX.test(r.proposal)) return 'it names no proposal by its id';
+  if (typeof r.cause !== 'string' || !LOCAL_PROPOSAL_DISMISSAL_CAUSES.has(r.cause)) return 'its cause is not a proposal dismissal cause';
+  return isTime(r.at) ? undefined : 'it carries no time';
 }
 
 /** R19: an approved draft's lock, whole. */
@@ -1742,6 +1849,9 @@ export class LocalVault implements Vault {
   /** Under `nightly/<sha256>.json`, beside `runs/` and `intake/`, so `listRuns` never names one (A-R13a-02). */
   async recordNightly(r: NightlyRecord): Promise<string> {
     if (!isRecord(r) || (r.collectedBy as string) !== 'runtime') throw new Error("LocalVault: a nightly record is collected by the runtime");
+    // A learning part holds only what a proposal may name (R11, I3): a target outside the union is refused here, past any compiler.
+    const learning = learningProblem((r as { learning?: unknown }).learning);
+    if (learning !== undefined) throw new Error(`LocalVault: refusing a nightly record: ${learning}`);
     const bytes = encode(r);
     const hash = sha256(bytes);
     await createExclusive(join(this.#store, NIGHTLY_DIR, `${hash}.json`), bytes);
@@ -1765,8 +1875,8 @@ export class LocalVault implements Vault {
       const record = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
       if (!isRecord(record) || record.collectedBy !== 'runtime') throw new Error(`LocalVault: ${join(dir, name)} is not a nightly record`);
       // The hash is the name's, not recomputed: a drifted record is the re-hash's to find, not this reader's to hide.
-      // A record stored before R13b has no review, and one before R8a no observation; each is read as none.
-      out.push({ record: { review: null, observation: null, ...record } as unknown as NightlyRecord, sha256: hash });
+      // A record stored before R13b has no review, one before R8a no observation, and one before R11 no learning; each is read as none.
+      out.push({ record: { review: null, observation: null, learning: null, ...record } as unknown as NightlyRecord, sha256: hash });
     }
     return out.sort((a, b) => a.record.date.localeCompare(b.record.date) || a.record.schedule.localeCompare(b.record.schedule) || a.sha256.localeCompare(b.sha256));
   }
@@ -1806,6 +1916,41 @@ export class LocalVault implements Vault {
       if (problem !== undefined) throw new Error(`LocalVault: ${join(dir, name)} is not a finding outcome: ${problem}`);
       if (findingKeyOf((record as FindingOutcomeRecord).finding) !== key) throw new Error(`LocalVault: ${join(dir, name)} is filed under another finding`);
       out.push({ record: record as FindingOutcomeRecord, sha256: sha256(bytes) });
+    }
+    return out.sort((a, b) => a.record.at.localeCompare(b.record.at) || a.sha256.localeCompare(b.sha256));
+  }
+
+  /** The mark first, as for a finding's outcome: the exclusive create under `by-proposal/` is what refuses a second dismissal (R11). */
+  async recordProposalDismissal(r: ProposalDismissalRecord): Promise<string | null> {
+    const problem = proposalDismissalProblem(r);
+    if (problem !== undefined) throw new Error(`LocalVault: refusing a proposal dismissal: ${problem}`);
+    const bytes = encode(r);
+    const hash = sha256(bytes);
+    if (!(await createExclusive(join(this.#store, PROPOSAL_DISMISSALS_DIR, 'by-proposal', `${r.proposal}.json`), bytes))) return null;
+    await createExclusive(join(this.#store, PROPOSAL_DISMISSALS_DIR, `${hash}.json`), bytes);
+    return hash;
+  }
+
+  async readProposalDismissals(): Promise<readonly ProposalDismissalEntry[]> {
+    const dir = join(this.#store, PROPOSAL_DISMISSALS_DIR, 'by-proposal');
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch (error) {
+      if (isAbsent(error)) return [];
+      throw error;
+    }
+    const out: ProposalDismissalEntry[] = [];
+    for (const name of names) {
+      const key = CONTENT_NAME.exec(name)?.[1];
+      if (key === undefined) continue;
+      const bytes = await readFile(join(dir, name));
+      const record = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+      // A file that is not a dismissal, or is filed under another proposal, is a fault, never one to skip (I5).
+      const problem = proposalDismissalProblem(record);
+      if (problem !== undefined) throw new Error(`LocalVault: ${join(dir, name)} is not a proposal dismissal: ${problem}`);
+      if ((record as ProposalDismissalRecord).proposal !== key) throw new Error(`LocalVault: ${join(dir, name)} is filed under another proposal`);
+      out.push({ record: record as ProposalDismissalRecord, sha256: sha256(bytes) });
     }
     return out.sort((a, b) => a.record.at.localeCompare(b.record.at) || a.sha256.localeCompare(b.sha256));
   }

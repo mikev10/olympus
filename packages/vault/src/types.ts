@@ -11,7 +11,7 @@ import type {
   AgentClaim, ApprovalKey, AutonomyLevel, BaseRefusalPart, CompiledRole, DraftCondition, DraftRef, DraftStation, IndependenceGrade, ModelIdentity, ModelTier, Policy, PolicyRefusal,
   RecordCategory, RejectionReason, ReviewCategory, RoleId, Run, RunId, RunState, SeatIdentity, StationId, StationRefusal, TaskId, TaskResult, TreeCategory, VaultRef,
   AuthorTrust, CandidateId, CandidateSchema, FieldDefect, JobTemplateId, RunTemplateId, SchemaKind, TemplateId, TriggerAdmissionCause, TriggerLineage,
-  NarrowedScope, NarrowingCause,
+  NarrowedScope, NarrowingCause, Proportion,
 } from '@olympus-ai/core';
 import type { CheckResult, IntegrityViolation, TamperReport } from '@olympus-ai/integrity';
 import type { EgressConnection, EgressLog, MeterReading } from '@olympus-ai/sandbox';
@@ -1223,7 +1223,164 @@ export interface NightlyRecord {
   readonly review: NightlyReview | null;
   /** The history walk's range and what it opened and closed (R8a); null for any other job. A record stored before R8a is read as null. */
   readonly observation: ObservationCoverage | null;
+  /**
+   * What a completed `learn-proposals` firing read and proposed (R11,
+   * A-R11-03); null for every other job, for a refused firing, and for a
+   * record stored before R11, which is read as null.
+   */
+  readonly learning: LearningCoverage | null;
   readonly collectedBy: 'runtime';
+}
+
+/**
+ * The grants an unused-grant proposal can name (R11): a role, a station in a
+ * role's `stations`, a host in a role's `network.egress`, a host in
+ * `installRegistries`, and a role's escalation grant. Each is one a record
+ * could show used. Nothing else is a grant the loop proposes about.
+ */
+export type GrantTarget =
+  | { readonly kind: 'role'; readonly role: RoleId }
+  | { readonly kind: 'station'; readonly role: RoleId; readonly station: StationId }
+  | { readonly kind: 'egress-host'; readonly role: RoleId; readonly host: string }
+  | { readonly kind: 'install-registry'; readonly host: string }
+  | { readonly kind: 'escalation'; readonly role: RoleId };
+
+/**
+ * The denials a review proposal can name (R11), among the tasks of one role
+ * at one station: a refused connection by its host, or a refused relay
+ * request by the bound that ran out. `host` is null where the refused host
+ * was not one host by the policy's rule, or was too long to name: it is the
+ * agent's choice, so it is counted and not named (I7).
+ */
+export type DenialTarget =
+  | { readonly kind: 'refused-connection'; readonly role: RoleId; readonly station: StationId; readonly host: string | null }
+  | { readonly kind: 'refused-relay'; readonly role: RoleId; readonly station: StationId; readonly bound: Extract<MeterReading, { kind: 'metered' }>['exhausted'] };
+
+/**
+ * What a proposal can name: a closed union of five grants and two denials
+ * (R11, I3). An acceptance test, the verification manifest, a rubric, the
+ * corpus, a metric, an approval, a cap or a protected path is none of them,
+ * so no proposal can name what judges; the Vault refuses a record whose
+ * target is outside the union.
+ */
+export type ProposalTarget = GrantTarget | DenialTarget;
+
+/** The record hashes a proposal rests on, at most the cap the learning package states, and how many were left out. */
+export interface ProposalEvidence {
+  readonly records: readonly string[];
+  readonly omitted: number;
+}
+
+/**
+ * One side of a denial's comparison: the tasks counted, and a failure rate
+ * with its one-sided bound. `unsettled` tasks are already counted against
+ * the proposal: as passed on the side that met the denial, as failed on the
+ * side that did not (D-R11-12).
+ */
+export interface DenialSide {
+  readonly failed: number;
+  readonly passed: number;
+  readonly unsettled: number;
+  readonly rate: Proportion;
+}
+
+/**
+ * A proposal for a person (R11). `remove-grant` names a grant no record in
+ * its sample shows used; `review-denial` names a denial met by failed work
+ * at a rate whose lower bound is above the upper bound of the rate without
+ * it, and proposes nothing to grant. `id` is the SHA-256 of the kind and the
+ * target, so a proposal derived again is the same proposal. Every field is
+ * the runtime's: no claim, message, detail or model output (I7).
+ */
+export type LearningProposal =
+  | {
+      readonly id: string;
+      readonly kind: 'remove-grant';
+      readonly target: GrantTarget;
+      /** The window's runs whose admitted policy held the grant. */
+      readonly sample: number;
+      readonly evidence: ProposalEvidence;
+    }
+  | {
+      readonly id: string;
+      readonly kind: 'review-denial';
+      readonly target: DenialTarget;
+      /** The runs in which a task of the role at the station met the denial. */
+      readonly runs: number;
+      readonly met: DenialSide;
+      readonly notMet: DenialSide;
+      readonly evidence: ProposalEvidence;
+    };
+
+/**
+ * Why a proposal the firing before derived is not derived now (D-R11-13):
+ * the policy no longer holds its target (`applied`), a use is now on record,
+ * its sample fell below the least, or the two rates no longer differ.
+ * Derived, never set: no route, command or model reports one (I2).
+ */
+export type LapseReason = 'applied' | 'used' | 'below-least-sample' | 'rates-no-longer-differ';
+
+/** The grants a firing could not measure (R11, I5): named, never proposed. */
+export type UnmeasuredGrant = 'tools' | 'writable-globs' | 'sensitive-grants' | 'trigger-kinds' | 'subscriptions' | 'egress-host' | 'install-registry';
+
+/**
+ * Why: `no-use-record` no record names the use (a tool); `not-in-scope` not
+ * measured by this loop; `sandbox-never-closed` a sandbox opened in the
+ * sample and never closed could hold a use the record does not (D-R11-09).
+ */
+export type UnmeasuredCause = 'no-use-record' | 'not-in-scope' | 'sandbox-never-closed';
+
+export interface UnmeasuredEntry {
+  readonly grant: UnmeasuredGrant;
+  /** The role it was not measured for, or null for a grant of no role or of every role. */
+  readonly role: RoleId | null;
+  readonly cause: UnmeasuredCause;
+  /** For `sandbox-never-closed`, how many such sandboxes; zero otherwise. */
+  readonly sandboxes: number;
+}
+
+/**
+ * What a completed `learn-proposals` firing covered (R11, A-R11-03). The
+ * window is of admissions, ending at the firing's start. `comparedWith` is
+ * the completed firing whose proposals `lapsed` is read against.
+ */
+export interface LearningCoverage {
+  readonly window: { readonly from: string; readonly to: string };
+  readonly leastSample: number;
+  /** The SHA-256 of the resolved policy the firing was given. */
+  readonly policySha256: string;
+  /** Runs the store listed, those admitted in the window, and nightly records read. */
+  readonly read: { readonly runs: number; readonly admitted: number; readonly nightly: number };
+  readonly proposals: readonly LearningProposal[];
+  readonly lapsed: ReadonlyArray<{ readonly id: string; readonly target: ProposalTarget; readonly reason: LapseReason }>;
+  readonly notMeasured: readonly UnmeasuredEntry[];
+  /** Tasks counted against a denial because they had not settled, across every role and station compared. */
+  readonly unsettledTasks: number;
+  readonly comparedWith: { readonly record: string } | 'none';
+  readonly collectedBy: 'runtime';
+}
+
+/** Why a person dismissed a proposal, from a closed set and with no text (R11, D-R11-14). */
+export type ProposalDismissalCause = 'grant-still-needed' | 'use-not-recorded' | 'denial-intended' | 'not-a-cause';
+
+export const PROPOSAL_DISMISSAL_CAUSES: readonly ProposalDismissalCause[] = Object.freeze(['grant-still-needed', 'use-not-recorded', 'denial-intended', 'not-a-cause']);
+
+/**
+ * A person's dismissal of a proposal, written once, by the proposal's id
+ * (R11, A-R11-04). A dismissed proposal stays dismissed however often it is
+ * derived again. `at` is the runtime's clock.
+ */
+export interface ProposalDismissalRecord {
+  readonly proposal: string;
+  readonly cause: ProposalDismissalCause;
+  readonly at: string;
+  readonly collectedBy: 'runtime';
+}
+
+/** A dismissal as stored, beside the SHA-256 of its bytes. */
+export interface ProposalDismissalEntry {
+  readonly record: ProposalDismissalRecord;
+  readonly sha256: string;
 }
 
 /**
@@ -1767,6 +1924,17 @@ export interface Vault {
   recordFindingOutcome(r: FindingOutcomeRecord): Promise<string | null>;
   /** Every finding outcome, sorted by `at`, then hash. */
   readFindingOutcomes(): Promise<readonly FindingOutcomeEntry[]>;
+  /**
+   * A person's dismissal of a learning proposal, write-once: content-addressed
+   * beside the runs, and named once more by the proposal's id, so a proposal
+   * is dismissed once at most (R11, A-R11-04). Its SHA-256 is returned, or
+   * null where the proposal was dismissed before, and nothing is written.
+   * Refused unless `collectedBy` is `'runtime'`, the id is a SHA-256 and the
+   * cause is one of `PROPOSAL_DISMISSAL_CAUSES`.
+   */
+  recordProposalDismissal(r: ProposalDismissalRecord): Promise<string | null>;
+  /** Every proposal dismissal, sorted by `at`, then hash. */
+  readProposalDismissals(): Promise<readonly ProposalDismissalEntry[]>;
   /**
    * One observation, write-once and content-addressed: under its run, or
    * beside the runs where `runId` is null (R8a, D-R8a-03). Its SHA-256 is
