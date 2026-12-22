@@ -39,13 +39,38 @@ async function hashed<T>(vault: Vault, refs: readonly VaultRef[]): Promise<Array
   return out;
 }
 
+/**
+ * A listed run with no admission record was refused at admission, or stopped
+ * before one was written, and is in no sample. A run that holds what only an
+ * admitted run can, a call, a state or a decision of a task, has lost its
+ * admission: a use it recorded would go unread, so the firing is refused (I5,
+ * D-R11-21).
+ */
+async function assertNeverAdmitted(vault: Vault, runId: RunId): Promise<void> {
+  const lost = (what: string): Error => new Error(`run ${runId} holds ${what} and no admission record`);
+  if ((await vault.readUsage(runId)).length > 0) throw lost('a call');
+  const decisions = await hashed<EnforcementDecision>(vault, await vault.readDecisions(runId));
+  if (decisions.some((d) => d.record.taskId !== null)) throw lost("a task's decision");
+  try {
+    await vault.readRunState(runId);
+  } catch (error) {
+    if (isNoRunState(error)) return;
+    throw error;
+  }
+  throw lost('a state');
+}
+
 /** One run, if it was admitted in the window; null otherwise. Throws on any record it cannot read (I5). */
 async function learningRun(vault: Vault, runId: RunId, from: number, to: number): Promise<LearningRun | null> {
   const admissionRef = await vault.readAdmission(runId);
-  if (admissionRef === null) return null;
+  if (admissionRef === null) {
+    await assertNeverAdmitted(vault, runId);
+    return null;
+  }
   const admission = decode(await vault.read(admissionRef)) as AdmissionRecord;
   const admittedAt = Date.parse(admission.run.createdAt);
-  if (Number.isNaN(admittedAt) || admittedAt < from || admittedAt > to) return null;
+  if (Number.isNaN(admittedAt)) throw new Error(`run ${runId}'s admission carries no time, so whether it is in the window cannot be read`);
+  if (admittedAt < from || admittedAt > to) return null;
   const records = await readRunRecords(vault, runId);
   const decisions = await hashed<EnforcementDecision>(vault, await vault.readDecisions(runId));
   const usage = await hashed<UsageRecord>(vault, await vault.readUsage(runId));

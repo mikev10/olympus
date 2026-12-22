@@ -4,9 +4,60 @@
  * there; the firing over a written store is the conformance registry's.
  */
 import { describe, expect, test } from 'vitest';
-import { DEFAULT_POLICY_DOCUMENT, StrictPolicyEngine } from '@olympus-ai/core';
-import { StubVault, type NightlyEntry } from '@olympus-ai/vault';
+import { DEFAULT_POLICY_DOCUMENT, StrictPolicyEngine, type RunId, type VaultRef } from '@olympus-ai/core';
+import { StubVault, type NightlyEntry, type Vault } from '@olympus-ai/vault';
 import { dismissProposal, latestLearning, learnProposals } from '../src/index.js';
+
+const RUN = 'r11-run' as RunId;
+const HOUR = 3_600_000;
+const AT = Date.parse('2026-12-01T03:00:00Z');
+
+/** A store of one run, holding exactly the records given: what a listing finds and what each read returns. */
+function storeOf(held: { readonly admission?: unknown; readonly usage?: boolean; readonly state?: boolean; readonly decisions?: readonly unknown[] }): Vault {
+  const refs = new Map<string, unknown>();
+  const put = (hash: string, record: unknown): VaultRef => {
+    refs.set(hash, record);
+    return { runId: RUN, kind: 'decision', hash } as VaultRef;
+  };
+  const admission = held.admission === undefined ? null : put('admission', held.admission);
+  const usage = held.usage === true ? [put('usage', { runId: RUN, taskId: 't1' })] : [];
+  const decisions = (held.decisions ?? []).map((d, i) => put(`decision-${String(i)}`, d));
+  return {
+    listRuns: async () => [RUN],
+    readAdmission: async () => admission,
+    readUsage: async () => usage,
+    readDecisions: async () => decisions,
+    readNightly: async () => [],
+    readRunState: async () => {
+      if (held.state === true) return { narrowed: null };
+      throw Object.assign(new Error('no state'), { code: 'no-run-state', runId: RUN });
+    },
+    read: async (ref: VaultRef) => new TextEncoder().encode(JSON.stringify(refs.get(ref.hash))),
+  } as unknown as Vault;
+}
+
+describe('a run whose admission is not on record (codex-1, gemini-7)', () => {
+  const policy = new StrictPolicyEngine().resolvePolicy({ ...DEFAULT_POLICY_DOCUMENT, triggers: { ...DEFAULT_POLICY_DOCUMENT.triggers, learning: { windowMs: 24 * HOUR, leastSample: 5 } } });
+  const refusedFor = async (vault: Vault): Promise<string[]> => (await learnProposals(vault, policy, AT)).refusals.map((r) => r.cause);
+  const decision = (taskId: string | null, cause: string) => ({ runId: RUN, taskId, station: null, decision: { cause } });
+
+  test('refuses the firing where the run has a call, a state or a task decision', async () => {
+    expect(await refusedFor(storeOf({ usage: true }))).toEqual(['store-unreadable']);
+    expect(await refusedFor(storeOf({ state: true }))).toEqual(['store-unreadable']);
+    expect(await refusedFor(storeOf({ decisions: [decision('t1', 'egress-opened')] }))).toEqual(['store-unreadable']);
+  });
+
+  test('is in no sample where the record says it was refused, or it stopped before it was admitted', async () => {
+    expect(await refusedFor(storeOf({ decisions: [decision(null, 'admission-refused')] }))).toEqual([]);
+    expect(await refusedFor(storeOf({ decisions: [decision(null, 'egress-connection')] }))).toEqual([]);
+    expect(await refusedFor(storeOf({}))).toEqual([]);
+  });
+
+  test('refuses the firing where the admission carries no time', async () => {
+    expect(await refusedFor(storeOf({ admission: { run: { id: RUN, createdAt: 'yesterday' } } }))).toEqual(['store-unreadable']);
+    expect(await refusedFor(storeOf({ admission: { run: { id: RUN, createdAt: '2026-01-01T00:00:00Z' } } }))).toEqual([]);
+  });
+});
 
 describe('learn-proposals (R11)', () => {
   test('a policy with no learning block is refused, naming the policy, and nothing is implied', async () => {
