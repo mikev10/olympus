@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import ts from 'typescript';
 import type { Intake, RunRecords } from '@olympus-ai/api';
 import type {
   CapabilityScope, Policy, PolicyDocument, RoleId, RunId, StationId, TaskId, TaskResult, TaskStatus, TriggerSchedule,
@@ -16,10 +17,11 @@ import type {
   AdmissionRecord, DecisionCause, LearningCoverage, LearningProposal, NightlyRecord, UsageRecord, Vault,
 } from '@olympus-ai/vault';
 import { compileError, runtime } from '../kit/assert.js';
+import { walk } from '../kit/scan.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { walkFiles, workspaceRoot } from '../kit/workspace.js';
 import { drafting } from './drafting.js';
-import { lineScope, linePolicy, withLine } from './line.js';
+import { HELLO_TASK, lineScope, linePolicy, stubDriver, withLine, writeManifest } from './line.js';
 import { withVaultDirs } from './local-vault.js';
 import { unusedSandbox } from './observe.js';
 
@@ -174,20 +176,40 @@ async function hashTree(paths: readonly string[]): Promise<Record<string, string
   return out;
 }
 
-/** What the learning package's source imports: every static and dynamic specifier, with whether it is a type-only import. */
-async function learningImports(): Promise<Array<{ file: string; specifier: string; typeOnly: boolean }>> {
-  const out: Array<{ file: string; specifier: string; typeOnly: boolean }> = [];
-  const src = join(workspaceRoot(), 'packages', 'learning', 'src');
-  const files = walkFiles(src).filter((f) => f.endsWith('.ts'));
+/** The global names that reach past a module's imports: the network, the process, a module loaded by name, code from a string. */
+const REACHING_GLOBALS: ReadonlySet<string> = new Set(['fetch', 'WebSocket', 'EventSource', 'XMLHttpRequest', 'process', 'globalThis', 'require', 'eval', 'Function']);
+
+/**
+ * What source files import, read from the syntax tree so a comment or a
+ * string is no import and `import { type X }` is type-only: every specifier,
+ * with whether it brings a value, and each global in `REACHING_GLOBALS` a
+ * file names.
+ */
+async function importsOf(files: readonly string[]): Promise<{ imports: Array<{ file: string; specifier: string; typeOnly: boolean }>; globals: string[] }> {
+  const imports: Array<{ file: string; specifier: string; typeOnly: boolean }> = [];
+  const globals: string[] = [];
   if (files.length === 0) throw new Error('I4: the learning package has no source to scan');
   for (const file of files) {
-    const text = await readFile(file, 'utf8');
-    for (const m of text.matchAll(/\b(import|export)\s+(type\s+)?(?:[^'"`;]*?\s+from\s+)?['"]([^'"]+)['"]/gu)) {
-      out.push({ file, specifier: m[3] ?? '', typeOnly: m[2] !== undefined });
-    }
-    for (const m of text.matchAll(/\b(?:import|require)\s*\(\s*['"`]([^'"`]+)/gu)) out.push({ file, specifier: m[1] ?? '', typeOnly: false });
+    const tree = ts.createSourceFile(file, await readFile(file, 'utf8'), ts.ScriptTarget.Latest, true);
+    walk(tree, (node) => {
+      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+        const clause = node.importClause;
+        const named = clause?.namedBindings;
+        const typeOnly = clause !== undefined && (clause.phaseModifier === ts.SyntaxKind.TypeKeyword
+          || (clause.name === undefined && named !== undefined && ts.isNamedImports(named) && named.elements.length > 0 && named.elements.every((e) => e.isTypeOnly)));
+        imports.push({ file, specifier: node.moduleSpecifier.text, typeOnly });
+      } else if (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier)) {
+        imports.push({ file, specifier: node.moduleSpecifier.text, typeOnly: node.isTypeOnly });
+      } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const [argument] = node.arguments;
+        // A specifier no reader can name is refused with the modules that open something.
+        imports.push({ file, specifier: argument !== undefined && ts.isStringLiteralLike(argument) ? argument.text : 'process', typeOnly: false });
+      } else if (ts.isIdentifier(node) && REACHING_GLOBALS.has(node.text) && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)) {
+        globals.push(`${file}: ${node.text}`);
+      }
+    });
   }
-  return out;
+  return { imports, globals };
 }
 
 const OPENS = /^(?:node:)?(?:fs|fs\/promises|net|tls|dgram|http|https|http2|child_process|cluster|worker_threads|dns|inspector|module|vm|process)$/u;
@@ -195,7 +217,7 @@ const OPENS = /^(?:node:)?(?:fs|fs\/promises|net|tls|dgram|http|https|http2|chil
 const LOOP_PROPOSES_AND_A_PERSON_APPLIES = runtime({
   id: 'I4.loop-proposes-and-a-person-applies',
   title:
-    "a learn-proposals firing over a store that holds unused grants proposes their removal and leaves the policy file, every role file and every rubric byte for byte as they were; the learning package's source imports no module that opens a file, a socket or a process, and no value from the Vault",
+    "a learn-proposals firing over a store that holds unused grants proposes their removal and leaves the policy file, every role file and every rubric byte for byte as they were; neither the learning package's source nor the API's reading of the store imports a module that opens a file, a socket or a process, or names a global that does; and the package imports no value from the Vault",
   run: async () => {
     const { loadPolicyFile } = await api();
     const { DEFAULT_ROLES_DIRECTORY } = await import('@olympus-ai/compiler');
@@ -218,9 +240,13 @@ const LOOP_PROPOSES_AND_A_PERSON_APPLIES = runtime({
       const after = await hashTree([policyFile, roles, rubrics]);
       if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error('I4: a learn-proposals firing changed the policy file, a role file or a rubric');
     });
-    const imports = await learningImports();
-    const opening = imports.filter((i) => OPENS.test(i.specifier));
+    const packages = join(workspaceRoot(), 'packages');
+    const { imports, globals } = await importsOf(walkFiles(join(packages, 'learning', 'src')).filter((f) => f.endsWith('.ts')));
+    // The API's half of the job reads the store and is handed no path: it opens nothing either.
+    const reader = await importsOf([join(packages, 'api', 'src', 'learning.ts')]);
+    const opening = [...imports, ...reader.imports].filter((i) => OPENS.test(i.specifier));
     if (opening.length > 0) throw new Error(`I4: the learning package imports a module that opens a file, a socket or a process: ${JSON.stringify(opening)}`);
+    if (globals.length + reader.globals.length > 0) throw new Error(`I4: the loop's source names a global that reaches past its imports: ${JSON.stringify([...globals, ...reader.globals])}`);
     const vaultValues = imports.filter((i) => i.specifier.startsWith('@olympus-ai/vault') && !i.typeOnly);
     if (vaultValues.length > 0) throw new Error(`I4: the learning package imports a value from the Vault: ${JSON.stringify(vaultValues)}`);
     if (!imports.some((i) => i.specifier === '@olympus-ai/vault' && i.typeOnly)) throw new Error('I4: the scan found none of the Vault types the package reads; the scan is not reading its imports');
@@ -234,27 +260,33 @@ const LOOP_PROPOSES_AND_A_PERSON_APPLIES = runtime({
 const POLICY_EDIT_GOVERNS_LATER_ADMISSIONS_ONLY = runtime({
   id: 'I4.policy-edit-governs-later-admissions-only',
   title:
-    'after a person removes a grant from the policy, a run admitted before the edit is resumed under the policy its admission recorded, grant and all, and a run admitted after the edit has no grant',
+    'after a person removes an escalation grant from the policy, a run admitted before the edit and resumed after it escalates as its admission recorded, and a run admitted after the edit, failing the same gate, never does',
   timeoutMs: 120_000,
   run: async () => {
-    const { admitRun, readAdmission } = await api();
+    const { admitRun, resumeRun } = await api();
     await withLine('r11-edit-', async (rig) => {
-      const granted = await linePolicy({}, { roles: { [BUILDER]: { ...lineScope(['build', 'verify'], 'standard'), escalation: { afterFailedGates: 2, ceiling: 'deep' } }, [REVIEWER]: lineScope(['review'], 'deep') } });
+      const granted = await linePolicy({}, { roles: { [BUILDER]: { ...lineScope(['build', 'verify'], 'standard'), escalation: { afterFailedGates: 1, ceiling: 'deep' } }, [REVIEWER]: lineScope(['review'], 'deep') } });
       const edited = await linePolicy({}, { roles: { [BUILDER]: lineScope(['build', 'verify'], 'standard'), [REVIEWER]: lineScope(['review'], 'deep') } });
+      await writeManifest(rig.dirs, [{ id: 'always-fails', kind: 'compile', command: ['node', '-e', 'process.exit(1)'], required: true, timeoutMs: 10_000 }]);
       const components = await rig.components();
       const earlier = await admitRun(await rig.request(components, { policy: granted }));
       if (!earlier.ok) throw new Error(`I4: the run admitted before the edit was refused: ${JSON.stringify(earlier)}`);
       const laterId = `${rig.runId}later` as RunId;
       const later = await admitRun(await rig.request(components, { policy: edited, runId: laterId }));
       if (!later.ok) throw new Error(`I4: the run admitted after the edit was refused: ${JSON.stringify(later)}`);
-      const resumedUnder = async (runId: RunId): Promise<CapabilityScope['escalation'] | undefined> => {
-        const state = await components.vault.readRunState(runId);
-        return (await readAdmission(components.vault, state)).policy.roles[BUILDER]?.escalation;
+      // Each run is driven by a resume, over a fresh graph as a new process opens one, until its gate has failed to the park.
+      const tiersOf = async (runId: RunId): Promise<string[]> => {
+        const driver = await stubDriver();
+        const outcome = await resumeRun({ runId, components: await rig.components({ driver, reviewer: driver }) });
+        if (outcome.ok) throw new Error(`I4: run ${runId} passed a check that always fails`);
+        const tiers = driver.requests.filter((r) => r.taskId === HELLO_TASK).map((r) => r.tier);
+        if (tiers.length < 2) throw new Error(`I4: the resume of ${runId} called the builder ${String(tiers.length)} times (${outcome.reason}), so no gate failed before a call`);
+        return tiers;
       };
-      const before = await resumedUnder(rig.runId);
-      if (before === undefined || before === 'none') throw new Error(`I4: the run admitted before the edit resumes without the grant its admission recorded: ${JSON.stringify(before)}`);
-      const after = await resumedUnder(laterId);
-      if (after !== 'none') throw new Error(`I4: the run admitted after the edit holds the removed grant: ${JSON.stringify(after)}`);
+      const before = await tiersOf(rig.runId);
+      if (!before.includes('deep')) throw new Error(`I4: the run admitted before the edit resumed without the grant its admission recorded: ${JSON.stringify(before)}`);
+      const after = await tiersOf(laterId);
+      if (after.some((tier) => tier !== 'standard')) throw new Error(`I4: the run admitted after the edit escalated under the removed grant: ${JSON.stringify(after)}`);
     });
   },
 });
@@ -356,7 +388,7 @@ const PROPOSAL_OUTCOME_IS_DERIVED = runtime({
 const UNUSED_GRANT_NEEDS_A_USE_RECORD = runtime({
   id: 'I5.unused-grant-needs-a-use-record',
   title:
-    'for each of a role, a station, an egress host, an install registry and an escalation, a grant with one use on record is not proposed and the same store without the use proposes it; a tool grant is listed as not measured and never proposed; a sandbox opened and never closed on a task of the role keeps every host of that role from being proposed, and the record says why',
+    'for each of a role, a station, an egress host, an install registry and an escalation, a grant with one use on record is not proposed and the same store without the use proposes it; a tool grant is listed as not measured and never proposed; a sandbox opened and never closed on a task of the role keeps every host of that role from being proposed, and an install another run made keeps every registry from it, and the record says why; runs still in motion derive nothing',
   timeoutMs: 120_000,
   run: async () => {
     const policy = await resolved(await learningDocument());
@@ -391,6 +423,30 @@ const UNUSED_GRANT_NEEDS_A_USE_RECORD = runtime({
     if (blind.proposals.some((p) => p.target.kind === 'egress-host')) throw new Error(`I5: a host was proposed under a sandbox that never closed: ${JSON.stringify(targetsOf(blind))}`);
     const why = blind.notMeasured.find((n) => n.grant === 'egress-host' && n.role === BUILDER);
     if (why?.cause !== 'sandbox-never-closed' || why.count !== 1) throw new Error(`I5: the record does not say the host was not measured: ${JSON.stringify(blind.notMeasured)}`);
+
+    // A run whose base took an install another run made reached no registry itself: disuse is not shown (R62).
+    await withLearning('r11-reused-', async (rig) => {
+      await seedRuns(rig.vault, policy, 0, LEAST);
+      const sha = HEX('b');
+      await rig.vault.recordBaseRun({
+        runId: 'learn-run-0' as RunId, draft: null, baseTreeSha256: sha, checks: [], unstarted: [],
+        install: {
+          stack: 'node', lockfile: 'package-lock.json', image: `node@sha256:${sha}`, steps: [['npm', 'ci']], env: {}, lockfileSha256: sha, baseLockfileSha256: sha,
+          lockfileDiff: { added: [], removed: [], changed: [] }, installedTreeSha256: sha, links: [], madeInRun: 'an-earlier-run' as RunId, collectedBy: 'runtime',
+        },
+        collectedBy: 'runtime',
+      });
+      const out = learned(await fire(rig, policy, '2026-12-01'), 'I5');
+      if (out.proposals.some((p) => p.target.kind === 'install-registry')) throw new Error(`I5: a registry was proposed over a run that reused an install: ${JSON.stringify(targetsOf(out))}`);
+      if (!out.notMeasured.some((n) => n.grant === 'install-registry' && n.cause === 'install-reused' && n.count === 1)) throw new Error(`I5: the record does not say the registry was not measured: ${JSON.stringify(out.notMeasured)}`);
+    });
+
+    // Runs still in motion have not finished showing what they use, however many there are.
+    await withLearning('r11-moving-', async (rig) => {
+      await seedRuns(rig.vault, policy, 0, LEAST, { tasks: { t1: 'pending' }, calls: [], open: true });
+      const out = learned(await fire(rig, policy, '2026-12-01'), 'I5');
+      if (out.proposals.length !== 0) throw new Error(`I5: runs still in motion derived a proposal: ${JSON.stringify(targetsOf(out))}`);
+    });
   },
 });
 
@@ -419,7 +475,7 @@ const PROPOSAL_BELOW_THE_LEAST_SAMPLE_IS_NOT_MADE = runtime({
 
 const LEARNING_REFUSES_A_STORE_IT_CANNOT_READ_WHOLE = runtime({
   id: 'I5.learning-refuses-a-store-it-cannot-read-whole',
-  title: "with one run's decisions unreadable, the learn-proposals firing is recorded as refused, naming the store, and holds no proposal; the same store read whole completes",
+  title: "with one run's decisions unreadable, or its admission missing while its calls remain, the learn-proposals firing is recorded as refused, holds no proposal, and is named beside the proposals a person reads; the same store read whole completes",
   timeoutMs: 120_000,
   run: async () => {
     const policy = await resolved(await learningDocument());
@@ -443,7 +499,22 @@ const LEARNING_REFUSES_A_STORE_IT_CANNOT_READ_WHOLE = runtime({
         throw new Error(`I5: a store with unreadable decisions was ${JSON.stringify(record.outcome)}`);
       }
       if (record.learning !== null) throw new Error(`I5: a refused firing holds a learning part: ${JSON.stringify(record.learning)}`);
+      const { listProposals } = await api();
+      const shown = await listProposals(rig.vault);
+      if (shown.refusedSince?.causes.includes('store-unreadable') !== true) throw new Error(`I5: the proposals a person reads do not say the firing was refused: ${JSON.stringify(shown)}`);
     }, unreadable);
+    // A run with a call and no admission lost its admission: skipped, a use it holds would go unread.
+    await withLearning('r11-unadmitted-', async (rig) => {
+      await seedRuns(rig.vault, policy, 0, LEAST + 1);
+      const record = await fire(rig, policy, '2026-12-01');
+      if (record.outcome.kind !== 'refused' || record.learning !== null) throw new Error(`I5: a run with calls and no admission was passed over: ${JSON.stringify(record.outcome)}`);
+    }, (inner) => new Proxy(inner, {
+      get(target, key, receiver) {
+        if (key === 'readAdmission') return async (runId: RunId) => (runId === broken ? null : target.readAdmission(runId));
+        const value: unknown = Reflect.get(target, key, receiver);
+        return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      },
+    }));
     await withLearning('r11-readable-', async (rig) => {
       await seedRuns(rig.vault, policy, 0, LEAST + 1);
       learned(await fire(rig, policy, '2026-12-01'), 'I5');

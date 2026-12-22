@@ -17,22 +17,21 @@ function storeOf(held: { readonly admission?: unknown; readonly usage?: boolean;
   const refs = new Map<string, unknown>();
   const put = (hash: string, record: unknown): VaultRef => {
     refs.set(hash, record);
-    return { runId: RUN, kind: 'decision', hash } as VaultRef;
+    return { runId: RUN, kind: 'decision', hash };
   };
   const admission = held.admission === undefined ? null : put('admission', held.admission);
   const usage = held.usage === true ? [put('usage', { runId: RUN, taskId: 't1' })] : [];
   const decisions = (held.decisions ?? []).map((d, i) => put(`decision-${String(i)}`, d));
   return {
-    listRuns: async () => [RUN],
-    readAdmission: async () => admission,
-    readUsage: async () => usage,
-    readDecisions: async () => decisions,
-    readNightly: async () => [],
-    readRunState: async () => {
-      if (held.state === true) return { narrowed: null };
-      throw Object.assign(new Error('no state'), { code: 'no-run-state', runId: RUN });
-    },
-    read: async (ref: VaultRef) => new TextEncoder().encode(JSON.stringify(refs.get(ref.hash))),
+    listRuns: () => Promise.resolve([RUN]),
+    readAdmission: () => Promise.resolve(admission),
+    readUsage: () => Promise.resolve(usage),
+    readDecisions: () => Promise.resolve(decisions),
+    readNightly: () => Promise.resolve([]),
+    readRunState: () => (held.state === true
+      ? Promise.resolve({ narrowed: null })
+      : Promise.reject(Object.assign(new Error('no state'), { code: 'no-run-state', runId: RUN }))),
+    read: (ref: VaultRef) => Promise.resolve(new TextEncoder().encode(JSON.stringify(refs.get(ref.hash)))),
   } as unknown as Vault;
 }
 
@@ -82,7 +81,7 @@ describe('learn-proposals (R11)', () => {
       },
       sha256: sha,
     }) as unknown as NightlyEntry;
-    const view = async (entries: readonly NightlyEntry[]) => listProposals({ readNightly: async () => entries, readProposalDismissals: async () => [] } as unknown as Vault);
+    const view = async (entries: readonly NightlyEntry[]) => listProposals({ readNightly: () => Promise.resolve(entries), readProposalDismissals: () => Promise.resolve([]) } as unknown as Vault);
     const monday = entry('2026-12-01T03:00:00.000Z', 'a'.repeat(64), null);
     const tuesday = entry('2026-12-02T03:00:00.000Z', 'b'.repeat(64), [{ part: 'store', cause: 'store-unreadable', detail: 'a path' }]);
     const wednesday = entry('2026-12-03T03:00:00.000Z', 'c'.repeat(64), null);
