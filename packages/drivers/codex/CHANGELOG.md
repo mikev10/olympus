@@ -1,5 +1,13 @@
 # @olympus-ai/driver-codex
 
+## 5.0.0-rc.1
+
+### Patch Changes
+
+- Updated dependencies [96924ab]
+  - @olympus-ai/core@5.0.0-rc.1
+  - @olympus-ai/sandbox@5.0.0-rc.1
+
 ## 5.0.0-rc.0
 
 ### Minor Changes
