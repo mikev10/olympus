@@ -1,3 +1,19 @@
+# External review of R92, gemini, 2026-12-21
+
+R92 lets the host name the identity the runtime's commits carry, and names the Workflows permission when GitHub refuses a workflow file. The bundle also held the release-code fixes of #486 (R46b), which merged after the last reviewed tag. The triage of both reviews is `2026-12-21-R92-commit-identity-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition. The pre-run listing is the manifest's `cleanRoom`, `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, and not a name Google's API service reported.
+- **Cross-family agreement:** gemini-2 was raised by codex too (codex-2), gemini-4 in part by codex (codex-1), and gemini-5 in part by codex (codex-3). gemini-1, gemini-3, gemini-6 and gemini-7 were raised by gemini alone.
+- **Date:** 2026-12-21
+- **Bundle:** `2026-12-21-R92-commit-identity-review-bundle.txt`, SHA-256 `8f4442ec60e12060998dd30eca77261a78df362463b85d484f93617ec0718214` (the manifest's `bundleSha256`), base `56618dc5` (`reviewed/R126`), head `3ac003df` (R92's tip before review). It held every changed file outside `docs/decisions/`, `docs/reviews/` and `docs/plan/`: new files in full, the rest as function-context diffs. Prompt: `2026-12-21-R92-commit-identity-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated none and none. This is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** items 1, 2 and 5 answered through the numbered findings; item 3 answered in the framing section for the 403 rewording and the identity, not for the release code; item 4 (casts and other language escape hatches) was not answered; item 6 answered (seven mechanisms judged sound); item 7 answered (for the identity the adversarial framing is the wrong question, and plumbing and validation parity are the right ones).
+- **Citations:** line numbers are positions on the new side of the bundle's diffs, not located repository lines; each was resolved against the named construct during triage.
+
+---
+
 56618dc5
 3ac003df
 scripts/test/release-tree.test.ts

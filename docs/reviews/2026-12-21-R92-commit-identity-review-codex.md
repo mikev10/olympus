@@ -1,3 +1,19 @@
+# External review of R92, codex, 2026-12-21
+
+R92 lets the host name the identity the runtime's commits carry, and names the Workflows permission when GitHub refuses a workflow file. The bundle also held the release-code fixes of #486 (R46b), which merged after the last reviewed tag. The triage of both reviews is `2026-12-21-R92-commit-identity-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`. This is the third run against the bundle. The first two `FAILED` on 2026-12-21 (`-codex.attempt-1.run.json`, exit 1 after a shell command the sandbox blocked; `-codex.attempt-2.run.json`, exit 1 with no token count). The maintainer approved the third, which ran on 2026-12-22.
+- **Cross-family agreement:** codex-1 was raised by gemini too (gemini-4, in part), codex-2 by gemini (gemini-2), and codex-3 by gemini (gemini-5, in part). codex raised none alone.
+- **Date:** 2026-12-22
+- **Bundle:** `2026-12-21-R92-commit-identity-review-bundle.txt`, SHA-256 `8f4442ec60e12060998dd30eca77261a78df362463b85d484f93617ec0718214` (the manifest's `bundleSha256`), base `56618dc5` (`reviewed/R126`), head `3ac003df` (R92's tip before review). It held every changed file outside `docs/decisions/`, `docs/reviews/` and `docs/plan/`: new files in full, the rest as function-context diffs. Prompt: `2026-12-21-R92-commit-identity-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer stated no prior project context and no external lookups, and that a local git check it tried was blocked. This is a self-report and is not independently verifiable.
+- **Coverage, and any gap:** items 1, 2 and 5 answered through the numbered findings; items 3 and 4 answered together ("no demonstrated cast, declaration-merging, generic-erasure or exception-to-success bypass"); item 6 answered (six mechanisms judged sound); item 7 answered (the framing fits configuration and regression testing, and the release needs a trust boundary of its own).
+- **Citations:** line numbers are positions on the new side of the bundle's diffs, not located repository lines; each was resolved against the named construct during triage.
+
+---
+
 BASE: 56618dc5  
 HEAD: 3ac003df  
 scripts/test/release-tree.test.ts  
