@@ -1315,10 +1315,11 @@ export type LearningProposal =
 /**
  * Why a proposal the firing before derived is not derived now (D-R11-13):
  * the policy no longer holds its target (`applied`), a use is now on record,
- * its sample fell below the least, or the two rates no longer differ.
+ * its sample fell below the least, the two rates no longer differ, or a
+ * sandbox never closed means tonight's record could hide a use (D-R11-17).
  * Derived, never set: no route, command or model reports one (I2).
  */
-export type LapseReason = 'applied' | 'used' | 'below-least-sample' | 'rates-no-longer-differ';
+export type LapseReason = 'applied' | 'used' | 'below-least-sample' | 'rates-no-longer-differ' | 'not-measured';
 
 /** The grants a firing could not measure (R11, I5): named, never proposed. */
 export type UnmeasuredGrant = 'tools' | 'writable-globs' | 'sensitive-grants' | 'trigger-kinds' | 'subscriptions' | 'egress-host' | 'install-registry';

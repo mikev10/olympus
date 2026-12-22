@@ -910,7 +910,7 @@ const LOCAL_STATIONS: ReadonlySet<string> = new Set(['intake', 'spec', 'test-des
 /** Repeated from `PROPOSAL_DISMISSAL_CAUSES` (R11, D-R11-14). */
 const LOCAL_PROPOSAL_DISMISSAL_CAUSES: ReadonlySet<string> = new Set(['grant-still-needed', 'use-not-recorded', 'denial-intended', 'not-a-cause']);
 const RELAY_BOUNDS: ReadonlySet<string> = new Set(['none', 'tokens', 'cost', 'unreadable']);
-const LAPSE_REASONS: ReadonlySet<string> = new Set(['applied', 'used', 'below-least-sample', 'rates-no-longer-differ']);
+const LAPSE_REASONS: ReadonlySet<string> = new Set(['applied', 'used', 'below-least-sample', 'rates-no-longer-differ', 'not-measured']);
 /** Repeated from core's one-host rule (`isHostLiteral`): no wildcard, path, prefix length, backslash or whitespace. */
 const NOT_ONE_HOST = /[*?/\\\s]/u;
 
@@ -994,7 +994,7 @@ export function learningProblem(l: unknown): string | undefined {
     if (!isRecord(lapse) || !exactKeys(lapse, ['id', 'target', 'reason']) || typeof lapse.id !== 'string' || !SHA256_HEX.test(lapse.id)) return 'a lapse names a proposal, its target and a reason, and nothing else';
     const target = proposalTargetProblem(lapse.target);
     if (target !== undefined) return target;
-    if (typeof lapse.reason !== 'string' || !LAPSE_REASONS.has(lapse.reason)) return 'a lapse reason is not one of the four';
+    if (typeof lapse.reason !== 'string' || !LAPSE_REASONS.has(lapse.reason)) return 'a lapse reason is not one of the five';
   }
   return undefined;
 }
