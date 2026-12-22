@@ -107,6 +107,10 @@ export class StackAdapterSet implements AdapterSet {
   }
 }
 
+/** What the set records where a stack's manifest declares no test framework it reads: absent, not refused. */
+const NO_NODE_FRAMEWORK = 'neither vitest nor jest is declared in package.json';
+const NO_PYTEST = 'pytest is not declared in pyproject.toml or a requirements file, and no other Python runner is supported';
+
 /**
  * The test adapter, or null with the reason recorded. Every refusal on the
  * way — an unreadable package.json, a framework declared twice, a config that
@@ -129,7 +133,7 @@ async function testAdapter(root: string, manifest: PackageManifest, reasons: Map
     reasons.set('test', error.message);
     return null;
   }
-  reasons.set('test', 'neither vitest nor jest is declared in package.json');
+  reasons.set('test', NO_NODE_FRAMEWORK);
   return null;
 }
 
@@ -178,7 +182,7 @@ async function manifestOf(root: string, reasons: Map<Control, string>): Promise<
 async function pythonTest(root: string, reasons: Map<Control, string>): Promise<TestFrameworkAdapter | null> {
   try {
     if (!(await declaresPytest(root))) {
-      reasons.set('test', 'pytest is not declared in pyproject.toml or a requirements file, and no other Python runner is supported');
+      reasons.set('test', NO_PYTEST);
       return null;
     }
     return new PytestAdapter((await pytestDiscovery(root)).rules);
@@ -258,8 +262,17 @@ export async function buildAdapterSet(root: string, options: AdapterSetOptions):
   if (go) projects.push(['go', goReasons]);
   let test: TestFrameworkAdapter | null = null;
   let stack: StackName | null = null;
+  // A stack whose manifest declares a framework the set then refuses is still declared: it is not left out
+  // so that another stack is read as the repository's (R51 review, codex-8).
+  const refused: Array<readonly [StackName, string]> = [];
+  if (manifest !== null && nodeTest === null && nodeReasons.get('test') !== NO_NODE_FRAMEWORK) refused.push(['node', nodeReasons.get('test') ?? '']);
+  if (python && pythonTestAdapter === null && pythonReasons.get('test') !== NO_PYTEST) refused.push(['python', pythonReasons.get('test') ?? '']);
+  if (go && goTestAdapter === null) refused.push(['go', goReasons.get('test') ?? '']);
   const [first, second, third] = declared;
-  if (first !== undefined && second !== undefined) {
+  if (first !== undefined && second === undefined && refused.length > 0) {
+    const others = refused.map(([name, why]) => `a ${name} stack the set refuses (${why})`).join(' and ');
+    reasons.set('test', `${first[1].stack} is declared beside ${others}, and which suite is authoritative is not something to guess`);
+  } else if (first !== undefined && second !== undefined) {
     const named = third === undefined ? `both ${first[1].stack} and ${second[1].stack}` : `${first[1].stack}, ${second[1].stack} and ${third[1].stack}`;
     reasons.set('test', `${named} are declared, and which suite is authoritative is not something to guess`);
   } else if (first !== undefined) {

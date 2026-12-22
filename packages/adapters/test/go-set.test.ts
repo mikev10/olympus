@@ -96,6 +96,10 @@ describe('the set', () => {
     ['a vendor directory', { 'vendor/modules.txt': '# example.com/x v1.0.0\n' }, /vendor\/modules\.txt/u],
     ['a newer go line', { 'go.mod': 'module example.com/m\n\ngo 1.99\n' }, /1\.99.*1\.27\.5|1\.27\.5.*1\.99/u],
     ['a replace outside the tree', { 'go.mod': `${MOD}\nreplace example.com/x => ../x\n` }, /outside the tree/u],
+    // The toolchain reads a parenthesis as a token of its own, and a word as ended by a comment (R51 review, gemini-2).
+    ['a replace block opened with no space', { 'go.mod': `${MOD}\nreplace(\n\texample.com/x => ../x\n)\n` }, /outside the tree/u],
+    ['a replace whose target a comment ends', { 'go.mod': `${MOD}\nreplace example.com/x => ../x//c\n` }, /outside the tree/u],
+    ['a directive a go.mod does not hold', { 'go.mod': `${MOD}\nfrobnicate x\n` }, /'frobnicate' directive/u],
   ])('%s is refused by name (runs 12, 13, 21)', async (_label, extra, reason) => {
     const set = await buildAdapterSet(await repo({ 'go.mod': MOD, 'a/a_test.go': PASSING, ...extra }), { provider: null, coverage: null });
     expect(set.test).toBeNull();
@@ -105,6 +109,16 @@ describe('the set', () => {
   test('a replace inside the tree is the change\'s own code, and the set is built', async () => {
     const set = await buildAdapterSet(await repo({ 'go.mod': `${MOD}\nreplace example.com/x => ./x\n`, 'a/a_test.go': PASSING }), { provider: null, coverage: null });
     expect(set.test).toBeInstanceOf(GoTestAdapter);
+  });
+
+  // A stack the tree declares and its adapter refuses is still declared (R51 review, codex-8).
+  test.each([
+    ['vitest and jest beside a go.mod', { 'go.mod': MOD, 'a/a_test.go': PASSING, 'package.json': pkg({ vitest: '^3.0.0', jest: '^29.0.0' }) }],
+    ['a go.mod with a go.work beside vitest', { 'go.mod': MOD, 'go.work': 'go 1.24\n\nuse .\n', 'a/a_test.go': PASSING, 'package.json': pkg({ vitest: '^3.0.0' }) }],
+  ])('%s is refused, not read as the stack that was not refused', async (_label, files) => {
+    const set = await buildAdapterSet(await repo(files), { provider: null, coverage: null });
+    expect(set.test).toBeNull();
+    expect(set.reasons.get('test')).toMatch(/is declared beside a (node|go) stack the set refuses \(.*(vitest and jest|go\.work).*\), and which suite is authoritative/u);
   });
 
   test('Go and another stack are two stacks, refused as two are', async () => {

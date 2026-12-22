@@ -31,18 +31,27 @@ export interface GoModule {
 /** A `go.mod` cap: a manifest, never a large file. */
 const GO_MOD_CAP = 1024 * 1024;
 
-/** Splits a line into tokens, a quoted string as one, with a `//` comment removed. */
+/**
+ * Splits a line into tokens as the toolchain's go.mod lexer does: a quoted
+ * string as one, `(` and `)` each a token of its own, and a word ended by
+ * white space, a parenthesis or a `//` that starts a comment (R51 review,
+ * gemini-2). Other punctuation the lexer treats as tokens is refused.
+ */
 function tokens(line: string, at: number): string[] {
   const out: string[] = [];
-  const re = /"((?:[^"\\]|\\.)*)"|`([^`]*)`|(\/\/.*$)|(\S+)/gu;
+  const re = /"((?:[^"\\]|\\.)*)"|`([^`]*)`|(\/\/.*$)|([()])|([[\]{},])|((?:(?!\/\/)[^\s()[\]{},])+)/gu;
   for (const match of line.matchAll(re)) {
     if (match[3] !== undefined) break;
-    const value = match[1] ?? match[2] ?? match[4];
+    if (match[5] !== undefined) refuse('unparseable', `go.mod line ${String(at)} holds '${match[5]}', which a go.mod does not`);
+    const value = match[1] ?? match[2] ?? match[4] ?? match[6];
     if (value === undefined) refuse('unparseable', `go.mod line ${String(at)} cannot be read`);
     out.push(value);
   }
   return out;
 }
+
+/** The directives a go.mod holds; any other is refused, never passed over. */
+const DIRECTIVES = new Set(['module', 'go', 'toolchain', 'godebug', 'require', 'exclude', 'replace', 'retract', 'tool', 'ignore']);
 
 function isDirectory(target: string): boolean {
   return target.startsWith('./') || target.startsWith('../') || target === '.' || target === '..' || target.startsWith('/') || /^[A-Za-z]:[\\/]/u.test(target);
@@ -76,6 +85,7 @@ export function parseGoMod(text: string): GoModule {
     directive(verb, rest, at);
   });
   function directive(verb: string, args: readonly string[], at: number): void {
+    if (!DIRECTIVES.has(verb)) refuse('unparseable', `go.mod line ${String(at)} is a '${verb}' directive, which a go.mod does not hold`);
     if (verb === 'module') read.path = args[0] ?? refuse('unparseable', `go.mod line ${String(at)} names no module`);
     else if (verb === 'go') read.go = args[0] ?? null;
     else if (verb === 'require') {
