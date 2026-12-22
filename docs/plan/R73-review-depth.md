@@ -30,6 +30,9 @@ confirms").
 ## What the code holds, verified against it
 
 Paths are under `packages/` unless they start with `.github/` or `docs/`.
+Line numbers under `packages/` and `.github/` are as on `v2` at 1d149e2;
+the row for the configuration guide was read again at 26324f2, after the
+guides were split out of the README (#492).
 
 | Input | Where it is | What it means here |
 |---|---|---|
@@ -55,7 +58,7 @@ Paths are under `packages/` unless they start with `.github/` or `docs/`.
 | Every cause of a decision has a row in the registry's table, and code that reads decisions switches on the cause | `conformance/src/registry/decisions.ts:54-60`, `:1005-1009`; `api/src/nightly-review.ts:130-137` | a new cause needs its row and its case, and the table's key fails to compile without the first |
 | The policy types, the Vault's types, the run types and the conformance package are gate paths | `.github/protected-paths.txt:32-33` | the unit's pull request carries the `gate-change` label |
 | The keys of the paid suites' reports are hashes over a package and what it depends on | `.github/workflows/ci.yml:233`, `:389`, `:544`; `scripts/driver-report-key.ts:1-11` | a change under `core` or `api` moves them, so the merge needs the maintainer's paid run |
-| The README describes the panel under its policy key | `README.md:431-436` | the class field is described beside it, in the same pull request |
+| The configuration guide describes the panel under its policy key; the README links the guide and describes no policy key | `docs/guide/configuration.md:193-198`; `README.md:64` | the class field is described beside the panel's, in the same pull request |
 | R31 left this out by name | `docs/plan/R31-review-panel.md:168` | "the number of reviewing families by risk class (R73)" |
 
 ## Run for this spec
@@ -204,14 +207,14 @@ reviewed at the default. Three things bound this and none removes it. The
 default review is never less than today's. A builder writes only inside
 its role's `writableGlobs`, which a person sets. And the globs are a
 person's edit in a hashed policy, so widening a class is a reviewed
-change. The README says a class is a floor for the paths it names and not
-a judgement of what a change does.
+change. The configuration guide says a class is a floor for the paths it
+names and not a judgement of what a change does.
 
 ### The documents
 
-`README.md` gains the field beside the panel's, with one example, the
-sentence that a class can only add depth, and the limit above.
-`docs/plan/STATUS.md` is written by
+`docs/guide/configuration.md` gains the field beside the panel's, with one
+example, the sentence that a class can only add depth, and the limit
+above. `docs/plan/STATUS.md` is written by
 `node scripts/unit-status.ts write --done R73`.
 
 ## Contract amendments, landed in this unit's pull request
@@ -317,9 +320,9 @@ rename as its two paths, and a diff that touches none.
   today. Both are asserted from the Vault's records.
 - A policy written before the unit gives the same reviews and the same
   records as before it, asserted by `I4.no-class-no-change`.
-- `README.md` describes the field and states what a class cannot see, and
-  no sentence in it, in `CONTRIBUTING.md` or under `docs/plan/` is left
-  false.
+- `docs/guide/configuration.md` describes the field and states what a
+  class cannot see, and no sentence in it, in `README.md`, in
+  `CONTRIBUTING.md` or under `docs/plan/` is left false.
 - `node scripts/unit-status.ts write --done R73` has been run, every
   package change has a changeset, and `pnpm typecheck`, `pnpm lint`,
   `pnpm test` and `pnpm conformance` pass. The paid suites are the
