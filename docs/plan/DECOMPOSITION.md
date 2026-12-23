@@ -5255,10 +5255,12 @@ table says so.
    tree an install of the published package holds is the lockfile's: a
    published version can never be replaced, and R46b's rehearsal is where
    it is first seen from the registry; added on 2026-12-19, D-A-BL-32) and
-   R128 merged before `5.0.0`'s version pull request is made (a change that
-   plants a file an agent or an editor runs on opening the repository is not
-   pointed out to the person who approves it; added on 2026-12-21,
-   D-A-BL-35).
+   R128 (a change that plants a file an agent or an editor runs on opening
+   the repository is not pointed out to the person who approves it; added on
+   2026-12-21, D-A-BL-35). R128 was to merge before `5.0.0`'s version pull
+   request; `5.0.0` was published without it on 2026-12-22. It is now the
+   next unit merged, and `5.0.1` is published from `v2` once it is, by the
+   same workflow and in a version pull request of its own (D-A-BL-37).
 
 **R84 is the next unit started** (set on 2026-12-06, D-A-BL-09). R45
 merged on 2026-12-06 and installs workspaces with pnpm 10; this repository's
