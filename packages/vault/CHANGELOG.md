@@ -1,5 +1,13 @@
 # @olympus-ai/vault
 
+## 5.0.1
+
+### Patch Changes
+
+- @olympus-ai/core@5.0.1
+  - @olympus-ai/integrity@5.0.1
+  - @olympus-ai/sandbox@5.0.1
+
 ## 5.0.0
 
 ### Minor Changes
