@@ -35,6 +35,7 @@ import { inTask, runHello, writes } from './verification.js';
 import { budgetSpentPark } from './refusals.js';
 import { ARTIFACTS, baseOf, HELLO_REVIEW, HELLO_TASK, lineScope, linePolicy, readRecord, refusalOf, stubDriver, withLine, writeManifest, type LineRig } from './line.js';
 import { egressBracketScenario } from './enforcement-record.js';
+import { previewDecisions } from './preview.js';
 
 const api = async () => import('@olympus-ai/api');
 
@@ -70,6 +71,9 @@ export type CauseKey =
   | 'draft-floor-applied'
   | 'record-drift'
   | 'observation-closed'
+  | 'preview-opened'
+  | 'preview-closed'
+  | 'preview-refused'
   | `capability-narrowed:${NarrowingCause['kind']}`;
 
 export function keyOf(d: DecisionCause): CauseKey {
@@ -110,6 +114,12 @@ export function keyOf(d: DecisionCause): CauseKey {
       return 'record-drift';
     case 'observation-closed':
       return 'observation-closed';
+    case 'preview-opened':
+      return 'preview-opened';
+    case 'preview-closed':
+      return 'preview-closed';
+    case 'preview-refused':
+      return 'preview-refused';
     case 'capability-narrowed':
       return `capability-narrowed:${d.narrowing.kind}`;
   }
@@ -676,6 +686,19 @@ export const DECISION_TABLE: Readonly<Record<CauseKey, Row>> = {
   'record-drift': { kind: 'scenario', run: async () => { await REHASH_FINDS_DRIFT.run(); } },
   // R8a: the history walk closes a merged run's window past its time and records it, decided by observe (D-A-OB-03).
   'observation-closed': { kind: 'scenario', run: async () => { await OPEN_WINDOW_IN_NO_DENOMINATOR.run(); } },
+  // R32: a view a person opens at a gate, its closing, and one the policy does not grant, each recorded where the run stands.
+  'preview-opened': {
+    kind: 'scenario',
+    run: () => previewDecisions(async (rig, vault) => { await expectDecision(rig, vault, 'preview-opened', { decidedBy: 'preview', taskId: null, station: 'integrate' }); }),
+  },
+  'preview-closed': {
+    kind: 'scenario',
+    run: () => previewDecisions(async (rig, vault) => { await expectDecision(rig, vault, 'preview-closed', { decidedBy: 'preview', taskId: null, station: 'integrate' }); }),
+  },
+  'preview-refused': {
+    kind: 'scenario',
+    run: () => previewDecisions(async (rig, vault) => { await expectDecision(rig, vault, 'preview-refused', { decidedBy: 'preview', taskId: null, station: 'integrate' }); }, null),
+  },
   'approval-refused:draft-mismatch': { kind: 'scenario', run: () => draftingDecision('draft-mismatch') },
   'approval-refused:draft-invalid': { kind: 'scenario', run: () => draftingDecision('draft-invalid') },
   'station:parked:iterations-exhausted': { kind: 'scenario', run: () => parkScenario('iterations-exhausted') },
@@ -983,7 +1006,7 @@ export const ENFORCEMENT_DECISIONS_RECORDED: LocalAssertion = runtime({
   // 59 line runs. Each scan is a sandbox more since R85, which took this past the default minute on a slow host.
   timeoutMs: 180_000,
   title:
-    'every cause of an enforcement decision — each admission and resume refusal, each station refusal and park by cause, each approval granted or refused, each egress connection, each violation, and each relay refusal — is recorded through recordDecision, naming the component that decided, the run, task, and station, and verifies with sha256sum alone; a refused admission leaves only its decision; a status read records nothing; a cause with no scenario has a mark whose check fails when it stops holding (D-P14-10, D-P14-12)',
+    'every cause of an enforcement decision — each admission and resume refusal, each station refusal and park by cause, each approval granted or refused, each egress connection, each violation, each relay refusal, and each view a person opens, closes, or is refused — is recorded through recordDecision, naming the component that decided, the run, task, and station, and verifies with sha256sum alone; a refused admission leaves only its decision; a status read records nothing; a cause with no scenario has a mark whose check fails when it stops holding (D-P14-10, D-P14-12)',
   run: async () => {
     const failures: string[] = [];
     for (const [key, row] of Object.entries(DECISION_TABLE) as Array<[CauseKey, Row]>) {

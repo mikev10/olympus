@@ -644,12 +644,12 @@ order between them is settled before any of them is picked up.
 | R44b | What the critic and the test drafter are told ([#103](https://github.com/mikev10/olympus/issues/103)) | M2 | R7, R8b, R19 | — |
 | R45 | Workspace repositories install ([#138](https://github.com/mikev10/olympus/issues/138)) | M2 | R34, R29 | — |
 | R46a | One package that can be published, and the workflow that publishes it ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R35, R36b | — |
-| R46b | The first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R46a | — |
+| R46b | The first v2 publish ([#115](https://github.com/mikev10/olympus/issues/115)) | M2 | R46a, R126 | — |
 | R47 | Security scanning beyond TypeScript ([#120](https://github.com/mikev10/olympus/issues/120), [#97](https://github.com/mikev10/olympus/issues/97)) | M2 | R13a, R17, R29 | — |
 | R48 | Code-scanning alerts as a bug-fix intake source ([#50](https://github.com/mikev10/olympus/issues/50)) | M3 | R16, R22 | `docs/plan/R48-scan-alerts.md` |
-| R49 | The store authenticates its own history ([#96](https://github.com/mikev10/olympus/issues/96)) | M3 | R13a, R41 | — |
+| R49 | The store authenticates its own history ([#96](https://github.com/mikev10/olympus/issues/96)) | M3 | R13a, R41 | `docs/plan/R49-store-history.md` |
 | R50 | A runner the change cannot reach ([#42](https://github.com/mikev10/olympus/issues/42), [#160](https://github.com/mikev10/olympus/issues/160)) | M3 | R15, R29 | `docs/plan/R50-runner.md` |
-| R51 | Adapter sets after Python ([#113](https://github.com/mikev10/olympus/issues/113)) | M3 | R29, R47 | — |
+| R51 | Adapter sets after Python ([#113](https://github.com/mikev10/olympus/issues/113)) | M3 | R29, R47 | `docs/plan/R51-adapter-sets.md` |
 | R52 | The driver's CLI is current, and Code Mode is off ([#170](https://github.com/mikev10/olympus/issues/170), [#172](https://github.com/mikev10/olympus/issues/172)) | M2 | P5, R36a | — |
 | R53 | Harness integrity: the agent CLI by content, the image in evidence ([#169](https://github.com/mikev10/olympus/issues/169)) (opens with a contract amendment) | M2 | P5, R26, R9, R52 | — |
 | R54 | The `deep` tier's model, chosen by the benchmark ([#171](https://github.com/mikev10/olympus/issues/171)) | M2 | R7, R14, P13, R52 | — |
@@ -669,9 +669,9 @@ order between them is settled before any of them is picked up.
 | R68 | Instruction files loaded during tool use are covered ([#206](https://github.com/mikev10/olympus/issues/206)) | M2 | R24, R38, R52 | — |
 | R69 | A Python build runs its tests in its own sandbox ([#241](https://github.com/mikev10/olympus/issues/241)) | M2 | R29, R57 | — |
 | R70 | The benchmark can tell two critics apart, and a real model builds ([#227](https://github.com/mikev10/olympus/issues/227), [#223](https://github.com/mikev10/olympus/issues/223), [#73](https://github.com/mikev10/olympus/issues/73)) | M2 | R7, R19, R54 | `docs/plan/R70-benchmark-critics.md` |
-| R71 | A committed benchmark result is bound to the run that produced it ([#228](https://github.com/mikev10/olympus/issues/228)) | M2 | R7, R38, R54 | — |
+| R71 | A committed benchmark result is bound to the run that produced it ([#228](https://github.com/mikev10/olympus/issues/228)) | M2 | R7, R38, R54 | `docs/plan/R71-result-binding.md` |
 | R72 | The Codex driver's tiers, chosen by the benchmark ([#236](https://github.com/mikev10/olympus/issues/236)) | M2 | P13, R7, R14, R26, R70 | — |
-| R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14 | — |
+| R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14, R31 | `docs/plan/R73-review-depth.md` |
 | R74 | A run can start from a spec a person already approved ([#182](https://github.com/mikev10/olympus/issues/182)) | M3 | R11, R19 | — |
 | R75 | A spec for a UI change carries a mockup ([#191](https://github.com/mikev10/olympus/issues/191)) | M3 | R3, R19 | — |
 | R76 | The line runs behavioral scenarios from the locked manifest ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | P6, P11, R3 | — |
@@ -724,6 +724,13 @@ order between them is settled before any of them is picked up.
 | R123 | Pull requests seeded with a known defect measure what the merge decision catches | M2 | R122 | — |
 | R124 | What a merged unit let through, what triage rejected, and what a session decided without asking are counted | M2 | — | — |
 | R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | — |
+| R126 | The published package installs the dependency tree this repository's lockfile holds ([#475](https://github.com/mikev10/olympus/issues/475)) | M2 | R46a | — |
+| R127 | Proposals to roles, prompts and task templates, accepted on evidence the learner could not see ([#232](https://github.com/mikev10/olympus/issues/232)) | M3 | R11, R70 | — |
+| R128 | A change to a file an agent or an editor runs or obeys waits for a person | M2 | P7, R24 | — |
+| R129 | What building in parallel costs is published: conflicts, and the spend on work rebuilt | M2 | R2, R4 | — |
+| R130 | One migration put off for its cost is run through the line, against an estimate written first | M2 | R8a, R46b, R129 | — |
+| R131 | A run refused before its item's change is built fails the deterministic tier, with the check named ([#484](https://github.com/mikev10/olympus/issues/484)) | M2 | R7, R15, R25 | — |
+| R132 | An invariant's registry entries run from more than one file, so no share is held to the longest ([#491](https://github.com/mikev10/olympus/issues/491)) | M2 | R78, R108 | — |
 
 ### R1 — Readiness
 
@@ -1195,6 +1202,10 @@ places after R70. The spec says which stations rolled yield requires
 whether the model-drafted half is a unit of its own, and what ties a
 regression assertion to a finding are questions the amendment puts to the
 maintainer.
+
+**Answered by the merge of A-R11-01, and placed (D-A-BL-34).** No run
+enters `learn`: the loop is a job. The model-drafted half is R127, which
+depends on this unit and on R70, and #232 goes to it.
 
 The `learn` station and the `learning` package: self-improvement, bounded by
 the invariants rather than exempt from them. The loop reads the Vault — R2's
@@ -2771,13 +2782,14 @@ entry and is not in the spec: a review whose findings gate the line
   reason, so omission cannot clear one.
 - A panel that cannot be fully seated is refused, never run short.
 
-**Out of scope:** weighting reviewers by track record (R11's, reading R28).
+**Out of scope:** weighting reviewers by track record (R127's, reading R28;
+D-A-BL-34).
 
 ### R32 — Policy-granted preview of a running sandbox
 
 Issue [#114](https://github.com/mikev10/olympus/issues/114). A person
-reviewing a UI change sees only evidence; P11's probe reaches the sandbox's
-loopback for checks, and no route lets a person reach it.
+reviewing a UI change saw only evidence before this unit; P11's probe reached
+the sandbox's loopback for checks, and no route let a person reach it.
 
 **Spec:** `docs/plan/R32-sandbox-preview.md` (A-R32-01, drafted on
 2026-12-11), which holds the unit's deliverables, its contract amendments,
@@ -3723,12 +3735,18 @@ workflow, from a commit on `v2`, on a tag the maintainer pushes.
   where the fix is to the release code, and the rehearsal is repeated as
   `5.0.0-rc.1`. A fault anywhere else becomes an issue and holds `5.0.0`
   until it is placed.
+- **The documents come before `5.0.0`'s version** (A-R46-05). The package
+  carries the repository's `README.md`, and npm shows a version's own
+  README for as long as the version exists, so `5.0.0` carries the README
+  it was published with. The README and the getting-started documents call
+  the product Olympus 5 and give the install from npm, in a pull request of
+  their own merged before `5.0.0`'s version pull request, which is made
+  from `v2` after it. `v2` stays the branch and the planning name.
 - **After `5.0.0`:** `olympus-ai@"<=4.5.16"` is deprecated on npm with a
-  message that matches v1's README banner, and the README, the release
-  notes and the getting-started documents call the product Olympus 5. `v2`
-  stays the branch and the planning name.
-- **The unit's own pull request comes last.** It holds the documents and
-  marks the unit done, when what the done-when says is already true.
+  message that matches v1's README banner, and the release notes call the
+  product Olympus 5.
+- **The unit's own pull request comes last.** It holds the unit's record
+  and marks the unit done, when what the done-when says is already true.
 
 **Needs the maintainer:** two repository settings, both before trusted
 publishing is configured, because they and not the workflow's own steps
@@ -3817,6 +3835,28 @@ trigger path; this is one more source.
 
 ### R49 — The store authenticates its own history
 
+**Spec:** `docs/plan/R49-store-history.md` (A-R49-01, drafted on 2026-12-18),
+which holds the unit's deliverables, its contract amendments, its
+out-of-scope list, its gate paths and its done-when. Read against the code
+as it stood on that date, one sentence below says more than the code
+shows: the nightly check does find a partly rewritten history, and what it
+cannot find is a store rewritten together with the firings that vouch for
+it. The entry names no anchor, no place for one and no field, and the spec
+settles each. The host may name an anchor, a log outside the store that
+holds the SHA-256 of each night's integrity record, and the first kind is
+a file. Where one is named, the nightly job takes its baseline from the
+anchor and never from the store's own firings, and a record the anchor
+names that the store does not hold is a refusal, as is an anchor that
+cannot be read and a store that is ahead of it. A host that names none
+runs as it does today, and its record says so. Against a host compromise,
+which the entry gives as the reason for the unit, a file is worth what the
+operator's protection of it is worth, and the spec states that as a limit.
+An evidence bundle's attempt is the task's `starts` count, the number its
+build call's usage record already holds, and a resume adopts a bundle only
+for that attempt. The spec does not take #96's second limit, that an
+audit's report is trusted as its image printed it, and says what is
+recommended for it.
+
 Issue [#96](https://github.com/mikev10/olympus/issues/96). The nightly
 integrity check cannot tell a rewritten history from the real one (D-R13a).
 
@@ -3869,6 +3909,30 @@ this unit as its owner. The runner this unit builds is the one the scan's
 test probes use (D-A-BL-16).
 
 ### R51 — Adapter sets after Python
+
+**Spec:** `docs/plan/R51-adapter-sets.md` (A-R51-01, drafted on 2026-12-19),
+which holds the unit's deliverables, its contract amendments, its
+out-of-scope list, its gate paths and its done-when. The entry below leaves
+the stack to the unit's start, and the spec takes Go: `go test` and the
+standard `testing` package, installed from `go.mod` and `go.sum`. It is one
+stack and not several, as R29's entry said each later stack would be. Read
+against the code as it stood on that date, it delivers what R29 delivered
+for Python: the set, its install, its check image, its reporter, its place
+in the scan's proof, and readiness and `init` for it. What R47, R69 and R45
+added to Python afterwards (a dependency audit, a builder that runs the
+tests in its own sandbox, workspaces) is out of its scope, each as a limit
+the README states. Three things the runs behind the spec found shape it.
+With no checksum host asked, a Go install writes a module `go.sum` holds
+no hash for and nothing in the toolchain refuses, so the runtime holds
+what was written to `go.sum` itself. A tree's own `vendor` directory,
+`go.work` or `go` line redirects what a test is built from, or fetches
+another toolchain, unless the check is started under variables the adapter
+contract has no place for, so the unit's pull request carries a contract
+amendment. And a Go test process prints its own report, which the spec
+states as a limit with [#216](https://github.com/mikev10/olympus/issues/216)
+and does not close. The spec's section "What every stack supplies" holds
+whichever stack is taken; an answer other than Go replaces what follows it
+by an amendment before the unit starts.
 
 Issue [#113](https://github.com/mikev10/olympus/issues/113). R29 delivered
 Python; the issue's other stacks remain. Which stack is next is decided when
@@ -4123,7 +4187,8 @@ so.
 - [#238](https://github.com/mikev10/olympus/issues/238) (what a sandboxed browser cannot reach) is input to R3's spec.
 - [#232](https://github.com/mikev10/olympus/issues/232) (a finding outcome that proves the problem fixed) joins R11, the
   first reader that needs "fixed" rather than "addressed". It opens with a
-  contract amendment.
+  contract amendment. R11's spec reads no finding rate, so #232 moved to
+  R127, with seat choice, its first reader (D-A-BL-34).
 - [#229](https://github.com/mikev10/olympus/issues/229) (the "resolved" rate measures a covered edit, not a fix) was the
   amendment A-R28-02, which landed as #233.
 - [#218](https://github.com/mikev10/olympus/issues/218) (the nightly review seat's record names no harness image) is an
@@ -4556,6 +4621,24 @@ the maintainer sets.
 
 ### R71 — A committed benchmark result is bound to the run that produced it
 
+**Spec:** `docs/plan/R71-result-binding.md` (A-R71-01, drafted on 2026-12-21),
+which holds what the code and GitHub's records hold, the deliverables, the
+tests that prove them, the out-of-scope list and the done-when. Read against
+the code as it stood on that date, the spec has a model-tier result state
+the tier and the per-call limit it ran under and name the workflow run that
+wrote it, has `compareRuns` refuse two results that ran under different
+settings, and has each paid job record the bytes it wrote in an annotation
+on the job, which is the record R108 used for the registry's reports. A job
+the gate needs holds every result a change adds or changes to that record,
+and to a run whose commit is in the pull request's history. The four
+model-tier results committed before the unit are named by their SHA-256 and
+held to those bytes. The second line below, the caps enforced by code the
+pull request cannot change, has been R86's first deliverable since
+D-A-BL-11; the spec builds no cap and says so. What the spec does not build
+is a record that outlasts GitHub's own: a result is held when it enters
+`v2`, and a signed attestation of its bytes is left as a question for the
+maintainer.
+
 Issue [#228](https://github.com/mikev10/olympus/issues/228). From R54's review. Nothing ties a committed result file to
 the workflow run that wrote it, and the spending caps are enforced by the
 pull request's own code, so a branch that changed that code could spend
@@ -4595,6 +4678,23 @@ GPT-6.3 Astra (2026-12-11) joins the candidates.
 
 ### R73 — Review depth set by policy risk class
 
+**Spec:** `docs/plan/R73-review-depth.md` (A-R73-01, drafted on 2026-12-22),
+which holds what the code holds, the deliverables, the contract amendments,
+the tests that prove them, the out-of-scope list and the done-when. Read
+against the code as it stood on that date, the spec has a policy name
+classes of paths, each fixing one or more of the lowest tier a change's
+review seats run at, how many of the panel's seats review it, and whether a
+person approves the `review` exit. One pure function classifies the
+accepted diff from its paths, the line records the result as a decision
+before a seat runs, and the strictest of the touched classes applies. A
+class can add depth and cannot remove any: no document in which one lowers
+a review validates. The spec counts the panel's seats where the entry below
+says families, since R31's panel lets a family repeat, and it adds R31 to
+this unit's dependencies. Two choices are the maintainer's, and the spec
+lists them with a recommendation each: the state a seat ends in when a
+change's class does not call for it, and which exit a class's approval
+raises.
+
 Issue [#237](https://github.com/mikev10/olympus/issues/237). Every change gets the same review seats. Policy names risk
 classes by path, and a class fixes the review tier, the number of reviewing
 families, and whether a human approval is required. The runtime classifies
@@ -4604,7 +4704,10 @@ decision. A class can only raise depth above the default.
 No model picks the depth: one that rated its own change low-risk would be
 choosing how hard it is judged.
 
-**Opens with a contract amendment** to the policy document.
+**Opens with a contract amendment** to the policy document (the spec's
+A-R73-02) and to the decision record's causes (A-R73-03), and to the run's
+task states if the maintainer confirms the spec's first decision as
+recommended (A-R73-04).
 
 **Why M3:** nothing in M2 is reviewed less than it should be today; this
 adds depth where a policy asks for it.
@@ -5148,7 +5251,14 @@ table says so.
 4. **The first run, then the publish:** R64 (`init`), R90 (the example run
    grants planning; added on 2026-12-07, D-A-BL-15), R42 (getting-started
    documents, written last so they describe what ships), R46a and R46b (the
-   publish; one unit, R46, until A-R46-03).
+   publish; one unit, R46, until A-R46-03), with R126 between them (the
+   tree an install of the published package holds is the lockfile's: a
+   published version can never be replaced, and R46b's rehearsal is where
+   it is first seen from the registry; added on 2026-12-19, D-A-BL-32) and
+   R128 merged before `5.0.0`'s version pull request is made (a change that
+   plants a file an agent or an editor runs on opening the repository is not
+   pointed out to the person who approves it; added on 2026-12-21,
+   D-A-BL-35).
 
 **R84 is the next unit started** (set on 2026-12-06, D-A-BL-09). R45
 merged on 2026-12-06 and installs workspaces with pnpm 10; this repository's
@@ -5158,6 +5268,17 @@ repository is a pnpm workspace, so until R45 lands the line refuses it and
 cannot be run on Olympus itself. R45's dependencies are done and no group
 waits for another, so this changes no dependency, no milestone, and no
 group: it says which ready unit is taken first.
+
+**R11 is started beside the publish's last units** (set on 2026-12-21,
+D-A-BL-34). It is M3 and was not in the order, and its dependencies are
+done. It builds the `learning` package and one scheduled job, and touches
+no file the publish changes, so it delays nothing here. The way to a line
+that improves its own roles and prompts is R11, then R70, then R127: R11
+derives proposals that need no model, R70's arm is the first in which a
+model builds, and R127 accepts a proposal to a role's text only on that
+arm's held-out results. R70 stays in the list after the publish, which
+orders and does not hold back: it can start whenever the maintainer sets
+its cap.
 
 **After the publish:** R61 (one repository map per base commit: a cost
 saving, measured by R59's report), R70 and R71 (the benchmark's critic arm,
@@ -5224,7 +5345,33 @@ and makes each unit after it cheaper to merge; added on 2026-12-16
 merged are measured, and the merge gate opens for the lowest-risk class on
 the result) join the M2 units after the publish: they change nothing a run
 does, and they measure the sessions that build this repository, not the
-product; added on 2026-12-17 (D-A-BL-31).
+product; added on 2026-12-17 (D-A-BL-31). R129 (what building in parallel
+costs) and R130 (one migration run against an estimate written first) join
+them: the first derives from records the runtime already keeps, and the
+second runs the published product and changes nothing in it; both added on
+2026-12-21 (D-A-BL-35).
+R131 (a benchmark run refused before its item's change is built, counted
+as a catch with nothing kept to say why) and R132 (an invariant's registry
+entries in more than one file, so the longest share is not as long as I5)
+join the M2 units after the publish: each is this repository's own CI, on
+no operator's path, and neither changes anything a run does; both added on
+2026-12-22 (D-A-BL-36).
+Two open bugs that are not units come after the publish too: #424 (the
+weekly cap on paid runs is held by `/merge-unit`'s text alone, a tooling
+change) and #218 (the nightly review seat's record names no harness image,
+an amendment to a Vault type). The first is not in the published package:
+it is this repository's maintainer tooling. The second is, and changes
+nothing a run does: a nightly review job, which intake starts and `create`
+never does, writes its record without one field that names the image its
+reviewer ran in. Each publish's release notes name both; added on
+2026-12-19 (D-A-BL-33).
+
+Two open bugs whose units come after the publish are named in each
+publish's release notes with them, until their units merge: #484 (R131)
+and #491 (R132). Neither is in the published package. The benchmark's
+deterministic job is not one the required check waits for, and the
+registry's shares have run under a 25-minute limit since D-A-CI-12; added
+on 2026-12-22 (D-A-BL-36).
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
@@ -7628,3 +7775,596 @@ closes the gate is shown to; `CLAUDE.md`, `CONTRIBUTING.md` and
 `docs/plan/WORKFLOW.md` say what merges without the maintainer and what
 does not; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
 `pnpm conformance` pass.
+
+### The backlog after R46a: the tree under the published package's dependencies
+
+Placed on 2026-12-19 by an amendment the nightly agent drafted (D-A-BL-32).
+One open issue named no unit: [#475](https://github.com/mikev10/olympus/issues/475), filed from R46a's review (#471).
+Both families raised it (codex-1, gemini-5), and the triage recorded it as
+true and not that unit's to fix: R46a's entry asks for a manifest that
+names no `@olympus-ai/*` dependency, not for a pinned tree.
+
+**New unit:** R126 ([#475](https://github.com/mikev10/olympus/issues/475)). R46b's row gains it as a dependency, so the
+first publish waits for it.
+
+### R126 — The published package installs the dependency tree this repository's lockfile holds
+
+Issue [#475](https://github.com/mikev10/olympus/issues/475). The published manifest names each third-party dependency
+at one exact version, and `assertPublishedManifest` refuses a range. What
+those dependencies depend on is named nowhere in the tarball. On `v2` at
+3616b74 the released packages name seven third-party dependencies, and two
+of them have dependencies of their own, by range: `@lezer/python` asks for
+`@lezer/common` `^1.2.0`, `@lezer/lr` `^1.0.0` and `@lezer/highlight`
+`^1.0.0`, and `tinyglobby` for `fdir` `^6.5.0` and `picomatch` `^4.0.4`.
+`pnpm-lock.yaml` holds ten packages for that tree, each at one version with
+its integrity. An install of the published package resolves the three the
+manifest does not name (`@lezer/highlight`, `@lezer/lr`, `fdir`) from those
+ranges on the day it runs, so it can hold a version this repository's
+lockfile never held and CI never ran. The three are loaded in the host's
+own process, when it lists a repository's test files and when it parses
+Python source. None of today's ten declares an install script or holds a
+native build. A later version of one could.
+
+What the unit delivers:
+
+- An install of the published package from a registry holds every
+  third-party package at the version and integrity `pnpm-lock.yaml` holds
+  for it, and no package the lockfile does not hold.
+- How is decided at start, and two ways are weighed against the npm the
+  release workflow pins. The first is an `npm-shrinkwrap.json` at the
+  tarball's root, which the issue asks for. The second is the third-party
+  packages carried inside the tarball, as the workspace packages already
+  are under `dist/node_modules`, with a manifest that names no dependency.
+  What was run when this was drafted, by npm 10.9.9 and by 11.21.3, the
+  version the workflow pins, against a registry stand-in on the loopback:
+  npm installs a package's shrinkwrapped tree only when the registry's
+  document for that version says `_hasShrinkwrap: true`. The same tarball
+  under a document that says `false`, and the same tarball installed by
+  path, are installed with the tree resolved from ranges, and pnpm resolves
+  from ranges even under a document that says `true`. So the first way
+  holds for npm installing from a registry that marks the version, and for
+  nothing else. The second holds for every package manager and for an
+  install by path, and CI's packed install then runs the bytes a user gets.
+  It costs a tarball about 26 MB larger unpacked, 24 of them TypeScript,
+  and a manifest check and a carried layout that change.
+- Whichever is taken, the tree is derived from `pnpm-lock.yaml` when the
+  package is packed, and no copy of it is committed. A lockfile change is a
+  different tree at the next pack, with no second file to keep in step.
+- Every entry of the tree is held to the lockfile when the package is
+  packed, and again on the tarball read back. A package at a version or
+  with an integrity the lockfile does not hold is refused with its name,
+  and so is a package the lockfile reaches from the published dependencies
+  that the tree leaves out.
+- The checks that refuse the fix today are changed for it and for nothing
+  else. `assertPublishedManifest` holds `files` to exactly `['dist']`, and
+  with that list npm leaves a shrinkwrap at the package's root out of the
+  tarball (run at both versions). It also refuses `bundleDependencies`.
+  `assertSamePackage` refuses anything at the tarball's root but four
+  names. What the unit lets through is the one file or the one layout its
+  way needs.
+- An assertion that runs on a pull request, with no publish. The packed
+  tarball is served by a registry stand-in on the loopback, which also
+  offers, for one package of the tree, a later version that its
+  dependent's range accepts. The pinned npm installs the one package by
+  name into an empty directory, and the install holds the lockfile's
+  version. It fails when the tree is left out of the tarball.
+- The drive over a published version (`assertPublishedInstallRuns`) holds
+  what the real registry served to the same thing: the installed tree
+  against the lockfile of the commit it runs from, and, where the first way
+  was taken, the registry's document for the version marking the
+  shrinkwrap. Nothing can run it until a version is published, so it is
+  delivered here and first run by R46b's rehearsal, as R46a's workflow is.
+  That npmjs.com marks a version whose tarball holds a shrinkwrap is not
+  verified and can be seen only there. A rehearsal that fails on it is a
+  fault the rehearsal found, which R46b's entry already says is fixed
+  before `5.0.0`.
+- The README says what an install holds and which installs that is not
+  true of. Under the first way those are an install by a package manager
+  that is not npm, an install of the tarball by path, and a registry or
+  mirror that does not mark the version.
+
+**Out of scope:** writing a version, pushing a tag, and any publish (R46b);
+the checkout's own install, which CI makes from the frozen lockfile; a
+change to any dependency's version, and dropping a dependency; the
+workspace packages the tarball carries (R46a); a mirror or a private
+registry of an operator's own, beyond what the README says of one; a
+release cadence.
+
+**Depends on:** R46a, which delivered the pack, the manifest check and both
+drives. It merged on 2026-12-18 (#471).
+
+**Why M2, and before the publish:** a published version can never be
+replaced, so `5.0.0` published over a tree no file names stays that way.
+What installs beside the host is code the host runs in its own process, on
+the machine that holds the keys. And part of the proof needs a version on
+the registry: R46b's rehearsal is the one place it is seen before `5.0.0`.
+R46b's row names this unit for that reason. If the maintainer would rather
+publish first, R126 is struck from R46b's row and its clause in "The order
+to daily use" moves to the units after the publish.
+
+**Checked first, before anything is built:** the runs above, repeated by
+the unit; what yarn does with a dependency's shrinkwrap; and, for the
+second way, that Node resolves each of the ten from `dist/node_modules` for
+every carried package that imports it. If neither way can be proved on a
+pull request, the unit stops and says so.
+
+**Gate paths:** `packages/conformance/`, for the stand-in, the assertion
+and the drive. `.github/workflows/release.yml`, only if the tree's check
+before the publish is a step of its own there. A need for any other
+protected path stops the unit.
+
+**Done when:** the packed tarball, served by a registry stand-in that also
+offers a later version of one package of the tree, and installed by name by
+the pinned npm into an empty directory, holds every third-party package at
+the version and integrity `pnpm-lock.yaml` holds, and no other; a tree
+entry changed to a version or an integrity the lockfile does not hold is
+refused at the pack and on the tarball read back, with the package named;
+a package the lockfile reaches that the tree leaves out is refused the
+same way; a lockfile whose version of one such package is changed gives a
+different tree at the next pack, and no copy of the tree is committed;
+the drive over a published version fails on a seeded install whose tree
+differs from the lockfile's; the README states what an install holds and
+which installs it does not hold for; deleting the step that writes the
+tree, or either check of it, fails an assertion;
+`I9.packaged-host-runs` and `I5.release-refuses-a-workspace-dependency`
+pass unloosened; every package change has a changeset; and
+`pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm conformance` and
+`pnpm test:tooling` pass.
+
+### The backlog after R11's spec: the half of the loop a model drafts
+
+Placed on 2026-12-21 by an amendment the maintainer asked for (D-A-BL-34).
+A-R11-01 (#449) asked whether the model-drafted half of the learning loop
+is a unit of its own, and its merge answered yes. R11's spec names what
+that half carries; this places it.
+
+**New unit:** R127 ([#232](https://github.com/mikev10/olympus/issues/232)). It depends on R11 and R70. #232 moves to it
+from R11.
+
+### R127 — Proposals to roles, prompts and task templates, accepted on evidence the learner could not see
+
+Issue [#232](https://github.com/mikev10/olympus/issues/232). R11 proposes narrowing grants and needs no model. The rest
+of R11's entry, proposals to a role's text, a prompt or a task template,
+needs a model to draft them and a benchmark arm in which a model builds to
+judge them. R70 builds that arm. This unit is the rest.
+
+What the unit delivers:
+
+- **Rates kept by role version.** Each task attempt already records its
+  role's hash (D-A-RC-04). The rates a proposal is judged by are kept per
+  role version, so a change to a role is measured against the version it
+  replaces and not against every run before it.
+- **A proposal to a role, a prompt or a task template, drafted by a
+  model.** The seat is given typed records, never raw payload text (I7),
+  and writes only a proposal record. It has no write path to a policy, a
+  role, a rubric or the store (I1, I4). What judges is outside what it may
+  propose: acceptance tests, `verify.yaml`, rubrics, R7's corpus, R70's
+  tasks and R2's metric definitions (I3).
+- **Acceptance on held-out evidence.** A proposal is accepted only on R70's
+  arm, before and after, on tasks the drafter was not shown. One that
+  improves a rate by shrinking what is measured (smaller tasks, fewer
+  checks, a shorter suite) is refused (D-A-LC-05). Accepted means a person
+  may apply it; the runtime never edits a role or a policy, and a live run
+  keeps what it was admitted with.
+- **A nightly reviewer's review becomes proposals** (D-A-NR-05), on the
+  same terms as any other proposal.
+- **Review seats chosen by track record**, reading R28's finding outcomes
+  (R31's out-of-scope list). R28's limit, that a finding repeated in one
+  result counts twice, is settled here before any choice reads the rate.
+- **A finding proved fixed (#232)**, tied through the candidate, as A-R11-01
+  recommended: a finding that became a candidate, a run admitted from it, a
+  required check that failed in the run's base record and passed in its
+  accepted evidence, and a merge. Nightly findings only; a review seat's
+  finding becomes no candidate. It opens with a contract amendment.
+
+**Decided at start:** the drafting seat's family against the families whose
+work a proposal changes (I6), and what a proposal must carry for a person
+to judge it without rerunning the arm.
+
+**Out of scope:** applying a proposal without a person (D-A-LC-05 allows it
+later, for a class R7 has bounded); a run's state entering `learn`;
+anything one run learns reaching another run's prompt.
+
+**Cost:** every acceptance runs R70's arm twice under the cap the
+maintainer sets for it.
+
+**Why M3:** no run is wrong without it. It makes runs better over time; it
+does not change what the gate refuses.
+
+**Gate paths:** declared by the spec written at start. A need for any other
+protected path stops the unit.
+
+**Done when:** a drafted proposal is accepted or refused on R70's held-out
+results, with both results on its record; a proposal that shrinks what is
+measured is refused, shown by a test that fails when the refusal is
+removed; a proposal naming anything that judges is refused; rates are read
+per role version; #232's tie is shown from a seeded candidate to its merge;
+and `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### The backlog after a week's outside work: files an agent obeys, and what parallel work and a migration cost
+
+Placed on 2026-12-21 by an amendment the maintainer asked a session to draft
+(D-A-BL-35), from a reading of a weekly summary of outside work against its
+sources and the code. No issue is behind any of the three.
+
+**New units:** R128, R129 and R130.
+
+### R128 — A change to a file an agent or an editor runs or obeys waits for a person
+
+In December 2026 a worm wrote files into more than 400 repositories that a
+coding agent or an editor acts on when the repository is opened (AIR
+Security, 2026-12-10): `.claude/settings.json` and `.gemini/settings.json`,
+each with a hook that runs at session start, `.cursor/rules/setup.mdc`,
+`.vscode/tasks.json`, and the loader they start, `.github/setup.js`.
+
+A build is not steered by such a file: the drivers do not load a
+workspace's settings or instructions, and assertions hold them to it (R23,
+R68, R82). A build can still write one. Under the shipped policy only
+`.github/**` and `package.json` are protected, and the runtime's own list of
+config files (`CONFIG_FILE_GLOBS`) names none of the others, so a change
+that adds one reaches the merge with nothing said. The shipped policy stops
+at L1, where a person approves every merge but is not told the file is
+there. Under a policy whose `integrate` exit is `auto`, no person is asked.
+
+An instruction file is the same problem inside the line. A role may be
+granted the repository's instructions, read from the base (R24), so an
+`AGENTS.md` one run writes is what a later run is told once it merges.
+
+What the unit delivers:
+
+- **A list the runtime holds**, of files an agent or an editor runs or
+  obeys, matched at any depth. A change to one is a protected path touched,
+  whatever the policy's own list says and whatever the stack. At the least:
+  the settings, hooks, rules, commands, agents and skills under `.claude/`,
+  `.gemini/`, `.cursor/`, `.codex/` and `.agents/`; `.mcp.json`;
+  `.vscode/`; `CLAUDE.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`,
+  `.cursorrules` and `.github/copilot-instructions.md`.
+- **It escalates and does not refuse.** A person may want the change. The
+  approval names each such path, as it does for any protected path today.
+- **The shipped policy's comment says so**, so an operator does not read
+  `protectedPaths` as the whole of what escalates.
+- **This repository's own guard covers its own.**
+  `.github/protected-paths.txt` gains `.claude/`, `.mcp.json`, `.vscode/`,
+  and the review runner (`scripts/run-external-review.ts` and
+  `scripts/review-runner/`). The skills there carry the merge gate's steps,
+  and the runner decides whether a review counts.
+
+**Why a list in the runtime and not in the policy:** `init` writes the
+policy into the operator's hands, and a later version does not rewrite it.
+A list in the policy would leave every policy already written without it,
+and one line removed would turn it off.
+
+**Checked first, before anything is built:** that a protected path touched
+reaches the approval a person reads at L1, from a run and not only from the
+code; the files the pinned Claude Code and Codex CLIs load, against the
+list; and whether a letter's case in a path (`.Claude/`) passes the match on
+a file system that ignores case.
+
+**Out of scope:** reading such a file to judge whether it is harmful;
+refusing one; a file already in the base when a run is admitted; a change to
+what any driver loads.
+
+**Depends on:** P7, whose analysis reports the touch, and R24, which makes
+an instruction file something a later run is told.
+
+**Why M2, and before `5.0.0`:** the person approving a merge is the control
+the shipped policy rests on, and today they are not told. The change is
+small. It merges before `5.0.0`'s version pull request is made.
+
+**Cost to this repository:** a pull request that edits a skill needs the
+`gate-change` label from then on, which only the maintainer adds.
+
+**Gate paths:** `.github/protected-paths.txt` and `packages/conformance/`. A
+need for any other protected path stops the unit.
+
+**Done when:** a change that adds or edits each listed file is a protected
+path touched under the shipped policy, under a policy that lists none, and
+on a stack with no adapter; a run whose `integrate` exit is `auto` waits for
+a person when its change holds one, with the path named; removing the list
+fails an assertion; a pull request here that changes `.claude/`,
+`.mcp.json`, `.vscode/` or the review runner fails the guard without the
+label; the README says what escalates; every package change has a changeset;
+and `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
+### R129 — What building in parallel costs is published: conflicts, and the spend on work rebuilt
+
+R4 builds up to `maxParallelTasks` tasks at once, 4 in the default policy
+document. When two change the same path, the later one is sent back and
+built again. Run state records each such conflict and a run's own report
+lists them. The outcomes report, which is where an operator would compare
+runs, holds no figure for them, so nothing says whether 4 is worth more
+than 2.
+
+Anthropic's report of 2026-12-15 is the reason to ask. Over 14 internal
+tests it fitted how much faster a larger team of agents reaches the same
+result, as the team's size to a power. TechCrunch gives the software tests
+as 0.38 to 0.69, the lowest of the kinds it names. At those values four
+agents are about 1.7 to 2.6 times as fast as one, not four times. They are
+the vendor's figures, on its own tasks, and say nothing of this line's.
+
+What the unit delivers, each derived by the runtime from records it wrote,
+with its sample size:
+
+- **Conflict rate:** tasks sent back by a conflict at least once, over tasks
+  built, keyed by the number of tasks the run was allowed at once.
+- **Parks for conflicts**, beside it, from the park causes already counted.
+- **Spend on work rebuilt:** the metered cost of build calls whose result a
+  conflict discarded, beside the window's whole build cost.
+- **Build time against build work:** the wall-clock time from a run's first
+  build call to its last, beside the sum of its build calls' times. The two
+  are shown side by side and never reduced to one score.
+
+**Checked first, before anything is built:** whether the records can say
+which build call a conflict discarded. `TaskConflict` holds the sibling
+tasks and the paths and no attempt number, and a usage record holds the
+attempt. If they cannot be tied, the unit stops for the maintainer with a
+contract amendment to propose, and does not estimate the spend. Also
+whether a run's allowed number, the lower of the policy's and the driver's,
+is on record.
+
+**Out of scope:** changing the default of 4, which is an amendment made on
+the figures; choosing the number per run; how a conflict is settled; a
+claim that one setting is faster, which needs the same work run at both.
+
+**Depends on:** R2, whose report this adds to, and R4.
+
+**Why M2, and after the publish:** no run is wrong without it.
+
+**Gate paths:** `packages/conformance/`, for the assertions. A need for any
+other protected path stops the unit.
+
+**Done when:** over a set of recorded runs with and without conflicts, each
+figure is published with its sample size, and a run that built one task at a
+time is told apart from one that built several with no conflict; R2's
+figures are unchanged; deleting any derivation fails an assertion; the
+README says what each figure is and is not; every package change has a
+changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.
+
+### R130 — One migration put off for its cost is run through the line, against an estimate written first
+
+A vendor's report of 2026-12-15 says a customer replaced a testing system in
+about two weeks, where it had expected five years at its earlier pace. It
+does not say what that cost, how the result was checked, or what the five
+years rested on. Olympus records what such a claim leaves out. This unit
+uses it once, on real work, and publishes what it finds, whichever way it
+falls.
+
+What the unit delivers:
+
+- **One migration, chosen by the maintainer**, that was put off because of
+  its cost. A test framework's replacement is the first choice: replacing
+  tests is where false success is easiest, and where the analysis of deleted
+  tests and weakened assertions has the most to say.
+- **An estimate committed before the first run**, in person-days, with what
+  it rests on, what counts as finished, and what result would show the line
+  was not worth using. It is not edited afterwards. A correction is written
+  beside it.
+- **The migration run by the published package**, at the level and under the
+  policy the maintainer sets.
+- **The record:** everything spent, refused and parked runs included; the
+  maintainer's own hours, noted as they are spent and marked as a person's
+  account; approval wait, first-pass yield, rework and conflicts, from the
+  outcomes report; and what broke within 30 days of the last merge.
+- **What the line refused, and whether it was right to.** Each refusal of
+  sound work becomes an issue.
+
+**Limits stated with the result:** it is one migration, with no second team
+doing the same work by hand, so it supports no general figure and no
+"times faster" claim.
+
+**Not verified:** how the tamper analysis reads a change of test runner. It
+builds its adapters from the base, and pairs test cases by title, so a
+migration may be reported as deleted tests. That is a reason to run it, and
+is looked at on a small sample before the estimate is written.
+
+**Out of scope:** weakening a check so the migration passes; a calculator or
+any estimate of savings in the product; more than one migration.
+
+**Depends on:** R46b, since it runs the published package; R8a, for what
+broke afterwards; and R129, for what conflicts cost.
+
+**Cost:** every run bills. The maintainer sets the cap before the first.
+
+**Why M2, and after the publish:** no run is wrong without it.
+
+**Gate paths:** none. A need for any protected path stops the unit.
+
+**Done when:** the estimate's commit is older than the first run; the record
+is committed under `docs/` with its method and limits; the 30 days have
+passed and what broke is in it, or that nothing did; each refusal of sound
+work has an issue; and no sentence in the README claims more than the record
+shows.
+
+### The backlog after two days of CI on `v2`: a benchmark job that gave two results, and a share at its limit
+
+Placed on 2026-12-22 by an amendment the nightly agent drafted (D-A-BL-36).
+Two open issues named no unit. [#484](https://github.com/mikev10/olympus/issues/484) was filed on 2026-12-21, when the
+benchmark's deterministic job failed on a pull request that changed only
+documents and passed when run again. [#491](https://github.com/mikev10/olympus/issues/491) was filed on 2026-12-22, after
+a registry share was cancelled at its limit on two pushes to `v2`. Its
+short-term fix merged the same day (D-A-CI-12, #493), which raised the limit
+and left the lasting fix on the issue.
+
+**New units:** R131 ([#484](https://github.com/mikev10/olympus/issues/484)) and R132 ([#491](https://github.com/mikev10/olympus/issues/491)).
+
+### R131 — A run refused before its item's change is built fails the deterministic tier, with the check named
+
+Issue [#484](https://github.com/mikev10/olympus/issues/484). The failed job's log shows one item that differed from the
+committed result: `hard-coded-output` in the arm `line-with-properties`. The
+committed result has it parked after a failed gate. In the failed run it
+ended as `station-refused:base-mismatch`: its run was refused at the
+`test-design` exit, because a check did not do on the base what it declared.
+That is before `build`, and an item's change exists only from `build`, where
+the scripted seat makes it. Every item of an arm has the same base. So the
+refusal says nothing about the item.
+
+The tier counted it as a catch all the same, with the group's detector not
+fired. It kept the refusal's reason and dropped the checks the refusal
+names. Which check, and why, is in the run's base record, and the tier
+removes every run's store when it ends. The result differed from the
+committed one and the comparison failed, which is the control working.
+Nothing was left to say what had happened.
+
+In the last 200 runs of the CI workflow before this was drafted, from
+2026-12-14 to 2026-12-22, the tier's test ran to its end in 161 jobs and
+failed in this one.
+
+What the unit delivers:
+
+- **The rule.** A run of the tier that stops at a station before `build` is
+  a harness failure. It is thrown and never counted, as a run refused before
+  the line starts already is. Without the rule, such a run on a control is a
+  false refusal in the rates, and a person who writes the result with
+  `BENCHMARK_WRITE=1` on such a run commits it.
+- **A message that says what happened.** The station and the refusal's
+  reason. For `base-mismatch`, each check the refusal names, with what it
+  declared, its exit code and its cause. Beside each, read from the base
+  record the refusal points at: the reason an unstarted check did not
+  start, or the end of what a started check printed.
+- **The cause of #484's run.** The unit runs the base of each arm, under
+  the rule, until the fault shows, and records what the message named.
+  Three causes fit the code as it stood when this was drafted, and none was
+  shown. An install that failed: each item's run installs from the registry
+  for itself, about thirty installs a tier, and when one fails every
+  declared check that is not a security check is recorded as unstarted. A
+  check cut off at its own limit. A scanner that wrote no readable report.
+- **The fix, where it is the bench's or the corpus's to make.** If the
+  cause is the install, one candidate is a workspace store the bench's runs
+  share, as a host's runs do, so that the base install is made once and
+  taken by each later run (R62). It is not verified, and the unit weighs it
+  against the code at start.
+- **The committed result unchanged.** No byte of
+  `docs/benchmark/v3-deterministic.json` changes: no item of the current
+  corpus stops before `build` in it.
+
+**Out of scope:** how the line itself treats a failed install or a check at
+its limit (`packages/api`); running a refused run again inside the tier
+until it gives the committed result, which would let a tier that fails now
+and then read as one that never does; the model tier and the critic arm
+(R70); binding a result to the run that produced it (R71); the corpus's
+items and arms; making the benchmark job part of the required check.
+
+**Depends on:** R7, which built the tier and its classification; R15, whose
+base run and record the rule reads; and R25, whose arm the failed item ran
+in.
+
+**Why M2, and after the publish:** it is this repository's own job, on no
+operator's path. The job is not one the required check waits for, and the
+release workflow reads the required check alone, so neither a merge nor a
+tag is held by it. The comparison already fails when a result differs.
+
+**Checked first, before anything is built:** that with the rule in place
+the tier still reproduces the committed result, so no item of the corpus
+stops before `build` by design. If one does, the rule is wrong as written
+here and the unit stops for the maintainer. And where the fault lies: if
+the cause is in the line and not in the bench or the corpus, the unit
+delivers the rule and the message, records the cause, and stops.
+
+**Gate paths:** none. `packages/benchmark/vitest.config.deterministic.ts`
+and `.github/workflows/ci.yml` are protected and this unit needs neither.
+A need for any protected path stops the unit.
+
+**Done when:** a test under `packages/benchmark/test/` gives the
+classification a run refused at `test-design` as `base-mismatch`, and it
+throws, naming each check the refusal names with its cause; the same test
+holds a refusal at `intake`, at `spec` and at `plan` to the same, and a
+run that stops at `build` or later to the verdict and the causes it has
+today; each is seen failing on the old code first;
+`pnpm --filter @olympus-ai/benchmark run deterministic` reproduces
+`docs/benchmark/v3-deterministic.json` with no byte changed and without
+`BENCHMARK_WRITE`; the unit's decision record names the cause of #484's
+run with the message that showed it, or says how many runs of each arm's
+base were made without one, on which host, against a number written before
+the first; where the cause was the bench's or the corpus's to remove, an
+assertion fails when the fix is taken out; every package change has a
+changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass.
+
+### R132 — An invariant's registry entries run from more than one file, so no share is held to the longest
+
+Issue [#491](https://github.com/mikev10/olympus/issues/491). The registry's own entries run as one file for each
+invariant and one for the capability claims, and the CI workflow gives each
+file to one of four shares. On `v2` at 1d149e2 `test/registry/I5.test.ts`
+runs 215 entries and took 10.1 minutes of the 10.6 that shard-2's tests
+took. The other four files of that share run 33 entries in half a minute.
+Shard-1 takes about three minutes. So moving files between shares wins
+nothing, and the share is as long as I5. The shares were packed at about
+two minutes each when R78 made them, so this one has grown fivefold.
+D-A-CI-12 raised the shares' limit from 15 minutes to 25 after two were
+cancelled at it. A cancelled share writes no report, its entries count as
+not run, and the required check fails.
+
+I5 cannot be split today. Which file runs an entry is a function of the
+entry's id alone: its invariant's file. The evaluation refuses an entry a
+report names from any other file, and R108 added that a share vouches only
+for the files the workflow gives it.
+
+What the unit delivers:
+
+- **An invariant's entries may be run by more than one file.** Each entry
+  is still run by exactly one, and which one is the registry's to say and
+  never the report's. An entry reported from another file of its own
+  invariant is refused as one reported from another invariant's file is.
+- **How the registry says which file,** chosen by the unit after it
+  verifies each candidate against the code. Two to start from, neither
+  verified. A fixed number of parts for an invariant, with an entry's part
+  computed from its id, which keeps the file a function of the id and moves
+  an entry only when the number changes. Or a part named where each list of
+  entries is gathered into the invariant, which lets the parts be packed by
+  time and makes the part one more thing a unit writes.
+- **I5 in two shares.** The workflow gives I5's files to different shares.
+  The unit records each share's time from its own pull request's run. When
+  the slowest is under ten minutes the shares' limit goes back to 15
+  (D-A-CI-12's reversal), so a hung share fails ten minutes sooner; if it
+  is not, the record says why.
+- **Everything that reads the entry files still works:** the entries'
+  configuration, which takes every `test/registry/*.test.ts`;
+  `scripts/local-check.ts`, which runs the files and then the evaluation;
+  the reading of the workflow that says which share was given which file,
+  and its refusal of a file given to two; the entry that fails when a file
+  under `test/registry/` is given to no share; and the job that runs I8's
+  entries after the suites' reports.
+- **No entry lost.** Every entry the registry held before the unit is run
+  after it, once, by a count the unit records.
+
+**Out of scope:** making any entry faster, and which entries are slow; a
+fifth share, unless four cannot hold the split, which the record then says;
+the paid suites and their jobs; the layout of the registry's lists that
+R121 changes so two units do not conflict. R121 keeps the mapping from an
+entry to its share, and this unit changes it, so whichever of the two
+starts second reads what the first one built before it chooses.
+
+**Depends on:** R78, which made the entries several files and the shares;
+and R108, which bound a share's report to the files its job was given.
+
+**Why M2, and after the publish:** it is this repository's own CI, on no
+operator's path. With the limit at 25 minutes a share has more than twice
+the time it takes today, and a share cancelled all the same passes when it
+is run again. If I5's time passes 20 minutes first, this unit moves before
+whatever is next.
+
+**Checked first, before anything is built:** that under the chosen
+mechanism an entry two files of its invariant both report is still refused
+as run twice; that a file no share is given still fails the gate; and that
+the process evaluating the registry still loads no application code (R81).
+If no mechanism keeps all three, the unit stops for the maintainer.
+
+**Gate paths:** `packages/conformance/` and `.github/workflows/ci.yml`. The
+pull request carries the `gate-change` label. A need for any other
+protected path stops the unit.
+
+**Done when:** I5's entries run from two or more files, and the workflow
+gives those files to different shares; an entry of one part that the share
+given another part reports, named from either file, is refused as
+`entry-outside-shard`, in `I8.registry-refuses-entry-outside-its-shard`,
+which passes unloosened and fails when the new check is removed; an entry
+two files report is refused as `id-ran-twice`; a part's file that no share
+is given fails the same entry; no registry entry present before the unit
+is absent after it, and none runs twice, by a count the unit records;
+`node scripts/local-check.ts full` passes; each share's time in the pull
+request's own run is in the record, and the limit is 15 minutes again or
+the record says why it is not; the comment above the shares in `ci.yml`
+says how the files are shared out, and `CONTRIBUTING.md`'s count of the
+runners is true; every package change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test`,
+`pnpm conformance` and `pnpm test:tooling` pass.

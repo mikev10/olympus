@@ -22,10 +22,13 @@ produce for itself.
 
 **Several ids.** `/merge-unit R38 R41` approves exactly the units typed, each
 one, in the order typed. Run sections 1 to 5 for the first id, then for the
-next. Each starts with section 1's `git fetch`, and section 2 reads only
-checks that ran on the `v2` that fetch brought: a merge moves `v2`, so the
-checks a later pull request passed before it no longer say what merging it
-does. Stop at
+next. Each starts with section 1's `git fetch`, and section 2 counts only a
+run that tested the tree a merge into the `v2` that fetch brought makes: a
+merge moves `v2`, so the checks a later pull request passed before it
+usually no longer say what merging it does. Units are not stacked as
+`open-prs` stacks amendments (D-TOOLING-40): every unit changes the count
+line of `docs/plan/STATUS.md`, so a stacked unit conflicts with the one
+before it until R121 has merged. Stop at
 the first id that fails a condition, fails a check, or would pass the paid-run
 cap, and leave the ids after it untouched. Never add an id that was not typed,
 and never reorder them. Section 6 runs once, at the end, and reports every id:
@@ -65,22 +68,37 @@ gh pr view <n> --json statusCheckRollup,labels
 Read only the newest run of each check: a re-run's earlier failure stays in
 the list.
 
-**The checks must have run on the current `v2`** (D-TOOLING-36). A pull
-request's checks test its head merged into `v2` as `v2` stood when the run
-started, so a green run from before another merge says nothing about the
-`v2` this merge lands on. A run counts when either holds:
+**The checks must have tested the tree this merge produces**
+(D-TOOLING-40, which replaces the test D-TOOLING-36 set). A pull request's
+checks test its head merged into `v2` as `v2` stood when the run started. A
+squash merge lands the head merged into `v2` as it stands now. A green run
+counts when those two trees are the same tree:
 
 ```
-git merge-base --is-ancestor origin/v2 origin/unit/<id lowercase>   # the branch holds v2's tip
-git log -1 --format=%cI origin/v2                                    # or: the run's createdAt is later than this
-gh run list --branch unit/<id lowercase> --workflow CI --limit 1 --json createdAt,databaseId
+git fetch origin
+head=$(gh pr view <n> --json headRefOid --jq .headRefOid)
+gh run list --branch <branch> --workflow CI --limit 1 --json createdAt,headSha,databaseId
+then=$(git rev-list -1 --before="<that run's createdAt>" origin/v2)   # v2 when the run started
+tested=$(git merge-tree --write-tree "$then" "$head")
+lands=$(git merge-tree --write-tree origin/v2 "$head")
 ```
+
+The run's `headSha` must be `$head`, both `git merge-tree` commands must
+exit 0 (a conflict exits 1), and `$tested` must equal `$lands`. A run
+created within a minute of a commit on `v2` does not count: which side of
+that commit it tested cannot be read from the two times.
+
+A branch that holds `v2`'s tip passes by itself: both trees are the head's
+own. So does a run created after `v2` last moved. Those were D-TOOLING-36's
+two tests, and they are the common case. The comparison also passes where
+`v2` has moved and the head already holds, change for change, everything
+`v2` gained, which is what a stack is (`open-prs`, section 5).
 
 Adding `run-driver` below starts a new run of every check on the current
 `v2`, so in the usual case this holds by itself. Where the label is already
-on the pull request and neither line holds, remove it and add it again,
-writing a ledger line first, and read that run. Never merge on a run that
-started before `v2` last moved.
+on the pull request and the trees differ, remove it and add it again,
+writing a ledger line first, and read that run. Never merge on a run whose
+tested tree is not the tree the merge lands.
 
 **The free jobs.** A push with no `run-driver` label runs every job that
 spends nothing, on the head merged into the current `v2`, in about 13

@@ -96,12 +96,24 @@ jobs:
           # A release is built from the lockfile and the registry, never from a cache an earlier run wrote.
           package-manager-cache: false
 
-      # Trusted publishing needs npm 11.5.1 or later. Pinned, so the client that publishes is a known one.
+      # Trusted publishing needs npm 11.5.1 or later. Pinned by version and by the integrity of its
+      # tarball, so the client that publishes is a known one, byte for byte; a tarball that does not
+      # match is refused before it is installed.
       - name: The npm that publishes
+        env:
+          NPM_PIN_VERSION: 11.21.3
+          NPM_PIN_INTEGRITY: sha512-5Cf+jE+XctbhH/zjOOqXC+ity7eec/Tkk4Ql38tf6w+1htp2wYPHmE4c1R1Es3DY227Ac14+SLrlYJwkBicbTg==
         run: |
           set -euo pipefail
-          npm install --global npm@11.21.3
-          test "$(npm --version)" = "11.21.3"
+          mkdir -p "$RUNNER_TEMP/pinned-npm"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/pinned-npm/npm.tgz" "https://registry.npmjs.org/npm/-/npm-${NPM_PIN_VERSION}.tgz"
+          held="sha512-$(openssl dgst -sha512 -binary "$RUNNER_TEMP/pinned-npm/npm.tgz" | base64 -w 0)"
+          if [ "$held" != "$NPM_PIN_INTEGRITY" ]; then
+            echo "::error::npm-${NPM_PIN_VERSION}.tgz is $held, not the pinned $NPM_PIN_INTEGRITY"
+            exit 1
+          fi
+          npm install --global "$RUNNER_TEMP/pinned-npm/npm.tgz"
+          test "$(npm --version)" = "$NPM_PIN_VERSION"
 
       - run: pnpm install --frozen-lockfile
 

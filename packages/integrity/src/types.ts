@@ -231,10 +231,24 @@ export type ExpectationOutcome =
  * (D-R17-02). A secret's value is never here: its fingerprint is a hash.
  * A finding at line 0 is one in the path itself: a changed file named for a
  * secret, with the secret replaced in `path` by its fingerprint (A-R41-01).
+ *
+ * `column` is where the finding starts, as the runtime worked it out: the
+ * bytes from the start of line `line`, counted from 1, in the file as the
+ * tree holds it (A-R119-01). A secret scan's finding starts at the secret's
+ * first byte, which may be on a later line than its rule's match, and the
+ * count then runs on past the line's end; a static-analysis finding starts
+ * where the code its rule matched does. It is what tells two occurrences of
+ * one secret on one line apart, and no comparison against the base reads it.
+ * Null for a finding at line 0, which is in no line; and where a secret's
+ * match holds its text more than once, the last of them, since the scanner
+ * does not say which it meant. A finding in a record written before the field
+ * has no `column` there at all, whatever this type says of one the runtime
+ * makes: its place was not recorded, and it counts as any other does. Nothing
+ * reads the column of a recorded finding; whoever first does allows for that.
  */
 export interface Finding {
   readonly rule: string;
-  readonly location: { readonly path: string; readonly line: number };
+  readonly location: { readonly path: string; readonly line: number; readonly column: number | null };
   readonly fingerprint: string;
 }
 

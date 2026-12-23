@@ -39,12 +39,13 @@ import { INDETERMINATE_PROBE_LOWERS, UNSUPPORTED_STACK_REFUSES, REFUSAL_NAMES_TH
 import { R20_I5 } from './roles.js';
 import { R13A_I5, R84_NIGHTLY_I5 } from './nightly.js';
 import { R87_I5 } from './audit-egress.js';
+import { R120_I5 } from './audit-errors.js';
 import { R107_I5 } from './audit-requests.js';
 import { R34_I5 } from './install.js';
 import { R62_I5 } from './install-reuse.js';
 import { R43_I5 } from './readiness-install.js';
 import { R84_I5 } from './pnpm-install.js';
-import { R46A_I5 } from './release.js';
+import { R126_I5, R46A_I5 } from './release.js';
 import { R36A_I5 } from './first-run.js';
 import { R40_I5 } from './admission-readiness.js';
 import { R37_I5 } from './gate-retry.js';
@@ -81,8 +82,17 @@ import { R85_I5 } from './scan-held.js';
 import { R93_I5 } from './scan-named.js';
 import { R113_I5, R94_I5 } from './scan-bytes.js';
 import { R112_I5 } from './scan-overlap.js';
+import { R119_I5 } from './scan-position.js';
 import { R80_I5 } from './scan-reach.js';
 import { R47_I5 } from './scanning.js';
+import {
+  PREVIEW_RECORDED_BEFORE_IT_IS_READ,
+  PREVIEW_TOKEN_NEVER_REACHES_THE_SANDBOX,
+  PREVIEW_CLOSES_WITH_ITS_SANDBOX,
+  PREVIEW_ONLY_AT_A_GATE_OVER_THE_ACCEPTED_TREE,
+  PREVIEW_SERVER_THAT_NEVER_LISTENS,
+  PREVIEW_UNAVAILABLE_ON_A_PROVIDER_WITHOUT_IT,
+} from './preview.js';
 
 /** The declaration order the graph builder promises: vault, sandbox, driver, then the integrator a stub graph lacks (D-I1b-05). */
 const SKELETON_COMPONENTS: readonly string[] = ['StubVault', 'StubSandboxProvider', 'StubDriver', 'no integrator', 'unattested scanners'];
@@ -174,6 +184,7 @@ export const I5: InvariantEntry = {
     ...R87_I5,
     // R107: and by path, before its answer and after it, against a stand-in under the host's own name.
     ...R107_I5,
+    ...R120_I5,
     ...R40_I5,
     ...R8A_I5,
     ...R8B_I5,
@@ -199,6 +210,7 @@ export const I5: InvariantEntry = {
     // R94: the secret scan reads the bytes of every path it proved.
     ...R94_I5,
     ...R112_I5,
+    ...R119_I5,
     ...R113_I5,
     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
@@ -650,8 +662,16 @@ export const I5: InvariantEntry = {
     NOTHING_FAILING_ON_THE_BASE_IS_REFUSED,
     UNSTARTED_BASE_CHECK_REFUSES,
     SUITE_CHECK_RUNS_WHAT_IT_NAMES,
+    // R32: a person's read-only view of a run's change, at a gate.
+    PREVIEW_RECORDED_BEFORE_IT_IS_READ,
+    PREVIEW_TOKEN_NEVER_REACHES_THE_SANDBOX,
+    PREVIEW_CLOSES_WITH_ITS_SANDBOX,
+    PREVIEW_ONLY_AT_A_GATE_OVER_THE_ACCEPTED_TREE,
+    PREVIEW_SERVER_THAT_NEVER_LISTENS,
+    PREVIEW_UNAVAILABLE_ON_A_PROVIDER_WITHOUT_IT,
     // R46a: the one published manifest names no workspace package, and the check that holds it there refuses.
     ...R46A_I5,
+    ...R126_I5,
   ],
   pending: [],
 };

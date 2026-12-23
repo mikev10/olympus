@@ -443,6 +443,18 @@ describe('an autonomy level that is not one refuses (D-P3-12, second review find
   });
 });
 
+describe('the preview grant, resolved (A-R32-02)', () => {
+  test('is null where a document has none, and frozen and not the document\'s own where it has one', () => {
+    expect(new StrictPolicyEngine().resolvePolicy(DEFAULT_POLICY_DOCUMENT).preview).toBeNull();
+    const preview = { serve: ['node', 'server.mjs'] as [string, ...string[]], port: 8080, readyWithinMs: 1000, maxOpenMs: 2000 };
+    const resolved = new StrictPolicyEngine().resolvePolicy({ ...DEFAULT_POLICY_DOCUMENT, preview });
+    preview.serve.push('--inspect');
+    preview.port = 9090;
+    expect(resolved.preview).toEqual({ serve: ['node', 'server.mjs'], port: 8080, readyWithinMs: 1000, maxOpenMs: 2000 });
+    expect([Object.isFrozen(resolved.preview), Object.isFrozen(resolved.preview?.serve)]).toEqual([true, true]);
+  });
+});
+
 describe('the planning grant, resolved (A-R5a-02)', () => {
   test('is null where the document grants none, never undefined, and the resolved policy validates as a document again', () => {
     const resolved = new StrictPolicyEngine().resolvePolicy(DEFAULT_POLICY_DOCUMENT);

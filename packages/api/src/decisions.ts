@@ -30,6 +30,15 @@ export async function recordDecision(site: DecisionSite, decision: DecisionCause
   });
 }
 
+/**
+ * Whether a decision is about a person's view of a run and not about the run
+ * (R32). Every derivation leaves these out where it reads decisions, so a
+ * view opened, read, or refused changes no rate, report, or trace (I2).
+ */
+export function isPreviewDecision(decision: DecisionCause): boolean {
+  return decision.cause === 'preview-opened' || decision.cause === 'preview-closed' || decision.cause === 'preview-refused';
+}
+
 /** Each problem's path and code; the message is not kept, because it can quote what the caller sent (D-P14-06). */
 export function problemCodes(problems: readonly RequestProblem[]): AdmissionRefusal & { reason: 'invalid-request' } {
   return { reason: 'invalid-request', problems: problems.map((p) => ({ path: p.path, code: p.code })) };

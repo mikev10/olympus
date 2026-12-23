@@ -35,6 +35,7 @@ export {
   ownDiff,
   removeDiscarded,
   treeDigest,
+  treePath,
   within,
   type ContainerUser,
   type LeftBehind,

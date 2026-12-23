@@ -69,7 +69,7 @@ node scripts/unit-status.ts
 | R29 | Adapter sets beyond TypeScript, Python first | M2 | P8, R1, R18, R34 | done |
 | R30 | Hosting-platform integration | M3 | R8a, R8b, R22, P10, P11 | done |
 | R31 | Multi-seat review panel | M3 | R9, R14, R20 | done |
-| R32 | Policy-granted preview of a running sandbox | M3 | P2, P9, P10, P11, P14 | **open** |
+| R32 | Policy-granted preview of a running sandbox | M3 | P2, P9, P10, P11, P14 | done |
 | R33 | Chat as a trigger source | M3 | R22 | **open** |
 | R34 | Dependencies installed by the runtime from the lockfile | M2 | P3, P6, P10, P14, R1, R15 | done |
 | R35 | Runnable release and first-run docs | M2 | P3, P9, R1, R19, R20 | done |
@@ -86,7 +86,7 @@ node scripts/unit-status.ts
 | R44b | What the critic and the test drafter are told | M2 | R7, R8b, R19 | done |
 | R45 | Workspace repositories install | M2 | R34, R29 | done |
 | R46a | One package that can be published, and the workflow that publishes it | M2 | R35, R36b | done |
-| R46b | The first v2 publish | M2 | R46a | **open** |
+| R46b | The first v2 publish | M2 | R46a, R126 | **open** |
 | R47 | Security scanning beyond TypeScript | M2 | R13a, R17, R29 | done |
 | R48 | Code-scanning alerts as a bug-fix intake source | M3 | R16, R22 | **open** |
 | R49 | The store authenticates its own history | M3 | R13a, R41 | **open** |
@@ -113,7 +113,7 @@ node scripts/unit-status.ts
 | R70 | The benchmark can tell two critics apart, and a real model builds | M2 | R7, R19, R54 | **open** |
 | R71 | A committed benchmark result is bound to the run that produced it | M2 | R7, R38, R54 | **open** |
 | R72 | The Codex driver's tiers, chosen by the benchmark | M2 | P13, R7, R14, R26, R70 | **open** |
-| R73 | Review depth set by policy risk class | M3 | P3, P14, R14 | **open** |
+| R73 | Review depth set by policy risk class | M3 | P3, P14, R14, R31 | **open** |
 | R74 | A run can start from a spec a person already approved | M3 | R11, R19 | **open** |
 | R75 | A spec for a UI change carries a mockup | M3 | R3, R19 | **open** |
 | R76 | The line runs behavioral scenarios from the locked manifest | M3 | P6, P11, R3 | **open** |
@@ -159,10 +159,17 @@ node scripts/unit-status.ts
 | R116 | The time a run spends in each station is published, with how much of it was waiting | M2 | R2, R12 | done |
 | R117 | A review seat reads a change against the rules its locked spec states | M3 | R9, R17, R31 | **open** |
 | R118 | The shipped rules report a generic secret whatever name a change gives its key | M2 | R113 | **open** |
-| R119 | A finding says where on its line it starts, so two occurrences of one secret are two findings | M2 | R112 | **open** |
-| R120 | The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect | M2 | R107 | **open** |
+| R119 | A finding says where on its line it starts, so two occurrences of one secret are two findings | M2 | R112 | done |
+| R120 | The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect | M2 | R107 | done |
 | R121 | Two units in flight do not conflict in the status file, the decisions index, or the registry's lists | M2 | R78 | **open** |
 | R122 | A merge decision is recorded for each unit before the maintainer makes it, and the two are compared | M2 | — | **open** |
 | R123 | Pull requests seeded with a known defect measure what the merge decision catches | M2 | R122 | **open** |
 | R124 | What a merged unit let through, what triage rejected, and what a session decided without asking are counted | M2 | — | **open** |
 | R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | **open** |
+| R126 | The published package installs the dependency tree this repository's lockfile holds | M2 | R46a | done |
+| R127 | Proposals to roles, prompts and task templates, accepted on evidence the learner could not see | M3 | R11, R70 | **open** |
+| R128 | A change to a file an agent or an editor runs or obeys waits for a person | M2 | P7, R24 | **open** |
+| R129 | What building in parallel costs is published: conflicts, and the spend on work rebuilt | M2 | R2, R4 | **open** |
+| R130 | One migration put off for its cost is run through the line, against an estimate written first | M2 | R8a, R46b, R129 | **open** |
+| R131 | A run refused before its item's change is built fails the deterministic tier, with the check named | M2 | R7, R15, R25 | **open** |
+| R132 | An invariant's registry entries run from more than one file, so no share is held to the longest | M2 | R78, R108 | **open** |
