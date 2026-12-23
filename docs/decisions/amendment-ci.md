@@ -119,5 +119,14 @@ is the amendment WORKFLOW.md expects between a unit and the next one.
 - **Chosen:** `--no-renames`, so a move is listed as the file that left and the file that arrived.
 - **Checked:** the step's script was extracted from the workflow file and run under `bash` against a scratch repository with this repository's `protected-paths.txt`. Before the change a move out with no label exits 0; after it, 1, and 0 with the label. A move in, an edit in place and a deletion exit 1 with no label, before and after. A move between two unprotected paths still exits 0.
 - **Not changed:** the push step. It uses `git diff-tree`, which does not detect renames unless asked, and it listed both names in the same cases.
-- **Known and left:** two other gaps in the same step. A name git prints in quotes (one holding a character outside ASCII, a quote or a line break) does not match a pattern that starts with `^`, and a pattern `grep` cannot read is passed over as no match.
+- **Known and left** (closed by D-A-CI-14)**:** two other gaps in the same step. A name git prints in quotes (one holding a character outside ASCII, a quote or a line break) does not match a pattern that starts with `^`, and a pattern `grep` cannot read is passed over as no match.
 - **Reverse:** remove `--no-renames` and its comment.
+
+### D-A-CI-14: the guard reads every name and refuses a pattern it cannot read
+
+- **Problem:** the two gaps D-A-CI-13 left, in both steps of `protected-paths.yml`. Git prints a name in quotes when it holds a quote, a control character or a byte outside ASCII, so `packages/conformance/é.ts` began with `"` and matched no pattern that starts with `^`. And `grep -E "$pattern" || true` turned grep's error on a pattern it cannot read into "no match", so such a pattern protected nothing and nobody was told.
+- **Chosen, the names:** `-z`, which never quotes. Control characters become `?`, so a name holding a line break stays on one line and cannot pass for two. `grep` runs with `LC_ALL=C` and `-a`, so a name that is not valid UTF-8 is matched as bytes.
+- **Chosen, the patterns:** grep's exit 1 is no match; anything above it fails the check and prints the pattern.
+- **Checked:** both steps were extracted from the workflow file and run in a Debian container (GNU grep 3.11) against a scratch repository, before and after. An accented name, a quote, a line break and an invalid byte, each in a file added under `packages/conformance/`, and a pattern with an unclosed bracket, all passed before and all fail after. A plain edit and a move out still fail; three changes to unprotected paths still pass. The same cases give the same results with the patterns R128 adds.
+- **Rejected:** `-c core.quotePath=false`, which leaves a name holding a quote or a control character quoted.
+- **Reverse:** restore the two `CHANGED` lines and the two `MATCH` lines.
