@@ -208,9 +208,15 @@ export async function assertPackagedHostRuns(): Promise<void> {
 }
 
 const VERSION = /^\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?$/u;
-/** A version published a moment ago may not be served yet: this many tries, this far apart. */
-const REGISTRY_TRIES = 10;
-const REGISTRY_WAIT_MS = 30_000;
+/**
+ * A version published a moment ago may not be served yet: this many tries,
+ * this far apart. The version list is also cached at the registry's edge for
+ * up to `max-age=300`, which no client flag reaches past, so the window
+ * outlasts five minutes with room to spare: 570 s. Ten tries (270 s) failed
+ * 5.0.0's first drive, run 51093487729 (D-R46b-06).
+ */
+export const REGISTRY_TRIES = 20;
+export const REGISTRY_WAIT_MS = 30_000;
 /**
  * The registry serves a package's version list with `max-age=300`, and
  * `npm install` answers from its cache while that holds. Without

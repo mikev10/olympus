@@ -13,7 +13,7 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { installFromRegistry, isolatedNpm } from '../src/registry/release.js';
+import { installFromRegistry, isolatedNpm, REGISTRY_TRIES, REGISTRY_WAIT_MS } from '../src/registry/release.js';
 
 const NAME = 'probe-pkg';
 const dirs: string[] = [];
@@ -102,3 +102,10 @@ test('a failure no later try can mend, a tarball whose bytes are not its integri
   await expect(installFromRegistry(install, config, 3, 100)).rejects.toThrow(/failed on try 1 with an error no later try can mend/u);
   expect(registry.asks()).toBe(1);
 }, 180_000);
+
+test('the published drive waits past the five minutes the registry edge may cache a version list', () => {
+  // The edge serves `max-age=300` and no client flag reaches past it (D-R46b-06):
+  // the tries must span more than that, with at least two tries to spare.
+  const span = (REGISTRY_TRIES - 1) * REGISTRY_WAIT_MS;
+  expect(span).toBeGreaterThan(300_000 + 2 * REGISTRY_WAIT_MS);
+});
