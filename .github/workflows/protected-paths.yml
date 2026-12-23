@@ -40,11 +40,22 @@ jobs:
 
           # --no-renames: by default git reports a renamed file by its new name
           # only, so a file moved out of a protected path would not be seen.
-          CHANGED=$(git diff --no-renames --name-only "$BASE" "$HEAD")
+          # -z: otherwise git quotes a name holding a quote, a control character
+          # or a byte outside ASCII, and a pattern starting with ^ misses it.
+          # Control characters become '?', so each name stays on one line.
+          CHANGED=$(git diff --no-renames --name-only -z "$BASE" "$HEAD" \
+            | LC_ALL=C tr '\001-\037\177' '?' | tr '\0' '\n')
           HITS=""
           while read -r pattern; do
             case "$pattern" in ''|'#'*) continue ;; esac
-            MATCH=$(printf '%s\n' "$CHANGED" | grep -E "$pattern" || true)
+            # grep exits 1 for no match and 2 for a pattern it cannot read. The
+            # second is refused: a pattern nobody can match protects nothing.
+            STATUS=0
+            MATCH=$(printf '%s\n' "$CHANGED" | LC_ALL=C grep -aE -e "$pattern") || STATUS=$?
+            if [ "$STATUS" -gt 1 ]; then
+              echo "FAILED: .github/protected-paths.txt holds a pattern grep cannot read: $pattern"
+              exit 1
+            fi
             [ -n "$MATCH" ] && HITS="$HITS$MATCH"$'\n'
           done < .github/protected-paths.txt
 
@@ -104,11 +115,19 @@ jobs:
 
           FAILED=0
           for sha in $(git rev-list --no-merges "$BEFORE..$AFTER"); do
-            CHANGED=$(git diff-tree --no-commit-id --name-only -r "$sha")
+            CHANGED=$(git diff-tree --no-commit-id --name-only -r -z "$sha" \
+              | LC_ALL=C tr '\001-\037\177' '?' | tr '\0' '\n')
             HITS=""
             while read -r pattern; do
               case "$pattern" in ''|'#'*) continue ;; esac
-              MATCH=$(printf '%s\n' "$CHANGED" | grep -E "$pattern" || true)
+              # grep exits 1 for no match and 2 for a pattern it cannot read. The
+              # second is refused: a pattern nobody can match protects nothing.
+              STATUS=0
+              MATCH=$(printf '%s\n' "$CHANGED" | LC_ALL=C grep -aE -e "$pattern") || STATUS=$?
+              if [ "$STATUS" -gt 1 ]; then
+                echo "FAILED: .github/protected-paths.txt holds a pattern grep cannot read: $pattern"
+                exit 1
+              fi
               [ -n "$MATCH" ] && HITS="$HITS$MATCH"$'\n'
             done < .github/protected-paths.txt
 
