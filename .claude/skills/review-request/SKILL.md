@@ -94,7 +94,7 @@ whole class.
   echo "=== CHANGED ==="; git diff --stat <base>..HEAD; echo
   git diff -z --name-only --diff-filter=ACMR <base>..HEAD | while IFS= read -r -d '' f; do
     [ -f "$f" ] || continue
-    case "$f" in docs/decisions/*|docs/reviews/*|docs/plan/*|pnpm-lock.yaml) continue ;; esac
+    case "$f" in docs/decisions/*|docs/reviews/*|docs/plan/*|pnpm-lock.yaml|CHANGELOG.md|*/CHANGELOG.md) continue ;; esac
     printf '\n===== %s =====\n' "$f"
     if git cat-file -e "<base>:$f" 2>/dev/null; then
       git diff --no-color --no-ext-diff -W <base>..HEAD -- "$f"
@@ -144,6 +144,13 @@ every dependency change a reviewer can judge. Because it sorts after
 `packages/`, it was the bundle's final section, and Gemini twice echoed the
 last code file in its place, so R22's review never counted (D-TOOLING-10).
 
+`CHANGELOG.md` files are written by the release tool from the changesets,
+and each changeset's text is in the bundle in the range that added it. A
+release rewrites every package's changelog at once: `5.0.0-rc.1` and
+`5.0.0` put 1.33 MB of them in one range, more than twice the runner's
+ceiling, and held three reviews (D-TOOLING-41). The `package.json` version
+lines beside them stay in.
+
 **The hash is the authority, the tracked copy is the convenience.** A copy can
 be edited and a hash cannot; with the base and head in the bundle's header,
 anyone can regenerate the bundle and prove it is the one that was sent. Because
@@ -169,7 +176,7 @@ absent raises nothing anywhere:
 ```bash
 sections=$(grep -cE '^===== .* =====$' docs/reviews/<date>-<UNIT>-<slug>-review-bundle.txt)
 expected=$(git diff -z --name-only --diff-filter=ACMR <base>..HEAD | while IFS= read -r -d '' f; do
-  case "$f" in docs/decisions/*|docs/reviews/*|docs/plan/*|pnpm-lock.yaml) continue ;; esac
+  case "$f" in docs/decisions/*|docs/reviews/*|docs/plan/*|pnpm-lock.yaml|CHANGELOG.md|*/CHANGELOG.md) continue ;; esac
   echo x
 done | wc -l)
 [ "$sections" -eq "$expected" ] || echo "FAIL: $sections sections for $expected changed files"
