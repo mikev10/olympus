@@ -4,6 +4,9 @@ The runtime runs as a service. The `factory-host` executable serves the HTTP
 API and is configured only from its environment. The `olympus-ai` command
 line is a client of that API and nothing more.
 
+Olympus 5 is an early release: it has not yet been proven by regular use on
+real projects. Start on a repository you can afford to experiment with.
+
 ## Supported hosts
 
 - **Linux or macOS**, with Node 22 or later, git, and a Docker daemon.
