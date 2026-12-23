@@ -5259,8 +5259,9 @@ table says so.
    the repository is not pointed out to the person who approves it; added on
    2026-12-21, D-A-BL-35). R128 was to merge before `5.0.0`'s version pull
    request; `5.0.0` was published without it on 2026-12-22. It is now the
-   next unit merged, and `5.0.1` is published from `v2` once it is, by the
-   same workflow and in a version pull request of its own (D-A-BL-37).
+   next unit merged, and `5.0.1` is made from `v2` once it is, in a version
+   pull request of its own (D-A-BL-37). It is published by the same workflow
+   once the maintainer has used it on a real repository (D-A-PB-02).
 
 **R84 is the next unit started** (set on 2026-12-06, D-A-BL-09). R45
 merged on 2026-12-06 and installs workspaces with pnpm 10; this repository's

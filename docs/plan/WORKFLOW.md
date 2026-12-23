@@ -109,6 +109,28 @@ maintainer's.
 
 Between step 7 and the next unit: land any amendments the unit surfaced.
 
+## Publishing
+
+A version reaches npm's `latest` in four steps, and no step stands in for
+another (D-A-PB-01, D-A-PB-02).
+
+1. **The version pull request**, holding only what the release tool writes.
+   Merging it publishes nothing.
+2. **The maintainer uses it on a real repository.** What is used is the
+   package made from the commit that will be tagged: the tarball
+   `scripts/release-pack.ts` writes, or a release candidate published under
+   `rc`. Used means at least one run taken from `create` to a merged pull
+   request on a repository that is not this one and not a fixture. What went
+   wrong is filed, and a fault that would stop a user is fixed and the fixed
+   version used again. Only the maintainer says this step is done. A passing
+   CI run, a conformance suite or a session's own run is not it.
+3. **The session asks whether to publish**, in a question that covers nothing
+   else, and names the repository step 2 was done on.
+4. **The maintainer pushes the tag and approves the `npm` step.**
+
+A release candidate needs steps 1, 3 and 4. It is how step 2 can be done, so
+it does not wait for it.
+
 ## Issues: what stays open
 
 The decomposition is the backlog. The Issues tab is for what is wrong with
