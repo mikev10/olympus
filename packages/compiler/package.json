@@ -1,6 +1,6 @@
 {
   "name": "@olympus-ai/compiler",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "private": true,
   "description": "Role compiler: reads the roles directory a person wrote and compiles each role file into the instructions a seat runs under, versioned by hash",
   "license": "MIT",
