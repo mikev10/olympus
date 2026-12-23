@@ -28,8 +28,8 @@ Recorded on 2026-12-22, on the maintainer's word.
   - *Deprecate `5.0.0`.* No merge goes through without a person, and there is
     nothing better to point to until `5.0.1` is out.
   - *Hold `5.0.1` for R46b's fix to the install check's retry window
-    (D-R46b-06, on that unit's branch).* That fault makes the last job of a release fail until it is
-    run again; it does not touch what is published.
+    (D-R46b-06, on that unit's branch).* That fault makes the last job of a
+    release fail until it is run again; it does not touch what is published.
 - **Left as it is.** R128's own section, which its pull request corrects
   (D-R128-07).
 - **Reverse.** Restore the clause on R128 in "The order to daily use", and
