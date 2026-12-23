@@ -38,7 +38,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          CHANGED=$(git diff --name-only "$BASE" "$HEAD")
+          # --no-renames: by default git reports a renamed file by its new name
+          # only, so a file moved out of a protected path would not be seen.
+          CHANGED=$(git diff --no-renames --name-only "$BASE" "$HEAD")
           HITS=""
           while read -r pattern; do
             case "$pattern" in ''|'#'*) continue ;; esac
