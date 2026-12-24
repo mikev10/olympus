@@ -674,7 +674,7 @@ order between them is settled before any of them is picked up.
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14, R31 | `docs/plan/R73-review-depth.md` |
 | R74 | A run can start from a spec a person already approved ([#182](https://github.com/mikev10/olympus/issues/182)) | M3 | R11, R19 | — |
 | R75 | A spec for a UI change carries a mockup ([#191](https://github.com/mikev10/olympus/issues/191)) | M3 | R3, R19 | — |
-| R76 | The line runs behavioral scenarios from the locked manifest ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | P6, P11, R3 | — |
+| R76 | The line runs behavioral scenarios from the locked manifest ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | P6, P11, R3, R15 | `docs/plan/R76-line-scenarios.md` |
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
 | R78 | The registry shards across runners, and the paid suites run side by side ([#268](https://github.com/mikev10/olympus/issues/268), [#267](https://github.com/mikev10/olympus/issues/267)) | M2 | F3, P5, R26, I1a | — |
 | R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284), [#338](https://github.com/mikev10/olympus/issues/338)) | M2 | R77 | `docs/plan/R79-sweep-owner.md` |
@@ -4740,6 +4740,26 @@ UI by.
 
 ### R76 — The line runs behavioral scenarios from the locked manifest
 
+**Spec:** `docs/plan/R76-line-scenarios.md` (A-R76-01, drafted on 2026-12-24),
+which holds what the code holds, the deliverables, the contract amendments,
+the tests that prove them, the out-of-scope list and the done-when. Read
+against the code as it stood on that date, the spec has a `behavioral`
+check carry a scenario of one of the three kinds or a command, never both.
+Admission reads the scenario with its kind's own reader and builds the
+base's adapter set with the host's sandbox provider, so a kind that
+provider cannot observe is refused there. At the base run and at `verify`
+the scenario is handed to its kind's adapter in the sandbox every check
+gets, and the adapter's result is the check's. A file the scenario starts
+that is not the product is admitted with the acceptance tests and mounted
+read-only from the locked bytes, beside the tree and not in it. The base
+rule reads a scenario's expectation where it reads a command's exit code.
+The spec adds R15, whose base run a declared scenario joins, to this
+unit's dependencies. Three choices are the maintainer's, and the spec
+lists them with a recommendation each: what a browser observation's
+`visible` promises (#252), whether a scenario that observed nothing on the
+base has failed there, and whether a file a scenario's vector names raises
+the `integrate` exit as a pinned command's does.
+
 Found while R3's spec was written (D-A-BR-07). P8, P11, and R3 each ship a
 behavioral adapter proved in isolation, and no real run uses one: the line
 builds every adapter set with `provider: null`, and a `behavioral` check in
@@ -4750,6 +4770,9 @@ to I1, and I1 did not take it.
 
 - **Contract amendment first.** A `behavioral` check can carry a scenario and
   its kind in place of a command. The scenario is locked with the manifest.
+  This is the spec's A-R76-02, to the check's type. A-R76-03, to the browser
+  observation, follows if the maintainer confirms the spec's first decision
+  as recommended.
 - The line builds the adapter set with its sandbox provider, hands each
   scenario to the adapter of its kind in a fresh sandbox, and records the
   adapter's result. A kind the set does not carry refuses the run at
