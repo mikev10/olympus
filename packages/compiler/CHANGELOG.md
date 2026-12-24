@@ -1,5 +1,11 @@
 # @olympus-ai/compiler
 
+## 5.1.0
+
+### Patch Changes
+
+- @olympus-ai/core@5.1.0
+
 ## 5.0.1
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@olympus-ai/benchmark",
-  "version": "5.0.1",
+  "version": "5.1.0",
   "description": "The false-done benchmark: a versioned corpus of seeded false-dones and clean controls, carried through the line and through a driver alone",
   "license": "MIT",
   "type": "module",
