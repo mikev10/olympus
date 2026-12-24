@@ -20,6 +20,48 @@ real projects. Start on a repository you can afford to experiment with.
   emulated; a junction links only directories, and a link stored as a file
   would change the hash the locks are taken over.
 
+## Supported stacks
+
+A run's stack is read from the repository: vitest or jest declared in
+`package.json`, pytest pinned by `uv.lock` or a hashed `requirements.txt`,
+or `go test` in a module with a `go.mod` at its root. A repository that
+declares two is refused, naming both.
+
+**Go.** The tests are `go test` with the standard `testing` package, run as
+`go test -json -count=1 -vet=off` in one pinned Go image (go1.27.5), under
+`GOFLAGS=-mod=readonly`, `GOWORK=off`, `GOTOOLCHAIN=local`, `GOPROXY=off`,
+`GOSUMDB=off` and `CGO_ENABLED=0`. The runtime installs `go.sum` with
+`go mod download` from `proxy.golang.org`, the one registry `init` grants,
+and then recomputes the hash of every module it wrote and refuses the
+install unless `go.sum` holds it. A module with no requirement commits an
+empty `go.sum`; a `go.mod` with none is refused. Tests, assertions, skips
+and subtests are read from the source on the host with a pinned grammar,
+and nothing is run there. What Go support does not do:
+
+- A check that names a test file runs its whole package, so it is bound
+  only where it names every test file of that package. Put a new
+  acceptance test in a package of its own.
+- A subtest whose name the source does not spell (`t.Run(fmt.Sprintf(...))`)
+  outside a table the parse can read, or one started in a helper function,
+  is refused, as is a test value stored where the parse cannot follow it,
+  a test value's method taken without being called, and a name of the
+  test value declared again. Over two public repositories this refused 6
+  of 57 test files.
+- A `go.work`, a `vendor/` directory, a `go` line newer than go1.27.5, and
+  a `replace` to a directory outside the repository are refused by name.
+- cgo is off in every check: a package that builds only with it fails.
+- A module from a private proxy, or one that needs a checksum host, cannot
+  be installed: neither is granted.
+- No dependency audit covers `go.sum`; the nightly audit names it as a
+  lockfile it does not audit.
+- The builder's image holds no Go toolchain, so a builder cannot run the
+  tests before it finishes; `verify` runs them.
+- The report is the test process's word: a test can print events of its
+  own. The runtime refuses a report that names a test no file declares,
+  repeats one, or lacks one, and names a `TestMain` as a marker, and does
+  no more until the runner runs outside the test process
+  ([#216](https://github.com/mikev10/olympus/issues/216)).
+
 ## Install
 
 Olympus 5 is published to npm as one package, `olympus-ai`, which installs
@@ -93,8 +135,10 @@ factory-host init --base-branch <branch>
 ```
 
 It reads the repository's stack with the same detector a run uses: vitest or
-jest declared in `package.json`, or pytest. A repository with none, or with
-two, is refused, naming what was found. It refuses to overwrite any file that
+jest declared in `package.json`, pytest, or `go test` in a `go.mod`
+([Supported stacks](#supported-stacks)). A repository with none, or with
+two, is refused, naming what was found. For Go the policy grants
+`proxy.golang.org` and protects `go.mod`. It refuses to overwrite any file that
 exists, and then writes nothing at all. It writes:
 
 - in `~/.factory/` (another directory with `--config-dir`), outside the

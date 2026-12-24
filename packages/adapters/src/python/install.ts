@@ -127,6 +127,7 @@ export const UV_INSTALLER: DependencyInstaller = Object.freeze({
   }),
   packages: uvPackages,
   failure,
+  written: null,
 });
 
 /** A hashed `requirements.txt`: a copied virtualenv, then pip installs each pinned wheel by hash, and nothing it depends on unlisted. */
@@ -151,4 +152,5 @@ export const PIP_INSTALLER: DependencyInstaller = Object.freeze({
   env: Object.freeze({ HOME: '/tmp', PIP_CONFIG_FILE: '/dev/null', PIP_NO_INPUT: '1', PIP_DISABLE_PIP_VERSION_CHECK: '1' }),
   packages: pipPackages,
   failure,
+  written: null,
 });

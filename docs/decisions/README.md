@@ -194,6 +194,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-host-refusal-and-script-scan.md](amendment-host-refusal-and-script-scan.md) | Amendment: the host prints its own refusal, and the name scan reads scripts |
 | [amendment-issue-policy.md](amendment-issue-policy.md) | Amendment: what stays open on the Issues tab |
 | [amendment-lockfile-install-and-python.md](amendment-lockfile-install-and-python.md) | Amendment: lockfile install (R34) and Python adapters (R29) |
+| [amendment-publish-approval.md](amendment-publish-approval.md) | Amendment: publishing is the maintainer's own act, and comes after the maintainer's own use |
 | [amendment-merge-decision-evals.md](amendment-merge-decision-evals.md) | Amendment: units that measure the decisions made while a unit is built and merged |
 | [amendment-security-at-the-gate.md](amendment-security-at-the-gate.md) | Amendment: security at the gate, and two recorded constraints |
 | [amendment-shared-lists.md](amendment-shared-lists.md) | Amendment: a unit for the three files every unit edits |

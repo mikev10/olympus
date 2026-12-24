@@ -35,7 +35,7 @@ npm as `olympus-ai`. `main` is the frozen v1 line.
 ## Quick start
 
 You need Node 22 or later, git, a Docker daemon, an Anthropic API key, and a
-GitHub repository with a vitest, jest, or pytest suite.
+GitHub repository with a vitest, jest, pytest, or `go test` suite.
 
 ```bash
 npm install --prefix ~/olympus olympus-ai
