@@ -1,0 +1,98 @@
+The code under review is in the file
+`2026-12-21-R92-commit-identity-review-bundle.txt` (SHA-256 8f4442ec60e12060998dd30eca77261a78df362463b85d484f93617ec0718214) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the commit identity of a code-merging runtime's commits, the message it gives when GitHub refuses a change to workflow files, and a set of release-script hardening changes, of a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that takes an agent's verified change and merges it on GitHub. It does this from the host, over GitHub's REST API, with a token no sandbox is given: `GitHubIntegrator.open` (packages/api/src/integrate.ts) writes one commit holding the acceptance tests the run locked, when there are any, then one commit holding the change, and opens a pull request; `merge` merges it. Until this change, both commits were authored and committed as a fixed `Factory runtime <runtime@factory.invalid>`, and a preview-deploy service that builds only for commits from its team's members refused them. This change lets the host's operator name the identity: two environment variables, `FACTORY_COMMIT_NAME` and `FACTORY_COMMIT_EMAIL`, read at start-up by `readHostConfig` (packages/api/src/host/config.ts), both or neither, checked by `commitIdentityProblems` (integrate.ts), carried on the host settings into the integrator's constructor, which checks them again. `factory-host init` (packages/api/src/init.ts) writes the two variables into the environment file it generates, commented out.
+
+The same range carries two other changes. First, when GitHub answers 403 to the change's tree and the change adds or edits a file under `.github/workflows/`, `integrate` now rewords the refusal to name the "Workflows" permission and the files, keeping GitHub's answer (`treeRefusal`, integrate.ts). Second, an earlier change to the release scripts and the release workflow rides in the range: the published npm client is pinned by the integrity of its tarball and checked before it is installed (.github/workflows/release.yml); the one published package must carry exactly the workspace's released packages, no more and no fewer (`assertCarriedTree`, `assertInstalledTree`, scripts/release-tree.ts, scripts/release-pack.ts); and the registry-install drive (packages/conformance/src/registry/release.ts) configures the host with the installed `factory-host init`, and gives npm a cache and configuration of its own, retrying only while the registry does not yet serve the version. Each of these gets its own question below.
+
+It must hold against a capable, motivated party trying to make the merge record say something other than what the runtime did: to have a commit carry an identity no one configured, to have a run's record name a person or identity as the author of work the runtime made, to reach a commit or a GitHub request with a name or address the host never checked, or, for the release changes, to have a release publish a package or client other than the one the repository's lockfile and pins name. Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls the files the agent wrote in the change (any path, `.github/workflows/` among them), the run's identifiers as far as the runtime admits them, and the contents of the repository the runtime merges into. The operator controls the host's environment and the environment file, and is trusted to mean what they set, but not to have typed it correctly. That party does not control the components the runtime is wired with — the Vault, the sandbox provider, the drivers, and GitHub's API are runtime-selected and trusted, even where a function takes one as an argument — and it does not control code running inside the runtime's own process.
+
+The invariants at stake:
+
+The runtime derives status and records evidence; a model never reports it, and the record of what happened is written by the runtime alone. A label the operator chooses for an outside service is not evidence of who did the work, and nothing may read it as such.
+
+Fail closed. A missing or invalid configuration value is a refusal before the host starts, listed with every other problem; it is never a silent default, never a warning that lets the host continue, and never an error met for the first time in the middle of a run.
+
+Default deny. A setting not given changes nothing: with neither variable set, the commits carry the runtime's own fixed identity exactly as before.
+
+Every capability claim maps to an executable assertion that fails when the capability is deleted.
+
+The mechanisms that matter most:
+
+- `commitIdentityProblems` and its `ADDRESS` pattern: what a name and an address must be before either reaches GitHub.
+- `readHostConfig`'s pair check and the integrator's constructor check: the two places an identity is admitted, and whether any path reaches `open` without passing one of them.
+- `open`'s use of the identity on both commits, and the record and commit messages it returns, which must be the same with and without an identity, but for the commit ids.
+- The tests that hold each of the above, which read the commits from the request bodies sent to a fake GitHub by wrapping `fetch`.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+signing commits; detecting a preview host; any setting on the preview host itself; a different identity per run or per repository.
+
+Also out of scope: whether a run is told, before the merge step, that its change touches a workflow file. Absent work listed here is not a defect. Identifiers such as unit or decision ids that appear in the code's comments refer to the project's own records, which you do not have; they mean nothing you need to resolve.
+
+THE QUESTION
+
+How would a commit the runtime makes carry an identity the operator did not configure, or one that GitHub or a preview host would read differently from what the host checked, or how would the run's record come to name anyone but the runtime as the commit's maker? Name a value that passes `commitIdentityProblems` and is still not what the commit carries, or a path to `open` that skips both checks. For the tests: which realistic change to the code would leave every new test passing while the identity is ignored, half-applied, or leaked into the record, and which harmless change would make them fail or hang?
+
+For the 403 rewording: can it name the wrong cause, hide GitHub's own answer, or reword a failure it should leave as it was?
+
+For the release changes, as if they were the unit: how would a release publish an npm client whose bytes are not the pinned tarball's, or a package carrying a workspace package that was not released, or missing one that was; and can the registry-install drive's retry or its separate npm configuration let it pass against a version, cache, or registry other than the one it means to test?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
