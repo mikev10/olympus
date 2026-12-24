@@ -84,6 +84,60 @@ export interface GitHubIntegratorOptions {
   readonly apiBase?: string;
   /** Per request. Defaults to 30 s. */
   readonly timeoutMs?: number;
+  /** The name and address both commits carry as author and committer (R92). Absent or null, `DEFAULT_COMMIT_IDENTITY`. */
+  readonly identity?: CommitIdentity | null;
+}
+
+/**
+ * The name and address a commit the runtime makes is authored and committed
+ * as. It is a label for a service outside, such as a preview host that builds
+ * only for its team's members (#370): no record reads it, and the run's
+ * record and the commit messages say the runtime made the commit whatever it
+ * holds (D-R92-05).
+ */
+export interface CommitIdentity {
+  readonly name: string;
+  readonly email: string;
+}
+
+/** Who the runtime's commits are from when the host names no one. */
+export const DEFAULT_COMMIT_IDENTITY: CommitIdentity = Object.freeze({ name: 'Factory runtime', email: 'runtime@factory.invalid' });
+
+/**
+ * One `local@domain`: a dot-atom local part, and a domain of two or more
+ * labels. It takes GitHub's noreply form and refuses a bare host, a quoted
+ * local part and an address literal, none of which a preview host matches to
+ * a member (D-R92-03).
+ */
+const ADDRESS = /^(?!\.)(?!.*\.\.)[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+(?<!\.)@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/u;
+
+/**
+ * The punctuation git takes off both ends of a name and of an address before
+ * it writes them (`ident.c`, measured on git 2.49). A full stop is not in it:
+ * `Smith Jr.` is carried as written.
+ */
+const STRIPPED = ',:;"\'\\';
+
+/**
+ * What is wrong with an identity, by field, each as one sentence; empty when
+ * nothing is. A name git's author line does not carry as written (nothing a
+ * reader could see, padded, begun or ended with punctuation git strips, or
+ * holding `<`, `>` or a control character) and an address that is not one are
+ * refused at start-up, not met mid-run (I5). GitHub writes the commit, and
+ * what it does to a name git would change was not measured; none reaches it.
+ */
+export function commitIdentityProblems(identity: CommitIdentity): ReadonlyArray<{ readonly field: 'name' | 'email'; readonly problem: string }> {
+  const problems: Array<{ field: 'name' | 'email'; problem: string }> = [];
+  const { name, email } = identity;
+  if (/^[\s\p{Cf}]*$/u.test(name)) problems.push({ field: 'name', problem: 'the name is blank' });
+  else if (name.trim() !== name) problems.push({ field: 'name', problem: `the name ${JSON.stringify(name)} begins or ends with whitespace, which git strips` });
+  else if (STRIPPED.includes(name.charAt(0)) || STRIPPED.includes(name.charAt(name.length - 1))) {
+    problems.push({ field: 'name', problem: `the name ${JSON.stringify(name)} begins or ends with one of ${STRIPPED}, which git strips` });
+  }
+  if (/[<>\p{Cc}]/u.test(name)) problems.push({ field: 'name', problem: `the name ${JSON.stringify(name)} holds <, > or a control character, which a commit's author line cannot carry` });
+  if (!ADDRESS.test(email)) problems.push({ field: 'email', problem: `${JSON.stringify(email)} is not an address of the form name@domain.tld` });
+  else if (email.startsWith("'")) problems.push({ field: 'email', problem: `${JSON.stringify(email)} begins with ', which git strips` });
+  return problems;
 }
 
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -167,7 +221,43 @@ export function testsNote(tests: readonly LockedTest[], commit: string | null): 
   return `\n\nThe acceptance tests this change was verified against were locked before its build. ${where}\n\n${lines.join('\n')}`;
 }
 
-class GitHubError extends Error {}
+/** A request GitHub did not answer with success, with the status it gave. */
+class GitHubError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Where GitHub keeps workflow files: a tree that writes one needs the Workflows permission as well as Contents (D-R42-04). */
+const WORKFLOWS_DIR = '.github/workflows/';
+
+/**
+ * A refusal of the change's tree, with what the runtime knows beside it
+ * (#408). GitHub answers 403 to a tree that adds or edits a workflow file
+ * from a token that holds Contents and not Workflows, and its message names
+ * neither the permission nor the files (measured for R42,
+ * `docs/proof/r42/github-answers.md`). So a 403 for a change that writes a
+ * workflow file names the permission to check and the files, and keeps
+ * GitHub's answer as `#call` recorded it, its first 300 characters: a 403
+ * has other causes, and the answer is what tells them apart. Removing a workflow file was accepted without the
+ * permission, so a change that only removes one is left as it was, as is
+ * every other failure.
+ */
+function treeRefusal(error: unknown, diff: readonly DiffEntry[]): unknown {
+  if (!(error instanceof GitHubError) || error.status !== 403) return error;
+  const written = diff.filter((change) => change.change !== 'removed' && change.path.startsWith(WORKFLOWS_DIR)).map((change) => change.path).sort();
+  if (written.length === 0) return error;
+  const files = written.length === 1 ? 'a workflow file' : 'workflow files';
+  return new GitHubError(
+    `integrate: GitHub refused the change's tree with 403, and the accepted change adds or edits ${files} (${written.join(', ')}). `
+    + 'GitHub gives this answer to a token without "Workflows: Read and write" when a tree writes a workflow file, so check that permission first. '
+    + `This attempt created no branch and no pull request. ${error.message.replace(/^integrate: /u, '')}`,
+    error.status,
+  );
+}
 
 export class GitHubIntegrator implements Integrator {
   readonly repository: string;
@@ -176,11 +266,17 @@ export class GitHubIntegrator implements Integrator {
   readonly #token: string;
   readonly #api: string;
   readonly #timeoutMs: number;
+  readonly #identity: CommitIdentity;
 
   constructor(options: GitHubIntegratorOptions) {
     if (!REPOSITORY.test(options.repository)) throw new Error(`integrate: ${options.repository} is not owner/name`);
     if (options.baseBranch === '' || options.baseBranch.includes('..')) throw new Error('integrate: the base branch is not a branch name');
     if (options.token === '') throw new Error('integrate: no token');
+    // Checked here as well as at start-up, so no caller can carry an identity GitHub would refuse into a run (D-R92-04).
+    const identity = options.identity ?? DEFAULT_COMMIT_IDENTITY;
+    const wrong = commitIdentityProblems(identity);
+    if (wrong.length > 0) throw new Error(`integrate: the commit identity is refused: ${wrong.map((w) => w.problem).join('; ')}`);
+    this.#identity = Object.freeze({ name: identity.name, email: identity.email });
     this.repository = options.repository;
     this.baseBranch = options.baseBranch;
     this.#token = options.token;
@@ -236,7 +332,8 @@ export class GitHubIntegrator implements Integrator {
       const mode = verified.symlink ? SYMLINK : modes.get(change.path) === '100755' ? '100755' : '100644';
       entries.push({ path: change.path, mode, type: 'blob', sha: blob.sha });
     }
-    const who = { name: 'Factory runtime', email: 'runtime@factory.invalid', date: req.admittedAt };
+    // The host's identity, or the runtime's own; the messages below say the runtime wrote both commits either way (R92).
+    const who = { name: this.#identity.name, email: this.#identity.email, date: req.admittedAt };
 
     // The tests commit: the runtime's files, beneath the change and apart from it (R63).
     const tests: Array<{ path: string; mode: string; type: 'blob'; sha: string }> = [];
@@ -261,7 +358,9 @@ export class GitHubIntegrator implements Integrator {
       parentTree = testsTree.sha;
     }
 
-    const tree = await this.#call<{ sha: string }>('POST', '/git/trees', { base_tree: parentTree, tree: entries });
+    const tree = await this.#call<{ sha: string }>('POST', '/git/trees', { base_tree: parentTree, tree: entries }).catch((error: unknown) => {
+      throw treeRefusal(error, req.diff);
+    });
     const commit = (await this.#call<{ sha: string }>('POST', '/git/commits', {
       message: `factory: run ${req.runId}\n\nBuilt over ${req.baseCommit}. Every check and review gate passed; merged by the runtime after a human approved integrate.`,
       tree: tree.sha,
@@ -361,7 +460,7 @@ export class GitHubIntegrator implements Integrator {
     });
     if (absentIsNull && response.status === 404) return null as T;
     const text = await response.text();
-    if (!response.ok) throw new GitHubError(`integrate: GitHub answered ${method} ${path} with ${String(response.status)}: ${text.slice(0, 300)}`);
+    if (!response.ok) throw new GitHubError(`integrate: GitHub answered ${method} ${path} with ${String(response.status)}: ${text.slice(0, 300)}`, response.status);
     return JSON.parse(text) as T;
   }
 }

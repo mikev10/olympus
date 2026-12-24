@@ -117,6 +117,11 @@ the Codex driver, so the family that builds a change does not also judge its
 drafts, write its tests, or review it. Those seats then bill that OpenAI
 account, within the same per-task budgets the policy sets.
 
+It holds the commits' identity too, commented out and empty:
+`FACTORY_COMMIT_NAME` and `FACTORY_COMMIT_EMAIL`. As written, the runtime's
+commits carry its own name and address; see [Hosted previews](previews.md#hosted-previews)
+for when to set them.
+
 It ends by printing the next three commands. Start the host with the model key
 and the git token set in its environment. In bash:
 

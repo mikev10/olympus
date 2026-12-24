@@ -1,6 +1,6 @@
 {
   "name": "@olympus-ai/sandbox",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "private": true,
   "description": "Sandbox contract: mount tables, egress policy, and the provider interface",
   "license": "MIT",
