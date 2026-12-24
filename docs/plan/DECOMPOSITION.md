@@ -5912,6 +5912,18 @@ unit leaves it, and held by its tests. #408's second point, whether a
 run is told before `integrate` that its change touches a workflow file, is
 still the maintainer's to decide and is not in this unit.
 
+**Done when:** with the host's two commit-identity variables set, both
+commits `integrate` makes carry them as author and committer, and with
+neither set they carry `Factory runtime <runtime@factory.invalid>`; half
+the pair, a blank or unwritable name, and an address that is not one are
+refused at start-up in the one list and by the integrator's constructor;
+the record `integrate` returns and both commit messages are the same with
+and without an identity, but for the commit ids; `init` writes the pair
+commented out, and `.env.example` and the README list it; #408's refusal
+holds under its tests; deleting any of these checks fails an assertion;
+and `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass
+(D-R92-01).
+
 ### The backlog after R44b: what its review asked that it could not answer
 
 Placed on 2026-12-07, after R44b merged (#344, `reviewed/R44b`). R44b's
