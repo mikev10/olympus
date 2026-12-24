@@ -35,6 +35,8 @@ function asArgument(test: string): string {
 abstract class ExpectFrameworkAdapter implements TestFrameworkAdapter {
   abstract readonly stack: string;
   abstract readonly runner: string;
+  /** The runner reads no variable the runtime sets (A-R51-03). */
+  readonly environment: Readonly<Record<string, string>> = Object.freeze({});
   abstract invocation(tests: readonly string[] | null): readonly [string, ...string[]];
   abstract selectSuites(dir: string, tests: readonly string[]): Promise<string[]>;
   /** Whether a test's first parameter is the framework's test context, which can skip it: vitest's, not jest's `done`. */
