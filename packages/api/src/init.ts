@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { parseEnv, promisify } from 'node:util';
 import { buildAdapterSet, GO_PROXY_REGISTRIES, PYPI_REGISTRIES, SECRET_SCAN_IMAGE, STATIC_ANALYSIS_IMAGE } from '@olympus-ai/adapters';
 import { DEFAULT_RUBRICS_DIRECTORY } from './rubrics.js';
+import { DEFAULT_COMMIT_IDENTITY } from './integrate.js';
 
 const run = promisify(execFile);
 
@@ -66,6 +67,22 @@ export const SECOND_FAMILY_LINES: readonly string[] = [
   '# policy.yaml sets. The key needs permission to write responses and no other.',
   `# FACTORY_CODEX_SEATS=${SECOND_FAMILY_SEATS.join(',')}`,
   '# FACTORY_CODEX_KEY=',
+];
+
+/**
+ * The commits' identity as `init` writes it (R92, #370): commented out and
+ * empty, so a host started on the file as written carries the runtime's own
+ * identity, exactly as it did before these lines.
+ */
+export const COMMIT_IDENTITY_LINES: readonly string[] = [
+  '#',
+  '# The name and address the runtime\'s commits carry, off until both lines below are uncommented and filled in.',
+  `# Unset, each commit is authored and committed as ${DEFAULT_COMMIT_IDENTITY.name} <${DEFAULT_COMMIT_IDENTITY.email}>. A preview host`,
+  '# that builds only for commits from its team\'s members refuses that address: give a name and an address a member',
+  '# holds, such as the GitHub noreply address of that member\'s account. The run\'s record still says the runtime made',
+  '# each commit: the identity is a label for the host outside, not evidence of who did the work.',
+  '# FACTORY_COMMIT_NAME=',
+  '# FACTORY_COMMIT_EMAIL=',
 ];
 
 export interface InitRequest {
@@ -253,6 +270,7 @@ export async function initSetup(request: InitRequest): Promise<InitOutcome> {
     '# init writes no secret: set ANTHROPIC_API_KEY and FACTORY_GIT_TOKEN in the environment, or add them to this file.',
     ...env.map(([name, value]) => `${name}=${value}`),
     ...SECOND_FAMILY_LINES,
+    ...COMMIT_IDENTITY_LINES,
     '',
   ].join('\n');
   // A value the file cannot carry back unchanged (a quote, a #, a line break in a path) is refused, not mangled.

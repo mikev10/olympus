@@ -130,6 +130,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R69.md](R69.md) | D-R69-01: what R69 builds, and what proves it done<br>D-R69-02: assumptions, each verified<br>D-R69-04, D-R69-05: the choices the entry left open<br>D-R69-06: what was shown failing<br>D-R69-07: the libraries the copied interpreter links against |
 | [R70.md](R70.md) | A-R70-01: what R70 builds, and what proves it done |
 | [R71.md](R71.md) | A-R71-01: what R71 builds, and what proves it done |
+| [R73.md](R73.md) | A-R73-01: what R73 builds, and what proves it done |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
 | [R79.md](R79.md) | A-R79-01: what R79 builds, and what proves it done |
@@ -140,6 +141,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R84.md](R84.md) | A-R84-01: what R84 builds, and the contract changes it opens with |
 | [R85.md](R85.md) | D-R85-01: what R85 builds, and what proves it done<br>D-R85-02 to D-R85-07: the choices the entry left to the start |
 | [R89.md](R89.md) | D-R89-01: what R89 builds, and what proves it done<br>D-R89-02: assumptions, each verified<br>D-R89-03: the choices the entry left open<br>D-R89-04: what was shown failing, and the rig's one installer<br>D-R89-05: review fixes, and what the review left with an issue |
+| [R92.md](R92.md) | D-R92-01: what R92 builds, and what proves it done<br>D-R92-02 to D-R92-07: the choices the entry left open<br>D-R92-08: what was shown failing |
 | [R93.md](R93.md) | D-R93-01: what R93 builds, and what proves it done<br>D-R93-02 to D-R93-05: the choices the entry left open<br>D-R93-06: what was shown failing<br>D-R93-07: review fixes |
 | [R94.md](R94.md) | D-R94-01: what R94 builds, and what proves it done<br>D-R94-02 to D-R94-04: the choices the entry left open<br>D-R94-05: what was shown failing, and the rig the proof changed<br>D-R94-06: the review fixes |
 | [R95.md](R95.md) | D-R95-01: what R95 builds, and what proves it done<br>D-R95-02 to D-R95-04: the choices the entry left open |
@@ -159,6 +161,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R119.md](R119.md) | D-R119-01: what R119 builds, and what proves it done<br>A-R119-01: `column` on `Finding.location`<br>D-R119-02: where a match is, found in the bytes<br>D-R119-03: an occurrence is the place of the secret<br>D-R119-04: what does not change<br>D-R119-05: the stand-in scanner reads as gitleaks does<br>D-R119-06: a file named after its secret is at one redacted path<br>D-R119-07: what was shown failing<br>D-R119-08: what the bytes do not settle is refused |
 | [R120.md](R120.md) | D-R120-01: what R120 builds, and what proves it done<br>D-R120-02: the choices the entry left open<br>D-R120-03: how the assertion runs, what was shown failing, and what is not explained<br>D-R120-04: what the maintainer is asked |
 | [R126.md](R126.md) | D-R126-01: what R126 builds, and what proves it done<br>D-R126-02: the choices the entry left open<br>D-R126-03: what was shown failing<br>D-R126-04: the review fixes, and what goes to R46b |
+| [R128.md](R128.md) | D-R128-01: what R128 builds, and what proves it done<br>D-R128-02: the choices the entry left open<br>D-R128-03: what was shown failing |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r45.md](amendment-backlog-after-r45.md) | Amendment: the backlog after R45 |
@@ -182,6 +185,8 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-placement-2026-12-19.md](amendment-placement-2026-12-19.md) | Amendment: two open bugs placed after the first publish |
 | [amendment-learning-path.md](amendment-learning-path.md) | Amendment: R11 starts beside the publish, and the model-drafted half of the loop is R127 |
 | [amendment-config-files-and-cost.md](amendment-config-files-and-cost.md) | Amendment: files an agent obeys, and what parallel work and a migration cost |
+| [amendment-nightly-placement-2026-12-22.md](amendment-nightly-placement-2026-12-22.md) | Amendment: the backlog after two days of CI on `v2` |
+| [amendment-r128-after-publish.md](amendment-r128-after-publish.md) | Amendment: `5.0.0` was published without R128, and `5.0.1` carries it |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |

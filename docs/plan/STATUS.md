@@ -113,7 +113,7 @@ node scripts/unit-status.ts
 | R70 | The benchmark can tell two critics apart, and a real model builds | M2 | R7, R19, R54 | **open** |
 | R71 | A committed benchmark result is bound to the run that produced it | M2 | R7, R38, R54 | **open** |
 | R72 | The Codex driver's tiers, chosen by the benchmark | M2 | P13, R7, R14, R26, R70 | **open** |
-| R73 | Review depth set by policy risk class | M3 | P3, P14, R14 | **open** |
+| R73 | Review depth set by policy risk class | M3 | P3, P14, R14, R31 | **open** |
 | R74 | A run can start from a spec a person already approved | M3 | R11, R19 | **open** |
 | R75 | A spec for a UI change carries a mockup | M3 | R3, R19 | **open** |
 | R76 | The line runs behavioral scenarios from the locked manifest | M3 | P6, P11, R3 | **open** |
@@ -132,7 +132,7 @@ node scripts/unit-status.ts
 | R89 | The install refuses a file where a dependency tree belongs | M2 | R43 | done |
 | R90 | The example run grants planning, so `--draft-plan` works on a first run | M2 | R5a, R64 | done |
 | R91 | What the test drafter is told about the repository's checks | M3 | R44b | **open** |
-| R92 | The host can name the identity its commits carry | M2 | R64 | **open** |
+| R92 | The host can name the identity its commits carry | M2 | R64 | done |
 | R93 | Static analysis reads each source file under a name its language rule parses | M2 | R85 | done |
 | R94 | The secret scan reads the bytes of every path it proved | M2 | R85 | done |
 | R95 | A scan refuses with a reason where its copy cannot be changed | M2 | R85 | done |
@@ -168,6 +168,8 @@ node scripts/unit-status.ts
 | R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | **open** |
 | R126 | The published package installs the dependency tree this repository's lockfile holds | M2 | R46a | done |
 | R127 | Proposals to roles, prompts and task templates, accepted on evidence the learner could not see | M3 | R11, R70 | **open** |
-| R128 | A change to a file an agent or an editor runs or obeys waits for a person | M2 | P7, R24 | **open** |
+| R128 | A change to a file an agent or an editor runs or obeys waits for a person | M2 | P7, R24 | done |
 | R129 | What building in parallel costs is published: conflicts, and the spend on work rebuilt | M2 | R2, R4 | **open** |
 | R130 | One migration put off for its cost is run through the line, against an estimate written first | M2 | R8a, R46b, R129 | **open** |
+| R131 | A run refused before its item's change is built fails the deterministic tier, with the check named | M2 | R7, R15, R25 | **open** |
+| R132 | An invariant's registry entries run from more than one file, so no share is held to the longest | M2 | R78, R108 | **open** |

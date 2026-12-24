@@ -26,6 +26,8 @@ every problem in one list.
 | `FACTORY_GIT_REPOSITORY` | yes | no | The GitHub repository a passed run merges into, as `owner/name`. |
 | `FACTORY_GIT_BASE_BRANCH` | yes | no | The pushed GitHub branch a passed run's pull request targets. Check that branch out before taking the run's `--base-commit` SHA, and keep its head unchanged while the run is in flight. For a first experiment, use a disposable branch such as `olympus-trial` rather than `main`. |
 | `FACTORY_GIT_TOKEN` | yes | yes | The token that creates the run branch and pull request and merges it, held by the host and given to no sandbox. Use the fine-grained permissions described below. |
+| `FACTORY_COMMIT_NAME` | no | no | The name the runtime's commits are authored and committed as. With `FACTORY_COMMIT_EMAIL`, both or neither. Unset, `Factory runtime`. See [Hosted previews](previews.md#hosted-previews). |
+| `FACTORY_COMMIT_EMAIL` | no | no | The address those commits carry. With `FACTORY_COMMIT_NAME`, both or neither. Unset, `runtime@factory.invalid`. A blank or padded name, a name holding `<`, `>` or a control character, a name that begins or ends with punctuation git strips (a comma, colon, semicolon, quote or backslash), and an address that is not `name@domain.tld` stop the host before it listens. |
 | `FACTORY_CONTAINER_UID` | no | no | The uid sandboxes run as. Both or neither with the gid. Required on a host with no uids, such as native Windows, where the host refuses to start without it; any non-root uid works there, and `init` writes `1000`. |
 | `FACTORY_CONTAINER_GID` | no | no | The gid sandboxes run as. |
 | `FACTORY_ENDPOINT_CONFIG` | no | no | A JSON file naming an OpenAI-compatible endpoint, the seats it fills, and optionally `keyCheckPath`, a path start-up may `GET` to check the key. |
@@ -129,6 +131,24 @@ so it stays current:
   package with the URL it was resolved from and its hash, so a private
   registry's address is in it. pnpm and the Python audit send nothing more
   after a failure.
+  Its `protectedPaths` are paths a change may touch only with a person's
+  approval, and they are not the whole of what escalates. A change to a
+  file a coding agent or an editor runs or obeys escalates too, whatever the
+  policy lists and whatever the stack: anything under `.claude/`,
+  `.gemini/`, `.cursor/`, `.codex/`, `.agents/`, `.vscode/` or
+  `.devcontainer/`; `.mcp.json`, `.devcontainer.json` and
+  `*.code-workspace`; `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`,
+  `AGENTS.override.md`, `GEMINI.md` and `.cursorrules`; and Copilot's
+  `.github/copilot-instructions.md`, its two workflow files
+  (`copilot-setup-steps.yml`, `copilot-code-review.yml`) and anything under
+  `instructions/`, `prompts/`, `agents/`, `skills/`, `hooks/` or
+  `copilot/` in `.github/`. It holds at any depth and in any letter case.
+  The exit the change reaches waits for a person, and the approval names
+  each such path as `protected path touched: <path>`. Nothing is refused:
+  the person may want the change. A file already in the base is not judged,
+  and neither is a file one of these names: if your `CLAUDE.md` imports
+  another document, or a hook runs a script, add that path to
+  `protectedPaths`.
 - [examples/roles/](../../examples/roles): the instructions for each seat. A role
   named in the policy must have a file here. Point `FACTORY_ROLES_DIR` at a
   copy you own, outside the repository.

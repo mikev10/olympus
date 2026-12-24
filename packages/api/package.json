@@ -1,6 +1,6 @@
 {
   "name": "@olympus-ai/api",
-  "version": "5.0.0-rc.1",
+  "version": "5.0.1",
   "private": true,
   "description": "The runtime as a service: the programmatic entry point that carries a run through the line",
   "license": "MIT",

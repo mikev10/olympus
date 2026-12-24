@@ -17,6 +17,7 @@ import {
   TAMPER_FINDING_ESCALATES_INTEGRATE,
 } from './tamper.js';
 import { LOCKED_PATH_IN_DIFF_IS_TAMPER } from './verification.js';
+import { AGENT_FILES_ARE_PROTECTED_PATHS, REPOSITORY_GUARD_COVERS_AGENT_FILES } from './agent-files.js';
 import { COMPOSED_HOST_LOCKED_TEST_CHANGE_FAILS } from './composition.js';
 import { DEPENDENCY_TREES_ARE_THE_BASES, PASSING_ON_THE_BASE_REFUSES } from './base-run.js';
 import { R34_I3 } from './install.js';
@@ -265,6 +266,9 @@ export const I3: InvariantEntry = {
     TAMPER_FINDING_ESCALATES_INTEGRATE,
     SKIP_MARKER_IS_A_FINDING,
     CHECK_DISPATCH_NOT_WRITABLE_BY_THE_TASK,
+    // R128: a change to a file an agent or an editor runs or obeys waits for a person, here and in the line.
+    AGENT_FILES_ARE_PROTECTED_PATHS,
+    REPOSITORY_GUARD_COVERS_AGENT_FILES,
     // I1a: on the composed line, a task that rewrites a locked test fails the run.
     COMPOSED_HOST_LOCKED_TEST_CHANGE_FAILS,
     // R15: an acceptance check that passes on the base is a gate the change could not fail.

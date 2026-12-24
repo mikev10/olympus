@@ -1,6 +1,6 @@
 {
   "name": "@olympus-ai/conformance",
-  "version": "5.0.0-rc.1",
+  "version": "5.0.1",
   "private": true,
   "description": "Conformance kit and invariant registry: proves I1-I10 in isolation, with no factory run",
   "license": "MIT",
