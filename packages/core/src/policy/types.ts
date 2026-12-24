@@ -229,6 +229,37 @@ export interface DraftedChecksGrant {
  */
 export interface ReviewPanelGrant {
   families: ModelFamily[];
+  /**
+   * How many of the panel's seats, seat one first, review a change no risk
+   * class touches: from 1 to the number of families (A-R73-02). Absent in a
+   * document, every seat, as before R73; always present once resolved.
+   */
+  seats?: number;
+}
+
+/** The panel once resolved: its default seat count is always present (A-R73-02). */
+export interface ResolvedReviewPanel {
+  families: ModelFamily[];
+  seats: number;
+}
+
+/** A risk class's name: lower-case letters, digits and hyphens, as a sensitive class's (A-R73-02). */
+export type RiskClassName = string;
+
+/**
+ * A risk class (A-R73-02): paths, and the least review a change touching any
+ * of them gets. It fixes one or more of the three, and each can only raise
+ * the depth: `reviewTier` is a floor under the review seats' tier,
+ * `reviewSeats` is at least the panel's default and at most its families,
+ * and `approval` has the one value `human-required`. No model has a say in
+ * which class a change touches: the runtime reads the accepted diff's paths
+ * and nothing else (I2).
+ */
+export interface RiskClass {
+  paths: string[];
+  reviewTier?: ModelTier;
+  reviewSeats?: number;
+  approval?: 'human-required';
 }
 
 /**
@@ -290,6 +321,12 @@ export interface PolicyDocument {
    */
   reviewPanel?: ReviewPanelGrant | null;
   /**
+   * Classes of paths, each fixing the least review a change that touches it
+   * gets (A-R73-02). Absent, no class, and every change is reviewed as
+   * before R73. A class can add depth and never remove any (I5).
+   */
+  riskClasses?: Record<RiskClassName, RiskClass>;
+  /**
    * Absent or null, no run may be previewed: opening a view is refused,
    * naming this field (A-R32-02, I4). Null is the resolved form's spelling of
    * absent, as for `planning`.
@@ -324,8 +361,10 @@ export interface Policy {
   planning: PlanningGrant | null;
   /** What a drafted check is built with, or null where policy sets none; never undefined (A-R60-01). */
   draftedChecks: DraftedChecksGrant | null;
-  /** The families of the review panel's seats, or null where policy names none; never undefined (A-R31-02). */
-  reviewPanel: ReviewPanelGrant | null;
+  /** The families of the review panel's seats and its default seat count, or null where policy names none; never undefined (A-R31-02, A-R73-02). */
+  reviewPanel: ResolvedReviewPanel | null;
+  /** The risk classes, by name, empty where the document names none; never undefined (A-R73-02). */
+  riskClasses: Record<RiskClassName, RiskClass>;
   /** What a person's view of a run's change is served by, or null where policy grants none; never undefined (A-R32-02). */
   preview: PreviewGrant | null;
 }

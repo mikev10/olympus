@@ -227,14 +227,52 @@ same, and a seat named for the reviewer that already filled another seat
 before the stop. Each seat reviews
 alone, in a tree of its own, and is graded against every author as the
 reviewer is; a seat whose answer reports another family than its seat's
-stops the run. When every seat has passed, the runtime writes one panel
-record for the review task: an entry for each category, file, and line a
+stops the run. When every seat called for has passed, and that is two
+seats or more, the runtime writes one panel record for the review task: an entry for each category, file, and line a
 seat named, linked to every seat that named it, with each finding it
 refused listed and its cause. `review` does not exit without that record.
 The findings do not decide whether the review passes; the person who
 approves the merge reads them. The cost `create` prints counts every seat,
 and the security reviewer stays one seat. Neither the example policy nor the
 one `init` writes names a panel.
+
+A change can be reviewed more deeply where it touches paths you mark as
+risky. `reviewPanel.seats` says how many of the panel's seats, seat one
+first, review a change that touches no class; left out, every seat does.
+A `riskClasses` key names classes of paths, and each class sets one or more
+of three things for a change that touches it:
+
+```yaml
+reviewPanel: { families: [claude, openai], seats: 1 }
+riskClasses:
+  payments:
+    paths: ["src/billing/**", "migrations/**"]
+    reviewTier: deep           # the lowest tier its review seats run at
+    reviewSeats: 2             # how many of the panel's seats review it
+    approval: human-required   # a person approves the review exit
+```
+
+The runtime decides which classes a change touches from the paths of the
+accepted change, a removed path included, matched as protected paths are,
+and from nothing else: no model rates its own change. It records that
+decision before the first review seat runs. Where several classes are
+touched, the strictest of each of the three applies. A seat that is not
+called for is not run and ends `not-called-for`, and with one seat called
+for no panel record is written: that seat's findings stand as one
+reviewer's do. `reviewTier` raises every review task, the security seat
+included, and never lowers one; `reviewSeats` must be at least
+`reviewPanel.seats` and at most the panel's families, and needs a panel;
+`approval` takes only `human-required`. A class that sets none of the
+three, or would lower any of them, is refused when the policy loads, so a
+class can add review and never remove any. `create` refuses a run whose
+class raises a seat to a tier its driver cannot fill as the panel names
+it, naming the class.
+
+A class is a floor for the paths it names, not a judgement of what a
+change does. A change that alters what a class guards from a file outside
+its globs is reviewed at the default. The default is never less than a
+policy without classes gives, a builder writes only inside the paths its
+role is granted, and widening a class is an edit to the policy.
 
 A person deciding a gate can be let see the change running. A `preview` key
 names the command that serves it, with each argument written out, and the

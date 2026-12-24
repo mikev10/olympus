@@ -1,3 +1,4 @@
+import { R73_ASSERTIONS } from './review-depth.js';
 import { R31_ASSERTIONS } from './panel.js';
 import type { AutonomyLevel, RunId, StationId } from '@olympus-ai/core';
 import { compileError, compileOk, external, runtime } from '../kit/assert.js';
@@ -108,6 +109,7 @@ export const I5: InvariantEntry = {
   assertions: [
     // R31: the review panel.
     ...R31_ASSERTIONS.I5,
+    ...R73_ASSERTIONS.I5,
     // R53: the image every driver call ran in, by content (A-R53-01).
     ...R53_I5,
     // R24: the target repository's instructions as granted context.

@@ -1168,11 +1168,11 @@ export type CostEstimate =
   | { readonly kind: 'insufficient-sample'; readonly short: ReadonlyArray<{ readonly station: StationId; readonly model: string; readonly sample: number }>; readonly needed: number };
 
 /**
- * Task statuses after which a task makes no more calls. Not `failed`: the line
+ * Task statuses after which a task makes no more calls, a seat the classification did not call for among them (R73). Not `failed`: the line
  * builds a failed task again while it has iterations left, and parks it when it
  * has none.
  */
-const ENDED: ReadonlySet<TaskStatus> = new Set<TaskStatus>(['passed', 'parked', 'cancelled']);
+const ENDED: ReadonlySet<TaskStatus> = new Set<TaskStatus>(['passed', 'parked', 'cancelled', 'not-called-for']);
 
 /**
  * The likely cost of a run, from past runs' usage: for each task it would

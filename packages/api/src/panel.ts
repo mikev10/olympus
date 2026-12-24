@@ -6,11 +6,12 @@
  * built from records the runtime wrote, and adds and drops nothing (I2).
  */
 import {
-  panelSeatId, panelSeatOf, StrictPolicyEngine, STATION_CONTRACTS, tierFor,
-  type Driver, type ModelFamily, type Policy, type ReviewSeat, type RoleId, type RunId, type RunState, type StationContractTable, type Task, type TaskId, type VaultRef,
+  panelSeatId, panelSeatOf, StrictPolicyEngine, STATION_CONTRACTS, tierFor, tierRank,
+  type Driver, type ModelFamily, type ModelTier, type Policy, type ReviewSeat, type RoleId, type RunId, type RunState, type StationContractTable, type Task, type TaskId, type VaultRef,
 } from '@olympus-ai/core';
 import type { FindingRef, PanelEntry, PanelRefusedFinding, PanelSeat, ReviewFindingsRecord, ReviewPanelRecord, Vault } from '@olympus-ai/vault';
 import type { ComponentGraph, RunOutcome } from './run.js';
+import { classTiers } from './review-depth.js';
 
 const engine = new StrictPolicyEngine();
 
@@ -63,31 +64,43 @@ export function panelRefusal(
 ): PolicyRefused | undefined {
   const panel = policy.reviewPanel;
   if (panel === null) {
-    return contracts.review.exitGate.requiresPanel
-      ? refused(null, 'the review contract requires a review panel, and the policy names none: set reviewPanel.families, one model family for each seat')
-      : undefined;
+    if (contracts.review.exitGate.requiresPanel) {
+      return refused(null, 'the review contract requires a review panel, and the policy names none: set reviewPanel.families, one model family for each seat');
+    }
+    // One reviewer: its driver resolves each tier a risk class can raise a review task to, or the class is refused here (R73, I5).
+    for (const role of reviewRoles) {
+      for (const { name, tier } of raisedTiers(policy, role)) {
+        const why = resolution(components.reviewer, tier);
+        if (why !== undefined) return refused(role, `risk class '${name}' raises role ${role} at review to the tier ${tier}, and the reviewer's driver ${components.reviewer.id} cannot resolve it: ${why}`);
+      }
+    }
+    return undefined;
   }
   for (const role of reviewRoles) {
-    const resolved = engine.resolveCapabilities(role, 'review', policy);
-    // `policyRefusal` resolved every role the run seats at review before this is asked.
-    if (!resolved.ok) throw new Error(`panel: role ${role} has no scope at review: ${resolved.detail}`);
-    const tier = tierFor(resolved.scope, 'review', { iterations: 0, retries: 0, starts: 0, conflicts: [] });
-    const seen = new Map<string, number>();
-    for (const [i, family] of panel.families.entries()) {
-      const seat = i + 1;
-      const name = seat === 1 ? 'reviewer' : `reviewer${String(seat)}`;
-      const driver = panelDriver(components, seat);
-      if (driver === undefined) return refused(role, `review panel seat ${String(seat)} has no driver: the policy names ${String(panel.families.length)} seats, and the host names no driver for the seat '${name}'`);
-      const model = driver.resolveModel(tier);
-      if (model.family !== family) {
-        return refused(role, `review panel seat ${String(seat)} is named for the family '${family}', and the host's '${name}' driver ${driver.id} resolves role ${role} to ${model.model} of the family '${model.family}'`);
+    const start = startingTier(policy, role);
+    // The role's starting tier, then each tier a risk class can raise it to, each held as the starting tier is (R73, I5).
+    for (const at of [{ name: null, tier: start }, ...raisedTiers(policy, role)]) {
+      const tier = at.tier;
+      const by = at.name === null ? '' : `risk class '${at.name}' raises role ${role} at review to the tier ${tier}, and `;
+      const seen = new Map<string, number>();
+      for (const [i, family] of panel.families.entries()) {
+        const seat = i + 1;
+        const name = seat === 1 ? 'reviewer' : `reviewer${String(seat)}`;
+        const driver = panelDriver(components, seat);
+        if (driver === undefined) return refused(role, `review panel seat ${String(seat)} has no driver: the policy names ${String(panel.families.length)} seats, and the host names no driver for the seat '${name}'`);
+        const why = resolution(driver, tier);
+        if (why !== undefined) return refused(role, `${by}review panel seat ${String(seat)}'s driver ${driver.id} cannot resolve the tier ${tier}: ${why}`);
+        const model = driver.resolveModel(tier);
+        if (model.family !== family) {
+          return refused(role, `${by}review panel seat ${String(seat)} is named for the family '${family}', and the host's '${name}' driver ${driver.id} resolves role ${role} to ${model.model} of the family '${model.family}'`);
+        }
+        const key = JSON.stringify([driver.provenanceId(), model.provider, model.family, model.model, model.version]);
+        const earlier = seen.get(key);
+        if (earlier !== undefined) {
+          return refused(role, `${by}review panel seats ${String(earlier)} and ${String(seat)} are one reviewer: the same driver ${driver.id} at the same model ${model.model}, under the same role; a panel's seats are distinct reviewers`);
+        }
+        seen.set(key, seat);
       }
-      const key = JSON.stringify([driver.provenanceId(), model.provider, model.family, model.model, model.version]);
-      const earlier = seen.get(key);
-      if (earlier !== undefined) {
-        return refused(role, `review panel seats ${String(earlier)} and ${String(seat)} are one reviewer: the same driver ${driver.id} at the same model ${model.model}, under the same role; a panel's seats are distinct reviewers`);
-      }
-      seen.set(key, seat);
     }
   }
   // On a resume, a seat that ran before the stop is the reviewer its record names, whatever the host names now: a seat
@@ -114,6 +127,30 @@ export function panelRefusal(
     }
   }
   return undefined;
+}
+
+/** The tier role `role` starts at at `review`, before any escalation or class. */
+function startingTier(policy: Policy, role: RoleId): ModelTier {
+  const resolved = engine.resolveCapabilities(role, 'review', policy);
+  // `policyRefusal` resolved every role the run seats at review before this is asked.
+  if (!resolved.ok) throw new Error(`panel: role ${role} has no scope at review: ${resolved.detail}`);
+  return tierFor(resolved.scope, 'review', { iterations: 0, retries: 0, starts: 0, conflicts: [] });
+}
+
+/** Each risk class that would raise role `role` above its starting tier at `review`, with the tier it raises it to (R73). */
+function raisedTiers(policy: Policy, role: RoleId): Array<{ readonly name: string; readonly tier: ModelTier }> {
+  const start = startingTier(policy, role);
+  return classTiers(policy).filter(({ tier }) => tierRank(tier) > tierRank(start));
+}
+
+/** Why `driver` cannot resolve `tier`, or undefined where it can: a driver refuses a tier it has no model for by throwing. */
+function resolution(driver: Driver, tier: ModelTier): string | undefined {
+  try {
+    driver.resolveModel(tier);
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
 }
 
 /** Every review task of a graph the policy's panel seats: each one the graph named, not a derived seat. */
@@ -165,11 +202,14 @@ export async function combinePanel(vault: Vault, runId: RunId, review: TaskId, s
  * `review` waits for. It reads and writes nothing, so a reader of a run's
  * standing asks what the line would, and they agree (codex-5, gemini-5).
  */
-export async function panelsUncombined(vault: Vault, runId: RunId, policy: Pick<Policy, 'reviewPanel'>, tasks: ReadonlyArray<Pick<Task, 'id' | 'station'>>, results: RunState['results']): Promise<TaskId[]> {
+export async function panelsUncombined(vault: Vault, runId: RunId, policy: Pick<Policy, 'reviewPanel'>, tasks: ReadonlyArray<Pick<Task, 'id' | 'station'>>, results: RunState['results'], seats: number): Promise<TaskId[]> {
   const missing: TaskId[] = [];
+  // One seat called for is one reviewer, and no panel record is combined for it, as the line combines none (R73, D-R73-09).
+  if (seats < 2) return missing;
   for (const review of panelledReviews(policy, tasks)) {
     if ((await vault.readReviewPanel(runId, review)) !== null) continue;
-    if ((await combinePanel(vault, runId, review, policy.reviewPanel?.families.length ?? 1, results)) === null) missing.push(review);
+    // The seats the classification of the accepted diff called for, as the line combines them (R73).
+    if ((await combinePanel(vault, runId, review, seats, results)) === null) missing.push(review);
   }
   return missing;
 }

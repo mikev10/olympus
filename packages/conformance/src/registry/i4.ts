@@ -1,3 +1,4 @@
+import { R73_ASSERTIONS } from './review-depth.js';
 import { compileError, external, runtime } from '../kit/assert.js';
 import { R4_I4 } from './parallel.js';
 import { INVARIANTS, type InvariantEntry } from '../kit/types.js';
@@ -79,6 +80,7 @@ export const I4: InvariantEntry = {
     ...R13B_I4,
     // R4: parallel task execution.
     ...R4_I4,
+    ...R73_ASSERTIONS.I4,
     // R47: an audit runs only on the host its auditor declares.
     ...R47_I4,
     // R90: the policy init writes grants planning, and no more than its stated bound.

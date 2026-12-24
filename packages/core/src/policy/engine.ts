@@ -18,7 +18,7 @@ import { APPROVAL_KEYS, AUTONOMY_LEVELS, STATION_IDS, isAutonomyLevel } from './
 import { formatDefects, validatePolicyDocument } from './validation.js';
 import type {
   ApprovalKey, ApprovalOutcome, CapabilityResolution, CapabilityScope,
-  Policy, PolicyDocument, PolicyEngine, PolicyResolution, TriggerPolicy,
+  Policy, PolicyDocument, PolicyEngine, PolicyResolution, RiskClass, TriggerPolicy,
 } from './types.js';
 
 /**
@@ -235,7 +235,10 @@ export class StrictPolicyEngine implements PolicyEngine {
       propertyPerAuthorizationRule: valid.propertyPerAuthorizationRule ?? false,
       planning: valid.planning == null ? null : frozen({ maxBuildTasks: valid.planning.maxBuildTasks, roles: frozenCopy(valid.planning.roles) }),
       draftedChecks: valid.draftedChecks == null ? null : frozen({ timeoutMs: valid.draftedChecks.timeoutMs, propertyRuns: valid.draftedChecks.propertyRuns }),
-      reviewPanel: valid.reviewPanel == null ? null : frozen({ families: frozenCopy(valid.reviewPanel.families) }),
+      // Absent, every seat reviews a change no class touches, as before R73 (A-R73-02).
+      reviewPanel: valid.reviewPanel == null ? null : frozen({ families: frozenCopy(valid.reviewPanel.families), seats: valid.reviewPanel.seats ?? valid.reviewPanel.families.length }),
+      // On a null prototype, as the sensitive classes are: a class is read only as an own key (D-P3-11).
+      riskClasses: frozen(Object.assign(Object.create(null) as Record<string, RiskClass>, Object.fromEntries(Object.entries(valid.riskClasses ?? {}).map(([name, c]) => [name, frozen({ ...c, paths: frozenCopy(c.paths) })])))),
       preview: valid.preview == null ? null : frozen({ ...valid.preview, serve: frozen<[string, ...string[]]>([...valid.preview.serve]) }),
     });
   }

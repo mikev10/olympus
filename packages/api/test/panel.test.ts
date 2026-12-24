@@ -18,7 +18,7 @@ const GRAPH = { tasks: [
   { id: 'r', station: 'review', role: 'reviewer', dependsOn: ['b'], dependencySet: ['**'] },
 ] };
 const bind = (reviewSeats: number) => ({ runId: 'r31' as RunId, baseCommit: 'c', workspace: '/w', reviewSeats });
-const panel = (n: number) => ({ reviewPanel: { families: ['claude', 'openai', 'google'].slice(0, n) as ModelFamily[] } });
+const panel = (n: number) => ({ reviewPanel: { families: ['claude', 'openai', 'google'].slice(0, n) as ModelFamily[], seats: n } });
 
 describe('R31: the review panel', () => {
   it('a graph under no panel derives the task ids it did before R31', () => {
