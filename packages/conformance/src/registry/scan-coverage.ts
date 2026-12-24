@@ -105,14 +105,14 @@ const HIDDEN_SOURCE_IS_REFUSED = runtime({
   timeoutMs: 1_800_000,
   run: async () => {
     const { SCANNERS } = await api();
-    const { NODE_SOURCE, PYTHON_SOURCE, SCAN_PROOF_DIR } = await adapters();
+    const { GO_SOURCE, NODE_SOURCE, PYTHON_SOURCE, SCAN_PROOF_DIR } = await adapters();
     const proof = SCANNERS.secretScan.proof;
     if (proof === null) throw new Error('R83: the secret scanner declares no proof');
     const token = proof.text.trim().split('=').at(-1) ?? proof.text.trim();
     // Written out, never built from the constants under test: an extension deleted from one fails here (R83 review, codex-3).
-    const extensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.py'];
-    if (JSON.stringify([...NODE_SOURCE, ...PYTHON_SOURCE]) !== JSON.stringify(extensions)) {
-      throw new Error(`R83: the source extensions are ${JSON.stringify([...NODE_SOURCE, ...PYTHON_SOURCE])}, not ${JSON.stringify(extensions)}`);
+    const extensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go'];
+    if (JSON.stringify([...NODE_SOURCE, ...PYTHON_SOURCE, ...GO_SOURCE]) !== JSON.stringify(extensions)) {
+      throw new Error(`R83: the source extensions are ${JSON.stringify([...NODE_SOURCE, ...PYTHON_SOURCE, ...GO_SOURCE])}, not ${JSON.stringify(extensions)}`);
     }
     for (const extension of extensions) {
       if (!proof.files.includes(`${SCAN_PROOF_DIR}/proof${extension}`)) throw new Error(`R83: the proof seeds no ${extension} file under ${SCAN_PROOF_DIR}/`);
