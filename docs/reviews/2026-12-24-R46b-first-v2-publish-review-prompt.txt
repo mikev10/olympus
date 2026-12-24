@@ -1,0 +1,90 @@
+The code under review is in the file
+`2026-12-24-R46b-first-v2-publish-review-bundle.txt` (SHA-256 0279dfb9d6769909ab9ed939f0f80c7df3a4b218feebadde889a14120056372f) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the release check that installs a just-published npm package and drives it, together with a change to how review bundles are built and a version bump, of a TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project publishes one npm package from a tag. After the publish, a second job installs that exact version from the public registry on a clean machine and drives it; the release counts only if the drive passes. A version published a moment ago may not be visible yet, so the install retries: `REGISTRY_TRIES` attempts, `REGISTRY_WAIT_MS` apart, in packages/conformance/src/registry/release.ts. This change raises the tries from 10 to 20 at 30 seconds, because the registry's version list is cached at its edge for up to 300 seconds and ten tries (270 s) were not enough on a real publish. A new test in packages/conformance/test/registry-install.test.ts asserts that the span between the first and last try exceeds 300 s plus two waits.
+
+Two other changes ride in this range, and each gets the questions it would get if it were the whole review. First, `.claude/skills/review-request/SKILL.md` is the instruction file that builds review bundles like this one: it now leaves out every file named `CHANGELOG.md` (at the root and at any depth) alongside the paths it already left out, because generated changelogs pushed bundles past a size limit. Second, the `package.json` diffs are a release tool's version bump from 5.0.0 to 5.0.1 across the workspace.
+
+It must hold against a capable, motivated party trying to make the release check report a published version as installed and working when it is not, or to get code in front of no reviewer. Assume no deceptive intent — only
+that the easiest path gets taken.
+
+That party controls the contents of the repository a change touches: source files, file names and paths, test files, and the package manifests. It does not control the components the runtime is wired with — the public npm registry, the CI runner, and the release workflow's secrets are trusted, even where a function takes one as an argument — and it does not control code running inside the runtime's own process.
+
+The invariants at stake:
+
+Fail closed. A missing check, a missing capability, an unsupported stack, or a shrunken suite is refused. Nothing degrades silently, and nothing warns and continues.
+
+Every capability claim maps to an executable assertion that fails when the capability is deleted.
+
+The mechanisms that matter most:
+
+- The retry loop's bound: when every try fails, the release check must fail, never pass or skip.
+- The new test of the window: whether it fails for any setting that would not outlast the edge cache, and only for those.
+- The bundle generator's exclusion list, and the self-check that counts one section per changed file using the same list.
+- The version bump: whether every manifest and every internal dependency moved together.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+a release cadence, and any version after `5.0.0`; a scope of this project's own, and publishing any package for others to depend on.
+
+(Version numbers and project identifiers in that list are the authors' own labels. Absent work listed there is not a defect; the 5.0.1 bump is in the bundle because it merged into the range, and is reviewed as such.)
+
+THE QUESTION
+
+This change adds no runtime control; it changes a bound, an assertion about that bound, and a build instruction for reviews. So ask both halves. What can the window assertion be wrong about: which realistic change to the retry constants or the loop that uses them leaves the test passing while a just-published version still fails to install or is reported installed when it was not, and which harmless change makes it fail, so that weakening it becomes the easy path? And for the bundle rule: how would a change get code past both reviewers by naming or placing a file so that the exclusion skips it, while the section count still agrees?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
