@@ -32,3 +32,24 @@
 ^packages/conformance/
 ^packages/([^/]+/)?[^/]+/src/.*types\.ts$
 ^packages/core/src/driver/contract\.ts$
+# What a coding agent or an editor runs or obeys when it opens this repository
+# (R128): the skills here carry the merge gate's steps, and a hook or a tool
+# server starts with the session. The same files the line escalates
+# (packages/adapters/src/agent-files.ts), and the conformance entry
+# I3.repository-guard-covers-agent-files holds the two together. A nested copy
+# is loaded too. A pattern names each letter in both cases, since a checkout on
+# Windows or macOS serves `.Claude/` as `.claude/` and the workflow's match
+# keeps case. It ends a directory at a slash, a quote or the line's end: a link
+# put in the directory's place is listed with nothing after it, and git prints
+# a name holding a byte outside plain ASCII in quotes.
+(^|[/"])\.([Cc][Ll][Aa][Uu][Dd][Ee]|[Gg][Ee][Mm][Ii][Nn][Ii]|[Cc][Uu][Rr][Ss][Oo][Rr]|[Cc][Oo][Dd][Ee][Xx]|[Aa][Gg][Ee][Nn][Tt][Ss]|[Vv][Ss][Cc][Oo][Dd][Ee]|[Dd][Ee][Vv][Cc][Oo][Nn][Tt][Aa][Ii][Nn][Ee][Rr])([/"]|$)
+(^|[/"])\.([Mm][Cc][Pp]|[Dd][Ee][Vv][Cc][Oo][Nn][Tt][Aa][Ii][Nn][Ee][Rr])\.[Jj][Ss][Oo][Nn]"?$
+\.[Cc][Oo][Dd][Ee]-[Ww][Oo][Rr][Kk][Ss][Pp][Aa][Cc][Ee]"?$
+(^|[/"])([Cc][Ll][Aa][Uu][Dd][Ee](\.[Ll][Oo][Cc][Aa][Ll])?|[Aa][Gg][Ee][Nn][Tt][Ss](\.[Oo][Vv][Ee][Rr][Rr][Ii][Dd][Ee])?|[Gg][Ee][Mm][Ii][Nn][Ii])\.[Mm][Dd]"?$
+(^|[/"])\.[Cc][Uu][Rr][Ss][Oo][Rr][Rr][Uu][Ll][Ee][Ss]"?$
+(^|[/"])\.[Gg][Ii][Tt][Hh][Uu][Bb]/([Ii][Nn][Ss][Tt][Rr][Uu][Cc][Tt][Ii][Oo][Nn][Ss]|[Pp][Rr][Oo][Mm][Pp][Tt][Ss]|[Aa][Gg][Ee][Nn][Tt][Ss]|[Ss][Kk][Ii][Ll][Ll][Ss]|[Hh][Oo][Oo][Kk][Ss]|[Cc][Oo][Pp][Ii][Ll][Oo][Tt])([/"]|$)
+(^|[/"])\.[Gg][Ii][Tt][Hh][Uu][Bb]/[Cc][Oo][Pp][Ii][Ll][Oo][Tt]-[Ii][Nn][Ss][Tt][Rr][Uu][Cc][Tt][Ii][Oo][Nn][Ss]\.[Mm][Dd]"?$
+(^|[/"])\.[Gg][Ii][Tt][Hh][Uu][Bb]/[Ww][Oo][Rr][Kk][Ff][Ll][Oo][Ww][Ss]/[Cc][Oo][Pp][Ii][Ll][Oo][Tt]-([Ss][Ee][Tt][Uu][Pp]-[Ss][Tt][Ee][Pp][Ss]|[Cc][Oo][Dd][Ee]-[Rr][Ee][Vv][Ii][Ee][Ww])\.[Yy][Mm][Ll]"?$
+# The review runner decides whether an external review counts.
+^"?scripts/run-external-review\.ts"?$
+^"?scripts/review-runner([/"]|$)

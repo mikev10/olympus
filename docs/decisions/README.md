@@ -161,6 +161,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R119.md](R119.md) | D-R119-01: what R119 builds, and what proves it done<br>A-R119-01: `column` on `Finding.location`<br>D-R119-02: where a match is, found in the bytes<br>D-R119-03: an occurrence is the place of the secret<br>D-R119-04: what does not change<br>D-R119-05: the stand-in scanner reads as gitleaks does<br>D-R119-06: a file named after its secret is at one redacted path<br>D-R119-07: what was shown failing<br>D-R119-08: what the bytes do not settle is refused |
 | [R120.md](R120.md) | D-R120-01: what R120 builds, and what proves it done<br>D-R120-02: the choices the entry left open<br>D-R120-03: how the assertion runs, what was shown failing, and what is not explained<br>D-R120-04: what the maintainer is asked |
 | [R126.md](R126.md) | D-R126-01: what R126 builds, and what proves it done<br>D-R126-02: the choices the entry left open<br>D-R126-03: what was shown failing<br>D-R126-04: the review fixes, and what goes to R46b |
+| [R128.md](R128.md) | D-R128-01: what R128 builds, and what proves it done<br>D-R128-02: the choices the entry left open<br>D-R128-03: what was shown failing |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r45.md](amendment-backlog-after-r45.md) | Amendment: the backlog after R45 |
@@ -185,6 +186,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-learning-path.md](amendment-learning-path.md) | Amendment: R11 starts beside the publish, and the model-drafted half of the loop is R127 |
 | [amendment-config-files-and-cost.md](amendment-config-files-and-cost.md) | Amendment: files an agent obeys, and what parallel work and a migration cost |
 | [amendment-nightly-placement-2026-12-22.md](amendment-nightly-placement-2026-12-22.md) | Amendment: the backlog after two days of CI on `v2` |
+| [amendment-r128-after-publish.md](amendment-r128-after-publish.md) | Amendment: `5.0.0` was published without R128, and `5.0.1` carries it |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |

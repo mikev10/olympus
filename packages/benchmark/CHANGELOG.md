@@ -1,5 +1,19 @@
 # @olympus-ai/benchmark
 
+## 5.0.1
+
+### Patch Changes
+
+- Updated dependencies [958a5e2]
+  - @olympus-ai/adapters@5.0.1
+  - @olympus-ai/api@5.0.1
+  - @olympus-ai/driver-claude-code@5.0.1
+  - @olympus-ai/compiler@5.0.1
+  - @olympus-ai/core@5.0.1
+  - @olympus-ai/integrity@5.0.1
+  - @olympus-ai/sandbox@5.0.1
+  - @olympus-ai/vault@5.0.1
+
 ## 5.0.0
 
 ### Minor Changes

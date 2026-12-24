@@ -5255,10 +5255,12 @@ table says so.
    tree an install of the published package holds is the lockfile's: a
    published version can never be replaced, and R46b's rehearsal is where
    it is first seen from the registry; added on 2026-12-19, D-A-BL-32) and
-   R128 merged before `5.0.0`'s version pull request is made (a change that
-   plants a file an agent or an editor runs on opening the repository is not
-   pointed out to the person who approves it; added on 2026-12-21,
-   D-A-BL-35).
+   R128 (a change that plants a file an agent or an editor runs on opening
+   the repository is not pointed out to the person who approves it; added on
+   2026-12-21, D-A-BL-35). R128 was to merge before `5.0.0`'s version pull
+   request; `5.0.0` was published without it on 2026-12-22. It is now the
+   next unit merged, and `5.0.1` is published from `v2` once it is, by the
+   same workflow and in a version pull request of its own (D-A-BL-37).
 
 **R84 is the next unit started** (set on 2026-12-06, D-A-BL-09). R45
 merged on 2026-12-06 and installs workspaces with pnpm 10; this repository's
@@ -8004,7 +8006,10 @@ R68, R82). A build can still write one. Under the shipped policy only
 config files (`CONFIG_FILE_GLOBS`) names none of the others, so a change
 that adds one reaches the merge with nothing said. The shipped policy stops
 at L1, where a person approves every merge but is not told the file is
-there. Under a policy whose `integrate` exit is `auto`, no person is asked.
+there. No policy makes the `integrate` exit `auto` today, since its
+contract's floor is `human-required` at every level; where that floor is
+lowered (R125, L3), a change holding one would be asked of no person
+(D-R128-01).
 
 An instruction file is the same problem inside the line. A role may be
 granted the repository's instructions, read from the base (R24), so an
@@ -8049,7 +8054,9 @@ an instruction file something a later run is told.
 
 **Why M2, and before `5.0.0`:** the person approving a merge is the control
 the shipped policy rests on, and today they are not told. The change is
-small. It merges before `5.0.0`'s version pull request is made.
+small. It was to merge before `5.0.0`'s version pull request; `5.0.0` was
+released first (c3030df, 2026-12-22), so it ships in the release after
+(D-R128-07).
 
 **Cost to this repository:** a pull request that edits a skill needs the
 `gate-change` label from then on, which only the maintainer adds.
