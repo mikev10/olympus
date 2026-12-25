@@ -151,4 +151,7 @@ this one is 40. It takes no unit id.
   #506 and #509 each change `docs/plan/DECOMPOSITION.md` and
   `docs/decisions/README.md`. #509 and this one both add a section at the
   end of `DECOMPOSITION.md`, so whichever merges later needs `v2` merged
-  in and `node scripts/unit-status.ts write` run again.
+  in and `node scripts/unit-status.ts write` run again. #506 and #509
+  merged first, on 2026-12-25. This branch then had `v2` merged in, with
+  R134's section kept ahead of the backlog section, and the status file
+  written again; it did not change.
