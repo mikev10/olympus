@@ -83,6 +83,7 @@ packages/
   adapters/     per-stack test, coverage, mutation, behavioral hooks
   readiness/    the autonomy ceiling a repository supports, from probes that ran
   compiler/     the roles a person wrote, compiled and versioned by hash
+  learning/     what the runs on record say the policy grants and never uses, as proposals a person applies
   benchmark/    the false-done benchmark: seeded false-dones and clean controls, carried through the line
   api/          the runtime as a service: the line, the HTTP API, factory-host
   cli/          the command line, a client of the HTTP API and nothing more

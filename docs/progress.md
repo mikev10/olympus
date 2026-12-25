@@ -6,7 +6,9 @@ evidence, tamper detection, cost bounds, an enforcement record, and a merge
 that is gated by all of them.
 
 **M2 is in progress.** A merged run now enters `observe`, where it is watched
-until its observation window closes. `learn` is not entered yet.
+until its observation window closes. No run enters `learn`; the learning
+loop is a scheduled job that reads every run and proposes policy changes
+for a person to make.
 
 What you can do today ([Getting started](guide/getting-started.md) has the steps):
 
@@ -22,7 +24,12 @@ What you can do today ([Getting started](guide/getting-started.md) has the steps
 - Read safety and throughput rates over every run with `outcomes`.
 - Ask the highest autonomy level your repository supports with `readiness`.
 
-Not yet: no run enters `learn`.
+- Read what the learning loop proposes to remove from the policy, and what
+  denials it asks you to review, with `proposals`; dismiss one with
+  `dismiss-proposal`.
+
+Not yet: no run enters `learn`, and nothing applies a proposal without a
+person.
 
 For contributors: [docs/plan/STATUS.md](plan/STATUS.md) lists every unit
 and whether it is done; it is generated, and a test fails when it falls

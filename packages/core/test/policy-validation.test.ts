@@ -402,6 +402,49 @@ describe('the nightly block (R13a, A-R13a-06)', () => {
   });
 });
 
+describe('the learning block (R11, A-R11-02)', () => {
+  const LEARN = { id: 'learn', template: 'learn-proposals', at: '04:00' };
+  function learning(extra: Record<string, unknown>, schedules: unknown[] = [LEARN]): Record<string, unknown> {
+    const document = authored();
+    const triggers = document.triggers as Record<string, unknown>;
+    document.triggers = {
+      ...triggers,
+      enabled: ['human', 'scheduled'],
+      entryStation: { human: 'intake', scheduled: 'intake' },
+      taskTemplate: { scheduled: 'intake-candidate' },
+      maxAutonomy: { human: 2, scheduled: 0 },
+      minAuthorTrust: { human: 'owner', scheduled: 'owner' },
+      schedules,
+      candidateExpiryMs: 86_400_000,
+      ...extra,
+    };
+    return document;
+  }
+  const block = { windowMs: 30 * 86_400_000, leastSample: 20 };
+
+  test('accepts a window and a least sample, and carries them', () => {
+    expect(accept(learning({ learning: block })).triggers.learning).toEqual(block);
+  });
+
+  test('refuses a learn-proposals schedule with no block, and implies none', () => {
+    expect(lines(refuse(learning({}))).join('\n')).toContain('triggers.learning');
+  });
+
+  test('refuses a least sample below the floor or above the cap, a window over ninety days, and a key outside the block', () => {
+    expect(lines(refuse(learning({ learning: { ...block, leastSample: 4 } }))).join('\n')).toContain('triggers.learning.leastSample');
+    expect(lines(refuse(learning({ learning: { ...block, leastSample: 10_001 } }))).join('\n')).toContain('triggers.learning.leastSample');
+    expect(lines(refuse(learning({ learning: { ...block, leastSample: 5.5 } }))).join('\n')).toContain('triggers.learning.leastSample');
+    expect(lines(refuse(learning({ learning: { ...block, windowMs: 91 * 86_400_000 } }))).join('\n')).toContain('triggers.learning.windowMs');
+    expect(lines(refuse(learning({ learning: { ...block, windowMs: 0 } }))).join('\n')).toContain('triggers.learning.windowMs');
+    expect(lines(refuse(learning({ learning: { windowMs: block.windowMs } }))).join('\n')).toContain('triggers.learning');
+    refuse(learning({ learning: { ...block, autoApply: true } }));
+  });
+
+  test('refuses two schedules naming learn-proposals', () => {
+    expect(lines(refuse(learning({ learning: block }, [LEARN, { ...LEARN, id: 'learn-again', at: '05:00' }]))).join('\n')).toContain('more than one schedule');
+  });
+});
+
 describe('propertyPerAuthorizationRule (R25, D-R25-05)', () => {
   test('is false when a document leaves it out, and read as given when it is a boolean', () => {
     const absent = authored();

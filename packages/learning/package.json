@@ -1,0 +1,32 @@
+{
+  "name": "@olympus-ai/learning",
+  "version": "5.0.0",
+  "private": true,
+  "description": "Learning: derives proposals about grants from the runtime's records, for a person to apply or dismiss",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@olympus-ai/core": "workspace:*",
+    "@olympus-ai/vault": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.11"
+  }
+}
