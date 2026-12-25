@@ -20,8 +20,9 @@ import { chmod, copyFile, lstat, mkdir, readdir, readFile, writeFile } from 'nod
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv, promisify } from 'node:util';
-import { buildAdapterSet, PYPI_REGISTRIES, SECRET_SCAN_IMAGE, STATIC_ANALYSIS_IMAGE } from '@olympus-ai/adapters';
+import { buildAdapterSet, GO_PROXY_REGISTRIES, PYPI_REGISTRIES, SECRET_SCAN_IMAGE, STATIC_ANALYSIS_IMAGE } from '@olympus-ai/adapters';
 import { DEFAULT_RUBRICS_DIRECTORY } from './rubrics.js';
+import { DEFAULT_COMMIT_IDENTITY } from './integrate.js';
 
 const run = promisify(execFile);
 
@@ -66,6 +67,22 @@ export const SECOND_FAMILY_LINES: readonly string[] = [
   '# policy.yaml sets. The key needs permission to write responses and no other.',
   `# FACTORY_CODEX_SEATS=${SECOND_FAMILY_SEATS.join(',')}`,
   '# FACTORY_CODEX_KEY=',
+];
+
+/**
+ * The commits' identity as `init` writes it (R92, #370): commented out and
+ * empty, so a host started on the file as written carries the runtime's own
+ * identity, exactly as it did before these lines.
+ */
+export const COMMIT_IDENTITY_LINES: readonly string[] = [
+  '#',
+  '# The name and address the runtime\'s commits carry, off until both lines below are uncommented and filled in.',
+  `# Unset, each commit is authored and committed as ${DEFAULT_COMMIT_IDENTITY.name} <${DEFAULT_COMMIT_IDENTITY.email}>. A preview host`,
+  '# that builds only for commits from its team\'s members refuses that address: give a name and an address a member',
+  '# holds, such as the GitHub noreply address of that member\'s account. The run\'s record still says the runtime made',
+  '# each commit: the identity is a label for the host outside, not evidence of who did the work.',
+  '# FACTORY_COMMIT_NAME=',
+  '# FACTORY_COMMIT_EMAIL=',
 ];
 
 export interface InitRequest {
@@ -153,7 +170,8 @@ async function exists(path: string): Promise<boolean> {
  * repository's helper `.py` script must be read as a Python repository's
  * `.js` file must (R85, D-R85-05). Python has a rule of its own: the pinned
  * Semgrep reads a `.py` file under one rule for all three languages and
- * matches nothing in it (D-R85-14).
+ * matches nothing in it (D-R85-14). Go has one too, since Go has no `eval`:
+ * a shell handed a string (R51).
  */
 export function stackManifest(): { checks: unknown[] } {
   return {
@@ -162,7 +180,7 @@ export function stackManifest(): { checks: unknown[] } {
       { id: 'secret-scan', kind: 'secret-scan', image: SECRET_SCAN_IMAGE, config: null, required: true, timeoutMs: 120000 },
       {
         id: 'static-analysis', kind: 'static-analysis', image: STATIC_ANALYSIS_IMAGE, required: true, timeoutMs: 180000,
-        config: `rules:\n  - id: no-eval\n    languages: [javascript, typescript]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval(...)\n  - id: no-eval-python\n    languages: [python]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval(...)\n`,
+        config: `rules:\n  - id: no-eval\n    languages: [javascript, typescript]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval(...)\n  - id: no-eval-python\n    languages: [python]\n    severity: ERROR\n    message: eval runs a string as code\n    pattern: eval(...)\n  - id: no-shell-go\n    languages: [go]\n    severity: ERROR\n    message: a shell runs a string as code\n    pattern: exec.Command("sh", "-c", ...)\n`,
       },
     ],
   };
@@ -176,15 +194,17 @@ export const INIT_GRAPH = {
   ],
 } as const;
 
-/** The shipped policy, with a Python stack's registries and manifest in place of Node.js's. */
-export function stackPolicy(shipped: string, language: 'node' | 'python'): string {
+/** The shipped policy, with a Python or Go stack's registries and manifest in place of Node.js's. */
+export function stackPolicy(shipped: string, language: 'node' | 'python' | 'go'): string {
   if (language === 'node') return shipped;
   const registries = 'installRegistries: [registry.npmjs.org]';
   const protectedPath = '  - "package.json"';
   if (!shipped.includes(registries) || !shipped.includes(protectedPath)) {
-    throw new Error('init: the shipped policy no longer holds the Node.js registry and protected path a Python stack replaces');
+    throw new Error(`init: the shipped policy no longer holds the Node.js registry and protected path a ${language === 'go' ? 'Go' : 'Python'} stack replaces`);
   }
-  return shipped.replace(registries, `installRegistries: [${PYPI_REGISTRIES.join(', ')}]`).replace(protectedPath, '  - "pyproject.toml"');
+  // Go's proxy alone: with GOSUMDB off the install asks no checksum host, and go.sum is what holds it (R51).
+  const [hosts, manifest] = language === 'go' ? [GO_PROXY_REGISTRIES, 'go.mod'] : [PYPI_REGISTRIES, 'pyproject.toml'];
+  return shipped.replace(registries, `installRegistries: [${hosts.join(', ')}]`).replace(protectedPath, `  - "${manifest}"`);
 }
 
 /**
@@ -213,9 +233,9 @@ export async function initSetup(request: InitRequest): Promise<InitOutcome> {
   // The one detector (P8, R29): what it calls unsupported, nothing here backs.
   const set = await buildAdapterSet(repository, { provider: null, coverage: null });
   if (set.test === null) {
-    return refused('unsupported-stack', `no supported stack was found in ${repository}: ${set.reasons.get('test') ?? 'no test framework is declared'}. Supported: vitest or jest in package.json, or pytest`);
+    return refused('unsupported-stack', `no supported stack was found in ${repository}: ${set.reasons.get('test') ?? 'no test framework is declared'}. Supported: vitest or jest in package.json, pytest, or go test in a go.mod`);
   }
-  const language = set.stack.startsWith('pytest@') ? 'python' : 'node';
+  const language = set.stack.startsWith('pytest@') ? 'python' : set.stack.startsWith('gotest@') ? 'go' : 'node';
 
   const roles = (await readdir(join(SETUP_DIRECTORY, 'roles'))).filter((f) => f.endsWith('.md')).sort();
   const rubrics = (await readdir(DEFAULT_RUBRICS_DIRECTORY)).filter((f) => f.endsWith('.md')).sort();
@@ -250,6 +270,7 @@ export async function initSetup(request: InitRequest): Promise<InitOutcome> {
     '# init writes no secret: set ANTHROPIC_API_KEY and FACTORY_GIT_TOKEN in the environment, or add them to this file.',
     ...env.map(([name, value]) => `${name}=${value}`),
     ...SECOND_FAMILY_LINES,
+    ...COMMIT_IDENTITY_LINES,
     '',
   ].join('\n');
   // A value the file cannot carry back unchanged (a quote, a #, a line break in a path) is refused, not mangled.

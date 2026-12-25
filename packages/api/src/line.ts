@@ -642,7 +642,7 @@ export async function runOnBase(
       const startedAt = new Date().toISOString();
       try {
         // The pinned argument vector, or a suite check's runner, exactly: no shell, no splitting (A-P6-01, D-R15-04).
-        const { exec, tests } = await execCheck(sandbox, handle, check, runner, property.prepared === null ? undefined : { env: property.prepared.env });
+        const { exec, tests } = await execCheck(sandbox, handle, check, runner, property.prepared === null ? undefined : { env: property.prepared.env }, tree);
         checks.push({
           checkId: check.id,
           exitCode: exec.exitCode,
@@ -1965,7 +1965,7 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
       const startedAt = new Date().toISOString();
       try {
         // The pinned argument vector, or a suite check's runner, exactly: no shell, no splitting (A-P6-01, D-R15-04).
-        const { exec, tests } = await execCheck(sandbox, handle, check, runner, property.prepared === null ? undefined : { env: property.prepared.env });
+        const { exec, tests } = await execCheck(sandbox, handle, check, runner, property.prepared === null ? undefined : { env: property.prepared.env }, tree);
         results.push({
           checkId: check.id,
           exitCode: exec.exitCode,

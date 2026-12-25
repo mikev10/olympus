@@ -24,10 +24,11 @@ function fresh(): string {
 const LOCK = readFileSync(join(ROOT, 'pnpm-lock.yaml'), 'utf8');
 
 describe('lockedTree', () => {
-  test('reads the ten packages the released packages reach, each at the version and integrity the lockfile holds', () => {
+  test('reads the eleven packages the released packages reach, each at the version and integrity the lockfile holds', () => {
     const tree = lockedTree(LOCK, treeRoots());
     expect(tree.map((e) => `${e.name}@${e.version}`)).toEqual([
-      '@lezer/common@1.5.5', '@lezer/highlight@1.2.5', '@lezer/lr@1.4.12', '@lezer/python@1.1.19', 'fdir@6.5.0',
+      '@lezer/common@1.5.5', '@lezer/go@1.0.3', '@lezer/highlight@1.2.5', '@lezer/lr@1.4.12', '@lezer/python@1.1.19',
+      'fdir@6.5.0',
       'picomatch@4.0.7', 'smol-toml@1.9.1', 'tinyglobby@0.2.17', 'typescript@6.0.3', 'yaml@2.9.1',
     ]);
     for (const entry of tree) expect(entry.integrity).toMatch(/^sha512-/u);

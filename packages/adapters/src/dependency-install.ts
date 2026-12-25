@@ -460,8 +460,9 @@ export type InstallRunOutcome =
 /**
  * Runs `plan`'s installer over a copy of `inputs` under `work`, then checks
  * what it wrote: no link out of its dependency trees but the ones the
- * lockfile declares, every declared link written, and no installed package
- * depending on a linked name. On a failure `work` holds whatever the install
+ * lockfile declares, every declared link written, no installed package
+ * depending on a linked name, and, for an installer that declares one, its
+ * check of what it wrote against the lockfile (A-R51-04). On a failure `work` holds whatever the install
  * left, and is the caller's to remove.
  */
 export async function runInstall(run: InstallRun): Promise<InstallRunOutcome> {
@@ -533,6 +534,11 @@ export async function runInstall(run: InstallRun): Promise<InstallRunOutcome> {
   const shadowed = await dependsOnALink(work, trees, links, installer.manifest);
   if (shadowed !== null) {
     return { ok: false, at: 'install', step, egress, reason: `the install from ${installer.lockfile} wrote a package the lockfile does not describe: ${shadowed}, so code installed from the registry would load code the change can write` };
+  }
+  // What the install wrote, held to the lockfile by the runtime, where the installer's own steps do not (A-R51-04).
+  const unheld = installer.written === null ? null : await installer.written(work, plan.lockfileText);
+  if (unheld !== null) {
+    return { ok: false, at: 'install', step, egress, reason: `the install from ${installer.lockfile} wrote what the lockfile does not hold: ${unheld}, so a check would build from bytes no hash covers` };
   }
   return { ok: true, trees, links, step, egress };
 }

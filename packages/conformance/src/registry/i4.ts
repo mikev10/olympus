@@ -38,6 +38,7 @@ import { LOCAL_TOKEN_REACHES_NO_SANDBOX, SECURITY_SEAT_READS_ONLY_ITS_GRANTS } f
 import { R24_I4 } from './repo-instructions.js';
 import { R47_I4 } from './scanning.js';
 import { R90_I4 } from './init.js';
+import { R51_I4 } from './go.js';
 import {
   PREVIEW_NOT_GRANTED_IS_REFUSED,
   PREVIEW_REACHES_ONE_PORT,
@@ -82,6 +83,8 @@ export const I4: InvariantEntry = {
     ...R47_I4,
     // R90: the policy init writes grants planning, and no more than its stated bound.
     ...R90_I4,
+    // R51: the policy init writes for a Go repository.
+    ...R51_I4,
     READINESS_NEVER_RAISES_A_CAP,
     ABSENT_SCAN_IS_NOT_A_PASS,
     MERGE_TOKEN_REACHES_NO_SANDBOX,

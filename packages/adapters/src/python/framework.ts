@@ -34,6 +34,8 @@ function asArgument(test: string): string {
 export class PytestAdapter implements TestFrameworkAdapter {
   readonly stack: string;
   readonly runner = '.venv/bin/python';
+  /** pytest is started under `-I`, which reads no variable (A-R51-03). */
+  readonly environment: Readonly<Record<string, string>> = Object.freeze({});
   readonly #rules: PytestRules;
 
   /** `rules` are the tree's own, read when its set was built; cases are named by its `python_classes` and `python_functions`. */

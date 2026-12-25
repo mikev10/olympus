@@ -1,5 +1,5 @@
 /**
- * Files that change how a Node.js or Python project installs, compiles, lints, tests,
+ * Files that change how a Node.js, Python, or Go project installs, compiles, lints, tests,
  * or measures coverage, wherever they sit in the tree. A change to one
  * changes what every check means without changing a line of product or test
  * code, which is why `ManifestAdapter` reports them.
@@ -26,6 +26,8 @@ export const CONFIG_FILE_GLOBS: readonly string[] = [
   'pyproject.toml', 'setup.cfg', 'setup.py', 'tox.ini', 'pytest.ini', '.pytest.ini', 'pytest.toml', '.pytest.toml', 'conftest.py',
   '.coveragerc', 'uv.lock', 'uv.toml', 'requirements*.txt', 'constraints*.txt', 'poetry.lock', 'Pipfile', 'Pipfile.lock', 'pdm.lock',
   '.python-version', 'sitecustomize.py', 'usercustomize.py', '*.pth',
+  // Go: the module and its hashes, a workspace and a vendored tree a build could read in place of the install, and the linter (R51).
+  'go.mod', 'go.sum', 'go.work', 'go.work.sum', 'vendor/modules.txt', '.golangci.yml', '.golangci.yaml', '.golangci.toml', '.golangci.json',
   // What the diff and the environment contain.
   '.gitignore', '.gitattributes', '.env', '.env.*',
 ].map((name) => `**/${name}`);

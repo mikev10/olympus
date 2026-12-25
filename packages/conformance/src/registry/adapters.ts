@@ -12,6 +12,7 @@ import { runtime } from '../kit/assert.js';
 import { moduleSpecifiers, packageProgram, propertyChains, sourceFilesOutsideProgram, walk } from '../kit/scan.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { workspacePackages, workspaceRelative } from '../kit/workspace.js';
+import { filesUnder, GO_TREE_THAT_WRITES } from './go.js';
 
 async function withRepository<T>(files: Readonly<Record<string, string>>, body: (root: string) => Promise<T>): Promise<T> {
   const root = await mkdtemp(join(tmpdir(), 'conformance-adapters-'));
@@ -87,8 +88,9 @@ export const ADAPTERS_EXECUTE_NOTHING_ON_THE_HOST: LocalAssertion = runtime({
   title:
     'no file in packages/adapters imports a module that runs code (child_process, vm, workers, config loaders), loads a module ' +
     'by a computed name, or calls eval or Function; every .ts under its src is in the scanned program. A config is parsed, ' +
-    'never loaded, and a behavioral scenario runs only through the sandbox provider',
-  run: () => {
+    'never loaded, and a behavioral scenario runs only through the sandbox provider. A Go tree whose package init, TestMain and ' +
+    'go:generate line would each write a file holds none after the Go set is built and every method of its adapters is called (R51)',
+  run: async () => {
     const pkg = workspacePackages().find((p) => p.name === '@olympus-ai/adapters');
     if (pkg === undefined) throw new Error('I1: @olympus-ai/adapters is not in the workspace');
     const { files } = packageProgram(pkg);
@@ -136,8 +138,35 @@ export const ADAPTERS_EXECUTE_NOTHING_ON_THE_HOST: LocalAssertion = runtime({
       });
     }
     if (hits.length > 0) throw new Error(`I1: @olympus-ai/adapters can execute code on the host\n  ${hits.join('\n  ')}`);
+    await goReadsRunNothing();
   },
 });
+
+/** Every method of the Go set's adapters over a tree that writes a marker if anything runs it: none is written (R51). */
+async function goReadsRunNothing(): Promise<void> {
+  const { buildAdapterSet, GoTestAdapter } = await import('@olympus-ai/adapters');
+  await withRepository(GO_TREE_THAT_WRITES, async (root) => {
+    const report = join(root, 'cover.out');
+    await writeFile(report, 'mode: set\nexample.com/hello/hello/hello.go:3.24,5.2 1 1\n');
+    const set = await buildAdapterSet(root, { provider: null, coverage: { report, sourceRoot: '/workspace' } });
+    const test = set.test;
+    if (!(test instanceof GoTestAdapter) || set.coverage === null || set.manifest === null) throw new Error(`I1: the Go tree got no Go set: ${set.reasons.get('test') ?? ''}`);
+    const files = ['hello/hello_test.go', 'hello/main_test.go'];
+    await test.enumerateSuites(root);
+    await test.selectSuites(root, files);
+    await test.skipSources(root);
+    await test.missingRunner(root);
+    for (const file of files.map((f) => join(root, f))) {
+      await test.parseAssertions(file);
+      await test.detectSkipMarkers(file);
+      await test.enumerateCases(file);
+      await test.topLevel(file);
+    }
+    await set.coverage.changedLineReport(root, root);
+    const written = (await filesUnder(root)).filter((f) => f.split('/').some((part) => part.startsWith('marker-')));
+    if (written.length > 0) throw new Error(`I1: reading a Go tree on the host ran its code, which wrote ${written.join(', ')}`);
+  });
+}
 
 export const UNMET_EXPECTATION_FAILS_THE_GATE: LocalAssertion = runtime({
   id: 'I2.unmet-expectation-fails-the-gate',
