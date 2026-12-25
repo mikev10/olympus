@@ -1,5 +1,40 @@
 # @olympus-ai/conformance
 
+## 5.1.0
+
+### Patch Changes
+
+- f53e3da: R51 (A-R51-02, A-R51-03, A-R51-04): Go is a supported stack. A tree with a
+  `go.mod` at its root gets the Go set: `go test` with the standard `testing`
+  package, read on the host with `@lezer/go` 1.0.3 and run in one pinned Go
+  image (go1.27.5) as `go test -json -count=1 -vet=off` under variables the tree
+  cannot change (`TestFrameworkAdapter.environment`, merged by the line under the
+  property preload's). Suites follow Go's own build rules, and a test file the
+  build leaves out, a `TestMain`, `os.Exit` and `runtime.Goexit` are skip
+  markers. Assertions are the failing calls on a test value and any call handed
+  one, each under its `if` conditions. The reporter reads `go test -json` and
+  refuses a report naming a test no file declares, repeating one, or lacking
+  one. Coverage is read from a `set`-mode profile. The install is `go mod
+  download` from `proxy.golang.org`, held after its step to `go.sum` by a hash
+  the runtime recomputes (`DependencyInstaller.written`); `go.sum` is named as a
+  lockfile no audit covers. `go.work`, `vendor/`, a newer `go` line, and a
+  `replace` outside the tree are refused by name. `.go` is source for the scans.
+  `init` writes a Go policy (the proxy, `go.mod` protected) and a Go Semgrep
+  rule; readiness probes a Go repository's install, build, suite and coverage in
+  the Go image. `TestReporter.outcomes` is now asynchronous and takes the tree.
+  New registry entries: `I5.go-start-cannot-be-redirected-by-the-tree`,
+  `I3.go-left-out-test-files-and-test-main-are-findings`,
+  `I4.init-setup-for-a-go-repository`, `I5.go-readiness-scan-clears-l0`,
+  `I5.go-forged-event-is-not-an-outcome`,
+  `I3.go-install-writes-only-what-go-sum-holds`,
+  `I3.go-install-runs-no-package-code` and `I3.go-run-reaches-integrate`.
+
+## 5.0.1
+
+### Patch Changes
+
+- 958a5e2: A change to a file a coding agent or an editor runs or obeys is a protected path touched, whatever the policy lists and whatever the stack: the exit it reaches waits for a person, who is told the path. The list is anything under `.claude/`, `.gemini/`, `.cursor/`, `.codex/`, `.agents/`, `.vscode/` or `.devcontainer/`; `.mcp.json`, `.devcontainer.json`, `*.code-workspace`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md` and `.cursorrules`; and Copilot's files under `.github/`, at any depth and in any letter case. A file one of those imports or runs is not followed. `@olympus-ai/adapters` exports the list as `AGENT_FILE_GLOBS` and `isAgentFile`. Two registry entries, `I3.agent-files-are-protected-paths` and `I3.repository-guard-covers-agent-files`, hold the line and this repository's guard to it.
+
 ## 5.0.0
 
 ### Minor Changes

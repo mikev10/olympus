@@ -13,6 +13,7 @@ import { WEBHOOK_SECRET_PREFIX } from '@olympus-ai/core';
 import { readFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 import { MIN_TOKEN_LENGTH } from '../http/server.js';
+import { commitIdentityProblems, type CommitIdentity } from '../integrate.js';
 import { containerUser, parseCodexSeats, parseEndpointFile, type HostCodex, type HostEndpoint } from './compose.js';
 import { probeCodexKey, probeEndpointKey, probeModelKey, type KeyProbe, type OtherKeyProbes } from './key-probe.js';
 import { probeSymlinks, type MakeLink } from './symlinks.js';
@@ -47,6 +48,8 @@ export const HOST_VARIABLES: readonly HostVariable[] = [
   { name: 'FACTORY_GIT_REPOSITORY', required: true, secret: false, purpose: 'the GitHub repository a passed run merges into, as owner/name' },
   { name: 'FACTORY_GIT_BASE_BRANCH', required: true, secret: false, purpose: 'the branch a passed run merges into' },
   { name: 'FACTORY_GIT_TOKEN', required: true, secret: true, purpose: 'the token that merges, held by the host and given to no sandbox' },
+  { name: 'FACTORY_COMMIT_NAME', required: false, secret: false, purpose: 'the name the runtime\'s commits are authored and committed as; with FACTORY_COMMIT_EMAIL, both or neither; unset, Factory runtime' },
+  { name: 'FACTORY_COMMIT_EMAIL', required: false, secret: false, purpose: 'the address those commits carry, such as one a preview host knows as a member\'s; with FACTORY_COMMIT_NAME, both or neither; unset, runtime@factory.invalid' },
   { name: 'FACTORY_CONTAINER_UID', required: false, secret: false, purpose: 'the uid sandboxes run as; with FACTORY_CONTAINER_GID, both or neither; required on a host with no uids, such as Windows' },
   { name: 'FACTORY_CONTAINER_GID', required: false, secret: false, purpose: 'the gid sandboxes run as; with FACTORY_CONTAINER_UID, both or neither' },
   { name: 'FACTORY_ENDPOINT_CONFIG', required: false, secret: false, purpose: 'a JSON file naming an OpenAI-compatible endpoint and the seats it fills' },
@@ -70,7 +73,8 @@ export interface HostSettings {
   readonly trees: string;
   readonly modelKey: string;
   readonly principal: string;
-  readonly git: { readonly repository: string; readonly baseBranch: string; readonly token: string };
+  /** `identity` is null when the host names none, and the integrator takes the runtime's own (R92). */
+  readonly git: { readonly repository: string; readonly baseBranch: string; readonly token: string; readonly identity: CommitIdentity | null };
   readonly containerUser: ContainerUser | undefined;
   /** The endpoint file's path and key; the file is read by `main.ts`, after this check. */
   readonly endpoint: { readonly file: string; readonly key: string } | null;
@@ -145,7 +149,8 @@ export function readHostConfig(env: Readonly<Record<string, string | undefined>>
   const repository = required('FACTORY_REPOSITORY');
   const trees = required('FACTORY_TREES');
   const modelKey = required('ANTHROPIC_API_KEY');
-  const git = { repository: required('FACTORY_GIT_REPOSITORY'), baseBranch: required('FACTORY_GIT_BASE_BRANCH'), token: required('FACTORY_GIT_TOKEN') };
+  const identity = commitIdentity(get('FACTORY_COMMIT_NAME'), get('FACTORY_COMMIT_EMAIL'), problems);
+  const git = { repository: required('FACTORY_GIT_REPOSITORY'), baseBranch: required('FACTORY_GIT_BASE_BRANCH'), token: required('FACTORY_GIT_TOKEN'), identity };
   const user = checked(() => containerUser({ FACTORY_CONTAINER_UID: get('FACTORY_CONTAINER_UID'), FACTORY_CONTAINER_GID: get('FACTORY_CONTAINER_GID') }), undefined);
   // On a host with no uids there is none to derive, so the pair is required here, in this list, not at composition (#136).
   if (!facts.uids && get('FACTORY_CONTAINER_UID') === '' && get('FACTORY_CONTAINER_GID') === '') {
@@ -173,6 +178,23 @@ export function readHostConfig(env: Readonly<Record<string, string | undefined>>
       webhookSecret: (name) => (name.startsWith(WEBHOOK_SECRET_PREFIX) && name.length > WEBHOOK_SECRET_PREFIX.length ? optional(name) ?? undefined : undefined),
     },
   };
+}
+
+/**
+ * The commits' identity from its two variables: both or neither, since a name
+ * alone keeps an address no preview host can match, and an address alone the
+ * runtime's name (D-R92-02). Each problem is added to the one list, by the
+ * variable it is in, so it is met at start-up and never mid-run (I5).
+ */
+function commitIdentity(name: string, email: string, problems: string[]): CommitIdentity | null {
+  if (name === '' && email === '') return null;
+  if (name === '' || email === '') {
+    problems.push(`FACTORY_COMMIT_NAME and FACTORY_COMMIT_EMAIL are set together or not at all: ${name === '' ? 'FACTORY_COMMIT_EMAIL' : 'FACTORY_COMMIT_NAME'} is set alone`);
+    return null;
+  }
+  const wrong = commitIdentityProblems({ name, email });
+  for (const w of wrong) problems.push(`${w.field === 'name' ? 'FACTORY_COMMIT_NAME' : 'FACTORY_COMMIT_EMAIL'}: ${w.problem}`);
+  return wrong.length > 0 ? null : { name, email };
 }
 
 /** The refusal start-up prints: every problem, then where the docs are. No stack trace. */

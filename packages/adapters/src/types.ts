@@ -12,9 +12,20 @@ export interface TestFrameworkAdapter {
   /**
    * The runner's entry point, relative to the repository root: the copy the
    * repository installed of the framework it declares. A suite check runs
-   * this file and no command a manifest pinned (D-R15-04).
+   * this file and no command a manifest pinned (D-R15-04). For a framework
+   * the check image holds rather than the repository, the command that image
+   * puts on its path, as Go's toolchain is (A-R51-03).
    */
   readonly runner: string;
+  /**
+   * The variables every run of `invocation` is started under, beside any
+   * the line sets itself, and empty where the runner needs none (A-R51-03).
+   * They are part of what a check builds from, so a reader of the adapter
+   * sees them, and nothing in the repository sets them: Go's keep the
+   * toolchain, the module cache, a workspace file and a vendor directory to
+   * the ones the runtime chose (R51, runs 9, 12, 13).
+   */
+  readonly environment: Readonly<Record<string, string>>;
   /**
    * The argument vector that runs the framework from the repository root:
    * over every configured suite when `tests` is null, else over exactly the
@@ -217,8 +228,8 @@ export interface DependencyAuditor {
   parse(stdout: string, exitCode: number, lockfileText: string, stderr: string): { readonly ok: true; readonly findings: AuditFinding[] } | { readonly ok: false; readonly unreachable: boolean };
 }
 
-/** A stack the runtime installs from its lockfile (A-R34-02, A-R29-02). */
-export type InstallStack = 'npm' | 'pnpm' | 'uv' | 'pip';
+/** A stack the runtime installs from its lockfile (A-R34-02, A-R29-02, A-R51-02). */
+export type InstallStack = 'npm' | 'pnpm' | 'uv' | 'pip' | 'go';
 
 /** One argument vector an install runs. */
 export type InstallStep = readonly [string, ...string[]];
@@ -313,4 +324,14 @@ export interface DependencyInstaller {
   packages(document: unknown): { readonly ok: true; readonly packages: readonly LockedPackage[] } | { readonly ok: false; readonly reason: string };
   /** The cause a failed install's output names, where it names one the runtime knows; null otherwise. */
   failure(output: string): string | null;
+  /**
+   * Why what the install wrote under its trees in `work` is not what the
+   * lockfile `lockfileText` holds, or null when it is; run by the runtime on
+   * the host once the install's sandbox is gone, before any check runs over
+   * the tree (A-R51-04). Null where the installer's own steps already refuse
+   * a package the lockfile does not hash, as npm, pnpm, uv and pip do. Go's
+   * toolchain writes a module `go.sum` holds no line for (R51, run 9), so
+   * Go's recomputes every hash from the bytes on disk.
+   */
+  readonly written: ((work: string, lockfileText: string) => Promise<string | null>) | null;
 }

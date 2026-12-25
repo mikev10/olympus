@@ -6,8 +6,9 @@
  * which happened, and says so in a report of its own.
  *
  * The report is the runner's built-in one, written to a file the runtime
- * names: vitest's and jest's JSON, pytest's JUnit XML. It is never read
- * from the check's output, which the test under judgment writes. The file
+ * names: vitest's and jest's JSON, pytest's JUnit XML, and `go test -json`,
+ * which has no flag for a file and is copied to one as it prints (R51). It is
+ * never read from the check's output, which the test under judgment writes. The file
  * is in the sandbox's own temporary directory, since a check's tree is
  * mounted read-only and nothing else is writable (D-R60-01), under a name
  * with 16 random bytes in it. The runtime reads it back with a second
@@ -22,8 +23,11 @@
  * declares no change to that contract. A stack whose adapter has no
  * reporter reports nothing, and a check that needs an outcome is refused.
  */
+import { join } from 'node:path';
 import type { TestOutcome } from '@olympus-ai/integrity';
 import { JestAdapter, VitestAdapter } from './framework.js';
+import { GoTestAdapter } from './go/framework.js';
+import { readGoMod } from './go/module.js';
 import { PytestAdapter } from './python/framework.js';
 import type { TestFrameworkAdapter } from './types.js';
 
@@ -42,9 +46,11 @@ export interface TestReporter {
    * Each named test's outcome, in the order named, or null where the report
    * cannot be read as one: it does not parse, it names a file the check did
    * not, or it holds a file that neither passed, failed a case, nor failed
-   * to load. Null is never an outcome: a caller refuses on it (I5).
+   * to load. Null is never an outcome: a caller refuses on it (I5). `tree`
+   * is the host's copy of the tree the check ran over, for a report that
+   * names tests and not the files that declare them, as Go's does (R51).
    */
-  outcomes(report: string, tests: readonly string[]): TestOutcome[] | null;
+  outcomes(report: string, tests: readonly string[], tree: string): Promise<TestOutcome[] | null>;
 }
 
 /** The reporter for a base's test framework, or null where its adapter has none. */
@@ -52,6 +58,7 @@ export function testReporter(adapter: TestFrameworkAdapter): TestReporter | null
   if (adapter instanceof VitestAdapter) return new NodeReporter(adapter, (path) => ['--reporter=default', '--reporter=json', `--outputFile.json=${path}`]);
   if (adapter instanceof JestAdapter) return new NodeReporter(adapter, (path) => ['--json', `--outputFile=${path}`]);
   if (adapter instanceof PytestAdapter) return new PytestReporter(adapter);
+  if (adapter instanceof GoTestAdapter) return new GoReporter(adapter);
   return null;
 }
 
@@ -88,8 +95,8 @@ class NodeReporter implements TestReporter {
     return ['node', '-e', "process.stdout.write(require('node:fs').readFileSync(process.argv[1], 'utf8'))", reportPath];
   }
 
-  outcomes(report: string, tests: readonly string[]): TestOutcome[] | null {
-    return jsonOutcomes(report, tests);
+  outcomes(report: string, tests: readonly string[]): Promise<TestOutcome[] | null> {
+    return Promise.resolve(jsonOutcomes(report, tests));
   }
 }
 
@@ -119,8 +126,48 @@ class PytestReporter implements TestReporter {
     return [this.#adapter.runner, '-I', '-c', "import sys; sys.stdout.write(open(sys.argv[1], encoding='utf-8').read())", reportPath];
   }
 
-  outcomes(report: string, tests: readonly string[]): TestOutcome[] | null {
-    return junitOutcomes(report, tests);
+  outcomes(report: string, tests: readonly string[]): Promise<TestOutcome[] | null> {
+    return Promise.resolve(junitOutcomes(report, tests));
+  }
+}
+
+/**
+ * `go test -json`, which prints its report: the invocation runs under `sh`
+ * with `pipefail` and copies what it prints to the report file with `tee`,
+ * so the check's exit is the runner's and its output keeps the report. The
+ * script is a constant; the report's path and the runner's arguments are
+ * positional parameters, and nothing is interpolated (R51).
+ */
+class GoReporter implements TestReporter {
+  readonly temporaryDirectory: Argv = ['sh', '-c', 'printf %s "${TMPDIR:-/tmp}"'];
+  readonly #adapter: GoTestAdapter;
+
+  constructor(adapter: GoTestAdapter) {
+    this.#adapter = adapter;
+  }
+
+  reportName(token: string): string {
+    return `check-report-${token}.jsonl`;
+  }
+
+  invocation(tests: readonly string[], reportPath: string): Argv {
+    return ['sh', '-c', 'set -o pipefail; report="$1"; shift; "$@" | tee "$report"', 'sh', reportPath, ...this.#adapter.invocation(tests)];
+  }
+
+  read(reportPath: string): Argv {
+    return ['cat', reportPath];
+  }
+
+  async outcomes(report: string, tests: readonly string[], tree: string): Promise<TestOutcome[] | null> {
+    const module = await readGoMod(tree).catch(() => null);
+    if (module === null) return null;
+    const declared = new Map<string, string[]>();
+    try {
+      for (const test of tests) declared.set(test, await this.#adapter.topLevel(join(tree, ...test.split('/'))));
+    } catch {
+      return null;
+    }
+    return goOutcomes(report, tests, declared, module.path);
   }
 }
 
@@ -275,5 +322,91 @@ export function junitOutcomes(report: string, tests: readonly string[]): TestOut
     if (selfClosing !== '/') stack.push(name);
   }
   if (!sawSuite || stack.length > 0 || current !== null) return null;
+  return outcomesOf(tests, files);
+}
+
+/** The one terminal event a test or a package reached in a Go report. */
+interface Terminal { readonly action: 'pass' | 'fail' | 'skip'; readonly failedBuild: boolean }
+
+/**
+ * `go test -json`'s events, read against the top-level tests each named file
+ * declares (`declared`), in packages named by import path under `module`. A
+ * file passed where every test it declares passed and its package passed; it
+ * failed where one of them failed; and a package the go command could not
+ * build (`FailedBuild`) is every named file of it failing to load. A report
+ * is no outcome (null) where a line is not an event, an event names a package
+ * no named file is in or a top-level test no named file declares, a test or
+ * a package reaches two terminal events, or a declared test reaches none: a
+ * test process that prints a forged event, or exits before its tests run,
+ * reads as nothing rather than as a verdict (R51, runs 2 and 4). A test
+ * process that forges a whole run its own tests never made is the test
+ * process's word, and is not caught here (run 3, #216).
+ */
+export function goOutcomes(report: string, tests: readonly string[], declared: ReadonlyMap<string, readonly string[]>, module: string): TestOutcome[] | null {
+  const importPath = (test: string): string => {
+    const dir = test.includes('/') ? test.slice(0, test.lastIndexOf('/')) : '';
+    return dir === '' ? module : `${module}/${dir}`;
+  };
+  const packages = new Map<string, Map<string, string>>();
+  for (const test of tests) {
+    const owners = packages.get(importPath(test)) ?? new Map<string, string>();
+    for (const name of declared.get(test) ?? []) owners.set(name, test);
+    packages.set(importPath(test), owners);
+  }
+  const packageEnd = new Map<string, Terminal>();
+  const testEnd = new Map<string, Terminal>();
+  const subtestSkipped = new Set<string>();
+  for (const line of report.split('\n')) {
+    if (line.trim() === '') continue;
+    let event: unknown;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      return null;
+    }
+    if (!isRecord(event) || typeof event.Action !== 'string') return null;
+    if (event.Package === undefined && (event.Action === 'build-output' || event.Action === 'build-fail')) continue;
+    if (typeof event.Package !== 'string') return null;
+    const owners = packages.get(event.Package);
+    if (owners === undefined) return null;
+    if (event.Action !== 'pass' && event.Action !== 'fail' && event.Action !== 'skip') continue;
+    const terminal: Terminal = { action: event.Action, failedBuild: typeof event.FailedBuild === 'string' };
+    if (event.Test === undefined) {
+      if (packageEnd.has(event.Package)) return null;
+      packageEnd.set(event.Package, terminal);
+      continue;
+    }
+    if (typeof event.Test !== 'string') return null;
+    if (event.Test.includes('/')) {
+      // A subtest's verdict is its parent's, and a skipped one leaves the parent short of a pass (R51 review, codex-2).
+      const parent = event.Test.slice(0, event.Test.indexOf('/'));
+      if (!owners.has(parent)) return null;
+      if (event.Action === 'skip') subtestSkipped.add(`${event.Package}\u0000${parent}`);
+      continue;
+    }
+    if (!owners.has(event.Test)) return null;
+    const key = `${event.Package}\u0000${event.Test}`;
+    if (testEnd.has(key)) return null;
+    testEnd.set(key, terminal);
+  }
+  const files = new Map<string, FileCases>();
+  for (const [pkg, owners] of packages) {
+    const end = packageEnd.get(pkg);
+    if (end === undefined) return null;
+    const named = tests.filter((test) => importPath(test) === pkg);
+    if (end.failedBuild) {
+      if ([...testEnd.keys()].some((key) => key.startsWith(`${pkg}\u0000`))) return null;
+      continue;
+    }
+    for (const test of named) files.set(test, { ...emptyCases(), fileFailed: end.action !== 'pass' });
+    for (const [name, test] of owners) {
+      const reached = testEnd.get(`${pkg}\u0000${name}`);
+      const cases = files.get(test);
+      if (reached === undefined || cases === undefined) return null;
+      if (reached.action === 'fail') cases.failed += 1;
+      else if (reached.action === 'pass' && !subtestSkipped.has(`${pkg}\u0000${name}`)) cases.passed += 1;
+      else cases.other += 1;
+    }
+  }
   return outcomesOf(tests, files);
 }

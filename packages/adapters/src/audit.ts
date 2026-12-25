@@ -347,5 +347,10 @@ export const PIP_AUDITOR: DependencyAuditor = Object.freeze({
 /** Every auditor, by the lockfile that selects it. */
 export const AUDITORS: readonly DependencyAuditor[] = Object.freeze([NPM_AUDITOR, PNPM_AUDITOR, UV_AUDITOR, PIP_AUDITOR]);
 
-/** Lockfiles of stacks no auditor covers: a tree holding one is `unsupported-stack`, never "no lockfile" (D-R13a-06). */
-export const UNSUPPORTED_LOCKFILES: readonly string[] = Object.freeze(['yarn.lock', 'bun.lockb', 'bun.lock', 'npm-shrinkwrap.json', 'poetry.lock', 'Pipfile.lock', 'pdm.lock']);
+/**
+ * Lockfiles of stacks no auditor covers: a tree holding one is
+ * `unsupported-stack`, never "no lockfile" (D-R13a-06). Go's is installed
+ * (R51) and not audited: the pinned scanner's report of a `go.mod` is not
+ * yet one the runtime reads.
+ */
+export const UNSUPPORTED_LOCKFILES: readonly string[] = Object.freeze(['yarn.lock', 'bun.lockb', 'bun.lock', 'npm-shrinkwrap.json', 'poetry.lock', 'Pipfile.lock', 'pdm.lock', 'go.sum']);

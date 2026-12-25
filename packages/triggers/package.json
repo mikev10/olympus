@@ -1,6 +1,6 @@
 {
   "name": "@olympus-ai/triggers",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "private": true,
   "description": "Trigger contract: the untrusted payload envelope, lineage, and trigger policy",
   "license": "MIT",

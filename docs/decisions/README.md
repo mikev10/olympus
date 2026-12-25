@@ -142,6 +142,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R84.md](R84.md) | A-R84-01: what R84 builds, and the contract changes it opens with |
 | [R85.md](R85.md) | D-R85-01: what R85 builds, and what proves it done<br>D-R85-02 to D-R85-07: the choices the entry left to the start |
 | [R89.md](R89.md) | D-R89-01: what R89 builds, and what proves it done<br>D-R89-02: assumptions, each verified<br>D-R89-03: the choices the entry left open<br>D-R89-04: what was shown failing, and the rig's one installer<br>D-R89-05: review fixes, and what the review left with an issue |
+| [R92.md](R92.md) | D-R92-01: what R92 builds, and what proves it done<br>D-R92-02 to D-R92-07: the choices the entry left open<br>D-R92-08: what was shown failing |
 | [R93.md](R93.md) | D-R93-01: what R93 builds, and what proves it done<br>D-R93-02 to D-R93-05: the choices the entry left open<br>D-R93-06: what was shown failing<br>D-R93-07: review fixes |
 | [R94.md](R94.md) | D-R94-01: what R94 builds, and what proves it done<br>D-R94-02 to D-R94-04: the choices the entry left open<br>D-R94-05: what was shown failing, and the rig the proof changed<br>D-R94-06: the review fixes |
 | [R95.md](R95.md) | D-R95-01: what R95 builds, and what proves it done<br>D-R95-02 to D-R95-04: the choices the entry left open |
@@ -186,6 +187,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-learning-path.md](amendment-learning-path.md) | Amendment: R11 starts beside the publish, and the model-drafted half of the loop is R127 |
 | [amendment-config-files-and-cost.md](amendment-config-files-and-cost.md) | Amendment: files an agent obeys, and what parallel work and a migration cost |
 | [amendment-nightly-placement-2026-12-22.md](amendment-nightly-placement-2026-12-22.md) | Amendment: the backlog after two days of CI on `v2` |
+| [amendment-operator-skills.md](amendment-operator-skills.md) | Amendment: skills a person's own assistant session drives the CLI with |
 | [amendment-r128-after-publish.md](amendment-r128-after-publish.md) | Amendment: `5.0.0` was published without R128, and `5.0.1` carries it |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
@@ -194,6 +196,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-host-refusal-and-script-scan.md](amendment-host-refusal-and-script-scan.md) | Amendment: the host prints its own refusal, and the name scan reads scripts |
 | [amendment-issue-policy.md](amendment-issue-policy.md) | Amendment: what stays open on the Issues tab |
 | [amendment-lockfile-install-and-python.md](amendment-lockfile-install-and-python.md) | Amendment: lockfile install (R34) and Python adapters (R29) |
+| [amendment-publish-approval.md](amendment-publish-approval.md) | Amendment: publishing is the maintainer's own act, and comes after the maintainer's own use |
 | [amendment-merge-decision-evals.md](amendment-merge-decision-evals.md) | Amendment: units that measure the decisions made while a unit is built and merged |
 | [amendment-security-at-the-gate.md](amendment-security-at-the-gate.md) | Amendment: security at the gate, and two recorded constraints |
 | [amendment-shared-lists.md](amendment-shared-lists.md) | Amendment: a unit for the three files every unit edits |
