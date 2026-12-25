@@ -10,10 +10,10 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { buildGraph, createApiServer, outcomes, STAND_IN_SCANNERS, telemetryOf, UNANALYSED_TESTS, localWorkspaceStore, type ApiServer, type CreatedRun, type RunView } from '@olympus-ai/api';
-import { StubDriver, type Driver, type TaskRequest, type TaskResult } from '@olympus-ai/core';
+import { buildGraph, createApiServer, Intake, NightlyJobs, outcomes, STAND_IN_SCANNERS, telemetryOf, UNANALYSED_TESTS, localWorkspaceStore, type ApiServer, type CreatedRun, type ProposalsView, type RunView } from '@olympus-ai/api';
+import { StrictPolicyEngine, StubDriver, validatePolicyDocument, type Driver, type Policy, type RunId, type TaskId, type TaskRequest, type TaskResult } from '@olympus-ai/core';
 import { StubSandboxProvider } from '@olympus-ai/sandbox';
-import { StubVault } from '@olympus-ai/vault';
+import { StubVault, type AdmissionRecord, type UsageRecord } from '@olympus-ai/vault';
 import { runCli, type CliIo } from '../src/cli.js';
 
 const TOKEN = 'k'.repeat(48);
@@ -340,5 +340,84 @@ describe('a collector credential is never printed (codex-2)', () => {
     expect(code).toBe(1);
     expect([...out, ...err].join('\n')).not.toContain('header-secret');
     expect(err.join('\n')).toMatch(/traces: the collector could not be reached/);
+  });
+});
+
+describe('the learning loop (R11)', () => {
+  const NOW = Date.parse('2026-12-01T03:00:00.000Z');
+  const LEARN = { id: 'learn', template: 'learn-proposals' as const, at: '03:00' };
+  const learningPolicy = (builderStations: string[]): Record<string, unknown> => ({
+    ...POLICY,
+    roles: { ...POLICY.roles, builder: scope(builderStations, 'standard') },
+    triggers: {
+      ...POLICY.triggers,
+      enabled: ['human', 'scheduled'],
+      entryStation: { human: 'intake', scheduled: 'intake' },
+      taskTemplate: { scheduled: 'intake-candidate' },
+      maxAutonomy: { human: 2, scheduled: 0 },
+      minAuthorTrust: { human: 'owner', scheduled: 'owner' },
+      schedules: [LEARN],
+      maxDeliveryAgeMs: 3_600_000,
+      candidateExpiryMs: 86_400_000,
+      learning: { windowMs: 30 * 86_400_000, leastSample: 5 },
+    },
+  });
+
+  function resolved(doc: Record<string, unknown>): Policy {
+    const valid = validatePolicyDocument(doc);
+    if (!valid.ok) throw new Error(JSON.stringify(valid.defects));
+    return new StrictPolicyEngine().resolvePolicy(valid.document);
+  }
+
+  /** Five runs the line left: each admitted under `policy`, the builder called at build and nowhere else, and cancelled. */
+  async function seed(policy: Policy): Promise<void> {
+    for (let i = 0; i < 5; i += 1) {
+      const runId = `learn-${String(i)}` as RunId;
+      const at = new Date(NOW - 3_600_000 * (i + 1)).toISOString();
+      const admission = await vault.recordAdmission({ run: { id: runId, createdAt: at, requestedLevel: 1 }, policy, roles: [], stack: 'unsupported', artifacts: {} } as unknown as AdmissionRecord);
+      const usage = [await vault.recordUsage({
+        runId, taskId: 't1' as TaskId, station: 'build', attempt: 1, model: { provider: 'stub', family: 'stub', model: 'm', version: '1' }, role: { id: 'builder', sha256: 'a'.repeat(64) },
+        driver: 'stub@1', reading: { kind: 'unmetered' }, timing: { startedAt: at, endedAt: at }, harnessImage: 'no-sandbox', collectedBy: 'runtime',
+      } as unknown as UsageRecord)];
+      await vault.commitRunState({
+        runId, admission, station: 'build', stations: [], phase: 'working', tasks: { ['t1' as TaskId]: 'passed' }, attempts: {}, results: {}, evidenceRefs: [], violations: [],
+        approvals: [], reviews: [], drafts: {}, usage, cancelled: { by: 'cli-test', at }, halted: null, narrowed: null, version: '0',
+      }, '0');
+    }
+  }
+
+  test('a firing proposes; proposals prints it; a person dismisses one by a cause; after the policy loses a grant the next firing reads it applied, and proposals prints both', async () => {
+    const clock = { now: NOW };
+    const jobs = new NightlyJobs({
+      vault, sandbox: new StubSandboxProvider(), workspaces: { root: join(root, 'learn-trees'), user: { uid: 1000, gid: 1000 } }, limits: null, scanners: STAND_IN_SCANNERS,
+      target: { checkout: join(root, 'no-checkout'), branch: 'main', checks: null }, now: () => clock.now,
+    });
+    const intake = new Intake({ vault, secrets: () => undefined, jobs });
+    const granted = resolved(learningPolicy(['build', 'verify']));
+    await seed(granted);
+
+    expect(JSON.parse((await cli(remote('proposals'))).out.join('\n'))).toEqual({ record: null, refusedSince: null, window: null, proposals: [], lapsed: [], notMeasured: [] });
+    await intake.fire(granted, LEARN, '2026-12-01');
+    const first = JSON.parse((await cli(remote('proposals'))).out.join('\n')) as ProposalsView;
+    const verify = first.proposals.find((p) => p.target.kind === 'station' && p.target.station === 'verify');
+    const reviewer = first.proposals.find((p) => p.target.kind === 'role' && p.target.role === 'reviewer');
+    if (verify === undefined || reviewer === undefined) throw new Error(`the unused station and role were not proposed: ${JSON.stringify(first.proposals)}`);
+    expect(verify.state).toEqual({ kind: 'open' });
+    expect(first.notMeasured).toEqual(expect.arrayContaining([{ grant: 'tools', role: 'builder', cause: 'no-use-record', count: 0 }]));
+
+    // A dismissal is a cause from the closed set: one outside it, a second, and an id no firing derived are refused.
+    expect((await cli(remote('dismiss-proposal', reviewer.id, '--cause', 'applied'))).err[0]).toMatch(/^error 400/);
+    expect((await cli(remote('dismiss-proposal', reviewer.id, '--cause', 'grant-still-needed'))).code).toBe(0);
+    expect((await cli(remote('dismiss-proposal', reviewer.id, '--cause', 'not-a-cause'))).err[0]).toMatch(/^error 409/);
+    expect((await cli(remote('dismiss-proposal', 'f'.repeat(64), '--cause', 'not-a-cause'))).err[0]).toMatch(/^error 404/);
+    expect((await cli(remote('dismiss-proposal', reviewer.id))).code).not.toBe(0);
+
+    // The person removes the station from the policy; the next night's firing reads the proposal applied.
+    clock.now = NOW + 86_400_000;
+    await intake.fire(resolved(learningPolicy(['build'])), LEARN, '2026-12-02');
+    const second = JSON.parse((await cli(remote('proposals'))).out.join('\n')) as ProposalsView;
+    expect(second.lapsed).toEqual([{ id: verify.id, target: verify.target, reason: 'applied' }]);
+    expect(second.proposals.find((p) => p.id === reviewer.id)?.state).toMatchObject({ kind: 'dismissed', cause: 'grant-still-needed' });
+    expect(second.proposals.some((p) => p.id === verify.id)).toBe(false);
   });
 });

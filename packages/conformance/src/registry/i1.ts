@@ -12,7 +12,7 @@ import { R20_I1 } from './roles.js';
 import { vaultSurfaceProblems } from './vault-surface.js';
 import { PREVIEW_SANDBOX_MOUNTS_THE_TREE_READ_ONLY } from './preview.js';
 
-/** The thirty-eight named, audited operations the Vault contract declares (the eight intake operations are R22's, A-R22-04; `recordUsage` is P13's, A-P13-03; `recordDecision` and `readDecisions` are P14's, A-P14-01; `readUsage` is I1a's, A-I1a-05; `recordIntegration` and `readIntegration` are I1b's, A-I1b-01; `listRuns` is R2's, A-R2-02; `recordBaseRun` and `readBaseRun` are R15's, D-A-BF-01; `recordIntent`, `recordRubric`, `recordDraft`, `recordCriticResult`, `recordDraftLock`, and `readLocks` are R19's, A-R19-07; `recordNightly`, `readNightly`, and `listObjects` are R13a's, A-R13a-02 and A-R13a-05; `recordObservation` and `readObservations` are R8a's, D-R8a-03; `dismissCandidate` is R16's, A-R16-05; `readEvidence`, `readAdmission`, and `readViolations` are R41's, A-R41-01). Nothing else may be reachable on an instance. */
+/** The forty-nine named, audited operations the Vault contract declares (the eight intake operations are R22's, A-R22-04; `recordUsage` is P13's, A-P13-03; `recordDecision` and `readDecisions` are P14's, A-P14-01; `readUsage` is I1a's, A-I1a-05; `recordIntegration` and `readIntegration` are I1b's, A-I1b-01; `listRuns` is R2's, A-R2-02; `recordBaseRun` and `readBaseRun` are R15's, D-A-BF-01; `recordIntent`, `recordRubric`, `recordDraft`, `recordCriticResult`, `recordDraftLock`, and `readLocks` are R19's, A-R19-07; `recordNightly`, `readNightly`, and `listObjects` are R13a's, A-R13a-02 and A-R13a-05; `recordObservation` and `readObservations` are R8a's, D-R8a-03; `dismissCandidate` is R16's, A-R16-05; `readEvidence`, `readAdmission`, and `readViolations` are R41's, A-R41-01; `recordProposalDismissal` and `readProposalDismissals` are R11's, A-R11-04). Nothing else may be reachable on an instance. */
 const NAMED_OPERATIONS: readonly string[] = [
   'read', 'lock', 'verifyLocks', 'writeEvidence', 'recordViolation', 'recordAdmission', 'recordTaskResult', 'recordUsage',
   'recordDecision', 'readDecisions', 'readEvidence', 'readAdmission', 'readViolations', 'readUsage', 'recordIntegration', 'readIntegration', 'recordBaseRun', 'readBaseRun', 'listRuns', 'readRunState', 'commitRunState',
@@ -28,6 +28,8 @@ const NAMED_OPERATIONS: readonly string[] = [
   'recordObservation', 'readObservations',
   // R31: a review panel's record, written once per run and review task, and read (A-R31-04).
   'recordReviewPanel', 'readReviewPanel',
+  // R11: a person's dismissal of a learning proposal, written once per proposal, and read (A-R11-04).
+  'recordProposalDismissal', 'readProposalDismissals',
 ];
 
 /** I1: No agent writes to the Vault. */
@@ -54,7 +56,7 @@ export const I1: InvariantEntry = {
     runtime({
       id: 'I1.vault-implementation-exposes-only-named-operations',
       title:
-        'the filesystem Vault carries exactly the thirty-nine named operations at run time: no generic write, no delete, and no helper left reachable on a constructed instance or anywhere on its prototype chain for a caller to mutate the store past them',
+        'the filesystem Vault carries exactly the forty-nine named operations at run time: no generic write, no delete, and no helper left reachable on a constructed instance or anywhere on its prototype chain for a caller to mutate the store past them',
       run: async () => {
         const { LocalVault } = await import('@olympus-ai/vault');
         // A constructed instance, not the class prototype: an instance field, a symbol key, an inherited helper, or an

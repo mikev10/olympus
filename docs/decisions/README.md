@@ -67,7 +67,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R8b.md](R8b.md) | Amendment: R8b's observation plan (D-A-OB-07 resolved)<br>R8b: The observation plan |
 | [R9.md](R9.md) | Amendment: separation of duties (R9)<br>R9: Separation of duties across every seat |
 | [R10.md](R10.md) | Amendment: trust ratchet (R10)<br>R10: Trust ratchet |
-| [R11.md](R11.md) | A-R11-01: what R11 builds, and what proves it done |
+| [R11.md](R11.md) | A-R11-01: what R11 builds, and what proves it done<br>D-R11-01 to D-R11-16: the unit's start, its boundary and every assumption<br>D-R11-05 revised, D-R11-17, D-R11-18: corrections found while building |
 | [R12.md](R12.md) | R12: Telemetry export (OpenTelemetry)<br>R12 amendments to the contracts |
 | [R13.md](R13.md) | Amendment: nightly review (R13), split into R13a and R13b |
 | [R13a.md](R13a.md) | Amendment: R13a's three undeclared contract changes (A-R13a-05 to A-R13a-07)<br>R13a: Nightly checks without a model |
