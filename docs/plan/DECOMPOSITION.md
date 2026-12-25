@@ -731,6 +731,7 @@ order between them is settled before any of them is picked up.
 | R130 | One migration put off for its cost is run through the line, against an estimate written first | M2 | R8a, R46b, R129 | — |
 | R131 | A run refused before its item's change is built fails the deterministic tier, with the check named ([#484](https://github.com/mikev10/olympus/issues/484)) | M2 | R7, R15, R25 | — |
 | R132 | An invariant's registry entries run from more than one file, so no share is held to the longest ([#491](https://github.com/mikev10/olympus/issues/491)) | M2 | R78, R108 | — |
+| R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | — |
 
 ### R1 — Readiness
 
@@ -5359,6 +5360,10 @@ entries in more than one file, so the longest share is not as long as I5)
 join the M2 units after the publish: each is this repository's own CI, on
 no operator's path, and neither changes anything a run does; both added on
 2026-12-22 (D-A-BL-36).
+R133 (skills a person's own assistant session drives the CLI with, and the
+command that installs them) is built next: it changes nothing a run does,
+and it is what lets a person use the published package from the session
+they work in; added on 2026-12-24 (D-A-BL-39).
 Two open bugs that are not units come after the publish too: #424 (the
 weekly cap on paid runs is held by `/merge-unit`'s text alone, a tooling
 change) and #218 (the nightly review seat's record names no harness image,
@@ -8388,3 +8393,142 @@ the record says why it is not; the comment above the shares in `ci.yml`
 says how the files are shared out, and `CONTRIBUTING.md`'s count of the
 runners is true; every package change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test`,
 `pnpm conformance` and `pnpm test:tooling` pass.
+
+Placed on 2026-12-24 by an amendment the maintainer asked for (D-A-BL-39).
+A person using the published package keeps one terminal on the host and a
+second for `olympus-ai`, beside the coding assistant they work in. The
+commands stay as they are. This unit lets the person drive them from that
+assistant's session.
+
+**New unit:** R133.
+
+### R133 — Skills a person's own assistant session drives the CLI with
+
+Olympus 5 is used through two executables: `factory-host`, which a person
+starts and which holds the model key and the git token, and `olympus-ai`,
+which sends each command to it. A person who works in Claude Code or Codex
+switches to a terminal for every command and reads the answer there.
+
+The Agent Skills format is one directory with a `SKILL.md`. Claude Code
+reads skills from `.claude/skills`, and the format names `.agents/skills`
+for other tools. So one set of files can serve more than one assistant.
+
+These skills run in the person's own session, outside any run. They are
+never a seat's instructions: a run still loads no skill and no instruction
+file from the repository (R20, R23), and a change to such a file in the
+repository still waits for a person (R128).
+
+What the unit delivers:
+
+- **`olympus-ai skills install`.** It writes the skills the package ships
+  to the person's home directory, in the place each supported assistant
+  reads, and to no repository. It refuses to overwrite a skill it did not
+  write, names what it wrote, and a second run with the same version
+  changes nothing. The skills are files in the published package, so they
+  carry its version.
+- **`init --skills`.** Setup takes the flag and installs the skills in
+  the same command, so a person's first command does both. Without the
+  flag `init` installs none, and names `olympus-ai skills install` among
+  the next commands it prints. Nothing is installed by an npm install
+  script.
+- **Skills older than the package are named.** After an upgrade the skills
+  in the home directory are the old version's. A command that finds them
+  so says it on stderr, with the command that refreshes them, and goes on.
+- **One command a person types.** `olympus-ai init` and `olympus-ai host`
+  start the `factory-host` program with the arguments given, and return
+  its exit code. They are a way to start it and hold none of it: the CLI
+  still imports types from the API and no code, and starts the host as a
+  process of its own. `factory-host` stays, for a container, a service
+  or a script, and the guides name both, `olympus-ai` first.
+- **Four skills, each a use of the commands that exist:**
+  1. *Set up.* Runs `olympus-ai init` and `readiness --manifest`, and
+     reads back the ceiling and what holds the repository under it.
+  2. *Start a run.* Takes the person's intent, runs `create`, and shows
+     the worst-case cost `create` prints. It sends `--approve-cost` only
+     after the person has answered yes to that figure.
+  3. *What waits on me.* Shows each run stopped at a gate the policy holds
+     for a person, and with `draft` exactly what the gate asks them to
+     approve. It sends `approve` or `reject` only after the person has
+     answered, for that run, that gate and that draft hash.
+  4. *Why it stopped.* Reads `status`, `report` and `events` for a run
+     that was refused, parked or failed, and says what the runtime
+     recorded, quoting it.
+- **A skill never approves by its own judgment, and never reports a
+  verdict of its own.** Every statement about a run's state is the CLI's
+  output or a quotation of it. This is the spine's rule that the runtime
+  derives status and a model never reports it, applied to the person's
+  own assistant: the assistant is a reader of the record, not a source.
+- **The host is the person's to start.** Each skill first checks that the
+  host answers. Where it does not, the skill prints the command that
+  starts it and stops. No skill starts the host, reads `host.env`'s
+  secrets into the session, or asks for a key.
+- **Subagents read, and nothing more.** A skill may hand a long read to a
+  subagent: following `events`, or reading a failed run's report. Only the
+  main session sends `create`, `approve`, `reject` or `cancel`.
+- **What the CLI must print for a skill to read it.** Today only
+  `readiness` has `--json`, and no command lists runs. The unit adds what
+  the four skills need and no more: a way to list the runs waiting at a
+  person's gate, and output the skills can read without parsing prose.
+  Each addition goes in the command table, so it is documented where it
+  is accepted.
+- **Tested in Claude Code and in Codex.** For each of the two, an
+  assertion drives the real CLI in the pinned image with the skills
+  installed, and shows that the assistant lists them and that a skill
+  reaches the command it names. Other assistants that read the shared
+  location get the same files, and the guide says they are not tested.
+- **The guide.** `docs/guide/getting-started.md` and `docs/guide/runs.md`
+  say how to install the skills and what each does, beside the commands,
+  which stay the first thing documented.
+
+**Out of scope:** any skill, agent or instruction a run's own seats load;
+a skill that approves by rule or without the person's answer; starting the
+host, or installing it as a service; removing `factory-host`, or moving
+any of the host into the CLI; installing anything from an npm install
+script; installing skills when `init` was not given the flag; a plugin or
+marketplace listing;
+skills written into a repository; assistants beyond Claude Code and Codex;
+a skill for every command; and task templates or role packs, which are
+R16's and R127's.
+
+**Depends on:** R35, whose command table the new output is added to;
+R46a, which made the one package the skills ship in; R23 and R128, which
+keep a repository's skills out of a run and hold a change to them for a
+person; and R26, whose pinned Codex image the second assertion uses.
+
+**Why M2, and next:** it changes nothing a run does. It is the distance
+between a published package and one a person uses from where they work,
+and the maintainer asked for it to be built next, on 2026-12-24.
+
+**Checked first, before anything is built:** where Codex reads a person's
+own skills from, by running the pinned CLI, since `.agents/skills` in the
+home directory is the format's word and not yet this repository's
+observation; whether an approval sent from an assistant's session can be
+told apart in the record from one a person typed, and if it cannot,
+whether the record should say which, as a question for the maintainer
+before the third skill is written; that listing runs needs no route
+the API does not already authorise for the token `host.env` holds; how
+`olympus-ai` finds the `factory-host` program of its own install on each
+supported system, native Windows included, without a shell; and every
+place that spells `factory-host`, 51 files on `v2` at f53e3da0 by a
+search, so each is kept, or changed with its test.
+
+**Done when:** `olympus-ai skills install` writes the four skills to a
+scratch home directory, refuses a skill it did not write, and changes
+nothing on a second run; `init --skills` writes them and `init` without
+the flag writes none and prints the command; with skills of another
+version installed a command names them on stderr and still runs;
+`olympus-ai init` writes what `factory-host init` writes, byte for byte,
+and `olympus-ai host` serves the API, both from the packed install on
+Linux and on native Windows; an entry fails when the CLI imports code
+from the API; the published package's file list holds the skills,
+checked by the packed-install entry; with the host down each skill prints
+the start command and sends nothing; the second skill sends no
+`--approve-cost`, and the third no `approve`, in a session where the
+person has not answered, each shown by an assertion that fails when the
+question is removed from the skill; the two assistants' assertions pass
+under the paid label and each fails when the skills are not installed; a
+subagent the skills start holds no tool that sends a command, by the
+skill's own text and an assertion that reads it; the guides name the
+command and the four skills; every package change has a changeset; and
+`pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm conformance` and
+`pnpm test:tooling` pass.
