@@ -21,3 +21,4 @@ export * from './trigger/admission.js';
 export * from './driver/stub/driver.js';
 export * from './station/contracts.js';
 export * from './station/machine.js';
+export * from './bounds.js';

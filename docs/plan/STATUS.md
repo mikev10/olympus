@@ -48,7 +48,7 @@ node scripts/unit-status.ts
 | R8b | The observation plan | M2 | R8a, R19 | done |
 | R9 | Separation of duties across every seat | M2 | P6, P9, R17, R26 | done |
 | R10 | Trust ratchet | M2 | P12, P14, R22 | done |
-| R11 | Learning loop | M3 | R2, R7, R8a, P14, R13b, R20 | **open** |
+| R11 | Learning loop | M3 | R2, R7, R8a, P14, R13b, R20 | done |
 | R12 | Telemetry export (OpenTelemetry) | M2 | P9, P13, P14, R2 | done |
 | R13a | Nightly checks without a model | M2 | P14, R2, R17, R22 | done |
 | R13b | Nightly reviewers | M2 | R13a, R9 | done |
