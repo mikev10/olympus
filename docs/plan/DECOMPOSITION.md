@@ -5280,10 +5280,11 @@ table says so.
    R128 (a change that plants a file an agent or an editor runs on opening
    the repository is not pointed out to the person who approves it; added on
    2026-12-21, D-A-BL-35). R128 was to merge before `5.0.0`'s version pull
-   request; `5.0.0` was published without it on 2026-12-22. It is now the
-   next unit merged, and `5.0.1` is made from `v2` once it is, in a version
-   pull request of its own (D-A-BL-37). It is published by the same workflow
-   once the maintainer has used it on a real repository (D-A-PB-02).
+   request; `5.0.0` was published without it on 2026-12-22, and it merged
+   the next day. `5.0.1` was made to carry it (D-A-BL-37) and was never
+   tagged: the next version is `5.1.0`, which carries R128, R92 and R51
+   (D-A-BL-38). It is published by the same workflow once the maintainer
+   has used it on a real repository (D-A-PB-02).
 
 **R84 is the next unit started** (set on 2026-12-06, D-A-BL-09). R45
 merged on 2026-12-06 and installs workspaces with pnpm 10; this repository's
@@ -5305,6 +5306,12 @@ arm's held-out results. R70 stays in the list after the publish, which
 orders and does not hold back: it can start whenever the maintainer sets
 its cap.
 
+**R88 is taken after R133, before the other units after the publish** (set
+on 2026-12-24, D-A-BL-38; R133 is built next, D-A-BL-39). The first
+repository the maintainer chose to use the published product on is a
+Next.js application with Prisma and Google Fonts, and the line refused it
+at L0 until the repository itself was changed. R88's dependencies are done. It holds back neither `5.1.0` nor any other unit.
+
 **After the publish:** R61 (one repository map per base commit: a cost
 saving, measured by R59's report), R70 and R71 (the benchmark's critic arm,
 and a result bound to its run: maintainer tooling, on no operator's path),
@@ -5315,7 +5322,8 @@ merged), R81 (the registry's reports: this repository's own CI, on no
 operator's path; added on 2026-11-28, D-A-BL-01), R86 (the paid benchmark
 run: this repository's own CI, started only by the maintainer's label; added
 on 2026-12-06, D-A-BL-11), R88 (hosts a build may reach: the scan names the
-refused host today, and the grant is new; added on 2026-12-07, D-A-BL-16),
+refused host today, and the grant is new; added on 2026-12-07, D-A-BL-16,
+and taken after R133 since D-A-BL-38),
 R89 (a file where a dependency tree belongs: it fails closed today; added
 on 2026-12-07, D-A-BL-16), R92 (the identity the runtime's commits carry: a
 preview host's convenience, with a workaround in the README; added on
@@ -5769,7 +5777,15 @@ the browser); a default list of well-known hosts.
 **Why M2, and after the publish:** since R43 the report says which host
 was refused, so an operator sees a true L0 with its reason. Letting a
 repository's own code reach the network is a new grant with its own risks,
-and it is not hurried in before the publish.
+and it is not hurried in before the publish. It is taken after R133
+(D-A-BL-38).
+
+**Seen on a real repository** (2026-12-24, D-A-BL-38), for the start to
+check on its fixture: with the fonts made local, a build script that ran
+`prisma generate` still failed, because Prisma 7 asks `binaries.prisma.sh`
+for its schema engine even to generate a client. It passed offline once
+`PRISMA_SCHEMA_ENGINE_BINARY` named an existing file. So one way to run a
+generation step needs no grant, and the fonts do.
 
 ### R89 — The install refuses a file where a dependency tree belongs
 
