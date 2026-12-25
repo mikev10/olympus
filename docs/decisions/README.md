@@ -131,6 +131,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R70.md](R70.md) | A-R70-01: what R70 builds, and what proves it done |
 | [R71.md](R71.md) | A-R71-01: what R71 builds, and what proves it done |
 | [R73.md](R73.md) | A-R73-01: what R73 builds, and what proves it done |
+| [R75.md](R75.md) | A-R75-01: what R75 builds, and what proves it done |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
 | [R79.md](R79.md) | A-R79-01: what R79 builds, and what proves it done |

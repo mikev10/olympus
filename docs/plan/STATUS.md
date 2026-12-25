@@ -115,7 +115,7 @@ node scripts/unit-status.ts
 | R72 | The Codex driver's tiers, chosen by the benchmark | M2 | P13, R7, R14, R26, R70 | **open** |
 | R73 | Review depth set by policy risk class | M3 | P3, P14, R14, R31 | **open** |
 | R74 | A run can start from a spec a person already approved | M3 | R11, R19 | **open** |
-| R75 | A spec for a UI change carries a mockup | M3 | R3, R19 | **open** |
+| R75 | A spec for a UI change carries a mockup | M3 | R3, R19, R55 | **open** |
 | R76 | The line runs behavioral scenarios from the locked manifest | M3 | P6, P11, R3 | **open** |
 | R77 | Test runs are deterministic and leave nothing behind | M2 | P1, P2, R53 | done |
 | R78 | The registry shards across runners, and the paid suites run side by side | M2 | F3, P5, R26, I1a | done |
