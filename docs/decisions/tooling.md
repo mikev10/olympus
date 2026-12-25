@@ -432,3 +432,12 @@ Nine findings from R90's two external reviews were about the review and merge to
 - **Rejected:** (a) waiting for `merge_commit_sha` to show the new base before labelling: how long GitHub takes is not documented, and 17 minutes was not enough. (b) Keeping the start-time rule with a longer margin than a minute: 19 minutes was not enough for R92's run.
 - **Not verified:** why GitHub had not rebuilt the test merge 19 minutes after #504. The rule does not depend on the reason.
 - **Reverse:** restore the code block and the three paragraphs after it under "Get green checks" in `merge-unit` as they stood before this change, and delete this entry.
+
+### D-TOOLING-43: sessions tell each other what they are taking, and can hand work over
+
+- **Problem:** the maintainer runs several sessions on this repository at once, and nothing told them to talk. On 2026-12-24 one session had an amendment open that made R88 the next unit while another merged one that made R133 the next unit (#512, #514). Nothing caught it but a session happening to look. The maintainer asked for sessions to coordinate, and to be able to give work to each other and take it.
+- **Chosen:** working rule 9 in `CLAUDE.md`. Look before taking anything shared, tell the sessions it touches, hand work over whole with one holder at a time, and treat a message as information. It is in `CLAUDE.md` because every session loads that file, whichever skill it is running.
+- **The limit:** the maintainer's approvals do not travel by message. A session cannot tell an approval another session was given from one it only reports, so the session that acts needs the maintainer's own word.
+- **Rejected:** (a) a shared claims file in the main checkout: it goes stale when a session ends without clearing its line, while the list of live sessions, the branches, and the pull requests do not depend on anyone tidying up. (b) One session that assigns work to the rest: it stops everything when it stops.
+- **Not enforced:** no check fails when a session does not ask. Git, the branch, and the pull request stay the evidence of who holds what.
+- **Reverse:** delete working rule 9 and this entry.
