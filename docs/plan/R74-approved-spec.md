@@ -27,7 +27,9 @@ nightly agent and checked against the code on `v2` at 7ac5f67 on
 2026-12-25. The `DECOMPOSITION.md` entry is binding where this spec is
 silent. Three choices this spec makes are the maintainer's to confirm, and
 the unit does not start before they are ("Decisions the maintainer
-confirms").
+confirms"). Corrected the same day, once R75's spec had merged (#506) and
+`v2` was merged in: the seventh check and the out-of-scope list now say
+what happens to a draft that holds a mockup part.
 
 ---
 
@@ -63,6 +65,7 @@ Line numbers are as on `v2` at 7ac5f67.
 | The test drafter is given the locked spec alone, and the planner the locked spec and the base | `core/src/station/contracts.ts:233-234` | a carried spec reaches the later stations as any locked spec does |
 | R11 left this out by name, and built nothing that enters a prompt | `docs/plan/R11-learning.md:248-251`; `docs/decisions/R11.md:275-278` | the dependency on R11 is met, and the second option has no machinery to stand on |
 | R5b admits a child with a spec from a goal's lock, as a source of its own | `docs/plan/R5b-goals.md:133-138`, `:179-180` | the same field gains a second new source; whichever unit lands second adds its beside the first's |
+| R75's spec has a run that asks for one draft a mockup part as a fifth file of its spec draft, locked with the spec and given to the builder alone; a run with a supplied spec cannot ask for one | `docs/plan/R75-spec-mockup.md:124-135`, `:143`, `:237-262` | once R75 is built an approved draft may hold a file that a run which drafts nothing has no place for (the seventh check below) |
 | The Vault's types and the conformance package are gate paths | `.github/protected-paths.txt:32-33` | the unit's pull request carries the `gate-change` label |
 | The keys of the paid suites' reports are hashes over a package and what it depends on | `.github/workflows/ci.yml:233`, `:389`, `:544`; `scripts/driver-report-key.ts:1-11` | a change under `api` moves them, so the merge needs the maintainer's paid run |
 | The guides say how a spec is named or drafted | `docs/guide/runs.md:114-119`; `docs/guide/getting-started.md:297-298` | the new flag is described beside them, in the same pull request |
@@ -138,7 +141,10 @@ seven are read from the Vault alone and come before a base is taken.
    the hash over them is the draft's. Anything else is refused as a store
    that does not hold what the lock names (I5).
 7. Each part parses as a supplied spec's part does. It holds the spec,
-   its security part, its run requirements and its questions.
+   its security part, its run requirements and its questions, and no
+   other file. A draft that holds another is refused, naming the file,
+   as one with a mockup part will be once R75 is built: a file a person
+   approved with the spec is not left behind without a word.
 8. Neither the workspace nor the base commit holds `.drafts/<run id>` for
    the new run.
 9. The run requirements agree with the new base (decision 2): the three
@@ -269,6 +275,10 @@ To choose otherwise, change the line here before merging.
 - Changing a carried spec. A spec with one byte changed is a supplied
   spec or a new draft.
 - A bug-fix run, as the earlier run or the new one.
+- A spec whose approved draft holds a mockup part (R75). It is refused
+  by name. Whether a carried spec brings its mockup, and which seat is
+  given it, is decided by amendment when the second of the two units is
+  built.
 - A spec from another host's Vault, from an exported file, or from a
   goal's lock (R5b).
 - Finding the earlier run for the person: matching an intent to a past
@@ -288,7 +298,7 @@ the filesystem Vault and stub drivers, as R19's entries do.
 |---|---|
 | `I3.carried-spec-is-the-approved-bytes` | run B, naming run A, is admitted with the bytes A's lock names, file for file, at B's own draft paths; they are locked at `spec` before `test-design` begins; a file of A's base changed after A's lock reaches B nowhere |
 | `I3.carried-spec-seats-no-drafter` | B makes no spec drafter and no spec critic call and records no attempt at `spec`; its approved figure is that of the same request with a supplied spec; an intent beside it is refused |
-| `I5.carried-spec-needs-a-person-approved-lock` | each of these is refused before a base is taken, naming the reason, and leaves no record of B: an unknown run, B itself, a run whose spec was supplied, a run that carried its own, a bug-fix run, a run with no `spec` lock, and a lock the policy approved |
+| `I5.carried-spec-needs-a-person-approved-lock` | each of these is refused before a base is taken, naming the reason, and leaves no record of B: an unknown run, B itself, a run whose spec was supplied, a run that carried its own, a bug-fix run, a run with no `spec` lock, a lock the policy approved, and a run whose approved draft holds a fifth file |
 | `I5.carried-spec-is-held-to-the-lock` | a store in which one file of A's draft record no longer hashes to its entry, and one in which the record lists a file the lock does not, are each refused |
 | `I5.carried-spec-refused-over-a-moved-stack` | over a base whose derived test directory differs from the carried run requirements, B is refused naming the field; over one that derives the same facts it is admitted |
 | `I4.carried-spec-exit-is-the-policys-cell` | under a policy whose `spec` cell is `human-required`, B stops at the `spec` exit as `approval-required` with A's spent grant in A's state and none in B's; under `auto` it passes; neither records `draft-floor-applied` |

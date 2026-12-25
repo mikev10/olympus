@@ -673,7 +673,7 @@ order between them is settled before any of them is picked up.
 | R72 | The Codex driver's tiers, chosen by the benchmark ([#236](https://github.com/mikev10/olympus/issues/236)) | M2 | P13, R7, R14, R26, R70 | — |
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14, R31 | `docs/plan/R73-review-depth.md` |
 | R74 | A run can start from a spec a person already approved ([#182](https://github.com/mikev10/olympus/issues/182)) (opens with a contract amendment) | M3 | R11, R19, R60, R63 | `docs/plan/R74-approved-spec.md` |
-| R75 | A spec for a UI change carries a mockup ([#191](https://github.com/mikev10/olympus/issues/191)) | M3 | R3, R19 | — |
+| R75 | A spec for a UI change carries a mockup ([#191](https://github.com/mikev10/olympus/issues/191)) (opens with a contract amendment) | M3 | R3, R19, R55 | `docs/plan/R75-spec-mockup.md` |
 | R76 | The line runs behavioral scenarios from the locked manifest ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | P6, P11, R3 | — |
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
 | R78 | The registry shards across runners, and the paid suites run side by side ([#268](https://github.com/mikev10/olympus/issues/268), [#267](https://github.com/mikev10/olympus/issues/267)) | M2 | F3, P5, R26, I1a | — |
@@ -4745,6 +4745,22 @@ build is judged against is locked before Build, and no agent can write it.
 
 ### R75 — A spec for a UI change carries a mockup
 
+**Spec:** `docs/plan/R75-spec-mockup.md` (A-R75-01, drafted on 2026-12-23),
+which holds what the code holds, the deliverables, the contract amendments,
+the tests that prove them, the out-of-scope list and the done-when. Read
+against the code as it stood on that date, the spec has a person ask for a
+mockup when they start a run that drafts its spec. The drafter then owes
+one more file, the layout as data in a closed shape, and the runtime draws
+the picture itself, so no markup a model wrote is parsed here or opened by
+a person. The part is a file of the draft: hashed with it, read by the
+spec critic, approved by the hash and locked with the spec. It is no part
+of what a `locked-spec` grant reads, and no check reads it. Five choices
+are the maintainer's, and the spec lists them with a recommendation each:
+what a mockup is made of, who says a run owes one, whether the builder is
+given the approved mockup, whether asking holds the `spec` exit for a
+person, and whether the shipped role and rubric change. The spec adds R55
+to this unit's dependencies, for the draft view it extends.
+
 Issue [#191](https://github.com/mikev10/olympus/issues/191). The spec gate is the last point where a person shapes what
 gets built, and for a UI change it approves layout from text alone.
 
@@ -4752,6 +4768,10 @@ gets built, and for a UI change it approves layout from text alone.
   mockup with no scripts and no network access, beside the spec.
 - The mockup is an illustration for the person at the gate. It is not an
   acceptance criterion and no check reads it.
+
+**Opens with a contract amendment** to the admission record (the spec's
+A-R75-02), and to the context grants if the maintainer confirms the spec's
+third decision as recommended (A-R75-03).
 
 **Why M3:** it belongs with R3, which gives the line a browser to judge a
 UI by.
