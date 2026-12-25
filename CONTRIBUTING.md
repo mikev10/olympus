@@ -243,6 +243,10 @@ fails otherwise). CI gives the entry files to several
 runners and evaluates in one last job, so a new entry needs no workflow
 change, and a new file under `test/registry/` must be added to a runner's
 list in `.github/workflows/ci.yml` or the registry job refuses its entries.
+An invariant too long for one runner runs from several part files, as I5
+runs from four (`test/registry/I5.part-<n>.test.ts`): `ENTRY_PARTS` in
+`packages/conformance/src/kit/reconcile.ts` says how many, and an entry's
+part is computed from its id, so a new entry needs no choice of file.
 In CI a report also counts only on GitHub's records of the job that handed
 it over and the job that ran the step writing it: each job that hands over a
 report writes an annotation naming its SHA-256, the registry job reads those
