@@ -19,6 +19,7 @@
  * field this one needs is a refusal, never a reason to accept the assertion on
  * weaker evidence.
  */
+import { createHash } from 'node:crypto';
 import {
   RUN_REPORT_PATH,
   RUN_REPORT_VERSION,
@@ -32,7 +33,7 @@ import {
   type ShardReport,
 } from './run-report.js';
 import type { ProvenanceRefusal, ProvenanceVerdict } from './provenance.js';
-import type { ExternalAssertion, LocalAssertion } from './types.js';
+import { INVARIANT_IDS, type ExternalAssertion, type InvariantId, type LocalAssertion } from './types.js';
 import { conformanceRoot, workspacePackages, type WorkspacePackage } from './workspace.js';
 
 /**
@@ -208,15 +209,44 @@ export function reconcileExternalAssertion(
 }
 
 /**
+ * The invariants whose entries run from more than one file, and how many
+ * (R132). One file runs its whole invariant, and one share is then as long
+ * as that file; I5's grew past every other share's time several times over.
+ * Changing a count moves entries between that invariant's files and nothing
+ * else, and the workflow must then give every one of its files to a share.
+ */
+export const ENTRY_PARTS: Readonly<Partial<Record<InvariantId, number>>> = { I5: 4 };
+
+/** An entry's part of its invariant, from 1: the first four bytes of its id's SHA-256, modulo the count. */
+function partOf(id: string, parts: number): number {
+  return 1 + (createHash('sha256').update(id).digest().readUInt32BE(0) % parts);
+}
+
+function partFile(invariant: InvariantId, part: number): string {
+  return `test/registry/${invariant}.part-${String(part)}.test.ts`;
+}
+
+/**
  * The entry file that runs a local entry, relative to the conformance
- * package: an invariant's entries run in its own file, and every capability
- * claim's in the claims file (`test/registry/entries.ts`). The evaluation
- * holds every entry id to its owner's prefix, so the id names the file. A
- * file laid out otherwise leaves its entries refused, not counted.
+ * package: an invariant's entries run in its own file, or in one of its
+ * parts' files where `ENTRY_PARTS` splits it, and every capability claim's
+ * in the claims file (`test/registry/entries.ts`). The evaluation holds
+ * every entry id to its owner's prefix, so the id alone names the file, and
+ * no report can choose it. A file laid out otherwise leaves its entries
+ * refused, not counted.
  */
 export function entryFileOf(id: string): string {
-  const invariant = /^(I(?:10|[1-9]))\./.exec(id)?.[1];
-  return `test/registry/${invariant ?? 'claims'}.test.ts`;
+  const invariant = INVARIANT_IDS.find((i) => id.startsWith(`${i}.`));
+  if (invariant === undefined) return 'test/registry/claims.test.ts';
+  const parts = ENTRY_PARTS[invariant];
+  return parts === undefined ? `test/registry/${invariant}.test.ts` : partFile(invariant, partOf(id, parts));
+}
+
+/** Every file that runs an invariant's entries, in part order. */
+export function entryFilesOf(invariant: InvariantId): readonly string[] {
+  const parts = ENTRY_PARTS[invariant];
+  if (parts === undefined) return [`test/registry/${invariant}.test.ts`];
+  return Array.from({ length: parts }, (_, i) => partFile(invariant, i + 1));
 }
 
 /** The package whose entry files write shard reports. */
@@ -277,6 +307,18 @@ export function localReconciler(options: LocalReconcileOptions = {}): (assertion
       );
     }
     const carrying = carriers.get(assertion.id) ?? [];
+    // One entry, one report, whatever files the reports name (R132): an entry
+    // two files of its invariant both report is run twice, not relabelled
+    // once, and the refusal names every copy. Counting the copies trusts
+    // nothing a report says but the id it carries.
+    const [only, second] = carrying;
+    if (second !== undefined) {
+      return refuse(
+        'id-ran-twice',
+        `${assertion.id}: carried ${String(carrying.length)} times (${carrying.map((c) => `${c.shard.name} ${c.test.module}`).join(', ')}); `
+          + 'an entry runs in exactly one shard, so one copy cannot vouch for another',
+      );
+    }
     // Before anything else a report says about the entry. Which file runs an
     // entry is the registry's to say, not the report's: a report naming
     // another file for it has relabelled one shard's entry as its own.
@@ -302,19 +344,11 @@ export function localReconciler(options: LocalReconcileOptions = {}): (assertion
         }; a shard vouches only for the files its job ran`,
       );
     }
-    const [only, second] = carrying;
     if (only === undefined) {
       return refuse(
         'id-not-run',
         `${assertion.id}: ${String(reports.length)} shard report(s) (${reports.map((r) => r.name).join(', ')}) and none carried this entry. `
           + 'A shard that did not run, or a file no shard was given, ran nothing',
-      );
-    }
-    if (second !== undefined) {
-      return refuse(
-        'id-ran-twice',
-        `${assertion.id}: carried ${String(carrying.length)} times (${carrying.map((c) => `${c.shard.name} ${c.test.module}`).join(', ')}); `
-          + 'an entry runs in exactly one shard, so one copy cannot vouch for another',
       );
     }
     const { shard, test } = only;

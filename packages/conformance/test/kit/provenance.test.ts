@@ -6,6 +6,7 @@
  * rests on.
  */
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,7 +38,7 @@ import {
   shardProducer,
   verifyProvenance,
 } from '../../src/kit/provenance.js';
-import { entryFileOf, localReconciler, reconcileExternalAssertion } from '../../src/kit/reconcile.js';
+import { ENTRY_PARTS, entryFileOf, entryFilesOf, localReconciler, reconcileExternalAssertion } from '../../src/kit/reconcile.js';
 import { evaluateRegistry, formatReport } from '../../src/kit/registry.js';
 import {
   RUN_REPORT_VERSION,
@@ -186,6 +187,68 @@ describe('a shard vouches only for the files its job was given', () => {
   });
 });
 
+describe('an invariant whose entries run from more than one file (R132)', () => {
+  const PARTS = ENTRY_PARTS.I5 ?? 0;
+  /** The part the entry's id falls in, computed here without the kit's function. */
+  const partOf = (id: string): number => 1 + (createHash('sha256').update(id).digest().readUInt32BE(0) % PARTS);
+  /** An I5 id whose entry runs from the given part's file. */
+  const idInPart = (part: number, stem: string): string => {
+    for (let k = 0; k < 1000; k++) if (partOf(`I5.${stem}-${String(k)}`) === part) return `I5.${stem}-${String(k)}`;
+    throw new Error(`no I5 id falls in part ${String(part)}`);
+  };
+  const file = (part: number): string => `test/registry/I5.part-${String(part)}.test.ts`;
+  const one = idInPart(1, 'own');
+  const two = idInPart(2, 'other');
+  const entryOf = (id: string): LocalAssertion => runtime({ id: id as `I5.${string}`, title: 'holds', run: noop });
+  const carrying = (id: string, module: string): ReportedTest => ({ id, name: `I5 > [${id}] holds`, state: 'passed', module });
+  const PARTED: ReadonlyMap<string, readonly string[]> = new Map([
+    ['shard-1', [file(1)]],
+    ['shard-2', [file(2)]],
+  ]);
+  const reconcile = (shards: readonly ShardReport[], id: string, assignment: ReadonlyMap<string, readonly string[]> | undefined = PARTED) =>
+    localReconciler({ reports: shards, treeHash: TREE, ...(assignment === undefined ? {} : { assignment }) })(entryOf(id));
+
+  test('I5 is split, and an entry\'s file is its part\'s, computed from its id alone', () => {
+    expect(PARTS).toBeGreaterThanOrEqual(2);
+    expect(entryFilesOf('I5')).toEqual(Array.from({ length: PARTS }, (_, i) => file(i + 1)));
+    for (const id of [one, two, 'I5.x', 'I5.release-carries-the-locked-tree']) expect(entryFileOf(id)).toBe(file(partOf(id)));
+    expect(entryFilesOf('I4')).toEqual(['test/registry/I4.test.ts']);
+  });
+
+  test('an entry from the shard\'s own part is counted', () => {
+    expect(reconcile([{ name: 'shard-1', report: report([carrying(one, file(1))]) }], one)).toMatchObject({ ok: true, ranIn: `shard-1 ${file(1)}` });
+  });
+
+  test('another part\'s entry, named from either file, is refused as outside the shard', () => {
+    expect(reconcile([{ name: 'shard-1', report: report([carrying(two, file(1))]) }], two)).toEqual({
+      ok: false,
+      refusal: 'entry-outside-shard',
+      detail: `${two}: shard shard-1 reported it from ${file(1)}, and only ${file(2)} runs it; a shard vouches only for the entries of the files its job ran`,
+    });
+    expect(reconcile([{ name: 'shard-1', report: report([carrying(two, file(2))]) }], two)).toMatchObject({
+      ok: false,
+      refusal: 'entry-outside-shard',
+      detail: containing('which the workflow gives to shard shard-2'),
+    });
+  });
+
+  test('with no assignment too, another part\'s file does not run the entry', () => {
+    expect(reconcile([{ name: 'local', report: report([carrying(two, file(1))]) }], two, undefined)).toMatchObject({ ok: false, refusal: 'entry-outside-shard' });
+  });
+
+  test('an entry two files report is refused as run twice, naming both', () => {
+    const verdict = reconcile([
+      { name: 'shard-2', report: report([carrying(two, file(2))]) },
+      { name: 'shard-1', report: report([carrying(two, file(1))]) },
+    ], two);
+    expect(verdict).toEqual({
+      ok: false,
+      refusal: 'id-ran-twice',
+      detail: `${two}: carried 2 times (shard-2 ${file(2)}, shard-1 ${file(1)}); an entry runs in exactly one shard, so one copy cannot vouch for another`,
+    });
+  });
+});
+
 describe('verifyProvenance', () => {
   const verify = (r: JobRecords | undefined, producedBy = { runId: RUN, runAttempt: 1 }, sha = SHA) => verifyProvenance(r, SHARD_4, producedBy, sha, 'the report');
 
@@ -300,21 +363,23 @@ describe('the CI evaluation, end to end over files on disk', () => {
     return readShardReports(dir);
   }
   const workflow = readWorkflow(workspaceRoot());
-  const shard1 = shardProducer('shard-1');
+  // The shard the workflow as it stands gives I4's file, so a repacking of the shares moves this with it.
+  const i4Shard = [...shardAssignment(workflow).shards].find(([, files]) => files.includes('test/registry/I4.test.ts'))?.[0] ?? 'none';
+  const shard1 = shardProducer(i4Shard);
 
   test('a shard report whose bytes match its job\'s record is counted; one changed after it is refused', () => {
-    const reports = onDisk({ 'shard-1': report([passing('I4.something', 'test/registry/I4.test.ts', 'I4')]) });
+    const reports = onDisk({ [i4Shard]: report([passing('I4.something', 'test/registry/I4.test.ts', 'I4')]) });
     const [read] = reports;
     if (read?.file === undefined) throw new Error('read from a file');
     const sha = sha256File(read.file);
     const ci = ciEvidence(records([run(RUN, [producing(shard1, sha)])]), workflow);
-    expect(localReconciler({ reports, treeHash: TREE, ...ci.local })(I4_ENTRY)).toMatchObject({ ok: true, restsOn: containing("job 'registry entries (shard-1)'") });
+    expect(localReconciler({ reports, treeHash: TREE, ...ci.local })(I4_ENTRY)).toMatchObject({ ok: true, restsOn: containing(`job 'registry entries (${i4Shard})'`) });
     writeFileSync(read.file, `${readFileSync(read.file, 'utf8')} `);
     expect(localReconciler({ reports, treeHash: TREE, ...ci.local })(I4_ENTRY)).toMatchObject({ ok: false, refusal: 'hand-over-unbound' });
   });
 
   test('with no records file every report is refused', () => {
-    const reports = onDisk({ 'shard-1': report([passing('I4.something', 'test/registry/I4.test.ts', 'I4')]) });
+    const reports = onDisk({ [i4Shard]: report([passing('I4.something', 'test/registry/I4.test.ts', 'I4')]) });
     const ci = ciEvidence(undefined, workflow);
     expect(localReconciler({ reports, treeHash: TREE, ...ci.local })(I4_ENTRY)).toMatchObject({ ok: false, refusal: 'records-missing' });
   });
