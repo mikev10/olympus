@@ -43,6 +43,12 @@ A pull request is **busy**, and this skill does not touch it, when any holds:
   last 30 minutes (`gh pr view <n> --json commits`, newest `committedDate`).
 - `.claude/handoff/current.md` in the main checkout names its unit as the one
   in progress.
+- It is a draft on a `unit/*` or `amend/*` branch: the draft is somebody's
+  claim (`docs/plan/WORKFLOW.md`, "Working in parallel"). Where its last push
+  is more than seven days old, list it under **yours** instead, with the
+  question whether to release it. Where it carries an unanswered
+  `Overnight unit run stopped` comment, list it under **yours** with that
+  question. Never close a draft or work on it unasked.
 
 None of these proves a session is open; together they are what can be read
 from here. List the busy ones with the reason, so the maintainer can say one
