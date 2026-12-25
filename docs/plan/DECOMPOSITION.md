@@ -5285,11 +5285,11 @@ arm's held-out results. R70 stays in the list after the publish, which
 orders and does not hold back: it can start whenever the maintainer sets
 its cap.
 
-**R88 is taken first of the units after the publish** (set on 2026-12-24,
-D-A-BL-38). The first repository the maintainer chose to use the published
-product on is a Next.js application with Prisma and Google Fonts, and the
-line refused it at L0 until the repository itself was changed. R88's
-dependencies are done. It holds back neither `5.1.0` nor any other unit.
+**R88 is taken after R133, before the other units after the publish** (set
+on 2026-12-24, D-A-BL-38; R133 is built next, D-A-BL-39). The first
+repository the maintainer chose to use the published product on is a
+Next.js application with Prisma and Google Fonts, and the line refused it
+at L0 until the repository itself was changed. R88's dependencies are done. It holds back neither `5.1.0` nor any other unit.
 
 **After the publish:** R61 (one repository map per base commit: a cost
 saving, measured by R59's report), R70 and R71 (the benchmark's critic arm,
@@ -5302,7 +5302,7 @@ operator's path; added on 2026-11-28, D-A-BL-01), R86 (the paid benchmark
 run: this repository's own CI, started only by the maintainer's label; added
 on 2026-12-06, D-A-BL-11), R88 (hosts a build may reach: the scan names the
 refused host today, and the grant is new; added on 2026-12-07, D-A-BL-16,
-and taken first since D-A-BL-38),
+and taken after R133 since D-A-BL-38),
 R89 (a file where a dependency tree belongs: it fails closed today; added
 on 2026-12-07, D-A-BL-16), R92 (the identity the runtime's commits carry: a
 preview host's convenience, with a workaround in the README; added on
@@ -5756,8 +5756,8 @@ the browser); a default list of well-known hosts.
 **Why M2, and after the publish:** since R43 the report says which host
 was refused, so an operator sees a true L0 with its reason. Letting a
 repository's own code reach the network is a new grant with its own risks,
-and it is not hurried in before the publish. It is the first unit taken
-after it (D-A-BL-38).
+and it is not hurried in before the publish. It is taken after R133
+(D-A-BL-38).
 
 **Seen on a real repository** (2026-12-24, D-A-BL-38), for the start to
 check on its fixture: with the fonts made local, a build script that ran

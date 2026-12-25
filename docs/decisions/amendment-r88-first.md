@@ -1,4 +1,4 @@
-# Amendment: R88 is taken first after the publish, and the next version is `5.1.0`
+# Amendment: R88 is taken after R133, and the next version is `5.1.0`
 
 ### D-A-BL-38: a common kind of application is refused, so R88 moves up
 
@@ -18,13 +18,17 @@ Recorded on 2026-12-24, on the maintainer's word.
   step but the install `DENY_ALL`, and the policy has `installRegistries` and
   no field for a build. R43 and R34, which R88 depends on, are done.
 - **Decided.**
-  1. R88 is the first unit taken after the publish. Its scope, milestone and
-     dependencies are as they were; what was seen about `prisma generate` is
-     added to its section as something to check at the start.
+  1. R88 is taken after R133, which D-A-BL-39 builds next, and before the
+     other units after the publish. Its scope, milestone and dependencies
+     are as they were; what was seen about `prisma generate` is added to its
+     section as something to check at the start.
   2. The next version is `5.1.0`. `5.0.1`'s version pull request (#505) merged
      and was never tagged, and R92 and R51 have merged since, each with a
      minor changeset. D-A-BL-37's order is done: R128 merged first.
 - **Rejected.**
+  - *R88 before R133.* The maintainer asked for R133 next. The repository
+    that showed the gap has a change of its own that passes the scan, and
+    R133 makes the product easier to use there.
   - *Holding `5.1.0` for R88.* The maintainer's repository can be used now,
     and what that use finds is wanted sooner than the grant is.
   - *Granting the two hosts by default.* A capability not granted in policy
