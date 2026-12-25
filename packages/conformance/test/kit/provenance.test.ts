@@ -205,8 +205,8 @@ describe('an invariant whose entries run from more than one file (R132)', () => 
     ['shard-1', [file(1)]],
     ['shard-2', [file(2)]],
   ]);
-  const reconcile = (shards: readonly ShardReport[], id: string, assignment: ReadonlyMap<string, readonly string[]> | undefined = PARTED) =>
-    localReconciler({ reports: shards, treeHash: TREE, ...(assignment === undefined ? {} : { assignment }) })(entryOf(id));
+  const reconcile = (shards: readonly ShardReport[], id: string, assignment: ReadonlyMap<string, readonly string[]> | 'none' = PARTED) =>
+    localReconciler({ reports: shards, treeHash: TREE, ...(assignment === 'none' ? {} : { assignment }) })(entryOf(id));
 
   test('I5 is split, and an entry\'s file is its part\'s, computed from its id alone', () => {
     expect(PARTS).toBeGreaterThanOrEqual(2);
@@ -233,7 +233,7 @@ describe('an invariant whose entries run from more than one file (R132)', () => 
   });
 
   test('with no assignment too, another part\'s file does not run the entry', () => {
-    expect(reconcile([{ name: 'local', report: report([carrying(two, file(1))]) }], two, undefined)).toMatchObject({ ok: false, refusal: 'entry-outside-shard' });
+    expect(reconcile([{ name: 'local', report: report([carrying(two, file(1))]) }], two, 'none')).toMatchObject({ ok: false, refusal: 'entry-outside-shard' });
   });
 
   test('an entry two files report is refused as run twice, naming both', () => {
