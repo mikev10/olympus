@@ -66,6 +66,7 @@ import { R51_GO_DOCKER_I5 } from './go-docker.js';
 import { R25_ASSERTIONS } from './property.js';
 import { R28_ASSERTIONS } from './findings.js';
 import { R8A_I5 } from './observe.js';
+import { R11_I5 } from './learning.js';
 import { R8B_I5 } from './observe-plan.js';
 import { R30_I5, R111_I5 } from './deploy-signals.js';
 import { R8A_REVIEW_I5 } from './observe-review.js';
@@ -191,6 +192,7 @@ export const I5: InvariantEntry = {
     ...R120_I5,
     ...R40_I5,
     ...R8A_I5,
+    ...R11_I5,
     ...R8B_I5,
     ...R30_I5,
     ...R111_I5,

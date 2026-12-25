@@ -191,6 +191,7 @@ describe('deriveOutcomes', () => {
     const o = deriveOutcomes([run('a', { tasks: [task('a', ['passed']), task('b', ['failed', 'passed']), task('r', ['passed'], { station: 'review' })] })]);
     expect(o.throughput.firstPassYieldByStation.build).toMatchObject({ count: 1, sample: 2 });
     expect(o.throughput.rolledYield).toBeCloseTo(0.5, 9);
+    expect(o.throughput.rolledYieldStations).toEqual(['build']);
     expect(o.throughput.iterationsToGreen).toEqual({ kind: 'distribution', sample: 3, median: 1, p90: 2 });
   });
 

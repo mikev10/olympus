@@ -1,0 +1,164 @@
+The code under review is in the file
+`2026-12-22-R11-learning-loop-review-bundle.txt` (SHA-256 60553ddb7a532db27d9139e1b1b31d2e629c6068fbf07c64b4e69b494c91759a) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the learning loop of a TypeScript project: a scheduled job
+that reads the runtime's own records and proposes changes to its policy for a
+person to make. You have the source and nothing else — no design documents, no
+author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries work through a fixed line of stations
+(spec, plan, build, verify, review, integrate and so on), using model-driven
+agents whose roles hold grants written in a policy file: stations they may act
+at, hosts they may reach, whether they may escalate to a larger model. The
+runtime records every admission, model call, connection verdict and refusal in
+a write-once store called the Vault. This change adds a scheduled job,
+`learn-proposals`, that reads the Vault over a window and writes one record
+holding proposals for a person: remove a grant that no run in the window used,
+or look at a denial that recurs on work that failed. No model is called. A
+person applies a proposal by editing the policy file; the next firing derives
+what became of it. A person may also dismiss a proposal, once, with a cause
+from a closed set. The proposals are read through an HTTP API and a CLI.
+
+The bundle holds this change alone. What merged before its base is not in it,
+and nothing else rides in the range.
+
+It must hold against a capable, motivated party trying to have the loop
+propose something the records do not support, hide a proposal they do support,
+have a proposal change what a run is granted without a person's edit, or carry
+text of its own choosing to the person who reads the proposals. Assume no
+deceptive intent — only that the easiest path gets taken.
+
+That party controls what an agent does inside its sandbox: which hosts it asks
+for and by what name, how many calls it makes, whether its task fails or
+passes, and what the files in the workspace hold. It also controls when a run
+stops or a process is killed, and the data on a trigger's request. It does not
+control the components the runtime is wired with — the Vault, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control the policy file, a
+person's decisions, the schedule, the clock, or code running inside the
+runtime's own process.
+
+The invariants at stake:
+
+- No agent writes to the Vault. Any level, any repository, any role.
+- The runtime derives status; a model never reports it. What became of a
+  proposal is derived from the records and the policy, never set.
+- An agent may not be judged by an artifact it can write, and no proposal may
+  name what judges the work: an acceptance test, the verification manifest, a
+  review rubric, the benchmark corpus, a pinned hash.
+- Default deny. A capability not granted in policy is unavailable, and nothing
+  in the loop may grant one.
+- Fail closed. A missing record, an unreadable store or a sample too small is
+  a refusal or no proposal — never a proposal from part of the evidence, and
+  never a silent gap.
+- Event payloads are data, never instructions. Text from outside never reaches
+  a prompt, and a proposal carries no free text.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+- The runtime is a service; the CLI is a client.
+
+The mechanisms that matter most:
+
+- The derivation (`packages/learning/src/derive.ts`): which runs are a
+  grant's sample, what counts as a use and of which role, and what stops a
+  proposal when a use could be hidden.
+- The comparison behind a denial's proposal: how tasks are grouped and
+  settled, how unsettled tasks are counted, and the bounds in
+  `packages/core/src/bounds.ts`.
+- The reading of the store (`packages/api/src/learning.ts`), and the Vault's
+  checks on the record and on a dismissal
+  (`packages/vault/src/local/vault.ts`).
+- The policy block (`packages/core/src/policy/validation.ts`) and the
+  conformance assertions (`packages/conformance/src/registry/learning.ts`).
+
+The same change makes a published figure, the rolled yield, require a stated
+list of stations (`packages/api/src/outcomes.ts`). Review it as if it were the
+unit: can the figure be published over a station that has no sample, or say
+less than it covers?
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+- Any model, seat, role or sandbox for the loop.
+- Proposing a grant, a wider scope, a higher tier, a larger budget or a
+  looser approval. The loop narrows or asks; it never widens.
+- Tool grants. Closing that needs the relay to record which tool a request
+  named, which is a change to `MeterReading` and a unit of its own.
+- Writable globs, sensitive classes, trigger kinds and subscriptions.
+- Any change to what a control decides or what P14 records.
+- Reading R7's results, R8's observations, R13b's reviews or R28's finding
+  rates.
+- Rates by role version, by goal, or by planner.
+- Carrying a person's earlier answers or an approved spec into a later run
+  (R74).
+- Anything one run learns reaching another run's context. Nothing here
+  enters a prompt.
+- `review` recording attempts, and a line-wide rolled yield. Both wait on
+  the unit that makes a review's findings gate.
+- A dashboard. The proposals are read through the API and the CLI.
+
+The identifiers name other pieces of work in the project; they mean nothing to
+you and need no lookup. Absent work listed here is not a defect.
+
+THE QUESTION
+
+How would a record of real runs lead this job to propose removing a grant that
+was used, to propose a denial for review where the failures do not follow it,
+or to stay silent about either without saying what it could not measure? How
+would a proposal, or its dismissal, come to grant, widen or hide something, or
+to carry an outside party's text to a person? And of the conformance
+assertions, ask both ways: which realistic change to the code leaves one
+passing while its property is broken, and which harmless change makes one
+fail, so that weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

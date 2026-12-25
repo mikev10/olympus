@@ -1258,8 +1258,8 @@ that has drifted is found within a day rather than at audit. The second seats
 a reviewer over the day's findings — refusals, parks, violations, failed
 checks, post-merge outcomes — handed over as typed fields, never raw text (I7).
 The reviewer's family differs from every author family whose work it reviews
-(I6). Its review is recorded as a claim and becomes R11 proposals or `intake`
-candidates, which a human admits. It never changes a run, a grant, or a status
+(I6). Its review is recorded as a claim and becomes `intake`
+candidates, which a human admits; R11's proposals read no reviewer's claim. It never changes a run, a grant, or a status
 (D-A-LC-10).
 
 The third involves no model either. Over the head of the target's default
@@ -1294,7 +1294,7 @@ signature verified, which are kept beside the runs and not under them
 depends on P14, R2, R17, and R22. **R13b**, nightly reviewers, covers the second
 and fourth jobs and depends on R13a and R9. What each delivers, what each leaves
 out, its gate paths, and its conformance are in `docs/plan/R13-nightly.md`.
-Until R11 exists, a reviewer's finding becomes an `intake` candidate and
+R11's loop reads no reviewer's claim, so a reviewer's finding becomes an `intake` candidate and
 nothing else (D-A-NR-05).
 
 ### R14 — Model tier per station and escalation

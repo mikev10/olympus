@@ -26,7 +26,9 @@ import type { AuthorTrust, TriggerKind } from '../run/types.js';
  * build either: `nightly-findings-review` reviews a day of the runtime's
  * records as typed fields, and `nightly-tree-review` reviews the default
  * branch's tree (R13b, A-R13b-01). `observe-history` walks the default
- * branch for reverts and closes observation windows (R8a). A job template is
+ * branch for reverts and closes observation windows (R8a). `learn-proposals`
+ * reads the runs admitted in the policy's learning window and records what it
+ * proposes about their grants, seating no model (R11, A-R11-02). A job template is
  * valid only on `scheduled`. `observe-signal` records a push, a failed
  * check, or a deploy's result against the change whose commit it names, and
  * is valid only on `post-merge`, `ci-failure` and `deploy-status`
@@ -61,7 +63,7 @@ export const SIGNAL_KINDS: readonly TriggerKind[] = Object.freeze(['post-merge',
 export const SIGNAL_ONLY_KINDS: readonly TriggerKind[] = Object.freeze(['deploy-status']);
 
 /** The templates that run a job in place of recording a candidate (A-R13a-01). */
-export type JobTemplateId = 'nightly-integrity' | 'nightly-security' | 'observe-history' | ReviewJobTemplateId;
+export type JobTemplateId = 'nightly-integrity' | 'nightly-security' | 'observe-history' | 'learn-proposals' | ReviewJobTemplateId;
 
 /** The job templates that seat a reviewer (A-R13b-01). */
 export type ReviewJobTemplateId = 'nightly-findings-review' | 'nightly-tree-review';
@@ -70,7 +72,7 @@ export type ReviewJobTemplateId = 'nightly-findings-review' | 'nightly-tree-revi
 export type ObserveTemplateId = SignalTemplateId | 'observe-history';
 
 const JOB_TEMPLATE_SET: Readonly<Record<JobTemplateId, true>> = {
-  'nightly-integrity': true, 'nightly-security': true, 'observe-history': true, 'nightly-findings-review': true, 'nightly-tree-review': true,
+  'nightly-integrity': true, 'nightly-security': true, 'observe-history': true, 'learn-proposals': true, 'nightly-findings-review': true, 'nightly-tree-review': true,
 };
 const TEMPLATE_SET: Readonly<Record<TemplateId, true>> = { 'intake-candidate': true, 'bug-fix': true, 'observe-signal': true, ...JOB_TEMPLATE_SET };
 
