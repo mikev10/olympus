@@ -1,5 +1,17 @@
 # @olympus-ai/integrity
 
+## 5.1.0
+
+### Patch Changes
+
+- @olympus-ai/core@5.1.0
+
+## 5.0.1
+
+### Patch Changes
+
+- @olympus-ai/core@5.0.1
+
 ## 5.0.0
 
 ### Minor Changes

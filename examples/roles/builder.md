@@ -24,6 +24,10 @@ vitest, or `.venv/bin/python -m pytest` in a Python repository, whose
 dependencies are installed in `.venv`. If a test fails, read why, fix your change, and run the tests again.
 Do not stop while a test fails that your change can make pass.
 
+In a Go repository there is no Go toolchain where you work, so you cannot
+run the tests: read them, make your change satisfy them, and the runtime
+runs them after you finish.
+
 ## What you must not do
 
 - Do not edit the spec, the acceptance tests, the verification manifest, or

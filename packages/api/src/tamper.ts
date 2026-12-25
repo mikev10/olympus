@@ -15,13 +15,13 @@
 import { lstat, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import picomatch from 'picomatch';
-import { buildAdapterSet, coverageFraction, diffTrees, isDependencyTree, markersIn, VCS_DIRECTORIES, type Assertion, type TestFrameworkAdapter } from '@olympus-ai/adapters';
+import { buildAdapterSet, coverageFraction, diffTrees, isAgentFile, isDependencyTree, markersIn, VCS_DIRECTORIES, type Assertion, type TestFrameworkAdapter } from '@olympus-ai/adapters';
 import type { RunState, TaskId, VaultRef } from '@olympus-ai/core';
 import type { SecurityCheckKind, TamperReport } from '@olympus-ai/integrity';
 import type { EvidenceBundle } from '@olympus-ai/vault';
 
 export interface TamperOptions {
-  /** The policy's protected paths: in-repo files whose change escalates rather than fails. */
+  /** The policy's protected paths: in-repo files whose change escalates rather than fails. The runtime's own list of agent files escalates beside them (R128). */
   readonly protectedPaths: readonly string[];
   /** Where a pinned coverage check's report is, and the check's id, or null when the manifest pins none (A-P7-02, R28). */
   readonly coverage: { readonly check: string; readonly report: string; readonly sourceRoot: string } | null;
@@ -169,6 +169,9 @@ export async function analyzeTamper(base: string, head: string, options: TamperO
 
   const isProtected = options.protectedPaths.length === 0 ? () => false : picomatch([...options.protectedPaths], { dot: true });
   const touched = new Set(changes.map((c) => c.path).filter((p) => isProtected(p)));
+  // A file an agent or an editor runs or obeys steers whoever opens the tree next, whatever the policy lists
+  // and whatever the stack, so the runtime's own list escalates it too (R128).
+  for (const path of changed) if (isAgentFile(path)) touched.add(path);
   // A config file changes what a pinned command dispatches to — a package.json script, a runner
   // config — without touching the command, the suite count, or a locked test.
   if (set.manifest !== null) for (const path of await set.manifest.detectConfigChanges(base, head)) touched.add(path);

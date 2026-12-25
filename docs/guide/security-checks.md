@@ -95,14 +95,14 @@ line says, and which language that is is not worked out. A tree that already hol
 name a file would be given, in any case, is refused. A refusal names a file
 that was not read.
 
-Source is every `.ts`, `.js` and `.py` file and their variants, wherever it
+Source is every `.ts`, `.js`, `.py` and `.go` file and their variants, wherever it
 is, whatever the extension's case, and whatever manifest the repository
 has. Any other file is source when its first line is `#!` naming `node`,
 `python`, `deno`, `bun`, `ts-node`, `tsx` or `pypy`, directly or through
 `env` (its `-S` in any spelling), whether it has no extension or one such
 as `.dat`. So a
 Node.js repository with a helper `.py` script needs rules that read Python,
-and the rules `init` writes read all three languages. A link named as
+and the rules `init` writes read all four languages. A link named as
 source counts as source, and Semgrep follows no link, so a tree that holds
 one is refused.
 

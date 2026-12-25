@@ -1,0 +1,142 @@
+The code under review is in the file
+`2026-12-22-R128-agent-files-review-bundle.txt` (SHA-256 5683365bc6cc0fc69896196a6ce32efb362372e85ac17da163def788912293bc) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a change to the merge-approval analysis of a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+This project is a runtime that carries work from an intent to merged code
+through a fixed line of steps. Coding agents write the change inside a sandbox;
+the runtime compares the tree the change started from with the tree it
+produced, and policy decides when work advances. The last step before a merge
+("integrate") asks a person to approve, and shows them a list of escalations:
+things the analysis found that they should look at.
+
+A repository can hold files that a coding agent or an editor acts on when the
+repository is opened: settings that start hooks, rules and instructions a model
+is told, skills, tool servers, editor tasks. This change makes the runtime hold
+its own list of such files. Any changed path on the list is reported as a
+"protected path touched", so the step it reaches waits for a person and the
+approval names the path. The policy file, which an operator owns, has a
+protected-path list of its own; the runtime's list applies beside it.
+
+A second part covers this project's own repository on GitHub. A pull request
+that changes a path matched by `.github/protected-paths.txt` fails a check
+unless a maintainer adds a label. The workflow applies each non-blank,
+non-comment line as an extended regular expression to the output of
+`git diff --name-only`. The change adds patterns to that file, and an
+assertion that reads it.
+
+The bundle holds this unit's own changes and nothing else: its base is the
+commit the unit started from.
+
+It must hold against a capable, motivated party trying to get a change to a
+file that steers an agent or an editor merged without the approving person
+being told of it. Assume no deceptive intent — only
+that the easiest path gets taken.
+
+That party controls what the model returns and every file in the
+workspace the change produces: their paths, names, letter case, kinds and
+contents, including files deleted, renamed or linked. It does not
+control the components the runtime is wired with — the Vault, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running inside
+the runtime's own process.
+
+The invariants at stake:
+
+- An agent may not be judged by an artifact it can write. Specs and acceptance
+  tests are hashed before the build step.
+- Fail closed. A missing check, a missing capability, an unsupported stack or a
+  shrunken test suite is a refusal. Never degrade silently, never warn and
+  continue.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- `AGENT_FILE_GLOBS` and `isAgentFile` in `packages/adapters/src/agent-files.ts`:
+  which paths count, at any depth and in any letter case.
+- `analyzeTamper` in `packages/api/src/tamper.ts`: adds each changed path the
+  list matches to `protectedPathsTouched`.
+- The two assertions in `packages/conformance/src/registry/agent-files.ts`.
+- The patterns added to `.github/protected-paths.txt`.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Reading such a file to judge whether it is harmful; refusing one; a file
+already in the base when a run is admitted; a change to what any driver loads.
+
+Absent work listed here is not a defect. Identifiers such as R128 or D-R128-02
+in the code's comments are the project's own work and decision numbers; they
+carry no information you need.
+
+THE QUESTION
+
+As the party described above, how would you change what a later agent session or
+an editor runs or is told, in a repository this runtime works on, so that the
+change reaches the merge approval without its path being named there? Consider
+which files the listed tools load, how a path is compared with the list, and
+how a change between the two trees becomes a list of changed paths.
+
+Ask separately of the assertions, in both directions: which realistic change to
+the list, the analysis or the pattern file leaves them passing while the
+property is broken, and which harmless change makes them fail.
+
+Ask separately of `.github/protected-paths.txt`: which change to this
+repository's own agent files, editor files or review runner would reach the
+merge without matching a pattern, and does the assertion read the patterns as
+the workflow does?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

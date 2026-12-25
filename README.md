@@ -11,6 +11,11 @@ on that evidence, never on a model's own account of its work.
 Olympus 5 is the v2 rewrite, developed on the `v2` branch and published to
 npm as `olympus-ai`. `main` is the frozen v1 line.
 
+> **Early release.** Olympus 5 passes its own checks and has not yet been
+> proven by regular use on real projects. Expect rough edges, start on a
+> repository you can afford to experiment with, and
+> [report what goes wrong](https://github.com/mikev10/olympus/issues).
+
 ## What it does
 
 - **Takes a change from intent to a merged pull request.** You state what to
@@ -30,7 +35,7 @@ npm as `olympus-ai`. `main` is the frozen v1 line.
 ## Quick start
 
 You need Node 22 or later, git, a Docker daemon, an Anthropic API key, and a
-GitHub repository with a vitest, jest, or pytest suite.
+GitHub repository with a vitest, jest, pytest, or `go test` suite.
 
 ```bash
 npm install --prefix ~/olympus olympus-ai

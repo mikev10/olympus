@@ -91,7 +91,7 @@ node scripts/unit-status.ts
 | R48 | Code-scanning alerts as a bug-fix intake source | M3 | R16, R22 | **open** |
 | R49 | The store authenticates its own history | M3 | R13a, R41 | **open** |
 | R50 | A runner the change cannot reach | M3 | R15, R29 | **open** |
-| R51 | Adapter sets after Python | M3 | R29, R47 | **open** |
+| R51 | Adapter sets after Python | M3 | R29, R47 | done |
 | R52 | The driver's CLI is current, and Code Mode is off | M2 | P5, R36a | done |
 | R53 | Harness integrity: the agent CLI by content, the image in evidence | M2 | P5, R26, R9, R52 | done |
 | R54 | The `deep` tier's model, chosen by the benchmark | M2 | R7, R14, P13, R52 | done |
@@ -132,7 +132,7 @@ node scripts/unit-status.ts
 | R89 | The install refuses a file where a dependency tree belongs | M2 | R43 | done |
 | R90 | The example run grants planning, so `--draft-plan` works on a first run | M2 | R5a, R64 | done |
 | R91 | What the test drafter is told about the repository's checks | M3 | R44b | **open** |
-| R92 | The host can name the identity its commits carry | M2 | R64 | **open** |
+| R92 | The host can name the identity its commits carry | M2 | R64 | done |
 | R93 | Static analysis reads each source file under a name its language rule parses | M2 | R85 | done |
 | R94 | The secret scan reads the bytes of every path it proved | M2 | R85 | done |
 | R95 | A scan refuses with a reason where its copy cannot be changed | M2 | R85 | done |
@@ -168,7 +168,7 @@ node scripts/unit-status.ts
 | R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | **open** |
 | R126 | The published package installs the dependency tree this repository's lockfile holds | M2 | R46a | done |
 | R127 | Proposals to roles, prompts and task templates, accepted on evidence the learner could not see | M3 | R11, R70 | **open** |
-| R128 | A change to a file an agent or an editor runs or obeys waits for a person | M2 | P7, R24 | **open** |
+| R128 | A change to a file an agent or an editor runs or obeys waits for a person | M2 | P7, R24 | done |
 | R129 | What building in parallel costs is published: conflicts, and the spend on work rebuilt | M2 | R2, R4 | **open** |
 | R130 | One migration put off for its cost is run through the line, against an estimate written first | M2 | R8a, R46b, R129 | **open** |
 | R131 | A run refused before its item's change is built fails the deterministic tier, with the check named | M2 | R7, R15, R25 | **open** |

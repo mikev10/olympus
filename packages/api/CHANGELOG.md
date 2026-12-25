@@ -1,5 +1,86 @@
 # @olympus-ai/api
 
+## 5.1.0
+
+### Minor Changes
+
+- f53e3da: R51 (A-R51-02, A-R51-03, A-R51-04): Go is a supported stack. A tree with a
+  `go.mod` at its root gets the Go set: `go test` with the standard `testing`
+  package, read on the host with `@lezer/go` 1.0.3 and run in one pinned Go
+  image (go1.27.5) as `go test -json -count=1 -vet=off` under variables the tree
+  cannot change (`TestFrameworkAdapter.environment`, merged by the line under the
+  property preload's). Suites follow Go's own build rules, and a test file the
+  build leaves out, a `TestMain`, `os.Exit` and `runtime.Goexit` are skip
+  markers. Assertions are the failing calls on a test value and any call handed
+  one, each under its `if` conditions. The reporter reads `go test -json` and
+  refuses a report naming a test no file declares, repeating one, or lacking
+  one. Coverage is read from a `set`-mode profile. The install is `go mod
+  download` from `proxy.golang.org`, held after its step to `go.sum` by a hash
+  the runtime recomputes (`DependencyInstaller.written`); `go.sum` is named as a
+  lockfile no audit covers. `go.work`, `vendor/`, a newer `go` line, and a
+  `replace` outside the tree are refused by name. `.go` is source for the scans.
+  `init` writes a Go policy (the proxy, `go.mod` protected) and a Go Semgrep
+  rule; readiness probes a Go repository's install, build, suite and coverage in
+  the Go image. `TestReporter.outcomes` is now asynchronous and takes the tree.
+  New registry entries: `I5.go-start-cannot-be-redirected-by-the-tree`,
+  `I3.go-left-out-test-files-and-test-main-are-findings`,
+  `I4.init-setup-for-a-go-repository`, `I5.go-readiness-scan-clears-l0`,
+  `I5.go-forged-event-is-not-an-outcome`,
+  `I3.go-install-writes-only-what-go-sum-holds`,
+  `I3.go-install-runs-no-package-code` and `I3.go-run-reaches-integrate`.
+- d357c80: The host can name the identity its commits carry (R92, #370). Set
+  `FACTORY_COMMIT_NAME` and `FACTORY_COMMIT_EMAIL`, both or neither, and both
+  commits `integrate` makes, the acceptance tests a run drafted and the
+  change, are authored and committed as that name and address, so a preview
+  host that builds only for its team's members can build the run's pull
+  request. Unset, they are `Factory runtime <runtime@factory.invalid>` as
+  before. Half the pair, a blank or padded name, a name holding `<`, `>` or a
+  control character, a name that begins or ends with punctuation git strips,
+  and an address that is not `name@domain.tld` stop the host before it
+  listens. The run's record and the commit messages are the
+  same whatever identity is set: they still say the runtime made each commit.
+  `init` writes the two lines into `host.env`, commented out.
+
+### Patch Changes
+
+- d357c80: `integrate` says which permission to check when GitHub refuses a workflow
+  file (#408). When GitHub answers 403 to the change's tree and the accepted
+  change adds or edits a file under `.github/workflows/`, the refusal now
+  names "Workflows: Read and write" and each such file, and still carries
+  GitHub's own answer. Before, it was GitHub's 403 alone, which names neither.
+  A 403 for a change that writes no workflow file, and every other failure,
+  read as they did.
+- Updated dependencies [f53e3da]
+  - @olympus-ai/adapters@5.1.0
+  - @olympus-ai/readiness@5.1.0
+  - @olympus-ai/driver-claude-code@5.1.0
+  - @olympus-ai/driver-codex@5.1.0
+  - @olympus-ai/driver-openai-compatible@5.1.0
+  - @olympus-ai/compiler@5.1.0
+  - @olympus-ai/core@5.1.0
+  - @olympus-ai/integrity@5.1.0
+  - @olympus-ai/sandbox@5.1.0
+  - @olympus-ai/triggers@5.1.0
+  - @olympus-ai/vault@5.1.0
+
+## 5.0.1
+
+### Patch Changes
+
+- 958a5e2: A change to a file a coding agent or an editor runs or obeys is a protected path touched, whatever the policy lists and whatever the stack: the exit it reaches waits for a person, who is told the path. The list is anything under `.claude/`, `.gemini/`, `.cursor/`, `.codex/`, `.agents/`, `.vscode/` or `.devcontainer/`; `.mcp.json`, `.devcontainer.json`, `*.code-workspace`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md` and `.cursorrules`; and Copilot's files under `.github/`, at any depth and in any letter case. A file one of those imports or runs is not followed. `@olympus-ai/adapters` exports the list as `AGENT_FILE_GLOBS` and `isAgentFile`. Two registry entries, `I3.agent-files-are-protected-paths` and `I3.repository-guard-covers-agent-files`, hold the line and this repository's guard to it.
+- Updated dependencies [958a5e2]
+  - @olympus-ai/adapters@5.0.1
+  - @olympus-ai/readiness@5.0.1
+  - @olympus-ai/driver-claude-code@5.0.1
+  - @olympus-ai/driver-codex@5.0.1
+  - @olympus-ai/driver-openai-compatible@5.0.1
+  - @olympus-ai/compiler@5.0.1
+  - @olympus-ai/core@5.0.1
+  - @olympus-ai/integrity@5.0.1
+  - @olympus-ai/sandbox@5.0.1
+  - @olympus-ai/triggers@5.0.1
+  - @olympus-ai/vault@5.0.1
+
 ## 5.0.0
 
 ### Minor Changes

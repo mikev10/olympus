@@ -122,11 +122,13 @@ export function commandOf(check: CheckSpec, runner: TestFrameworkAdapter | null)
  * runner with no reporter, a directory that could not be found, and a
  * report that could not be read each leave `tests` null, which a caller
  * that needs an outcome refuses on (I5). The exit code and the output are
- * the runner's either way.
+ * the runner's either way. `tree` is the host's copy of the tree the check
+ * runs over, which a reporter reads the named tests from (R51).
  */
 export async function execCheck(
-  sandbox: Pick<SandboxProvider, 'exec'>, handle: SandboxHandle, check: CheckSpec, runner: TestFrameworkAdapter | null, options: ExecOptions | undefined,
+  sandbox: Pick<SandboxProvider, 'exec'>, handle: SandboxHandle, check: CheckSpec, runner: TestFrameworkAdapter | null, given: ExecOptions | undefined, tree: string,
 ): Promise<{ exec: ExecResult; tests: TestOutcome[] | null }> {
+  const options = suiteOptions(check, runner, given);
   const reporter = check.kind === 'acceptance' && runner !== null ? testReporter(runner) : null;
   if (check.kind !== 'acceptance' || reporter === null) return { exec: await sandbox.exec(handle, [...commandOf(check, runner)], options), tests: null };
   const found = await sandbox.exec(handle, [...reporter.temporaryDirectory]);
@@ -136,7 +138,18 @@ export async function execCheck(
   const report = `${directory.replace(/[\\/]+$/u, '')}/${reporter.reportName(randomBytes(16).toString('hex'))}`;
   const exec = await sandbox.exec(handle, [...reporter.invocation(check.tests, report)], options);
   const read = await sandbox.exec(handle, [...reporter.read(report)]);
-  return { exec, tests: read.exitCode === 0 ? reporter.outcomes(read.stdout, check.tests) : null };
+  return { exec, tests: read.exitCode === 0 ? await reporter.outcomes(read.stdout, check.tests, tree) : null };
+}
+
+/**
+ * A suite check's options: its runner's environment, which pins how the
+ * runner resolves what it loads (Go's module cache, its toolchain, its
+ * proxy off), under the property preload's (A-R51-03). Any other check runs
+ * with what it was given.
+ */
+function suiteOptions(check: CheckSpec, runner: TestFrameworkAdapter | null, given: ExecOptions | undefined): ExecOptions | undefined {
+  if (!isSuiteCheck(check) || runner === null || Object.keys(runner.environment).length === 0) return given;
+  return { ...given, env: { ...runner.environment, ...given?.env } };
 }
 
 /** A check whose result is a test runner's, and whose runner is the base's own (D-R15-04, R25). */
