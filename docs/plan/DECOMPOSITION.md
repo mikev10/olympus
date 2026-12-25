@@ -8426,8 +8426,22 @@ What the unit delivers:
   write, names what it wrote, and a second run with the same version
   changes nothing. The skills are files in the published package, so they
   carry its version.
+- **`init --skills`.** Setup takes the flag and installs the skills in
+  the same command, so a person's first command does both. Without the
+  flag `init` installs none, and names `olympus-ai skills install` among
+  the next commands it prints. Nothing is installed by an npm install
+  script.
+- **Skills older than the package are named.** After an upgrade the skills
+  in the home directory are the old version's. A command that finds them
+  so says it on stderr, with the command that refreshes them, and goes on.
+- **One command a person types.** `olympus-ai init` and `olympus-ai host`
+  start the `factory-host` program with the arguments given, and return
+  its exit code. They are a way to start it and hold none of it: the CLI
+  still imports types from the API and no code, and starts the host as a
+  process of its own. `factory-host` stays, for a container, a service
+  or a script, and the guides name both, `olympus-ai` first.
 - **Four skills, each a use of the commands that exist:**
-  1. *Set up.* Runs `factory-host init` and `readiness --manifest`, and
+  1. *Set up.* Runs `olympus-ai init` and `readiness --manifest`, and
      reads back the ceiling and what holds the repository under it.
   2. *Start a run.* Takes the person's intent, runs `create`, and shows
      the worst-case cost `create` prints. It sends `--approve-cost` only
@@ -8468,7 +8482,10 @@ What the unit delivers:
 
 **Out of scope:** any skill, agent or instruction a run's own seats load;
 a skill that approves by rule or without the person's answer; starting the
-host, or installing it as a service; a plugin or marketplace listing;
+host, or installing it as a service; removing `factory-host`, or moving
+any of the host into the CLI; installing anything from an npm install
+script; installing skills when `init` was not given the flag; a plugin or
+marketplace listing;
 skills written into a repository; assistants beyond Claude Code and Codex;
 a skill for every command; and task templates or role packs, which are
 R16's and R127's.
@@ -8488,12 +8505,22 @@ home directory is the format's word and not yet this repository's
 observation; whether an approval sent from an assistant's session can be
 told apart in the record from one a person typed, and if it cannot,
 whether the record should say which, as a question for the maintainer
-before the third skill is written; and that listing runs needs no route
-the API does not already authorise for the token `host.env` holds.
+before the third skill is written; that listing runs needs no route
+the API does not already authorise for the token `host.env` holds; how
+`olympus-ai` finds the `factory-host` program of its own install on each
+supported system, native Windows included, without a shell; and every
+place that spells `factory-host`, 51 files on `v2` at f53e3da0 by a
+search, so each is kept, or changed with its test.
 
 **Done when:** `olympus-ai skills install` writes the four skills to a
 scratch home directory, refuses a skill it did not write, and changes
-nothing on a second run; the published package's file list holds them,
+nothing on a second run; `init --skills` writes them and `init` without
+the flag writes none and prints the command; with skills of another
+version installed a command names them on stderr and still runs;
+`olympus-ai init` writes what `factory-host init` writes, byte for byte,
+and `olympus-ai host` serves the API, both from the packed install on
+Linux and on native Windows; an entry fails when the CLI imports code
+from the API; the published package's file list holds the skills,
 checked by the packed-install entry; with the host down each skill prints
 the start command and sends nothing; the second skill sends no
 `--approve-cost`, and the third no `approve`, in a session where the

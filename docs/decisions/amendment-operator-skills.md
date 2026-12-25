@@ -2,7 +2,7 @@
 
 ## Amendment: skills a person's own assistant session drives the CLI with
 
-### D-A-BL-39: R133 ships four skills and the command that installs them, and is built next
+### D-A-BL-39: R133 ships four skills, the commands that install them, and one command a person types, and is built next
 
 Asked for by the maintainer on 2026-12-24, who answered each choice below.
 Merging this amendment is the confirmation of the unit's entry, and nothing
@@ -24,7 +24,14 @@ So this one is 39, and its unit is R133.
   of `packages/api/src` for a route that lists them found none. (4) The
   CLI package publishes `dist` alone (`packages/cli/package.json:9-11`),
   so skill files need a place in what is packed. (5) R20, R23, R26, R35,
-  R46a and R128 are `done` in `docs/plan/STATUS.md`.
+  R46a and R128 are `done` in `docs/plan/STATUS.md`. (6) The package
+  installs two programs: `factory-host`, which is the host and has
+  `init` (`packages/api/package.json:19-21`), and `olympus-ai`, the
+  client (`packages/cli/package.json:16-18`). (7) The CLI imports types
+  from the API and no code (`packages/cli/src/cli.ts:6`, `:13`), and
+  starts no process today, by a search of `packages/cli/src` for one.
+  (8) 51 files spell `factory-host`, by a search of the `.md` and `.ts`
+  files.
 - **Chosen by the maintainer, each over the alternatives named:**
   - *The first set is four skills:* set up, start a run, what waits on me,
     and why it stopped. Over one skill for every command, most of which
@@ -50,13 +57,28 @@ So this one is 39, and its unit is R133.
     alone, which would leave "works in Codex" a claim with no assertion
     under it; and over every assistant that reads the format.
   - *Built next, as its own M2 unit.*
+  - *`init --skills` installs them with setup.* Over a second command
+    alone, which is one step more for every new person; over `init`
+    installing them unasked, which changes a person's assistant in every
+    repository without their word; and over an npm install script, which
+    writes to the home directory at install time and is widely blocked.
+    The command of its own stays, to refresh the skills after an upgrade.
+  - *`olympus-ai init` and `olympus-ai host` start `factory-host`.* The
+    two names were never chosen for a person to learn: the host is a
+    program of its own so that it runs with no terminal, and it is named
+    without the product's name because that name stays out of code. Over
+    leaving the two names, which the skills would then be written
+    against; and over a unit of its own, built first, for the same change.
 - **What does not change:** every command, and the guides' order, which
   documents the commands first. What a run loads: no skill and no
   instruction file from the repository. Who approves: a person, at every
-  gate the policy holds for one.
+  gate the policy holds for one. `factory-host`, which stays and does
+  what it did. The runtime is a service and the CLI a client of it: the
+  two new commands start the host and hold none of it.
 - **Not verified:** where Codex reads a person's own skills from; whether
   the record can tell an approval an assistant's session sent from one a
-  person typed; and what listing runs asks of the API. The unit checks
+  person typed; what listing runs asks of the API; and how the CLI finds
+  the host program of its own install on native Windows. The unit checks
   each before it builds, and the second is a question for the maintainer
   if the record cannot tell.
 - **Rejected:** placing this under R16 or R127. Those are templates and
