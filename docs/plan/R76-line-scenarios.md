@@ -1,7 +1,7 @@
 # R76 — The line runs behavioral scenarios from the locked manifest
 
 **Unit:** R76 (M3, maintainer; opens with a contract amendment)
-**Depends on:** P6 Verification + evidence, P11 Sandbox network probe + HTTP behavioral, R3 Behavioral breadth (browser), R15 Acceptance checks run on the base before build
+**Depends on:** P6 Verification + evidence, P11 Sandbox network probe + HTTP behavioral, R3 Behavioral breadth (browser), R15 Acceptance checks run on the base before build, R134 What a browser observation's `visible` promises
 **Blocks:** R114 (a preview deploy as evidence) by the dependency table. The half of R50 that reaches the product only across a boundary the runtime owns is placed by an amendment once this unit has merged (`R50-runner.md:190-199`).
 
 P8, P11 and R3 each ship a behavioral adapter: a scenario is run against
@@ -17,16 +17,16 @@ held to what the host's sandbox provider can observe, and at the base run
 and at `verify` the scenario is handed to the adapter of its kind in a
 sandbox of its own, and the adapter's result is the check's result. A file
 the scenario starts that is not the product, an identity stand-in among
-them, reaches that sandbox from the locked bytes on a mount of its own. And
-before any run relies on a browser observation's `visible`, the unit fixes
-what it promises ([#252](https://github.com/mikev10/olympus/issues/252)).
+them, reaches that sandbox from the locked bytes on a mount of its own.
+What a browser observation's `visible` promises ([#252](https://github.com/mikev10/olympus/issues/252)) is fixed first, by R134
+(`docs/plan/R134-browser-visible.md`), which this unit depends on.
 
 Written by the amendment A-R76-01 (`docs/decisions/R76.md`), drafted by the
 nightly agent and checked against the code on `v2` at 6952576 on
 2026-12-24. The `DECOMPOSITION.md` entry is binding where this spec is
-silent. Three choices this spec makes are the maintainer's to confirm, and
-the unit does not start before they are ("Decisions the maintainer
-confirms").
+silent. The maintainer confirmed this spec's three choices as recommended
+on 2026-12-24, and moved the first, with its deliverable, into a unit of
+its own, R134 (A-R76-04, "Decisions the maintainer confirmed").
 
 ---
 
@@ -64,7 +64,7 @@ Paths are under `packages/` unless they start with `.github/`, `docs/` or
 | The tamper analysis reads every pinned vector, and a changed file that one names is a touch that raises the `integrate` exit | `api/src/tamper.ts:52-62`, `:178-180`; `api/src/line.ts:1919` | a scenario has no `command`. `commandOf` returns `undefined` for such a check (run 7), so the call fails unless the unit decides what a scenario contributes (decision 3) |
 | A retry is told the checks its gate failed by id and cause, and nothing a check printed | `api/src/line.ts:896-903`, `:912-925` | what a scenario observed is the product's text and already has no path to a prompt (I7) |
 | A review seat is shown whether an expectation held | `api/src/line.ts:2291-2295` | a scenario's verdict reaches review with no change |
-| `visible` is "rendered, with an area". The contract's comment promises no more | `sandbox/src/local/browse-source.ts:117-121`; `sandbox/src/types.ts:355-372` | true for an element clipped away, covered, or off screen (#252, D-R3-16) |
+| `visible` is "rendered, with an area". The contract's comment promises no more | `sandbox/src/local/browse-source.ts:117-121`; `sandbox/src/types.ts:355-372` | true for an element clipped away, covered, or off screen (#252, D-R3-16). R134 changes it before this unit |
 | `text` and `value` are held against a visible element unless the scenario names `visible` | `adapters/src/browser.ts:219-227` | every browser scenario that names a text relies on `visible` |
 | A click lands on whatever is at the middle of the element, and a typed `fill` clicks first | `sandbox/src/local/browse-source.ts:297-304`, `:319-332` | steps already act where a person's would. The question #252 asks is about an observation |
 | Nothing asserts that two scenarios never share a handle | `git grep -n "share a handle" -- packages` prints nothing; `docs/decisions/P11.md:47` | the assertion D-P11-07 left owed is this unit's |
@@ -75,9 +75,8 @@ Paths are under `packages/` unless they start with `.github/`, `docs/` or
 ## Run for this spec
 
 Runs 1 to 7 were a scratch test under `packages/api/test/`, removed
-afterwards and not committed, on `v2` at 6952576. Run 8 was three pages
-opened in the Chromium this container holds (159.0.8154.112, headless), and
-not in the image the runtime pins (`sandbox/src/local/browse.ts:33`).
+afterwards and not committed, on `v2` at 6952576. Run 8 is recorded in
+R134's spec, which it decides.
 
 | Run | What was run | Result |
 |---|---|---|
@@ -88,31 +87,7 @@ not in the image the runtime pins (`sandbox/src/local/browse.ts:33`).
 | 5 | `requiredShortfall` on the same two results | `expectation` for the first; none for the second |
 | 6 | `CliBehavioralAdapter` on the stub provider: one scenario, a second on the same handle, one whose program does not exist, and a detached command | held; ran and failed on its own expectation, not refused; the provider threw (`spawn ... ENOENT`), so no result; "detach is not supported" |
 | 7 | `commandOf` on a behavioral check with no command | `undefined` |
-| 8 | for 40 elements, today's test, a hit test at the element's middle, an `IntersectionObserver`'s ratio after the element is scrolled to, and the same observer's `isVisible` with `trackVisibility` | below |
-
-Run 8, the rows that decide something. "Whole" is a ratio of 1, "none" a
-ratio of 0.
-
-| Element | Today | Hit test | Ratio | `isVisible` |
-|---|---|---|---|---|
-| plain text; a button; a field; text below the fold; text in an open dialog | true | true | whole | true |
-| `clip-path: inset(100%)`; the `clip: rect(0,0,0,0)` pattern; inside a parent of no height that hides overflow | true | false | none | false |
-| moved off screen (`left: -9999px`) | true | false | none | false |
-| under an opaque element | true | false | whole | false |
-| under a transparent element | true | false | whole | false |
-| under an opaque element with `pointer-events: none` | true | **true** | whole | false |
-| its own `pointer-events: none`, nothing over it | true | **false** | whole | true |
-| `opacity: 0.01` | true | **true** | whole | false |
-| half covered; a 4-pixel dot over it | true | true | whole | false |
-| an ancestor rotated, filtered, or at `opacity: 0.99` | true | true | whole | false |
-| an ancestor translated or with `will-change` | true | true | whole | true |
-| most of it clipped by a parent that hides overflow | true | true | 0.21 | **true** |
-| taller than the viewport | true | true | 0.24 | false |
-| a box of no width whose text overflows and can be read | false | true | whole | false |
-| its own box off screen, a child placed back on screen | true | false | none | false |
-| text indented out of a box that hides overflow | true | true | whole | **true** |
-| text in the background's colour | true | true | whole | **true** |
-| `display: none`; `visibility: hidden`; `opacity: 0` on it or an ancestor | false | varies | varies | false |
+| 8 | what a browser observation's `visible` reads for 40 elements, against three other tests | in `docs/plan/R134-browser-visible.md` |
 
 Nothing else was run. No test of this unit exists yet. The line's suites
 over real sandboxes, the probe and the pinned browser need a Docker daemon,
@@ -302,51 +277,18 @@ result's expectation and never its exit code:
 
 A command check's rule is unchanged, with its failure code.
 
-### What `visible` promises (A-R76-03)
+### What `visible` promises
 
-As decision 1 recommends. An observation of one element carries two
-facts, and neither is true on a guess:
-
-- `visible` is true only when the element is rendered with an area, as
-  today, and, once the browser has scrolled to it, its whole box is inside
-  the viewport and unclipped, with nothing drawn over any part of it and no
-  effect applied to it or an ancestor that changes how it is drawn;
-- `hidden` is true only when the element is not rendered, or has an area
-  and none of its box is left once the page's clipping and the viewport
-  are applied, with the browser scrolled to it;
-- an element that is neither is one the browser cannot vouch for either
-  way: partly covered or partly clipped, under an element however
-  transparent, under an ancestor that is rotated, filtered or less than
-  fully opaque, larger than the viewport, or without an area.
-
-The comparison reads the fact that fails closed for what is expected. An
-expectation of `visible: true`, and the implied one that `text` and
-`value` carry, holds on `visible`. An expectation of `visible: false`
-holds on `hidden`. An element that is neither fails both, and the mismatch
-says which of the tests it did not pass. So a page cannot satisfy "the
-text is shown" with text nobody can see, or "the link is not shown" with a
-link under an effect.
-
-The limit is stated in the contract's comment and in the guide: both facts
-are about the element's own box as the browser composes the page. Text
-that overflows a box of no area, text indented out of its box, text in the
-background's colour, and a child placed outside its parent's box are
-beyond them in both directions (run 8). Only pixels settle those, and
-screenshots are out of scope, as R3 left them.
-
-Fixtures hold each row of run 8's table to the meaning chosen, in the
-pinned image. The observer run 8 used is the candidate, not a requirement:
-the unit may use another probe that gives these answers on the fixtures,
-and may not ship a meaning the fixtures do not hold. Steps do not change.
-A click still lands on whatever is at the element's middle.
+R134's, built before this unit. A browser scenario's comparison reads
+`visible` and `hidden` as R134 leaves them, and this unit changes neither.
 
 ### The documents
 
 `docs/guide/runs.md` gains what a scenario check is beside what it says of
 a manifest: the three kinds, that the product is started from the tree and
 a stand-in from `/scenario-files`, that a kind the host cannot observe is
-refused at admission, and what `visible` and `hidden` do and do not
-promise. `docs/plan/STATUS.md` is written by
+refused at admission, and that `visible` and `hidden` promise what R134
+states. `docs/plan/STATUS.md` is written by
 `node scripts/unit-status.ts write --done R76`. The registry entries that
 assert the line's set has no provider are changed to say which provider
 they hold for, and none is deleted.
@@ -356,31 +298,17 @@ they hold for, and none is deleted.
 | Id | File | Change |
 |---|---|---|
 | A-R76-02 | `packages/integrity/src/types.ts` | `BehavioralCheckSpec` becomes the union of the command form, as it is, and a scenario form (`scenario: { kind, input, expected, files? }`, with `command`, `failsWith`, `expectedSuiteCount` and `tests` as `never`); the kind's literal type |
-| A-R76-03 | `packages/sandbox/src/types.ts` | only as decision 1 is confirmed: `BrowseObservation`'s observed arm redefines `visible`, gains `hidden`, and its comment states both and their limit |
-
 `BehavioralAdapter`, `BehavioralScenario`, `CheckResult`, `BaseMismatch`,
 `SandboxProvider` and `SandboxSpec` stay as they are. `TaskResult` gains
 nothing (I2). No station is added and no station's contract changes.
 
-## Decisions the maintainer confirms
+## Decisions the maintainer confirmed
 
-Merging the amendment that added this spec confirms each as recommended.
-To choose otherwise, change the line here before merging.
+Each was confirmed as recommended on 2026-12-24 (A-R76-04).
 
-1. **What `visible` promises (#252).** *Recommended:* the two facts above,
-   each true only where the browser itself reports it, with a third state
-   that fails an expectation either way. It never reads hidden content as
-   shown, on any row of run 8 a box-level test can tell. Its cost is
-   refusals: text under a consent banner's transparent backdrop, or inside
-   a rotated or filtered container, fails `visible: true` until the
-   scenario dismisses the banner or observes something else. A refusal a
-   person can read from the evidence is the safe outcome. *Otherwise (a):*
-   a hit test at the element's middle. It reads an element under an opaque
-   `pointer-events: none` layer as visible, which is the error #252
-   reports, and an element with its own `pointer-events: none` as hidden.
-   *Otherwise (b):* leave `visible` as it is, state in the guide that it
-   means rendered, and keep #252 open with no unit. Then the line relies
-   on a field known to be true for content nobody can see.
+1. **What `visible` promises (#252).** Confirmed as recommended, and
+   moved with its deliverable to R134
+   (`docs/plan/R134-browser-visible.md`).
 2. **Whether a scenario that observed nothing on the base has failed
    there.** A scenario declared `fails` whose server never started or
    never listened has a failed expectation, and no request or step of it
@@ -409,8 +337,6 @@ could have been read from the tree at its locked path; and a scenario's
 
 ## Where the unit stops for the maintainer
 
-- A fixture for `visible` or `hidden` gives another answer in the pinned
-  image than run 8 gave here, on a row decision 1 relies on.
 - The Docker provider returns an exit code, and does not throw, for a
   `cli` scenario whose program does not exist, so "did not start" cannot
   be told from the product's own exit. Run 6 shows the stub throws. The
@@ -419,7 +345,7 @@ could have been read from the tree at its locked path; and a scenario's
   unit does not make a check's tree writable to get a server up.
 - The adapters cannot be handed a manifest's scenario without a change to
   `BehavioralAdapter` or `BehavioralScenario`.
-- A need for a protected path beyond the two contract files and
+- A need for a protected path beyond `packages/integrity/src/types.ts` and
   `packages/conformance/`.
 - A scenario's result would have to reach a prompt for any deliverable
   here to work.
@@ -469,7 +395,6 @@ on the registry's stub line.
 | `I5.scenario-shape-is-refused-at-admission` | each document "Admission" refuses is refused with its field named, and a scenario the kind's reader refuses is refused with the reader's message |
 | `I5.scenario-that-observed-nothing-did-not-fail-on-base` | as decision 2 is confirmed: a scenario declared `fails` whose server never listens refuses the `test-design` exit as `did-not-load`, one that failed on a compared observation crosses it, and one declared `fails` whose expectation held is `contrary` whatever its exit code |
 | `I5.scenario-that-cannot-start-has-no-result` | a scenario whose kind the set no longer carries, and one the provider throws on, are recorded as unstarted with a reason, carry no exit code, and fail the gate as `no-result` |
-| `I5.browser-visible-and-hidden-fail-closed` | as decision 1 is confirmed: each fixture of run 8's table gives the pair the spec states, in the pinned image; `visible: true` fails on every element that is not certainly visible, and `visible: false` on every one that is not certainly hidden, naming the test not passed |
 | `I7.scenario-observation-reaches-no-prompt` | a product that prints an instruction in the output a scenario compares fails its check, and the context of the build that follows holds the check's id and cause and no byte of that output |
 | `I5.adapter-refusal-enforced-at-admission` | changed, not deleted: it says which provider its set was built with, and asserts the record for that provider |
 
@@ -494,23 +419,19 @@ scenario's files.
   locked copy changed does not run the scenario.
 - The base rule reads a scenario's expectation, as "The base rule" says,
   and a command check's base rule gives what it gave before the unit.
-- `visible` means what decision 1 was confirmed as, the fixtures hold it
-  in the pinned image, and #252 is closed by the unit's pull request or,
-  under "otherwise (b)", left open and named in it.
 - A manifest written before the unit, with command checks alone, is
   admitted, run and recorded as before it.
 - Every entry in "Conformance" passes and is seen failing first with what
   it names removed.
-- `docs/guide/runs.md` describes a scenario check and states the limit of
-  `visible`, and no sentence in it, in `README.md`, in `CONTRIBUTING.md`
+- `docs/guide/runs.md` describes a scenario check, and no sentence in it, in `README.md`, in `CONTRIBUTING.md`
   or under `docs/plan/` is left false.
 - `node scripts/unit-status.ts write --done R76` has been run, every
   package change has a changeset, and `pnpm typecheck`, `pnpm lint`,
   `pnpm test` and `pnpm conformance` pass. The paid suites are the
   maintainer's at the merge.
 
-**Gate paths:** `packages/integrity/src/types.ts`,
-`packages/sandbox/src/types.ts` and `packages/conformance/` are protected,
+**Gate paths:** `packages/integrity/src/types.ts` and
+`packages/conformance/` are protected,
 so the pull request carries the `gate-change` label and the squash body
 carries `Gate-Change: acknowledged`.
 
@@ -520,8 +441,7 @@ the exit code of a process beside the product. I3: the scenario and every
 file it starts that is not the product are locked before `build`, and the
 stand-in is read from the lock. I4: a scenario's sandbox has no network,
 and no field lets one ask for a host. I5: a kind the host cannot observe
-is refused at admission, a scenario that cannot start has no result, one
-that observed nothing did not fail, and `visible` and `hidden` are each
-false where the browser cannot vouch for them. I7: what a product printed
+is refused at admission, a scenario that cannot start has no result, and
+one that observed nothing did not fail. I7: what a product printed
 to a probe or a browser is evidence and reaches no prompt. I8: each of the
 above is an entry that fails when it is deleted.

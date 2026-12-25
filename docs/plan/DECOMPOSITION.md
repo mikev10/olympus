@@ -674,7 +674,7 @@ order between them is settled before any of them is picked up.
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14, R31 | `docs/plan/R73-review-depth.md` |
 | R74 | A run can start from a spec a person already approved ([#182](https://github.com/mikev10/olympus/issues/182)) | M3 | R11, R19 | — |
 | R75 | A spec for a UI change carries a mockup ([#191](https://github.com/mikev10/olympus/issues/191)) | M3 | R3, R19 | — |
-| R76 | The line runs behavioral scenarios from the locked manifest ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | P6, P11, R3, R15 | `docs/plan/R76-line-scenarios.md` |
+| R76 | The line runs behavioral scenarios from the locked manifest (opens with a contract amendment) | M3 | P6, P11, R3, R15, R134 | `docs/plan/R76-line-scenarios.md` |
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
 | R78 | The registry shards across runners, and the paid suites run side by side ([#268](https://github.com/mikev10/olympus/issues/268), [#267](https://github.com/mikev10/olympus/issues/267)) | M2 | F3, P5, R26, I1a | — |
 | R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284), [#338](https://github.com/mikev10/olympus/issues/338)) | M2 | R77 | `docs/plan/R79-sweep-owner.md` |
@@ -732,6 +732,7 @@ order between them is settled before any of them is picked up.
 | R131 | A run refused before its item's change is built fails the deterministic tier, with the check named ([#484](https://github.com/mikev10/olympus/issues/484)) | M2 | R7, R15, R25 | — |
 | R132 | An invariant's registry entries run from more than one file, so no share is held to the longest ([#491](https://github.com/mikev10/olympus/issues/491)) | M2 | R78, R108 | — |
 | R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | — |
+| R134 | What a browser observation's `visible` promises ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | R3 | `docs/plan/R134-browser-visible.md` |
 
 ### R1 — Readiness
 
@@ -4755,11 +4756,12 @@ that is not the product is admitted with the acceptance tests and mounted
 read-only from the locked bytes, beside the tree and not in it. The base
 rule reads a scenario's expectation where it reads a command's exit code.
 The spec adds R15, whose base run a declared scenario joins, to this
-unit's dependencies. Three choices are the maintainer's, and the spec
-lists them with a recommendation each: what a browser observation's
-`visible` promises (#252), whether a scenario that observed nothing on the
-base has failed there, and whether a file a scenario's vector names raises
-the `integrate` exit as a pinned command's does.
+unit's dependencies, and R134. The spec listed three choices for the
+maintainer, each confirmed as recommended on 2026-12-24 (A-R76-04): what a
+browser observation's `visible` promises (#252), which moved with its
+deliverable to R134; that a scenario that observed nothing on the base has
+not failed there; and that a file a scenario's vector names raises the
+`integrate` exit as a pinned command's does.
 
 Found while R3's spec was written (D-A-BR-07). P8, P11, and R3 each ship a
 behavioral adapter proved in isolation, and no real run uses one: the line
@@ -4771,9 +4773,8 @@ to I1, and I1 did not take it.
 
 - **Contract amendment first.** A `behavioral` check can carry a scenario and
   its kind in place of a command. The scenario is locked with the manifest.
-  This is the spec's A-R76-02, to the check's type. A-R76-03, to the browser
-  observation, follows if the maintainer confirms the spec's first decision
-  as recommended.
+  This is the spec's A-R76-02, to the check's type. The change to the
+  browser observation is R134's (A-R134-01).
 - The line builds the adapter set with its sandbox provider, hands each
   scenario to the adapter of its kind in a fresh sandbox, and records the
   adapter's result. A kind the set does not carry refuses the run at
@@ -4782,13 +4783,9 @@ to I1, and I1 did not take it.
   reach the sandbox from the Vault and never from the tree the agent wrote.
 - It pays the assertion D-P11-07 left owed: two scenarios never share a
   handle.
-- Before the line relies on a browser observation's `visible`, the unit
-  decides what it promises ([#252](https://github.com/mikev10/olympus/issues/252), D-R3-16). Today it is true for an
-  element that is clipped away, covered by another, or off screen, so a
-  page can serve the expected text where nobody can see it. Fixtures hold
-  clipped, covered, and off-screen content to the meaning chosen, and a
-  change to what `visible` means in `BrowseObservation` rides the unit's
-  contract amendment.
+- What a browser observation's `visible` promises ([#252](https://github.com/mikev10/olympus/issues/252), D-R3-16)
+  was this unit's to decide. R134 owns it since 2026-12-24 (A-R76-04), and
+  this unit depends on R134.
 
 **Why M3:** until it lands, `behavioral:cli`, `behavioral:http`, and
 `behavioral:browser` are unavailable on every real run, which is one of the
@@ -4998,8 +4995,9 @@ verified against the code then.
 
 **Folded into an existing unit:**
 - [#252](https://github.com/mikev10/olympus/issues/252) (a browser observation reads a clipped or covered element as
-  visible) joins R76, which is the first unit where the line relies on
-  `visible`. R3 recorded that R76 owns it (D-R3-16).
+  visible) joined R76, which is the first unit where the line relies on
+  `visible`. R3 recorded that R76 owns it (D-R3-16). R134 owns it since
+  2026-12-24 (A-R76-04), and R76 depends on R134.
 
 **New units:** R80 ([#294](https://github.com/mikev10/olympus/issues/294), [#297](https://github.com/mikev10/olympus/issues/297)) and R81 ([#298](https://github.com/mikev10/olympus/issues/298), [#299](https://github.com/mikev10/olympus/issues/299)).
 
@@ -8555,3 +8553,34 @@ skill's own text and an assertion that reads it; the guides name the
 command and the four skills; every package change has a changeset; and
 `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm conformance` and
 `pnpm test:tooling` pass.
+
+### R134 — What a browser observation's `visible` promises
+
+**Spec:** `docs/plan/R134-browser-visible.md`, split from R76's spec by
+the maintainer on 2026-12-24 (A-R76-04, `docs/decisions/R76.md`), so R76
+is one change and not two.
+
+Today `visible` means "rendered, with an area", and is true for an element
+that is clipped away, covered by another, or off screen, so a page can
+serve the expected text where nobody can see it
+([#252](https://github.com/mikev10/olympus/issues/252), D-R3-16).
+
+- **Contract amendment first** (A-R134-01): `BrowseObservation`'s observed
+  arm redefines `visible` and gains `hidden`. Each is true only where the
+  browser itself reports it. An element that is neither fails an
+  expectation either way, and the mismatch names the test not passed.
+- The browser adapter's comparison holds an expectation of
+  `visible: true`, and the one `text` and `value` imply, on `visible`,
+  and an expectation of `visible: false` on `hidden`.
+- Fixtures hold each row of the spec's table to that meaning, in the
+  pinned browser image.
+
+**Out of scope:** running a scenario on the line (R76); screenshots; a
+change to steps.
+
+**Depends on:** R3. **Blocks:** R76.
+
+**Done when:** the spec's done-when holds, and #252 is closed by the
+unit's pull request.
+
+**Why M3:** R76, which it blocks, is M3.
