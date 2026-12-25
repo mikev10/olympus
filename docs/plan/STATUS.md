@@ -116,7 +116,7 @@ node scripts/unit-status.ts
 | R73 | Review depth set by policy risk class | M3 | P3, P14, R14, R31 | **open** |
 | R74 | A run can start from a spec a person already approved | M3 | R11, R19 | **open** |
 | R75 | A spec for a UI change carries a mockup | M3 | R3, R19, R55 | **open** |
-| R76 | The line runs behavioral scenarios from the locked manifest | M3 | P6, P11, R3 | **open** |
+| R76 | The line runs behavioral scenarios from the locked manifest | M3 | P6, P11, R3, R15, R134 | **open** |
 | R77 | Test runs are deterministic and leave nothing behind | M2 | P1, P2, R53 | done |
 | R78 | The registry shards across runners, and the paid suites run side by side | M2 | F3, P5, R26, I1a | done |
 | R79 | The sweep keeps what a live owner still holds | M2 | R77 | **open** |
@@ -174,3 +174,4 @@ node scripts/unit-status.ts
 | R131 | A run refused before its item's change is built fails the deterministic tier, with the check named | M2 | R7, R15, R25 | **open** |
 | R132 | An invariant's registry entries run from more than one file, so no share is held to the longest | M2 | R78, R108 | **open** |
 | R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | **open** |
+| R134 | What a browser observation's `visible` promises | M3 | R3 | **open** |
