@@ -67,7 +67,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R8b.md](R8b.md) | Amendment: R8b's observation plan (D-A-OB-07 resolved)<br>R8b: The observation plan |
 | [R9.md](R9.md) | Amendment: separation of duties (R9)<br>R9: Separation of duties across every seat |
 | [R10.md](R10.md) | Amendment: trust ratchet (R10)<br>R10: Trust ratchet |
-| [R11.md](R11.md) | A-R11-01: what R11 builds, and what proves it done |
+| [R11.md](R11.md) | A-R11-01: what R11 builds, and what proves it done<br>D-R11-01 to D-R11-16: the unit's start, its boundary and every assumption<br>D-R11-05 revised, D-R11-17, D-R11-18: corrections found while building |
 | [R12.md](R12.md) | R12: Telemetry export (OpenTelemetry)<br>R12 amendments to the contracts |
 | [R13.md](R13.md) | Amendment: nightly review (R13), split into R13a and R13b |
 | [R13a.md](R13a.md) | Amendment: R13a's three undeclared contract changes (A-R13a-05 to A-R13a-07)<br>R13a: Nightly checks without a model |
@@ -131,6 +131,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R70.md](R70.md) | A-R70-01: what R70 builds, and what proves it done |
 | [R71.md](R71.md) | A-R71-01: what R71 builds, and what proves it done |
 | [R73.md](R73.md) | A-R73-01: what R73 builds, and what proves it done |
+| [R75.md](R75.md) | A-R75-01: what R75 builds, and what proves it done |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
 | [R78.md](R78.md) | R78: The registry shards across runners, and the paid suites run side by side |
 | [R79.md](R79.md) | A-R79-01: what R79 builds, and what proves it done |
@@ -188,6 +189,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-nightly-placement-2026-12-22.md](amendment-nightly-placement-2026-12-22.md) | Amendment: the backlog after two days of CI on `v2` |
 | [amendment-operator-skills.md](amendment-operator-skills.md) | Amendment: skills a person's own assistant session drives the CLI with |
 | [amendment-r128-after-publish.md](amendment-r128-after-publish.md) | Amendment: `5.0.0` was published without R128, and `5.0.1` carries it |
+| [amendment-r88-first.md](amendment-r88-first.md) | Amendment: R88 is taken after R133, and the next version is `5.1.0` |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |

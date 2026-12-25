@@ -673,7 +673,7 @@ order between them is settled before any of them is picked up.
 | R72 | The Codex driver's tiers, chosen by the benchmark ([#236](https://github.com/mikev10/olympus/issues/236)) | M2 | P13, R7, R14, R26, R70 | — |
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14, R31 | `docs/plan/R73-review-depth.md` |
 | R74 | A run can start from a spec a person already approved ([#182](https://github.com/mikev10/olympus/issues/182)) | M3 | R11, R19 | — |
-| R75 | A spec for a UI change carries a mockup ([#191](https://github.com/mikev10/olympus/issues/191)) | M3 | R3, R19 | — |
+| R75 | A spec for a UI change carries a mockup ([#191](https://github.com/mikev10/olympus/issues/191)) (opens with a contract amendment) | M3 | R3, R19, R55 | `docs/plan/R75-spec-mockup.md` |
 | R76 | The line runs behavioral scenarios from the locked manifest ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | P6, P11, R3 | — |
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
 | R78 | The registry shards across runners, and the paid suites run side by side ([#268](https://github.com/mikev10/olympus/issues/268), [#267](https://github.com/mikev10/olympus/issues/267)) | M2 | F3, P5, R26, I1a | — |
@@ -1258,8 +1258,8 @@ that has drifted is found within a day rather than at audit. The second seats
 a reviewer over the day's findings — refusals, parks, violations, failed
 checks, post-merge outcomes — handed over as typed fields, never raw text (I7).
 The reviewer's family differs from every author family whose work it reviews
-(I6). Its review is recorded as a claim and becomes R11 proposals or `intake`
-candidates, which a human admits. It never changes a run, a grant, or a status
+(I6). Its review is recorded as a claim and becomes `intake`
+candidates, which a human admits; R11's proposals read no reviewer's claim. It never changes a run, a grant, or a status
 (D-A-LC-10).
 
 The third involves no model either. Over the head of the target's default
@@ -1294,7 +1294,7 @@ signature verified, which are kept beside the runs and not under them
 depends on P14, R2, R17, and R22. **R13b**, nightly reviewers, covers the second
 and fourth jobs and depends on R13a and R9. What each delivers, what each leaves
 out, its gate paths, and its conformance are in `docs/plan/R13-nightly.md`.
-Until R11 exists, a reviewer's finding becomes an `intake` candidate and
+R11's loop reads no reviewer's claim, so a reviewer's finding becomes an `intake` candidate and
 nothing else (D-A-NR-05).
 
 ### R14 — Model tier per station and escalation
@@ -4728,6 +4728,22 @@ build is judged against is locked before Build, and no agent can write it.
 
 ### R75 — A spec for a UI change carries a mockup
 
+**Spec:** `docs/plan/R75-spec-mockup.md` (A-R75-01, drafted on 2026-12-23),
+which holds what the code holds, the deliverables, the contract amendments,
+the tests that prove them, the out-of-scope list and the done-when. Read
+against the code as it stood on that date, the spec has a person ask for a
+mockup when they start a run that drafts its spec. The drafter then owes
+one more file, the layout as data in a closed shape, and the runtime draws
+the picture itself, so no markup a model wrote is parsed here or opened by
+a person. The part is a file of the draft: hashed with it, read by the
+spec critic, approved by the hash and locked with the spec. It is no part
+of what a `locked-spec` grant reads, and no check reads it. Five choices
+are the maintainer's, and the spec lists them with a recommendation each:
+what a mockup is made of, who says a run owes one, whether the builder is
+given the approved mockup, whether asking holds the `spec` exit for a
+person, and whether the shipped role and rubric change. The spec adds R55
+to this unit's dependencies, for the draft view it extends.
+
 Issue [#191](https://github.com/mikev10/olympus/issues/191). The spec gate is the last point where a person shapes what
 gets built, and for a UI change it approves layout from text alone.
 
@@ -4735,6 +4751,10 @@ gets built, and for a UI change it approves layout from text alone.
   mockup with no scripts and no network access, beside the spec.
 - The mockup is an illustration for the person at the gate. It is not an
   acceptance criterion and no check reads it.
+
+**Opens with a contract amendment** to the admission record (the spec's
+A-R75-02), and to the context grants if the maintainer confirms the spec's
+third decision as recommended (A-R75-03).
 
 **Why M3:** it belongs with R3, which gives the line a browser to judge a
 UI by.
@@ -5259,10 +5279,11 @@ table says so.
    R128 (a change that plants a file an agent or an editor runs on opening
    the repository is not pointed out to the person who approves it; added on
    2026-12-21, D-A-BL-35). R128 was to merge before `5.0.0`'s version pull
-   request; `5.0.0` was published without it on 2026-12-22. It is now the
-   next unit merged, and `5.0.1` is made from `v2` once it is, in a version
-   pull request of its own (D-A-BL-37). It is published by the same workflow
-   once the maintainer has used it on a real repository (D-A-PB-02).
+   request; `5.0.0` was published without it on 2026-12-22, and it merged
+   the next day. `5.0.1` was made to carry it (D-A-BL-37) and was never
+   tagged: the next version is `5.1.0`, which carries R128, R92 and R51
+   (D-A-BL-38). It is published by the same workflow once the maintainer
+   has used it on a real repository (D-A-PB-02).
 
 **R84 is the next unit started** (set on 2026-12-06, D-A-BL-09). R45
 merged on 2026-12-06 and installs workspaces with pnpm 10; this repository's
@@ -5284,6 +5305,12 @@ arm's held-out results. R70 stays in the list after the publish, which
 orders and does not hold back: it can start whenever the maintainer sets
 its cap.
 
+**R88 is taken after R133, before the other units after the publish** (set
+on 2026-12-24, D-A-BL-38; R133 is built next, D-A-BL-39). The first
+repository the maintainer chose to use the published product on is a
+Next.js application with Prisma and Google Fonts, and the line refused it
+at L0 until the repository itself was changed. R88's dependencies are done. It holds back neither `5.1.0` nor any other unit.
+
 **After the publish:** R61 (one repository map per base commit: a cost
 saving, measured by R59's report), R70 and R71 (the benchmark's critic arm,
 and a result bound to its run: maintainer tooling, on no operator's path),
@@ -5294,7 +5321,8 @@ merged), R81 (the registry's reports: this repository's own CI, on no
 operator's path; added on 2026-11-28, D-A-BL-01), R86 (the paid benchmark
 run: this repository's own CI, started only by the maintainer's label; added
 on 2026-12-06, D-A-BL-11), R88 (hosts a build may reach: the scan names the
-refused host today, and the grant is new; added on 2026-12-07, D-A-BL-16),
+refused host today, and the grant is new; added on 2026-12-07, D-A-BL-16,
+and taken after R133 since D-A-BL-38),
 R89 (a file where a dependency tree belongs: it fails closed today; added
 on 2026-12-07, D-A-BL-16), R92 (the identity the runtime's commits carry: a
 preview host's convenience, with a workaround in the README; added on
@@ -5748,7 +5776,15 @@ the browser); a default list of well-known hosts.
 **Why M2, and after the publish:** since R43 the report says which host
 was refused, so an operator sees a true L0 with its reason. Letting a
 repository's own code reach the network is a new grant with its own risks,
-and it is not hurried in before the publish.
+and it is not hurried in before the publish. It is taken after R133
+(D-A-BL-38).
+
+**Seen on a real repository** (2026-12-24, D-A-BL-38), for the start to
+check on its fixture: with the fonts made local, a build script that ran
+`prisma generate` still failed, because Prisma 7 asks `binaries.prisma.sh`
+for its schema engine even to generate a client. It passed offline once
+`PRISMA_SCHEMA_ENGINE_BINARY` named an existing file. So one way to run a
+generation step needs no grant, and the fonts do.
 
 ### R89 — The install refuses a file where a dependency tree belongs
 

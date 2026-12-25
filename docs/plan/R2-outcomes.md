@@ -74,8 +74,13 @@ shows can be recomputed from these records alone).
      - *Autonomy ratio:* merged runs that spent no approval, over finished
        admitted runs.
      - *First-pass yield* per station: tasks whose first attempt passed, over
-       tasks with an attempt. Rolled across the line as the product of the
-       per-station yields.
+       tasks with an attempt. Rolled yield is the product of the yields of the
+       stations at which the runtime judges an attempt, `build` alone today
+       (R11, #37): an attempt is an evidence bundle, and only `verify` writes
+       one, for a build task; `review` passes a task whatever was found
+       (D-P4-07), so its yield would mean nothing. It is
+       `null` until every one of those stations has a rate, and is published
+       with the stations it multiplied (`rolledYieldStations`).
      - *Iterations to green:* median and 90th percentile of `iterations` over
        passed tasks.
      - *Rework:* attempts per task, and the share of runs whose `review` exit

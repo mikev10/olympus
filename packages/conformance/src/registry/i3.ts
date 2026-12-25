@@ -42,6 +42,7 @@ import { R24_I3 } from './repo-instructions.js';
 import { R3_ASSERTIONS } from './browser.js';
 import { R47_I3 } from './scanning.js';
 import { R84_I3 } from './pnpm-install.js';
+import { R11_I3 } from './learning.js';
 
 /** The entry for `path`, or a failure naming what the manifest holds instead. */
 function entryFor(entries: readonly LockEntry[], path: string): LockEntry {
@@ -292,6 +293,7 @@ export const I3: InvariantEntry = {
     ...R47_I3,
     // R84: pnpm 12's install runs no code and reads no setting from the tree, and installs this repository.
     ...R84_I3,
+    ...R11_I3,
   ],
   pending: [
     pending({

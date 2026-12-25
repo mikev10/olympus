@@ -114,8 +114,8 @@ describe('the workspace as it stands', () => {
   });
 
   // review: codex-5. The packages the release carries, written out: one that stopped being released fails here.
-  test('the released packages are these thirteen', () => {
-    const carried = ['adapters', 'api', 'compiler', 'core', 'driver-claude-code', 'driver-codex', 'driver-openai-compatible', 'integrity', 'readiness', 'sandbox', 'triggers', 'vault'];
+  test('the released packages are these fourteen', () => {
+    const carried = ['adapters', 'api', 'compiler', 'core', 'driver-claude-code', 'driver-codex', 'driver-openai-compatible', 'integrity', 'learning', 'readiness', 'sandbox', 'triggers', 'vault'];
     expect(releasedPackages().map((p) => p.name).sort()).toEqual([...carried.map((name) => `${SCOPE}${name}`), CLI_NAME].sort());
   });
 

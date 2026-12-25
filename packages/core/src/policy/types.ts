@@ -128,6 +128,23 @@ export interface TriggerPolicy {
    * `observe-signal` or `observe-history`; no window is implied (I5).
    */
   observe?: ObservePolicy;
+  /**
+   * What the `learn-proposals` job reads (R11, A-R11-02). Required while a
+   * schedule names that template; no window and no sample are implied (I5).
+   */
+  learning?: LearningPolicy;
+}
+
+/**
+ * The learning loop's reach (R11): `windowMs` is how far back from a firing
+ * the runs admitted are read, at most 90 days, and `leastSample` the fewest
+ * runs a proposal may rest on, never below the floor in code
+ * (`LEARNING_LEAST_SAMPLE_FLOOR`). A policy may raise the floor and never
+ * lower it.
+ */
+export interface LearningPolicy {
+  windowMs: number;
+  leastSample: number;
 }
 
 /** The observation window: milliseconds from a change's merge to the close of its window, at most 90 days. */

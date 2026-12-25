@@ -1,6 +1,7 @@
 /**
- * The nightly jobs (R13a, R13b). The two that call no model are here; the two
- * that seat a reviewer are in `nightly-review.ts`. A schedule that names a job
+ * The nightly jobs (R13a, R13b, R11). The three that call no model are here,
+ * with the learning job's reading in `learning.ts`; the two that seat a
+ * reviewer are in `nightly-review.ts`. A schedule that names a job
  * template runs one of them in place of recording a candidate; each writes
  * one `NightlyRecord` beside the runs, and each reads the schedule's id from
  * the event and nothing else (A-R13a-01).
@@ -11,6 +12,9 @@
  * - `nightly-security` runs R17's scanners over the head of the target's
  *   default branch under `deny-all`, and audits its lockfile in a separate
  *   sandbox granted the advisory host alone (D-A-NR-04, D-R13a-04).
+ * - `learn-proposals` reads every run admitted in the policy's window and
+ *   records what grants no use needed and what denials met failed work, as
+ *   proposals a person applies by editing the policy (R11, D-A-LC-10).
  *
  * A part that cannot finish is a refusal, with its findings so far kept
  * beside it, and never "nothing found" (I5). A finding becomes an `intake`
@@ -27,10 +31,11 @@ import type { Finding, SecurityCheckSpec } from '@olympus-ai/integrity';
 import { materialize, resolveCommit } from '@olympus-ai/readiness';
 import type { EgressLog, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
 import {
-  isNoRunState, type IntegrityCoverage, type NightlyEntry, type NightlyFinding, type NightlyRecord, type NightlyRefusal,
+  isNoRunState, type IntegrityCoverage, type LearningCoverage, type NightlyEntry, type NightlyFinding, type NightlyRecord, type NightlyRefusal,
   type NightlyReview, type ObservationCoverage, type RateSnapshot, type RecordDriftProblem, type SecurityCoverage, type Vault,
 } from '@olympus-ai/vault';
 import { installInput } from './install.js';
+import { learnProposals } from './learning.js';
 import type { Intake } from './intake.js';
 import type { CheckReader } from './observation-plan.js';
 import { recordSignal, walkHistory } from './observe.js';
@@ -103,13 +108,13 @@ function settledFigures(runs: readonly RunRecords[]): Omit<ReturnType<typeof der
 
 /**
  * Groups of figures added to R2's derivation after snapshots were taken
- * (R116's station flow). Every snapshot taken since holds at least one key
+ * (R116's station flow, R11's rolled-yield stations). Every snapshot taken since holds at least one key
  * under each, so a prior snapshot that holds none was taken before the group
  * existed: the group is recorded that night and compared from the next, never
  * read as drift the night it first appears, while every other figure is
  * compared as always (D-R116-05).
  */
-export const ADDED_FIGURE_GROUPS: readonly string[] = ['flow'];
+export const ADDED_FIGURE_GROUPS: readonly string[] = ['flow', 'throughput.rolledYieldStations'];
 
 /** Every figure that differs between the prior snapshot and tonight's, by its dotted path, both values as JSON or `absent`. */
 export function rateDrifts(prior: Readonly<Record<string, string>>, figures: Readonly<Record<string, string>>): Array<{ rate: string; snapshot: string; observed: string }> {
@@ -194,6 +199,11 @@ export class NightlyJobs {
         const walked = await walkHistory(this.#options.vault, this.#options.target, policy, this.#now);
         part = { findings: [], refusals: walked.refusals, integrity: null, security: null, observation: walked.observation };
       }
+      else if (template === 'learn-proposals') {
+        // The loop reads the store and proposes; it seats no model, provisions no sandbox, and writes no policy (R11, I4).
+        const learned = await learnProposals(this.#options.vault, policy, Date.parse(startedAt));
+        part = { findings: [], refusals: learned.refusals, integrity: null, security: null, ...(learned.learning === null ? {} : { learning: learned.learning }) };
+      }
       else if (isReviewJobTemplate(template)) {
         const { vault, sandbox, workspaces, limits, target } = this.#options;
         const reviewed = await reviewJob(template, {
@@ -208,7 +218,7 @@ export class NightlyJobs {
     const record: NightlyRecord = {
       schedule: schedule.id, template: schedule.template, date, startedAt, endedAt: new Date(this.#now()).toISOString(),
       outcome: refusedWith(part.refusals), findings: part.findings,
-      integrity: part.integrity, security: part.security, review: part.review ?? null, observation: part.observation ?? null, collectedBy: 'runtime',
+      integrity: part.integrity, security: part.security, review: part.review ?? null, observation: part.observation ?? null, learning: part.learning ?? null, collectedBy: 'runtime',
     };
     return { record, sha256: await this.#options.vault.recordNightly(record) };
   }
@@ -531,4 +541,5 @@ interface Part {
   readonly security: SecurityCoverage | null;
   readonly review?: NightlyReview;
   readonly observation?: ObservationCoverage;
+  readonly learning?: LearningCoverage;
 }

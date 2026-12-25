@@ -99,6 +99,11 @@ export const COMMANDS: readonly Command[] = [
     name: 'dismiss-finding', args: '<finding id>', summary: 'record that a finding will not be worked, with a cause and no text',
     flags: { cause: { type: 'string', value: '<cause>', help: 'required: not-a-defect, duplicate, insufficient-detail, or not-reproducible' } },
   },
+  { name: 'proposals', args: '', summary: 'what the learning loop proposes about grants, with its evidence, and whether each is open or dismissed; nothing applies one', flags: {} },
+  {
+    name: 'dismiss-proposal', args: '<proposal id>', summary: 'record that a proposal will not be applied, with a cause and no text',
+    flags: { cause: { type: 'string', value: '<cause>', help: 'required: grant-still-needed, use-not-recorded, denial-intended, or not-a-cause' } },
+  },
   {
     name: 'telemetry', args: '<run id>...', summary: 'a finished run as OTLP/JSON traces and metrics, printed or sent to a collector',
     flags: {
@@ -870,6 +875,16 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         const [id = ''] = one(named, ['<finding id>']);
         const body: DismissBody = { cause: required(str(flags, 'cause'), '--cause') as DismissBody['cause'] };
         return report(io, await call(io, t, 'POST', `findings/${encodeURIComponent(id)}/dismiss`, body));
+      }
+      case 'proposals': {
+        const { positionals: named } = parseOwn(command, own);
+        if (named.length > 0) throw new UsageError(`proposals takes no positional arguments: ${named.join(' ')}`);
+        return report(io, await call(io, t, 'GET', 'proposals'));
+      }
+      case 'dismiss-proposal': {
+        const { values: flags, positionals: named } = parseOwn(command, own);
+        const [id = ''] = one(named, ['<proposal id>']);
+        return report(io, await call(io, t, 'POST', `proposals/${encodeURIComponent(id)}/dismiss`, { cause: required(str(flags, 'cause'), '--cause') }));
       }
       case 'telemetry':
         return await telemetry(io, t, own);

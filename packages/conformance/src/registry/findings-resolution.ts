@@ -192,6 +192,7 @@ export const RECORD_FINDING_NEVER_RESOLVED = runtime({
       const nightly: NightlyRecord = {
         schedule: 'findings-review', template: 'nightly-findings-review', date: '2026-11-04', startedAt: ago(20_000), endedAt: ago(19_000),
         outcome: { kind: 'completed' }, findings: [], integrity: null, security: null, observation: null, collectedBy: 'runtime',
+        learning: null,
         review: {
           subject: null, role: null, usage: null, egress: null, claim: null,
           seat: { reviewer: { role: null, driver: null, model: REVIEWER }, authors: [], independence: 'no-author', level: 0 },
