@@ -443,3 +443,70 @@ Nine findings from R90's two external reviews were about the review and merge to
 - **What this costs:** the free CI jobs run on a draft that is not finished, and its checks are red until it is. Paid runs wait for one another.
 - **Not enforced:** no check fails when a claim is missing. The skills carry the steps; a person working without them is asked by `CONTRIBUTING.md`.
 - **Reverse:** restore the four skills, `CONTRIBUTING.md`, `docs/plan/WORKFLOW.md` and its diagram as they stood before this change, and delete working rule 9 and this entry.
+
+### D-TOOLING-44: the Codex review asks for a model by name, `gpt-6.2-sol`, and counts only if that model answered
+
+- **Problem:** the maintainer asked on 2026-12-26 for a cheaper model for
+  the Codex family: the reviews were using up the ChatGPT account's usage
+  limit, and two units (R73, R132) and R46b waited days on it. The runner
+  named no model. `codexArgv` passes `--ignore-user-config` and no
+  `--model`, so each review ran on whatever the CLI defaults to, which the
+  manifests record as `gpt-6-astra`.
+- **Verified:** `scripts/review-runner/codex.ts:15-25` is the whole argument
+  list. `codex exec --help` (codex-cli 0.155.1) lists `-m, --model <MODEL>`.
+  The account's model list (`~/.codex/models_cache.json`) describes
+  `gpt-6.2-sol` as the "fast, go-to model for coding and everyday work",
+  `gpt-6-astra` as the previous generation's model for complex work, and
+  `gpt-6-luna` and `gpt-reserve` as the fast, affordable ones for easier
+  tasks. `outcomeOf` already fails an agent run whose reported model is not
+  the one asked for (`scripts/review-runner/evidence.ts:204`), and reads no
+  model for a `cli` run.
+- **Chosen:** `CODEX_MODEL = 'gpt-6.2-sol'`, passed as `--model`. The
+  manifest's `cli` invocation records it as `modelRequested`, and a run
+  whose rollout log names another model, or none, is `FAILED`. A manifest
+  written before this carries no `modelRequested` and derives the outcome
+  it always did.
+- **Not verified:** what the model costs against the usage limit beside
+  `gpt-6-astra`: the vendor publishes no figure a session can read, so
+  "cheaper" rests on the model list's own description of the tiers. That
+  the rollout log names the model in the form asked for, and that the model
+  takes a bundle at the ingestion floor: the first real run is the test,
+  and a run that fails either is `FAILED`, not counted.
+- **What it costs:** a model of a lower tier may find less. The second
+  family, Gemini, is unchanged, and the ingestion floor and the echo
+  markers still hold the run to having read the whole bundle.
+- **Rejected:** (a) `gpt-6-luna` or `gpt-reserve`, the cheapest. They are
+  described as for easier tasks, and a review that finds little is not
+  worth its run. (b) Lowering the reasoning effort and keeping the model.
+  The runner sets no effort today, so there is nothing recorded to lower
+  from. (c) An environment variable for the model. A review's model would
+  then be whatever a session's environment held, and nobody could say
+  from the repository which model reviews.
+- **Reverse:** change `CODEX_MODEL`, or drop the `--model` pair and the
+  `modelRequested` field to go back to the CLI's default.
+
+### D-TOOLING-45: the Codex review's model is `gpt-6-sol`, because the CLI is not offered `gpt-6.2-sol`
+
+- **Problem:** D-TOOLING-44 chose `gpt-6.2-sol`. The first real run, R73's
+  on 2026-12-26, ended in four seconds with exit 1 and `FAILED`: the API
+  answered 400, "The 'gpt-6.2-sol' model is not supported when using Codex
+  with a ChatGPT account" (`model_not_in_accessible_catalog`). No bundle
+  was reviewed. D-TOOLING-44 read the model list from
+  `~/.codex/models_cache.codex_work_desktop.json`, which is the desktop
+  app's, and not from `~/.codex/models_cache.json`, which is the CLI's.
+- **Verified:** the CLI's list (codex-cli 0.155.1, fetched 2026-12-26)
+  offers `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna` and `gpt-5.6-luna`, and
+  hides four more. `codex exec --model gpt-6-sol`, with the runner's other
+  flags and a one-line prompt, answered and reported its token usage; the
+  same with `gpt-6.2-sol` gave the 400 above.
+- **Chosen:** `CODEX_MODEL = 'gpt-6-sol'`: the tier below `gpt-6-astra`,
+  described as for "coding and everyday work". D-TOOLING-44's other parts
+  stand: the model is asked for by name, recorded, and a run another model
+  answered does not count.
+- **Not verified:** what it costs against the usage limit beside
+  `gpt-6-astra`, as before. That it takes a bundle at the ingestion floor:
+  R73's review is the test.
+- **Rejected:** `gpt-6-luna`, for D-TOOLING-44's reason. A newer CLI, which
+  may be offered the newer models: the runner's clean room was measured
+  on 0.155.1, and a CLI change is its own piece of work.
+- **Reverse:** change `CODEX_MODEL`.

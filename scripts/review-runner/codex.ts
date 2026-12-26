@@ -5,16 +5,26 @@ import { dirname, join } from 'node:path';
 export const DEFAULT_TIMEOUT_MS = 900_000;
 
 /**
+ * The model the Codex family reviews with (D-TOOLING-44). Named here, so the
+ * repository says which model reviews, and not the CLI's default or a
+ * session's configuration, which `--ignore-user-config` keeps out. A run
+ * whose rollout log names another model does not count (`outcomeOf`).
+ */
+export const CODEX_MODEL = 'gpt-6-sol';
+
+/**
  * Argv for `codex exec`, measured against codex-cli 0.155.1. There is no
  * `--ask-for-approval` flag in this version — passing one aborts the run
  * before it reaches the network, and the rollout log shows exec's default is
  * already "never ask" without it. `--skip-git-repo-check` is required because
  * the scratch work dir is never a git repo. The trailing `-` reads the prompt
- * from stdin, where the whole bundle is inlined.
+ * from stdin, where the whole bundle is inlined. `--model` names the model
+ * (D-TOOLING-44).
  */
 export function codexArgv(finalMessagePath: string): readonly string[] {
   return [
     'exec',
+    '--model', CODEX_MODEL,
     '--sandbox', 'read-only',
     '--ignore-user-config',
     '--skip-git-repo-check',

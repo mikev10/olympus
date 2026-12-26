@@ -92,6 +92,8 @@ clean room:
   `CODEX_HOME` alone. Both scratch directories are listed before the run; the
   listing is the manifest's `cleanRoom`. Codex records the approval policy it
   ran under, and a run whose policy is not `never` cannot count.
+  The runner asks for its model by name, `gpt-6-sol` (D-TOOLING-44, D-TOOLING-45), and a
+  run whose rollout log names another model, or none, cannot count.
 - **Gemini** is a direct `generateContent` API call to the pinned model,
   offering the model no tools. No CLI runs and no local configuration is
   loaded, so there is no clean room to build, and the manifest's `cleanRoom` is

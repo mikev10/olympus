@@ -106,6 +106,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R45.md](R45.md) | A-R45-01: what R45 builds, and the contract changes it opens with<br>D-R45-02: this repository's own lockfile is not R45's to install<br>D-R45-03: what was decided while building |
 | [R46.md](R46.md) | A-R46-01: one version for everything published, and a rehearsal before `5.0.0`<br>A-R46-02: one public package, because the scope belongs to someone else<br>A-R46-03: R46 splits into the code and the publish<br>A-R46-04: R46b's settings decide who can publish, and come first<br>A-R46-05: R46b's documents come before `5.0.0`'s version |
 | [R46a.md](R46a.md) | D-R46a-01: the unit's start as R46a<br>D-R46a-02: what the two reviews changed, and what they left with R46b<br>D-R46-01: the unit's start<br>D-R46-02: how the packages are carried<br>D-R46-03: what publishes, and when it refuses<br>D-R46-04: the version is not written by this pull request<br>D-R46-05: what was decided while building |
+| [R46b.md](R46b.md) | D-R46b-01: the unit's start |
 | [R47.md](R47.md) | A-R47-01: what R47 builds, and the contract changes it opens with |
 | [R48.md](R48.md) | A-R48-01: what R48 builds, and what proves it done |
 | [R49.md](R49.md) | A-R49-01: what R49 builds, and what proves it done |
@@ -131,6 +132,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R70.md](R70.md) | A-R70-01: what R70 builds, and what proves it done |
 | [R71.md](R71.md) | A-R71-01: what R71 builds, and what proves it done |
 | [R73.md](R73.md) | A-R73-01: what R73 builds, and what proves it done |
+| [R74.md](R74.md) | A-R74-01: what R74 builds, and what proves it done |
 | [R75.md](R75.md) | A-R75-01: what R75 builds, and what proves it done |
 | [R76.md](R76.md) | A-R76-01: what R76 builds, and what proves it done |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
@@ -192,6 +194,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-operator-skills.md](amendment-operator-skills.md) | Amendment: skills a person's own assistant session drives the CLI with |
 | [amendment-r128-after-publish.md](amendment-r128-after-publish.md) | Amendment: `5.0.0` was published without R128, and `5.0.1` carries it |
 | [amendment-r88-first.md](amendment-r88-first.md) | Amendment: R88 is taken after R133, and the next version is `5.1.0` |
+| [amendment-nightly-placement-2026-12-25.md](amendment-nightly-placement-2026-12-25.md) | Amendment: the backlog after a week of CI on `v2` |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |
