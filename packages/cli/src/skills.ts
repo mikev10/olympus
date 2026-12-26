@@ -28,7 +28,7 @@ export const SHIPPED_SKILLS = join(dirname(fileURLToPath(import.meta.url)), 'ski
 export const RECORD = '.installed.json';
 
 /** The home-relative directories the skills are written to: one per supported assistant. */
-export const SKILL_ROOTS: readonly (readonly [string, string])[] = [
+export const SKILL_ROOTS: ReadonlyArray<readonly [string, string]> = [
   ['.claude', 'skills'],
   ['.agents', 'skills'],
 ];
@@ -122,19 +122,21 @@ export async function installSkills(home: string, identity = packageIdentity(), 
         continue;
       }
       const record = readRecord(dir);
-      if (record === null || record.package !== identity.name) {
+      // No record, or another package's: either way, not a skill this command wrote.
+      const ours = record !== null && record.package === identity.name ? record : null;
+      if (ours === null) {
         refused.push(`${dir} holds a skill this command did not write`);
         continue;
       }
-      if (!asRecorded(dir, record)) {
+      if (!asRecorded(dir, ours)) {
         refused.push(`${dir} has been changed since this command wrote it`);
         continue;
       }
-      const same = record.version === identity.version
-        && Object.keys(record.files).length === skill.files.size
-        && [...skill.files].every(([rel, bytes]) => record.files[rel] === sha256(bytes));
+      const same = ours.version === identity.version
+        && Object.keys(ours.files).length === skill.files.size
+        && [...skill.files].every(([rel, bytes]) => ours.files[rel] === sha256(bytes));
       if (same) current.push(dir);
-      else plan.push({ dir, files: skill.files, replace: record });
+      else plan.push({ dir, files: skill.files, replace: ours });
     }
   }
   if (refused.length > 0) return { ok: false, refused };

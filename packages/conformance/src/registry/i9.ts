@@ -5,6 +5,7 @@ import ts from 'typescript';
 import { workspacePackages, workspaceRelative } from '../kit/workspace.js';
 import { assertApiRunsHeadless } from './headless.js';
 import { assertPackagedHostRuns } from './release.js';
+import { assertCliImportsNoApiCode } from './cli-client.js';
 import { R55_I9 } from './draft-read.js';
 import { R42_I9 } from './readable-first-run.js';
 import { SANDBOX_OUTPUT_IS_BOUNDED } from './output.js';
@@ -145,6 +146,11 @@ export const I9: InvariantEntry = {
       id: 'I9.api-runs-headless',
       title: 'the API process, spawned with stdin closed and no TTY, serves a run from create to passed, and the CLI, a separate process given only a URL and a token, drives every step over HTTP',
       run: assertApiRunsHeadless,
+    }),
+    runtime({
+      id: 'I9.cli-imports-no-api-code',
+      title: 'the CLI\'s source names a workspace package only for its types: no value, side-effect, or re-exported import, no import(), and no require(), each of which the scan is shown to find on a seeded line; `init` and `host` start the host as a process of their own and load none of its code (R133, D-P9-07)',
+      run: assertCliImportsNoApiCode,
     }),
     runtime({
       id: 'I9.packaged-host-runs',

@@ -125,7 +125,9 @@ describe('the run lifecycle over HTTP', () => {
     await serve();
     expect((await call('GET', '/runs/nope')).status).toBe(404);
     expect((await call('GET', '/elsewhere')).status).toBe(404);
-    expect((await call('GET', '/runs')).status).toBe(405);
+    expect((await call('DELETE', '/runs')).status).toBe(405);
+    // GET /runs answers one question, the runs waiting at a person's gate, and refuses any other (R133).
+    expect((await call('GET', '/runs')).status).toBe(400);
     expect(await call('POST', '/runs', { ...createBody(), policy: {} })).toMatchObject({ status: 400, body: { message: 'unknown policy' } });
     expect(await call('POST', '/runs', { ...createBody(), workspace: 'relative' })).toMatchObject({ status: 400 });
   });
