@@ -672,7 +672,7 @@ order between them is settled before any of them is picked up.
 | R71 | A committed benchmark result is bound to the run that produced it ([#228](https://github.com/mikev10/olympus/issues/228)) | M2 | R7, R38, R54 | `docs/plan/R71-result-binding.md` |
 | R72 | The Codex driver's tiers, chosen by the benchmark ([#236](https://github.com/mikev10/olympus/issues/236)) | M2 | P13, R7, R14, R26, R70 | — |
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14, R31 | `docs/plan/R73-review-depth.md` |
-| R74 | A run can start from a spec a person already approved ([#182](https://github.com/mikev10/olympus/issues/182)) | M3 | R11, R19 | — |
+| R74 | A run can start from a spec a person already approved ([#182](https://github.com/mikev10/olympus/issues/182)) (opens with a contract amendment) | M3 | R11, R19, R60, R63 | `docs/plan/R74-approved-spec.md` |
 | R75 | A spec for a UI change carries a mockup ([#191](https://github.com/mikev10/olympus/issues/191)) (opens with a contract amendment) | M3 | R3, R19, R55 | `docs/plan/R75-spec-mockup.md` |
 | R76 | The line runs behavioral scenarios from the locked manifest (opens with a contract amendment) | M3 | P6, P11, R3, R15, R134 | `docs/plan/R76-line-scenarios.md` |
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
@@ -4715,6 +4715,23 @@ recommended (A-R73-04).
 adds depth where a policy asks for it.
 
 ### R74 — A run can start from a spec a person already approved
+
+**Spec:** `docs/plan/R74-approved-spec.md` (A-R74-01, drafted on 2026-12-25),
+which holds what the code holds, the deliverables, the contract amendment,
+the tests that prove them, the out-of-scope list and the done-when. Read
+against the code as it stood on that date, the spec has a person name an
+earlier run with `create --spec-from <run id>`. Admission reads the spec
+that run locked from the Vault's records, refuses it unless the lock record
+says a person approved it and the bytes are the ones the lock names, and
+admits those bytes as the new run's spec, which the line locks at `spec`
+before anything is built. No drafter and no critic is called, and the
+`spec` exit is the policy's cell, as for a spec a person supplies: the
+earlier approval is not carried. It builds the first of the two options
+below and not the second, and it adds R60 and R63 to this unit's
+dependencies. Three choices are the maintainer's, and the spec lists them
+with a recommendation each: which option is built, what happens over a
+base whose test framework, command or test directory has moved since the
+spec was approved, and whether a spec the policy approved can be carried.
 
 Issue [#182](https://github.com/mikev10/olympus/issues/182). Each run of the same intent redrafts the spec from nothing,
 and the drafter asks the same questions again; in R36b a person answered
