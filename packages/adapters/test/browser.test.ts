@@ -148,6 +148,14 @@ describe('compareBrowser', () => {
     expect(shown.held ? '' : shown.mismatches[0].observed).toBe('visible');
   });
 
+  test('an observation reported both visible and hidden holds no expectation of visibility, either way', () => {
+    const both = result({ observations: [{ ...seen, visible: true, hidden: true }] });
+    for (const entry of [{ visible: true }, { visible: false }, { text: 'Hello' }]) {
+      const outcome = compareBrowser(expecting(entry), [], both);
+      expect(outcome.held ? [] : outcome.mismatches.map((m) => m.field)).toEqual(['observations[0].visible']);
+    }
+  });
+
   test('a port that never answered does not hold, whatever was expected', () => {
     const outcome = compareBrowser(expecting({ matched: 0 }), [], result({ ready: false, observations: [] }));
     expect(outcome.held ? [] : outcome.mismatches.map((m) => m.field)).toEqual(['ready']);

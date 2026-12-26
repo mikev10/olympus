@@ -230,7 +230,11 @@ function compareObservation(expected: BrowserExpectedObservation, observed: Brow
   // What an element shows is compared only when the target named one element. Otherwise the mismatch on matched above is the failure.
   if (observed.matched === 1) {
     // Each expectation holds on the fact that fails closed for it: true on visible, false on hidden. An element the
-    // browser can vouch for neither way fails both (A-R134-01).
+    // browser can vouch for neither way fails both (A-R134-01). One reported as both is a contradiction, and holds nothing.
+    if (observed.visible && observed.hidden) {
+      out.push({ field: `${at}.visible`, expected: 'one of visible, hidden, or neither', observed: 'both visible and hidden, which no browser reports' });
+      return;
+    }
     if (expected.visible === true && !observed.visible) {
       out.push({ field: `${at}.visible`, expected: 'true: the visible test, the whole element on screen with nothing over it', observed: sight(observed) });
     }
