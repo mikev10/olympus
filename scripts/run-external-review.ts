@@ -21,7 +21,7 @@ import { findUnitArtifacts } from './review-runner/artifacts.ts';
 import type { CleanRoomProof } from './review-runner/cleanroom.ts';
 import { assertCleanRoom } from './review-runner/cleanroom.ts';
 import type { CliResult, RunCliOptions } from './review-runner/codex.ts';
-import { codexApprovalPolicy, codexArgv, codexModel, codexUsage, resolveCodexEntry, runCli } from './review-runner/codex.ts';
+import { CODEX_MODEL, codexApprovalPolicy, codexArgv, codexModel, codexUsage, resolveCodexEntry, runCli } from './review-runner/codex.ts';
 import type { ApiAttempt, Family, Invocation, Manifest } from './review-runner/evidence.ts';
 import { CODEX_KEEP, RECORDABLE_ENV, outcomeOf, redactEnv, stripSessionLog } from './review-runner/evidence.ts';
 import type { GeminiResult } from './review-runner/gemini.ts';
@@ -1087,6 +1087,7 @@ async function runCodex(
       if (wouldArchive === null) return 1;
       printDryRunHeader(args, p);
       console.log(`  codex           ${cliVersion}, read from its installed package.json`);
+      console.log(`  model           ${CODEX_MODEL}, asked for by name; a run another model answered does not count`);
       console.log(`  config home     ${listing(cleanRoom.configHome)}`);
       console.log(`  work dir        ${listing(cleanRoom.workDir)}`);
       printWouldArchive(wouldArchive);
@@ -1104,6 +1105,7 @@ async function runCodex(
       command: spawnSpec.command,
       argv: spawnSpec.args,
       envOverrides: redactEnv(spawnSpec.env),
+      modelRequested: CODEX_MODEL,
     };
 
     // Interrupted from here on, the run says the bundle was sent and still
