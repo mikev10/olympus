@@ -25,6 +25,23 @@ gitleaks rule under the id of a default rule replaces that rule, so it is
 refused too, as is `[extend] disabledRules`; give a rule of your own an id
 of its own.
 
+Beside whatever rules a gitleaks config holds, the runtime runs one of its
+own: `generic-api-key-any-name`. It is a copy of gitleaks'
+`generic-api-key`, with the same regex, entropy, keywords and stopwords,
+and without the allowlist that reads the rule's whole match. That
+allowlist reads the name written before a value, so under gitleaks alone
+`public_key = "…"` or `author_token = "…"` hid a value that
+`service_token = "…"` showed. Now a value is reported whatever its key is
+named. Where both rules report it, it is one finding, under
+`generic-api-key`. A gitleaks rule under the id `generic-api-key-any-name`
+is refused, like one under a default rule's id.
+
+The copy also reports some lines that hold no secret: one that names an
+environment variable, such as `KEY_VARIABLE = 'ANTHROPIC_API_KEY'`, or a
+test's placeholder, such as `credential: 'not-a-real-one'`. Such a line
+fails a run only when the change adds it. To dismiss it, use an allowlist
+that reads the value alone: `regexes`, with no `regexTarget`.
+
 A scan that could find nothing is refused too, when it runs. Before it
 scans a tree the runtime runs gitleaks over a second tree of its own, which
 holds a secret the default rules report at the path of every file in the
@@ -111,13 +128,6 @@ What these checks do not show:
 - Whether a rule is any good. A rule that reads a file and matches nothing
   passes, and so does an allowlist of a value that is a real secret, or
   of every value but the one the runtime seeds.
-- A secret only `generic-api-key` reports, under a key whose name fits
-  that rule's own allowlist. The rule ships in gitleaks' default set with
-  an allowlist that reads its whole match, key name included, so
-  `public_key = "…"` or `author_token = "…"` is not reported where
-  `service_token = "…"` is. The runtime cannot reach a default rule's
-  allowlist. A secret that has a rule of its own, such as a GitHub token,
-  is reported under any name.
 - A file in a language the runtime does not know, such as `.rb` or `.sh`,
   is not source, and neither is a file run by naming it to an interpreter
   that has neither a source extension nor a `#!` line.

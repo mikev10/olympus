@@ -30,9 +30,9 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import type { Finding, SecurityCheckKind } from '@olympus-ai/integrity';
-import { parse as parseToml } from 'smol-toml';
+import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { SECRET_SCAN_DEFAULT_RULES } from './secret-rules.js';
+import { GENERIC_SECRET_RULE, SECRET_SCAN_DEFAULT_RULES } from './secret-rules.js';
 
 export interface SecurityScanner {
   readonly kind: SecurityCheckKind;
@@ -65,6 +65,13 @@ export interface SecurityScanner {
    * does not judge what a rule matches.
    */
   rulesProblem(config: string): string | null;
+  /**
+   * The rules a scan pinned to `config` is given: `config` with rules of the
+   * runtime's own added, or undefined where they cannot be, which is a scan
+   * that does not run (I5); null for a scanner the runtime adds no rule to.
+   * Every run of the scanner is given them, the proof's included (R118).
+   */
+  readonly ownRules: ((config: string) => string | undefined) | null;
   /**
    * Files the runtime writes at the root of the copy it scans, after it sets
    * the tree's own of those names aside. Each name is one of `inTreeConfig`:
@@ -267,10 +274,45 @@ export function gitleaksRulesProblem(config: string): string | null {
   const defaults = new Set(SECRET_SCAN_DEFAULT_RULES);
   const replaced = (Array.isArray(own) ? own : []).map((rule: unknown) => (isTable(rule) ? rule.id : undefined)).find((id) => typeof id === 'string' && defaults.has(id));
   if (typeof replaced === 'string') return `hold a rule under the id of the default rule ${replaced}, which replaces it, so nothing shows the default set finds what that rule reports`;
+  // The runtime's rule is written beside the rules admitted, and a rule under its id would be merged into it, with its allowlists (R118).
+  const ownId = GENERIC_SECRET_RULE.id;
+  if ((Array.isArray(own) ? own : []).some((rule: unknown) => isTable(rule) && rule.id === ownId)) {
+    return `hold a rule under the id of the runtime's rule ${ownId}, which replaces it, so nothing shows a generic secret is reported whatever its key is named`;
+  }
   const allowed = [top, ...(Array.isArray(own) ? own.filter(isTable) : [])].map(allowlistProblem).find((problem) => problem !== null);
   if (allowed !== undefined) return allowed;
   if (isTable(document.extend) && document.extend.useDefault === true) return null;
   return rules === 'some' ? 'do not extend the default set, so nothing shows they can find a secret' : 'hold no rule and do not extend the default set';
+}
+
+/**
+ * `config` with the runtime's copy of `generic-api-key` added to its rules
+ * (R118), written out again, or undefined where the rule cannot be added: a
+ * document that is not TOML, two keys that differ only in case, `rules` that
+ * is not a list, or a rule already under the runtime's id. Undefined is a
+ * scan that does not run (I5). The rule is added to the parsed document under
+ * whatever case its `rules` key has, never appended as text: beside an inline
+ * `rules` list a `[[rules]]` table is not TOML, and beside `[[RULES]]` it
+ * would be a second key that gitleaks reads as the same one (D-R118-02). It
+ * does not judge the rest of the rules; admission does (`gitleaksRulesProblem`).
+ */
+export function gitleaksWithOwnRules(config: string): string | undefined {
+  let document: Record<string, unknown>;
+  try {
+    document = parseToml(config);
+  } catch {
+    return undefined;
+  }
+  const keys = Object.keys(document).filter((key) => key.toLowerCase() === 'rules');
+  if (keys.length > 1) return undefined;
+  const key = keys[0] ?? 'rules';
+  const rules: unknown = document[key] ?? [];
+  if (!Array.isArray(rules)) return undefined;
+  if (rules.some((rule: unknown) => isTable(rule) && Object.entries(rule).some(([k, v]) => k.toLowerCase() === 'id' && v === GENERIC_SECRET_RULE.id))) return undefined;
+  const { id, regex, entropy, keywords, stopwords } = GENERIC_SECRET_RULE;
+  // The stopwords are the default rule's allowlist's, which read the secret alone; its regexes, which read the match, are not (R113).
+  document[key] = [...(rules as unknown[]), { id, regex, entropy, keywords: [...keywords], allowlist: { stopwords: [...stopwords] } }];
+  return stringifyToml(document);
 }
 
 /** Semgrep's rules: a `rules` list of at least one rule. Over `rules: []` Semgrep 1.95.0 exits 7 naming no rule file (run for R47). */
@@ -376,7 +418,18 @@ function gitleaksEntries(stdout: string): Array<{ rule: string; file: string; li
     if (secret === '' || secret === 'REDACTED') return undefined;
     found.push({ rule, file, line, column, text, secret, fingerprint: secretFingerprint(rule, secret) });
   }
-  return found;
+  // The runtime's copy of `generic-api-key` reports what the default rule does and more; where both report one match it is
+  // one finding, under the default rule's id, so a value reported today keeps its fingerprint (R118).
+  const reported = new Set(found.filter((f) => f.rule === DEFAULT_GENERIC_RULE).map(matchKey));
+  return found.filter((f) => f.rule !== GENERIC_SECRET_RULE.id || !reported.has(matchKey(f)));
+}
+
+/** The default set's rule whose allowlist reads its whole match, and of which the runtime runs a copy without it (R118). */
+const DEFAULT_GENERIC_RULE = 'generic-api-key';
+
+/** One match of one rule's regex: two rules with the same regex report it at the same place with the same secret. */
+function matchKey(f: { readonly file: string; readonly line: number; readonly column: number; readonly secret: string }): string {
+  return JSON.stringify([f.file, f.line, f.column, f.secret]);
 }
 
 /** The secrets a gitleaks report holds, each once, with the fingerprint `parseGitleaksReport` gives its finding (R41). */
@@ -605,6 +658,7 @@ export const SECRET_SCANNER: SecurityScanner = {
   inTreeConfig: ['.gitleaksignore', '.gitleaks.toml'],
   defaultConfig: '[extend]\nuseDefault = true\n',
   rulesProblem: gitleaksRulesProblem,
+  ownRules: gitleaksWithOwnRules,
   ownInTree: [],
   proof: SECRET_PROOF,
   scanned: null,
@@ -641,6 +695,7 @@ export const STATIC_ANALYSIS_SCANNER: SecurityScanner = {
   inTreeConfig: ['.semgrepignore'],
   defaultConfig: null,
   rulesProblem: semgrepRulesProblem,
+  ownRules: null,
   ownInTree: [{ name: '.semgrepignore', text: '' }],
   proof: null,
   scanned: semgrepScanned,
