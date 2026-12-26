@@ -10,7 +10,7 @@ export const DEFAULT_TIMEOUT_MS = 900_000;
  * session's configuration, which `--ignore-user-config` keeps out. A run
  * whose rollout log names another model does not count (`outcomeOf`).
  */
-export const CODEX_MODEL = 'gpt-6.2-sol';
+export const CODEX_MODEL = 'gpt-6-sol';
 
 /**
  * Argv for `codex exec`, measured against codex-cli 0.155.1. There is no
