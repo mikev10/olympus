@@ -14,7 +14,7 @@
  * package's suite runs it, and the evaluation reads that suite's report.
  */
 import { describe, test } from 'vitest';
-import { ENTRY_PARTS, entryFileOf, entryFilesOf } from '../../src/kit/reconcile.js';
+import { entryFileOf, entryFilesOf, entryPartsOf } from '../../src/kit/reconcile.js';
 import type { Assertion, InvariantId } from '../../src/kit/types.js';
 import { REGISTRY } from '../../src/registry/index.js';
 
@@ -44,7 +44,7 @@ function nothingLocal(what: string): void {
  */
 export function invariantEntries(id: InvariantId, part?: number): void {
   const entry = REGISTRY.invariants[id];
-  const parts = ENTRY_PARTS[id];
+  const parts = entryPartsOf(id);
   if ((parts === undefined) !== (part === undefined) || (part !== undefined && (!Number.isInteger(part) || part < 1 || part > (parts ?? 0)))) {
     throw new Error(
       `${id} is run from ${parts === undefined ? 'one file' : `${String(parts)} parts`}, and this file names ${part === undefined ? 'no part' : `part ${String(part)}`}: `

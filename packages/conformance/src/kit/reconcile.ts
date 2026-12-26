@@ -217,6 +217,20 @@ export function reconcileExternalAssertion(
  */
 export const ENTRY_PARTS: Readonly<Partial<Record<InvariantId, number>>> = { I5: 4 };
 
+/**
+ * How many files run the invariant's entries, or undefined for its one file.
+ * A count that splits nothing throws: read as it stands, 0 names no file at
+ * all and 1.5 a file that cannot exist, and the entries are refused far from
+ * the number that is wrong.
+ */
+export function entryPartsOf(invariant: InvariantId, counts: typeof ENTRY_PARTS = ENTRY_PARTS): number | undefined {
+  const parts = counts[invariant];
+  if (parts !== undefined && (!Number.isInteger(parts) || parts < 2)) {
+    throw new Error(`ENTRY_PARTS splits ${invariant} into ${String(parts)}: a split is a whole number of parts, two or more, and an invariant run from one file is left out`);
+  }
+  return parts;
+}
+
 /** An entry's part of its invariant, from 1: the first four bytes of its id's SHA-256, modulo the count. */
 function partOf(id: string, parts: number): number {
   return 1 + (createHash('sha256').update(id).digest().readUInt32BE(0) % parts);
@@ -238,13 +252,13 @@ function partFile(invariant: InvariantId, part: number): string {
 export function entryFileOf(id: string): string {
   const invariant = INVARIANT_IDS.find((i) => id.startsWith(`${i}.`));
   if (invariant === undefined) return 'test/registry/claims.test.ts';
-  const parts = ENTRY_PARTS[invariant];
+  const parts = entryPartsOf(invariant);
   return parts === undefined ? `test/registry/${invariant}.test.ts` : partFile(invariant, partOf(id, parts));
 }
 
 /** Every file that runs an invariant's entries, in part order. */
 export function entryFilesOf(invariant: InvariantId): readonly string[] {
-  const parts = ENTRY_PARTS[invariant];
+  const parts = entryPartsOf(invariant);
   if (parts === undefined) return [`test/registry/${invariant}.test.ts`];
   return Array.from({ length: parts }, (_, i) => partFile(invariant, i + 1));
 }

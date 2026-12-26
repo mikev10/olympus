@@ -38,7 +38,7 @@ import {
   shardProducer,
   verifyProvenance,
 } from '../../src/kit/provenance.js';
-import { ENTRY_PARTS, entryFileOf, entryFilesOf, localReconciler, reconcileExternalAssertion } from '../../src/kit/reconcile.js';
+import { ENTRY_PARTS, entryFileOf, entryFilesOf, entryPartsOf, localReconciler, reconcileExternalAssertion } from '../../src/kit/reconcile.js';
 import { evaluateRegistry, formatReport } from '../../src/kit/registry.js';
 import {
   RUN_REPORT_VERSION,
@@ -192,20 +192,20 @@ describe('an invariant whose entries run from more than one file (R132)', () => 
   /** The part the entry's id falls in, computed here without the kit's function. */
   const partOf = (id: string): number => 1 + (createHash('sha256').update(id).digest().readUInt32BE(0) % PARTS);
   /** An I5 id whose entry runs from the given part's file. */
-  const idInPart = (part: number, stem: string): string => {
+  const idInPart = (part: number, stem: string): `I5.${string}` => {
     for (let k = 0; k < 1000; k++) if (partOf(`I5.${stem}-${String(k)}`) === part) return `I5.${stem}-${String(k)}`;
     throw new Error(`no I5 id falls in part ${String(part)}`);
   };
   const file = (part: number): string => `test/registry/I5.part-${String(part)}.test.ts`;
   const one = idInPart(1, 'own');
   const two = idInPart(2, 'other');
-  const entryOf = (id: string): LocalAssertion => runtime({ id: id as `I5.${string}`, title: 'holds', run: noop });
+  const entryOf = (id: `I5.${string}`): LocalAssertion => runtime({ id, title: 'holds', run: noop });
   const carrying = (id: string, module: string): ReportedTest => ({ id, name: `I5 > [${id}] holds`, state: 'passed', module });
   const PARTED: ReadonlyMap<string, readonly string[]> = new Map([
     ['shard-1', [file(1)]],
     ['shard-2', [file(2)]],
   ]);
-  const reconcile = (shards: readonly ShardReport[], id: string, assignment: ReadonlyMap<string, readonly string[]> | 'none' = PARTED) =>
+  const reconcile = (shards: readonly ShardReport[], id: `I5.${string}`, assignment: ReadonlyMap<string, readonly string[]> | 'none' = PARTED) =>
     localReconciler({ reports: shards, treeHash: TREE, ...(assignment === 'none' ? {} : { assignment }) })(entryOf(id));
 
   test('I5 is split, and an entry\'s file is its part\'s, computed from its id alone', () => {
@@ -213,6 +213,15 @@ describe('an invariant whose entries run from more than one file (R132)', () => 
     expect(entryFilesOf('I5')).toEqual(Array.from({ length: PARTS }, (_, i) => file(i + 1)));
     for (const id of [one, two, 'I5.x', 'I5.release-carries-the-locked-tree']) expect(entryFileOf(id)).toBe(file(partOf(id)));
     expect(entryFilesOf('I4')).toEqual(['test/registry/I4.test.ts']);
+  });
+
+  test('a part count that is not a whole number of at least two is refused by name, not read as no file or a file that cannot exist', () => {
+    // gemini-3: 0 gave no files and a part NaN; 1.5 gave a part 1.5.
+    for (const count of [0, 1, -4, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => entryPartsOf('I5', { I5: count })).toThrow(`ENTRY_PARTS splits I5 into ${String(count)}`);
+    }
+    expect(entryPartsOf('I5', { I5: 2 })).toBe(2);
+    expect(entryPartsOf('I4', { I5: 2 })).toBeUndefined();
   });
 
   test('an entry from the shard\'s own part is counted', () => {
