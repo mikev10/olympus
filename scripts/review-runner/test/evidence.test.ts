@@ -44,10 +44,10 @@ describe('outcomeOf, for a Codex run that was asked for a model by name (D-TOOLI
     ingestion: { kind: 'complete', inputTokens: 10, floor: 5 },
     integrity: { kind: 'verified' },
   } as const;
-  const asked = { kind: 'cli', modelRequested: 'gpt-6.2-sol' } as const;
+  const asked = { kind: 'cli', modelRequested: 'gpt-6-sol' } as const;
 
   it('counts when the rollout log names the model asked for', () => {
-    expect(outcomeOf({ ...clean, modelReported: 'gpt-6.2-sol', invocation: asked })).toBe('counted');
+    expect(outcomeOf({ ...clean, modelReported: 'gpt-6-sol', invocation: asked })).toBe('counted');
   });
 
   it('fails when another model answered, or none is named', () => {

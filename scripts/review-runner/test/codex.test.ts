@@ -32,7 +32,7 @@ describe('codexArgv', () => {
     const at = argv.indexOf('--model');
     expect(at).toBeGreaterThan(-1);
     expect(argv[at + 1]).toBe(CODEX_MODEL);
-    expect(CODEX_MODEL).toBe('gpt-6.2-sol');
+    expect(CODEX_MODEL).toBe('gpt-6-sol');
   });
 
   it('ends with a bare "-" so the prompt is read from stdin', () => {
