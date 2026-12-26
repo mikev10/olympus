@@ -1,3 +1,19 @@
+# External review of R132, gemini, 2026-12-25
+
+R132, an invariant's registry entries run from more than one file. The findings are triaged in `2026-12-25-R132-registry-parts-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition. The pre-run listing is the manifest's `cleanRoom`; `toolSteps` is 0 and `streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, and not a name Google's API service reported.
+- **Cross-family agreement:** codex also raised 1 (codex-3). 2's second part, the claims file left untried, meets codex-2. Gemini alone raised 3, 4, 5 and the rest of 2.
+- **Date:** 2026-12-25
+- **Bundle:** `2026-12-25-R132-registry-parts-review-bundle.txt`, SHA-256 `de7ecaaedff23c36e965b5aab461e86b350ead06ec4789a6f685b05512b559eb` (the manifest's `bundleSha256`), base `0ce28755` (`reviewed/R11`), head `d1a8896c` (the unit's tip before the review). It held the unit's twelve changed files outside `docs/decisions/` and `docs/plan/`: new files in full, the rest as function-context diffs. Prompt: `2026-12-25-R132-registry-parts-review-prompt.txt`.
+- **Prior context and lookups:** it says none of either. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 to 7 are each answered. It says where it reasoned about code the bundle did not hold: `shardAssignment` and the shard reporter.
+- **Citations:** line numbers are positions in the bundle's diffs and were treated as hints.
+
+---
+
 0ce28755
 d1a8896c
 packages/conformance/test/registry/entries.ts

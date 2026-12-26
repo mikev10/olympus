@@ -1,3 +1,19 @@
+# External review of R132, codex, 2026-12-26
+
+R132, an invariant's registry entries run from more than one file. The findings are triaged in `2026-12-25-R132-registry-parts-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-sol. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`. This is the second run: the first, on 2026-12-25, exited 1 after three seconds with no reply (`FAILED`; its records are the `attempt-1` files).
+- **Cross-family agreement:** gemini also raised the third finding (gemini-1). Its second, which leaves the claims file untried, meets gemini-2's second part. Codex alone raised the first as a finding.
+- **Date:** 2026-12-26
+- **Bundle:** `2026-12-25-R132-registry-parts-review-bundle.txt`, SHA-256 `de7ecaaedff23c36e965b5aab461e86b350ead06ec4789a6f685b05512b559eb` (the manifest's `bundleSha256`), base `0ce28755` (`reviewed/R11`), head `d1a8896c` (the unit's tip before the review). It held the unit's twelve changed files outside `docs/decisions/` and `docs/plan/`: new files in full, the rest as function-context diffs. Prompt: `2026-12-25-R132-registry-parts-review-prompt.txt`.
+- **Prior context and lookups:** it says none of either. A self-report, not independently verifiable.
+- **Coverage, and any gap:** the reply does not number its answers. Items 1, 5 and 7 are answered through the findings, and 2, 3, 4 and 6 in its closing paragraphs. Item 7 is answered inside the first finding: the question is right, and file and shard checks alone cannot answer it.
+- **Citations:** the findings carry no numbers; the triage numbers them in the order given. Line numbers are positions in the bundle's diffs and were treated as hints.
+
+---
+
 BASE: 0ce28755  
 HEAD: d1a8896c  
 packages/conformance/test/registry/entries.ts  
