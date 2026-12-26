@@ -17,6 +17,7 @@ export * from './run.js';
 export * from './tamper.js';
 export * from './validate.js';
 export * from './panel.js';
+export * from './review-depth.js';
 export * from './verification.js';
 export * from './policy-file.js';
 export * from './report.js';
