@@ -10,6 +10,7 @@ who runs each step, and where one Claude session ends and the next begins.
  ┌──────────────────────────────┐
  │ /start-unit P5               │  YOU type it; Claude, NEW session
  │  loads spec, checks deps,    │
+ │  claims it with a draft PR,  │
  │  reads the code it touches,  │
  │  verifies every assumption,  │
  │  records them in decisions   │
@@ -27,7 +28,7 @@ who runs each step, and where one Claude session ends and the next begins.
  │ /ship-unit                   │  Claude, same session
  │  runs all gates, checks the  │  (any gate fails → stops)
  │  documents are current,      │
- │  commits, opens the PR       │
+ │  commits, marks the PR ready │
  └──────────────┬───────────────┘
                 │ runs automatically
                 ▼

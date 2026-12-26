@@ -674,7 +674,7 @@ order between them is settled before any of them is picked up.
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14, R31 | `docs/plan/R73-review-depth.md` |
 | R74 | A run can start from a spec a person already approved ([#182](https://github.com/mikev10/olympus/issues/182)) (opens with a contract amendment) | M3 | R11, R19, R60, R63 | `docs/plan/R74-approved-spec.md` |
 | R75 | A spec for a UI change carries a mockup ([#191](https://github.com/mikev10/olympus/issues/191)) (opens with a contract amendment) | M3 | R3, R19, R55 | `docs/plan/R75-spec-mockup.md` |
-| R76 | The line runs behavioral scenarios from the locked manifest ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | P6, P11, R3 | — |
+| R76 | The line runs behavioral scenarios from the locked manifest (opens with a contract amendment) | M3 | P6, P11, R3, R15, R134 | `docs/plan/R76-line-scenarios.md` |
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
 | R78 | The registry shards across runners, and the paid suites run side by side ([#268](https://github.com/mikev10/olympus/issues/268), [#267](https://github.com/mikev10/olympus/issues/267)) | M2 | F3, P5, R26, I1a | — |
 | R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284), [#338](https://github.com/mikev10/olympus/issues/338)) | M2 | R77 | `docs/plan/R79-sweep-owner.md` |
@@ -732,6 +732,7 @@ order between them is settled before any of them is picked up.
 | R131 | A run refused before its item's change is built fails the deterministic tier, with the check named ([#484](https://github.com/mikev10/olympus/issues/484)) | M2 | R7, R15, R25 | — |
 | R132 | An invariant's registry entries run from more than one file, so no share is held to the longest ([#491](https://github.com/mikev10/olympus/issues/491)) | M2 | R78, R108 | — |
 | R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | — |
+| R134 | What a browser observation's `visible` promises ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | R3 | `docs/plan/R134-browser-visible.md` |
 
 ### R1 — Readiness
 
@@ -4778,6 +4779,27 @@ UI by.
 
 ### R76 — The line runs behavioral scenarios from the locked manifest
 
+**Spec:** `docs/plan/R76-line-scenarios.md` (A-R76-01, drafted on 2026-12-24),
+which holds what the code holds, the deliverables, the contract amendments,
+the tests that prove them, the out-of-scope list and the done-when. Read
+against the code as it stood on that date, the spec has a `behavioral`
+check carry a scenario of one of the three kinds or a command, never both.
+Admission reads the scenario with its kind's own reader and builds the
+base's adapter set with the host's sandbox provider, so a kind that
+provider cannot observe is refused there. At the base run and at `verify`
+the scenario is handed to its kind's adapter in the sandbox every check
+gets, and the adapter's result is the check's. A file the scenario starts
+that is not the product is admitted with the acceptance tests and mounted
+read-only from the locked bytes, beside the tree and not in it. The base
+rule reads a scenario's expectation where it reads a command's exit code.
+The spec adds R15, whose base run a declared scenario joins, to this
+unit's dependencies, and R134. The spec listed three choices for the
+maintainer, each confirmed as recommended on 2026-12-24 (A-R76-04): what a
+browser observation's `visible` promises (#252), which moved with its
+deliverable to R134; that a scenario that observed nothing on the base has
+not failed there; and that a file a scenario's vector names raises the
+`integrate` exit as a pinned command's does.
+
 Found while R3's spec was written (D-A-BR-07). P8, P11, and R3 each ship a
 behavioral adapter proved in isolation, and no real run uses one: the line
 builds every adapter set with `provider: null`, and a `behavioral` check in
@@ -4788,6 +4810,8 @@ to I1, and I1 did not take it.
 
 - **Contract amendment first.** A `behavioral` check can carry a scenario and
   its kind in place of a command. The scenario is locked with the manifest.
+  This is the spec's A-R76-02, to the check's type. The change to the
+  browser observation is R134's (A-R134-01).
 - The line builds the adapter set with its sandbox provider, hands each
   scenario to the adapter of its kind in a fresh sandbox, and records the
   adapter's result. A kind the set does not carry refuses the run at
@@ -4796,13 +4820,9 @@ to I1, and I1 did not take it.
   reach the sandbox from the Vault and never from the tree the agent wrote.
 - It pays the assertion D-P11-07 left owed: two scenarios never share a
   handle.
-- Before the line relies on a browser observation's `visible`, the unit
-  decides what it promises ([#252](https://github.com/mikev10/olympus/issues/252), D-R3-16). Today it is true for an
-  element that is clipped away, covered by another, or off screen, so a
-  page can serve the expected text where nobody can see it. Fixtures hold
-  clipped, covered, and off-screen content to the meaning chosen, and a
-  change to what `visible` means in `BrowseObservation` rides the unit's
-  contract amendment.
+- What a browser observation's `visible` promises ([#252](https://github.com/mikev10/olympus/issues/252), D-R3-16)
+  was this unit's to decide. R134 owns it since 2026-12-24 (A-R76-04), and
+  this unit depends on R134.
 
 **Why M3:** until it lands, `behavioral:cli`, `behavioral:http`, and
 `behavioral:browser` are unavailable on every real run, which is one of the
@@ -5012,8 +5032,9 @@ verified against the code then.
 
 **Folded into an existing unit:**
 - [#252](https://github.com/mikev10/olympus/issues/252) (a browser observation reads a clipped or covered element as
-  visible) joins R76, which is the first unit where the line relies on
-  `visible`. R3 recorded that R76 owns it (D-R3-16).
+  visible) joined R76, which is the first unit where the line relies on
+  `visible`. R3 recorded that R76 owns it (D-R3-16). R134 owns it since
+  2026-12-24 (A-R76-04), and R76 depends on R134.
 
 **New units:** R80 ([#294](https://github.com/mikev10/olympus/issues/294), [#297](https://github.com/mikev10/olympus/issues/297)) and R81 ([#298](https://github.com/mikev10/olympus/issues/298), [#299](https://github.com/mikev10/olympus/issues/299)).
 
@@ -8406,6 +8427,20 @@ What the unit delivers:
 - **No entry lost.** Every entry the registry held before the unit is run
   after it, once, by a count the unit records.
 
+**What a slow runner did to a share, seen on 2026-12-24 (D-A-BL-40).** One
+job of shard-3 took 950.9 s to run its tests, and 149.8 s when the same job
+was run again on the same commit ([#515](https://github.com/mikev10/olympus/issues/515)). Every step of the first was
+slower, from the checkout on, and its median entry took 7.1 times as long.
+That job ended after 18.8 minutes. Under a limit of 15 it would have been
+cancelled with no report. Under 25 it reported, with one entry stopped at
+that entry's own limit of 60 seconds. In the 200 most recent runs of the CI
+workflow before this was written, from 2026-12-18 to 2026-12-25, that entry
+ran to an end in 179 jobs, and in the other 178 it took 8.0 to 16.7 s. The
+unit weighs this when it decides whether the limit goes back to 15, and its
+record says what it decided. Nothing else here changes: on such a runner a
+share as long as shard-2 is today would pass 25 minutes too, and a job run
+again clears either.
+
 **Out of scope:** making any entry faster, and which entries are slow; a
 fifth share, unless four cannot hold the split, which the record then says;
 the paid suites and their jobs; the layout of the registry's lists that
@@ -8585,3 +8620,68 @@ skill's own text and an assertion that reads it; the guides name the
 command and the four skills; every package change has a changeset; and
 `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm conformance` and
 `pnpm test:tooling` pass.
+
+### R134 — What a browser observation's `visible` promises
+
+**Spec:** `docs/plan/R134-browser-visible.md`, split from R76's spec by
+the maintainer on 2026-12-24 (A-R76-04, `docs/decisions/R76.md`), so R76
+is one change and not two.
+
+Today `visible` means "rendered, with an area", and is true for an element
+that is clipped away, covered by another, or off screen, so a page can
+serve the expected text where nobody can see it
+([#252](https://github.com/mikev10/olympus/issues/252), D-R3-16).
+
+- **Contract amendment first** (A-R134-01): `BrowseObservation`'s observed
+  arm redefines `visible` and gains `hidden`. Each is true only where the
+  browser itself reports it. An element that is neither fails an
+  expectation either way, and the mismatch names the test not passed.
+- The browser adapter's comparison holds an expectation of
+  `visible: true`, and the one `text` and `value` imply, on `visible`,
+  and an expectation of `visible: false` on `hidden`.
+- Fixtures hold each row of the spec's table to that meaning, in the
+  pinned browser image.
+
+**Out of scope:** running a scenario on the line (R76); screenshots; a
+change to steps.
+
+**Depends on:** R3. **Blocks:** R76.
+
+**Done when:** the spec's done-when holds, and #252 is closed by the
+unit's pull request.
+
+**Why M3:** R76, which it blocks, is M3.
+
+### The backlog after a week of CI on `v2`: an entry that passed its limit on a slow runner
+
+Placed on 2026-12-25 by an amendment the nightly agent drafted (D-A-BL-40).
+One open issue named no unit. [#515](https://github.com/mikev10/olympus/issues/515) was filed on 2026-12-25, after
+`I2.resume-derives-state-from-the-vault` stopped at its 60-second limit
+once, on the pull request that held `5.1.0`'s version (#510), and passed
+when the job was run again. It was filed with its cause unknown and not
+only rerun, because a hang in starting or resuming a run is one an operator
+would meet as a run that never comes back.
+
+**Answered by its evidence, and needs no unit:** [#515](https://github.com/mikev10/olympus/issues/515). The entry did
+not stall. The logs of the job's two attempts, on one commit and one runner
+image, show that the first ran on a machine about seven times slower from
+its first step. Its checkout took 6.8 s against 2.1 s, the step that pulls
+the pinned images 105 s against 18 s, and its 73 entries 950.9 s against
+149.8 s. The 17 entries that ran before this one and take 200 ms or more
+took 106.0 s against 16.2 s, so the machine was slow before the entry
+started. The entry took 10.8 s in the second attempt, and 8.0 to 16.7 s in
+each of the 178 jobs in which it passed, of the 200 most recent CI runs.
+Seven times 10.8 s is past its limit with nothing hung. The job's other 72
+entries passed, 42 of the 49 that take 200 ms or more at five times their
+time in the second attempt or over. No row is added to the tables. The
+evidence is on the issue, and closing it is the maintainer's ("Issues:
+what stays open", rule 7).
+
+**Recorded with a unit:** what that runner did to a share's time is in
+R132's section, since R132 decides whether the shares' limit goes back to
+15 minutes. R132 does not own #515 and nothing is added to what it
+delivers.
+
+**Not placed, with the reason in the decision record:** the message #515
+asks for, which would have the entry name the commit it had stopped after
+and the call it was waiting on, and a longer limit for that one entry.
