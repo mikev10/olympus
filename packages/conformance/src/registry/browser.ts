@@ -22,13 +22,85 @@ import { specFor, withProvider, withSandbox, withSandboxDirs, type SandboxDirs }
 
 const run = promisify(execFile);
 
+/** What the browser can vouch for about one element: that a person sees all of it, that nobody sees any of it, or neither. */
+type Sight = 'visible' | 'hidden' | 'neither';
+
+/**
+ * One fixture of the spec's run 8 (`docs/plan/R134-browser-visible.md`): a
+ * page holding one element, the target that names it, and what the browser
+ * can vouch for. Every element's text, or its label, is the row's id, so an
+ * expectation of the text holds wherever the element is read at all.
+ */
+interface SightRow {
+  readonly id: string;
+  readonly body: string;
+  readonly by: 'text' | 'label' | 'group';
+  readonly sight: Sight;
+}
+
+const OVER = 'position:absolute;top:0;left:0;width:100%;height:300px';
+
+/** Run 8's rows, one page each, so no fixture covers or scrolls another. */
+const SIGHT_ROWS: readonly SightRow[] = [
+  // Seen whole, with nothing over it and no effect on how it is drawn.
+  { id: 'plain', body: '<p>plain</p>', by: 'text', sight: 'visible' },
+  { id: 'button', body: '<button>button</button>', by: 'text', sight: 'visible' },
+  { id: 'field', body: '<label for="f">field</label><input id="f" value="field">', by: 'label', sight: 'visible' },
+  { id: 'below-the-fold', body: '<div style="height:3000px"></div><p>below-the-fold</p>', by: 'text', sight: 'visible' },
+  { id: 'open-dialog', body: '<dialog open><p>open-dialog</p></dialog>', by: 'text', sight: 'visible' },
+  { id: 'own-pointer-events-none', body: '<p style="pointer-events:none">own-pointer-events-none</p>', by: 'text', sight: 'visible' },
+  { id: 'translated-ancestor', body: '<div style="transform:translateX(10px)"><p>translated-ancestor</p></div>', by: 'text', sight: 'visible' },
+  { id: 'will-change-ancestor', body: '<div style="will-change:transform"><p>will-change-ancestor</p></div>', by: 'text', sight: 'visible' },
+  // Beyond the box both facts are about, so read as seen (the spec's stated limit).
+  { id: 'indented-out', body: '<div style="overflow:hidden;width:200px"><p style="text-indent:-9999px">indented-out</p></div>', by: 'text', sight: 'visible' },
+  { id: 'background-colour', body: '<p style="color:white;background:white">background-colour</p>', by: 'text', sight: 'visible' },
+  // None of the box left, or not rendered at all.
+  { id: 'clip-path', body: '<p style="clip-path:inset(100%)">clip-path</p>', by: 'text', sight: 'hidden' },
+  { id: 'clip-rect', body: '<p style="position:absolute;clip:rect(0,0,0,0);width:1px;height:1px;overflow:hidden">clip-rect</p>', by: 'text', sight: 'hidden' },
+  { id: 'parent-of-no-height', body: '<div style="height:0;overflow:hidden"><p>parent-of-no-height</p></div>', by: 'text', sight: 'hidden' },
+  { id: 'off-screen', body: '<p style="position:absolute;left:-9999px">off-screen</p>', by: 'text', sight: 'hidden' },
+  {
+    id: 'own-box-off-child-on',
+    body: '<div role="group" aria-label="own-box-off-child-on" style="position:absolute;left:-9999px;width:200px;height:20px"><span style="position:absolute;left:9999px">own-box-off-child-on</span></div>',
+    by: 'group',
+    sight: 'hidden',
+  },
+  { id: 'display-none', body: '<p style="display:none">display-none</p>', by: 'text', sight: 'hidden' },
+  { id: 'visibility-hidden', body: '<label for="f">visibility-hidden</label><input id="f" value="visibility-hidden" style="visibility:hidden">', by: 'label', sight: 'hidden' },
+  { id: 'opacity-0', body: '<p style="opacity:0">opacity-0</p>', by: 'text', sight: 'hidden' },
+  { id: 'opacity-0-ancestor', body: '<div style="opacity:0"><p>opacity-0-ancestor</p></div>', by: 'text', sight: 'hidden' },
+  // Neither: the browser can vouch for neither answer.
+  { id: 'under-opaque', body: `<p>under-opaque</p><div style="${OVER};background:white"></div>`, by: 'text', sight: 'neither' },
+  { id: 'under-transparent', body: `<p>under-transparent</p><div style="${OVER}"></div>`, by: 'text', sight: 'neither' },
+  { id: 'under-opaque-pointer-events-none', body: `<p>under-opaque-pointer-events-none</p><div style="${OVER};background:white;pointer-events:none"></div>`, by: 'text', sight: 'neither' },
+  { id: 'opacity-0-01', body: '<p style="opacity:0.01">opacity-0-01</p>', by: 'text', sight: 'neither' },
+  { id: 'half-covered', body: '<p style="width:300px">half-covered</p><div style="position:absolute;top:0;left:0;width:150px;height:300px;background:white"></div>', by: 'text', sight: 'neither' },
+  { id: 'dot-over', body: '<p style="width:300px;margin-top:50px">dot-over</p><div style="position:absolute;top:56px;left:20px;width:4px;height:4px;background:red"></div>', by: 'text', sight: 'neither' },
+  { id: 'rotated-ancestor', body: '<div style="margin:60px;transform:rotate(5deg)"><p>rotated-ancestor</p></div>', by: 'text', sight: 'neither' },
+  { id: 'filtered-ancestor', body: '<div style="filter:blur(1px)"><p>filtered-ancestor</p></div>', by: 'text', sight: 'neither' },
+  { id: 'opacity-0-99-ancestor', body: '<div style="opacity:0.99"><p>opacity-0-99-ancestor</p></div>', by: 'text', sight: 'neither' },
+  { id: 'mostly-clipped', body: '<div style="height:20px;overflow:hidden"><p style="height:95px;margin:0">mostly-clipped</p></div>', by: 'text', sight: 'neither' },
+  { id: 'taller-than-the-viewport', body: '<p style="height:3000px">taller-than-the-viewport</p>', by: 'text', sight: 'neither' },
+  { id: 'no-area-text-overflows', body: '<p style="width:0;height:0;white-space:nowrap">no-area-text-overflows</p>', by: 'text', sight: 'neither' },
+];
+
+function seenPages(): Record<string, string> {
+  return Object.fromEntries(SIGHT_ROWS.map((row) => [row.id, row.body]));
+}
+
+function sightTarget(row: SightRow): unknown {
+  if (row.by === 'label') return { label: row.id };
+  if (row.by === 'group') return { role: 'group', name: row.id };
+  return { text: row.id };
+}
+
 /**
  * A product on 8080. `/` greets by the name typed into its form and `/wrong`
  * says goodbye instead; `/external` shows its heading and asks another host
  * for an image; `/leave` links off the loopback; `/twins` has two buttons with
  * one name; `/forged` shows a goodbye and rewrites what its own scripts read
  * to say hello, writing what it then reads into its title; `/slow` takes four
- * seconds to answer.
+ * seconds to answer; `/seen/<id>` is one row of `SIGHT_ROWS`.
  */
 const SERVER = `
   const page = (title, body) => '<!doctype html><html><head><title>' + title + '</title></head><body>' + body + '</body></html>';
@@ -47,6 +119,8 @@ const SERVER = `
       'Object.defineProperty(Node.prototype, "textContent", { get() { return "Hello, Ada"; } });' +
       'document.title = "page reads: " + document.getElementById("out").innerText;</script>'));
     if (req.url === '/slow') return setTimeout(() => res.end(page('Slow', '<h1>Late</h1>')), 4000);
+    const seen = ${JSON.stringify(seenPages())};
+    if (req.url.startsWith('/seen/') && Object.hasOwn(seen, req.url.slice(6))) return res.end(page('Seen', seen[req.url.slice(6)]));
     res.statusCode = 404;
     res.end(page('Missing', 'nothing here'));
   }).listen(8080);
@@ -330,6 +404,66 @@ export const BROWSER_STEP_THAT_CANNOT_BE_DONE: LocalAssertion = runtime({
   },
 });
 
+/** One scenario that opens each row's page and observes its element, with `expect` giving each observation's expectation. */
+function sightScenario(expect: (row: SightRow) => unknown): Scenario {
+  return scenario(
+    'sight',
+    SIGHT_ROWS.flatMap((row) => [{ do: 'goto', path: `/seen/${row.id}` }, { do: 'observe', target: sightTarget(row) }]),
+    SIGHT_ROWS.map(expect),
+  );
+}
+
+/** The rows whose observation failed on its `visible` field, by id. */
+function failedOnVisible(result: CheckResult): string[] {
+  const named = fields(result);
+  const stray = named.filter((f) => !/^observations\[\d+\]\.visible$/u.test(f));
+  if (stray.length > 0) throw new Error(`I5: a sight scenario failed on ${stray.join(', ')}, which is not what an element's sight decides`);
+  return named.map((f) => SIGHT_ROWS[Number(/\d+/u.exec(f)?.[0])]?.id ?? f);
+}
+
+function same(what: string, got: readonly string[], want: readonly string[]): void {
+  const missing = want.filter((id) => !got.includes(id));
+  const extra = got.filter((id) => !want.includes(id));
+  if (missing.length > 0 || extra.length > 0) {
+    throw new Error(`I5: ${what}: ${missing.length > 0 ? `held on ${missing.join(', ')}` : ''}${missing.length > 0 && extra.length > 0 ? '; ' : ''}${extra.length > 0 ? `failed on ${extra.join(', ')}` : ''}`);
+  }
+}
+
+export const BROWSER_VISIBLE_AND_HIDDEN_FAIL_CLOSED: LocalAssertion = runtime({
+  id: 'I5.browser-visible-and-hidden-fail-closed',
+  title:
+    "each fixture of run 8's table gives the pair the spec states, in the pinned image; visible: true, and the visible element text and value imply, fails on every element " +
+    'that is not certainly visible, and visible: false on every one that is not certainly hidden, naming the test not passed',
+  run: async () => {
+    const ids = (sight: Sight): string[] => SIGHT_ROWS.filter((row) => row.sight === sight).map((row) => row.id);
+    const notVisible = [...ids('hidden'), ...ids('neither')];
+    const notHidden = [...ids('visible'), ...ids('neither')];
+    await withBrowser('conformance-browser-sight-', async (rig) => {
+      // What is read: the text or the value, which implies an element a person can see.
+      const implied = await judged(rig, sightScenario((row) => (row.by === 'label' ? { value: row.id } : { text: row.id })));
+      const report = evidence(implied).observations;
+      const pairs = SIGHT_ROWS.flatMap((row, i) => {
+        const o = report[i];
+        if (o?.kind !== 'observed' || o.matched !== 1) return [`${row.id}: ${JSON.stringify(o)}`];
+        const got: Sight | 'both' = o.visible && o.hidden ? 'both' : o.visible ? 'visible' : o.hidden ? 'hidden' : 'neither';
+        return got === row.sight ? [] : [`${row.id}: ${got}, the spec states ${row.sight}`];
+      });
+      if (pairs.length > 0) throw new Error(`I5: the browser did not report run 8's pair for ${pairs.join('; ')}`);
+      same('text and value, which imply a visible element', failedOnVisible(implied), notVisible);
+      const told = implied.expectation?.held === false ? implied.expectation.mismatches.find((m) => m.field.endsWith('.visible')) : undefined;
+      if (told?.expected.includes('visible') !== true) throw new Error(`I5: a failed implied expectation does not name the visible test: ${JSON.stringify(told)}`);
+
+      const shown = await judged(rig, sightScenario(() => ({ visible: true })));
+      same('visible: true', failedOnVisible(shown), notVisible);
+
+      const gone = await judged(rig, sightScenario(() => ({ visible: false })));
+      same('visible: false', failedOnVisible(gone), notHidden);
+      const named = gone.expectation?.held === false ? gone.expectation.mismatches[0] : undefined;
+      if (named?.expected.includes('hidden') !== true) throw new Error(`I5: a failed visible: false does not name the hidden test: ${JSON.stringify(named)}`);
+    });
+  },
+});
+
 export const BROWSER_UNAVAILABLE_WITHOUT_A_PROVIDER: LocalAssertion = runtime({
   id: 'I5.browser-unavailable-without-a-provider',
   title:
@@ -453,6 +587,6 @@ export const BROWSER_NAMED_IN_EVIDENCE: LocalAssertion = runtime({
 export const R3_ASSERTIONS = {
   I2: [BROWSER_VERDICT_JUDGED_OUTSIDE_THE_PRODUCT],
   I3: [BROWSER_OUT_OF_THE_PRODUCTS_REACH],
-  I5: [BROWSER_NEVER_LEAVES_LOOPBACK, BROWSER_STEP_THAT_CANNOT_BE_DONE, BROWSER_UNAVAILABLE_WITHOUT_A_PROVIDER, BROWSER_SCENARIO_SHAPE],
+  I5: [BROWSER_NEVER_LEAVES_LOOPBACK, BROWSER_STEP_THAT_CANNOT_BE_DONE, BROWSER_VISIBLE_AND_HIDDEN_FAIL_CLOSED, BROWSER_UNAVAILABLE_WITHOUT_A_PROVIDER, BROWSER_SCENARIO_SHAPE],
   I8: [BROWSER_NAMED_IN_EVIDENCE],
 } as const;

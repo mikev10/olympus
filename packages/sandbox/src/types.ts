@@ -353,17 +353,37 @@ export interface BrowseRequest {
 
 /**
  * What was on the page for one `observe` step, and nothing the browser
- * decided. `matched` is how many elements the target named; `visible`, `text`,
- * and `value` describe the element only when that is exactly one, and are
- * `false`, empty, and `null` otherwise, so none is ever one element picked
- * from several. `not-reached` is an observation an earlier step that could
- * not be done kept from being made.
+ * decided. `matched` is how many elements the target named; `visible`,
+ * `hidden`, `text`, and `value` describe the element only when that is
+ * exactly one, and are `false`, `false`, empty, and `null` otherwise, so none
+ * is ever one element picked from several. `not-reached` is an observation an
+ * earlier step that could not be done kept from being made.
+ *
+ * `visible` and `hidden` are each true only where the browser itself reports
+ * it, with the browser scrolled to the element (A-R134-01):
+ *
+ * - `visible`: the element is rendered with an area, its whole box is inside
+ *   the viewport and unclipped, nothing is drawn over any part of it, and no
+ *   effect on it or an ancestor changes how it is drawn.
+ * - `hidden`: the element is not rendered, or it has an area and none of its
+ *   box is left once the page's clipping and the viewport are applied.
+ *
+ * An element that is neither is one the browser cannot vouch for either way:
+ * partly covered or clipped, under another element however transparent,
+ * under an ancestor that is rotated, filtered or less than fully opaque,
+ * larger than the viewport, or without an area. The two are never both true.
+ *
+ * Both facts are about the element's own box as the browser composes the
+ * page. Text that overflows a box of no area, text indented out of its box,
+ * text in the background's colour, and a child placed outside its parent's
+ * box are beyond them in either direction; only pixels settle those.
  */
 export type BrowseObservation =
   | {
       readonly kind: 'observed';
       readonly matched: number;
       readonly visible: boolean;
+      readonly hidden: boolean;
       readonly text: string;
       readonly value: string | null;
       readonly path: string;

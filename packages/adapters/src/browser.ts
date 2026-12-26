@@ -43,6 +43,11 @@ export interface BrowserInput {
  * matched exactly one element: an expectation is never held against one
  * element picked from several, or against none (D-R3-08). Unless `visible` is
  * named, `text` and `value` are held against a visible element only.
+ *
+ * `visible: true` holds only on an element the browser reports `visible`, and
+ * `visible: false` only on one it reports `hidden` (A-R134-01). An element it
+ * can vouch for neither way fails both, so a page cannot pass "shown" with
+ * text nobody can see, or "not shown" with a link under an effect.
  */
 export interface BrowserExpectedObservation {
   readonly matched?: number;
@@ -202,6 +207,13 @@ function quote(observed: string): string {
   return `${observed.slice(0, QUOTE_LIMIT)}… (${String(observed.length - QUOTE_LIMIT)} more characters in the result)`;
 }
 
+/** What the browser vouched for about one element, in the words a mismatch reports. */
+function sight(observed: Extract<BrowseObservation, { kind: 'observed' }>): string {
+  if (observed.visible) return 'visible';
+  if (observed.hidden) return 'hidden';
+  return 'neither: the browser cannot vouch that it is visible, or that it is hidden';
+}
+
 function compareObservation(expected: BrowserExpectedObservation, observed: BrowseObservation, at: string, out: ExpectationMismatch[]): void {
   if (observed.kind === 'not-reached') {
     out.push({ field: at, expected: 'an observation of the page', observed: `none was made: ${observed.reason}` });
@@ -217,13 +229,18 @@ function compareObservation(expected: BrowserExpectedObservation, observed: Brow
   }
   // What an element shows is compared only when the target named one element. Otherwise the mismatch on matched above is the failure.
   if (observed.matched === 1) {
-    if (expected.visible !== undefined && observed.visible !== expected.visible) {
-      out.push({ field: `${at}.visible`, expected: String(expected.visible), observed: String(observed.visible) });
+    // Each expectation holds on the fact that fails closed for it: true on visible, false on hidden. An element the
+    // browser can vouch for neither way fails both (A-R134-01).
+    if (expected.visible === true && !observed.visible) {
+      out.push({ field: `${at}.visible`, expected: 'true: the visible test, the whole element on screen with nothing over it', observed: sight(observed) });
+    }
+    if (expected.visible === false && !observed.hidden) {
+      out.push({ field: `${at}.visible`, expected: 'false: the hidden test, the element not rendered or none of it on screen', observed: sight(observed) });
     }
     // Text and a value are what a person reads. Held against an element nobody can see, they would pass on a page
     // that shows nothing, so they require a visible one unless the scenario says it expects the element hidden.
     if (expected.visible === undefined && !observed.visible && (expected.text !== undefined || 'value' in expected)) {
-      out.push({ field: `${at}.visible`, expected: 'true, since text and value are read from an element a person can see', observed: 'false' });
+      out.push({ field: `${at}.visible`, expected: 'true: the visible test, since text and value are read from an element a person can see', observed: sight(observed) });
     }
     if (expected.text !== undefined && observed.text !== expected.text) out.push({ field: `${at}.text`, expected: expected.text, observed: quote(observed.text) });
     if ('value' in expected && observed.value !== expected.value) {

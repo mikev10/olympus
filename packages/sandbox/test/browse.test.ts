@@ -151,7 +151,7 @@ describe('a browse request is refused by shape', () => {
 
 describe('what the browser printed is read strictly', () => {
   const image = `sha256:${'a'.repeat(64)}`;
-  const seen = { kind: 'observed', matched: 1, visible: true, text: 'Hello, Ada', value: null, path: '/', title: 'Greeter' };
+  const seen = { kind: 'observed', matched: 1, visible: true, hidden: false, text: 'Hello, Ada', value: null, path: '/', title: 'Greeter' };
   const printed = (overrides: Record<string, unknown> = {}): string =>
     JSON.stringify({ ready: true, observations: [seen], failedStep: null, blocked: [], browser: { name: 'Chrome', version: '1.2.3' }, durationMs: 5, ...overrides });
 
@@ -169,6 +169,9 @@ describe('what the browser printed is read strictly', () => {
   const broken: Array<[string, Record<string, unknown>]> = [
     ['fewer observations than observe steps', { observations: [] }],
     ['an observation with a field missing', { observations: [{ ...seen, text: undefined }] }],
+    ['an observation with no hidden', { observations: [{ ...seen, hidden: undefined }] }],
+    ['an observation that is both visible and hidden', { observations: [{ ...seen, hidden: true }] }],
+    ['an observation of two elements that describes one', { observations: [{ ...seen, matched: 2, visible: false, hidden: true }] }],
     ['a browser that does not say its version', { browser: { name: 'Chrome', version: '' } }],
     ['a failed step the request does not have', { failedStep: { index: 9, reason: 'x' }, observations: [{ kind: 'not-reached', reason: 'x' }] }],
     ['an observation made after the step that failed', { failedStep: { index: 1, reason: 'x' } }],
@@ -252,7 +255,7 @@ describe('browse', () => {
     expect(result.ready).toBe(true);
     expect(result.failedStep).toBeNull();
     expect(result.blocked).toEqual([]);
-    expect(result.observations).toEqual([{ kind: 'observed', matched: 1, visible: true, text: 'Hello, Ada', value: null, path: '/', title: 'Greeter' }]);
+    expect(result.observations).toEqual([{ kind: 'observed', matched: 1, visible: true, hidden: false, text: 'Hello, Ada', value: null, path: '/', title: 'Greeter' }]);
     expect(result.browser.image).toBe(await imageId(BROWSER_IMAGE));
     expect(result.browser.name).not.toBe('');
     expect(result.browser.version).toMatch(/^\d+\./u);
@@ -283,7 +286,7 @@ describe('browse', () => {
     const h = await serving();
     const save = { role: 'button', name: 'Save' };
     const result = await provider.browse(h, steps({ do: 'goto', path: '/twins' }, { do: 'observe', target: save }, { do: 'click', target: save }, { do: 'observe', target: save }));
-    expect(result.observations[0]).toMatchObject({ kind: 'observed', matched: 2, visible: false, text: '' });
+    expect(result.observations[0]).toMatchObject({ kind: 'observed', matched: 2, visible: false, hidden: false, text: '' });
     expect(result.failedStep?.index).toBe(2);
     expect(result.failedStep?.reason).toContain('matched 2 elements');
     expect(result.observations[1]?.kind).toBe('not-reached');
@@ -312,10 +315,11 @@ describe('browse', () => {
     expect(result.observations[1]).toMatchObject({ kind: 'observed', matched: 0 });
   });
 
-  test('text that is not rendered is found and reported as not visible', async () => {
+  test('text that is not rendered, or rendered and clipped away, is found and reported hidden, and not visible', async () => {
     const h = await serving();
-    const result = await provider.browse(h, steps({ do: 'goto', path: '/hidden' }, { do: 'observe', target: { text: 'Secret' } }));
-    expect(result.observations[0]).toMatchObject({ kind: 'observed', matched: 1, visible: false, text: 'Secret' });
+    const result = await provider.browse(h, steps({ do: 'goto', path: '/hidden' }, { do: 'observe', target: { text: 'Secret' } }, { do: 'observe', target: { text: 'Clipped' } }));
+    expect(result.observations[0]).toMatchObject({ kind: 'observed', matched: 1, visible: false, hidden: true, text: 'Secret' });
+    expect(result.observations[1]).toMatchObject({ kind: 'observed', matched: 1, visible: false, hidden: true, text: 'Clipped' });
   });
 
   test('a path that begins with two slashes is a path on the loopback, never another host', async () => {

@@ -8596,9 +8596,9 @@ command and the four skills; every package change has a changeset; and
 the maintainer on 2026-12-24 (A-R76-04, `docs/decisions/R76.md`), so R76
 is one change and not two.
 
-Today `visible` means "rendered, with an area", and is true for an element
-that is clipped away, covered by another, or off screen, so a page can
-serve the expected text where nobody can see it
+Before this unit, `visible` meant "rendered, with an area", and was true for an element
+that was clipped away, covered by another, or off screen, so a page can
+have served the expected text where nobody could see it
 ([#252](https://github.com/mikev10/olympus/issues/252), D-R3-16).
 
 - **Contract amendment first** (A-R134-01): `BrowseObservation`'s observed
