@@ -184,7 +184,22 @@ export interface TransitionInput {
    * the exit is refused as though every one were missing (I5).
    */
   readonly panelsMissing?: readonly TaskId[];
+  /**
+   * At the exit from `review`: the risk classes the accepted diff touches
+   * that require a person's approval (A-R73-02). Each raises the exit to
+   * `human-required` and is named among its escalations. Read at that exit
+   * alone. Empty, nothing is raised. Absent, the change was not classified,
+   * and the exit is raised as though it touched every class that requires a
+   * person (I5).
+   */
+  readonly riskClasses?: readonly string[];
   readonly contracts?: StationContractTable;
+}
+
+/** What each class requiring a person adds to the `review` exit's escalations: the touched ones, or every one where which are touched was not checked (I5). */
+function classEscalations(touched: readonly string[] | undefined, policy: Policy): string[] {
+  if (touched !== undefined) return touched.map((name) => `risk class: ${name}`);
+  return Object.entries(policy.riskClasses).flatMap(([name, c]) => (c.approval === 'human-required' ? [`risk class: ${name} (which classes the change touches was not checked)`] : []));
 }
 
 /**
@@ -219,12 +234,14 @@ export function transition(input: TransitionInput): StationTransition {
     }
   }
   const key = approvalKey(input.from, input.level);
-  const approval = effectiveApproval(contract, input.policy, input.level, [...input.protectedPathsTouched, ...input.tamperFindings], input.draft);
+  // A class's approval is the `review` exit's, and no other's (A-R73-02, decision 2).
+  const classes = input.from === 'review' ? classEscalations(input.riskClasses, input.policy) : [];
+  const approval = effectiveApproval(contract, input.policy, input.level, [...input.protectedPathsTouched, ...input.tamperFindings, ...classes], input.draft);
   if (approval === 'blocked') {
     return { ok: false, reason: 'approval-blocked', key, message: `the exit from ${input.from} at L${String(input.level)} is blocked by policy; the run does not advance` };
   }
   if (approval === 'human-required' && !input.grants.some((g) => grantClears(g, key, input.draft?.draft ?? null))) {
-    const escalations = [...input.protectedPathsTouched.map((path) => `protected path touched: ${path}`), ...input.tamperFindings];
+    const escalations = [...input.protectedPathsTouched.map((path) => `protected path touched: ${path}`), ...input.tamperFindings, ...classes];
     const why = escalations.length === 0 ? '' : `; escalated by: ${escalations.join('; ')}`;
     return { ok: false, reason: 'approval-required', key, escalations, message: `the exit from ${input.from} at L${String(input.level)} needs a human approval, and none is recorded${why}` };
   }

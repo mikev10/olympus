@@ -249,6 +249,18 @@ describe('transition', () => {
     expect(transition({ ...base, from: 'spec', to: 'test-design', policy: policyWith({ 'spec:1': 'auto' }) })).toEqual({ ok: true, next: 'test-design', spends: null });
   });
 
+  test('a review exit handed no classification waits for every class that requires a person; one handed an empty one does not (R73)', () => {
+    const riskClasses = { gate: { paths: ['a/**'], approval: 'human-required' }, deep: { paths: ['b/**'], reviewTier: 'deep' } } as Policy['riskClasses'];
+    const policy = { ...policyWith({ 'review:1': 'auto', 'verify:1': 'auto' }), riskClasses };
+    const exit = { ...base, from: 'review', to: 'integrate', policy } as const;
+    const unchecked = transition(exit);
+    expect(unchecked).toMatchObject({ ok: false, reason: 'approval-required', key: 'review:1' });
+    expect(unchecked.ok || unchecked.reason !== 'approval-required' ? [] : unchecked.escalations).toEqual(['risk class: gate (which classes the change touches was not checked)']);
+    expect(transition({ ...exit, riskClasses: [] })).toMatchObject({ ok: true, next: 'integrate' });
+    // The classes are the `review` exit's alone.
+    expect(transition({ ...base, from: 'verify', to: 'review', policy })).toMatchObject({ ok: true, next: 'review' });
+  });
+
   test('a rebuild is not an advance and needs no approval, but still refuses a tampered lock', () => {
     expect(isBackward('verify', 'build')).toBe(true);
     expect(transition({ ...base, from: 'verify', to: 'build', policy: policyWith({ 'verify:1': 'blocked' }) })).toEqual({ ok: true, next: 'build', spends: null });

@@ -30,6 +30,7 @@ import { expiredCandidateRun } from './triggers.js';
 import { conflictScenario } from './parallel.js';
 import { authorTrustNarrowing, grantNarrowing, inputNarrowing } from './ratchet.js';
 import { panelRecordMissing, panelResumedWithOneReviewer, panelSeatOfAnotherFamily } from './panel.js';
+import { classifiedRun } from './review-depth.js';
 import { draftingDecision, draftsRejectedPark } from './drafting.js';
 import { inTask, runHello, writes } from './verification.js';
 import { budgetSpentPark } from './refusals.js';
@@ -64,6 +65,7 @@ export type CauseKey =
   | 'violation-recorded'
   | 'relay-refused'
   | 'tier-escalated'
+  | 'review-classified'
   | 'task-conflict'
   | 'attempt-failed'
   | 'approval-rejected'
@@ -100,6 +102,8 @@ export function keyOf(d: DecisionCause): CauseKey {
       return 'relay-refused';
     case 'tier-escalated':
       return 'tier-escalated';
+    case 'review-classified':
+      return 'review-classified';
     case 'task-conflict':
       return 'task-conflict';
     case 'attempt-failed':
@@ -888,6 +892,17 @@ export const DECISION_TABLE: Readonly<Record<CauseKey, Row>> = {
         if (standing.standing !== 'stopped' || standing.lastFailure?.kind !== 'attempt-failed' || standing.lastFailure.task !== HELLO_TASK || standing.lastFailure.failure.retries !== retries + 1
           || standing.lastFailure.failure.layer !== 'invocation') {
           throw new Error(`R36a: the stopped standing does not show the last failure: ${JSON.stringify(standing)}`);
+        }
+      });
+    },
+  },
+  'review-classified': {
+    kind: 'scenario',
+    run: async () => {
+      await classifiedRun(async (rig, vault) => {
+        const d = await expectDecision(rig, vault, 'review-classified', { decidedBy: 'line', taskId: null, station: 'review' });
+        if (d.decision.cause !== 'review-classified' || d.decision.tier !== 'deep' || d.decision.seats !== 2 || d.decision.approval !== 'human-required' || JSON.stringify(d.decision.classes) !== JSON.stringify([{ name: 'payments', matched: 1 }])) {
+          throw new Error(`R73: a classification was recorded as ${JSON.stringify(d.decision)}`);
         }
       });
     },

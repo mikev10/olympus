@@ -66,6 +66,7 @@ import {
   M1_STATIONS,
   maxStarts,
   nextStep,
+  panelSeatOf,
   parkRefusal,
   isSecuritySeat,
   levelOf,
@@ -114,6 +115,7 @@ import type {
   TaskGraph,
   TaskId,
   ModelFamily,
+  ModelTier,
   TaskRequest,
   TaskResult,
   TaskStatus,
@@ -141,7 +143,7 @@ import { acceptedEscalations, analyzeTamper, notCarriedFindings, tamperFindings 
 import { prepareProperty, propertyResult, type PreparedProperty } from './property.js';
 import { readSeatFindings } from './findings.js';
 import { combinePanel, panelledReviews, reviewDriverOf, seatFamilyOf } from './panel.js';
-import { reviewSeatsOf } from './validate.js';
+import { classifyReview, type ReviewDepth } from './review-depth.js';
 import { checkImageOf, claimEvidenceDiff, commandOf, execCheck, runnerMissing, suiteRunner, suitesRun, taskResultProblems, writesOutsideGrant } from './verification.js';
 import {
   attemptPaths,
@@ -310,6 +312,9 @@ export async function runLine(ctx: LineContext, changed: readonly TamperedPath[]
         break;
       }
       case 'review':
+        // The accepted diff is classified before any seat runs, and the seats it does not call for are ended;
+        // where that changed a task's state the line steps again, so the seat it runs is one called for (R73).
+        if (await classifyAtReview(ctx)) continue;
         task = step.task.id;
         refusal = await review(ctx, step.task);
         break;
@@ -327,7 +332,8 @@ export async function runLine(ctx: LineContext, changed: readonly TamperedPath[]
         // Tamper findings escalate the gate `protectedPathPolicy` names, and only that one.
         const escalations = step.from === 'integrate' ? await integrateEscalations(ctx.components.vault, ctx.state, (ref) => readBundle(ctx, ref)) : NO_ESCALATIONS;
         // The panel's record is the runtime's, combined once every seat has passed; the exit waits for it (R31).
-        const panelsMissing = step.from === 'review' ? await writePanels(ctx) : [];
+        const depth = step.from === 'review' ? (await reviewDepthOf(ctx.components.vault, ctx.state, ctx.policy)).depth : null;
+        const panelsMissing = depth === null ? [] : await writePanels(ctx, depth.seats);
         const next = transition({
           from: step.from,
           to: step.to,
@@ -338,6 +344,8 @@ export async function runLine(ctx: LineContext, changed: readonly TamperedPath[]
           protectedPathsTouched: escalations.protectedPathsTouched,
           tamperFindings: escalations.tamperFindings,
           panelsMissing,
+          // A touched class that requires a person raises the `review` exit, naming the class (R73).
+          riskClasses: depth?.approvalClasses ?? [],
           ...(floor === undefined ? {} : { draft: floor }),
         });
         if (floor !== undefined && isDraftStation(step.from)) await recordFloor(ctx, step.from, floor);
@@ -794,7 +802,7 @@ export async function startAttempt(ctx: LineContext, task: Task): Promise<Statio
   // An escalation is a decision, recorded before the attempt that carries it is committed, as a park
   // is: a stop between the two leaves a record of an escalation that did not take effect, and the
   // resume decides it again from the same counts (A-R14-02, D-P14-07). A replay is the same iteration.
-  const escalation = replay ? null : escalationAt(scopeFor(ctx, task), ctx.state.station, attempt);
+  const escalation = replay ? null : escalationAt(scopeFor(ctx, task), ctx.state.station, attempt, await reviewFloor(ctx, task));
   if (escalation !== null) {
     await recordDecision(
       { vault: ctx.components.vault, runId: ctx.run.id, taskId: task.id, station: ctx.state.station },
@@ -1216,7 +1224,8 @@ export async function runTask(
   // A critic's tree is read-only whatever its station's contract says: it writes nothing (R19).
   const mode = options.mode ?? (STATION_CONTRACTS[task.station].writeBoundary.workspaceGlobs.length === 0 ? 'ro' : 'rw');
   // The tier this call runs at: the scope's at this station, raised only by a granted escalation, from the counts run state keeps (I2, A-R14-01).
-  const tier = tierFor(scope, task.station, attemptsOf(ctx.state, task));
+  // At `review` a touched risk class's tier is a floor under it, derived from the policy and the accepted diff (R73).
+  const tier = tierFor(scope, task.station, attemptsOf(ctx.state, task), await reviewFloor(ctx, task));
   let handle: SandboxHandle;
   let model: ModelIdentity;
   let image: HarnessImage;
@@ -1558,6 +1567,70 @@ export async function latestPassed(vault: Vault, state: RunState): Promise<Evide
     if (passed && (latest === undefined || entry.at > latest.at)) latest = entry;
   }
   return latest?.bundle ?? null;
+}
+
+/**
+ * The classification of the run's accepted diff (R73): recomputed from the
+ * policy and the latest passed bundle the Vault holds, by every reader, and
+ * never read back from run state (I2). `diffSha256` is that bundle's. Every
+ * reader asks at `review`, which a run reaches only once a build has passed,
+ * so a policy that names a class and a run with no passed bundle is a record
+ * that does not hold together, and is refused rather than read as a change
+ * touching nothing (I5). A policy that names no class asks for no diff, and
+ * `diffSha256` is null where there is none.
+ */
+export async function reviewDepthOf(vault: Vault, state: RunState, policy: Pick<Policy, 'riskClasses' | 'reviewPanel'>): Promise<{ readonly depth: ReviewDepth; readonly diffSha256: string | null }> {
+  const latest = await latestPassed(vault, state);
+  if (latest === null && Object.keys(policy.riskClasses).length > 0) {
+    throw new Error(`line: run ${state.runId} has no accepted diff to classify under the policy's risk classes: no passed task has an evidence bundle; the review's depth is not known, and it is not taken as the default`);
+  }
+  return { depth: classifyReview(policy, (latest?.diff ?? []).map((entry) => entry.path)), diffSha256: latest?.diffSha256 ?? null };
+}
+
+/** The tier a touched risk class sets under a review-station task, or null: no floor at another station, or where no class sets one (R73). */
+async function reviewFloor(ctx: LineContext, task: Pick<Task, 'station'>): Promise<ModelTier | null> {
+  if (task.station !== 'review' || Object.keys(ctx.policy.riskClasses).length === 0) return null;
+  return (await reviewDepthOf(ctx.components.vault, ctx.state, ctx.policy)).depth.tier;
+}
+
+/**
+ * Classifies the accepted diff before a review seat runs (R73). Records the
+ * decision once for each accepted diff, where the policy names a class, and
+ * before any seat's call (A-R73-03); then ends each panel seat past the count
+ * called for that has not run, and gives back one within it that a former
+ * classification ended (A-R73-04). A seat that ran is never changed. Returns
+ * whether a task's state changed, so the line steps again.
+ */
+async function classifyAtReview(ctx: LineContext): Promise<boolean> {
+  const { vault } = ctx.components;
+  const { depth, diffSha256 } = await reviewDepthOf(vault, ctx.state, ctx.policy);
+  if (Object.keys(ctx.policy.riskClasses).length > 0 && diffSha256 !== null && !(await classifiedAlready(vault, ctx.run.id, diffSha256))) {
+    const { classes, tier, seats, approval } = depth;
+    await recordDecision(
+      { vault, runId: ctx.run.id, taskId: null, station: 'review' },
+      { cause: 'review-classified', decidedBy: 'line', diffSha256, classes, tier, seats, approval },
+    );
+  }
+  const tasks: Record<TaskId, TaskStatus> = {};
+  for (const t of graphOf(ctx).tasks) {
+    const seat = panelSeatOf(t);
+    if (seat === null) continue;
+    const status = statusOf(ctx.state, t);
+    if (seat.seat > depth.seats && status === 'pending') tasks[t.id] = 'not-called-for';
+    else if (seat.seat <= depth.seats && status === 'not-called-for') tasks[t.id] = 'pending';
+  }
+  if (Object.keys(tasks).length === 0) return false;
+  await commit(ctx, { tasks });
+  return true;
+}
+
+/** Whether the run's enforcement record already holds the classification of the accepted diff `diffSha256` names. */
+async function classifiedAlready(vault: Vault, runId: RunId, diffSha256: string): Promise<boolean> {
+  for (const ref of await vault.readDecisions(runId)) {
+    const record = JSON.parse(decode(await vault.read(ref))) as EnforcementDecision;
+    if (record.decision.cause === 'review-classified' && record.decision.diffSha256 === diffSha256) return true;
+  }
+  return false;
 }
 
 /** That bundle as the line builds on it: its diff and the tree it was verified over. */
@@ -2338,7 +2411,7 @@ async function review(ctx: LineContext, task: Task): Promise<StationRefusal | un
   const authored = await Promise.all(reviewed.map((t) => readResult(ctx, t)));
   const authors = await authorsOf(ctx, reviewed, authored);
   const level = levelOf(ctx.run.requestedLevel, ctx.state.narrowed);
-  const resolved = reviewer.resolveModel(tierFor(scopeFor(ctx, task), 'review', attemptsOf(ctx.state, task)));
+  const resolved = reviewer.resolveModel(tierFor(scopeFor(ctx, task), 'review', attemptsOf(ctx.state, task), await reviewFloor(ctx, task)));
   if (named !== null && resolved.family !== named.family) return panelSeatFamily(task, named, resolved.family, 'resolves');
   const planned = seatReviewer(task.id, kind, authors, seatOf(resolved), level);
   if (!planned.ok) return planned;
@@ -2421,12 +2494,15 @@ function panelSeatFamily(task: Task, named: { readonly seat: number; readonly fa
  * still without one: a seat whose committed result has no findings record
  * leaves its panel unwritten, and the exit refuses.
  */
-async function writePanels(ctx: LineContext): Promise<TaskId[]> {
+async function writePanels(ctx: LineContext, seats: number): Promise<TaskId[]> {
   const { vault } = ctx.components;
   const missing: TaskId[] = [];
+  // One seat called for is one reviewer, whose findings record stands alone: there is nothing to combine (R73, D-R73-09).
+  if (seats < 2) return missing;
   for (const review of panelledReviews(ctx.policy, graphOf(ctx).tasks)) {
     if ((await vault.readReviewPanel(ctx.run.id, review)) !== null) continue;
-    const record = await combinePanel(vault, ctx.run.id, review, reviewSeatsOf(ctx.policy), ctx.state.results);
+    // Combined from the seats the classification called for, and only those (R73).
+    const record = await combinePanel(vault, ctx.run.id, review, seats, ctx.state.results);
     if (record === null) missing.push(review);
     else await vault.recordReviewPanel(record);
   }

@@ -458,6 +458,25 @@ export type DecisionCause =
       readonly failedGates: number;
     }
   /**
+   * The accepted diff `diffSha256` names was classified by the policy's risk
+   * classes before a review seat ran (A-R73-03): the classes its paths touch,
+   * by name, each with how many of its paths matched, and the depth that
+   * follows. Decided by the line from the policy and the diff alone, never
+   * from anything a model returned (I2); once for each accepted diff, and not
+   * where the policy names no class. `tier` and `approval` are null where no
+   * touched class sets one; `seats` is the panel seats called for, 1 where
+   * the policy names no panel.
+   */
+  | {
+      readonly cause: 'review-classified';
+      readonly decidedBy: 'line';
+      readonly diffSha256: string;
+      readonly classes: ReadonlyArray<{ readonly name: string; readonly matched: number }>;
+      readonly tier: ModelTier | null;
+      readonly seats: number;
+      readonly approval: 'human-required' | null;
+    }
+  /**
    * `verify` found that a path `task` changed was also changed by the accepted
    * work of each task in `with` after `task` started. Decided by the line from
    * the trees the runtime built, before the conflict is committed, as a park

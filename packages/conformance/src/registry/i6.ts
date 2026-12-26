@@ -1,3 +1,4 @@
+import { R73_ASSERTIONS } from './review-depth.js';
 import { R31_ASSERTIONS } from './panel.js';
 import { compileError } from '../kit/assert.js';
 import { INVARIANTS, type InvariantEntry } from '../kit/types.js';
@@ -17,6 +18,7 @@ export const I6: InvariantEntry = {
   assertions: [
     // R31: the review panel.
     ...R31_ASSERTIONS.I6,
+    ...R73_ASSERTIONS.I6,
     // R19: drafting at spec and test-design.
     ...R19_ASSERTIONS.I6,
     // R5a: drafting at plan.
