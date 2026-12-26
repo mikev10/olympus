@@ -321,8 +321,10 @@ test('a file the default rules hide is moved aside and scanned, and its finding 
     ['a.txt', ...aside, ...SCAN_PROOF_FILES].sort(),
     ['a.txt', ...aside],
   ]);
-  // The first proof runs under the scanner's default rules, and the rest under the pinned ones.
-  expect(rules).toEqual([STAND_IN_SECRET_SCANNER.defaultConfig, PINNED, PINNED]);
+  // The first proof runs under the scanner's default rules, and the rest under the pinned ones, each with the runtime's own beside them (R118).
+  const given = (config: string | null): string | undefined => (config === null ? undefined : STAND_IN_SECRET_SCANNER.ownRules?.(config));
+  expect(rules).toEqual([given(STAND_IN_SECRET_SCANNER.defaultConfig), given(PINNED), given(PINNED)]);
+  expect(rules.every((written) => written.includes('generic-api-key-any-name'))).toBe(true);
 });
 
 test('a name the file was moved to that the rules still hide is refused, naming the file by its own path', async () => {
@@ -827,4 +829,13 @@ test('a finding whose text is not in the bytes at the place the scanner gives re
     expect(outcome.reason).toContain('reported a secret at line 1 of b.txt that the runtime could not find in the bytes it scanned');
     expect(outcome.reason).not.toContain(SECRET);
   }
+});
+
+// R118: a rule set the runtime's own rule cannot be added to is a scan that does not run, never one without the rule.
+test('a scan whose rules cannot take the runtime\'s own rule is refused, and no sandbox is given them', async () => {
+  const { outcome, rules } = await scanWith({ 'a.txt': 'x\n' }, STAND_IN_SECRET_SCANNER, 'rules = "none"\n');
+  expect(outcome.ok).toBe(false);
+  if (outcome.ok) return;
+  expect(outcome.reason).toContain("its rules are not a rule set the runtime's own rules can be added to");
+  expect(rules.some((written) => written.includes('rules = "none"'))).toBe(false);
 });
