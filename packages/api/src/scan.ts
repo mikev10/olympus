@@ -487,10 +487,13 @@ class Runs {
 
   async run(tree: string, rules: string): Promise<Ran> {
     const { sandbox, scratch, check, scanner, limits, user } = this.options;
+    // Every run is given the runtime's own rules beside the ones pinned, the proof's included (R118).
+    const given = scanner.ownRules === null ? rules : scanner.ownRules(rules);
+    if (given === undefined) return { ok: false, reason: "its rules are not a rule set the runtime's own rules can be added to" };
     const config = join(scratch.config, String(this.#count));
     this.#count += 1;
     await mkdir(config, { recursive: true });
-    await writeFile(join(config, scanner.configFile), rules);
+    await writeFile(join(config, scanner.configFile), given);
     const spec: SandboxSpec = {
       // The image is the check's pin, never the host's profile; a sandbox that runs no image ignores it.
       image: check.image,
