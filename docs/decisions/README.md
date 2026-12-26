@@ -191,6 +191,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-operator-skills.md](amendment-operator-skills.md) | Amendment: skills a person's own assistant session drives the CLI with |
 | [amendment-r128-after-publish.md](amendment-r128-after-publish.md) | Amendment: `5.0.0` was published without R128, and `5.0.1` carries it |
 | [amendment-r88-first.md](amendment-r88-first.md) | Amendment: R88 is taken after R133, and the next version is `5.1.0` |
+| [amendment-nightly-placement-2026-12-25.md](amendment-nightly-placement-2026-12-25.md) | Amendment: the backlog after a week of CI on `v2` |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |
