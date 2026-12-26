@@ -1,6 +1,6 @@
 {
   "name": "@olympus-ai/driver-claude-code",
-  "version": "5.0.1",
+  "version": "5.1.0",
   "private": true,
   "description": "Driver: the Claude Code CLI, run inside a provisioned sandbox",
   "license": "MIT",

@@ -111,8 +111,9 @@ maintainer" says what they wait on.
   policy may raise it and never lower it.
 - **An unused grant is proposed for removal, for five kinds of grant.** The
   grants examined are those in the policy the firing was given. The sample
-  is the window's runs whose admitted policy also held the grant. A use in
-  any of them, finished or not, is a use.
+  is the window's runs whose admitted policy also held the grant and that
+  have stopped moving (D-R11-24). A use in any run that held it, finished or
+  not, is a use.
   - a role no call ran under;
   - a station in a role's `stations` at which no call ran under the role.
     A role's scope is resolved only at a station a driver is called at
@@ -131,14 +132,16 @@ maintainer" says what they wait on.
   tool. `writableGlobs`, `sensitiveGrants`, and a trigger kind or
   subscription: not measured in this unit. A host grant is not measured for
   a firing whose sample holds a sandbox opened and never closed on a task
-  that could have used it.
+  that could have used it. An install registry is not measured where a run
+  took an install another run made (D-R11-25), and a kind that fell short of
+  the least sample is listed (D-R11-22).
 - **A denial that recurs on failed work is proposed for review, for two
   classes of denial.** A refused connection, by its host, and a refused
   relay request, by the bound that ran out. Among the tasks of one role at
   one station, the proposal is made where the tasks that met the denial
   failed at a rate whose lower bound is above the upper bound of the rate
   for those that did not, and the denial was met in at least the least
-  sample of runs. The proposal names the denial and both rates, each with
+  sample of runs, with at least as many on the other side (D-R11-22). The proposal names the denial and both rates, each with
   its count, sample and bound. It proposes no grant: what to do is the
   person's.
 - **Runs left unfinished are counted both ways.** A task is failed where its
@@ -168,7 +171,7 @@ maintainer" says what they wait on.
   by the hash of its kind and target. It is `open` while the latest
   completed firing derives it. Each firing reads the one before it and says
   of every proposal it no longer derives why not: the policy no longer holds
-  the target (`applied`), a use is now on record, the sample fell below the
+  the target, or now grants the host a denial named (`applied`, D-R11-23), a use is now on record, the sample fell below the
   least, or the rates no longer differ. No route, command or model reports a
   proposal applied (I2).
 - **A person dismisses a proposal, with a cause and no text.** One record

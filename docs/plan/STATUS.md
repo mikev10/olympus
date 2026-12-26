@@ -48,7 +48,7 @@ node scripts/unit-status.ts
 | R8b | The observation plan | M2 | R8a, R19 | done |
 | R9 | Separation of duties across every seat | M2 | P6, P9, R17, R26 | done |
 | R10 | Trust ratchet | M2 | P12, P14, R22 | done |
-| R11 | Learning loop | M3 | R2, R7, R8a, P14, R13b, R20 | **open** |
+| R11 | Learning loop | M3 | R2, R7, R8a, P14, R13b, R20 | done |
 | R12 | Telemetry export (OpenTelemetry) | M2 | P9, P13, P14, R2 | done |
 | R13a | Nightly checks without a model | M2 | P14, R2, R17, R22 | done |
 | R13b | Nightly reviewers | M2 | R13a, R9 | done |
@@ -115,8 +115,8 @@ node scripts/unit-status.ts
 | R72 | The Codex driver's tiers, chosen by the benchmark | M2 | P13, R7, R14, R26, R70 | **open** |
 | R73 | Review depth set by policy risk class | M3 | P3, P14, R14, R31 | done |
 | R74 | A run can start from a spec a person already approved | M3 | R11, R19 | **open** |
-| R75 | A spec for a UI change carries a mockup | M3 | R3, R19 | **open** |
-| R76 | The line runs behavioral scenarios from the locked manifest | M3 | P6, P11, R3 | **open** |
+| R75 | A spec for a UI change carries a mockup | M3 | R3, R19, R55 | **open** |
+| R76 | The line runs behavioral scenarios from the locked manifest | M3 | P6, P11, R3, R15, R134 | **open** |
 | R77 | Test runs are deterministic and leave nothing behind | M2 | P1, P2, R53 | done |
 | R78 | The registry shards across runners, and the paid suites run side by side | M2 | F3, P5, R26, I1a | done |
 | R79 | The sweep keeps what a live owner still holds | M2 | R77 | **open** |
@@ -173,3 +173,5 @@ node scripts/unit-status.ts
 | R130 | One migration put off for its cost is run through the line, against an estimate written first | M2 | R8a, R46b, R129 | **open** |
 | R131 | A run refused before its item's change is built fails the deterministic tier, with the check named | M2 | R7, R15, R25 | **open** |
 | R132 | An invariant's registry entries run from more than one file, so no share is held to the longest | M2 | R78, R108 | **open** |
+| R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | **open** |
+| R134 | What a browser observation's `visible` promises | M3 | R3 | **open** |

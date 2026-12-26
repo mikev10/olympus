@@ -70,35 +70,61 @@ the list.
 
 **The checks must have tested the tree this merge produces**
 (D-TOOLING-40, which replaces the test D-TOOLING-36 set). A pull request's
-checks test its head merged into `v2` as `v2` stood when the run started. A
+checks test its head merged into a commit of `v2` that GitHub chose. A
 squash merge lands the head merged into `v2` as it stands now. A green run
 counts when those two trees are the same tree:
 
 ```
 git fetch origin
 head=$(gh pr view <n> --json headRefOid --jq .headRefOid)
-gh run list --branch <branch> --workflow CI --limit 1 --json createdAt,headSha,databaseId
-then=$(git rev-list -1 --before="<that run's createdAt>" origin/v2)   # v2 when the run started
-tested=$(git merge-tree --write-tree "$then" "$head")
+gh run list --branch <branch> --workflow CI --limit 1 --json headSha,databaseId
+job=$(gh run view <run id> --json jobs --jq '.jobs[0].databaseId')
+gh api repos/{owner}/{repo}/actions/jobs/$job/logs | grep -m1 'HEAD is now at'   # "Merge <head> into <base>"
+tested=$(git merge-tree --write-tree <that base> "$head")
 lands=$(git merge-tree --write-tree origin/v2 "$head")
 ```
 
-The run's `headSha` must be `$head`, both `git merge-tree` commands must
-exit 0 (a conflict exits 1), and `$tested` must equal `$lands`. A run
-created within a minute of a commit on `v2` does not count: which side of
-that commit it tested cannot be read from the two times.
+The base is read from the run's own checkout line, never from the time the
+run started (D-TOOLING-42). GitHub rebuilds a pull request's test merge some
+time after `v2` moves, not when it moves, so a run that starts after a merge
+can still test the `v2` from before it. The line's head must be `$head`,
+and so must the run's `headSha`. Both `git merge-tree` commands must exit 0
+(a conflict exits 1), and `$tested` must equal `$lands`. A run whose log
+carries no such line does not count.
 
-A branch that holds `v2`'s tip passes by itself: both trees are the head's
-own. So does a run created after `v2` last moved. Those were D-TOOLING-36's
-two tests, and they are the common case. The comparison also passes where
+A branch that holds `v2`'s tip passes by itself, whatever base GitHub
+chose: both trees are the head's own. The comparison also passes where
 `v2` has moved and the head already holds, change for change, everything
 `v2` gained, which is what a stack is (`open-prs`, section 5).
 
-Adding `run-driver` below starts a new run of every check on the current
-`v2`, so in the usual case this holds by itself. Where the label is already
-on the pull request and the trees differ, remove it and add it again,
-writing a ledger line first, and read that run. Never merge on a run whose
-tested tree is not the tree the merge lands.
+**Before the label, the branch holds `v2`'s tip** (D-TOOLING-42). A paid
+run on a stale test merge is 40 cents for a result that cannot be merged
+on. So before adding `run-driver`:
+
+```
+git merge-base --is-ancestor origin/v2 origin/<branch>
+```
+
+Where that fails, merge `origin/v2` into the branch and push it with the
+label off, as "A later id that `v2` has moved under" does, and wait for
+the free jobs on that push. Then add the label. Where the label is already
+on the pull request and the trees differ, remove it, bring the branch up
+to date the same way, and add it again, writing a ledger line first, and
+read that run. Never merge on a run whose tested tree is not the tree the
+merge lands.
+
+**One paid run at a time** (D-TOOLING-43). Before adding `run-driver` or
+rerunning a paid job, and again before the merge in section 3, check that no
+other pull request's paid run is in progress:
+
+```
+gh pr list --state open --label run-driver --json number,headRefName
+gh run list --branch <that branch> --workflow CI --limit 1 --json status,databaseId
+```
+
+Where one is `queued` or `in_progress`, wait for it to end, and where it ended
+green, for its pull request to merge, before going on. A label left on a pull
+request whose run has ended holds nothing up.
 
 **The free jobs.** A push with no `run-driver` label runs every job that
 spends nothing, on the head merged into the current `v2`, in about 13

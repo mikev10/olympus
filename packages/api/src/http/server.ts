@@ -17,7 +17,7 @@ import type { Socket } from 'node:net';
 import { isAbsolute } from 'node:path';
 import { DRAFT_STATIONS, isApprovalKey, isRunTemplate, type CandidateId, type DraftStation, type RunCancellation, type RunId, type RunState, type TaskId } from '@olympus-ai/core';
 import { MAX_DELIVERY_BYTES } from '@olympus-ai/triggers';
-import { DISMISSAL_CAUSES, UNSUBSCRIBED_BUCKET, isNoRunState, type AttemptFailure, type CandidateRecord, type DismissalCause, type IntakeEntry } from '@olympus-ai/vault';
+import { DISMISSAL_CAUSES, PROPOSAL_DISMISSAL_CAUSES, UNSUBSCRIBED_BUCKET, isNoRunState, type AttemptFailure, type CandidateRecord, type DismissalCause, type IntakeEntry, type ProposalDismissalCause } from '@olympus-ai/vault';
 import { Intake, type DeliveryOutcome, type SecretSource } from '../intake.js';
 import { startSchedules, type Scheduler } from '../schedule.js';
 import { NightlyJobs, type NightlyTarget } from '../nightly.js';
@@ -32,6 +32,7 @@ import { runReport, type RunReport } from '../report.js';
 import { outcomes, type OutcomeWindow } from '../outcomes.js';
 import { removeDiscarded, type LeftBehind } from '../workspace.js';
 import { dismissFinding, listFindings } from '../findings.js';
+import { dismissProposal, listProposals } from '../learning.js';
 import { telemetryOf, type TelemetryExport } from '../telemetry.js';
 import { answerHeaders, PreviewClosed, Previews } from '../preview.js';
 import type { ApproveBody, BugFixIntentBody, CandidateSummary, CandidateView, CreateRunBody, DismissBody, CreatedRun, DeliveryAnswer, DraftView, DriveEnd, ErrorBody, ErrorCode, PreviewClosedView, PreviewView, ReadinessBody, RejectBody, RunEvent, RunView } from './wire.js';
@@ -275,6 +276,17 @@ function dismissBody(value: unknown): DismissBody {
     throw new HttpError(400, 'bad-request', `cause is one of ${DISMISSAL_CAUSES.join(', ')}; a dismissal carries no text`);
   }
   return { cause: cause as DismissalCause };
+}
+
+/** A proposal's dismissal: a cause from its own closed set, and no text (R11, D-R11-14). */
+function proposalDismissBody(value: unknown): { readonly cause: ProposalDismissalCause } {
+  if (!isRecord(value)) throw new HttpError(400, 'bad-request', 'the body must be an object');
+  exactKeys(value, ['cause'], '');
+  const { cause } = value;
+  if (typeof cause !== 'string' || !PROPOSAL_DISMISSAL_CAUSES.includes(cause as ProposalDismissalCause)) {
+    throw new HttpError(400, 'bad-request', `cause is one of ${PROPOSAL_DISMISSAL_CAUSES.join(', ')}; a dismissal carries no text`);
+  }
+  return { cause: cause as ProposalDismissalCause };
 }
 
 /** How much of a refused delivery's body is read for nothing, past the refusal, before the connection is let go (A-R96-01). */
@@ -872,6 +884,21 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
       if (done.kind === 'unknown') throw new HttpError(404, 'not-found', `no located finding ${id}`);
       if (done.kind === 'decided') throw new HttpError(409, 'conflict', `finding ${id} is already ${done.outcome.kind}; a finding has one outcome`);
       send(res, 200, done.finding);
+      return;
+    }
+    // A learning proposal (R11): listed for a person to read, and dismissed by one, with a cause and no text. Nothing here applies one.
+    if (parts[0] === 'proposals' && parts.length === 1) {
+      if (method !== 'GET') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+      send(res, 200, await listProposals(components.vault));
+      return;
+    }
+    if (parts[0] === 'proposals' && parts.length === 3 && parts[2] === 'dismiss') {
+      if (method !== 'POST') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
+      const id = decodeURIComponent(parts[1] ?? '');
+      const done = await dismissProposal(components.vault, id, proposalDismissBody(await readJson(req)).cause, new Date().toISOString());
+      if (done.kind === 'unknown') throw new HttpError(404, 'not-found', `no proposal ${id}`);
+      if (done.kind === 'decided') throw new HttpError(409, 'conflict', `proposal ${id} is already dismissed (${done.cause}); a proposal is dismissed once`);
+      send(res, 200, await listProposals(components.vault));
       return;
     }
     if (parts[0] === 'nightly' && parts.length === 1) {

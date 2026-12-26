@@ -244,8 +244,13 @@ export interface Outcomes {
     /** Keyed by the model of each task's first call. */
     readonly firstPassYieldByModel: Keyed<Proportion>;
     readonly firstPassYieldByStack: Keyed<Proportion>;
-    /** The product of the per-station yields; null when any station has no sample. */
+    /**
+     * The product of the first-pass yields at `rolledYieldStations` and no
+     * other key; null when any of them has no sample (#37, R11).
+     */
     readonly rolledYield: number | null;
+    /** The stations `rolledYield` multiplied: `ROLLED_YIELD_STATIONS`, published beside it so the figure never reads as line-wide. */
+    readonly rolledYieldStations: readonly StationId[];
     readonly iterationsToGreen: Distribution;
     readonly attemptsPerTask: Distribution;
     /** Runs whose `review` exit was refused for any reason but a pending approval, over runs that seated a reviewer. */
@@ -345,6 +350,15 @@ export type CostPerMerge =
       /** `lower` when any call's cost is unknown — lost, or made with no relay — so the figure is at least this. */
       readonly bound: 'exact' | 'lower';
     };
+
+/**
+ * The stations rolled yield requires (#37, R11): those at which the runtime
+ * judges an attempt. An attempt is an evidence bundle and only `verify`
+ * writes one, for a build task, so this is `build` alone until a unit makes
+ * another station judge one. `review` passes a task whatever was found
+ * (D-P4-07), so its yield would be near one and mean nothing.
+ */
+export const ROLLED_YIELD_STATIONS: readonly StationId[] = Object.freeze(['build']);
 
 export const NOT_MEASURED: readonly string[] = [
   'role per call: read from the station, review being the reviewer',
@@ -1056,9 +1070,12 @@ export function deriveOutcomes(runs: readonly RunRecords[], window: OutcomeWindo
     }
   }
   const yields = fpStation.rates(successRate);
-  const rolledYield = Object.keys(yields).length === 0 || Object.values(yields).some((p) => p.kind === 'no-sample')
-    ? null
-    : Object.values(yields).reduce((product, p) => product * (p.kind === 'rate' ? p.rate : 1), 1);
+  // Rolled yield multiplies the stations that judge an attempt and no other key (#37, R11): a cell of
+  // another station, or of a task that made no call, is not a stage of the line this figure describes.
+  const required = ROLLED_YIELD_STATIONS.map((station) => yields[station]);
+  const rolledYield = required.every((p): p is Extract<Proportion, { kind: 'rate' }> => p?.kind === 'rate')
+    ? required.reduce((product, p) => product * p.rate, 1)
+    : null;
 
   let seated = 0;
   let returned = 0;
@@ -1127,6 +1144,7 @@ export function deriveOutcomes(runs: readonly RunRecords[], window: OutcomeWindo
       firstPassYieldByModel: fpModel.rates(successRate),
       firstPassYieldByStack: fpStack.rates(successRate),
       rolledYield,
+      rolledYieldStations: ROLLED_YIELD_STATIONS,
       iterationsToGreen: distribution(toGreen),
       attemptsPerTask: distribution(perTask),
       reviewExitRefused: failureRate(returned, seated),

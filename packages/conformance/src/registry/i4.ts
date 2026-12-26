@@ -25,6 +25,7 @@ import { R20_I4 } from './roles.js';
 import { R13A_I4 } from './nightly.js';
 import { R34_I4 } from './install.js';
 import { R43_I4 } from './readiness-install.js';
+import { R11_I4 } from './learning.js';
 import { R57_I4 } from './builder-run.js';
 import { R40_I4 } from './admission-readiness.js';
 import { R36A_I4 } from './first-run.js';
@@ -73,6 +74,7 @@ export const I4: InvariantEntry = {
     ...R34_I4,
     // R43: a readiness scan reaches no host its caller was not granted.
     ...R43_I4,
+    ...R11_I4,
     ...R57_I4,
     ...R36A_I4,
     ...R40_I4,

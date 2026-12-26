@@ -35,7 +35,7 @@ async function seedFinding(vault: Vault): Promise<void> {
   const record: NightlyRecord = {
     schedule: 'conformance', template: 'nightly-tree-review', date: '2026-11-20',
     startedAt: '2026-11-20T02:00:00.000Z', endedAt: '2026-11-20T02:01:00.000Z',
-    outcome: { kind: 'completed' }, findings: [], integrity: null, security: null, observation: null, collectedBy: 'runtime',
+    outcome: { kind: 'completed' }, findings: [], integrity: null, security: null, observation: null, learning: null, collectedBy: 'runtime',
     review: {
       subject: null, role: null, usage: null, egress: null, claim: null,
       seat: { reviewer: seat('claude'), authors: [], independence: 'no-author', level: 1 },

@@ -1,6 +1,6 @@
 {
   "name": "@olympus-ai/core",
-  "version": "5.0.1",
+  "version": "5.1.0",
   "private": true,
   "description": "Runtime contracts: runs, tasks, the driver contract, policy, and stations",
   "license": "MIT",

@@ -10,6 +10,8 @@ What [Getting started](getting-started.md) leaves out: the other commands, where
 | `outcomes [--from <time>] [--to <time>]` | Safety and throughput rates over every run, each with its sample and bound. |
 | `findings` | Every located review, critic, and nightly finding, and whether it is open, addressed, or dismissed. |
 | `dismiss-finding <finding id> --cause <cause>` | Records that a finding will not be worked, with a cause and no text. |
+| `proposals` | What the learning loop proposes about grants and denials, with its evidence, what lapsed since the firing before, whether a later firing was refused, and whether each is open or dismissed. Nothing applies one. |
+| `dismiss-proposal <proposal id> --cause <cause>` | Records that a proposal will not be applied, with a cause from `grant-still-needed`, `use-not-recorded`, `denial-intended` or `not-a-cause`, and no text. |
 | `telemetry <run id>...` | A finished run as OTLP/JSON traces and metrics, printed or sent to a collector. |
 | `readiness [--revision <rev>] [--manifest <path>] [--json]` | The autonomy ceiling the repository supports at a commit and what to fix to raise it, and with `--manifest`, whether each security check finishes inside its timeout (see [Readiness](readiness.md)). |
 
@@ -33,6 +35,48 @@ station entries, is counted (`unended`, `unrecorded`) rather than read as
 zero, and so is a run whose records cannot measure a station, such as a
 clock that stepped back or waiting longer than the time in the station
 (`unmeasured`).
+
+## What the learning loop proposes
+
+`proposals` reads what the learning loop proposed. The loop is a scheduled
+job, `learn-proposals`, that a policy turns on with a schedule naming it
+and a `learning` block under `triggers`:
+
+```yaml
+triggers:
+  schedules:
+    - { id: learn, template: learn-proposals, at: "04:00" }
+  learning:
+    windowMs: 2592000000   # read the runs admitted in the last 30 days (at most 90)
+    leastSample: 20        # propose nothing from fewer runs (at least 5)
+```
+
+Each firing reads every run admitted in the window and proposes two things.
+The first is removing a grant no use on record needed: a role no call ran
+under, a station no call ran at, an egress host no connection reached, an
+install registry nothing installed from, or an escalation that never
+raised a tier. A run still in motion is not counted as going without a
+grant, and a use in it counts. The second is reviewing a denial: a refused
+host or relay bound met by failed work clearly more often than by work that
+passed, over at least `leastSample` runs on each side, with the failure rate
+and its 95% bound on each side. Tasks that have not settled are counted
+against the proposal. It shows that the two went together, not that the
+denial caused the failure.
+
+`notMeasured` lists what the record could not show, which is never
+proposed: a tool, a host behind a sandbox whose proxy log never closed, a
+registry where a run reused an earlier run's install, a denial at `review`
+where more than one role could have been the reviewer's, and anything seen in
+too few runs.
+
+Nothing applies a proposal. A person edits the policy, the edit governs runs
+admitted after it, and the next firing reads the proposal as `applied`. A
+proposal carries no text but the grant or denial it names, and the hashes of
+the records behind it. A refused host is named only where it is a DNS name or
+an address, and it is the name the agent asked for. A proposal never names a
+test, a rubric, a check, an approval or a cap. A store the job cannot read
+whole is refused, with nothing proposed, and `refusedSince` says so beside
+the last proposals.
 
 ## What a run reads
 

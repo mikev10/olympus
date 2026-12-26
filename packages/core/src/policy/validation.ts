@@ -30,7 +30,7 @@ import {
 } from './constants.js';
 import type {
   ApprovalKey, ApprovalOutcome, CapabilityScope, EscalationGrant, PolicyDocument, TriggerPolicy,
-  NightlyPolicy, NightlyScanner, ObservePolicy, TriggerSchedule, TriggerSubscription,
+  LearningPolicy, NightlyPolicy, NightlyScanner, ObservePolicy, TriggerSchedule, TriggerSubscription,
   DraftedChecksGrant, NarrowedScope, PlanningGrant, PreviewGrant, ReviewPanelGrant, RiskClass, SensitiveClass,
 } from './types.js';
 import { REVIEWING_ROLES } from '../station/contracts.js';
@@ -96,13 +96,14 @@ const BUDGET_KEYS: Readonly<Record<keyof Budget, true>> = {
 const TRIGGER_KEYS: Readonly<Record<keyof TriggerPolicy, true>> = {
   enabled: true, entryStation: true, taskTemplate: true, maxAutonomy: true,
   minAuthorTrust: true, narrowBelow: true, maxTriggerDepth: true, budgetPerWindow: true,
-  subscriptions: true, schedules: true, maxDeliveryAgeMs: true, candidateExpiryMs: true, nightly: true, observe: true,
+  subscriptions: true, schedules: true, maxDeliveryAgeMs: true, candidateExpiryMs: true, nightly: true, observe: true, learning: true,
   runTemplates: true,
 };
 
 const RUN_TEMPLATE_IDS: readonly RunTemplateId[] = ['bug-fix'];
 
 const OBSERVE_KEYS: Readonly<Record<keyof ObservePolicy, true>> = { windowMs: true };
+const LEARNING_KEYS: Readonly<Record<keyof LearningPolicy, true>> = { windowMs: true, leastSample: true };
 
 const NIGHTLY_KEYS: Readonly<Record<keyof NightlyPolicy, true>> = { scanners: true, advisoryHost: true };
 const NIGHTLY_SCANNER_KEYS: Readonly<Record<'kind' | 'config', true>> = { kind: true, config: true };
@@ -128,6 +129,18 @@ export const CANDIDATE_EXPIRY_CAP_MS = 30 * 24 * 3_600_000;
 
 /** The longest a change may be watched after its merge (D-R8a-05). */
 export const OBSERVE_WINDOW_CAP_MS = 90 * 24 * 3_600_000;
+
+/** How far back the learning loop may read admissions (R11, D-R11-03): as long as a change may be watched. */
+export const LEARNING_WINDOW_CAP_MS = 90 * 24 * 3_600_000;
+
+/**
+ * The fewest runs a learning proposal may rest on, whatever a policy says
+ * (R11, D-R11-03). Below five, a one-sided 95% bound cannot separate two
+ * rates at all, the reason `MIN_ESTIMATE_SAMPLE` is five too. A policy may
+ * raise it, to at most `LEARNING_LEAST_SAMPLE_CAP`, and never lower it.
+ */
+export const LEARNING_LEAST_SAMPLE_FLOOR = 5;
+export const LEARNING_LEAST_SAMPLE_CAP = 10_000;
 
 /** A subscription's secret is a host variable with this prefix, so no other host secret can be named as one (D-A-TF-05). */
 export const WEBHOOK_SECRET_PREFIX = 'FACTORY_WEBHOOK_';
@@ -341,7 +354,7 @@ function validateBudget(value: unknown, path: string, defects: PolicyDefect[]): 
  */
 const NOT_ONE_HOST = /[*?/\\\s]/u;
 
-function isHostLiteral(value: string): boolean {
+export function isHostLiteral(value: string): boolean {
   return !NOT_ONE_HOST.test(value);
 }
 
@@ -577,6 +590,7 @@ function validateTriggers(value: unknown, path: string, defects: PolicyDefect[])
   const candidateExpiryMs = optionalBounded(record, 'candidateExpiryMs', path, CANDIDATE_EXPIRY_CAP_MS, '30 days', defects);
   const nightly = Object.hasOwn(record, 'nightly') ? validateNightly(record.nightly, child(path, 'nightly'), defects) ?? null : undefined;
   const observe = Object.hasOwn(record, 'observe') ? validateObserve(record.observe, child(path, 'observe'), defects) ?? null : undefined;
+  const learning = Object.hasOwn(record, 'learning') ? validateLearning(record.learning, child(path, 'learning'), defects) ?? null : undefined;
   // Absent from a document written before R16: a person's run names no template (A-R16-01).
   const runTemplates = Object.hasOwn(record, 'runTemplates')
     ? readArray<RunTemplateId>(record, 'runTemplates', path, `a run template (${RUN_TEMPLATE_IDS.join(', ')})`, isRunTemplate, defects)
@@ -588,7 +602,7 @@ function validateTriggers(value: unknown, path: string, defects: PolicyDefect[])
     enabled === undefined || entryStation === undefined || taskTemplate === undefined
     || maxAutonomy === undefined || minAuthorTrust === undefined || narrowBelow === undefined || maxTriggerDepth === undefined
     || runs === undefined || windowMs === undefined || subscriptions === undefined || schedules === undefined
-    || maxDeliveryAgeMs === null || candidateExpiryMs === null || nightly === null || observe === null
+    || maxDeliveryAgeMs === null || candidateExpiryMs === null || nightly === null || observe === null || learning === null
     || (Object.hasOwn(record, 'runTemplates') && runTemplates === undefined)
   ) return undefined;
   const triggers: TriggerPolicy = {
@@ -599,6 +613,7 @@ function validateTriggers(value: unknown, path: string, defects: PolicyDefect[])
     ...(candidateExpiryMs === undefined ? {} : { candidateExpiryMs }),
     ...(nightly === undefined ? {} : { nightly }),
     ...(observe === undefined ? {} : { observe }),
+    ...(learning === undefined ? {} : { learning }),
   };
   const before = defects.length;
   routeDefects(triggers, path, defects);
@@ -674,6 +689,30 @@ function validateObserve(value: unknown, path: string, defects: PolicyDefect[]):
   }
   const windowMs = optionalBounded(record, 'windowMs', path, OBSERVE_WINDOW_CAP_MS, '90 days', defects);
   return typeof windowMs === 'number' ? { windowMs } : undefined;
+}
+
+/** The learning loop's window and least sample (R11): both required, the sample never below the floor in code (D-R11-03). */
+function validateLearning(value: unknown, path: string, defects: PolicyDefect[]): LearningPolicy | undefined {
+  const record = shape(value, path, keysOf(LEARNING_KEYS), defects);
+  if (record === undefined) return undefined;
+  let missing = false;
+  for (const key of ['windowMs', 'leastSample'] as const) {
+    if (!Object.hasOwn(record, key)) {
+      defects.push({ path: child(path, key), problem: 'required key is missing; none is implied' });
+      missing = true;
+    }
+  }
+  if (missing) return undefined;
+  const windowMs = optionalBounded(record, 'windowMs', path, LEARNING_WINDOW_CAP_MS, '90 days', defects);
+  const leastSample = read(record, 'leastSample', path, `an integer from ${String(LEARNING_LEAST_SAMPLE_FLOOR)} to ${String(LEARNING_LEAST_SAMPLE_CAP)}`, isPositiveInteger, defects);
+  if (leastSample !== undefined && (leastSample < LEARNING_LEAST_SAMPLE_FLOOR || leastSample > LEARNING_LEAST_SAMPLE_CAP)) {
+    defects.push({
+      path: child(path, 'leastSample'),
+      problem: `at least ${String(LEARNING_LEAST_SAMPLE_FLOOR)}, the floor in code, and at most ${String(LEARNING_LEAST_SAMPLE_CAP)}; found ${String(leastSample)}`,
+    });
+    return undefined;
+  }
+  return typeof windowMs === 'number' && leastSample !== undefined ? { windowMs, leastSample } : undefined;
 }
 
 function validateNightlyScanner(value: unknown, path: string, defects: PolicyDefect[]): NightlyScanner | undefined {
@@ -849,6 +888,13 @@ function routeDefects(triggers: TriggerPolicy, path: string, defects: PolicyDefe
     if (!routed) {
       defects.push({ path: child(path, 'schedules'), problem: "'observe-history' needs 'ci-failure' enabled, routed to 'observe-signal', through a subscription; without it no failed check is collected" });
     }
+  }
+  // The loop reads no window and no sample it was not given (I5, R11); each firing reads the one before it, so one schedule keeps the record (D-R11-01).
+  if (schedules.some((s) => s.template === 'learn-proposals') && triggers.learning === undefined) {
+    defects.push({ path: child(path, 'learning'), problem: "required while a schedule names 'learn-proposals'; no window and no least sample are implied" });
+  }
+  if (schedules.filter((s) => s.template === 'learn-proposals').length > 1) {
+    defects.push({ path: child(path, 'schedules'), problem: `'learn-proposals' is named by more than one schedule; each firing reads the one before it` });
   }
   if (schedules.filter((s) => s.template === 'observe-history').length > 1) {
     defects.push({ path: child(path, 'schedules'), problem: `'observe-history' is named by more than one schedule; one walk keeps the record` });

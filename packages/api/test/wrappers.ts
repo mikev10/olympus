@@ -23,7 +23,7 @@ import type {
 import type { IntegrityViolation } from '@olympus-ai/integrity';
 import type { ExecOptions, ExecResult, SandboxCapabilities, SandboxHandle, SandboxProvider, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
 import type {
-  AdmissionRecord, BaseRunRecord, CandidateRecord, CountedRefusalCause, CriticRecord, DismissalCause, DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntakeEntry, IntegrationRecord, IntentRecord, LockManifest, LockVerdict, NightlyEntry, NightlyRecord, ObservationEntry, ObservationRecord, RefusedDeliveryCount, StoredObject, RubricRecord, TriggerDecision, UsageRecord, Vault, FindingOutcomeEntry, FindingOutcomeRecord, ReviewFindingsRecord, ReviewPanelRecord,
+  AdmissionRecord, BaseRunRecord, CandidateRecord, CountedRefusalCause, CriticRecord, DismissalCause, DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntakeEntry, IntegrationRecord, IntentRecord, LockManifest, LockVerdict, NightlyEntry, NightlyRecord, ObservationEntry, ObservationRecord, RefusedDeliveryCount, StoredObject, RubricRecord, TriggerDecision, UsageRecord, Vault, FindingOutcomeEntry, FindingOutcomeRecord, ReviewFindingsRecord, ReviewPanelRecord, ProposalDismissalEntry, ProposalDismissalRecord,
 } from '@olympus-ai/vault';
 
 export class DelegatingVault implements Vault {
@@ -180,6 +180,14 @@ export class DelegatingVault implements Vault {
 
   readFindingOutcomes(): Promise<readonly FindingOutcomeEntry[]> {
     return this.inner.readFindingOutcomes();
+  }
+
+  recordProposalDismissal(r: ProposalDismissalRecord): Promise<string | null> {
+    return this.inner.recordProposalDismissal(r);
+  }
+
+  readProposalDismissals(): Promise<readonly ProposalDismissalEntry[]> {
+    return this.inner.readProposalDismissals();
   }
 
   recordObservation(r: ObservationRecord): Promise<string> {
