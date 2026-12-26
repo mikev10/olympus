@@ -1,3 +1,19 @@
+# External review of R134, codex, 2026-12-26
+
+The OpenAI family's review of R134, what a browser observation's `visible` promises: the redefined `visible`, the new `hidden`, the in-browser reading, the reader, the comparison, and the registry entry `I5.browser-visible-and-hidden-fail-closed`. Its triage, with Gemini's, is in `2026-12-26-R134-browser-visible-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run (Codex CLI 0.155.1) under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 (text read before the scroll) was raised by gemini as gemini-6; codex-2 (no assertion of the no-answer path) as gemini-7.3; codex-3 (no fixture forging the reading in the page's world) as gemini-7.2; codex-4 (no exclusive hold on paid runs and the spend ledger) as gemini's process item 2. codex-5 and codex-6 were raised by codex alone.
+- **Date:** 2026-12-26
+- **Bundle:** `2026-12-26-R134-browser-visible-review-bundle.txt`, SHA-256 `ddfd2881774cf1d59ba7b0fb724d527bdf9a6d8a5f2622940cd7d6c2af88dac0` (the manifest's `bundleSha256`), base `0ce28755` (`reviewed/R11`), head `71edbf19` (the unit branch after the full local check was recorded). It held every changed file but `docs/decisions/`, `docs/reviews/`, `docs/plan/`, the lockfile and changelogs: R134's code, tests and changeset, and the merged session-coordination tooling change (D-TOOLING-43) in `.claude/skills/`, `CLAUDE.md` and `CONTRIBUTING.md`. Prompt: `2026-12-26-R134-browser-visible-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer says it had none and made none, and that local filesystem access was refused; a self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 3 (as a missing assertion), 5 (codex-5), 6 and 7 answered; items 2 and 4 answered as "none found".
+- **Citations:** line numbers are positions on the new side of the bundle's diffs, not repository lines; each was located by construct before it was checked.
+
+---
+
 BASE: 0ce28755
 HEAD: 71edbf19
 packages/sandbox/test/browse.test.ts

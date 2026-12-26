@@ -1,3 +1,19 @@
+# External review of R134, gemini, 2026-12-26
+
+The Google family's review of R134, what a browser observation's `visible` promises: the redefined `visible`, the new `hidden`, the in-browser reading, the reader, the comparison, and the registry entry `I5.browser-visible-and-hidden-fail-closed`. Its triage, with Codex's, is in `2026-12-26-R134-browser-visible-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` (the `--model` the runner passed; the manifest's `modelRequested` is absent) as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition. The pre-run listing is the manifest's `cleanRoom`; `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked by the runner against the model asked for, and not a name Google's API service reported. Nothing was billed.
+- **Cross-family agreement:** gemini-6 (text read before the scroll, first half) was raised by codex as codex-1; gemini-7.3 as codex-2; gemini-7.2 as codex-3; process item 2 (paid-run and ledger race) as codex-4. gemini-1 to gemini-5, gemini-6's second half, gemini-7.1, gemini-8, gemini-9 and process items 1, 3 and 4 were raised by gemini alone.
+- **Date:** 2026-12-26
+- **Bundle:** `2026-12-26-R134-browser-visible-review-bundle.txt`, SHA-256 `ddfd2881774cf1d59ba7b0fb724d527bdf9a6d8a5f2622940cd7d6c2af88dac0` (the manifest's `bundleSha256`), base `0ce28755` (`reviewed/R11`), head `71edbf19` (the unit branch after the full local check was recorded). It held every changed file but `docs/decisions/`, `docs/reviews/`, `docs/plan/`, the lockfile and changelogs: R134's code, tests and changeset, and the merged session-coordination tooling change (D-TOOLING-43) in `.claude/skills/`, `CLAUDE.md` and `CONTRIBUTING.md`. Prompt: `2026-12-26-R134-browser-visible-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer says none and none; a self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2 (gemini-7), 3, 4 (gemini-9), 5, 6 and 7 answered. Its four echo values were given without labels, on four lines, as asked.
+- **Citations:** line numbers are positions on the new side of the bundle's diffs, not repository lines; each was located by construct before it was checked.
+
+---
+
 0ce28755
 71edbf19
 packages/sandbox/test/browse.test.ts

@@ -164,7 +164,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R120.md](R120.md) | D-R120-01: what R120 builds, and what proves it done<br>D-R120-02: the choices the entry left open<br>D-R120-03: how the assertion runs, what was shown failing, and what is not explained<br>D-R120-04: what the maintainer is asked |
 | [R126.md](R126.md) | D-R126-01: what R126 builds, and what proves it done<br>D-R126-02: the choices the entry left open<br>D-R126-03: what was shown failing<br>D-R126-04: the review fixes, and what goes to R46b |
 | [R128.md](R128.md) | D-R128-01: what R128 builds, and what proves it done<br>D-R128-02: the choices the entry left open<br>D-R128-03: what was shown failing |
-| [R134.md](R134.md) | D-R134-01: what R134 builds, and what proves it done<br>D-R134-02 to D-R134-06: the choices the spec left open |
+| [R134.md](R134.md) | D-R134-01: what R134 builds, and what proves it done<br>D-R134-02 to D-R134-06: the choices the spec left open<br>D-R134-07, D-R134-08: the fail-first runs and the full check<br>D-R134-09: the review's fixes, and the limits they leave |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r45.md](amendment-backlog-after-r45.md) | Amendment: the backlog after R45 |
