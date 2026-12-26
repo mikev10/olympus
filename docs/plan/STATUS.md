@@ -172,6 +172,6 @@ node scripts/unit-status.ts
 | R129 | What building in parallel costs is published: conflicts, and the spend on work rebuilt | M2 | R2, R4 | **open** |
 | R130 | One migration put off for its cost is run through the line, against an estimate written first | M2 | R8a, R46b, R129 | **open** |
 | R131 | A run refused before its item's change is built fails the deterministic tier, with the check named | M2 | R7, R15, R25 | **open** |
-| R132 | An invariant's registry entries run from more than one file, so no share is held to the longest | M2 | R78, R108 | **open** |
+| R132 | An invariant's registry entries run from more than one file, so no share is held to the longest | M2 | R78, R108 | done |
 | R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | **open** |
 | R134 | What a browser observation's `visible` promises | M3 | R3 | **open** |
