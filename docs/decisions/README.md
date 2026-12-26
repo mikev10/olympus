@@ -132,6 +132,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R70.md](R70.md) | A-R70-01: what R70 builds, and what proves it done |
 | [R71.md](R71.md) | A-R71-01: what R71 builds, and what proves it done |
 | [R73.md](R73.md) | A-R73-01: what R73 builds, and what proves it done |
+| [R74.md](R74.md) | A-R74-01: what R74 builds, and what proves it done |
 | [R75.md](R75.md) | A-R75-01: what R75 builds, and what proves it done |
 | [R76.md](R76.md) | A-R76-01: what R76 builds, and what proves it done |
 | [R77.md](R77.md) | R77: Test runs are deterministic and leave nothing behind |
@@ -192,6 +193,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [amendment-operator-skills.md](amendment-operator-skills.md) | Amendment: skills a person's own assistant session drives the CLI with |
 | [amendment-r128-after-publish.md](amendment-r128-after-publish.md) | Amendment: `5.0.0` was published without R128, and `5.0.1` carries it |
 | [amendment-r88-first.md](amendment-r88-first.md) | Amendment: R88 is taken after R133, and the next version is `5.1.0` |
+| [amendment-nightly-placement-2026-12-25.md](amendment-nightly-placement-2026-12-25.md) | Amendment: the backlog after a week of CI on `v2` |
 | [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md) | Amendment: the base before build, and bug-fix intake |
 | [amendment-ci.md](amendment-ci.md) | Amendment: CI gets a credential, and the order the gate needs |
 | [amendment-daily-use-order.md](amendment-daily-use-order.md) | Amendment: the order to daily use |

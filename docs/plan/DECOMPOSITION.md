@@ -672,7 +672,7 @@ order between them is settled before any of them is picked up.
 | R71 | A committed benchmark result is bound to the run that produced it ([#228](https://github.com/mikev10/olympus/issues/228)) | M2 | R7, R38, R54 | `docs/plan/R71-result-binding.md` |
 | R72 | The Codex driver's tiers, chosen by the benchmark ([#236](https://github.com/mikev10/olympus/issues/236)) | M2 | P13, R7, R14, R26, R70 | — |
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14, R31 | `docs/plan/R73-review-depth.md` |
-| R74 | A run can start from a spec a person already approved ([#182](https://github.com/mikev10/olympus/issues/182)) | M3 | R11, R19 | — |
+| R74 | A run can start from a spec a person already approved ([#182](https://github.com/mikev10/olympus/issues/182)) (opens with a contract amendment) | M3 | R11, R19, R60, R63 | `docs/plan/R74-approved-spec.md` |
 | R75 | A spec for a UI change carries a mockup ([#191](https://github.com/mikev10/olympus/issues/191)) (opens with a contract amendment) | M3 | R3, R19, R55 | `docs/plan/R75-spec-mockup.md` |
 | R76 | The line runs behavioral scenarios from the locked manifest (opens with a contract amendment) | M3 | P6, P11, R3, R15, R134 | `docs/plan/R76-line-scenarios.md` |
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
@@ -4716,6 +4716,23 @@ adds depth where a policy asks for it.
 
 ### R74 — A run can start from a spec a person already approved
 
+**Spec:** `docs/plan/R74-approved-spec.md` (A-R74-01, drafted on 2026-12-25),
+which holds what the code holds, the deliverables, the contract amendment,
+the tests that prove them, the out-of-scope list and the done-when. Read
+against the code as it stood on that date, the spec has a person name an
+earlier run with `create --spec-from <run id>`. Admission reads the spec
+that run locked from the Vault's records, refuses it unless the lock record
+says a person approved it and the bytes are the ones the lock names, and
+admits those bytes as the new run's spec, which the line locks at `spec`
+before anything is built. No drafter and no critic is called, and the
+`spec` exit is the policy's cell, as for a spec a person supplies: the
+earlier approval is not carried. It builds the first of the two options
+below and not the second, and it adds R60 and R63 to this unit's
+dependencies. Three choices are the maintainer's, and the spec lists them
+with a recommendation each: which option is built, what happens over a
+base whose test framework, command or test directory has moved since the
+spec was approved, and whether a spec the policy approved can be carried.
+
 Issue [#182](https://github.com/mikev10/olympus/issues/182). Each run of the same intent redrafts the spec from nothing,
 and the drafter asks the same questions again; in R36b a person answered
 them in three runs.
@@ -8410,6 +8427,20 @@ What the unit delivers:
 - **No entry lost.** Every entry the registry held before the unit is run
   after it, once, by a count the unit records.
 
+**What a slow runner did to a share, seen on 2026-12-24 (D-A-BL-40).** One
+job of shard-3 took 950.9 s to run its tests, and 149.8 s when the same job
+was run again on the same commit ([#515](https://github.com/mikev10/olympus/issues/515)). Every step of the first was
+slower, from the checkout on, and its median entry took 7.1 times as long.
+That job ended after 18.8 minutes. Under a limit of 15 it would have been
+cancelled with no report. Under 25 it reported, with one entry stopped at
+that entry's own limit of 60 seconds. In the 200 most recent runs of the CI
+workflow before this was written, from 2026-12-18 to 2026-12-25, that entry
+ran to an end in 179 jobs, and in the other 178 it took 8.0 to 16.7 s. The
+unit weighs this when it decides whether the limit goes back to 15, and its
+record says what it decided. Nothing else here changes: on such a runner a
+share as long as shard-2 is today would pass 25 minutes too, and a job run
+again clears either.
+
 **Out of scope:** making any entry faster, and which entries are slow; a
 fifth share, unless four cannot hold the split, which the record then says;
 the paid suites and their jobs; the layout of the registry's lists that
@@ -8620,3 +8651,37 @@ change to steps.
 unit's pull request.
 
 **Why M3:** R76, which it blocks, is M3.
+
+### The backlog after a week of CI on `v2`: an entry that passed its limit on a slow runner
+
+Placed on 2026-12-25 by an amendment the nightly agent drafted (D-A-BL-40).
+One open issue named no unit. [#515](https://github.com/mikev10/olympus/issues/515) was filed on 2026-12-25, after
+`I2.resume-derives-state-from-the-vault` stopped at its 60-second limit
+once, on the pull request that held `5.1.0`'s version (#510), and passed
+when the job was run again. It was filed with its cause unknown and not
+only rerun, because a hang in starting or resuming a run is one an operator
+would meet as a run that never comes back.
+
+**Answered by its evidence, and needs no unit:** [#515](https://github.com/mikev10/olympus/issues/515). The entry did
+not stall. The logs of the job's two attempts, on one commit and one runner
+image, show that the first ran on a machine about seven times slower from
+its first step. Its checkout took 6.8 s against 2.1 s, the step that pulls
+the pinned images 105 s against 18 s, and its 73 entries 950.9 s against
+149.8 s. The 17 entries that ran before this one and take 200 ms or more
+took 106.0 s against 16.2 s, so the machine was slow before the entry
+started. The entry took 10.8 s in the second attempt, and 8.0 to 16.7 s in
+each of the 178 jobs in which it passed, of the 200 most recent CI runs.
+Seven times 10.8 s is past its limit with nothing hung. The job's other 72
+entries passed, 42 of the 49 that take 200 ms or more at five times their
+time in the second attempt or over. No row is added to the tables. The
+evidence is on the issue, and closing it is the maintainer's ("Issues:
+what stays open", rule 7).
+
+**Recorded with a unit:** what that runner did to a share's time is in
+R132's section, since R132 decides whether the shares' limit goes back to
+15 minutes. R132 does not own #515 and nothing is added to what it
+delivers.
+
+**Not placed, with the reason in the decision record:** the message #515
+asks for, which would have the entry name the commit it had stopped after
+and the call it was waiting on, and a longer limit for that one entry.
