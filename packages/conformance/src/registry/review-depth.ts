@@ -59,6 +59,11 @@ async function stoppingSeat(id: string, family: string): Promise<ObservedDriver>
   });
 }
 
+/** Whether a run left `review` and stopped where the hello run next waits: the approval `integrate` always needs. */
+function passedReview(outcome: DepthRun['outcome']): boolean {
+  return !outcome.ok && outcome.reason === 'refused' && outcome.at === 'integrate' && outcome.transition.reason === 'approval-required';
+}
+
 /** The hello policy with a reviewer at `standard`, a panel of two seats reviewing one by default, and `overrides`. */
 async function depthPolicy(overrides: Partial<PolicyDocument> = {}, cells: Parameters<typeof linePolicy>[0] = {}): Promise<Policy> {
   return linePolicy(cells, {
@@ -326,7 +331,7 @@ export const RISK_CLASS_HOST_CANNOT_FILL_REFUSED: LocalAssertion = runtime({
 export const REVIEW_EXIT_WAITS_FOR_A_CLASS: LocalAssertion = runtime({
   id: 'I5.review-exit-waits-for-a-class-that-requires-a-person',
   title:
-    "under a policy whose review cell is auto, a change touching a class that requires a person stops at the review exit as approval-required, naming the class, and the run's standing says the same; a change touching no such class passes the exit (R73)",
+    "under a policy whose review cell is auto, a change touching a class that requires a person stops at the review exit as approval-required, naming the class, and the run's standing says the same; an exit asked for without the classification waits as though every such class were touched; a change touching no such class passes the exit (R73)",
   run: async () => {
     const { runStanding } = await api();
     const person = { gate: { paths: ['hello.txt'], approval: 'human-required' as const } };
@@ -338,8 +343,14 @@ export const REVIEW_EXIT_WAITS_FOR_A_CLASS: LocalAssertion = runtime({
       if (standing.standing !== 'awaiting-approval' || !standing.escalations.includes('risk class: gate')) throw new Error(`I5: the run's standing disagrees with its drive: ${JSON.stringify(standing)}`);
     });
     await depthRun('r73-i5-passes-', await depthPolicy({ riskClasses: { gate: { ...person.gate, paths: ['src/billing/**'] } } }, { 'review:1': 'auto' }), ({ outcome }) => {
-      if (!outcome.ok && outcome.reason === 'refused' && outcome.at === 'review') throw new Error(`I5 control: a change touching no class that requires a person stopped at review: ${JSON.stringify(outcome)}`);
+      if (!passedReview(outcome)) throw new Error(`I5 control: a change touching no class that requires a person did not leave review for integrate: ${JSON.stringify(outcome)}`);
     });
+    // An exit asked for without the classification waits as though every class that requires a person were touched (codex-5, gemini-2).
+    const { transition } = await core();
+    const exit = { from: 'review', to: 'integrate', level: 1, tampered: [], grants: [], protectedPathsTouched: [], tamperFindings: [], panelsMissing: [], policy: await depthPolicy({ riskClasses: person }, { 'review:1': 'auto' }) } as const;
+    const unchecked = transition(exit);
+    if (unchecked.ok || unchecked.reason !== 'approval-required' || !unchecked.escalations.some((e) => e.includes('gate'))) throw new Error(`I5: a review exit whose risk classes were not checked was ${JSON.stringify(unchecked)}`);
+    if (!transition({ ...exit, riskClasses: [] }).ok) throw new Error('I5 control: a review exit whose diff touches no class did not pass under a cell of auto');
   },
 });
 
