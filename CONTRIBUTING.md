@@ -15,7 +15,8 @@ Not sure something is a bug, or have an idea that is not an issue yet? Ask in
 questions, Ideas for proposals. An idea that gathers support becomes an issue.
 
 1. **Start from an issue.** Pick an open one, or open one first so the fix
-   has a record. Put `Closes #<number>` in the pull request description.
+   has a record. Comment on it that you are taking it, so nobody else starts
+   the same fix. Put `Closes #<number>` in the pull request description.
 2. **Target `v2`.** It is the default branch. `main` is the frozen v1 and
    takes no changes.
 3. **Check every claim against the code.** A sentence in the docs is a claim
@@ -329,6 +330,12 @@ type, so omitting one is a compile error.
 
 ## Pull requests
 
+- **Claim a unit before you start it.** Open a draft pull request, titled with
+  the unit's id, before the work: that is how everyone else sees it is taken.
+  Check the open pull requests first, since the lower-numbered one keeps the
+  unit. To ask about somebody's work, or to hand yours over, comment on the
+  pull request. [WORKFLOW.md](docs/plan/WORKFLOW.md), "Working in parallel",
+  has the full rule, for people and for coding agents alike.
 - One unit per pull request. Stay inside its scope; file an issue for
   anything adjacent.
 - CI runs `pnpm typecheck`, `pnpm lint`, the tests, and `pnpm conformance`,

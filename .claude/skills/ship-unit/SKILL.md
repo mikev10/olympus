@@ -1,6 +1,6 @@
 ---
 name: ship-unit
-description: Open a pull request for a completed unit, then request its external review. Verifies the unit's done-when criteria, checks that no gitignored path is staged, creates the unit branch, opens a PR whose body comes from the unit spec, and hands off to review-request. Use when a unit's work is finished and verified. Do not use mid-unit.
+description: Make a completed unit's pull request ready, then request its external review. Verifies the unit's done-when criteria, checks that no gitignored path is staged, commits to the unit branch, writes the draft PR's body from the unit spec and marks it ready, and hands off to review-request. Use when a unit's work is finished and verified. Do not use mid-unit.
 ---
 
 # Ship a unit
@@ -118,20 +118,28 @@ Never `git add -A` or `git add .`. Stage explicit paths.
 
 ## 4. Branch and commit
 
-```
-git checkout -b unit/<id>        # lowercase: unit/f3, unit/p1
-```
+`start-unit` step 2a made the branch, `unit/<id>` in lowercase, when it claimed
+the unit. Check that it is the one checked out (`git branch --show-current`).
+Where the unit has no branch yet, create it: `git checkout -b unit/<id>`.
 
 Commit message: `<id>: <unit title>`, then a body listing what was delivered.
 Reference decisions by their `docs/decisions/` id rather than restating them.
 
-## 5. Open the PR
+## 5. Make the PR ready
 
 Base is `v2`. Never `main`.
 
+The draft that claimed the unit becomes the unit's pull request. Push, write
+its body, then mark it ready:
+
 ```
-gh pr create --base v2 --title "<id>: <unit title>" --body-file <tmp>
+git push
+gh pr edit <n> --title "<id>: <unit title>" --body-file <tmp>
+gh pr ready <n>
 ```
+
+Where the unit has no pull request, open one:
+`gh pr create --base v2 --title "<id>: <unit title>" --body-file <tmp>`.
 
 The body is generated from the unit spec, in this order:
 
@@ -181,7 +189,7 @@ holds only while the repository is public; that check is made there, at the
 point of sending, not here.
 
 **Only on success.** This step is reached only when step 2 passed and step 5
-actually opened a pull request. A failed acceptance criterion stops at step 2
+actually left a pull request open and ready. A failed acceptance criterion stops at step 2
 and never arrives here: a bundle built from a unit that does not pass its own
 gates sends a reviewer at a tree that is about to change.
 
