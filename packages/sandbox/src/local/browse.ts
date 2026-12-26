@@ -23,6 +23,7 @@
  */
 import type { BrowseBlockedHost, BrowseObservation, BrowseRequest, BrowseResult, BrowseStep } from '../types.js';
 import { BROWSE_SOURCE } from './browse-source.js';
+import { decideSight } from './browse-sight.js';
 import { refuse } from './refusal.js';
 
 /**
@@ -138,7 +139,7 @@ export function checkBrowseRequest(request: BrowseRequest): void {
  * scenario is read as code.
  */
 export function browseProgram(request: BrowseRequest): string {
-  return `'use strict';\nconst REQUEST = ${JSON.stringify(JSON.stringify(request))};\n${BROWSE_SOURCE}`;
+  return `'use strict';\nconst REQUEST = ${JSON.stringify(JSON.stringify(request))};\nconst DECIDE_SIGHT = ${decideSight.toString()};\n${BROWSE_SOURCE}`;
 }
 
 function readObservation(value: unknown): BrowseObservation {

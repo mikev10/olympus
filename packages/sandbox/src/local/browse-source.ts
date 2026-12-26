@@ -5,8 +5,9 @@
  * (D-R3-05).
  *
  * Kept in a file of its own, with no import, so it can be read as the text it
- * is. `browseProgram` puts the strict-mode directive and `REQUEST` ahead of
- * it. `String.raw` passes every backslash through as written; the source
+ * is. `browseProgram` puts the strict-mode directive, `REQUEST`, and
+ * `DECIDE_SIGHT` (the source of `decideSight`, `browse-sight.ts`) ahead of
+ * it.`String.raw` passes every backslash through as written; the source
  * holds no backtick and no dollar-brace, which are the two things a raw
  * template would still read.
  *
@@ -95,7 +96,8 @@ async function ready(port, withinMs) {
   }
 }
 
-// The five functions below run in the page, in a world of the runner's own.
+// The six functions below run in the page, in a world of the runner's own. DECIDE_SIGHT, which browseProgram puts
+// ahead of this source, runs here in the runner, on what SIGHT read.
 const FIND = function (kind, wanted) {
   const norm = function (text) { return String(text).replace(/\s+/g, ' ').trim(); };
   if (kind === 'label') {
@@ -128,27 +130,62 @@ const DESCRIBE = function () {
     editable: this.isContentEditable === true,
   };
 };
+// Resolves two frames from now, or after waitMs: what the page does on being scrolled, and content the browser skipped
+// while it was off screen, are drawn by then.
+const FRAMES = function (waitMs) {
+  return new Promise(function (resolve) {
+    const timer = setTimeout(function () { resolve(false); }, waitMs);
+    requestAnimationFrame(function () { requestAnimationFrame(function () { clearTimeout(timer); resolve(true); }); });
+  });
+};
 // What the browser itself reports about an element it has scrolled to: how much of its box is left once the page's
-// clipping and the viewport are applied, and whether anything is drawn over it or changes how it is drawn (A-R134-01).
-// Null when the browser gave no answer within waitMs, or could not be asked, so nothing is read as an answer it did not give.
-const SIGHT = function (waitMs) {
+// clipping and the viewport are applied, whether anything is drawn over it or changes how it is drawn, and whether its
+// text and value are still the ones just read (A-R134-01). All of it is read in the observer's answer, so no page
+// script runs between the parts. Null when the browser gave no answer within waitMs, or could not be asked, so nothing
+// is read as an answer it did not give. DECIDE_SIGHT turns the reading into the two facts.
+const SIGHT = function (waitMs, text, value) {
   const el = this;
+  const norm = function (t) { return String(t).replace(/\s+/g, ' ').trim(); };
+  const DRAWN = { opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true };
+  // Not hidden by display, visibility or opacity, whether or not the browser has skipped it for being off screen.
+  const SHOWN = { opacityProperty: true, visibilityProperty: true };
+  const FIELDS = ['INPUT', 'TEXTAREA', 'SELECT'];
+  function reading(entry) {
+    const box = entry.boundingClientRect;
+    const style = getComputedStyle(el);
+    const field = FIELDS.includes(el.tagName);
+    const clips = style.overflowX !== 'visible' || style.overflowY !== 'visible';
+    return {
+      same: norm(typeof el.innerText === 'string' ? el.innerText : el.textContent) === text && (field ? String(el.value) : null) === value,
+      drawn: el.checkVisibility(DRAWN),
+      // Something of it can be drawn: itself, or, for an element with no box of its own or one whose visibility a
+      // descendant overrides, any element inside it.
+      rendered: el.checkVisibility(SHOWN) || style.display === 'contents' ||
+        Array.prototype.some.call(el.querySelectorAll('*'), function (inner) { return inner.checkVisibility(SHOWN); }),
+      area: box.width > 0 && box.height > 0,
+      ratio: entry.intersectionRatio,
+      unobscured: entry.isVisible === true,
+      // Its own content is cut by its own box, as text in a one-pixel box that hides overflow is.
+      overflows: !field && clips && (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight),
+    };
+  }
   return new Promise(function (resolve) {
     let observer = null;
     const timer = setTimeout(function () { if (observer !== null) observer.disconnect(); resolve(null); }, waitMs);
-    try {
-      observer = new IntersectionObserver(function (entries) {
-        const entry = entries[entries.length - 1];
-        observer.disconnect();
+    function watch() {
+      try {
+        observer = new IntersectionObserver(function (entries) {
+          observer.disconnect();
+          clearTimeout(timer);
+          try { resolve(reading(entries[entries.length - 1])); } catch (error) { resolve(null); }
+        }, { threshold: [0, 1], trackVisibility: true, delay: 100 });
+        observer.observe(el);
+      } catch (error) {
         clearTimeout(timer);
-        const box = entry.boundingClientRect;
-        resolve({ area: box.width > 0 && box.height > 0, ratio: entry.intersectionRatio, unobscured: entry.isVisible === true });
-      }, { threshold: [0, 1], trackVisibility: true, delay: 100 });
-      observer.observe(el);
-    } catch (error) {
-      clearTimeout(timer);
-      resolve(null);
+        resolve(null);
+      }
     }
+    watch();
   });
 };
 const CHOOSE = function (wanted) {
@@ -329,31 +366,30 @@ async function main(request) {
     }
     /**
      * Whether a person sees all of the element, and whether nobody sees any of it, each true only where the browser
-     * itself says so (A-R134-01). An element that is not rendered is hidden without being scrolled to, since it has
-     * nowhere to scroll. Any other answer the browser does not give leaves both false: neither is read on a guess.
+     * itself says so (A-R134-01). An element with no layout cannot be scrolled to; it is still read, and only "not
+     * rendered" can then make it hidden. Any answer the browser does not give leaves both false: neither is read on a guess.
      */
-    async function sight(objectId, described) {
-      if (!described.drawn) return { visible: false, hidden: true };
-      try {
-        await cdp.send('DOM.scrollIntoViewIfNeeded', { objectId: objectId });
-      } catch (error) {
-        return { visible: false, hidden: false };
+    async function sight(objectId) {
+      // Twice: a box the browser skipped while off screen has its size only once drawn, so the first scroll aims at
+      // the box it had before, and the second at the one it has.
+      let scrolled = false;
+      for (let i = 0; i < 2; i += 1) {
+        try {
+          await cdp.send('DOM.scrollIntoViewIfNeeded', { objectId: objectId });
+          scrolled = true;
+        } catch (error) {
+          scrolled = false;
+        }
+        // Text and value are read where the element is seen: after the scroll, and after what the page did on it.
+        await on(objectId, FRAMES, [SIGHT_MS]);
       }
-      const read = await on(objectId, SIGHT, [SIGHT_MS]);
-      if (read === null || typeof read !== 'object' || typeof read.ratio !== 'number') return { visible: false, hidden: false };
-      return {
-        visible: read.area === true && read.ratio === 1 && read.unobscured === true,
-        hidden: read.area === true && read.ratio === 0,
-      };
+      const described = await on(objectId, DESCRIBE, []);
+      const fact = DECIDE_SIGHT(await on(objectId, SIGHT, [SIGHT_MS, described.text, described.value]), scrolled);
+      return { visible: fact.visible, hidden: fact.hidden, text: described.text, value: described.value };
     }
     async function observe(target) {
       const found = await find(target);
-      let seen = { visible: false, hidden: false, text: '', value: null };
-      if (found.length === 1) {
-        const described = await on(found[0], DESCRIBE, []);
-        const fact = await sight(found[0], described);
-        seen = { visible: fact.visible, hidden: fact.hidden, text: described.text, value: described.value };
-      }
+      const seen = found.length === 1 ? await sight(found[0]) : { visible: false, hidden: false, text: '', value: null };
       const at = new URL(page.url());
       return {
         kind: 'observed', matched: found.length, visible: seen.visible, hidden: seen.hidden, text: seen.text, value: seen.value,

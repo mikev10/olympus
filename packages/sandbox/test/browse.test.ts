@@ -17,6 +17,7 @@ import {
   browseProgram,
   browseRunArgs,
   checkBrowseRequest,
+  decideSight,
   EGRESS_PROXY_IMAGE,
   imageId,
   LocalDockerProvider,
@@ -222,6 +223,8 @@ describe('the browser container is started with the probe\'s limits and no more'
     // The literal parses back, through two JSON readings, to the request and nothing else.
     expect(JSON.parse(JSON.parse(match?.[1] ?? '') as string)).toEqual(hostile);
     expect(program.endsWith(BROWSE_SOURCE)).toBe(true);
+    // Between them, the decision the runner applies to what it read, as decideSight's own source and nothing else.
+    expect(program.split('\n').slice(2).join('\n')).toBe(`const DECIDE_SIGHT = ${decideSight.toString()};\n${BROWSE_SOURCE}`);
   });
 
   test('the runner holds nothing a raw template would read, drives Chrome over a pipe, and opens no debugging port', () => {
@@ -364,5 +367,40 @@ describe('browse', () => {
     live.splice(live.indexOf(h), 1);
     const refused = await refusal(() => provider.browse(h, GREET));
     expect(refused.layer).toBe('lifetime');
+  });
+});
+
+describe('what an observation reports of what the browser read (A-R134-01)', () => {
+  const seenWhole = { same: true, drawn: true, rendered: true, area: true, ratio: 1, unobscured: true, overflows: false };
+  const goneWhole = { ...seenWhole, ratio: 0, unobscured: false };
+
+  test('a whole box on screen, unobscured, unchanged, is visible, and a drawn box with none of it left is hidden', () => {
+    expect(decideSight(seenWhole, true)).toEqual({ visible: true, hidden: false });
+    expect(decideSight(goneWhole, true)).toEqual({ visible: false, hidden: true });
+  });
+
+  test('nothing of it drawn, itself or inside it, is hidden, scrolled to or not', () => {
+    const none = { ...seenWhole, drawn: false, rendered: false, area: false, ratio: 0, unobscured: false };
+    expect(decideSight(none, true)).toEqual({ visible: false, hidden: true });
+    expect(decideSight(none, false)).toEqual({ visible: false, hidden: true });
+  });
+
+  const neither: Array<[string, unknown, boolean]> = [
+    ['no answer from the browser', null, true],
+    ['an answer that is not a reading', 'visible', true],
+    ['a reading with a field missing', { ...seenWhole, overflows: undefined }, true],
+    ['a ratio that is not a number', { ...seenWhole, ratio: '1' }, true],
+    ['a ratio outside 0 to 1', { ...seenWhole, ratio: 2 }, true],
+    ['text or a value changed between being read and being seen', { ...seenWhole, same: false }, true],
+    ['a changed one with none of its box left', { ...goneWhole, same: false }, true],
+    ['a box that could not be scrolled to', seenWhole, false],
+    ['part of the box left', { ...seenWhole, ratio: 0.95 }, true],
+    ['something over it, or an effect on how it is drawn', { ...seenWhole, unobscured: false }, true],
+    ['its content cut by its own box', { ...seenWhole, overflows: true }, true],
+    ['not drawn, though something inside it is', { ...seenWhole, drawn: false }, true],
+    ['no area, and drawn', { ...seenWhole, area: false }, true],
+  ];
+  test.each(neither)('%s is neither', (_name, reading, scrolled) => {
+    expect(decideSight(reading, scrolled)).toEqual({ visible: false, hidden: false });
   });
 });

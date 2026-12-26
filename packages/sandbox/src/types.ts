@@ -360,23 +360,31 @@ export interface BrowseRequest {
  * earlier step that could not be done kept from being made.
  *
  * `visible` and `hidden` are each true only where the browser itself reports
- * it, with the browser scrolled to the element (A-R134-01):
+ * it, with the browser scrolled to the element (A-R134-01). `text` and
+ * `value` are read there too, once what the page does on being scrolled to
+ * has been drawn:
  *
  * - `visible`: the element is rendered with an area, its whole box is inside
- *   the viewport and unclipped, nothing is drawn over any part of it, and no
- *   effect on it or an ancestor changes how it is drawn.
- * - `hidden`: the element is not rendered, or it has an area and none of its
- *   box is left once the page's clipping and the viewport are applied.
+ *   the viewport and unclipped, nothing is drawn over any part of it, no
+ *   effect on it or an ancestor changes how it is drawn, its own content is
+ *   not cut by its own box, and its text and value did not change while it
+ *   was read.
+ * - `hidden`: nothing of the element can be rendered, neither itself nor any
+ *   element inside it, or it is rendered with an area and none of its box is
+ *   left once the page's clipping and the viewport are applied.
  *
  * An element that is neither is one the browser cannot vouch for either way:
  * partly covered or clipped, under another element however transparent,
  * under an ancestor that is rotated, filtered or less than fully opaque,
- * larger than the viewport, or without an area. The two are never both true.
+ * larger than the viewport, without an area or a box of its own, hidden
+ * while an element inside it is shown, or with its content cut by its own
+ * box. The two are never both true.
  *
  * Both facts are about the element's own box as the browser composes the
  * page. Text that overflows a box of no area, text indented out of its box,
- * text in the background's colour, and a child placed outside its parent's
- * box are beyond them in either direction; only pixels settle those.
+ * text in the background's colour, what the element's own descendants or
+ * pseudo-elements draw over it, and a child placed outside its parent's box
+ * are beyond them in either direction; only pixels settle those.
  */
 export type BrowseObservation =
   | {
