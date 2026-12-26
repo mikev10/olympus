@@ -31,7 +31,7 @@ import {
 import type {
   ApprovalKey, ApprovalOutcome, CapabilityScope, EscalationGrant, PolicyDocument, TriggerPolicy,
   LearningPolicy, NightlyPolicy, NightlyScanner, ObservePolicy, TriggerSchedule, TriggerSubscription,
-  DraftedChecksGrant, NarrowedScope, PlanningGrant, PreviewGrant, ReviewPanelGrant, SensitiveClass,
+  DraftedChecksGrant, NarrowedScope, PlanningGrant, PreviewGrant, ReviewPanelGrant, RiskClass, SensitiveClass,
 } from './types.js';
 import { REVIEWING_ROLES } from '../station/contracts.js';
 import {
@@ -65,7 +65,7 @@ export type DocumentValidation =
 const DOCUMENT_KEYS: Readonly<Record<keyof PolicyDocument, true>> = {
   globalCap: true, stationCaps: true, approvals: true, roles: true,
   protectedPaths: true, sensitivePaths: true, triggers: true, concurrency: true, installRegistries: true,
-  propertyPerAuthorizationRule: true, planning: true, draftedChecks: true, reviewPanel: true, preview: true,
+  propertyPerAuthorizationRule: true, planning: true, draftedChecks: true, reviewPanel: true, riskClasses: true, preview: true,
 };
 
 const SCOPE_KEYS: Readonly<Record<keyof CapabilityScope, true>> = {
@@ -157,7 +157,9 @@ const CONCURRENCY_KEYS: Readonly<Record<keyof PolicyDocument['concurrency'], tru
 
 const DRAFTED_CHECKS_KEYS: Readonly<Record<keyof DraftedChecksGrant, true>> = { timeoutMs: true, propertyRuns: true };
 
-const REVIEW_PANEL_KEYS: Readonly<Record<keyof ReviewPanelGrant, true>> = { families: true };
+const REVIEW_PANEL_KEYS: Readonly<Record<keyof ReviewPanelGrant, true>> = { families: true, seats: true };
+
+const RISK_CLASS_KEYS: Readonly<Record<keyof RiskClass, true>> = { paths: true, reviewTier: true, reviewSeats: true, approval: true };
 
 const PREVIEW_KEYS: Readonly<Record<keyof PreviewGrant, true>> = { serve: true, port: true, readyWithinMs: true, maxOpenMs: true };
 
@@ -1013,9 +1015,12 @@ export function validatePolicyDocument(input: unknown): DocumentValidation {
   const draftedChecks = Object.hasOwn(record, 'draftedChecks') && record.draftedChecks !== null ? validateDraftedChecks(record.draftedChecks, defects) : null;
   // Absent or null in a document written before R31: `review` seats one reviewer (A-R31-02).
   const reviewPanel = Object.hasOwn(record, 'reviewPanel') && record.reviewPanel !== null ? validateReviewPanel(record.reviewPanel, defects) : null;
+  // Absent in a document written before R73: no class, and every change is reviewed as before (A-R73-02, I4).
+  // Checked against the panel only once it validated, so a defect in the panel is not reported again as one in a class.
+  const riskClasses = !Object.hasOwn(record, 'riskClasses') ? null : reviewPanel === undefined ? undefined : validateRiskClasses(record.riskClasses, reviewPanel, defects);
   // Absent or null in a document written before R32: no run may be previewed under it, and opening a view says so (A-R32-02, I4).
   const preview = Object.hasOwn(record, 'preview') && record.preview !== null ? validatePreview(record.preview, defects) : null;
-  if (defects.length > 0 || planning === undefined || draftedChecks === undefined || reviewPanel === undefined || preview === undefined) return { ok: false, defects };
+  if (defects.length > 0 || planning === undefined || draftedChecks === undefined || reviewPanel === undefined || riskClasses === undefined || preview === undefined) return { ok: false, defects };
   return {
     ok: true,
     document: {
@@ -1026,6 +1031,7 @@ export function validatePolicyDocument(input: unknown): DocumentValidation {
       ...(planning === null ? {} : { planning }),
       ...(draftedChecks === null ? {} : { draftedChecks }),
       ...(reviewPanel === null ? {} : { reviewPanel }),
+      ...(riskClasses === null ? {} : { riskClasses }),
       ...(preview === null ? {} : { preview }),
     },
   };
@@ -1051,7 +1057,74 @@ function validateReviewPanel(value: unknown, defects: PolicyDefect[]): ReviewPan
     defects.push({ path: 'reviewPanel.families', problem: `names ${String(families.length)} seats, over the ${String(REVIEW_PANEL_MAX_SEATS)} a panel may hold; the host builds three drivers, so a further seat could only repeat one` });
     return undefined;
   }
-  return { families };
+  // Absent in a document written before R73: every seat reviews every change (A-R73-02).
+  if (!Object.hasOwn(record, 'seats')) return { families };
+  const most = families.length;
+  const seats = read(record, 'seats', 'reviewPanel', `a whole number of seats from 1 to the ${String(most)} the panel names`, (v): v is number => isPositiveInteger(v) && v <= most, defects);
+  return seats === undefined ? undefined : { families, seats };
+}
+
+/**
+ * The risk classes (A-R73-02). Each is named as a sensitive class is, holds
+ * tree-relative globs as a sensitive class does, and fixes one or more of a
+ * floor tier, a seat count and a person's approval. Nothing here can lower a
+ * review: a tier is only ever a floor, a seat count below the panel's
+ * default or above its families is refused, and the one approval a class
+ * may name is `human-required` (I5). A class that fixes none would change
+ * nothing, and is refused rather than read as a class.
+ */
+function validateRiskClasses(value: unknown, panel: ReviewPanelGrant | null, defects: PolicyDefect[]): Record<string, RiskClass> | undefined {
+  if (!isRecord(value)) {
+    defects.push({ path: 'riskClasses', problem: `expected an object keyed by class name, found ${describe(value)}` });
+    return undefined;
+  }
+  const before = defects.length;
+  const out: Record<string, RiskClass> = {};
+  for (const name of Object.keys(value)) {
+    const at = child('riskClasses', name);
+    if (!isSensitiveClass(name)) {
+      defects.push({ path: at, problem: 'not a class name: lower-case letters, digits, and hyphens, starting with a letter' });
+      continue;
+    }
+    const record = shape(value[name], at, keysOf(RISK_CLASS_KEYS), defects);
+    if (record === undefined) continue;
+    const paths = readArray<string>(record, 'paths', at, 'a non-empty glob string', isNonEmptyString, defects);
+    if (paths?.length === 0) defects.push({ path: child(at, 'paths'), problem: 'a class with no glob classifies nothing' });
+    const unrooted = (paths ?? []).filter((glob) => !isTreeRelativeGlob(glob));
+    if (unrooted.length > 0) {
+      defects.push({
+        path: child(at, 'paths'),
+        problem: `a glob must be tree-relative, with '/' separators and no leading '/', './', drive, or '..' segment: ${unrooted.map((g) => JSON.stringify(g)).join(', ')}`,
+      });
+    }
+    const fixed: Omit<RiskClass, 'paths'> = {};
+    if (Object.hasOwn(record, 'reviewTier')) {
+      const tier = read(record, 'reviewTier', at, "one of 'fast', 'standard', 'deep'", isModelTier, defects);
+      if (tier !== undefined) fixed.reviewTier = tier;
+    }
+    if (Object.hasOwn(record, 'reviewSeats')) {
+      const seats = read(record, 'reviewSeats', at, 'a whole number of the panel\'s seats', isPositiveInteger, defects);
+      const where = child(at, 'reviewSeats');
+      if (seats !== undefined && panel === null) {
+        defects.push({ path: where, problem: 'counts seats of a review panel, and this policy names none: set reviewPanel.families' });
+      } else if (seats !== undefined && panel !== null && seats > panel.families.length) {
+        defects.push({ path: where, problem: `is ${String(seats)}, over the ${String(panel.families.length)} seats reviewPanel.families names` });
+      } else if (seats !== undefined && panel !== null && seats < (panel.seats ?? panel.families.length)) {
+        defects.push({ path: where, problem: `is ${String(seats)}, below the ${String(panel.seats ?? panel.families.length)} seats reviewPanel.seats gives every change; a class can add review and never remove any` });
+      } else if (seats !== undefined) {
+        fixed.reviewSeats = seats;
+      }
+    }
+    if (Object.hasOwn(record, 'approval')) {
+      const approval = read(record, 'approval', at, "'human-required', the one approval a class may name; a class can add a person and never remove one", (v): v is 'human-required' => v === 'human-required', defects);
+      if (approval !== undefined) fixed.approval = approval;
+    }
+    if (!Object.hasOwn(record, 'reviewTier') && !Object.hasOwn(record, 'reviewSeats') && !Object.hasOwn(record, 'approval')) {
+      defects.push({ path: at, problem: 'fixes none of reviewTier, reviewSeats and approval, so it would change nothing' });
+    }
+    if (paths !== undefined) out[name] = { paths, ...fixed };
+  }
+  return defects.length > before ? undefined : out;
 }
 
 /**

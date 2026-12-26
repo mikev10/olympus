@@ -94,9 +94,16 @@ export interface Task {
   objective: string | null;
 }
 
+/**
+ * `not-called-for`: a review panel seat the classification of the accepted
+ * diff did not call for (A-R73-04). Set by the line, never by a model, and
+ * read as ended: the seat is not run, and its panel is combined without it.
+ * A seat that is called for again when a rebuilt change is classified
+ * returns to `pending`.
+ */
 export type TaskStatus =
   | 'pending' | 'ready' | 'running' | 'verifying'
-  | 'passed' | 'failed' | 'parked' | 'cancelled';
+  | 'passed' | 'failed' | 'parked' | 'cancelled' | 'not-called-for';
 
 export interface TaskGraph {
   tasks: Task[];
