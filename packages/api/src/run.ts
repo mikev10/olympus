@@ -84,7 +84,7 @@ import { resolveCommit, type ReadinessCeiling } from '@olympus-ai/readiness';
 import { readUsage, unsettledCalls, worstCaseCost, type WorstCaseCost, type WorstCaseTask } from './cost.js';
 import { estimateCost, modelKey, type CostEstimate, type EstimateCell } from './outcomes.js';
 import { problemCodes, recordDecision } from './decisions.js';
-import { decideStoredViolations, gateFailure, integrateEscalations, readIntegration, runLine, stepGraph, unreferencedEvidence, type GateFailure, type LineArtifacts, type LineContext } from './line.js';
+import { decideStoredViolations, gateFailure, integrateEscalations, readIntegration, reviewDepthOf, runLine, stepGraph, unreferencedEvidence, type GateFailure, type LineArtifacts, type LineContext } from './line.js';
 import { redactingVault } from './redaction.js';
 import { criticNote, draftBaseParts, draftFloorOf, lockedArtifacts, NOT_DRAFTING, seatDriver, settleBase, type DraftingContext, type DraftingDrivers } from './drafting.js';
 import { readRubrics, rubricsProblems, type ReadRubric } from './rubrics.js';
@@ -2239,9 +2239,11 @@ export async function approveStation(req: ApprovalRequest): Promise<ApprovalOutc
   const draft: DraftRef | null = floor?.draft ?? null;
   // A spent grant for the last exit is a run that passed; there is nothing left to approve.
   const passed = step.kind === 'exit' && !M1_STATIONS.includes(step.to) && state.approvals.some((grant) => grant.key === expected && grant.usedAt !== null);
+  // A touched risk class raises the `review` exit, as the line raises it, so a person's grant can clear it (R73).
+  const classes = step.kind === 'exit' && step.from === 'review' ? (await reviewDepthOf(req.vault, state, policy)).depth.approvalClasses : [];
   const awaiting =
     step.kind === 'exit' && !passed && !isBackward(step.from, step.to) && key === expected &&
-    effectiveApproval(STATION_CONTRACTS[state.station], policy, level, [], floor) === 'human-required' &&
+    effectiveApproval(STATION_CONTRACTS[state.station], policy, level, classes.map((name) => `risk class: ${name}`), floor) === 'human-required' &&
     !state.approvals.some((grant) => grantClears(grant, expected, draft));
   if (!awaiting) {
     return refuse('not-awaiting', `run ${req.runId} is not waiting for an approval of ${key}; it is ${state.phase} at ${state.station} at L${String(level)}`, state.station);
@@ -2514,6 +2516,8 @@ async function standingOf(vault: Vault, workspaces: WorkspaceStore, runId: RunId
   const escalations = step.from === 'integrate'
     ? await integrateEscalations(vault, state, async (ref) => JSON.parse(new TextDecoder().decode(await vault.read(ref))) as EvidenceBundle)
     : { protectedPathsTouched: [], tamperFindings: [] };
+  // The classification the line applies at the `review` exit, from the same bundles, so the standing and a drive agree (R73).
+  const depth = step.from === 'review' ? (await reviewDepthOf(vault, state, policy)).depth : null;
   const next = transition({
     from: step.from,
     to: step.to,
@@ -2523,7 +2527,8 @@ async function standingOf(vault: Vault, workspaces: WorkspaceStore, runId: RunId
     grants: state.approvals,
     protectedPathsTouched: escalations.protectedPathsTouched,
     tamperFindings: escalations.tamperFindings,
-    panelsMissing: step.from === 'review' ? await panelsUncombined(vault, runId, policy, graph?.tasks ?? [], state.results) : [],
+    panelsMissing: depth === null ? [] : await panelsUncombined(vault, runId, policy, graph?.tasks ?? [], state.results, depth.seats),
+    riskClasses: depth?.approvalClasses ?? [],
     ...(floor === undefined ? {} : { draft: floor }),
   });
   if (!next.ok) {

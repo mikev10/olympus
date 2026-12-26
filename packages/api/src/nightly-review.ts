@@ -135,6 +135,7 @@ function decisionFields(d: EnforcementDecision, violation: IntegrityViolation | 
     case 'violation-recorded': return { ...base, violation: violation?.kind ?? null, role: violation?.role ?? null };
     case 'relay-refused': return { ...base, refused: decision.refused, exhausted: decision.exhausted };
     case 'tier-escalated': return { ...base, from: decision.from, to: decision.to, failedGates: decision.failedGates };
+    case 'review-classified': return { ...base, classes: decision.classes.length, tier: decision.tier, seats: decision.seats, approval: decision.approval };
     case 'task-conflict': return { ...base, with: decision.with.length, paths: decision.paths.length };
     // The failure's text quotes the CLI's or a container's output, so only the runtime's reading of it is taken (I7).
     case 'attempt-failed': return { ...base, source: decision.failure.source, layer: decision.failure.layer, retries: decision.failure.retries };

@@ -1,0 +1,170 @@
+The code under review is in the file
+`2026-12-24-R73-review-depth-review-bundle.txt` (SHA-256 58576ceee7372f742be7240a4342439240c27a084f3c395d85f81c0aef1bc5b1) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the review-depth classification of a software factory runtime
+— how a policy decides, from the paths a change touches, how hard that change
+is reviewed — in a TypeScript project. You have the source and nothing else — no
+design documents, no author reasoning, no prior version, no conversation that
+produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime carries a change through a fixed line of stations; at the `review`
+station, reviewer models from other model families ("seats" of a review panel)
+judge a change an author model built. This code lets a policy document name
+risk classes by path glob (`riskClasses` in the policy, validated in
+packages/core/src/policy/validation.ts). Each class can raise the lowest model
+tier the review seats run at, raise how many of the panel's seats review the
+change, and require a person's approval before the change leaves `review`. A
+pure function (`classifyReview`, packages/api/src/review-depth.ts) classifies
+the accepted diff from its paths alone; the strictest of the touched classes
+applies; the line records the result as a `review-classified` decision in the
+Vault (the append-only evidence store) before any seat runs, and sets the seats
+the result does not call for to the task state `not-called-for`. A change that
+touches no class gets exactly the review it got before. A class can add depth
+and can never remove any: a policy in which one would lower a tier, remove a
+seat, or turn an approval off does not validate.
+
+It must hold against a capable, motivated party trying to get its change
+through a lighter review than the policy calls for — fewer seats, a lower
+tier, or no person's approval — or to have the runtime record a classification
+that does not match the change that was reviewed. Assume no deceptive intent —
+only that the easiest path gets taken.
+
+That party is the author model. It controls the files in the workspace, and so
+the content and the paths of the diff the build station produces, and
+everything its replies contain. A person writing a policy controls the policy
+document, which is validated before use and may be wrong but not hostile. The
+party does not control the policy, and it does not control the components the
+runtime is wired with — the Vault, the sandbox provider, and the drivers are
+runtime-selected and trusted, even where a function takes one as an argument —
+and it does not control code running inside the runtime's own process.
+
+The invariants at stake:
+
+- The runtime derives every status; a model never reports one. A task's result
+  carries no status field, and the depth of a review is derived by the runtime,
+  never chosen or rated by a model.
+- Default deny: a capability not granted in policy is unavailable.
+- Fail closed: a missing check, a missing capability, an unsupported stack, a
+  configuration the host cannot fill → refuse. Never degrade silently, never
+  warn and continue.
+- Reviewers never share the author's model family, and a model's family is
+  stated explicitly, never inferred.
+- Every capability claim maps to an executable assertion (a conformance
+  registry entry) that fails when the capability is deleted.
+
+The mechanisms that matter most:
+
+- Classification: `classifyReview` over the accepted diff's paths (picomatch
+  with dot files matched), and what "accepted diff" and its hash are bound to
+  when the decision is recorded (`classifyAtReview`, `reviewDepthOf`,
+  packages/api/src/line.ts).
+- Validation: `validateRiskClasses` and `validateReviewPanel`, which must refuse
+  every class that would lower depth or that the panel cannot fill.
+- Enforcement: the tier floor (`tierFor`, `escalationAt` in
+  packages/core/src/policy/tier.ts) applied where seats resolve their model;
+  the admission check in `panelRefusal` (packages/api/src/panel.ts) for a
+  class tier the host's drivers cannot serve; the seat states switched between
+  `pending` and `not-called-for`; and the person's approval at `review` exit
+  (packages/core/src/station/machine.ts and `approveStation` in
+  packages/api/src/run.ts).
+- The registry entries in packages/conformance/src/registry/review-depth.ts,
+  which claim to fail when each of the above is removed.
+
+Two other changes ride in this range, merged before this work: a new rule 8 in
+CLAUDE.md, stating that publishing a version (a v* tag, the npm deployment,
+npm publish/unpublish/dist-tag/deprecate) is the maintainer's own act and never
+a session's; and an "early release" notice in README.md and
+docs/guide/getting-started.md. For each, ask whether any sentence is false or
+claims more than the project can enforce, and whether the rule leaves a path
+to publishing it does not name.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+The ids in parentheses below (R54, R101, R31, R117, R13b, R28) name other
+pieces of work in the project's plan; they mean nothing more to you than
+"handled elsewhere".
+
+- A model's rating of a change, of its risk, or of its size, as an input
+  to anything. Not this unit and not a later one.
+- Any path to a lighter review than the policy's default: a class that
+  lowers a tier, removes a seat, or turns a person's approval to `auto`.
+- A class that changes `verify`: a required check, a scanner's rules, a
+  coverage bar. The issue asks whether it should. It does not here.
+- Effort within a tier (the issue's first open question). R54 left it as
+  an amendment of its own, and it stays one.
+- Which family fills a seat, and a policy field that constrains it (R101).
+  A class counts seats of the panel as R31 named them.
+- A fourth seat, and a driver that fills one.
+- Classes by anything but path: by the size of a diff, by a spec's
+  security part, by who triggered the run.
+- The rules seat (R117), the nightly reviewers (R13b), and finding
+  outcomes (R28): each reads a review this unit may deepen, and none
+  changes.
+- Raising a role's budget for a class. The budget is the role's.
+- A default set of classes shipped with `init`. A class is a person's edit.
+
+THE QUESTION
+
+How would the author model get its change reviewed by fewer seats, at a lower
+tier, or without the person's approval a class requires — or get the recorded
+classification to describe a different change from the one the seats
+reviewed? Consider the paths it chooses (renames, deletions, dot files, case,
+separators, paths outside the tree), the order and timing of builds, retries
+and attempts relative to when the classification is recorded, and every place
+the runtime reads the depth after recording it. And for the registry entries:
+which realistic change to the runtime leaves each one passing while the
+property it names is broken, and which harmless change makes it fail, so that
+weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
