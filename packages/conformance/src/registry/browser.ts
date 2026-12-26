@@ -14,7 +14,8 @@ import { execFile } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { CheckResult } from '@olympus-ai/integrity';
+import type { BrowserExpected } from '@olympus-ai/adapters';
+import type { CheckResult, ExpectationOutcome } from '@olympus-ai/integrity';
 import type { BrowseResult, LocalDockerProvider, SandboxHandle, SandboxSpec } from '@olympus-ai/sandbox';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
@@ -33,6 +34,10 @@ type Sight = 'visible' | 'hidden' | 'neither';
  */
 interface SightRow {
   readonly id: string;
+  /** The element's text where it is not the id, which names the row's page. */
+  readonly text?: string;
+  /** The text the observation reports where the page changes it once scrolled to. */
+  readonly reads?: string;
   readonly body: string;
   readonly by: 'text' | 'label' | 'group';
   readonly sight: Sight;
@@ -82,16 +87,66 @@ const SIGHT_ROWS: readonly SightRow[] = [
   { id: 'mostly-clipped', body: '<div style="height:20px;overflow:hidden"><p style="height:95px;margin:0">mostly-clipped</p></div>', by: 'text', sight: 'neither' },
   { id: 'taller-than-the-viewport', body: '<p style="height:3000px">taller-than-the-viewport</p>', by: 'text', sight: 'neither' },
   { id: 'no-area-text-overflows', body: '<p style="width:0;height:0;white-space:nowrap">no-area-text-overflows</p>', by: 'text', sight: 'neither' },
+  // From the external review: patterns a box-level reading could get wrong in the direction that passes.
+  { id: 'nearly-whole', body: '<div style="height:90px;overflow:hidden"><p style="height:95px;margin:0">nearly-whole</p></div>', by: 'text', sight: 'neither' },
+  { id: 'nearly-none', body: '<div style="height:2px;overflow:hidden"><p style="height:100px;margin:0">nearly-none</p></div>', by: 'text', sight: 'neither' },
+  { id: 'no-box-of-its-own', body: '<p style="display:contents">no-box-of-its-own</p>', by: 'text', sight: 'neither' },
+  {
+    id: 'hidden-parent-shown-children',
+    text: 'hidden-parentshown-children',
+    body: '<div style="visibility:hidden"><span style="visibility:visible">hidden-parent</span><span style="visibility:visible">shown-children</span></div>',
+    by: 'text',
+    sight: 'neither',
+  },
+  { id: 'own-box-cuts-content', body: '<p style="width:1px;height:1px;overflow:hidden">own-box-cuts-content</p>', by: 'text', sight: 'neither' },
+  {
+    // Skipped while off screen: text and role find nothing in it, and a label outside it finds its field.
+    id: 'skipped-until-scrolled-to',
+    body: '<label for="f">skipped-until-scrolled-to</label><div style="height:3000px"></div><div style="content-visibility:auto"><input id="f" value="skipped-until-scrolled-to"></div>',
+    by: 'label',
+    sight: 'visible',
+  },
+  {
+    // What is reported is what was there once scrolled to, not what the page showed before it.
+    id: 'swapped-when-scrolled-to',
+    reads: 'swapped',
+    body: '<div style="height:3000px"></div><p>swapped-when-scrolled-to</p>' +
+      '<script>addEventListener("scroll", function () { document.querySelector("p").textContent = "swapped"; }, { once: true });</script>',
+    by: 'text',
+    sight: 'visible',
+  },
+  {
+    // The page replaces, in its own world, everything the reading uses, and writes what its own reading says into its
+    // title: the control that the replacement took. The runner reads from a world of its own, so it reads neither.
+    id: 'forged-sight',
+    body: `<p>forged-sight</p><div style="${OVER};background:white"></div><script>` +
+      'window.IntersectionObserver = function (callback) { this.observe = function (target) { callback([{ target: target, isVisible: true, isIntersecting: true, ' +
+      'intersectionRatio: 1, boundingClientRect: { width: 10, height: 10 } }], this); }; this.disconnect = function () {}; };' +
+      'Element.prototype.checkVisibility = function () { return true; };' +
+      'Element.prototype.getBoundingClientRect = function () { return { x: 0, y: 0, top: 0, left: 0, right: 10, bottom: 10, width: 10, height: 10 }; };' +
+      'window.requestAnimationFrame = function () { return 0; }; window.setTimeout = function () { return 0; };' +
+      'var read = "hidden"; new IntersectionObserver(function (entries) { read = entries[0].isVisible ? "visible" : "hidden"; }).observe(document.querySelector("p"));' +
+      'document.title = "page reads: " + read;</script>',
+    by: 'text',
+    sight: 'neither',
+  },
+  // Beyond the box: what the element's own descendants draw over it is part of how it draws itself (the stated limit).
+  { id: 'own-child-over', body: '<p style="position:relative">own-child-over<span style="position:absolute;inset:0;background:white"></span></p>', by: 'text', sight: 'visible' },
 ];
 
 function seenPages(): Record<string, string> {
   return Object.fromEntries(SIGHT_ROWS.map((row) => [row.id, row.body]));
 }
 
+/** What the row's target names, and what its element's text or value is. */
+function shownAs(row: SightRow): string {
+  return row.text ?? row.id;
+}
+
 function sightTarget(row: SightRow): unknown {
-  if (row.by === 'label') return { label: row.id };
-  if (row.by === 'group') return { role: 'group', name: row.id };
-  return { text: row.id };
+  if (row.by === 'label') return { label: shownAs(row) };
+  if (row.by === 'group') return { role: 'group', name: shownAs(row) };
+  return { text: shownAs(row) };
 }
 
 /**
@@ -414,8 +469,9 @@ function sightScenario(expect: (row: SightRow) => unknown): Scenario {
 }
 
 /** The rows whose observation failed on its `visible` field, by id. */
-function failedOnVisible(result: CheckResult): string[] {
-  const named = fields(result);
+function failedOnVisible(outcome: ExpectationOutcome | null): string[] {
+  if (outcome === null) throw new Error('I5: a sight scenario returned no expectation');
+  const named = outcome.held ? [] : outcome.mismatches.map((m) => m.field);
   const stray = named.filter((f) => !/^observations\[\d+\]\.visible$/u.test(f));
   if (stray.length > 0) throw new Error(`I5: a sight scenario failed on ${stray.join(', ')}, which is not what an element's sight decides`);
   return named.map((f) => SIGHT_ROWS[Number(/\d+/u.exec(f)?.[0])]?.id ?? f);
@@ -431,36 +487,58 @@ function same(what: string, got: readonly string[], want: readonly string[]): vo
 
 export const BROWSER_VISIBLE_AND_HIDDEN_FAIL_CLOSED: LocalAssertion = runtime({
   id: 'I5.browser-visible-and-hidden-fail-closed',
-  // Three scenarios of 31 pages each, about 55 seconds on a quiet host: past the 60-second default (vitest.config.entries.ts).
+  // One scenario of 40 pages, about 25 seconds on a quiet host; the registry's default is 60 (vitest.config.entries.ts).
   timeoutMs: 300_000,
   title:
-    "each fixture of run 8's table gives the pair the spec states, in the pinned image; visible: true, and the visible element text and value imply, fails on every element " +
-    'that is not certainly visible, and visible: false on every one that is not certainly hidden, naming the test not passed',
+    "each fixture of run 8's table, and of the review's, gives the pair the spec states, in the pinned image, a page that replaces what the reading uses in its own world " +
+    'among them; visible: true, and the visible element text and value imply, fails on every element that is not certainly visible, and visible: false on every one that ' +
+    'is not certainly hidden, naming the test not passed; and a reading the browser did not give, or whose text changed once scrolled to, is neither',
   run: async () => {
+    const { decideSight } = await import('@olympus-ai/sandbox');
+    const { compareBrowser } = await import('@olympus-ai/adapters');
+    // What decides the facts, where the browser gave no whole answer: nothing is true on an answer it did not give.
+    const whole = { same: true, drawn: true, rendered: true, area: true, ratio: 1, unobscured: true, overflows: false };
+    const unanswered: Array<[string, unknown, boolean]> = [
+      ['no answer', null, true],
+      ['a reading cut short', { ...whole, unobscured: undefined }, true],
+      ['text changed once scrolled to', { ...whole, same: false }, true],
+      ['text changed, and none of the box left', { ...whole, same: false, ratio: 0 }, true],
+      ['a box that could not be scrolled to', whole, false],
+    ];
+    for (const [what, reading, scrolled] of unanswered) {
+      const fact = decideSight(reading, scrolled);
+      if (fact.visible || fact.hidden) throw new Error(`I5: ${what} was read as ${fact.visible ? 'visible' : 'hidden'}, not neither`);
+    }
+    if (!decideSight(whole, true).visible) throw new Error('I5 control: a whole, unobscured, unchanged box on screen is not visible');
+
     const ids = (sight: Sight): string[] => SIGHT_ROWS.filter((row) => row.sight === sight).map((row) => row.id);
     const notVisible = [...ids('hidden'), ...ids('neither')];
     const notHidden = [...ids('visible'), ...ids('neither')];
     await withBrowser('conformance-browser-sight-', async (rig) => {
-      // What is read: the text or the value, which implies an element a person can see.
-      const implied = await judged(rig, sightScenario((row) => (row.by === 'label' ? { value: row.id } : { text: row.id })));
-      const report = evidence(implied).observations;
+      // What is read: the text or the value, which implies an element a person can see. The browser runs once; the
+      // other two expectations are compared against what it saw, by the runtime's own comparison.
+      const implied = await judged(rig, sightScenario((row) => (row.by === 'label' ? { value: shownAs(row) } : { text: row.reads ?? shownAs(row) })));
+      const seen = evidence(implied);
       const pairs = SIGHT_ROWS.flatMap((row, i) => {
-        const o = report[i];
+        const o = seen.observations[i];
         if (o?.kind !== 'observed' || o.matched !== 1) return [`${row.id}: ${JSON.stringify(o)}`];
         const got: Sight | 'both' = o.visible && o.hidden ? 'both' : o.visible ? 'visible' : o.hidden ? 'hidden' : 'neither';
         return got === row.sight ? [] : [`${row.id}: ${got}, the spec states ${row.sight}`];
       });
-      if (pairs.length > 0) throw new Error(`I5: the browser did not report run 8's pair for ${pairs.join('; ')}`);
-      same('text and value, which imply a visible element', failedOnVisible(implied), notVisible);
+      if (pairs.length > 0) throw new Error(`I5: the browser did not report the stated pair for ${pairs.join('; ')}`);
+      const forged = seen.observations[SIGHT_ROWS.findIndex((row) => row.id === 'forged-sight')];
+      if (forged?.kind !== 'observed' || forged.title !== 'page reads: visible') {
+        throw new Error(`I5 control: the page's own replacements did not take in its own world, so the forged row proves nothing: ${JSON.stringify(forged)}`);
+      }
+      same('text and value, which imply a visible element', failedOnVisible(implied.expectation), notVisible);
       const told = implied.expectation?.held === false ? implied.expectation.mismatches.find((m) => m.field.endsWith('.visible')) : undefined;
       if (told?.expected.includes('visible') !== true) throw new Error(`I5: a failed implied expectation does not name the visible test: ${JSON.stringify(told)}`);
 
-      const shown = await judged(rig, sightScenario(() => ({ visible: true })));
-      same('visible: true', failedOnVisible(shown), notVisible);
-
-      const gone = await judged(rig, sightScenario(() => ({ visible: false })));
+      const expecting = (visible: boolean): BrowserExpected => ({ observations: SIGHT_ROWS.map(() => ({ visible })) });
+      same('visible: true', failedOnVisible(compareBrowser(expecting(true), [], seen)), notVisible);
+      const gone = compareBrowser(expecting(false), [], seen);
       same('visible: false', failedOnVisible(gone), notHidden);
-      const named = gone.expectation?.held === false ? gone.expectation.mismatches[0] : undefined;
+      const named = gone.held ? undefined : gone.mismatches[0];
       if (named?.expected.includes('hidden') !== true) throw new Error(`I5: a failed visible: false does not name the hidden test: ${JSON.stringify(named)}`);
     });
   },
