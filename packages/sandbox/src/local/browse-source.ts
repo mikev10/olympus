@@ -5,8 +5,9 @@
  * (D-R3-05).
  *
  * Kept in a file of its own, with no import, so it can be read as the text it
- * is. `browseProgram` puts the strict-mode directive and `REQUEST` ahead of
- * it. `String.raw` passes every backslash through as written; the source
+ * is. `browseProgram` puts the strict-mode directive, `REQUEST`, and
+ * `DECIDE_SIGHT` (the source of `decideSight`, `browse-sight.ts`) ahead of
+ * it.`String.raw` passes every backslash through as written; the source
  * holds no backtick and no dollar-brace, which are the two things a raw
  * template would still read.
  *
@@ -34,6 +35,8 @@ const net = require('node:net');
 const STEP_MS = Number(process.env.BROWSE_STEP_MS);
 const SETTLE_MS = Number(process.env.BROWSE_SETTLE_MS);
 const QUIET_MS = Number(process.env.BROWSE_QUIET_MS);
+// How long the browser has to say what it sees of an element before the observation says it cannot vouch either way (D-R134-04).
+const SIGHT_MS = 2000;
 // The one path a read-only container can write: Docker's own shared-memory mount.
 const SCRATCH = '/dev/shm';
 
@@ -93,7 +96,8 @@ async function ready(port, withinMs) {
   }
 }
 
-// The four functions below run in the page, in a world of the runner's own.
+// The six functions below run in the page, in a world of the runner's own. DECIDE_SIGHT, which browseProgram puts
+// ahead of this source, runs here in the runner, on what SIGHT read.
 const FIND = function (kind, wanted) {
   const norm = function (text) { return String(text).replace(/\s+/g, ' ').trim(); };
   if (kind === 'label') {
@@ -116,15 +120,73 @@ const DESCRIBE = function () {
   const norm = function (text) { return String(text).replace(/\s+/g, ' ').trim(); };
   const rect = this.getBoundingClientRect();
   const tag = this.tagName;
-  const rendered = this.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true });
   return {
-    visible: rendered && rect.width > 0 && rect.height > 0,
+    drawn: this.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }),
+    area: rect.width > 0 && rect.height > 0,
     text: norm(typeof this.innerText === 'string' ? this.innerText : this.textContent),
     value: tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' ? String(this.value) : null,
     tag: tag,
     type: tag === 'INPUT' ? String(this.type) : '',
     editable: this.isContentEditable === true,
   };
+};
+// Resolves two frames from now, or after waitMs: what the page does on being scrolled, and content the browser skipped
+// while it was off screen, are drawn by then.
+const FRAMES = function (waitMs) {
+  return new Promise(function (resolve) {
+    const timer = setTimeout(function () { resolve(false); }, waitMs);
+    requestAnimationFrame(function () { requestAnimationFrame(function () { clearTimeout(timer); resolve(true); }); });
+  });
+};
+// What the browser itself reports about an element it has scrolled to: how much of its box is left once the page's
+// clipping and the viewport are applied, whether anything is drawn over it or changes how it is drawn, and whether its
+// text and value are still the ones just read (A-R134-01). All of it is read in the observer's answer, so no page
+// script runs between the parts. Null when the browser gave no answer within waitMs, or could not be asked, so nothing
+// is read as an answer it did not give. DECIDE_SIGHT turns the reading into the two facts.
+const SIGHT = function (waitMs, text, value) {
+  const el = this;
+  const norm = function (t) { return String(t).replace(/\s+/g, ' ').trim(); };
+  const DRAWN = { opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true };
+  // Not hidden by display, visibility or opacity, whether or not the browser has skipped it for being off screen.
+  const SHOWN = { opacityProperty: true, visibilityProperty: true };
+  const FIELDS = ['INPUT', 'TEXTAREA', 'SELECT'];
+  function reading(entry) {
+    const box = entry.boundingClientRect;
+    const style = getComputedStyle(el);
+    const field = FIELDS.includes(el.tagName);
+    const clips = style.overflowX !== 'visible' || style.overflowY !== 'visible';
+    return {
+      same: norm(typeof el.innerText === 'string' ? el.innerText : el.textContent) === text && (field ? String(el.value) : null) === value,
+      drawn: el.checkVisibility(DRAWN),
+      // Something of it can be drawn: itself, or, for an element with no box of its own or one whose visibility a
+      // descendant overrides, any element inside it.
+      rendered: el.checkVisibility(SHOWN) || style.display === 'contents' ||
+        Array.prototype.some.call(el.querySelectorAll('*'), function (inner) { return inner.checkVisibility(SHOWN); }),
+      area: box.width > 0 && box.height > 0,
+      ratio: entry.intersectionRatio,
+      unobscured: entry.isVisible === true,
+      // Its own content is cut by its own box, as text in a one-pixel box that hides overflow is.
+      overflows: !field && clips && (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight),
+    };
+  }
+  return new Promise(function (resolve) {
+    let observer = null;
+    const timer = setTimeout(function () { if (observer !== null) observer.disconnect(); resolve(null); }, waitMs);
+    function watch() {
+      try {
+        observer = new IntersectionObserver(function (entries) {
+          observer.disconnect();
+          clearTimeout(timer);
+          try { resolve(reading(entries[entries.length - 1])); } catch (error) { resolve(null); }
+        }, { threshold: [0, 1], trackVisibility: true, delay: 100 });
+        observer.observe(el);
+      } catch (error) {
+        clearTimeout(timer);
+        resolve(null);
+      }
+    }
+    watch();
+  });
 };
 const CHOOSE = function (wanted) {
   const norm = function (text) { return String(text).replace(/\s+/g, ' ').trim(); };
@@ -234,7 +296,7 @@ async function main(request) {
     }
     async function on(objectId, fn, args) {
       const answer = await cdp.send('Runtime.callFunctionOn', {
-        objectId: objectId, functionDeclaration: fn.toString(), arguments: args.map(function (a) { return { value: a }; }), returnByValue: true,
+        objectId: objectId, functionDeclaration: fn.toString(), arguments: args.map(function (a) { return { value: a }; }), returnByValue: true, awaitPromise: true,
       });
       if (answer.exceptionDetails) throw new Error('the element could not be read: ' + answer.exceptionDetails.text);
       return answer.result.value;
@@ -263,7 +325,7 @@ async function main(request) {
       const properties = (await cdp.send('Runtime.getProperties', { objectId: list.objectId, ownProperties: true })).result;
       return properties.filter(function (p) { return /^\d+$/.test(p.name) && p.value && p.value.objectId; }).map(function (p) { return p.value.objectId; });
     }
-    /** Waits for the target to name exactly one visible element, and says why when it never does. */
+    /** Waits for the target to name exactly one element rendered with an area, and says why when it never does. Steps do not read sight (D-R134-03). */
     async function one(target) {
       const deadline = Date.now() + STEP_MS;
       for (;;) {
@@ -272,8 +334,8 @@ async function main(request) {
           const found = await find(target);
           if (found.length === 1) {
             const seen = await on(found[0], DESCRIBE, []);
-            if (seen.visible) return { objectId: found[0], seen: seen };
-            why = shown(target) + ' is on the page and not visible';
+            if (seen.drawn && seen.area) return { objectId: found[0], seen: seen };
+            why = shown(target) + ' is on the page and not rendered';
           } else {
             why = found.length === 0 ? shown(target) + ' matched no element' : shown(target) + ' matched ' + found.length + ' elements, and none is picked';
           }
@@ -302,11 +364,37 @@ async function main(request) {
       const q = quads[0];
       await page.mouse.click((q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4);
     }
+    /**
+     * Whether a person sees all of the element, and whether nobody sees any of it, each true only where the browser
+     * itself says so (A-R134-01). An element with no layout cannot be scrolled to; it is still read, and only "not
+     * rendered" can then make it hidden. Any answer the browser does not give leaves both false: neither is read on a guess.
+     */
+    async function sight(objectId) {
+      // Twice: a box the browser skipped while off screen has its size only once drawn, so the first scroll aims at
+      // the box it had before, and the second at the one it has.
+      let scrolled = false;
+      for (let i = 0; i < 2; i += 1) {
+        try {
+          await cdp.send('DOM.scrollIntoViewIfNeeded', { objectId: objectId });
+          scrolled = true;
+        } catch (error) {
+          scrolled = false;
+        }
+        // Text and value are read where the element is seen: after the scroll, and after what the page did on it.
+        await on(objectId, FRAMES, [SIGHT_MS]);
+      }
+      const described = await on(objectId, DESCRIBE, []);
+      const fact = DECIDE_SIGHT(await on(objectId, SIGHT, [SIGHT_MS, described.text, described.value]), scrolled);
+      return { visible: fact.visible, hidden: fact.hidden, text: described.text, value: described.value };
+    }
     async function observe(target) {
       const found = await find(target);
-      const seen = found.length === 1 ? await on(found[0], DESCRIBE, []) : { visible: false, text: '', value: null };
+      const seen = found.length === 1 ? await sight(found[0]) : { visible: false, hidden: false, text: '', value: null };
       const at = new URL(page.url());
-      return { kind: 'observed', matched: found.length, visible: seen.visible, text: seen.text, value: seen.value, path: at.pathname + at.search, title: await page.title() };
+      return {
+        kind: 'observed', matched: found.length, visible: seen.visible, hidden: seen.hidden, text: seen.text, value: seen.value,
+        path: at.pathname + at.search, title: await page.title(),
+      };
     }
     async function perform(step) {
       if (step.do === 'goto') {

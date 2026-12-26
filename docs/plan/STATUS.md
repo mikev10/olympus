@@ -174,4 +174,4 @@ node scripts/unit-status.ts
 | R131 | A run refused before its item's change is built fails the deterministic tier, with the check named | M2 | R7, R15, R25 | **open** |
 | R132 | An invariant's registry entries run from more than one file, so no share is held to the longest | M2 | R78, R108 | **open** |
 | R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | **open** |
-| R134 | What a browser observation's `visible` promises | M3 | R3 | **open** |
+| R134 | What a browser observation's `visible` promises | M3 | R3 | done |

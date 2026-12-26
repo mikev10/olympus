@@ -78,7 +78,7 @@ describe('readBrowserScenario', () => {
 
 describe('compareBrowser', () => {
   const browser = { name: 'Chrome', version: '1', image: 'sha256:x' };
-  const seen = { kind: 'observed' as const, matched: 1, visible: true, text: 'Hello', value: null, path: '/', title: 'Greeter' };
+  const seen = { kind: 'observed' as const, matched: 1, visible: true, hidden: false, text: 'Hello', value: null, path: '/', title: 'Greeter' };
   const result = (overrides: Partial<BrowseResult> = {}): BrowseResult => ({ ready: true, observations: [seen], failedStep: null, blocked: [], browser, durationMs: 1, ...overrides });
   const expecting = (entry: BrowserExpected['observations'][number]): BrowserExpected => ({ observations: [entry] });
 
@@ -101,25 +101,59 @@ describe('compareBrowser', () => {
   });
 
   test('a target that matched several elements fails on matched, and no text is compared as if one had been picked', () => {
-    const several = result({ observations: [{ ...seen, matched: 2, visible: false, text: '' }] });
+    const several = result({ observations: [{ ...seen, matched: 2, visible: false, hidden: false, text: '' }] });
     const outcome = compareBrowser(expecting({ text: '' }), [], several);
     expect(outcome.held ? [] : outcome.mismatches.map((m) => m.field)).toEqual(['observations[0].matched']);
   });
 
   test('a target that matched nothing fails unless the scenario expected none', () => {
-    const none = result({ observations: [{ ...seen, matched: 0, visible: false, text: '' }] });
+    const none = result({ observations: [{ ...seen, matched: 0, visible: false, hidden: false, text: '' }] });
     expect(compareBrowser(expecting({ title: 'Greeter' }), [], none).held).toBe(false);
     expect(compareBrowser(expecting({ matched: 0 }), [], none)).toEqual({ held: true });
   });
 
   test('text or a value on an element that is not visible does not hold, unless the scenario expects it hidden', () => {
-    const hidden = result({ observations: [{ ...seen, visible: false, value: 'Ada' }] });
+    const hidden = result({ observations: [{ ...seen, visible: false, hidden: true, value: 'Ada' }] });
     for (const entry of [{ text: 'Hello' }, { value: 'Ada' }]) {
       const outcome = compareBrowser(expecting(entry), [], hidden);
       expect(outcome.held ? [] : outcome.mismatches.map((m) => m.field)).toEqual(['observations[0].visible']);
     }
     expect(compareBrowser(expecting({ text: 'Hello', visible: false }), [], hidden)).toEqual({ held: true });
     expect(compareBrowser(expecting({ title: 'Greeter' }), [], hidden)).toEqual({ held: true });
+  });
+
+  test('an element the browser vouches for neither way fails visible: true, visible: false, and the visible element text implies, naming the test', () => {
+    const neither = result({ observations: [{ ...seen, visible: false, hidden: false }] });
+    const cases: Array<[BrowserExpected['observations'][number], string]> = [
+      [{ visible: true }, 'the visible test'],
+      [{ visible: false }, 'the hidden test'],
+      [{ text: 'Hello' }, 'the visible test'],
+    ];
+    for (const [entry, test] of cases) {
+      const outcome = compareBrowser(expecting(entry), [], neither);
+      expect(outcome.held).toBe(false);
+      if (outcome.held) continue;
+      expect(outcome.mismatches.map((m) => m.field)).toEqual(['observations[0].visible']);
+      expect(outcome.mismatches[0].expected).toContain(test);
+      expect(outcome.mismatches[0].observed).toContain('neither');
+    }
+  });
+
+  test('visible: false holds on hidden and on nothing else, and visible: true on visible and on nothing else', () => {
+    const hidden = result({ observations: [{ ...seen, visible: false, hidden: true }] });
+    expect(compareBrowser(expecting({ visible: false }), [], hidden)).toEqual({ held: true });
+    expect(compareBrowser(expecting({ visible: true }), [], hidden).held).toBe(false);
+    expect(compareBrowser(expecting({ visible: true }), [], result())).toEqual({ held: true });
+    const shown = compareBrowser(expecting({ visible: false }), [], result());
+    expect(shown.held ? '' : shown.mismatches[0].observed).toBe('visible');
+  });
+
+  test('an observation reported both visible and hidden holds no expectation of visibility, either way', () => {
+    const both = result({ observations: [{ ...seen, visible: true, hidden: true }] });
+    for (const entry of [{ visible: true }, { visible: false }, { text: 'Hello' }]) {
+      const outcome = compareBrowser(expecting(entry), [], both);
+      expect(outcome.held ? [] : outcome.mismatches.map((m) => m.field)).toEqual(['observations[0].visible']);
+    }
   });
 
   test('a port that never answered does not hold, whatever was expected', () => {
@@ -244,7 +278,7 @@ describe('BrowserBehavioralAdapter, against a real page in a real container', ()
     const result = await new BrowserBehavioralAdapter(provider).run(scenario('greets', '/'), await sandbox());
     expect(result).toMatchObject({ checkId: 'greets', exitCode: 0, suiteCount: null, expectation: { held: true } });
     const evidence = JSON.parse(result.stdout) as BrowseResult;
-    expect(evidence.observations).toEqual([{ kind: 'observed', matched: 1, visible: true, text: 'Hello, Ada', value: null, path: '/', title: 'Greeter' }]);
+    expect(evidence.observations).toEqual([{ kind: 'observed', matched: 1, visible: true, hidden: false, text: 'Hello, Ada', value: null, path: '/', title: 'Greeter' }]);
     expect(evidence.browser.image).toBe(await imageId(BROWSER_IMAGE));
     expect(evidence.browser.version).toMatch(/^\d+\./u);
   }, 90_000);
