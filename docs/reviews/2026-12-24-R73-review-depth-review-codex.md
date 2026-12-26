@@ -1,3 +1,19 @@
+# External review of R73, codex, 2026-12-26
+
+The Codex family's review of R73, review depth by risk class, over the unit's bundle. The triage of this review and of the Gemini family's is `2026-12-24-R73-review-depth-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-sol. Family: codex. A headless `codex exec` run asking for `gpt-6-sol` by name, under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`. Three earlier runs FAILED with exit code 1 and no reply, and are kept as `.attempt-1` to `.attempt-3`.
+- **Cross-family agreement:** codex-5 (gemini-2) and codex-6 (gemini-6) were raised by Gemini too. codex-1, codex-2, codex-3 and codex-4 were raised by Codex alone. The reply does not number its findings; the numbers are their order.
+- **Date:** 2026-12-26
+- **Bundle:** `2026-12-24-R73-review-depth-review-bundle.txt`, SHA-256 `58576ceee7372f742be7240a4342439240c27a084f3c395d85f81c0aef1bc5b1`, base `f53e3da0` (`reviewed/R51`), head `26f05f60` (the unit branch as shipped). Every new file in full and every modified file as a diff showing each changed function whole; `docs/decisions/` and `docs/plan/` are named in its change list and their contents left out. Two changes merged before the unit ride in the range: `CLAUDE.md` rule 8 and the early-release notices. Prompt: `2026-12-24-R73-review-depth-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it used no prior context, that one attempted local listing was blocked, and that it performed no project or external lookup. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 3 and 5 are answered by the findings, item 2 by codex-3 and codex-4, item 4 in the closing paragraph (the optional gate input is the one escape found), item 6 names the tier floor, the validation of seats and approval and the family checks as sound, and item 7 calls the framing right for the paths a diff records and says it cannot show that a policy's paths cover the risky work. No finding is made on case, separators or paths outside the tree, which the question named.
+- **Citations:** line numbers are positions in the bundle's files, hints and not locations in the repository.
+
+---
+
 BASE: reviewed/R51  
 HEAD: 26f05f60  
 packages/vault/src/types.ts  

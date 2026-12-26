@@ -1,3 +1,19 @@
+# External review of R73, gemini, 2026-12-25
+
+The Gemini family's review of R73, review depth by risk class, over the unit's bundle. The triage of this review and of the Codex family's is `2026-12-24-R73-review-depth-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to `gemini-4-neon`, offering no tools; `cleanRoom` is `null` because an API call loads no local configuration. The first request was answered HTTP 503 and the second, also at the flex tier, is the one recorded (`invocation.attempts`).
+- **Cross-family agreement:** gemini-2 (codex-5) and gemini-6 (codex-6) were raised by Codex too. gemini-1, gemini-3, gemini-4, gemini-5 and gemini-7 were raised by Gemini alone.
+- **Date:** 2026-12-25 (UTC, as the manifest records it)
+- **Bundle:** `2026-12-24-R73-review-depth-review-bundle.txt`, SHA-256 `58576ceee7372f742be7240a4342439240c27a084f3c395d85f81c0aef1bc5b1`, base `f53e3da0` (`reviewed/R51`), head `26f05f60` (the unit branch as shipped). Every new file in full and every modified file as a diff showing each changed function whole; `docs/decisions/` and `docs/plan/` are named in its change list and their contents left out. Two changes merged before the unit ride in the range: `CLAUDE.md` rule 8 and the early-release notices. Prompt: `2026-12-24-R73-review-depth-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context and performed no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 3 and 5 are answered by the numbered findings, item 2 by gemini-3 and gemini-4, item 6 names six mechanisms as sound, and item 7 calls the framing partly right and asks instead about resumes, callers that must pass a new field, and whether each entry fails when its property is removed. Item 4, language escape hatches, has no answer of its own; gemini-2's optional field is the nearest.
+- **Citations:** line numbers are positions in the bundle's files, hints and not locations in the repository.
+
+---
+
 BASE: reviewed/R51
 HEAD: 26f05f60
 packages/vault/src/types.ts
