@@ -699,35 +699,40 @@ jobs:
           overwrite: true
           retention-days: 1
 
-  # The registry's own entries, one share to a runner (#268). The shares are
-  # packed by what each group took in run 46181250672, about two minutes
-  # each; a fifth would win nothing while the sandbox job takes longer than
-  # these and the registry job together. I8's entries are in no share: one of
-  # them evaluates the registry against the four suites' reports, so the
-  # registry job runs them, where those reports are. A file that is in no
-  # share is not a risk this list has to guard: its entries reach the registry
-  # job in no report, and it refuses them by name.
-  # The limit is 25 minutes, not 15 (D-A-CI-12): shard-2's I5 file alone took
-  # about eleven minutes by December 2026, and a share cut off at its limit
-  # reports nothing, which fails the gate. One file cannot be split across
-  # shares while each entry is bound to its own file (#491).
+  # The registry's own entries, one share to a runner (#268). Each file under
+  # test/registry/ runs one invariant's entries, or the capability claims';
+  # an invariant too long for one share runs from several part files instead,
+  # I5 from four, and which part runs an entry is computed from its id
+  # (ENTRY_PARTS, packages/conformance/src/kit/reconcile.ts; R132). The files
+  # are packed into the shares by what each took in run 51727628746, about
+  # seven minutes a share, so the parts of one invariant go to different
+  # shares. I8's entries are in no share: one of them evaluates the registry
+  # against the four suites' reports, so the registry job runs them, where
+  # those reports are. A file that is in no share is not a risk this list has
+  # to guard: its entries reach the registry job in no report, and it refuses
+  # them by name.
+  # The limit is 15 minutes again (R132, reversing D-A-CI-12's 25): the
+  # slowest share took eight and a half in the run that split I5, so a hung
+  # share fails ten minutes sooner. A share cut off at its limit reports
+  # nothing, which fails the gate, so a share that nears it is repacked or
+  # its invariant split further, not given more time.
   registry-shards:
     name: registry entries (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     strategy:
       # Every share runs to the end, so one failure does not hide another's.
       fail-fast: false
       matrix:
         include:
           - shard: shard-1
-            files: test/registry/I4.test.ts test/registry/I7.test.ts
+            files: test/registry/I5.part-4.test.ts test/registry/I9.test.ts
           - shard: shard-2
-            files: test/registry/I5.test.ts test/registry/I1.test.ts test/registry/I6.test.ts test/registry/I10.test.ts test/registry/claims.test.ts
+            files: test/registry/I3.test.ts test/registry/I2.test.ts test/registry/I1.test.ts
           - shard: shard-3
-            files: test/registry/I9.test.ts test/registry/I2.test.ts
+            files: test/registry/I5.part-3.test.ts test/registry/I5.part-2.test.ts test/registry/I7.test.ts test/registry/claims.test.ts
           - shard: shard-4
-            files: test/registry/I3.test.ts
+            files: test/registry/I5.part-1.test.ts test/registry/I4.test.ts test/registry/I10.test.ts test/registry/I6.test.ts
     steps:
       - uses: actions/checkout@v5
 

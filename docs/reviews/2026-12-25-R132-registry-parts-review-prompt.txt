@@ -1,0 +1,88 @@
+The code under review is in the file
+`2026-12-25-R132-registry-parts-review-bundle.txt` (SHA-256 de7ecaaedff23c36e965b5aab461e86b350ead06ec4789a6f685b05512b559eb) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the conformance registry's sharding of its own assertions across CI runners, in
+a TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project keeps a registry of executable assertions, one list per invariant (I1 to I10) plus capability claims. Its own ("local") assertions run as vitest files under `packages/conformance/test/registry/`, and CI gives each file to one of four runner jobs ("shards"), named in a matrix in `.github/workflows/ci.yml`. Each shard writes a report of what it ran, and a final job evaluates the registry once against every report: an assertion counts only if exactly one report says it ran and passed, from the file the registry says runs it, in a shard the workflow gave that file. Until this change each invariant's assertions ran from one file, and one invariant's file (I5) took most of one shard's time. This change lets an invariant's assertions run from several "part" files: `ENTRY_PARTS` names how many parts an invariant has, and an assertion's part is computed from a SHA-256 of its id, so the file that runs an assertion is still a function of its id alone. I5 is split into four parts, the shards are repacked, and the shards' time limit is lowered from 25 to 15 minutes. The reconciler now refuses an assertion that more than one report carries ("id-ran-twice") before it checks which file the report named. One registry assertion, `I8.registry-refuses-entry-outside-its-shard`, was widened to check the new cases against the real workflow file.
+
+It must hold against a capable, motivated party trying to make the registry count an assertion as run and passed when it did not run and pass in the place the registry assigns it, so that CI goes green without the invariant holding. Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls the contents of a pull request: the code under test, and the test and registry files it changes. Within one CI run it controls what code runs on a shard's runner, and so what that runner's report says. It does not control GitHub's records of which job ran and which report it handed over, which a separate check (not changed here) binds each report to. It does not control the components the runtime is wired with, and it does not control code running inside the final evaluation job's own process.
+
+The invariants at stake:
+
+I5 — Fail closed. A missing required check, an absent capability, an unsupported stack, or a shrunken suite enumeration is a refusal — never a silent degrade, never a warning that lets the run continue.
+
+I8 — Every capability claim maps to an executable assertion that fails when the capability is deleted. Documentation asserting a subsystem is wired is not evidence that it is.
+
+The mechanisms that matter most:
+
+- `entryFileOf` and `ENTRY_PARTS` in `packages/conformance/src/kit/reconcile.ts`: which file runs an assertion, computed from its id.
+- `localReconciler` in the same file: the order of its refusals (run twice, reported from another file, reported by a shard not given that file, not run).
+- `invariantEntries(id, part)` in `packages/conformance/test/registry/entries.ts`: which assertions a part file runs, and what it does with a part number the registry does not have.
+- `I8.registry-refuses-entry-outside-its-shard` in `packages/conformance/src/registry/report-binding.ts`, and the shard matrix and its time limit in `.github/workflows/ci.yml`.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+making any entry faster, and which entries are slow; a fifth share, unless four cannot hold the split, which the record then says; the paid suites and their jobs; the layout of the registry's lists that R121 changes so two units do not conflict. R121 keeps the mapping from an entry to its share, and this unit changes it, so whichever of the two starts second reads what the first one built before it chooses.
+
+("Entry" means a registry assertion and "share" means a shard. R121 is another planned piece of work, and its id means nothing outside the project. Absent work listed here is not a defect.)
+
+THE QUESTION
+
+How would a change make the registry count an assertion that did not run, ran in a shard the workflow did not give its file, or ran twice, now that one invariant's assertions are spread across several files? In particular: can a part file run an assertion that the registry assigns to another part, can an assertion end up run by no file without a refusal, and can a report choose which file an assertion is credited to? The widened I8 assertion is itself a check. What realistic change to the reconciler or the workflow would leave it passing while the property is broken? And what harmless change would make it fail, so that weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

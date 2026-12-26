@@ -1,0 +1,16 @@
+BASE: 0ce28755  
+HEAD: d1a8896c  
+packages/conformance/test/registry/entries.ts  
+bd9e682f6fa814a9972c806de9a65e5c
+
+Prior context: none used. Lookups: none; I reviewed only the supplied bundle.
+
+- [packages/conformance/src/kit/reconcile.ts:385](packages/conformance/src/kit/reconcile.ts:385) — **factually wrong** — **high** — Under the stated threat model, a shard can write a report with an assigned file, the exact registered title, `passed`, and the current tree hash without executing the assertion. The reconciler checks those reported fields and accepts them; binding the report to its GitHub job does not establish that its contents are true. Resolving this requires a trusted source of execution evidence or a narrower claim: reconciliation proves consistency of reports, not execution against a party that controls them. The adversarial question is therefore right to ask about forged evidence, but cannot be answered by file and shard checks alone.
+
+- [packages/conformance/src/registry/report-binding.ts:133](packages/conformance/src/registry/report-binding.ts:133) — **factually wrong** — **medium** — The widened I8 check samples one pair of different invariants and one pair of parts. A plausible reconciler regression that exempts `claims.test.ts` from the assignment check would leave every sampled refusal passing, while a different shard could claim a capability entry from that file. Resolve by exercising every assigned file, including claims, against every disallowed shard, with the expected file named in the forged report.
+
+- [packages/conformance/src/registry/report-binding.ts:135](packages/conformance/src/registry/report-binding.ts:135) — **a tradeoff I would have made differently** — **low** — Moving all parts of a split invariant onto one shard would preserve the stated file assignment property, yet `within` becomes absent and I8 throws. That makes weakening the check an attractive response to a harmless repack. Resolve by requiring a cross-shard part pair only when the workflow actually places parts across shards; test canonical file matching separately.
+
+Within the shown mechanism, [the part filter](packages/conformance/test/registry/entries.ts:53) selects assertions by the registry’s computed file, and [the reconciler](packages/conformance/src/kit/reconcile.ts:313) refuses duplicate IDs before checking file and shard. An absent ID is refused, and a report cannot change its credited file merely by changing `module`. These checks are sound **as checks on report contents**, assuming the final evaluation uses the shown reconciler and workflow assignment.
+
+I found no check that passes regardless of the code under test, and no shown missing-file, empty-result, skipped-test, or thrown-exception path that yields a pass. The synthetic I8 IDs adapt to `entryFileOf`, which limits coverage but is not a tautology. I found no cast, `any`, `unknown`, declaration merging, module augmentation, generic erasure, or type predicate creating a bypass in the changed code.
