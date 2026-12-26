@@ -103,9 +103,20 @@ test('a failure no later try can mend, a tarball whose bytes are not its integri
   expect(registry.asks()).toBe(1);
 }, 180_000);
 
-test('the published drive waits past the five minutes the registry edge may cache a version list', () => {
+test('on the schedule the published drive runs, the install keeps trying past the five minutes the registry edge may cache a version list, then refuses', async () => {
   // The edge serves `max-age=300` and no client flag reaches past it (D-R46b-06):
-  // the tries must span more than that, with at least two tries to spare.
-  const span = (REGISTRY_TRIES - 1) * REGISTRY_WAIT_MS;
-  expect(span).toBeGreaterThan(300_000 + 2 * REGISTRY_WAIT_MS);
-});
+  // the pauses must add up to more than that, with at least two tries to spare.
+  // No schedule is passed, as the published drive passes none (R46b review: codex-3, gemini-3).
+  const dir = mkdtempSync(join(tmpdir(), 'registry-install-'));
+  dirs.push(dir);
+  const old = tarball(dir, '1.0.0');
+  const registry = await standIn(() => ({ '1.0.0': old }), new Map([[`/${NAME}/-/1.0.0.tgz`, old]]));
+  const install = project(dir, '1.0.1');
+  const config = { ...(await isolatedNpm(join(dir, 'npm'), registry.url)), npm_config_fetch_retries: '0' };
+  const pauses: number[] = [];
+  await expect(installFromRegistry(install, config, undefined, undefined, (ms) => { pauses.push(ms); return Promise.resolve(); }))
+    .rejects.toThrow(new RegExp(`did not serve the version in ${String(REGISTRY_TRIES)} tries`, 'u'));
+  expect(registry.asks()).toBe(REGISTRY_TRIES);
+  expect(pauses).toEqual(Array.from({ length: REGISTRY_TRIES - 1 }, () => REGISTRY_WAIT_MS));
+  expect(pauses.reduce((a, b) => a + b, 0)).toBeGreaterThan(300_000 + 2 * REGISTRY_WAIT_MS);
+}, 300_000);
