@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Invocation } from '../evidence.ts';
 import { redactEnv } from '../evidence.ts';
 import {
+  CODEX_MODEL,
   DEFAULT_TIMEOUT_MS,
   codexApprovalPolicy,
   codexArgv,
@@ -25,6 +26,13 @@ describe('codexArgv', () => {
     expect(argv).toContain('--json');
     expect(argv).toContain('-o');
     expect(argv).toContain('C:\\scratch\\final-message.json');
+  });
+
+  it('asks for the pinned model by name (D-TOOLING-44)', () => {
+    const at = argv.indexOf('--model');
+    expect(at).toBeGreaterThan(-1);
+    expect(argv[at + 1]).toBe(CODEX_MODEL);
+    expect(CODEX_MODEL).toBe('gpt-6.2-sol');
   });
 
   it('ends with a bare "-" so the prompt is read from stdin', () => {
