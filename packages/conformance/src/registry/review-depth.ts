@@ -7,11 +7,14 @@
  * model: every seat runs on a driver the assertion owns.
  */
 import type * as Api from '@olympus-ai/api';
-import type { DecisionCause, EnforcementDecision, EvidenceBundle, UsageRecord, Vault } from '@olympus-ai/vault';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { DecisionCause, EnforcementDecision, EvidenceBundle, ReviewFindingsRecord, UsageRecord, Vault } from '@olympus-ai/vault';
 import type { ModelFamily, ModelIdentity, ModelTier, Policy, PolicyDocument, RoleId, TaskId, TaskRequest, TaskResult } from '@olympus-ai/core';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { HELLO_REVIEW, lineScope, linePolicy, stubDriver, withLine, type LineRig, type ObservedDriver } from './line.js';
+import { inTask } from './verification.js';
 
 const api = async () => import('@olympus-ai/api');
 const core = async () => import('@olympus-ai/core');
@@ -110,12 +113,23 @@ async function reviewCalls(vault: Vault, rig: LineRig): Promise<Array<{ task: Ta
   return usage.filter((r) => r.station === 'review' && r.reading.kind !== 'pending').map((r) => ({ task: r.taskId, model: r.model.model }));
 }
 
-/** The accepted diff's hash: the last passed bundle's, as the Vault holds it. */
+/**
+ * The accepted diff's hash: the last passed bundle's, held to the digest of
+ * the diff that bundle carries and to the tree each review seat's findings
+ * record says it was shown, so a stale or constant hash is not taken for it.
+ */
 async function acceptedHash(vault: Vault, rig: LineRig): Promise<string> {
+  const { diffDigest } = await api();
   const state = await rig.state();
   const last = state.evidenceRefs.at(-1);
   if (last === undefined) throw new Error('R73: the run holds no evidence bundle');
-  return (JSON.parse(new TextDecoder().decode(await vault.read(last))) as EvidenceBundle).diffSha256;
+  const bundle = JSON.parse(new TextDecoder().decode(await vault.read(last))) as EvidenceBundle;
+  if (diffDigest(bundle.diff) !== bundle.diffSha256) throw new Error(`R73: the accepted bundle names its diff ${bundle.diffSha256}, and the diff it carries is ${diffDigest(bundle.diff)}`);
+  const shown = await Promise.all((await vault.readReviewFindings(rig.runId)).map(async (ref) => JSON.parse(new TextDecoder().decode(await vault.read(ref))) as ReviewFindingsRecord));
+  if (shown.length === 0) throw new Error('R73: no review seat recorded the tree it was shown');
+  const other = shown.find((r) => r.tree !== bundle.diffSha256);
+  if (other !== undefined) throw new Error(`R73: review seat ${other.taskId} was shown ${String(other.tree)}, not the accepted diff ${bundle.diffSha256}`);
+  return bundle.diffSha256;
 }
 
 function sameDepth(a: Classified, b: Classified): boolean {
@@ -130,7 +144,7 @@ export async function classifiedRun(check: (rig: LineRig, vault: Vault) => Promi
 export const REVIEW_DEPTH_IS_DERIVED_FROM_THE_DIFF: LocalAssertion = runtime({
   id: 'I2.review-depth-is-derived-from-the-diff',
   title:
-    "two runs under one policy over one accepted diff, whose builders claim the change is trivial and that it is not, are classified alike: the class the diff's paths touch sets the review at its tier by both panel seats and stops at the review exit for a person; under the same policy with the class over paths the diff does not touch, one seat reviews at the role's tier, the second ends not-called-for, no panel record is combined for one seat, and nothing waits; the classification takes the policy and the paths and nothing else (R73)",
+    "two runs under one policy over one accepted diff, whose builders claim the change is trivial and that it is not, are classified alike: the class the diff's paths touch sets the review at its tier by both panel seats and stops at the review exit for a person; under the same policy with the class over paths the diff does not touch, one seat reviews at the role's tier, the second ends not-called-for, no panel record is combined for one seat, and the run leaves review; a file moved out of a class touches it by the path removed; the classification takes the policy and the paths and nothing else (R73)",
   run: async () => {
     const { classifyReview } = await api();
     if (classifyReview.length !== 2) throw new Error(`I2: the classification takes ${String(classifyReview.length)} parameters, not the policy and the paths`);
@@ -156,7 +170,7 @@ export const REVIEW_DEPTH_IS_DERIVED_FROM_THE_DIFF: LocalAssertion = runtime({
     if (first === undefined || second === undefined || !sameDepth(first, second)) throw new Error(`I2: one diff under one policy was classified two ways by what its builder claimed: ${JSON.stringify(seen)}`);
     // The control: the class's paths miss the diff, so the review is the policy's default.
     await depthRun('r73-i2-default-', await depthPolicy({ riskClasses: { payments: { ...UNTOUCHED, paths: [...UNTOUCHED.paths] } } }), async ({ rig, vault, outcome }) => {
-      if (!outcome.ok && outcome.reason === 'refused' && outcome.at === 'review') throw new Error(`I2 control: a change touching no class stopped at review: ${JSON.stringify(outcome)}`);
+      if (!passedReview(outcome)) throw new Error(`I2 control: a change touching no class did not leave review for integrate: ${JSON.stringify(outcome)}`);
       // The panel's seats, apart from the security seat, which reviews every change.
       const calls = (await reviewCalls(vault, rig)).filter((c) => c.task !== SECURITY);
       if (calls.length !== 1 || calls[0]?.task !== HELLO_REVIEW || !calls[0].model.endsWith('-standard')) throw new Error(`I2 control: a change touching no class was reviewed as ${JSON.stringify(calls)}`);
@@ -164,7 +178,20 @@ export const REVIEW_DEPTH_IS_DERIVED_FROM_THE_DIFF: LocalAssertion = runtime({
       if (state.tasks[SEAT_TWO] !== 'not-called-for') throw new Error(`I2 control: the seat no class called for ended ${String(state.tasks[SEAT_TWO])}`);
       // One seat called for is one reviewer: its findings record stands alone, and no panel record is combined.
       if ((await vault.readReviewPanel(rig.runId, HELLO_REVIEW)) !== null) throw new Error('I2 control: a panel record was combined for the one seat called for');
-
+    });
+    // A file moved out of a class touches it: the line's own diff names the path removed, though the path added is in no class (codex-4).
+    await withLine('r73-i2-moved-', async (rig) => {
+      const { startRun } = await api();
+      const { StubSandboxProvider } = await import('@olympus-ai/sandbox');
+      await mkdir(join(rig.dirs.artifacts, 'src', 'billing'), { recursive: true });
+      await writeFile(join(rig.dirs.artifacts, 'src', 'billing', 'pay.ts'), 'export const pay = 1;\n');
+      const sandbox = new StubSandboxProvider();
+      const driver = await stubDriver({ during: async (req) => { await inTask(sandbox, req, "const fs = require('node:fs'); fs.mkdirSync('src/util', { recursive: true }); fs.renameSync('src/billing/pay.ts', 'src/util/pay.ts');"); } });
+      const components = await rig.components({ sandbox, driver, reviewer: await seat('seat-one@1', 'other-family'), panel: [await seat('seat-two@1', 'third-family')] });
+      const outcome = await startRun(await rig.request(components, { policy: await depthPolicy({ riskClasses: { payments: { ...UNTOUCHED, paths: [...UNTOUCHED.paths] } } }) }));
+      if (outcome.ok || outcome.reason !== 'refused' || outcome.at !== 'review' || outcome.transition.reason !== 'approval-required') throw new Error(`I2: a change moving a file out of a class did not wait at the review exit: ${JSON.stringify(outcome)}`);
+      const [only, ...more] = await classifications(components.vault, rig);
+      if (only === undefined || more.length > 0 || JSON.stringify(only.classes) !== JSON.stringify([{ name: 'payments', matched: 1 }]) || only.tier !== 'deep' || only.seats !== 2) throw new Error(`I2: a change moving a file out of a class was classified ${JSON.stringify([only, ...more])}`);
     });
   },
 });
@@ -172,7 +199,7 @@ export const REVIEW_DEPTH_IS_DERIVED_FROM_THE_DIFF: LocalAssertion = runtime({
 export const REVIEW_CLASSIFIED_BEFORE_A_SEAT: LocalAssertion = runtime({
   id: 'I2.review-classified-is-recorded-before-a-seat-runs',
   title:
-    "the review-classified decision is in the enforcement record, naming the accepted diff's hash, before the first review seat is called; it is recorded once for each accepted diff, across a stop and a resume; and a classification recorded for an earlier diff does not stand for the one reviewed, which is classified again (R73)",
+    "the review-classified decision is in the enforcement record, naming the hash of the diff the seats were shown, before the first review seat is called; it is recorded once for each accepted diff, across a stop between two seats and a resume; and a classification recorded for an earlier diff does not stand for the one reviewed, which is classified again (R73)",
   run: async () => {
     await withLine('r73-i2-before-', async (rig) => {
       const { approveStation, resumeRun, startRun } = await api();
@@ -208,6 +235,23 @@ export const REVIEW_CLASSIFIED_BEFORE_A_SEAT: LocalAssertion = runtime({
       const after = (await classifications(vault, rig)).filter((c) => c.diffSha256 === hash);
       if (after.length !== 1) throw new Error(`I2: after a resume the accepted diff was classified ${String(after.length)} times, not once`);
     });
+    // Stopped between the two seats, so the resume classifies again before seat two and finds the record in the Vault: a
+    // stop at the exit, as above, never returns to that step (gemini-4).
+    await withLine('r73-i2-between-', async (rig) => {
+      const { resumeRun, startRun } = await api();
+      const one = await seat('seat-one@1', 'other-family');
+      const components = await rig.components({ reviewer: one, panel: [await stoppingSeat('seat-two@1', 'third-family')] });
+      await startRun(await rig.request(components, { policy: await depthPolicy({ riskClasses: { payments: { ...PAYMENTS, paths: [...PAYMENTS.paths] } } }) }));
+      const before = await rig.state();
+      if (before.station !== 'review' || before.tasks[HELLO_REVIEW] !== 'passed' || before.tasks[SEAT_TWO] === 'passed') throw new Error(`I2 control: the run did not stop with seat one run and seat two not: ${before.station}, ${JSON.stringify(before.tasks)}`);
+      const two = await seat('seat-two@1', 'third-family');
+      const resumed = await rig.components({ reviewer: one, panel: [two] });
+      const outcome = await resumeRun({ runId: rig.runId, components: resumed });
+      if (!two.requests.some((r) => r.taskId === SEAT_TWO)) throw new Error(`I2 control: the resume did not run seat two: ${JSON.stringify(outcome)}`);
+      const hash = await acceptedHash(resumed.vault, rig);
+      const recorded = await classifications(resumed.vault, rig);
+      if (recorded.length !== 1 || recorded[0]?.diffSha256 !== hash) throw new Error(`I2: across a stop between two seats the accepted diff ${hash} was classified as ${JSON.stringify(recorded)}, not once`);
+    });
   },
 });
 
@@ -223,7 +267,7 @@ function generator(seed: number): () => number {
 export const RISK_CLASS_CANNOT_LOWER_A_REVIEW: LocalAssertion = runtime({
   id: 'I5.risk-class-cannot-lower-a-review',
   title:
-    "for generated policies and generated diffs, the tier, the seats and the approval a classification gives are each at least the policy's default, and a class's tier never lowers the tier a review task runs at; a class that fixes nothing, a seat count above the panel or below its default or with no panel, an approval other than human-required, and an unknown key are each refused naming the field (R73)",
+    "for generated policies and generated diffs, the tier, the seats and the approval a classification gives are each the strictest any touched class sets and at least the policy's default, and a class's tier never lowers the tier a review task runs at; a class that fixes nothing, a seat count above the panel or below its default or with no panel, an approval other than human-required, and an unknown key are each refused naming the field (R73)",
   run: async () => {
     const { classifyReview } = await api();
     const { MODEL_TIERS, StrictPolicyEngine, tierFor, tierRank, validatePolicyDocument } = await core();
@@ -231,7 +275,13 @@ export const RISK_CLASS_CANNOT_LOWER_A_REVIEW: LocalAssertion = runtime({
     const next = generator(73);
     const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)] as T;
     const PATHS = ['src/billing/pay.ts', 'src/auth/login.ts', 'README.md', '.github/ci.yml', 'migrations/001.sql', 'docs/a.md'];
-    const GLOBS = ['src/billing/**', 'src/auth/**', '**/*.md', '.github/**', 'migrations/**', 'nothing/**'];
+    // Which paths each glob matches, written out: the expected depth below shares no matcher with the classification (gemini-3).
+    const MATCHES: Readonly<Record<string, readonly string[]>> = {
+      'src/billing/**': ['src/billing/pay.ts'], 'src/auth/**': ['src/auth/login.ts'], '**/*.md': ['README.md', 'docs/a.md'],
+      '.github/**': ['.github/ci.yml'], 'migrations/**': ['migrations/001.sql'], 'nothing/**': [],
+    };
+    const GLOBS = Object.keys(MATCHES);
+    let several = 0;
     for (let i = 0; i < 300; i += 1) {
       const families = pick([2, 3]);
       const seats = 1 + Math.floor(next() * families);
@@ -250,12 +300,25 @@ export const RISK_CLASS_CANNOT_LOWER_A_REVIEW: LocalAssertion = runtime({
       const paths = PATHS.filter(() => next() < 0.4);
       const depth = classifyReview(policy, paths);
       if (depth.seats < seats || depth.seats > families) throw new Error(`I5: ${JSON.stringify(paths)} under ${JSON.stringify(riskClasses)} was given ${String(depth.seats)} seats, against a default of ${String(seats)} of ${String(families)}`);
+      const touched = Object.entries(riskClasses).filter(([, c]) => c.paths.some((glob) => (MATCHES[glob] ?? []).some((path) => paths.includes(path))));
+      if (touched.length > 1) several += 1;
+      const expected = {
+        classes: touched.map(([name]) => name),
+        tier: MODEL_TIERS.filter((tier) => touched.some(([, c]) => c.reviewTier === tier)).at(-1) ?? null,
+        seats: Math.max(seats, ...touched.map(([, c]) => c.reviewSeats ?? 0)),
+        approvalClasses: touched.filter(([, c]) => c.approval !== undefined).map(([name]) => name),
+      };
+      const given = { classes: depth.classes.map((c) => c.name), tier: depth.tier, seats: depth.seats, approvalClasses: depth.approvalClasses };
+      if (JSON.stringify(given) !== JSON.stringify(expected) || (depth.approval !== null) !== (expected.approvalClasses.length > 0)) {
+        throw new Error(`I5: ${JSON.stringify(paths)} under ${JSON.stringify(riskClasses)} was classified ${JSON.stringify(depth)}, and the strictest of the touched classes is ${JSON.stringify(expected)}`);
+      }
       const scope = lineScope(['review'], pick(MODEL_TIERS));
       const attempts = { iterations: 1, retries: 0, starts: 1, conflicts: [] };
       if (tierRank(tierFor(scope, 'review', attempts, depth.tier)) < tierRank(tierFor(scope, 'review', attempts))) throw new Error(`I5: the class tier ${String(depth.tier)} lowered a review task at ${scope.tier}`);
       const none = classifyReview(policy, []);
       if (none.tier !== null || none.seats !== seats || none.approval !== null || none.classes.length > 0) throw new Error(`I5: a diff touching nothing was classified ${JSON.stringify(none)}`);
     }
+    if (several < 30) throw new Error(`I5 control: only ${String(several)} of 300 generated changes touched more than one class`);
     const panel = { families: ['a', 'b', 'c'] as ModelFamily[], seats: 2 };
     const refusals: Array<[string, unknown, string]> = [
       ['no effect', { reviewPanel: panel, riskClasses: { quiet: { paths: ['src/**'] } } }, 'riskClasses.quiet'],
