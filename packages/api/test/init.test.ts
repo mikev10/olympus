@@ -115,17 +115,28 @@ describe('the second model family init offers (R64, #209)', () => {
   });
 });
 
+/** The client's executable name, exactly: the one spelling the name scan exempts. */
+const CLI = 'olympus-ai';
+
 describe('what init prints next (R64)', () => {
   const lines = initReport({ ok: true, repository: '/repo', stack: 'vitest@4', envFile: '/cfg/host.env', manifest: '/repo/.factory/verify.json', graph: '/repo/.factory/graph.json', written: [] });
 
   test('the readiness command that runs the security checks once comes after the host starts and before the run', () => {
-    const host = lines.findIndex((line) => line.trim() === 'factory-host --env-file /cfg/host.env');
+    // The command a person types first is the CLI's; factory-host is named beside it as the same program (R133).
+    const host = lines.findIndex((line) => line.trim() === `${CLI} host --env-file /cfg/host.env`);
+    expect(lines[host - 1]).toMatch(/factory-host is the same program/u);
     const ready = lines.findIndex((line) => line.endsWith(' --env-file /cfg/host.env readiness --manifest .factory/verify.json'));
     const create = lines.findIndex((line) => line.includes(' create --workspace /repo '));
     expect(host).toBeGreaterThan(-1);
     expect(ready).toBeGreaterThan(host);
     expect(create).toBeGreaterThan(ready);
     expect(lines.join('\n')).toMatch(/spends no API credit/u);
+  });
+
+  test('the skills command is among the next commands, with the flag that installs them in the same command (R133)', () => {
+    const skills = lines.findIndex((line) => line.trim() === `${CLI} skills install`);
+    expect(skills).toBeGreaterThan(-1);
+    expect(lines[skills - 1]).toContain(`${CLI} init --skills`);
   });
 
   // The policy init writes grants planning (R90, #256), so the flag it names is one that policy admits.

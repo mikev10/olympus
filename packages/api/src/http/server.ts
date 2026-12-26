@@ -35,7 +35,7 @@ import { dismissFinding, listFindings } from '../findings.js';
 import { dismissProposal, listProposals } from '../learning.js';
 import { telemetryOf, type TelemetryExport } from '../telemetry.js';
 import { answerHeaders, PreviewClosed, Previews } from '../preview.js';
-import type { ApproveBody, BugFixIntentBody, CandidateSummary, CandidateView, CreateRunBody, DismissBody, CreatedRun, DeliveryAnswer, DraftView, DriveEnd, ErrorBody, ErrorCode, PreviewClosedView, PreviewView, ReadinessBody, RejectBody, RunEvent, RunView } from './wire.js';
+import type { ApproveBody, BugFixIntentBody, CandidateSummary, CandidateView, CreateRunBody, DismissBody, CreatedRun, DeliveryAnswer, DraftView, DriveEnd, ErrorBody, ErrorCode, PreviewClosedView, PreviewView, ReadinessBody, RejectBody, RunEvent, RunView, WaitingRunView } from './wire.js';
 
 export interface ApiServerOptions {
   readonly components: BuiltGraph;
@@ -593,6 +593,33 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
   };
 
   /**
+   * Every run the Vault holds that is stopped at a gate the policy holds for
+   * a person, each with the standing its own route derives (R133). The one
+   * query this route answers is that one: a list of every run is more than
+   * anything that reads it needs, so any other query is refused.
+   */
+  const waiting = async (query: URLSearchParams): Promise<WaitingRunView[]> => {
+    const keys = [...query.keys()];
+    if (keys.length !== 1 || keys[0] !== 'standing' || query.getAll('standing').length !== 1 || query.get('standing') !== 'awaiting-approval') {
+      throw new HttpError(400, 'bad-request', 'GET /runs lists only the runs waiting at a person\'s gate: ?standing=awaiting-approval, and nothing else');
+    }
+    const out: WaitingRunView[] = [];
+    for (const runId of await components.vault.listRuns()) {
+      // A request refused at admission is listed with its record and holds no run state: it never reached a gate.
+      // Any other failure to read a run is the list's failure, never a run left out of it (I5).
+      try {
+        await components.vault.readRunState(runId);
+      } catch (error) {
+        if (isNoRunState(error)) continue;
+        throw error;
+      }
+      const { standing } = await view(runId);
+      if (standing.standing === 'awaiting-approval') out.push({ runId, standing });
+    }
+    return out;
+  };
+
+  /**
    * The station's latest recorded draft, for a person to read before deciding
    * it (R55, #175). One read of the run gives both the draft and whether it is
    * the one waiting, so the two cannot describe different moments. Bytes that
@@ -928,6 +955,10 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     }
     if (parts[0] !== 'runs' || parts.length > 3) throw new HttpError(404, 'not-found', `no route ${url.pathname}`);
     if (parts.length === 1) {
+      if (method === 'GET') {
+        send(res, 200, await waiting(url.searchParams));
+        return;
+      }
       if (method !== 'POST') throw new HttpError(405, 'method-not-allowed', `${method} ${url.pathname}`);
       send(res, 201, await create(createBody(await readJson(req))));
       return;

@@ -6,25 +6,34 @@
  * The CLI imports types from `@olympus-ai/api` and no code; `import type` is
  * erased, so nothing of the runtime runs in this process (D-P9-07). The
  * setup a first run needs is written by `factory-host init`, not here
- * (D-R36b-07).
+ * (D-R36b-07): `init` and `host` start that program as a process of its
+ * own and hold none of it (R133, `host.ts`).
  */
 import { readFile } from 'node:fs/promises';
 import { parseArgs, parseEnv } from 'node:util';
 import type { ApproveBody, CreateRunBody, DismissBody, ErrorBody, RejectBody, TelemetryExport } from '@olympus-ai/api';
 import { draftLines, isDraftView } from './draft.js';
+import { installSkills, staleSkills } from './skills.js';
 
 export interface CliIo {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly fetch: typeof fetch;
   out(line: string): void;
   err(line: string): void;
+  /** The person's home directory, where `skills install` writes and every command looks for skills of another version (R133). */
+  readonly home?: string;
+  /** Starts the install's own host program with these arguments and resolves with its exit code (R133); absent where none may be started. */
+  host?(args: readonly string[]): Promise<number>;
 }
 
 /** 0: done. 1: the server refused or failed. 2: the command line was wrong, or no server was reached. */
 export type ExitCode = 0 | 1 | 2;
 
 /** The executable's name: the package name, which the I10 scan exempts exactly and nowhere else. */
-const COMMAND = 'olympus-ai';
+export const COMMAND = 'olympus-ai';
+
+/** The commands that need no server: they run here, or start the host program (R133). */
+const LOCAL_COMMANDS: ReadonlySet<string> = new Set(['init', 'host', 'skills']);
 
 /** One flag: how the parser reads it and the line `--help` prints for it. */
 export interface Flag {
@@ -50,6 +59,17 @@ export interface Command {
  */
 export const COMMANDS: readonly Command[] = [
   {
+    name: 'init', args: '', summary: 'set up the repository for a first run, as factory-host init does, and print the commands that follow',
+    flags: {
+      'base-branch': { type: 'string', value: '<branch>', help: 'required: the branch a run\'s change is merged into' },
+      repository: { type: 'string', value: '<path>', help: 'the repository set up; default the current directory' },
+      'config-dir': { type: 'string', value: '<abs path>', help: 'where the host\'s files are written; default ~/.factory' },
+      skills: { type: 'boolean', help: 'also install the skills Claude Code and Codex drive this command with, as skills install does' },
+    },
+  },
+  { name: 'host', args: '', summary: 'start the runtime host this install carries, as factory-host does; give it --env-file <host.env>', flags: {} },
+  { name: 'skills', args: 'install', summary: 'write the skills Claude Code and Codex drive this command with to your home directory, and to no repository', flags: {} },
+  {
     name: 'create', args: '', summary: 'admit a run; a refusal names what to fix',
     flags: {
       workspace: { type: 'string', value: '<abs path>', help: 'required: the host\'s FACTORY_REPOSITORY, as an absolute path' },
@@ -68,10 +88,15 @@ export const COMMANDS: readonly Command[] = [
       'draft-tests': { type: 'boolean', help: 'draft the acceptance tests on the line instead of naming them' },
       'draft-plan': { type: 'boolean', help: 'draft the task graph at plan instead of naming it; the policy must grant planning, and FACTORY_RUBRICS_DIR hold plan.md' },
       intent: { type: 'string', value: '<text>', help: 'what the run is for, the text a drafted spec is written from' },
+      json: { type: 'boolean', help: 'print the host\'s answer as JSON on stdout, a refusal and its worst-case cost included, in place of the lines about it' },
     },
   },
   { name: 'status', args: '<run id>', summary: 'the run\'s station, tasks, and gates', flags: {} },
-  { name: 'draft', args: '<run id> <station>', summary: 'print a draft\'s files and questions, to read before deciding it; <station> is spec, test-design, or plan', flags: {} },
+  { name: 'waiting', args: '', summary: 'the runs stopped at a gate the policy holds for a person, each with what the gate asks, as JSON', flags: {} },
+  {
+    name: 'draft', args: '<run id> <station>', summary: 'print a draft\'s files and questions, to read before deciding it; <station> is spec, test-design, or plan',
+    flags: { json: { type: 'boolean', help: 'print the draft as the host sent it, as JSON, in place of the lines for reading' } },
+  },
   {
     name: 'approve', args: '<run id> <station:level>', summary: 'pass a gate the policy holds for a person',
     flags: { draft: { type: 'string', value: '<hash>', help: 'the draft approved, as status and draft name it, at a drafting station' } },
@@ -125,7 +150,7 @@ export const COMMANDS: readonly Command[] = [
 export const GLOBAL_FLAGS: Readonly<Record<string, Flag>> = {
   url: { type: 'string', value: '<api url>', help: 'the API\'s address (or FACTORY_API_URL)' },
   token: { type: 'string', value: '<token>', help: 'the API\'s token (or FACTORY_API_TOKEN)' },
-  'env-file': { type: 'string', value: '<path>', help: 'the host.env factory-host init wrote: the API\'s address and token are read from it' },
+  'env-file': { type: 'string', value: '<path>', help: `the host.env ${COMMAND} init wrote: the API's address and token are read from it` },
   help: { type: 'boolean', help: 'print this help' },
 };
 
@@ -149,7 +174,7 @@ const USAGE = [
   ...COMMANDS.map((c) => `  ${c.name.padEnd(width)}  ${c.summary}`),
   '',
   `${COMMAND} <command> --help prints one line per flag`,
-  'every command needs --url <api url> (or FACTORY_API_URL) and --token <token> (or FACTORY_API_TOKEN), or --env-file <host.env>',
+  'every command but init, host, and skills needs --url <api url> (or FACTORY_API_URL) and --token <token> (or FACTORY_API_TOKEN), or --env-file <host.env>',
 ].join('\n');
 
 /** The parser's options for one command, from the table. */
@@ -355,6 +380,11 @@ async function create(io: CliIo, t: Target, args: string[]): Promise<ExitCode> {
     ...(intent === undefined ? {} : { intent }),
   };
   const res = await call(io, t, 'POST', 'runs', body);
+  // For a reader that is a program, a skill among them (R133): the host's own answer, whatever it was, and the exit code says which.
+  if (bool(values, 'json')) {
+    io.out(json(res.body));
+    return res.status >= 200 && res.status < 300 ? 0 : 1;
+  }
   const unapproved = costRefusal(res.body);
   if (unapproved !== undefined) {
     const { usd, calls } = unapproved.worstCase;
@@ -785,7 +815,69 @@ async function telemetry(io: CliIo, t: Target, args: string[]): Promise<ExitCode
   return code;
 }
 
-export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCode> {
+/**
+ * Says, on stderr, each installed skill this package wrote at another
+ * version, with the command that refreshes them. The command goes on: an old
+ * skill is the person's to refresh, and nothing here depends on it (R133).
+ */
+function sayStaleSkills(io: CliIo): void {
+  if (io.home === undefined) return;
+  let stale: ReturnType<typeof staleSkills>;
+  try {
+    stale = staleSkills(io.home);
+  } catch {
+    return;
+  }
+  if (stale.length === 0) return;
+  io.err(`the assistant skills installed for ${COMMAND} are another version's; refresh them with: ${COMMAND} skills install`);
+  for (const skill of stale) io.err(`  ${skill.dir} (${oneLine(skill.version)})`);
+}
+
+/** `skills install`: the shipped skills into the person's home directory, and the directory of each one written. */
+async function skills(io: CliIo, args: string[]): Promise<ExitCode> {
+  const [verb = ''] = one(parseOwn('skills', args).positionals, ['install']);
+  if (verb !== 'install') throw new UsageError(`skills takes one argument, install, not '${verb}'`);
+  if (io.home === undefined) throw new UsageError('no home directory is known to write the skills to');
+  let outcome: Awaited<ReturnType<typeof installSkills>>;
+  try {
+    outcome = await installSkills(io.home);
+  } catch (error) {
+    io.err(`the skills could not be installed: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+  if (!outcome.ok) {
+    io.err('nothing was installed:');
+    for (const reason of outcome.refused) io.err(`  ${reason}`);
+    io.err('move each aside, or remove it, and run the command again');
+    return 1;
+  }
+  for (const dir of outcome.written) io.out(`wrote ${dir}`);
+  if (outcome.written.length === 0) io.out(`the skills in ${io.home} are this version's already; nothing was written`);
+  return 0;
+}
+
+/**
+ * `init` and `host`: the install's own host program, started with the
+ * arguments given, its exit code returned (R133). `init --skills` installs
+ * the skills once setup has succeeded, and not otherwise.
+ */
+async function startsHost(io: CliIo, command: 'init' | 'host', args: string[], envFile: string | undefined): Promise<number> {
+  const { values, positionals } = parseOwn(command, args);
+  if (positionals.length > 0) throw new UsageError(`${command} takes no positional arguments: ${positionals.join(' ')}`);
+  if (io.host === undefined) throw new UsageError(`${command} starts a program, and this command was not run as one`);
+  if (command === 'host') return io.host(envFile === undefined ? [] : ['--env-file', envFile]);
+  const passed: string[] = ['init'];
+  for (const flag of ['base-branch', 'repository', 'config-dir']) {
+    const value = str(values, flag);
+    if (value !== undefined) passed.push(`--${flag}`, value);
+  }
+  const code = await io.host(passed);
+  if (code !== 0 || !bool(values, 'skills')) return code;
+  return skills(io, ['install']);
+}
+
+export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
+  let envFile: string | undefined;
   try {
     const { values, positionals } = parseArgs({
       args: [...argv],
@@ -807,10 +899,15 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
     }
     // What remains once the global options are taken out: the command's own arguments.
     const own = stripGlobals(argv).slice(1);
+    envFile = typeof values['env-file'] === 'string' ? values['env-file'] : undefined;
+    if (command !== 'skills') sayStaleSkills(io);
+    if (command === 'skills') return await skills(io, own);
+    if (command === 'init' || command === 'host') return await startsHost(io, command, own, envFile);
+    if (LOCAL_COMMANDS.has(command)) throw new UsageError(`'${command}' needs no server and has no handler`);
     const t = await target({
       url: typeof values.url === 'string' ? values.url : undefined,
       token: typeof values.token === 'string' ? values.token : undefined,
-      envFile: typeof values['env-file'] === 'string' ? values['env-file'] : undefined,
+      envFile,
     }, io.env);
     switch (command) {
       case 'create':
@@ -819,14 +916,25 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         const [runId = ''] = one(parseOwn(command, own).positionals, ['<run id>']);
         return report(io, await call(io, t, 'GET', runPath(runId)));
       }
+      case 'waiting': {
+        const { positionals: named } = parseOwn(command, own);
+        if (named.length > 0) throw new UsageError(`waiting takes no positional arguments: ${named.join(' ')}`);
+        return report(io, await call(io, t, 'GET', `runs?${new URLSearchParams({ standing: 'awaiting-approval' }).toString()}`));
+      }
       case 'draft': {
         // One request; the draft comes from the API, never from the store (I9, R55).
-        const [runId = '', station = ''] = one(parseOwn(command, own).positionals, ['<run id>', '<station>']);
+        const { values: flags, positionals: named } = parseOwn(command, own);
+        const [runId = '', station = ''] = one(named, ['<run id>', '<station>']);
         const res = await call(io, t, 'GET', `${runPath(runId, 'draft')}?${new URLSearchParams({ station }).toString()}`);
         if (res.status < 200 || res.status >= 300) return report(io, res);
         if (!isDraftView(res.body)) {
           io.err('the API answered something that is not a draft');
           return 1;
+        }
+        // As JSON, the draft is the host's answer unchanged; the hash a decision names is in it (R133).
+        if (bool(flags, 'json')) {
+          io.out(json(res.body));
+          return 0;
         }
         for (const line of draftLines(res.body, COMMAND)) io.out(line);
         return 0;
@@ -903,6 +1011,8 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
       return 2;
     }
     io.err(`could not reach the API: ${error instanceof Error ? error.message : 'unknown error'}`);
+    // The host is the person's to start: the command that starts it is said, and nothing else is sent (R133).
+    if (envFile !== undefined) io.err(`the host does not answer; start it in another terminal with: ${COMMAND} host --env-file ${envFile}`);
     return 2;
   }
 }
