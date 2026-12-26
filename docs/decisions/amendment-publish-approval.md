@@ -52,3 +52,22 @@ Recorded on 2026-12-23, on the maintainer's word.
     product that was missing, and CI already runs the line.
 - **Reverse.** Remove the "Publishing" section, the last sentence of working
   rule 8 and the clause in "The order to daily use".
+
+### D-A-PB-03: the rule covers every way to publish, not only the ones it names
+
+Recorded on 2026-12-26, on the maintainer's word
+([#526](https://github.com/mikev10/olympus/issues/526)).
+
+- **Problem.** Working rule 8 opens by saying publishing is the maintainer's
+  own act, then lists what a session never does. The list left out commands
+  that reach the same end here: `pnpm publish`, `changeset publish`, and
+  `gh release create` with a new `v*` tag, which creates the tag without a
+  `git push` and so starts `.github/workflows/release.yml`. Both external
+  reviews of R73 raised it (codex-6 and gemini-6).
+- **Decided.** One clause after the named commands: "or publishes by any
+  other command or workflow".
+- **What this does not do.** It is still an instruction and not a control, as
+  D-A-PB-01 says of the whole rule.
+- **Rejected.** *Naming the three commands as well.* A longer list has the
+  same fault: the next command nobody thought of is missing from it.
+- **Reverse.** Remove the clause.
