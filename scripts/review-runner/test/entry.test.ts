@@ -20,6 +20,7 @@ import {
   reconcileAuthAfterRun,
 } from '../../run-external-review.ts';
 import { AGENT_DEFINITION, AGENT_FILE, AGY_MODEL, SUBSCRIPTION_PAYLOAD_BYTES, buildAgyScratch } from '../agy.ts';
+import { CODEX_MODEL } from '../codex.ts';
 import type { CliResult, RunCliOptions } from '../codex.ts';
 import { PAYLOAD_BYTES_CEILING } from '../cost.ts';
 import type { ApiAttempt, Manifest } from '../evidence.ts';
@@ -1102,7 +1103,7 @@ describe('main: egress order', () => {
           join(sessions, 'rollout-test.jsonl'),
           [
             { type: 'turn_context', payload: { approval_policy: 'never' } },
-            { type: 'world_state', payload: { state: { collaboration_mode: { model: 'test-model' } } } },
+            { type: 'world_state', payload: { state: { collaboration_mode: { model: CODEX_MODEL } } } },
             { type: 'token_usage_record', payload: { usage: { input_tokens: 1000 } } },
           ]
             .map((record) => JSON.stringify(record))
