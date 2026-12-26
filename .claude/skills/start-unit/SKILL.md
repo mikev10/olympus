@@ -1,6 +1,6 @@
 ---
 name: start-unit
-description: Begin work on a decomposition unit. Loads the spine and the unit's spec, reads the code the unit touches, verifies every assumption and records the boundary in the unit's file under docs/decisions/, works the unit to its done-when criteria, then chains through ship, review, and triage, stopping only on a rule-6 stop condition or at the merge gate. Use when starting a new unit of Olympus v2 work. Takes a unit id, e.g. start-unit P1.
+description: Begin work on a decomposition unit. Loads the spine and the unit's spec, claims the unit with a draft pull request, reads the code the unit touches, verifies every assumption and records the boundary in the unit's file under docs/decisions/, works the unit to its done-when criteria, then chains through ship, review, and triage, stopping only on a rule-6 stop condition or at the merge gate. Use when starting a new unit of Olympus v2 work. Takes a unit id, e.g. start-unit P1.
 ---
 
 # Start a unit
@@ -26,6 +26,52 @@ The unit entry names what it depends on. Verify each dependency has shipped —
 its branch merged into `v2`, its acceptance criteria met. If one has not, say so
 and stop. A unit built on an unshipped dependency will be rewritten.
 
+## 2a. Claim the unit
+
+`docs/plan/WORKFLOW.md`, "Working in parallel". This comes before any reading
+of the code, because until the draft is open nobody else can see that the
+unit is taken.
+
+```
+git fetch origin --prune
+gh pr list --state open --limit 200 --json number,title,headRefName,isDraft
+git branch -r --list "origin/unit/<id lowercase>"
+git worktree list
+```
+
+**An open pull request or a remote branch for this unit means it is taken.**
+Stop, name the holder's pull request, and ask, unless this session was handed
+the unit or is resuming its own. An amendment that only writes the unit's spec
+is not a claim on building it, but the unit waits until it has merged.
+
+Work in a worktree no other session uses: the one this session was given for
+the unit (there, `git checkout -b unit/<id lowercase> origin/v2`), or a new
+one.
+
+```
+git worktree add -b unit/<id lowercase> ../olympus-<id lowercase> origin/v2
+```
+
+Create `docs/decisions/<id>.md` holding its title line, `# Decisions: <id>`,
+and add its row to `docs/decisions/README.md` in id order. Where the record
+already exists, append the heading of step 4's entry to it instead. Commit
+those two files by name, then:
+
+```
+git push -u origin unit/<id lowercase>
+gh pr create --draft --base v2 --title "<id>: <unit title>" --body "Claimed: work on this unit has started. The description is written when it ships."
+gh pr list --state open --limit 200 --json number,title,headRefName
+```
+
+Where the last command shows another pull request for the same unit with a
+lower number, that one keeps it: close this one, say so in a comment, and stop.
+
+Tell the live sessions the unit touches, if this session can list any
+(`ListAgents`, `SendMessage`). Stopping for good before the unit ships means
+closing the draft; stopping to hand it over means the comment WORKFLOW.md
+describes. The draft's checks are red until the unit is built, which is
+expected. Push the branch at each commit worth keeping.
+
 ## 3. Read the code the unit touches
 
 The unit entry is a claim about the code, not evidence of it. Read what the
@@ -36,8 +82,8 @@ has been wrong before.
 
 ## 4. Verify the boundary and every assumption, record it, then proceed
 
-Write the following as the unit's first entry in `docs/decisions/<id>.md` (create the file, and add its row to
-`docs/decisions/README.md` in id order), print it,
+Write the following as the unit's first entry in `docs/decisions/<id>.md` (step 2a created the file and its row in
+`docs/decisions/README.md`), print it,
 and continue to step 5 without waiting (`CLAUDE.md`, working rule 6). The
 entry is left out of the review bundle, so both reviewing families judge the
 code it led to without the author's reasoning. What replaces a confirmation

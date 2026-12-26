@@ -6,7 +6,7 @@
  * says so. The store is a Map that dies with the process. P1 replaces this
  * file.
  */
-import { findingKeyOf, findingOutcomeProblem, harnessImageProblem, repoInstructionsProblem, reviewFindingsProblem, reviewPanelProblem, seatBeforeR9 } from '../local/vault.js';
+import { findingKeyOf, findingOutcomeProblem, harnessImageProblem, learningProblem, proposalDismissalProblem, repoInstructionsProblem, reviewFindingsProblem, reviewPanelProblem, seatBeforeR9 } from '../local/vault.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -16,6 +16,7 @@ import type { IntegrityViolation } from '@olympus-ai/integrity';
 import type {
   AdmissionRecord, BaseRunRecord, CandidateRecord, CountedRefusalCause, CriticRecord, DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntakeEntry, IntegrationRecord, IntentRecord, NightlyEntry, NightlyRecord, RefusedDeliveryCount, StoredObject, TriggerDecision,
   LockEntry, LockManifest, LockVerdict, NoRunState, ObservationEntry, ObservationRecord, RubricRecord, UsageRecord, Vault, DismissalCause, FindingOutcomeEntry, FindingOutcomeRecord, ReviewFindingsRecord, ReviewPanelRecord,
+  ProposalDismissalEntry, ProposalDismissalRecord,
 } from '../types.js';
 import { DISMISSAL_CAUSES } from '../types.js';
 
@@ -71,6 +72,7 @@ export class StubVault implements Vault {
   private readonly reviewFindings = new Map<RunId, VaultRef[]>();
   private readonly reviewPanels = new Map<string, { hash: string; text: string }>();
   private readonly findingOutcomes = new Map<string, Uint8Array>();
+  private readonly proposalDismissals = new Map<string, Uint8Array>();
 
   /**
    * `root` is what locked paths resolve against: one tree for every run, or
@@ -383,6 +385,8 @@ export class StubVault implements Vault {
 
   recordNightly(r: NightlyRecord): Promise<string> {
     if ((r.collectedBy as string) !== 'runtime') return Promise.reject(new Error('StubVault: a nightly record is collected by the runtime'));
+    const learning = learningProblem((r as { learning?: unknown }).learning);
+    if (learning !== undefined) return Promise.reject(new Error(`StubVault: refusing a nightly record: ${learning}`));
     const bytes = new TextEncoder().encode(JSON.stringify(r));
     const hash = sha256(bytes);
     if (!this.nightly.has(hash)) this.nightly.set(hash, bytes);
@@ -412,6 +416,20 @@ export class StubVault implements Vault {
     return Promise.resolve(out.sort((a, b) => a.record.at.localeCompare(b.record.at) || a.sha256.localeCompare(b.sha256)));
   }
 
+  recordProposalDismissal(r: ProposalDismissalRecord): Promise<string | null> {
+    const problem = proposalDismissalProblem(r);
+    if (problem !== undefined) return Promise.reject(new Error(`StubVault: refusing a proposal dismissal: ${problem}`));
+    if (this.proposalDismissals.has(r.proposal)) return Promise.resolve(null);
+    const bytes = new TextEncoder().encode(JSON.stringify(r));
+    this.proposalDismissals.set(r.proposal, bytes);
+    return Promise.resolve(sha256(bytes));
+  }
+
+  readProposalDismissals(): Promise<readonly ProposalDismissalEntry[]> {
+    const out = [...this.proposalDismissals.values()].map((bytes) => ({ record: JSON.parse(new TextDecoder().decode(bytes)) as ProposalDismissalRecord, sha256: sha256(bytes) }));
+    return Promise.resolve(out.sort((a, b) => a.record.at.localeCompare(b.record.at) || a.sha256.localeCompare(b.sha256)));
+  }
+
   readObservations(runId: RunId | null): Promise<readonly ObservationEntry[]> {
     const out = [...this.observations.entries()]
       .map(([hash, bytes]) => ({ record: JSON.parse(new TextDecoder().decode(bytes)) as ObservationRecord, sha256: hash }))
@@ -420,7 +438,7 @@ export class StubVault implements Vault {
   }
 
   readNightly(): Promise<readonly NightlyEntry[]> {
-    const out = [...this.nightly.entries()].map(([hash, bytes]) => ({ record: { review: null, observation: null, ...(JSON.parse(new TextDecoder().decode(bytes)) as object) } as NightlyRecord, sha256: hash }));
+    const out = [...this.nightly.entries()].map(([hash, bytes]) => ({ record: { review: null, observation: null, learning: null, ...(JSON.parse(new TextDecoder().decode(bytes)) as object) } as NightlyRecord, sha256: hash }));
     return Promise.resolve(out.sort((a, b) => a.record.date.localeCompare(b.record.date) || a.record.schedule.localeCompare(b.record.schedule) || a.sha256.localeCompare(b.sha256)));
   }
 

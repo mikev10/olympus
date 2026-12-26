@@ -1,0 +1,191 @@
+The code under review is in the file
+`2026-12-21-R51-go-adapter-set-review-bundle.txt` (SHA-256 e79d03d3763b8e47b2dbcd619c9dcc1ae3263d1115db42f836fb50f61624f011) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the support for Go repositories in a software factory's
+runtime, a TypeScript project. You have the source and nothing else — no design
+documents, no author reasoning, no prior version, no conversation that produced
+it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime has a model agent change a repository. It then judges that change
+by running the repository's tests itself, inside a container, and reading their
+results. Until now it understood two stacks: Node.js with vitest or jest, and
+Python with pytest. This change adds a third: Go, with `go test` and the
+standard `testing` package. It covers:
+
+- detecting a Go repository and refusing the forms it does not support;
+- reading Go test files on the host with a parser (`@lezer/go`) to find test
+  cases, assertions and skip markers, without running Go there;
+- running the tests in a pinned Go image under fixed environment variables;
+- reading `go test -json` output into per-test outcomes;
+- reading a coverage profile;
+- installing modules from `go.mod`/`go.sum` into a cache directory, then
+  recomputing each downloaded module's `h1:` hash on the host and refusing any
+  module `go.sum` does not hold;
+- adding `.go` to the static-analysis and secret-scan coverage;
+- setting up a Go repository (`init`) and probing its readiness.
+
+The test files the parser reads, the install it checks, and the report it
+parses are what decide whether an agent's work passed.
+
+It must hold against a capable, motivated party trying to make a Go
+repository's checks report success without the change doing the work. For
+example, the party might weaken or skip a test so it goes unnoticed, make a
+check build from code or modules other than the ones the runtime installed and
+hashed, forge a test outcome, or get code run on the host. Assume no deceptive
+intent — only that the easiest path gets taken.
+
+That party is the agent whose change is being judged. It controls every file in
+the repository's working tree, before and after its change:
+- Go source and test files, and `go.mod`, `go.sum`, `go.work` and `vendor/`;
+- build-constraint comments and file-name suffixes;
+- any `.gomodcache` it writes;
+- the names of its tests and subtests;
+- everything its test process prints to standard output.
+It does not control:
+- the runtime's own code, the container images (pinned by digest), the sandbox
+  provider or the vault;
+- the module proxy's responses as the runtime fetches them;
+- the environment variables the runtime starts a check with;
+- code running inside the runtime's own process.
+These are trusted even where a function takes one as an argument.
+
+The invariants at stake:
+
+- An agent may not be judged by an artifact it can write. The tests that judge
+  a change are recorded before the agent builds. A check builds from what the
+  runtime installed and hashed. A weakened, removed or skipped test is reported
+  as a finding, never read as a pass.
+- Fail closed. A missing check, an unsupported stack, a construct the reader
+  cannot follow, or a shrunken suite is a refusal that names its reason. It is
+  never silently degraded to a pass or a warning.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. The conformance entries under
+  `packages/conformance/src/registry/` are those assertions.
+- No agent code runs on the host. Parsing, hashing and reading happen on the
+  host; building, testing and installing happen in containers.
+
+The mechanisms that matter most:
+
+- The host-side reading of Go tests (`packages/adapters/src/go/parse.ts`,
+  `tests.ts`, `discovery.ts`). This covers which files are tests, which build
+  constraints leave a file out, and what counts as an assertion and its
+  subject. It also includes a same-length text repair applied before parsing
+  for two forms the grammar misparses.
+- The environment a Go check is started under, and how the runtime merges it
+  with caller-supplied variables (`go/framework.ts` `environment`,
+  `api/src/verification.ts`). These keep the tree from redirecting the build to
+  a workspace, a vendor directory, another toolchain or the network.
+- The install and its after-the-fact check (`go/install.ts` `written`,
+  `hash1`), and the refusals at detection (`detect.ts`): a `go.work`, a
+  vendored module list, a newer `go` line, a `replace` outside the tree, and a
+  second declared stack.
+- The `go test -json` reporter (`test-report.ts`, `goOutcomes`). It decides
+  which events count as a test's outcome.
+
+The range also carries one change that is not this unit's: commit 02bafb66,
+from another unit. It changes the release code (`scripts/release-tree.ts`,
+`scripts/release-pack.ts`, `.github/workflows/release.yml`,
+`packages/conformance/src/registry/release.ts`) so that the published package
+must carry exactly the workspace's released packages, no more and no fewer.
+Review it under the same question: how would a release ship a package tree
+other than the one the lockfile holds and CI tested, while these checks pass?
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+The ids in the list below (unit ids such as R47 or R88, and the reference to
+api/src files) name other pieces of work or code locations; they carry no
+meaning you need. Absent work listed here is not a defect.
+
+- A second stack, and any test framework for Go that is not `go test`
+  with the standard `testing` package (ginkgo's own runner among them).
+  A library that is handed the test value is read as the assertions
+  deliverable says and is not otherwise known.
+- A dependency audit for Go. Run 17: the pinned scanner reads
+  `go.mod`, exits 0 with advisories found, marks each uncalled, and adds
+  the standard library at a version taken from the `go` line and not from
+  the toolchain that builds. What a Go audit reports is a unit of its own,
+  as Python's was (R47). Until then the nightly audit names a Go lockfile
+  as one it does not audit, and the README says so.
+- A builder that runs the Go tests in its own sandbox. The drivers'
+  images hold no Go toolchain, and one is 240 to 290 MB on disk. As for
+  Python between R29 and R69, `verify` runs the tests and the builder
+  cannot. `init`'s builder role says so for a Go repository.
+- Workspaces (`go.work`) and vendored dependencies: refused by name.
+- cgo, and any build that runs a compiler other than Go's: a check runs
+  with it off.
+- Benchmarks, and fuzzing beyond a fuzz test's seed corpus.
+- Property checks and mutation testing for Go.
+- A drafted behavioral command that starts with `go`
+  (`api/src/declarations.ts:64`). The list stays closed.
+- A coverage check on the line, which no stack has
+  (`api/src/line.ts:1776-1789`).
+- The runner the change cannot reach (R50), for any stack.
+- Hosts a build or a generation step may reach (R88).
+
+THE QUESTION
+
+How would the agent make a Go repository's checks pass without its change doing
+the work? Consider these routes:
+- a test the reader does not see, or sees as present when it is not;
+- an assertion weakened while the reader reports it unchanged;
+- a build that reads modules, a toolchain or source the runtime did not install
+  and hash;
+- an outcome the reporter accepts that no test produced;
+- any refusal above that can be stepped around.
+For the conformance entries, also ask what each can be wrong about, in both
+directions. Which realistic change to the code it tests leaves it passing while
+the property is broken? Which harmless change makes it fail or hang, so that
+weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

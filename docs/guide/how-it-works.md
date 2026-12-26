@@ -17,7 +17,7 @@ Work moves through ten stations, in order:
 | 7 | `review` | Reviewers that never share the author's model family. |
 | 8 | `integrate` | Merge, gated by evidence and integrity. |
 | 9 | `observe` | Post-merge signals. A merged run is watched until its observation window closes. |
-| 10 | `learn` | What the next run should do differently. Not entered yet (R11). |
+| 10 | `learn` | What the next run should do differently. No run enters it: a scheduled job, `learn-proposals`, reads every run and proposes grants to remove and denials to review, and a person applies one by editing the policy (see [What the learning loop proposes](runs.md#what-the-learning-loop-proposes)). |
 
 Four autonomy levels bound how far a run may advance without a person:
 `L0` manual, `L1` supervised, `L2` delegated, `L3` autonomous. The effective

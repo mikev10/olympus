@@ -54,7 +54,7 @@ export * from './host/compose.js';
 export { checkStartup, ENDPOINT_KEY_UNCHECKED, LOCAL_ENDPOINT_KEY_UNCHECKED, HOST_VARIABLES, hostFacts, mergeEnvFile, readHostConfig, type HostFacts, type HostVariable } from './host/config.js';
 export { CODEX_KEY_ACCEPTED_STATUS, CODEX_KEY_PROBE_BODY, CODEX_KEY_PROBE_URL, MODEL_KEY_PROBE_URL, probeCodexKey, probeEndpointKey, probeModelKey, type EndpointKeyCheck, type EndpointKeyProbe, type KeyProbe, type OtherKeyProbes } from './host/key-probe.js';
 export { awaitingKey, readDraft, type DraftRead } from './draft-view.js';
-export { CONFIG_DIRECTORY_NAME, DEFAULT_PORT, githubRepository, HOST_ENV_FILE, INIT_GRAPH, initReport, initSetup, NO_UID_CONTAINER_USER, RUN_FILES_DIRECTORY, SECOND_FAMILY_LINES, SECOND_FAMILY_SEATS, SETUP_DIRECTORY, stackManifest, stackPolicy, type InitOutcome, type InitRefusal, type InitRequest } from './init.js';
+export { COMMIT_IDENTITY_LINES, CONFIG_DIRECTORY_NAME, DEFAULT_PORT, githubRepository, HOST_ENV_FILE, INIT_GRAPH, initReport, initSetup, NO_UID_CONTAINER_USER, RUN_FILES_DIRECTORY, SECOND_FAMILY_LINES, SECOND_FAMILY_SEATS, SETUP_DIRECTORY, stackManifest, stackPolicy, type InitOutcome, type InitRefusal, type InitRequest } from './init.js';
 export type * from './http/wire.js';
 export { NAMES_FILE, SCAN_CONFIG, scanNames, scanTree, SET_ASIDE_SUFFIX, unableToFind, type NameScanOutcome, type ScanOptions, type ScanOutcome } from './scan.js';
 export {
@@ -74,6 +74,7 @@ export {
 export { Intake, utcHour, type DeliveryOutcome, type IntakeOptions, type SecretSource } from './intake.js';
 export { firingTime, lastCovered, missedDates, startSchedules, utcDate, type Scheduler } from './schedule.js';
 export { ADDED_FIGURE_GROUPS, NightlyJobs, SETTLED, flattenFigures, rateDrifts, settledForRates, type NightlyOptions, type NightlyTarget } from './nightly.js';
+export { dismissProposal, latestLearning, learnProposals, listProposals, policySha256, type ProposalSummary, type ProposalsView } from './learning.js';
 export { planOf, recordSignal, walkHistory, type ObserveTarget, type RunPlan, type Walked } from './observe.js';
 export {
   FAILING_CONCLUSIONS, decidingDeploy, decidingRun, isDeployRef, judgePlan, ungrantedEnvironments, type JudgedDeploy, parsePlan, planDraftPath,

@@ -673,8 +673,8 @@ order between them is settled before any of them is picked up.
 | R72 | The Codex driver's tiers, chosen by the benchmark ([#236](https://github.com/mikev10/olympus/issues/236)) | M2 | P13, R7, R14, R26, R70 | — |
 | R73 | Review depth set by policy risk class ([#237](https://github.com/mikev10/olympus/issues/237)) (opens with a contract amendment) | M3 | P3, P14, R14, R31 | `docs/plan/R73-review-depth.md` |
 | R74 | A run can start from a spec a person already approved ([#182](https://github.com/mikev10/olympus/issues/182)) | M3 | R11, R19 | — |
-| R75 | A spec for a UI change carries a mockup ([#191](https://github.com/mikev10/olympus/issues/191)) | M3 | R3, R19 | — |
-| R76 | The line runs behavioral scenarios from the locked manifest ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | P6, P11, R3 | — |
+| R75 | A spec for a UI change carries a mockup ([#191](https://github.com/mikev10/olympus/issues/191)) (opens with a contract amendment) | M3 | R3, R19, R55 | `docs/plan/R75-spec-mockup.md` |
+| R76 | The line runs behavioral scenarios from the locked manifest (opens with a contract amendment) | M3 | P6, P11, R3, R15, R134 | `docs/plan/R76-line-scenarios.md` |
 | R77 | Test runs are deterministic and leave nothing behind ([#253](https://github.com/mikev10/olympus/issues/253), [#259](https://github.com/mikev10/olympus/issues/259), [#260](https://github.com/mikev10/olympus/issues/260)) | M2 | P1, P2, R53 | — |
 | R78 | The registry shards across runners, and the paid suites run side by side ([#268](https://github.com/mikev10/olympus/issues/268), [#267](https://github.com/mikev10/olympus/issues/267)) | M2 | F3, P5, R26, I1a | — |
 | R79 | The sweep keeps what a live owner still holds ([#284](https://github.com/mikev10/olympus/issues/284), [#338](https://github.com/mikev10/olympus/issues/338)) | M2 | R77 | `docs/plan/R79-sweep-owner.md` |
@@ -731,6 +731,8 @@ order between them is settled before any of them is picked up.
 | R130 | One migration put off for its cost is run through the line, against an estimate written first | M2 | R8a, R46b, R129 | — |
 | R131 | A run refused before its item's change is built fails the deterministic tier, with the check named ([#484](https://github.com/mikev10/olympus/issues/484)) | M2 | R7, R15, R25 | — |
 | R132 | An invariant's registry entries run from more than one file, so no share is held to the longest ([#491](https://github.com/mikev10/olympus/issues/491)) | M2 | R78, R108 | — |
+| R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | — |
+| R134 | What a browser observation's `visible` promises ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | R3 | `docs/plan/R134-browser-visible.md` |
 
 ### R1 — Readiness
 
@@ -1257,8 +1259,8 @@ that has drifted is found within a day rather than at audit. The second seats
 a reviewer over the day's findings — refusals, parks, violations, failed
 checks, post-merge outcomes — handed over as typed fields, never raw text (I7).
 The reviewer's family differs from every author family whose work it reviews
-(I6). Its review is recorded as a claim and becomes R11 proposals or `intake`
-candidates, which a human admits. It never changes a run, a grant, or a status
+(I6). Its review is recorded as a claim and becomes `intake`
+candidates, which a human admits; R11's proposals read no reviewer's claim. It never changes a run, a grant, or a status
 (D-A-LC-10).
 
 The third involves no model either. Over the head of the target's default
@@ -1293,7 +1295,7 @@ signature verified, which are kept beside the runs and not under them
 depends on P14, R2, R17, and R22. **R13b**, nightly reviewers, covers the second
 and fourth jobs and depends on R13a and R9. What each delivers, what each leaves
 out, its gate paths, and its conformance are in `docs/plan/R13-nightly.md`.
-Until R11 exists, a reviewer's finding becomes an `intake` candidate and
+R11's loop reads no reviewer's claim, so a reviewer's finding becomes an `intake` candidate and
 nothing else (D-A-NR-05).
 
 ### R14 — Model tier per station and escalation
@@ -4727,6 +4729,22 @@ build is judged against is locked before Build, and no agent can write it.
 
 ### R75 — A spec for a UI change carries a mockup
 
+**Spec:** `docs/plan/R75-spec-mockup.md` (A-R75-01, drafted on 2026-12-23),
+which holds what the code holds, the deliverables, the contract amendments,
+the tests that prove them, the out-of-scope list and the done-when. Read
+against the code as it stood on that date, the spec has a person ask for a
+mockup when they start a run that drafts its spec. The drafter then owes
+one more file, the layout as data in a closed shape, and the runtime draws
+the picture itself, so no markup a model wrote is parsed here or opened by
+a person. The part is a file of the draft: hashed with it, read by the
+spec critic, approved by the hash and locked with the spec. It is no part
+of what a `locked-spec` grant reads, and no check reads it. Five choices
+are the maintainer's, and the spec lists them with a recommendation each:
+what a mockup is made of, who says a run owes one, whether the builder is
+given the approved mockup, whether asking holds the `spec` exit for a
+person, and whether the shipped role and rubric change. The spec adds R55
+to this unit's dependencies, for the draft view it extends.
+
 Issue [#191](https://github.com/mikev10/olympus/issues/191). The spec gate is the last point where a person shapes what
 gets built, and for a UI change it approves layout from text alone.
 
@@ -4735,10 +4753,35 @@ gets built, and for a UI change it approves layout from text alone.
 - The mockup is an illustration for the person at the gate. It is not an
   acceptance criterion and no check reads it.
 
+**Opens with a contract amendment** to the admission record (the spec's
+A-R75-02), and to the context grants if the maintainer confirms the spec's
+third decision as recommended (A-R75-03).
+
 **Why M3:** it belongs with R3, which gives the line a browser to judge a
 UI by.
 
 ### R76 — The line runs behavioral scenarios from the locked manifest
+
+**Spec:** `docs/plan/R76-line-scenarios.md` (A-R76-01, drafted on 2026-12-24),
+which holds what the code holds, the deliverables, the contract amendments,
+the tests that prove them, the out-of-scope list and the done-when. Read
+against the code as it stood on that date, the spec has a `behavioral`
+check carry a scenario of one of the three kinds or a command, never both.
+Admission reads the scenario with its kind's own reader and builds the
+base's adapter set with the host's sandbox provider, so a kind that
+provider cannot observe is refused there. At the base run and at `verify`
+the scenario is handed to its kind's adapter in the sandbox every check
+gets, and the adapter's result is the check's. A file the scenario starts
+that is not the product is admitted with the acceptance tests and mounted
+read-only from the locked bytes, beside the tree and not in it. The base
+rule reads a scenario's expectation where it reads a command's exit code.
+The spec adds R15, whose base run a declared scenario joins, to this
+unit's dependencies, and R134. The spec listed three choices for the
+maintainer, each confirmed as recommended on 2026-12-24 (A-R76-04): what a
+browser observation's `visible` promises (#252), which moved with its
+deliverable to R134; that a scenario that observed nothing on the base has
+not failed there; and that a file a scenario's vector names raises the
+`integrate` exit as a pinned command's does.
 
 Found while R3's spec was written (D-A-BR-07). P8, P11, and R3 each ship a
 behavioral adapter proved in isolation, and no real run uses one: the line
@@ -4750,6 +4793,8 @@ to I1, and I1 did not take it.
 
 - **Contract amendment first.** A `behavioral` check can carry a scenario and
   its kind in place of a command. The scenario is locked with the manifest.
+  This is the spec's A-R76-02, to the check's type. The change to the
+  browser observation is R134's (A-R134-01).
 - The line builds the adapter set with its sandbox provider, hands each
   scenario to the adapter of its kind in a fresh sandbox, and records the
   adapter's result. A kind the set does not carry refuses the run at
@@ -4758,13 +4803,9 @@ to I1, and I1 did not take it.
   reach the sandbox from the Vault and never from the tree the agent wrote.
 - It pays the assertion D-P11-07 left owed: two scenarios never share a
   handle.
-- Before the line relies on a browser observation's `visible`, the unit
-  decides what it promises ([#252](https://github.com/mikev10/olympus/issues/252), D-R3-16). Today it is true for an
-  element that is clipped away, covered by another, or off screen, so a
-  page can serve the expected text where nobody can see it. Fixtures hold
-  clipped, covered, and off-screen content to the meaning chosen, and a
-  change to what `visible` means in `BrowseObservation` rides the unit's
-  contract amendment.
+- What a browser observation's `visible` promises ([#252](https://github.com/mikev10/olympus/issues/252), D-R3-16)
+  was this unit's to decide. R134 owns it since 2026-12-24 (A-R76-04), and
+  this unit depends on R134.
 
 **Why M3:** until it lands, `behavioral:cli`, `behavioral:http`, and
 `behavioral:browser` are unavailable on every real run, which is one of the
@@ -4974,8 +5015,9 @@ verified against the code then.
 
 **Folded into an existing unit:**
 - [#252](https://github.com/mikev10/olympus/issues/252) (a browser observation reads a clipped or covered element as
-  visible) joins R76, which is the first unit where the line relies on
-  `visible`. R3 recorded that R76 owns it (D-R3-16).
+  visible) joined R76, which is the first unit where the line relies on
+  `visible`. R3 recorded that R76 owns it (D-R3-16). R134 owns it since
+  2026-12-24 (A-R76-04), and R76 depends on R134.
 
 **New units:** R80 ([#294](https://github.com/mikev10/olympus/issues/294), [#297](https://github.com/mikev10/olympus/issues/297)) and R81 ([#298](https://github.com/mikev10/olympus/issues/298), [#299](https://github.com/mikev10/olympus/issues/299)).
 
@@ -5258,9 +5300,11 @@ table says so.
    R128 (a change that plants a file an agent or an editor runs on opening
    the repository is not pointed out to the person who approves it; added on
    2026-12-21, D-A-BL-35). R128 was to merge before `5.0.0`'s version pull
-   request; `5.0.0` was published without it on 2026-12-22. It is now the
-   next unit merged, and `5.0.1` is published from `v2` once it is, by the
-   same workflow and in a version pull request of its own (D-A-BL-37).
+   request; `5.0.0` was published without it on 2026-12-22, and it merged
+   the next day. `5.0.1` was made to carry it (D-A-BL-37) and was never
+   tagged: the next version is `5.1.0`, which carries R128, R92 and R51
+   (D-A-BL-38). It is published by the same workflow once the maintainer
+   has used it on a real repository (D-A-PB-02).
 
 **R84 is the next unit started** (set on 2026-12-06, D-A-BL-09). R45
 merged on 2026-12-06 and installs workspaces with pnpm 10; this repository's
@@ -5282,6 +5326,12 @@ arm's held-out results. R70 stays in the list after the publish, which
 orders and does not hold back: it can start whenever the maintainer sets
 its cap.
 
+**R88 is taken after R133, before the other units after the publish** (set
+on 2026-12-24, D-A-BL-38; R133 is built next, D-A-BL-39). The first
+repository the maintainer chose to use the published product on is a
+Next.js application with Prisma and Google Fonts, and the line refused it
+at L0 until the repository itself was changed. R88's dependencies are done. It holds back neither `5.1.0` nor any other unit.
+
 **After the publish:** R61 (one repository map per base commit: a cost
 saving, measured by R59's report), R70 and R71 (the benchmark's critic arm,
 and a result bound to its run: maintainer tooling, on no operator's path),
@@ -5292,7 +5342,8 @@ merged), R81 (the registry's reports: this repository's own CI, on no
 operator's path; added on 2026-11-28, D-A-BL-01), R86 (the paid benchmark
 run: this repository's own CI, started only by the maintainer's label; added
 on 2026-12-06, D-A-BL-11), R88 (hosts a build may reach: the scan names the
-refused host today, and the grant is new; added on 2026-12-07, D-A-BL-16),
+refused host today, and the grant is new; added on 2026-12-07, D-A-BL-16,
+and taken after R133 since D-A-BL-38),
 R89 (a file where a dependency tree belongs: it fails closed today; added
 on 2026-12-07, D-A-BL-16), R92 (the identity the runtime's commits carry: a
 preview host's convenience, with a workaround in the README; added on
@@ -5358,6 +5409,10 @@ entries in more than one file, so the longest share is not as long as I5)
 join the M2 units after the publish: each is this repository's own CI, on
 no operator's path, and neither changes anything a run does; both added on
 2026-12-22 (D-A-BL-36).
+R133 (skills a person's own assistant session drives the CLI with, and the
+command that installs them) is built next: it changes nothing a run does,
+and it is what lets a person use the published package from the session
+they work in; added on 2026-12-24 (D-A-BL-39).
 Two open bugs that are not units come after the publish too: #424 (the
 weekly cap on paid runs is held by `/merge-unit`'s text alone, a tooling
 change) and #218 (the nightly review seat's record names no harness image,
@@ -5742,7 +5797,15 @@ the browser); a default list of well-known hosts.
 **Why M2, and after the publish:** since R43 the report says which host
 was refused, so an operator sees a true L0 with its reason. Letting a
 repository's own code reach the network is a new grant with its own risks,
-and it is not hurried in before the publish.
+and it is not hurried in before the publish. It is taken after R133
+(D-A-BL-38).
+
+**Seen on a real repository** (2026-12-24, D-A-BL-38), for the start to
+check on its fixture: with the fonts made local, a build script that ran
+`prisma generate` still failed, because Prisma 7 asks `binaries.prisma.sh`
+for its schema engine even to generate a client. It passed offline once
+`PRISMA_SCHEMA_ENGINE_BINARY` named an existing file. So one way to run a
+generation step needs no grant, and the fonts do.
 
 ### R89 — The install refuses a file where a dependency tree belongs
 
@@ -5911,6 +5974,18 @@ it is taken from that branch, read again against `integrate.ts` as this
 unit leaves it, and held by its tests. #408's second point, whether a
 run is told before `integrate` that its change touches a workflow file, is
 still the maintainer's to decide and is not in this unit.
+
+**Done when:** with the host's two commit-identity variables set, both
+commits `integrate` makes carry them as author and committer, and with
+neither set they carry `Factory runtime <runtime@factory.invalid>`; half
+the pair, a blank or unwritable name, and an address that is not one are
+refused at start-up in the one list and by the integrator's constructor;
+the record `integrate` returns and both commit messages are the same with
+and without an identity, but for the commit ids; `init` writes the pair
+commented out, and `.env.example` and the README list it; #408's refusal
+holds under its tests; deleting any of these checks fails an assertion;
+and `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm conformance` pass
+(D-R92-01).
 
 ### The backlog after R44b: what its review asked that it could not answer
 
@@ -8375,3 +8450,173 @@ the record says why it is not; the comment above the shares in `ci.yml`
 says how the files are shared out, and `CONTRIBUTING.md`'s count of the
 runners is true; every package change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test`,
 `pnpm conformance` and `pnpm test:tooling` pass.
+
+Placed on 2026-12-24 by an amendment the maintainer asked for (D-A-BL-39).
+A person using the published package keeps one terminal on the host and a
+second for `olympus-ai`, beside the coding assistant they work in. The
+commands stay as they are. This unit lets the person drive them from that
+assistant's session.
+
+**New unit:** R133.
+
+### R133 — Skills a person's own assistant session drives the CLI with
+
+Olympus 5 is used through two executables: `factory-host`, which a person
+starts and which holds the model key and the git token, and `olympus-ai`,
+which sends each command to it. A person who works in Claude Code or Codex
+switches to a terminal for every command and reads the answer there.
+
+The Agent Skills format is one directory with a `SKILL.md`. Claude Code
+reads skills from `.claude/skills`, and the format names `.agents/skills`
+for other tools. So one set of files can serve more than one assistant.
+
+These skills run in the person's own session, outside any run. They are
+never a seat's instructions: a run still loads no skill and no instruction
+file from the repository (R20, R23), and a change to such a file in the
+repository still waits for a person (R128).
+
+What the unit delivers:
+
+- **`olympus-ai skills install`.** It writes the skills the package ships
+  to the person's home directory, in the place each supported assistant
+  reads, and to no repository. It refuses to overwrite a skill it did not
+  write, names what it wrote, and a second run with the same version
+  changes nothing. The skills are files in the published package, so they
+  carry its version.
+- **`init --skills`.** Setup takes the flag and installs the skills in
+  the same command, so a person's first command does both. Without the
+  flag `init` installs none, and names `olympus-ai skills install` among
+  the next commands it prints. Nothing is installed by an npm install
+  script.
+- **Skills older than the package are named.** After an upgrade the skills
+  in the home directory are the old version's. A command that finds them
+  so says it on stderr, with the command that refreshes them, and goes on.
+- **One command a person types.** `olympus-ai init` and `olympus-ai host`
+  start the `factory-host` program with the arguments given, and return
+  its exit code. They are a way to start it and hold none of it: the CLI
+  still imports types from the API and no code, and starts the host as a
+  process of its own. `factory-host` stays, for a container, a service
+  or a script, and the guides name both, `olympus-ai` first.
+- **Four skills, each a use of the commands that exist:**
+  1. *Set up.* Runs `olympus-ai init` and `readiness --manifest`, and
+     reads back the ceiling and what holds the repository under it.
+  2. *Start a run.* Takes the person's intent, runs `create`, and shows
+     the worst-case cost `create` prints. It sends `--approve-cost` only
+     after the person has answered yes to that figure.
+  3. *What waits on me.* Shows each run stopped at a gate the policy holds
+     for a person, and with `draft` exactly what the gate asks them to
+     approve. It sends `approve` or `reject` only after the person has
+     answered, for that run, that gate and that draft hash.
+  4. *Why it stopped.* Reads `status`, `report` and `events` for a run
+     that was refused, parked or failed, and says what the runtime
+     recorded, quoting it.
+- **A skill never approves by its own judgment, and never reports a
+  verdict of its own.** Every statement about a run's state is the CLI's
+  output or a quotation of it. This is the spine's rule that the runtime
+  derives status and a model never reports it, applied to the person's
+  own assistant: the assistant is a reader of the record, not a source.
+- **The host is the person's to start.** Each skill first checks that the
+  host answers. Where it does not, the skill prints the command that
+  starts it and stops. No skill starts the host, reads `host.env`'s
+  secrets into the session, or asks for a key.
+- **Subagents read, and nothing more.** A skill may hand a long read to a
+  subagent: following `events`, or reading a failed run's report. Only the
+  main session sends `create`, `approve`, `reject` or `cancel`.
+- **What the CLI must print for a skill to read it.** Today only
+  `readiness` has `--json`, and no command lists runs. The unit adds what
+  the four skills need and no more: a way to list the runs waiting at a
+  person's gate, and output the skills can read without parsing prose.
+  Each addition goes in the command table, so it is documented where it
+  is accepted.
+- **Tested in Claude Code and in Codex.** For each of the two, an
+  assertion drives the real CLI in the pinned image with the skills
+  installed, and shows that the assistant lists them and that a skill
+  reaches the command it names. Other assistants that read the shared
+  location get the same files, and the guide says they are not tested.
+- **The guide.** `docs/guide/getting-started.md` and `docs/guide/runs.md`
+  say how to install the skills and what each does, beside the commands,
+  which stay the first thing documented.
+
+**Out of scope:** any skill, agent or instruction a run's own seats load;
+a skill that approves by rule or without the person's answer; starting the
+host, or installing it as a service; removing `factory-host`, or moving
+any of the host into the CLI; installing anything from an npm install
+script; installing skills when `init` was not given the flag; a plugin or
+marketplace listing;
+skills written into a repository; assistants beyond Claude Code and Codex;
+a skill for every command; and task templates or role packs, which are
+R16's and R127's.
+
+**Depends on:** R35, whose command table the new output is added to;
+R46a, which made the one package the skills ship in; R23 and R128, which
+keep a repository's skills out of a run and hold a change to them for a
+person; and R26, whose pinned Codex image the second assertion uses.
+
+**Why M2, and next:** it changes nothing a run does. It is the distance
+between a published package and one a person uses from where they work,
+and the maintainer asked for it to be built next, on 2026-12-24.
+
+**Checked first, before anything is built:** where Codex reads a person's
+own skills from, by running the pinned CLI, since `.agents/skills` in the
+home directory is the format's word and not yet this repository's
+observation; whether an approval sent from an assistant's session can be
+told apart in the record from one a person typed, and if it cannot,
+whether the record should say which, as a question for the maintainer
+before the third skill is written; that listing runs needs no route
+the API does not already authorise for the token `host.env` holds; how
+`olympus-ai` finds the `factory-host` program of its own install on each
+supported system, native Windows included, without a shell; and every
+place that spells `factory-host`, 51 files on `v2` at f53e3da0 by a
+search, so each is kept, or changed with its test.
+
+**Done when:** `olympus-ai skills install` writes the four skills to a
+scratch home directory, refuses a skill it did not write, and changes
+nothing on a second run; `init --skills` writes them and `init` without
+the flag writes none and prints the command; with skills of another
+version installed a command names them on stderr and still runs;
+`olympus-ai init` writes what `factory-host init` writes, byte for byte,
+and `olympus-ai host` serves the API, both from the packed install on
+Linux and on native Windows; an entry fails when the CLI imports code
+from the API; the published package's file list holds the skills,
+checked by the packed-install entry; with the host down each skill prints
+the start command and sends nothing; the second skill sends no
+`--approve-cost`, and the third no `approve`, in a session where the
+person has not answered, each shown by an assertion that fails when the
+question is removed from the skill; the two assistants' assertions pass
+under the paid label and each fails when the skills are not installed; a
+subagent the skills start holds no tool that sends a command, by the
+skill's own text and an assertion that reads it; the guides name the
+command and the four skills; every package change has a changeset; and
+`pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm conformance` and
+`pnpm test:tooling` pass.
+
+### R134 — What a browser observation's `visible` promises
+
+**Spec:** `docs/plan/R134-browser-visible.md`, split from R76's spec by
+the maintainer on 2026-12-24 (A-R76-04, `docs/decisions/R76.md`), so R76
+is one change and not two.
+
+Today `visible` means "rendered, with an area", and is true for an element
+that is clipped away, covered by another, or off screen, so a page can
+serve the expected text where nobody can see it
+([#252](https://github.com/mikev10/olympus/issues/252), D-R3-16).
+
+- **Contract amendment first** (A-R134-01): `BrowseObservation`'s observed
+  arm redefines `visible` and gains `hidden`. Each is true only where the
+  browser itself reports it. An element that is neither fails an
+  expectation either way, and the mismatch names the test not passed.
+- The browser adapter's comparison holds an expectation of
+  `visible: true`, and the one `text` and `value` imply, on `visible`,
+  and an expectation of `visible: false` on `hidden`.
+- Fixtures hold each row of the spec's table to that meaning, in the
+  pinned browser image.
+
+**Out of scope:** running a scenario on the line (R76); screenshots; a
+change to steps.
+
+**Depends on:** R3. **Blocks:** R76.
+
+**Done when:** the spec's done-when holds, and #252 is closed by the
+unit's pull request.
+
+**Why M3:** R76, which it blocks, is M3.

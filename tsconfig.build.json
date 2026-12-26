@@ -11,6 +11,7 @@
       "@olympus-ai/sandbox": ["./packages/sandbox/dist/index.d.ts"],
       "@olympus-ai/vault": ["./packages/vault/dist/index.d.ts"],
       "@olympus-ai/integrity": ["./packages/integrity/dist/index.d.ts"],
+      "@olympus-ai/learning": ["./packages/learning/dist/index.d.ts"],
       "@olympus-ai/adapters": ["./packages/adapters/dist/index.d.ts"],
       "@olympus-ai/readiness": ["./packages/readiness/dist/index.d.ts"],
       "@olympus-ai/compiler": ["./packages/compiler/dist/index.d.ts"],

@@ -10,6 +10,7 @@
       "@olympus-ai/core": ["../core/src/index.ts"],
       "@olympus-ai/vault": ["../vault/src/index.ts"],
       "@olympus-ai/integrity": ["../integrity/src/index.ts"],
+      "@olympus-ai/learning": ["../learning/src/index.ts"],
       "@olympus-ai/sandbox": ["../sandbox/src/index.ts"],
       "@olympus-ai/triggers": ["../triggers/src/index.ts"],
       "@olympus-ai/adapters": ["../adapters/src/index.ts"],

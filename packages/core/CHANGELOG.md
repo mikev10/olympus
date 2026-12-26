@@ -1,5 +1,11 @@
 # @olympus-ai/core
 
+## 5.1.0
+
+### Patch Changes
+
+- @olympus-ai/sandbox@5.1.0
+
 ## 5.0.1
 
 ### Patch Changes

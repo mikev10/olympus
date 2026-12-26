@@ -8,7 +8,8 @@
  * fails without one, for the reason `local-sandbox.ts` gives.
  */
 import { execFile } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { AutonomyLevel, Policy, RoleId, StationId } from '@olympus-ai/core';
@@ -16,6 +17,7 @@ import type { ProbeEvidence, ProbeId, ProbeOutcome, ProbeResult, ReadinessCeilin
 import type { SandboxProvider } from '@olympus-ai/sandbox';
 import { compileError, runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
+import { workspaceRoot } from '../kit/workspace.js';
 import { withProvider } from './local-sandbox.js';
 import { BUILD_CAP, GRANTED_ROLE, ROLE_CEILING, grantingDocument } from './policy.js';
 
@@ -210,7 +212,7 @@ export async function scanOptions(provider: SandboxProvider, checkout: string): 
 export const UNSUPPORTED_STACK_REFUSES: LocalAssertion = runtime({
   id: 'I5.unsupported-stack-refuses',
   title:
-    'a repository that builds clean but declares no supported test framework derives L0 held by testing.adapter, whose detail names the missing adapter, and enumeration is never reported supported over an empty suite (needs Docker)',
+    'a repository that builds clean but declares no supported test framework derives L0 held by testing.adapter, whose detail names the missing adapter, and enumeration is never reported supported over an empty suite; a Go module beside a vitest or a pytest declaration gets no test adapter, refused naming both (R51) (needs Docker)',
   run: async () => {
     const { scan } = await readiness();
     await withProvider('conformance-readiness-', async (provider, dirs) => {
@@ -241,6 +243,28 @@ export const UNSUPPORTED_STACK_REFUSES: LocalAssertion = runtime({
         throw new Error('I5: an unsupported stack reported its suite enumeration supported');
       }
     });
+    // A Go module beside another stack's declaration is two stacks, refused as two are, naming both (R51).
+    const { buildAdapterSet } = await import('@olympus-ai/adapters');
+    const goTest = 'package hello\n\nimport "testing"\n\nfunc TestA(t *testing.T) {\n\tif 1 != 1 {\n\t\tt.Fatal("no")\n\t}\n}\n';
+    for (const [other, files] of [
+      ['vitest', { 'package.json': JSON.stringify({ name: 'fixture', devDependencies: { vitest: '^4.1.0' } }) }],
+      // The Python fixture's own manifest and lockfile: pytest is a stack only where a lockfile pins it.
+      ['pytest', {
+        'pyproject.toml': await readFile(join(workspaceRoot(), 'packages', 'conformance', 'fixtures', 'python-hello', 'pyproject.toml'), 'utf8'),
+        'uv.lock': await readFile(join(workspaceRoot(), 'packages', 'conformance', 'fixtures', 'python-hello', 'uv.lock'), 'utf8'),
+        'tests/test_a.py': 'def test_a():\n    assert True\n',
+      }],
+    ] as const) {
+      const root = await mkdtemp(join(tmpdir(), 'conformance-r51-two-'));
+      try {
+        await writeFiles(root, { 'go.mod': 'module example.com/hello\n\ngo 1.24\n', 'hello/hello_test.go': goTest, ...files });
+        const set = await buildAdapterSet(root, { provider: null, coverage: null });
+        const why = set.reasons.get('test') ?? '';
+        if (set.test !== null || !why.includes('gotest@') || !why.includes(other)) throw new Error(`I5: a Go module beside ${other} was answered ${set.test?.stack ?? why}, not refused naming both`);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }
   },
 });
 

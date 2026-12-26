@@ -26,6 +26,8 @@ import { R45_I3 } from './workspace-install.js';
 import { R43_I3 } from './readiness-install.js';
 import { R57_I3 } from './builder-run.js';
 import { R29_I3, R69_I3 } from './stacks.js';
+import { R51_I3 } from './go.js';
+import { R51_GO_DOCKER_I3 } from './go-docker.js';
 import { R20_I3 } from './roles.js';
 import { R23_I3 } from './workspace-instructions.js';
 import { R60_ASSERTIONS } from './derived-drafts.js';
@@ -40,6 +42,7 @@ import { R24_I3 } from './repo-instructions.js';
 import { R3_ASSERTIONS } from './browser.js';
 import { R47_I3 } from './scanning.js';
 import { R84_I3 } from './pnpm-install.js';
+import { R11_I3 } from './learning.js';
 
 /** The entry for `path`, or a failure naming what the manifest holds instead. */
 function entryFor(entries: readonly LockEntry[], path: string): LockEntry {
@@ -274,6 +277,8 @@ export const I3: InvariantEntry = {
     DEPENDENCY_TREES_ARE_THE_BASES,
     // R29: every supported stack's tamper, coverage, and install controls, and a Python run to integrate.
     ...R29_I3,
+    ...R51_I3,
+    ...R51_GO_DOCKER_I3,
     ...R69_I3,
     // R34: every check runs over the runtime's install of the verified tree's lockfile.
     ...R34_I3,
@@ -288,6 +293,7 @@ export const I3: InvariantEntry = {
     ...R47_I3,
     // R84: pnpm 12's install runs no code and reads no setting from the tree, and installs this repository.
     ...R84_I3,
+    ...R11_I3,
   ],
   pending: [
     pending({
