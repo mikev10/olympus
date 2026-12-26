@@ -47,6 +47,18 @@ async function seat(id: string, family: string, perTier: Partial<Record<ModelTie
   });
 }
 
+/** A seat that resolves `family` and reports another: the line refuses it where it runs, which stops a run between two seats. */
+async function stoppingSeat(id: string, family: string): Promise<ObservedDriver> {
+  const inner = await seat(id, family);
+  const run = inner.runTask.bind(inner);
+  return Object.assign(inner, {
+    runTask: async (req: TaskRequest): Promise<TaskResult> => {
+      const result = await run(req);
+      return { ...result, model: { ...result.model, family: 'stub' as ModelFamily } };
+    },
+  });
+}
+
 /** The hello policy with a reviewer at `standard`, a panel of two seats reviewing one by default, and `overrides`. */
 async function depthPolicy(overrides: Partial<PolicyDocument> = {}, cells: Parameters<typeof linePolicy>[0] = {}): Promise<Policy> {
   return linePolicy(cells, {
@@ -259,7 +271,7 @@ export const RISK_CLASS_CANNOT_LOWER_A_REVIEW: LocalAssertion = runtime({
 export const RISK_CLASS_HOST_CANNOT_FILL_REFUSED: LocalAssertion = runtime({
   id: 'I5.risk-class-the-host-cannot-fill-is-refused-at-admission',
   title:
-    "a class whose tier a panel seat's driver resolves to a model of another family, one whose tier makes two seats one reviewer, and one whose tier the one reviewer's driver cannot resolve, are each refused at admission naming the class, with no model called; a class whose tier every seat fills is admitted (R73)",
+    "a class whose tier a panel seat's driver resolves to a model of another family, one whose tier makes two seats one reviewer, and one whose tier the one reviewer's driver cannot resolve, are each refused at admission naming the class, with no model called; a resume that seats, at a class's tier, the reviewer that filled another seat before the stop is refused; a class whose tier every seat fills is admitted (R73)",
   run: async () => {
     const deep = await depthPolicy({ riskClasses: { payments: { ...PAYMENTS, paths: [...PAYMENTS.paths] } } });
     const cases: Array<[string, () => Promise<ObservedDriver[]>, Policy]> = [
@@ -287,6 +299,23 @@ export const RISK_CLASS_HOST_CANNOT_FILL_REFUSED: LocalAssertion = runtime({
         if (drivers.some((d) => d.requests.length > 0)) throw new Error(`I5: a class refused at admission (${name}) called a review seat`);
       }, { seats: drivers });
     }
+    // Across a stop: seat one ran raised to the class's tier, and the resume names that reviewer for seat two and another for
+    // seat one. At the starting tier the two are different models; at the tier seat two would run at they are one (gemini-1).
+    await withLine('r73-i5-resume-ran-', async (rig) => {
+      const { resumeRun, startRun } = await api();
+      const one = await seat('seat-one@1', 'other-family');
+      const components = await rig.components({ reviewer: one, panel: [await stoppingSeat('seat-two@1', 'other-family')] });
+      const policy = await depthPolicy({ reviewPanel: { families: ['other-family', 'other-family'] as ModelFamily[], seats: 1 }, riskClasses: { payments: { ...PAYMENTS, paths: [...PAYMENTS.paths] } } });
+      await startRun(await rig.request(components, { policy }));
+      const before = await rig.state();
+      const ran = before.reviews.find((r) => r.task === HELLO_REVIEW);
+      if (ran?.reviewer.model.model !== 'seat-one@1-deep' || before.tasks[SEAT_TWO] === 'passed') throw new Error(`I5 resume control: the run did not stop with seat one run at deep and seat two not: ${JSON.stringify([ran, before.tasks])}`);
+      const outcome = await resumeRun({ runId: rig.runId, components: await rig.components({ reviewer: await seat('seat-other@1', 'other-family'), panel: [one] }) });
+      if (outcome.ok || outcome.reason !== 'policy-refused' || outcome.refusal.reason !== 'capability-missing' || !outcome.refusal.detail.includes('before the stop')) {
+        throw new Error(`I5: a resume seating, at the class's tier, the reviewer that filled seat one before the stop was ${outcome.ok ? 'completed' : JSON.stringify(outcome)}`);
+      }
+      if (one.requests.some((r) => r.taskId === SEAT_TWO)) throw new Error("I5: seat one's reviewer was called for seat two");
+    });
     // The control: every seat fills the class's tier, and the run is admitted.
     await depthRun('r73-i5-filled-', deep, ({ outcome }) => {
       if (!outcome.ok && outcome.reason === 'policy-refused') throw new Error(`I5 control: a class every seat fills was refused: ${JSON.stringify(outcome)}`);

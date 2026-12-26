@@ -110,17 +110,15 @@ export function panelRefusal(
     if (at === null || at.seat > panel.families.length) continue;
     const was = JSON.stringify([done.reviewer.driver, done.reviewer.model.provider, done.reviewer.model.family, done.reviewer.model.model, done.reviewer.model.version]);
     for (const role of reviewRoles) {
-      const resolved = engine.resolveCapabilities(role, 'review', policy);
-      // Resolved above for every role the run seats at review.
-      if (!resolved.ok) throw new Error(`panel: role ${role} has no scope at review: ${resolved.detail}`);
-      const tier = tierFor(resolved.scope, 'review', { iterations: 0, retries: 0, starts: 0, conflicts: [] });
+      // At the starting tier and at each tier a class can raise a seat to, as above: the seat that ran may have run raised (R73, gemini-1).
+      const tiers = [startingTier(policy, role), ...raisedTiers(policy, role).map((raised) => raised.tier)];
       for (let seat = 1; seat <= panel.families.length; seat += 1) {
         const task = seat === 1 ? at.review : panelSeatId(at.review, seat);
         if (seat === at.seat || ran.some((r) => r.kind === 'review' && r.task === task)) continue;
         const driver = panelDriver(components, seat);
         if (driver === undefined) continue;
-        const model = driver.resolveModel(tier);
-        if (JSON.stringify([driver.provenanceId(), model.provider, model.family, model.model, model.version]) === was) {
+        const model = tiers.map((tier) => driver.resolveModel(tier)).find((m) => JSON.stringify([driver.provenanceId(), m.provider, m.family, m.model, m.version]) === was);
+        if (model !== undefined) {
           return refused(role, `review panel seats ${String(Math.min(at.seat, seat))} and ${String(Math.max(at.seat, seat))} are one reviewer: seat ${String(at.seat)} of ${at.review} ran on ${driver.id} at ${model.model} before the stop, and the host names that reviewer for seat ${String(seat)}; a panel's seats are distinct reviewers`);
         }
       }
