@@ -1,3 +1,19 @@
+# External review of R46b, codex, 2026-12-24
+
+The external review of R46b (the first v2 publish): the retry window of the published drive, its test, and two changes that rode in the range (the review bundle generator's changelog exclusion and the 5.0.1 version bump). Triaged in `2026-12-24-R46b-first-v2-publish-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-astra. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`. This is the third Codex run on this bundle: the first two failed on the ChatGPT account's usage limit (`.attempt-1`, `.attempt-2`).
+- **Cross-family agreement:** codex-1 with gemini-1, codex-2 with gemini-2, codex-3 with gemini-3; codex-4 alone.
+- **Date:** 2026-12-26 (bundle of 2026-12-24)
+- **Bundle:** `2026-12-24-R46b-first-v2-publish-review-bundle.txt`, SHA-256 `0279dfb9d6769909ab9ed939f0f80c7df3a4b218feebadde889a14120056372f`, base `958a5e2a` (`reviewed/R128`), head `c6dffc31` (unit/r46b with v2 merged in). New files in full and modified files as function-context diffs, except `.claude/skills/review-request/SKILL.md`, which went in whole (D-R46b-08); `docs/decisions/`, `docs/reviews/`, `docs/plan/`, `pnpm-lock.yaml` and `CHANGELOG.md` files excluded. Prompt: `2026-12-24-R46b-first-v2-publish-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said none of either, and that local file access was blocked. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3, 6 and 7 answered; items 4 and 5 answered briefly in prose (no escape hatch found; no configuration finding).
+- **Citations:** line numbers are positions in the bundle's new side, treated as hints.
+
+---
+
 Prior context: none. External lookups: none. I reviewed the inline bundle; local file access was blocked, so I did not independently verify its SHA-256.
 
 BASE: reviewed/R128  

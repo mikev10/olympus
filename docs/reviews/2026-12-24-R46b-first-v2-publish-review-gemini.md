@@ -1,3 +1,19 @@
+# External review of R46b, gemini, 2026-12-24
+
+The external review of R46b (the first v2 publish): the retry window of the published drive, its test, and two changes that rode in the range (the review bundle generator's changelog exclusion and the 5.0.1 version bump). Triaged in `2026-12-24-R46b-first-v2-publish-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition; the pre-run listing is the manifest's `cleanRoom`. `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, not a name Google's API service reported. Nothing was billed.
+- **Cross-family agreement:** gemini-1 with codex-1, gemini-2 with codex-2, gemini-3 with codex-3; gemini-4, gemini-5, gemini-6, gemini-7 alone.
+- **Date:** 2026-12-24
+- **Bundle:** `2026-12-24-R46b-first-v2-publish-review-bundle.txt`, SHA-256 `0279dfb9d6769909ab9ed939f0f80c7df3a4b218feebadde889a14120056372f`, base `958a5e2a` (`reviewed/R128`), head `c6dffc31` (unit/r46b with v2 merged in). New files in full and modified files as function-context diffs, except `.claude/skills/review-request/SKILL.md`, which went in whole (D-R46b-08); `docs/decisions/`, `docs/reviews/`, `docs/plan/`, `pnpm-lock.yaml` and `CHANGELOG.md` files excluded. Prompt: `2026-12-24-R46b-first-v2-publish-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said none of either. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3, 4, 6 and 7 answered; item 5 not addressed under its own heading.
+- **Citations:** line numbers are positions in the bundle's new side, treated as hints.
+
+---
+
 reviewed/R128
 c6dffc31
 packages/vault/package.json
