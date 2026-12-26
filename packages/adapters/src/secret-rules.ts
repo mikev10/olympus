@@ -65,6 +65,10 @@ export interface SecretRule {
  * so a GitHub token stays one finding under `github-pat` (D-R118-01). A
  * conformance assertion reads the default rule out of the pinned image and
  * fails when a field here differs, so this moves with `SECRET_SCAN_IMAGE`.
+ * The stopwords leave out the two of the image's that are Greek names,
+ * which no code may hold (I10): a value holding one is reported here where
+ * the default rule would skip it, so the copy reports more, never less
+ * (D-R118-04).
  */
 export const GENERIC_SECRET_RULE: SecretRule = Object.freeze({
   id: 'generic-api-key-any-name',
@@ -86,7 +90,7 @@ export const GENERIC_SECRET_RULE: SecretRule = Object.freeze({
     'bookmark', 'boost', 'boot', 'bootstrap', 'bosh', 'bot-', 'bot.', 'bot_', 'bower', 'box-', 'box.', 'box_', 'boxen', 'bracket', 'branch',
     'bridge', 'browser', 'brunch', 'buffer', 'bug-', 'bug.', 'bug_', 'build', 'builder', 'building', 'buildout', 'buildpack', 'built',
     'bundle', 'busines', 'but-', 'but.', 'but_', 'button', 'cache', 'caching', 'cakephp', 'calendar', 'call', 'camera', 'campfire', 'can-',
-    'can.', 'can_', 'canva', 'captcha', 'capture', 'card', 'carousel', 'case', 'cassandra', 'cat-', 'cat.', 'cat_', 'category', 'center',
+    'can.', 'can_', 'canva', 'captcha', 'capture', 'card', 'carousel', 'case', 'cat-', 'cat.', 'cat_', 'category', 'center',
     'cento', 'challenge', 'change', 'changelog', 'channel', 'chart', 'chat', 'cheat', 'check', 'checker', 'chef', 'ches', 'chinese', 'chosen',
     'chrome', 'ckeditor', 'clas', 'classe', 'classic', 'clean', 'cli-', 'cli.', 'cli_', 'client', 'client', 'clojure', 'clone', 'closure',
     'cloud', 'club', 'cluster', 'cms-', 'cms_', 'coco', 'code', 'coding', 'coffee', 'color', 'combination', 'combo', 'command', 'commander',
@@ -108,7 +112,7 @@ export const GENERIC_SECRET_RULE: SecretRule = Object.freeze({
     'find', 'finder', 'firefox', 'firmware', 'first', 'fish', 'fix-', 'fix_', 'flash', 'flask', 'flat', 'flex', 'flexible', 'flickr', 'flow',
     'fluent', 'fluentd', 'fluid', 'folder', 'font', 'force', 'foreman', 'fork', 'form', 'format', 'formatter', 'forum', 'foundry', 'framework',
     'free', 'friend', 'friendly', 'front-end', 'frontend', 'ftp-', 'ftp.', 'ftp_', 'fuel', 'full', 'fun-', 'fun.', 'fun_', 'func', 'future',
-    'gaia', 'gallery', 'game', 'gateway', 'gem-', 'gem.', 'gem_', 'gen-', 'gen.', 'gen_', 'general', 'generator', 'generic', 'genetic', 'get-',
+    'gallery', 'game', 'gateway', 'gem-', 'gem.', 'gem_', 'gen-', 'gen.', 'gen_', 'general', 'generator', 'generic', 'genetic', 'get-',
     'get.', 'get_', 'getenv', 'getting', 'ghost', 'gist', 'git-', 'git.', 'git_', 'github', 'gitignore', 'gitlab', 'glas', 'gmail', 'gnome',
     'gnu-', 'gnu.', 'gnu_', 'goal', 'golang', 'gollum', 'good', 'google', 'gpu-', 'gpu.', 'gpu_', 'gradle', 'grail', 'graph', 'graphic',
     'great', 'grid', 'groovy', 'group', 'grunt', 'guard', 'gui-', 'gui.', 'gui_', 'guide', 'guideline', 'gulp', 'gwt-', 'gwt.', 'gwt_', 'hack',

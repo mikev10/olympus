@@ -12,6 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CheckSpec } from '@olympus-ai/integrity';
 import { runtime } from '../kit/assert.js';
+import { GREEK_NAMES, splitWords } from '../kit/scan.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { specFor, withProvider, withSandbox } from './local-sandbox.js';
 import { nightlyPolicy, recordOn, SECURITY, withNightly } from './nightly.js';
@@ -114,7 +115,7 @@ function defaultRule(text: string, id: string): { regex: string; entropy: number
 const RULE_IS_THE_IMAGES = runtime({
   id: 'I5.secret-scan-generic-rule-is-the-images',
   title:
-    "the runtime's copy of generic-api-key holds the regex, entropy, keywords and stopwords of the rule in the pinned gitleaks image, read out of its embedded default configuration; that rule's one allowlist target is match, and no other rule of the default set has an allowlist with a target (needs Docker)",
+    "the runtime's copy of generic-api-key holds the regex, entropy, keywords and stopwords of the rule in the pinned gitleaks image, read out of its embedded default configuration, leaving out the stopwords that are Greek names, which no code may hold, and no other; that rule's one allowlist target is match, and no other rule of the default set has an allowlist with a target (needs Docker)",
   timeoutMs: 300_000,
   run: async () => {
     const { SECRET_SCAN_IMAGE, GENERIC_SECRET_RULE } = await adapters();
@@ -128,8 +129,13 @@ const RULE_IS_THE_IMAGES = runtime({
       const rule = defaultRule(text, 'generic-api-key');
       if (rule === undefined) throw new Error('R118: the pinned image holds no generic-api-key rule with a regex and an entropy');
       const held = { regex: GENERIC_SECRET_RULE.regex, entropy: GENERIC_SECRET_RULE.entropy, keywords: [...GENERIC_SECRET_RULE.keywords], stopwords: [...GENERIC_SECRET_RULE.stopwords] };
+      // The copy leaves out each of the image's stopwords that is a Greek name, which no code may hold (I10), and no other
+      // (D-R118-04). The names are I10's own list, so neither file spells one.
+      const greek = new Set(GREEK_NAMES);
+      const image = { ...rule, stopwords: rule.stopwords.filter((word) => !splitWords(word).some((part) => greek.has(part))) };
+      if (image.stopwords.length === rule.stopwords.length) throw new Error('R118: the pinned image\'s stopwords hold no Greek name, so the copy should leave none out');
       for (const field of ['regex', 'entropy', 'keywords', 'stopwords'] as const) {
-        if (JSON.stringify(rule[field]) !== JSON.stringify(held[field])) throw new Error(`I5: the runtime's copy of generic-api-key differs from the pinned image's in its ${field}`);
+        if (JSON.stringify(image[field]) !== JSON.stringify(held[field])) throw new Error(`I5: the runtime's copy of generic-api-key differs from the pinned image's in its ${field}`);
       }
       if (rule.stopwords.length === 0 || rule.keywords.length === 0) throw new Error('R118: the pinned image\'s generic-api-key was read with no keywords or no stopwords');
       // The copy exists because this one allowlist reads the match; another target in the set is a hole the unit did not close.
