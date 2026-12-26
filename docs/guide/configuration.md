@@ -263,10 +263,17 @@ reviewer's do. `reviewTier` raises every review task, the security seat
 included, and never lowers one; `reviewSeats` must be at least
 `reviewPanel.seats` and at most the panel's families, and needs a panel;
 `approval` takes only `human-required`. A class that sets none of the
-three, or would lower any of them, is refused when the policy loads, so a
-class can add review and never remove any. `create` refuses a run whose
+three, asks for fewer seats than the default, or names another approval is
+refused when the policy loads. A `reviewTier` at or below a role's own tier
+loads and leaves that role's tier as it is. So a class can add review and
+never remove any. `create` refuses a run whose
 class raises a seat to a tier its driver cannot fill as the panel names
 it, naming the class.
+
+Paths are matched with case counted: `src/billing/**` does not match
+`src/Billing/pay.ts`. A glob that starts with `!` takes nothing out of a
+class: each glob is matched on its own, so it adds every path its pattern
+does not name. List the paths a class covers instead.
 
 A class is a floor for the paths it names, not a judgement of what a
 change does. A change that alters what a class guards from a file outside

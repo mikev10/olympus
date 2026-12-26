@@ -15,7 +15,9 @@ left out, every seat does, as before. The runtime decides which classes a
 change touches from the accepted change's paths alone, records it as a
 `review-classified` decision before the first review seat runs, and applies
 the strictest of the touched classes. A seat not called for ends
-`not-called-for`. A class that would lower a review, or set nothing, is
-refused when the policy loads, and `create` refuses a class whose tier a
-seat's driver cannot fill. A policy with neither key reviews and records
+`not-called-for`. A class that sets nothing, asks for fewer seats than the
+default or names another approval is refused when the policy loads, and a
+class's tier below a role's own changes nothing. `create` refuses a class
+whose tier a seat's driver cannot fill, and `resume` one that would seat, at
+that tier, the reviewer that already filled another seat. A policy with neither key reviews and records
 exactly as before.
