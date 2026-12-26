@@ -484,3 +484,38 @@ Nine findings from R90's two external reviews were about the review and merge to
   from the repository which model reviews.
 - **Reverse:** change `CODEX_MODEL`, or drop the `--model` pair and the
   `modelRequested` field to go back to the CLI's default.
+
+### D-TOOLING-46: the review bundle is built and checked by a script, shows every changed path, and reads only committed content
+
+R46b's external review (codex-1, codex-2, gemini-1, gemini-2, gemini-5,
+gemini-6, gemini-7; D-R46b-08) found five ways the bundle generator in
+`review-request` could keep code from both reviewers while its self-checks
+passed:
+
+- The `CHANGELOG.md` exclusion (D-TOOLING-41) matched the name at any depth.
+- A deleted or type-changed file got no section and was not counted.
+- A file new since the base was read from the working tree, not from `HEAD`.
+- The checks printed FAIL and exited 0, and compared a count with a count.
+- Under Git Bash, `git cat-file -e "<tag>:<path>"` fails for a path under a
+  dot-directory, because MSYS rewrites the argument, so a modified file under
+  `.claude/`, `.github/` or `.changeset/` went in whole instead of as a diff
+  (reproduced on R46b's bundle).
+
+- **Chosen:** `scripts/review-bundle.sh <base> <out>` builds the bundle and
+  checks it, and exits non-zero on any failed check. It reads content only
+  from git objects: `HEAD` for a new file, `<base>..HEAD` diffs otherwise. Each
+  path gets its status from `--name-status --no-renames`, so a deletion is a
+  section showing what was removed. A changelog is left out only at the
+  repository root or beside a `package.json`, which is where the release tool
+  writes them. Every path left out is still named, in an `=== EXCLUDED ===`
+  list in the header. The check compares the list of section paths with the
+  list of changed paths, exactly. `MSYS_NO_PATHCONV=1` is set in the script.
+  The skill calls the script instead of carrying the loop inline.
+- **Rejected:** (a) Fixing the inline loop in place. The checks would still
+  depend on someone reading FAIL, which is how they failed. (b) Dropping every
+  exclusion. That puts R126's 1.3 MB of changelogs back over the payload
+  ceiling. (c) Splitting oversized reviews instead of excluding changelogs.
+  It doubles the review spend, for text the release tool wrote from changesets
+  that are themselves in the bundle.
+- **Reverse:** restore the inline generator in the skill and delete the
+  script and its test.
