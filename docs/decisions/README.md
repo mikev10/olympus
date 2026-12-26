@@ -106,6 +106,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R45.md](R45.md) | A-R45-01: what R45 builds, and the contract changes it opens with<br>D-R45-02: this repository's own lockfile is not R45's to install<br>D-R45-03: what was decided while building |
 | [R46.md](R46.md) | A-R46-01: one version for everything published, and a rehearsal before `5.0.0`<br>A-R46-02: one public package, because the scope belongs to someone else<br>A-R46-03: R46 splits into the code and the publish<br>A-R46-04: R46b's settings decide who can publish, and come first<br>A-R46-05: R46b's documents come before `5.0.0`'s version |
 | [R46a.md](R46a.md) | D-R46a-01: the unit's start as R46a<br>D-R46a-02: what the two reviews changed, and what they left with R46b<br>D-R46-01: the unit's start<br>D-R46-02: how the packages are carried<br>D-R46-03: what publishes, and when it refuses<br>D-R46-04: the version is not written by this pull request<br>D-R46-05: what was decided while building |
+| [R46b.md](R46b.md) | D-R46b-01: the unit's start |
 | [R47.md](R47.md) | A-R47-01: what R47 builds, and the contract changes it opens with |
 | [R48.md](R48.md) | A-R48-01: what R48 builds, and what proves it done |
 | [R49.md](R49.md) | A-R49-01: what R49 builds, and what proves it done |
