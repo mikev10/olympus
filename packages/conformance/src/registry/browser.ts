@@ -431,6 +431,8 @@ function same(what: string, got: readonly string[], want: readonly string[]): vo
 
 export const BROWSER_VISIBLE_AND_HIDDEN_FAIL_CLOSED: LocalAssertion = runtime({
   id: 'I5.browser-visible-and-hidden-fail-closed',
+  // Three scenarios of 31 pages each, about 55 seconds on a quiet host: past the 60-second default (vitest.config.entries.ts).
+  timeoutMs: 300_000,
   title:
     "each fixture of run 8's table gives the pair the spec states, in the pinned image; visible: true, and the visible element text and value imply, fails on every element " +
     'that is not certainly visible, and visible: false on every one that is not certainly hidden, naming the test not passed',
