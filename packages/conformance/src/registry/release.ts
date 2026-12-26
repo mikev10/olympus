@@ -208,9 +208,15 @@ export async function assertPackagedHostRuns(): Promise<void> {
 }
 
 const VERSION = /^\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?$/u;
-/** A version published a moment ago may not be served yet: this many tries, this far apart. */
-const REGISTRY_TRIES = 10;
-const REGISTRY_WAIT_MS = 30_000;
+/**
+ * A version published a moment ago may not be served yet: this many tries,
+ * this far apart. The version list is also cached at the registry's edge for
+ * up to `max-age=300`, which no client flag reaches past, so the window
+ * outlasts five minutes with room to spare: 570 s. Ten tries (270 s) failed
+ * 5.0.0's first drive, run 51093487729 (D-R46b-06).
+ */
+export const REGISTRY_TRIES = 20;
+export const REGISTRY_WAIT_MS = 30_000;
 /**
  * The registry serves a package's version list with `max-age=300`, and
  * `npm install` answers from its cache while that holds. Without
@@ -227,15 +233,24 @@ const NOT_SERVED_YET = /\bnpm error code (?:ETARGET|E404)\b/u;
  * Installs the manifest at `install` with npm, configured by `config`, trying
  * again while the registry does not serve the version yet and giving up at
  * once on any other failure (R126 review: codex-4, gemini-3). Returns how
- * many tries it took.
+ * many tries it took. The published drive passes no schedule, so the one its
+ * tests drive is the one it runs; `wait` is the pause between tries, given
+ * here only so a test can record the pauses without sitting through them
+ * (R46b review: codex-3, gemini-3).
  */
-export async function installFromRegistry(install: string, config: Record<string, string>, tries: number, waitMs: number): Promise<number> {
+export async function installFromRegistry(
+  install: string,
+  config: Record<string, string>,
+  tries: number = REGISTRY_TRIES,
+  waitMs: number = REGISTRY_WAIT_MS,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<number> {
   for (let attempt = 1; ; attempt += 1) {
     const installed = await npm(REGISTRY_INSTALL_ARGS, install, BUILD_MS, config);
     if (installed.code === 0) return attempt;
     if (!NOT_SERVED_YET.test(installed.stderr)) throw new Error(`I9: the registry install failed on try ${String(attempt)} with an error no later try can mend\n${installed.stderr}`);
     if (attempt >= tries) throw new Error(`I9: the registry did not serve the version in ${String(tries)} tries\n${installed.stderr}`);
-    await new Promise((r) => setTimeout(r, waitMs));
+    await wait(waitMs);
   }
 }
 
@@ -254,7 +269,7 @@ export async function assertPublishedInstallRuns(version: string): Promise<void>
     await mkdir(install);
     await writeFile(join(install, 'package.json'), `${JSON.stringify({ name: 'factory-published-release', private: true, dependencies: { [ONE_PACKAGE]: version } }, null, 2)}\n`);
     const config = await isolatedNpm(join(dir, 'npm'));
-    await installFromRegistry(install, config, REGISTRY_TRIES, REGISTRY_WAIT_MS);
+    await installFromRegistry(install, config);
     const held = (JSON.parse(readFileSync(join(install, 'node_modules', ONE_PACKAGE, 'package.json'), 'utf8')) as { version?: unknown }).version;
     if (held !== version) throw new Error(`I9: the registry install holds ${JSON.stringify(held)}, not ${version}`);
     const statement = await npm(['view', `${ONE_PACKAGE}@${version}`, 'dist.attestations.provenance.predicateType'], install, 120_000, config);
