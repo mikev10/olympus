@@ -113,6 +113,19 @@ to date the same way, and add it again, writing a ledger line first, and
 read that run. Never merge on a run whose tested tree is not the tree the
 merge lands.
 
+**One paid run at a time** (D-TOOLING-43). Before adding `run-driver` or
+rerunning a paid job, and again before the merge in section 3, check that no
+other pull request's paid run is in progress:
+
+```
+gh pr list --state open --label run-driver --json number,headRefName
+gh run list --branch <that branch> --workflow CI --limit 1 --json status,databaseId
+```
+
+Where one is `queued` or `in_progress`, wait for it to end, and where it ended
+green, for its pull request to merge, before going on. A label left on a pull
+request whose run has ended holds nothing up.
+
 **The free jobs.** A push with no `run-driver` label runs every job that
 spends nothing, on the head merged into the current `v2`, in about 13
 minutes. Nine must be green: `hygiene, typecheck, lint, tooling`,
