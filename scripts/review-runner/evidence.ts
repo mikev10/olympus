@@ -69,6 +69,9 @@ export type Invocation =
       readonly command: string;
       readonly argv: readonly string[];
       readonly envOverrides: RedactedEnv;
+      /** The model the CLI was asked for by name (D-TOOLING-44). Manifests
+       *  written before it carry none: those runs took the CLI's default. */
+      readonly modelRequested?: string;
     }
   | {
       readonly kind: 'api';
@@ -169,8 +172,8 @@ export interface OutcomeFacts {
     readonly streamFaults?: readonly string[];
     readonly modelRequested?: string;
   };
-  /** Read for an agent run only, where the CLI is asked for a model by name
-   *  and nothing else says which one answered. */
+  /** Read for an agent run, and for a cli run that asked for a model by
+   *  name, where nothing else says which one answered. */
   readonly modelReported?: string | null;
   readonly exitCode: number | null;
   readonly timedOut: boolean;
@@ -193,6 +196,12 @@ export function outcomeOf(run: OutcomeFacts): Outcome {
   // A cli run whose recorded policy is not "never" could have been prompted,
   // and nothing else can show it was not.
   if (run.invocation.kind === 'cli' && run.recordedApprovalPolicy !== 'never') return 'FAILED';
+  // A cli run that asked for a model counts as that model's review, as an
+  // agent run does below (D-TOOLING-44). One that asked for none is a
+  // manifest from before the runner named a model.
+  if (run.invocation.kind === 'cli' && run.invocation.modelRequested !== undefined) {
+    if (typeof run.modelReported !== 'string' || run.modelReported !== run.invocation.modelRequested) return 'FAILED';
+  }
   // An agent run is a review only if the model answered from the payload
   // alone. A count that is absent is not a count of zero.
   if (run.invocation.kind === 'agent') {
