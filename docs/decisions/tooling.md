@@ -432,3 +432,55 @@ Nine findings from R90's two external reviews were about the review and merge to
 - **Rejected:** (a) waiting for `merge_commit_sha` to show the new base before labelling: how long GitHub takes is not documented, and 17 minutes was not enough. (b) Keeping the start-time rule with a longer margin than a minute: 19 minutes was not enough for R92's run.
 - **Not verified:** why GitHub had not rebuilt the test merge 19 minutes after #504. The rule does not depend on the reason.
 - **Reverse:** restore the code block and the three paragraphs after it under "Get green checks" in `merge-unit` as they stood before this change, and delete this entry.
+
+### D-TOOLING-43: work is claimed by a draft pull request, and those working at once keep out of each other's way
+
+- **Problem:** the maintainer runs several sessions here at once, and contributors may too. A unit's pull request opened only when the unit was finished, so until then nothing on GitHub showed it was taken. It has gone wrong in five ways: two sessions edited one checkout and one's commit took the other's files (2026-11-26, R66 and R3); parallel amendments took the same unit ids and one was renumbered twice (#372); 5.0.0 was published before R128 merged (D-A-BL-37); a merge landed under a paid run and the run was wasted (D-TOOLING-42); and two amendments disagreed about the next unit (#512, #514).
+- **Chosen:** (1) `start-unit` opens a draft pull request before it reads the code, and the lower number wins a tie. (2) One worktree per session. (3) One paid run at a time, and no merge under one. (4) Sessions message each other where they can, and everyone else comments on the pull request. (5) Work is handed over whole, on the pull request. The steps are in `start-unit`, `ship-unit`, `open-prs` and `merge-unit`; the rule is in `docs/plan/WORKFLOW.md`, with a short form as working rule 9.
+- **Why a draft pull request:** a contributor sees it, it needs no tool of ours, it outlives the session that opened it, and GitHub numbers it, so two claims made at the same moment still have an order. A message reaches only the sender's own sessions, and only while they are open.
+- **The limit on messages:** the maintainer's approvals do not travel by message. A session cannot tell an approval another session was given from one it only reports.
+- **Rejected:** (a) messages alone, this entry's first draft: contributors cannot receive them, and two sessions that look at the same moment both find the unit free. (b) A claims file in the main checkout: contributors cannot see it, and it goes stale when a session ends. (c) Assigning the issue: a unit can own several issues or none, and only people with triage access can assign. (d) One session that hands out the work: everything stops when it does.
+- **What this costs:** the free CI jobs run on a draft that is not finished, and its checks are red until it is. Paid runs wait for one another.
+- **Not enforced:** no check fails when a claim is missing. The skills carry the steps; a person working without them is asked by `CONTRIBUTING.md`.
+- **Reverse:** restore the four skills, `CONTRIBUTING.md`, `docs/plan/WORKFLOW.md` and its diagram as they stood before this change, and delete working rule 9 and this entry.
+
+### D-TOOLING-44: the Codex review asks for a model by name, `gpt-6.2-sol`, and counts only if that model answered
+
+- **Problem:** the maintainer asked on 2026-12-26 for a cheaper model for
+  the Codex family: the reviews were using up the ChatGPT account's usage
+  limit, and two units (R73, R132) and R46b waited days on it. The runner
+  named no model. `codexArgv` passes `--ignore-user-config` and no
+  `--model`, so each review ran on whatever the CLI defaults to, which the
+  manifests record as `gpt-6-astra`.
+- **Verified:** `scripts/review-runner/codex.ts:15-25` is the whole argument
+  list. `codex exec --help` (codex-cli 0.155.1) lists `-m, --model <MODEL>`.
+  The account's model list (`~/.codex/models_cache.json`) describes
+  `gpt-6.2-sol` as the "fast, go-to model for coding and everyday work",
+  `gpt-6-astra` as the previous generation's model for complex work, and
+  `gpt-6-luna` and `gpt-reserve` as the fast, affordable ones for easier
+  tasks. `outcomeOf` already fails an agent run whose reported model is not
+  the one asked for (`scripts/review-runner/evidence.ts:204`), and reads no
+  model for a `cli` run.
+- **Chosen:** `CODEX_MODEL = 'gpt-6.2-sol'`, passed as `--model`. The
+  manifest's `cli` invocation records it as `modelRequested`, and a run
+  whose rollout log names another model, or none, is `FAILED`. A manifest
+  written before this carries no `modelRequested` and derives the outcome
+  it always did.
+- **Not verified:** what the model costs against the usage limit beside
+  `gpt-6-astra`: the vendor publishes no figure a session can read, so
+  "cheaper" rests on the model list's own description of the tiers. That
+  the rollout log names the model in the form asked for, and that the model
+  takes a bundle at the ingestion floor: the first real run is the test,
+  and a run that fails either is `FAILED`, not counted.
+- **What it costs:** a model of a lower tier may find less. The second
+  family, Gemini, is unchanged, and the ingestion floor and the echo
+  markers still hold the run to having read the whole bundle.
+- **Rejected:** (a) `gpt-6-luna` or `gpt-reserve`, the cheapest. They are
+  described as for easier tasks, and a review that finds little is not
+  worth its run. (b) Lowering the reasoning effort and keeping the model.
+  The runner sets no effort today, so there is nothing recorded to lower
+  from. (c) An environment variable for the model. A review's model would
+  then be whatever a session's environment held, and nobody could say
+  from the repository which model reviews.
+- **Reverse:** change `CODEX_MODEL`, or drop the `--model` pair and the
+  `modelRequested` field to go back to the CLI's default.

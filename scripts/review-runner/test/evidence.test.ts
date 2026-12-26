@@ -36,6 +36,32 @@ describe('outcomeOf, for a run through the agent CLI: the model and the stream (
   });
 });
 
+describe('outcomeOf, for a Codex run that was asked for a model by name (D-TOOLING-44)', () => {
+  const clean = {
+    exitCode: 0,
+    timedOut: false,
+    recordedApprovalPolicy: 'never',
+    ingestion: { kind: 'complete', inputTokens: 10, floor: 5 },
+    integrity: { kind: 'verified' },
+  } as const;
+  const asked = { kind: 'cli', modelRequested: 'gpt-6.2-sol' } as const;
+
+  it('counts when the rollout log names the model asked for', () => {
+    expect(outcomeOf({ ...clean, modelReported: 'gpt-6.2-sol', invocation: asked })).toBe('counted');
+  });
+
+  it('fails when another model answered, or none is named', () => {
+    expect(outcomeOf({ ...clean, modelReported: 'gpt-6-astra', invocation: asked })).toBe('FAILED');
+    expect(outcomeOf({ ...clean, modelReported: null, invocation: asked })).toBe('FAILED');
+    expect(outcomeOf({ ...clean, invocation: asked })).toBe('FAILED');
+  });
+
+  it('leaves a manifest written before it, which asked for no model, as it was', () => {
+    expect(outcomeOf({ ...clean, modelReported: 'gpt-6-astra', invocation: { kind: 'cli' } })).toBe('counted');
+    expect(outcomeOf({ ...clean, modelReported: null, invocation: { kind: 'cli' } })).toBe('counted');
+  });
+});
+
 describe('outcomeOf, for a run through the agent CLI (D-TOOLING-35)', () => {
   const ingested = { kind: 'complete', inputTokens: 40_000, floor: 21_664 } as const;
   const clean = { exitCode: 0, timedOut: false, recordedApprovalPolicy: null, ingestion: ingested, integrity: { kind: 'verified' } } as const;
