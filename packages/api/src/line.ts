@@ -1572,11 +1572,18 @@ export async function latestPassed(vault: Vault, state: RunState): Promise<Evide
 /**
  * The classification of the run's accepted diff (R73): recomputed from the
  * policy and the latest passed bundle the Vault holds, by every reader, and
- * never read back from run state (I2). `diffSha256` is that bundle's, or null
- * where no task has passed; the depth is then the policy's default.
+ * never read back from run state (I2). `diffSha256` is that bundle's. Every
+ * reader asks at `review`, which a run reaches only once a build has passed,
+ * so a policy that names a class and a run with no passed bundle is a record
+ * that does not hold together, and is refused rather than read as a change
+ * touching nothing (I5). A policy that names no class asks for no diff, and
+ * `diffSha256` is null where there is none.
  */
 export async function reviewDepthOf(vault: Vault, state: RunState, policy: Pick<Policy, 'riskClasses' | 'reviewPanel'>): Promise<{ readonly depth: ReviewDepth; readonly diffSha256: string | null }> {
   const latest = await latestPassed(vault, state);
+  if (latest === null && Object.keys(policy.riskClasses).length > 0) {
+    throw new Error(`line: run ${state.runId} has no accepted diff to classify under the policy's risk classes: no passed task has an evidence bundle; the review's depth is not known, and it is not taken as the default`);
+  }
   return { depth: classifyReview(policy, (latest?.diff ?? []).map((entry) => entry.path)), diffSha256: latest?.diffSha256 ?? null };
 }
 

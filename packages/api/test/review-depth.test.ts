@@ -4,7 +4,9 @@
  * from the diff's paths alone, never below the policy's default.
  */
 import { describe, expect, test } from 'vitest';
-import type { ModelFamily, Policy } from '@olympus-ai/core';
+import type { ModelFamily, Policy, RunState } from '@olympus-ai/core';
+import type { Vault } from '@olympus-ai/vault';
+import { reviewDepthOf } from '../src/line.js';
 import { classifyReview, classTiers } from '../src/review-depth.js';
 
 type Classes = Policy['riskClasses'];
@@ -18,6 +20,19 @@ const CLASSES: Classes = {
   auth: { paths: ['src/auth/**'], reviewTier: 'standard', reviewSeats: 3, approval: 'human-required' },
   config: { paths: ['.github/**'], approval: 'human-required' },
 };
+
+describe('reviewDepthOf', () => {
+  // No evidence reference, so the Vault is never read.
+  const nothingPassed = { runId: 'r73', tasks: {}, evidenceRefs: [] } as unknown as RunState;
+
+  test('a run with no accepted diff is refused where the policy names a class, never classified at the default', async () => {
+    await expect(reviewDepthOf({} as Vault, nothingPassed, policy(CLASSES))).rejects.toThrow('no accepted diff');
+  });
+
+  test('a policy that names no class asks for no diff', async () => {
+    expect(await reviewDepthOf({} as Vault, nothingPassed, policy({}, 2))).toMatchObject({ depth: { seats: 2, tier: null, approval: null }, diffSha256: null });
+  });
+});
 
 describe('classifyReview', () => {
   test('a diff touching no class gets the default', () => {
