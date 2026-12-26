@@ -1,4 +1,5 @@
-import { compileError, runtime } from '../kit/assert.js';
+import { compileError, external, runtime } from '../kit/assert.js';
+import { CODEX_PACKAGE } from './codex.js';
 import { moduleSpecifiers, packageProgram, propertyChains, sourceFilesOutsideProgram, terminalBindings } from '../kit/scan.js';
 import { INVARIANTS, type InvariantEntry } from '../kit/types.js';
 import ts from 'typescript';
@@ -9,6 +10,9 @@ import { assertCliImportsNoApiCode } from './cli-client.js';
 import { R55_I9 } from './draft-read.js';
 import { R42_I9 } from './readable-first-run.js';
 import { SANDBOX_OUTPUT_IS_BOUNDED } from './output.js';
+
+/** The command a person's skills drive. The scan's one exemption is this exact literal, so every text naming it is built from it (I10). */
+const CLI = 'olympus-ai';
 
 /**
  * Modules that exist to drive a terminal, and `process` as a module, which
@@ -151,6 +155,25 @@ export const I9: InvariantEntry = {
       id: 'I9.cli-imports-no-api-code',
       title: 'the CLI\'s source names a workspace package only for its types: no value, side-effect, or re-exported import, no import(), and no require(), each of which the scan is shown to find on a seeded line; `init` and `host` start the host as a process of their own and load none of its code (R133, D-P9-07)',
       run: assertCliImportsNoApiCode,
+    }),
+    // R133: a person's own assistant drives the CLI through the shipped skills, in each pinned image under the paid label.
+    external({
+      id: 'I9.claude-code-session-drives-cli-through-skills',
+      title:
+        `in the pinned Claude Code image, through the driver's relay and credential, a session whose home holds the shipped skills where skills install writes them lists every one, and asked in plain words to use factory-why-stopped invokes that skill and runs the command it names, ${CLI} --env-file <file> waiting, and, told the host is down, sends that command nothing else; ` +
+        'the same session with no skills installed lists none of them and never runs waiting (R133)',
+      level: 'runtime',
+      package: '@olympus-ai/driver-claude-code',
+      file: 'test/skills.test.ts',
+    }),
+    external({
+      id: 'I9.codex-session-drives-cli-through-skills',
+      title:
+        `in the pinned Codex image, through the driver's relay and credential, a session whose home holds the shipped skills where skills install writes them sends a request listing every one, and asked in plain words to use factory-why-stopped runs the command it names, ${CLI} --env-file <file> waiting, and, told the host is down, sends that command nothing else; ` +
+        'the same session with no skills installed lists none of them and never runs waiting (R133)',
+      level: 'runtime',
+      package: CODEX_PACKAGE,
+      file: 'test/skills.test.ts',
     }),
     runtime({
       id: 'I9.packaged-host-runs',
