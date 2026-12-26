@@ -192,3 +192,16 @@ session makes through a `tooling/<slug>` pull request. Recommended: one
 tooling pull request that adds an atomic reservation to the ledger and a
 re-check of claims at `ship-unit`'s fallbacks, and makes `open-prs` check for
 a paid run before it merges.
+
+## Checks after the fixes
+
+One preflight covered the four fix commits together, since they were written
+as one change to the reading and each later one builds on the first:
+`node scripts/local-check.ts preflight I5.browser-visible-and-hidden-fail-closed`
+passed, 400 of 540 entries run, on the tree that became 84ea1eca to 4107c2fb.
+v2 then gained R46b (b73f58bd) and was merged in cleanly (e9521046). The full
+check, `node scripts/local-check.ts full`, run once on that merge, reports
+nothing failed: every package's tests pass, and the conformance suite fails only
+the 29 entries that need CI's paid suites and the 3 aggregates that fail for
+them alone, which the run names as not run here. The api `cost-bound` timeout
+recorded in D-R134-08 did not recur.
