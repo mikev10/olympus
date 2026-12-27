@@ -16,9 +16,9 @@
 import { readFileSync } from 'node:fs';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AdmissionOutcome } from '@olympus-ai/api';
-import type { AuthorTrust, CandidateId, ChatGrant, Policy, PolicyDocument, RoleId, TriggerKind, TriggerPolicy, TriggerSubscription } from '@olympus-ai/core';
-import type { AdmissionRecord, Vault } from '@olympus-ai/vault';
+import type { AdmissionOutcome, ChatTransport } from '@olympus-ai/api';
+import type { AuthorTrust, CandidateId, ChatGrant, Policy, PolicyDocument, RoleId, RunId, TriggerKind, TriggerPolicy, TriggerSubscription } from '@olympus-ai/core';
+import type { AdmissionRecord, ChatPostEntry, Vault } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { workspaceRoot } from '../kit/workspace.js';
@@ -520,7 +520,232 @@ const RUN_NAMES_ITS_THREAD = runtime({
   },
 });
 
-export const R33_I2: readonly LocalAssertion[] = [RUN_NAMES_ITS_THREAD];
-export const R33_I4: readonly LocalAssertion[] = [NEEDS_ITS_GRANT, TRUST_IS_THE_GRANTS];
-export const R33_I5: readonly LocalAssertion[] = [SIGNATURE_VERIFIED_AND_FRESH];
+
+
+
+
+
+// ---------------------------------------------------------------------------
+// Part 2: what the runtime posts into a candidate's thread.
+
+const TOKEN_NAME = 'FACTORY_CHAT_TOKEN_SLACK';
+/** A token for the listener alone; the platform is never asked. */
+const CHAT_TOKEN = 'r33-chat-token-for-the-local-listener';
+const TOKENS = (name: string): string | undefined => (name === TOKEN_NAME ? CHAT_TOKEN : undefined);
+const POSTING: ChatGrant = { ...GRANT, post: TOKEN_NAME };
+
+interface Heard {
+  readonly address: string;
+  readonly authorization: string | undefined;
+  readonly body: string;
+}
+
+/** A listener standing where the one address is: every request a post makes is kept, and answered as `answer` says. */
+function listener(answer: (n: number) => { readonly status: number; readonly body: unknown } = () => ({ status: 200, body: { ok: true } })) {
+  const heard: Heard[] = [];
+  const transport: ChatTransport = (address, request) => {
+    heard.push({ address, authorization: request.headers.authorization, body: request.body });
+    const { status, body } = answer(heard.length);
+    return Promise.resolve({ status, json: () => Promise.resolve(body) });
+  };
+  return { heard, transport, count: (): number => heard.length };
+}
+
+/** Waits until the Vault holds `count` posts with their results, or a few seconds pass. */
+async function posts(vault: Vault, count: number): Promise<readonly ChatPostEntry[]> {
+  for (let i = 0; i < 100; i += 1) {
+    const all = await vault.readChatPosts();
+    if (all.length >= count && all.every((p) => p.result !== null)) return all;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return vault.readChatPosts();
+}
+
+/** Every file under `dir` but the chat posts, by path and bytes. */
+async function storeBytes(dir: string): Promise<string> {
+  const parts: string[] = [];
+  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
+    const path = join(entry.parentPath, entry.name);
+    if (entry.isFile() && !path.split(/[\\/]/u).includes('posts')) parts.push(`${path}\n${await readFile(path, 'utf8')}`);
+  }
+  return parts.sort().join('\n');
+}
+
+const POST_NEEDS_ITS_GRANT = runtime({
+  id: 'I4.chat-post-needs-its-grant',
+  title: "with a grant's post null, or its token's variable unset, the listener receives nothing; the token is a host variable with the chat prefix, which no sandbox is given, the host reads no other name as one, and it is in no record and no log line",
+  run: async () => {
+    const { ChatPoster, chatTokens, providerCredentials } = await api();
+    const { CHAT_TOKEN_PREFIX, WEBHOOK_SECRET_PREFIX } = await core();
+    const held = Object.keys(providerCredentials('model-key', null));
+    if (held.some((name) => name.startsWith(CHAT_TOKEN_PREFIX))) throw new Error(`I4: the sandbox provider holds ${held.join(', ')}`);
+    const read = chatTokens({ ANTHROPIC_API_KEY: 'model', [SECRET_NAME]: 'webhook', [TOKEN_NAME]: CHAT_TOKEN });
+    if (read('ANTHROPIC_API_KEY') !== undefined || read(SECRET_NAME) !== undefined || read(CHAT_TOKEN_PREFIX) !== undefined || read(`${WEBHOOK_SECRET_PREFIX}X`) !== undefined) {
+      throw new Error('I4: the host reads a variable without the chat prefix as a token');
+    }
+    if (read(TOKEN_NAME) !== CHAT_TOKEN) throw new Error('I4: the host does not read a prefixed token');
+    const { DEFAULT_POLICY_DOCUMENT, validatePolicyDocument } = await core();
+    const granted = (post: string): PolicyDocument => ({
+      ...DEFAULT_POLICY_DOCUMENT,
+      triggers: {
+        ...DEFAULT_POLICY_DOCUMENT.triggers,
+        enabled: ['human', 'chat'], entryStation: { human: 'intake', chat: 'intake' }, taskTemplate: { chat: 'intake-candidate' },
+        maxAutonomy: { human: 2, chat: 1 }, minAuthorTrust: { human: 'owner', chat: 'collaborator' }, maxDeliveryAgeMs: 3_600_000, candidateExpiryMs: 86_400_000,
+        subscriptions: [chatSubscription({ chat: { ...GRANT, post } })],
+      },
+    });
+    if (!validatePolicyDocument(granted(TOKEN_NAME)).ok) throw new Error('I4: a post naming a prefixed token was refused');
+    for (const name of ['ANTHROPIC_API_KEY', SECRET_NAME, CHAT_TOKEN_PREFIX]) {
+      if (validatePolicyDocument(granted(name)).ok) throw new Error(`I4: a post naming ${name} validated`);
+    }
+    const cases: ReadonlyArray<readonly [string, ChatGrant, (name: string) => string | undefined, number]> = [
+      ['a grant whose post is null', GRANT, TOKENS, 0],
+      ["a grant whose token's variable is unset", POSTING, () => undefined, 0],
+      ['a grant whose token is set', POSTING, TOKENS, 1],
+    ];
+    for (const [what, grant, tokens, sends] of cases) {
+      await withVaultDirs('r33-post-grant-', async (dirs) => {
+        const vault = await localVault(dirs);
+        const { heard, transport } = listener();
+        const policy = await chatPolicy({ subscriptions: [chatSubscription({ chat: grant })] });
+        const { Intake } = await api();
+        const intake = new Intake({ vault, secrets: SECRETS, chat: new ChatPoster({ vault, tokens, transport }) });
+        const { lines } = await logged(async () => {
+          const body = derived('mention');
+          const { signature, timestamp } = await signed(body);
+          expectOutcome(await intake.deliver(policy, chatSubscription({ chat: grant }), signature, body, timestamp), 'candidate', undefined, `the mention under ${what}`);
+          await posts(vault, grant.post === null ? 0 : 1);
+        });
+        if (heard.length !== sends) throw new Error(`I4: under ${what} the listener received ${String(heard.length)} requests, not ${String(sends)}`);
+        const recorded = await vault.readChatPosts();
+        if (grant.post === null && recorded.length !== 0) throw new Error('I4: a grant with no post recorded one');
+        if (grant.post !== null && sends === 0 && (recorded[0]?.result?.outcome !== 'failed' || recorded[0].result.cause !== 'no-token')) {
+          throw new Error(`I4: a post with its token unset was recorded as ${JSON.stringify(recorded)}`);
+        }
+        if (sends === 1 && heard[0]?.authorization !== `Bearer ${CHAT_TOKEN}`) throw new Error('I4: the post did not carry its token as a bearer');
+        if (sends === 1 && heard.some((h) => h.body.includes(CHAT_TOKEN))) throw new Error("I4: the token is in a post's body");
+        if ((await storeText(dirs.store)).includes(CHAT_TOKEN) || lines.includes(CHAT_TOKEN)) throw new Error('I4: the token reached a record or a log line');
+      });
+    }
+  },
+});
+
+const POST_SAYS_DERIVED_STATUS_ONLY = runtime({
+  id: 'I2.chat-post-says-derived-status-only',
+  title: "a chat candidate's three posts, recorded, admitted and ended, each match their sentence byte for byte around the candidate's id, the run's id and an ending, go to the one address in the candidate's thread with no markup and no unfurl, carry none of the payload, and the ending posted is the one the runtime derives for the run",
+  timeoutMs: 240_000,
+  run: async () => {
+    const { CHAT_POST_ADDRESS, chatPostText, createApiServer, readRunRecords } = await api();
+    await withLine('r33-posts-', async (rig) => {
+      const policy = await chatPolicy({ subscriptions: [chatSubscription({ chat: POSTING })] });
+      const policyFile = join(rig.dirs.artifacts, '..', 'policy.yaml');
+      await writeFile(policyFile, JSON.stringify(policy));
+      const { heard, transport } = listener();
+      const components = await rig.components({ driver: await stubDriver(), reviewer: await stubDriver({ family: 'other' }) });
+      const server = createApiServer({ readiness: RIG_SCANNER, components, token: TOKEN, principal: 'conformance', policyFile, rolesDirectory: rig.roles, secrets: SECRETS, chatTokens: TOKENS, chatTransport: transport });
+      const address = await server.listen(0, '127.0.0.1');
+      const vault = await localVault(rig.dirs);
+      try {
+        const body = derived('mention-in-thread');
+        const delivered = await fetch(`${address}/events/${MENTIONS}`, { method: 'POST', body, headers: await slackHeaders(body) });
+        const { candidate } = await delivered.json() as { candidate: CandidateId };
+        await posts(vault, 1);
+        const req = await rig.request(components, { policy, candidate });
+        const created = await fetch(`${address}/runs`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ workspace: req.workspace, baseCommit: req.baseCommit, requestedLevel: req.requestedLevel, artifacts: req.artifacts, approvedCostUsd: req.approvedCostUsd, candidate }),
+        });
+        const { runId } = await created.json() as { runId: RunId };
+        if (created.status !== 201 && created.status !== 200) throw new Error(`I2: the run from the chat candidate answered ${String(created.status)}`);
+        // The run is driven in the background; a run left waiting is cancelled, so it ends either way.
+        let all = await posts(vault, 3);
+        if (all.length < 3) {
+          await fetch(`${address}/runs/${runId}/cancel`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}` } });
+          all = await posts(vault, 3);
+        }
+        const { ending } = await readRunRecords(vault, runId);
+        if (ending === 'unfinished') throw new Error('I2: the run did not end');
+        const expected = [
+          chatPostText('recorded', candidate, null, null),
+          chatPostText('admitted', candidate, runId, null),
+          chatPostText('ended', candidate, runId, ending),
+        ];
+        const thread = '1515449000.000100';
+        const sent = heard.map((h) => JSON.parse(h.body) as Record<string, unknown>);
+        if (heard.length !== 3 || heard.some((h) => h.address !== CHAT_POST_ADDRESS)) throw new Error(`I2: the listener heard ${JSON.stringify(heard.map((h) => h.address))}`);
+        expected.forEach((text, i) => {
+          const want = JSON.stringify({ channel: CHANNEL, thread_ts: thread, text, mrkdwn: false, unfurl_links: false, unfurl_media: false });
+          if (heard[i]?.body !== want) throw new Error(`I2: post ${String(i + 1)} was ${String(heard[i]?.body)}, not ${want}`);
+        });
+        if (JSON.stringify(sent).includes(MARKER) || JSON.stringify(sent).includes(AUTHOR)) throw new Error('I2: the payload reached a post');
+        if (all.some((p) => p.result?.outcome !== 'sent')) throw new Error(`I2: the posts were recorded as ${JSON.stringify(all)}`);
+        const ended = all.find((p) => p.record.kind === 'ended');
+        if (ended?.record.ending !== ending || ended.record.run !== runId) throw new Error(`I2: the ended post names ${JSON.stringify(ended?.record)}, not the derived ${ending}`);
+      } finally {
+        await server.close();
+      }
+    });
+  },
+});
+
+const POST_CHANGES_NOTHING = runtime({
+  id: 'I5.chat-post-changes-nothing',
+  title: "a run's records, ending and report are byte for byte the same with its ending's post sent, failed, and not granted; a failed post is recorded with its cause and not sent again; a post whose record cannot be written is not sent",
+  timeoutMs: 120_000,
+  run: async () => {
+    const { ChatPoster, cancelRun, readRunRecords, runReport } = await api();
+    await withLine('r33-nothing-changes-', async (rig) => {
+      const policy = await chatPolicy({ subscriptions: [chatSubscription({ chat: POSTING })] });
+      const vault = await localVault(rig.dirs);
+      const got = await deliver(vault, policy, derived('mention'));
+      if (got.outcome !== 'candidate') throw new Error(`I5: the mention came to ${JSON.stringify(got)}`);
+      const outcome = await admitFrom(rig, policy, got.candidate);
+      if (!outcome.ok) throw new Error(`I5: the run was refused: ${JSON.stringify(outcome)}`);
+      const components = await rig.components();
+      const cancelled = await cancelRun({ runId: rig.runId, by: 'conformance', vault, workspaces: components.workspaces });
+      if (!cancelled.ok) throw new Error(`I5: the cancel was refused: ${JSON.stringify(cancelled)}`);
+      const snapshot = async (): Promise<string> => JSON.stringify({
+        store: await storeBytes(rig.dirs.store),
+        ending: (await readRunRecords(vault, rig.runId)).ending,
+        report: await runReport(vault, components.workspaces, rig.runId),
+      });
+      const before = await snapshot();
+      const notGranted = await chatPolicy({ subscriptions: [chatSubscription()] });
+      const failing = listener(() => ({ status: 500, body: {} }));
+      const sending = listener();
+      const ended = (p: InstanceType<typeof ChatPoster>, under: Policy) => p.post(under, got.candidate, 'ended', rig.runId, 'cancelled');
+      await ended(new ChatPoster({ vault, tokens: TOKENS, transport: sending.transport }), notGranted);
+      if (sending.count() !== 0 || (await vault.readChatPosts()).length !== 0) throw new Error('I5: a post that was not granted was made or recorded');
+      if ((await snapshot()) !== before) throw new Error("I5: a post not granted changed the run's records");
+      await ended(new ChatPoster({ vault, tokens: TOKENS, transport: failing.transport }), policy);
+      const failed = await vault.readChatPosts();
+      if (failing.count() !== 1 || failed[0]?.result?.outcome !== 'failed' || failed[0].result.cause !== 'http') throw new Error(`I5: the failed post was recorded as ${JSON.stringify(failed)}`);
+      if ((await snapshot()) !== before) throw new Error("I5: a failed post changed the run's records");
+      // Not sent again: neither by a second call, nor by a poster whose transport would succeed.
+      await ended(new ChatPoster({ vault, tokens: TOKENS, transport: failing.transport }), policy);
+      await ended(new ChatPoster({ vault, tokens: TOKENS, transport: sending.transport }), policy);
+      if (failing.count() !== 1 || sending.count() !== 0 || (await vault.readChatPosts()).length !== 1) throw new Error('I5: a failed post was sent again');
+      // A post that is sent: the admitted post, which was never recorded, changes nothing either.
+      await new ChatPoster({ vault, tokens: TOKENS, transport: sending.transport }).post(policy, got.candidate, 'admitted', rig.runId, null);
+      if (sending.count() !== 1) throw new Error(`I5: the admitted post reached the listener ${String(sending.count())} times`);
+      if ((await snapshot()) !== before) throw new Error("I5: a sent post changed the run's records");
+      // A post whose record cannot be written is not sent.
+      const refusing = new Proxy(vault, {
+        get(target, key, receiver) {
+          if (key === 'recordChatPost') return () => Promise.reject(new Error('the store refuses the write'));
+          const value: unknown = Reflect.get(target, key, receiver);
+          return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+        },
+      });
+      const unwritten = listener();
+      await new ChatPoster({ vault: refusing, tokens: TOKENS, transport: unwritten.transport }).post(policy, got.candidate, 'recorded', null, null);
+      if (unwritten.heard.length !== 0) throw new Error('I5: a post whose record could not be written was sent');
+    });
+  },
+});
+
+export const R33_I2: readonly LocalAssertion[] = [RUN_NAMES_ITS_THREAD, POST_SAYS_DERIVED_STATUS_ONLY];
+export const R33_I4: readonly LocalAssertion[] = [NEEDS_ITS_GRANT, TRUST_IS_THE_GRANTS, POST_NEEDS_ITS_GRANT];
+export const R33_I5: readonly LocalAssertion[] = [SIGNATURE_VERIFIED_AND_FRESH, POST_CHANGES_NOTHING];
 export const R33_I7: readonly LocalAssertion[] = [EXTRACTS_ITS_FIELDS_ONLY, STARTS_NOTHING, HANDSHAKE_ANSWERS_THE_SENDER_ALONE];
