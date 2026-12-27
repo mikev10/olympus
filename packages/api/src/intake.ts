@@ -24,10 +24,10 @@
  * it, and no driver request carries any byte of a body.
  */
 import {
-  SIGNAL_ONLY_KINDS, WEBHOOK_SECRET_PREFIX, checkFields, isJobTemplate, isSignalTemplate, type AuthorTrust, type CandidateId, type JobSchema, type JobTemplateId, type Policy, type RunId,
+  SIGNAL_ONLY_KINDS, WEBHOOK_SECRET_PREFIX, checkFields, isJobTemplate, isSignalTemplate, type AuthorTrust, type CandidateId, type JobSchema, type SchemaKind, type JobTemplateId, type Policy, type RunId,
   type TemplateId, type TriggerLineage, type TriggerSchedule, type TriggerSubscription,
 } from '@olympus-ai/core';
-import { bodyDigest, extractGithub, signatureVerifies, untrustedBody } from '@olympus-ai/triggers';
+import { SLACK_TOLERANCE_MS, bodyDigest, extractGithub, extractSlack, signatureVerifies, slackSignatureVerifies, untrustedBody } from '@olympus-ai/triggers';
 import {
   intakeId, type AdmissionRecord, type CandidateRecord, type CountedRefusalCause,
   type TriggerDecision, type Vault,
@@ -53,7 +53,13 @@ export type DeliveryOutcome =
   | { readonly outcome: 'ignored' }
   /** Recorded as an observation and no candidate (R8a). */
   | { readonly outcome: 'observed' }
-  | { readonly outcome: 'refused'; readonly cause: CountedRefusalCause | 'stale' | 'schema' | 'budget' | 'not-enabled' };
+  | { readonly outcome: 'refused'; readonly cause: CountedRefusalCause | 'stale' | 'schema' | 'budget' | 'not-enabled' | 'workspace' }
+  /**
+   * A Slack handshake from a verified, fresh, new body, recorded as `ignored` (R33). The route answers the
+   * challenge to the sender alone, as `text/plain`; it is written to no record and no log, and no JSON answer
+   * carries it.
+   */
+  | { readonly outcome: 'challenge'; readonly challenge: string };
 
 /** The UTC hour a count is kept under. */
 export function utcHour(ms: number): string {
@@ -89,12 +95,18 @@ export class Intake {
     return { outcome: 'refused', cause };
   }
 
-  /** Steps 3 to 6, for a body already read within its cap. */
-  async deliver(policy: Policy, subscription: TriggerSubscription, signature: string | undefined, body: Uint8Array): Promise<DeliveryOutcome> {
+  /**
+   * Steps 3 to 6, for a body already read within its cap. `signature` is the header the subscription's source
+   * signs with, and `timestamp` Slack's signed timestamp, read only on a `slack` subscription (R33).
+   */
+  async deliver(policy: Policy, subscription: TriggerSubscription, signature: string | undefined, body: Uint8Array, timestamp?: string): Promise<DeliveryOutcome> {
     return this.#serial(async () => {
       const name = subscription.secret;
       const secret = name.startsWith(WEBHOOK_SECRET_PREFIX) ? (this.#secrets(name) ?? '') : '';
-      if (!signatureVerifies(body, signature, secret)) return this.count(subscription.id, 'unverified');
+      // The scheme is the subscription's source, never the header a request happened to carry (R33).
+      const slackAt = subscription.source === 'slack' ? slackSignatureVerifies(body, signature, timestamp, secret) : null;
+      const verified = subscription.source === 'slack' ? slackAt !== null : signatureVerifies(body, signature, secret);
+      if (!verified) return this.count(subscription.id, 'unverified');
       const digest = bodyDigest(body);
       if (await this.#vault.hasTriggerDecision(subscription.id, digest)) return this.count(subscription.id, 'replayed');
       const now = this.#now();
@@ -111,13 +123,30 @@ export class Intake {
       }
       // The validator requires the age while a non-human kind is enabled; absent, nothing is fresh (I5).
       const maxAge = policy.triggers.maxDeliveryAgeMs ?? 0;
-      const extracted = extractGithub(subscription, untrustedBody(body, `github:${subscription.id}`), now, maxAge);
-      if (!extracted.ok) {
-        if (extracted.outcome === 'ignored') return write(decide({ kind: 'ignored' }), null, { outcome: 'ignored' });
-        if (extracted.cause === 'stale') {
-          return write(decide({ kind: 'refused', cause: 'stale', signedAt: new Date(extracted.signedAt).toISOString() }), null, { outcome: 'refused', cause: 'stale' });
+      const stale = (signedAt: number): Promise<DeliveryOutcome> =>
+        write(decide({ kind: 'refused', cause: 'stale', signedAt: new Date(signedAt).toISOString() }), null, { outcome: 'refused', cause: 'stale' });
+      let extracted: { readonly kind: SchemaKind; readonly extracted: Readonly<Record<string, string>>; readonly authorTrust: AuthorTrust; readonly signedAt: number; readonly commit: string | null };
+      if (slackAt !== null) {
+        // Slack signs its timestamp, so a stale delivery is refused before its body is parsed, at the lower of Slack's own figure and the policy's (R33).
+        if (Math.abs(now - slackAt) > Math.min(SLACK_TOLERANCE_MS, maxAge)) return stale(slackAt);
+        const read = extractSlack(subscription, untrustedBody(body, `slack:${subscription.id}`));
+        if (!read.ok) {
+          // The challenge goes back to the sender alone: the decision written is `ignored`, and holds none of it.
+          if (read.outcome === 'challenge') return write(decide({ kind: 'ignored' }), null, { outcome: 'challenge', challenge: read.challenge });
+          if (read.outcome === 'ignored') return write(decide({ kind: 'ignored' }), null, { outcome: 'ignored' });
+          if (read.cause === 'workspace') return write(decide({ kind: 'refused', cause: 'workspace' }), null, { outcome: 'refused', cause: 'workspace' });
+          return write(decide({ kind: 'refused', cause: 'schema', defects: read.defects }), null, { outcome: 'refused', cause: 'schema' });
         }
-        return write(decide({ kind: 'refused', cause: 'schema', defects: extracted.defects }), null, { outcome: 'refused', cause: 'schema' });
+        // A mention names no commit, so its lineage is depth 0.
+        extracted = { kind: read.kind, extracted: read.extracted, authorTrust: read.authorTrust, signedAt: slackAt, commit: null };
+      } else {
+        const read = extractGithub(subscription, untrustedBody(body, `github:${subscription.id}`), now, maxAge);
+        if (!read.ok) {
+          if (read.outcome === 'ignored') return write(decide({ kind: 'ignored' }), null, { outcome: 'ignored' });
+          if (read.cause === 'stale') return stale(read.signedAt);
+          return write(decide({ kind: 'refused', cause: 'schema', defects: read.defects }), null, { outcome: 'refused', cause: 'schema' });
+        }
+        extracted = read;
       }
       // A signal records no candidate, so it is routed before the budget, which counts candidates a person must read (D-R8a-11).
       const routed = policy.triggers.taskTemplate[extracted.kind];

@@ -177,7 +177,12 @@ export type NightlyScanner =
 export interface TriggerSubscription {
   id: string;
   kind: TriggerKind;
-  source: 'github';
+  /**
+   * Who sends the deliveries, and so whose signature scheme verifies them (A-R33-04). A `chat` subscription's
+   * source is `slack` and a `slack` subscription's kind is `chat`; every other kind's is `github`. The scheme is
+   * chosen by this, never by which header a request carries.
+   */
+  source: 'github' | 'slack';
   transport: 'signed-webhook';
   secret: string;
   /** The highest trust a delivery's author association can reach here (D-A-TF-07). */
@@ -197,6 +202,31 @@ export interface TriggerSubscription {
    * private key a repository workflow can read is one the change can post as, and nothing signed tells the two apart.
    */
   producers: string[];
+  /**
+   * For a `chat` subscription, what it grants, and required there; null on every other kind, and absent from a
+   * policy file there it is null (A-R33-04).
+   */
+  chat: ChatGrant | null;
+}
+
+/**
+ * What a `chat` subscription lets through (R33). `workspace` is the one workspace whose deliveries it records;
+ * one from any other is refused. `channels`, at least one, are where a mention is read; a mention anywhere else
+ * is ignored. `authors` gives each listed user, by the platform's id, a trust, capped by the subscription's
+ * ceiling; a user it does not list is `anonymous`. `post` is null, or the name of a host variable starting
+ * `FACTORY_CHAT_TOKEN_` that holds the token the runtime posts into a candidate's thread with.
+ */
+export interface ChatGrant {
+  workspace: string;
+  channels: string[];
+  authors: ChatAuthor[];
+  post: string | null;
+}
+
+/** One user a chat grant trusts, by the platform's id for them. */
+export interface ChatAuthor {
+  user: string;
+  trust: AuthorTrust;
 }
 
 /** One daily firing at a UTC time, `HH:MM`, of a registered template (D-A-TF-08). */

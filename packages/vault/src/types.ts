@@ -959,13 +959,13 @@ export interface AdmissionRecord {
 }
 
 /**
- * Every cause a trigger refusal names (A-R22-05, D-R22-02). Admission's three
+ * Every cause a trigger refusal names (A-R22-05, D-R22-02, A-R33-05). Admission's three
  * (`not-enabled`, `trust`, `depth`) are in the run's own P14 record as
  * `trigger-refused`; the others are a delivery's, kept beside the runs.
  */
 export type TriggerRefusalCause =
   | 'not-subscribed' | 'unverified' | 'replayed' | 'stale' | 'oversize'
-  | 'schema' | 'not-enabled' | 'depth' | 'budget' | 'trust';
+  | 'schema' | 'not-enabled' | 'depth' | 'budget' | 'trust' | 'workspace';
 
 /**
  * The causes counted rather than written one by one: a request refused before
@@ -1030,7 +1030,8 @@ export interface TriggerDecision {
     | { readonly kind: 'ignored' }
     | { readonly kind: 'refused'; readonly cause: 'schema'; readonly defects: readonly FieldDefect[] }
     | { readonly kind: 'refused'; readonly cause: 'stale'; readonly signedAt: string }
-    | { readonly kind: 'refused'; readonly cause: 'budget' | 'not-enabled' }
+    /** `workspace`: verified, and from a chat workspace the subscription does not grant (R33, A-R33-05). */
+    | { readonly kind: 'refused'; readonly cause: 'budget' | 'not-enabled' | 'workspace' }
     /** Firings a stopped service missed, recorded and never run late (D-A-TF-08). */
     | { readonly kind: 'missed'; readonly first: string; readonly last: string }
     /** A schedule's job ran in place of a candidate, and wrote the nightly record whose SHA-256 this is (A-R13a-07). */

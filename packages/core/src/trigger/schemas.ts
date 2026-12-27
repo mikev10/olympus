@@ -130,7 +130,7 @@ export type RecordCategory = (typeof RECORD_CATEGORIES)[number];
 export type CharClass =
   | 'identifier' | 'repository' | 'branch-ref' | 'commit-sha'
   | 'failure-conclusion' | 'decimal' | 'label-list' | 'author-trust'
-  | 'deploy-state' | 'environment' | 'deploy-producer'
+  | 'deploy-state' | 'environment' | 'deploy-producer' | 'chat-id' | 'chat-time'
   | 'nightly-scanner' | 'finding-rule' | 'tree-path' | 'tree-category' | 'record-category' | 'day-record';
 
 /** The most bytes a deployment status's producer may hold: the kind, its colon, and a name of at most 100 characters. */
@@ -158,6 +158,18 @@ export function producerKey(producer: string): string {
   return producer.toLowerCase();
 }
 
+/** The most bytes a chat platform's id may hold: a workspace's, a channel's or a user's (R33). */
+export const CHAT_ID_MAX_BYTES = 32;
+
+/**
+ * A chat platform's id, as Slack writes a workspace's, a channel's and a user's: upper-case letters and digits
+ * (R33). The cap is wider than any id the platform's documentation shows, so a longer one is not refused on a guess.
+ */
+export const CHAT_ID_CLASS = /^[A-Z0-9]{1,32}$/u;
+
+/** The most bytes a chat message's time may hold: ten digits of seconds, a dot, six of the fraction (R33). */
+export const CHAT_TIME_MAX_BYTES = 17;
+
 export const CHAR_CLASSES: Readonly<Record<CharClass, RegExp>> = Object.freeze({
   identifier: /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u,
   repository: /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/u,
@@ -175,6 +187,10 @@ export const CHAR_CLASSES: Readonly<Record<CharClass, RegExp>> = Object.freeze({
   environment: /^[A-Za-z0-9._:/-]+$/u,
   // Who posted a deployment status, as the signed body names its creator: an app by its slug, a person by their login, and which of the two (R111).
   'deploy-producer': PRODUCER_CLASS,
+  // A chat platform's workspace, channel or user, by the id the platform gave it, never a name a person chose (R33).
+  'chat-id': CHAT_ID_CLASS,
+  // A chat message's time, which the platform uses as the message's id: seconds, a dot, the fraction (R33).
+  'chat-time': /^[0-9]{1,10}\.[0-9]{1,6}$/u,
   'nightly-scanner': /^(?:secret-scan|static-analysis|dependency-audit)$/u,
   // A scanner's rule id or an advisory's GHSA id: dotted, dashed, coloned, never a sentence.
   'finding-rule': /^[A-Za-z0-9](?:[A-Za-z0-9._:-]*[A-Za-z0-9])?$/u,
@@ -241,6 +257,18 @@ export const FIELD_SCHEMAS = Object.freeze({
     state: { maxBytes: 7, charClass: 'deploy-state' },
     environment: { maxBytes: ENVIRONMENT_MAX_BYTES, charClass: 'environment' },
     producer: { maxBytes: PRODUCER_MAX_BYTES, charClass: 'deploy-producer' },
+  }),
+  /**
+   * A mention of the app in a chat thread (R33, A-R33-03): which workspace, which channel, which thread (the time
+   * of its first message), which message, and the trust the subscription's grant gives its author. No field holds
+   * the message's text, the author's name or id, or a channel's name.
+   */
+  chat: Object.freeze({
+    workspace: { maxBytes: CHAT_ID_MAX_BYTES, charClass: 'chat-id' },
+    channel: { maxBytes: CHAT_ID_MAX_BYTES, charClass: 'chat-id' },
+    thread: { maxBytes: CHAT_TIME_MAX_BYTES, charClass: 'chat-time' },
+    message: { maxBytes: CHAT_TIME_MAX_BYTES, charClass: 'chat-time' },
+    authorTrust: { maxBytes: 12, charClass: 'author-trust' },
   }),
 } as const satisfies Partial<Record<TriggerKind, Readonly<Record<string, FieldSpec>>>>);
 

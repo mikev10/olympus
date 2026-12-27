@@ -30,12 +30,12 @@ import {
 } from './constants.js';
 import type {
   ApprovalKey, ApprovalOutcome, CapabilityScope, EscalationGrant, PolicyDocument, TriggerPolicy,
-  LearningPolicy, NightlyPolicy, NightlyScanner, ObservePolicy, TriggerSchedule, TriggerSubscription,
+  ChatAuthor, ChatGrant, LearningPolicy, NightlyPolicy, NightlyScanner, ObservePolicy, TriggerSchedule, TriggerSubscription,
   DraftedChecksGrant, NarrowedScope, PlanningGrant, PreviewGrant, ReviewPanelGrant, RiskClass, SensitiveClass,
 } from './types.js';
 import { REVIEWING_ROLES } from '../station/contracts.js';
 import {
-  BUG_FIX_KINDS, CHAR_CLASSES, ENVIRONMENT_CLASS, LABEL_CLASS, PRODUCER_CLASS, WORKFLOW_PRODUCER, producerKey, SIGNAL_KINDS, SIGNAL_ONLY_KINDS, TEMPLATE_IDS, hasFieldSchema, isJobTemplate, isObserveTemplate, isRunTemplate, isSignalTemplate, isTemplateId,
+  BUG_FIX_KINDS, CHAR_CLASSES, CHAT_ID_CLASS, ENVIRONMENT_CLASS, LABEL_CLASS, PRODUCER_CLASS, WORKFLOW_PRODUCER, producerKey, SIGNAL_KINDS, SIGNAL_ONLY_KINDS, TEMPLATE_IDS, hasFieldSchema, isJobTemplate, isObserveTemplate, isRunTemplate, isSignalTemplate, isTemplateId,
   type RunTemplateId, type TemplateId,
 } from '../trigger/schemas.js';
 
@@ -118,7 +118,7 @@ const NIGHTLY_SCANNER_KEYS: Readonly<Record<'kind' | 'config', true>> = { kind: 
 export const ADVISORY_HOSTS: readonly string[] = Object.freeze(['registry.npmjs.org', 'api.osv.dev']);
 
 const SUBSCRIPTION_KEYS: Readonly<Record<keyof TriggerSubscription, true>> = {
-  id: true, kind: true, source: true, transport: true, secret: true, trustCeiling: true, labels: true, environments: true, producers: true,
+  id: true, kind: true, source: true, transport: true, secret: true, trustCeiling: true, labels: true, environments: true, producers: true, chat: true,
 };
 
 const SCHEDULE_KEYS: Readonly<Record<keyof TriggerSchedule, true>> = { id: true, template: true, at: true };
@@ -145,6 +145,14 @@ export const LEARNING_LEAST_SAMPLE_CAP = 10_000;
 /** A subscription's secret is a host variable with this prefix, so no other host secret can be named as one (D-A-TF-05). */
 export const WEBHOOK_SECRET_PREFIX = 'FACTORY_WEBHOOK_';
 const SECRET_NAME = /^FACTORY_WEBHOOK_[A-Z0-9_]+$/u;
+/**
+ * A chat grant's token is a host variable with this prefix (R33). It differs from the webhook's, so neither
+ * secret can be named as the other, and no other host secret can be named as either.
+ */
+export const CHAT_TOKEN_PREFIX = 'FACTORY_CHAT_TOKEN_';
+const CHAT_TOKEN_NAME = /^FACTORY_CHAT_TOKEN_[A-Z0-9_]+$/u;
+const CHAT_GRANT_KEYS: Readonly<Record<keyof ChatGrant, true>> = { workspace: true, channels: true, authors: true, post: true };
+const CHAT_AUTHOR_KEYS: Readonly<Record<keyof ChatAuthor, true>> = { user: true, trust: true };
 const DAILY_TIME = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/u;
 
 const WINDOW_KEYS: Readonly<Record<keyof TriggerPolicy['budgetPerWindow'], true>> = {
@@ -737,7 +745,7 @@ function validateSubscription(value: unknown, path: string, defects: PolicyDefec
   if (record === undefined) return undefined;
   const id = read(record, 'id', path, 'a lowercase identifier of at most 64 characters', isIdentifier, defects);
   const kind = read<TriggerKind>(record, 'kind', path, 'a trigger kind', isTriggerKind, defects);
-  const source = read(record, 'source', path, `'github'`, (v): v is 'github' => v === 'github', defects);
+  const source = read(record, 'source', path, `'github' or 'slack'`, (v): v is 'github' | 'slack' => v === 'github' || v === 'slack', defects);
   const transport = read(record, 'transport', path, `'signed-webhook'`, (v): v is 'signed-webhook' => v === 'signed-webhook', defects);
   const secret = read(record, 'secret', path, `the name of a host variable starting ${WEBHOOK_SECRET_PREFIX}`, (v): v is string => typeof v === 'string' && SECRET_NAME.test(v), defects);
   const trustCeiling = read<AuthorTrust>(record, 'trustCeiling', path, 'an author trust level', isAuthorTrust, defects);
@@ -750,12 +758,29 @@ function validateSubscription(value: unknown, path: string, defects: PolicyDefec
   const producers = Object.hasOwn(record, 'producers')
     ? readArray<string>(record, 'producers', path, "'app:<slug>' or 'user:<login>', of at most 100 characters after the colon", (v): v is string => typeof v === 'string' && PRODUCER_CLASS.test(v), defects)
     : [];
+  // Absent, a subscription grants no chat; on a `chat` subscription that is refused below (A-R33-04).
+  const chat = Object.hasOwn(record, 'chat') && record.chat !== null ? validateChatGrant(record.chat, child(path, 'chat'), defects) : null;
   if (
     id === undefined || kind === undefined || source === undefined || transport === undefined
     || secret === undefined || trustCeiling === undefined || labels === undefined || environments === undefined || producers === undefined
+    || chat === undefined
   ) return undefined;
   if (kind === 'human' || kind === 'scheduled') {
     defects.push({ path: child(path, 'kind'), problem: `'${kind}' is not delivered by a webhook; a subscription is for a kind a source sends` });
+    return undefined;
+  }
+  // The source chooses the signature scheme, so it and the kind are one pair: Slack sends chat, GitHub the rest (R33).
+  if ((kind === 'chat') !== (source === 'slack')) {
+    defects.push({ path: child(path, 'source'), problem: kind === 'chat' ? `a 'chat' subscription's source is 'slack'` : `a '${source}' subscription is for '${source === 'slack' ? 'chat' : kind}'; '${kind}' is sent by 'github'` });
+    return undefined;
+  }
+  if (chat !== null && kind !== 'chat') {
+    defects.push({ path: child(path, 'chat'), problem: `only a 'chat' subscription carries a chat grant` });
+    return undefined;
+  }
+  // No workspace and no channel is implied: a chat subscription with no grant would let none through, or all (I4).
+  if (kind === 'chat' && chat === null) {
+    defects.push({ path: child(path, 'chat'), problem: `a 'chat' subscription carries its grant: a workspace, at least one channel, its authors, and post; none is implied` });
     return undefined;
   }
   if (labels.length > 0 && kind !== 'issue') {
@@ -794,7 +819,43 @@ function validateSubscription(value: unknown, path: string, defects: PolicyDefec
     defects.push({ path: child(path, 'producers'), problem: 'the same producer appears more than once' });
     return undefined;
   }
-  return { id, kind, source, transport, secret, trustCeiling, labels, environments, producers };
+  return { id, kind, source, transport, secret, trustCeiling, labels, environments, producers, chat };
+}
+
+function isChatId(value: unknown): value is string {
+  return typeof value === 'string' && CHAT_ID_CLASS.test(value);
+}
+
+/**
+ * A chat subscription's grant (R33, A-R33-04): one workspace, at least one channel and none twice, each listed
+ * user once with a trust, and `post` null or a host variable with the chat token's prefix. Every id is held to
+ * the schema's class, so a grant can name nothing a delivery's field could not hold.
+ */
+function validateChatGrant(value: unknown, path: string, defects: PolicyDefect[]): ChatGrant | undefined {
+  const record = shape(value, path, keysOf(CHAT_GRANT_KEYS), defects);
+  if (record === undefined) return undefined;
+  const id = 'an id of upper-case letters and digits, at most 32';
+  const workspace = read(record, 'workspace', path, id, isChatId, defects);
+  const channels = readArray<string>(record, 'channels', path, id, isChatId, defects);
+  const authors = readArray<ChatAuthor>(record, 'authors', path, `{ user, trust }: a user's id and an author trust level`, (v): v is ChatAuthor => {
+    if (!isRecord(v)) return false;
+    return Object.keys(v).every((k) => Object.hasOwn(CHAT_AUTHOR_KEYS, k)) && isChatId(v.user) && isAuthorTrust(v.trust);
+  }, defects);
+  const post = read(record, 'post', path, `null, or the name of a host variable starting ${CHAT_TOKEN_PREFIX}`, (v): v is string | null => v === null || (typeof v === 'string' && CHAT_TOKEN_NAME.test(v)), defects);
+  if (workspace === undefined || channels === undefined || authors === undefined || post === undefined) return undefined;
+  if (channels.length === 0) {
+    defects.push({ path: child(path, 'channels'), problem: 'a chat grant lists at least one channel; none is implied' });
+    return undefined;
+  }
+  if (new Set(channels).size !== channels.length) {
+    defects.push({ path: child(path, 'channels'), problem: 'the same channel appears more than once' });
+    return undefined;
+  }
+  if (new Set(authors.map((a) => a.user)).size !== authors.length) {
+    defects.push({ path: child(path, 'authors'), problem: 'the same user appears more than once' });
+    return undefined;
+  }
+  return { workspace, channels, authors, post };
 }
 
 function validateSchedule(value: unknown, path: string, defects: PolicyDefect[]): TriggerSchedule | undefined {
@@ -869,6 +930,10 @@ function routeDefects(triggers: TriggerPolicy, path: string, defects: PolicyDefe
     // A deploy's result is a signal and nothing else: it records no candidate, starts no run and seats no model (R30).
     if (SIGNAL_ONLY_KINDS.some((k) => k === kind) && !isSignalTemplate(template)) {
       defects.push({ path: child(child(path, 'taskTemplate'), kind), problem: `'${kind}' takes 'observe-signal' and no other template` });
+    }
+    // A mention records a candidate for a person to read, and nothing else: no message chooses a template (R33, I7).
+    if (kind === 'chat' && template !== 'intake-candidate') {
+      defects.push({ path: child(child(path, 'taskTemplate'), kind), problem: `'chat' takes 'intake-candidate' and no other template` });
     }
     // A bug fix is drafted from a report a person read, and only a tracker's issue is one (A-R16-01).
     if (isRunTemplate(template) && !BUG_FIX_KINDS.some((k) => k === kind)) {

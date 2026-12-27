@@ -411,11 +411,13 @@ async function readCapped(req: IncomingMessage, cap: number): Promise<Buffer | '
 }
 
 /** A delivery's answer: 202 for what was recorded, and the cause's status for a refusal. */
-function deliveryStatus(outcome: DeliveryOutcome): number {
+function deliveryStatus(outcome: DeliveryAnswer): number {
   if (outcome.outcome !== 'refused') return 202;
   switch (outcome.cause) {
     case 'not-subscribed': return 404;
     case 'unverified': return 401;
+    // Verified, and from a workspace the policy did not grant (R33).
+    case 'workspace': return 403;
     case 'oversize': return 413;
     case 'replayed': return 409;
     case 'budget': return 429;
@@ -768,11 +770,25 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
       if (body === 'oversize') {
         outcome = await intake.count(subscription.id, 'oversize');
         discard(req, res);
+      } else if (subscription.source === 'slack') {
+        // Slack's two headers and no other: GitHub's on a Slack subscription verifies nothing (R33).
+        const signature = req.headers['x-slack-signature'];
+        const timestamp = req.headers['x-slack-request-timestamp'];
+        outcome = await intake.deliver(policy.policy, subscription, typeof signature === 'string' ? signature : undefined, body, typeof timestamp === 'string' ? timestamp : undefined);
       } else {
         const signature = req.headers['x-hub-signature-256'];
         outcome = await intake.deliver(policy.policy, subscription, typeof signature === 'string' ? signature : undefined, body);
       }
     }
+    if (outcome.outcome === 'challenge') {
+      // The one answer that carries any of a body's text: a verified handshake's challenge, checked against its
+      // class, to the sender alone. It is written to no record and no log (R33).
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-length': Buffer.byteLength(outcome.challenge) });
+      res.end(outcome.challenge);
+      return;
+    }
+    // A recorded outcome is final for its body, so a retry could only be counted as a replay: Slack is told not to send one (R33).
+    if (outcome.outcome === 'refused' && subscription?.source === 'slack') res.setHeader('x-slack-no-retry', '1');
     send(res, deliveryStatus(outcome), outcome satisfies DeliveryAnswer);
   };
 

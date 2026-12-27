@@ -127,6 +127,7 @@ function signedTime(kind: SchemaKind, body: Json): number | undefined {
     case 'deploy-status':
       return isoTime(at(body, 'deployment_status', 'created_at'));
     case 'scheduled':
+    case 'chat':
       return undefined;
   }
 }

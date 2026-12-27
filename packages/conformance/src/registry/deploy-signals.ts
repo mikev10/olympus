@@ -41,7 +41,7 @@ const CLOSED_AGO = WINDOW_MS + DELIVERY_AGE_MS + 60_000;
 export const CAPTURED_POSTER = 'user:mikev10';
 
 const subscription = (environments: string[]): TriggerSubscription => ({
-  id: 'gh-deploys', kind: 'deploy-status', source: 'github', transport: 'signed-webhook', secret: SECRET_NAME, trustCeiling: 'owner', labels: [], environments, producers: [CAPTURED_POSTER],
+  id: 'gh-deploys', kind: 'deploy-status', source: 'github', transport: 'signed-webhook', secret: SECRET_NAME, trustCeiling: 'owner', labels: [], environments, producers: [CAPTURED_POSTER], chat: null,
 });
 const DEPLOYS = subscription(['production']);
 const WALK: TriggerSchedule = { id: 'observe', template: 'observe-history', at: '04:00' };
