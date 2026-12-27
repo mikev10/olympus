@@ -97,6 +97,17 @@ export interface RunView {
   readonly lastOutcome: DriveEnd | null;
 }
 
+/**
+ * One entry of `GET /runs?standing=awaiting-approval` (R133): a run stopped
+ * at a gate the policy holds for a person, with the standing `GET /runs/:id`
+ * derives for it, which names the gate's key and, at a drafted exit, the
+ * draft being decided. Derived by the runtime, as that route's is (I2).
+ */
+export interface WaitingRunView {
+  readonly runId: RunId;
+  readonly standing: Extract<RunStanding, { readonly standing: 'awaiting-approval' }>;
+}
+
 export type DriveEnd =
   | { readonly kind: 'outcome'; readonly outcome: RunOutcome }
   | { readonly kind: 'error'; readonly message: string };

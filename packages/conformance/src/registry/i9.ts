@@ -1,13 +1,18 @@
-import { compileError, runtime } from '../kit/assert.js';
+import { compileError, external, runtime } from '../kit/assert.js';
+import { CODEX_PACKAGE } from './codex.js';
 import { moduleSpecifiers, packageProgram, propertyChains, sourceFilesOutsideProgram, terminalBindings } from '../kit/scan.js';
 import { INVARIANTS, type InvariantEntry } from '../kit/types.js';
 import ts from 'typescript';
 import { workspacePackages, workspaceRelative } from '../kit/workspace.js';
 import { assertApiRunsHeadless } from './headless.js';
 import { assertPackagedHostRuns } from './release.js';
+import { assertCliImportsNoApiCode } from './cli-client.js';
 import { R55_I9 } from './draft-read.js';
 import { R42_I9 } from './readable-first-run.js';
 import { SANDBOX_OUTPUT_IS_BOUNDED } from './output.js';
+
+/** The command a person's skills drive. The scan's one exemption is this exact literal, so every text naming it is built from it (I10). */
+const CLI = 'olympus-ai';
 
 /**
  * Modules that exist to drive a terminal, and `process` as a module, which
@@ -147,8 +152,32 @@ export const I9: InvariantEntry = {
       run: assertApiRunsHeadless,
     }),
     runtime({
+      id: 'I9.cli-imports-no-api-code',
+      title: 'the CLI\'s source names a workspace package only for its types: no value, side-effect, or re-exported import, no import(), and no require(), each of which the scan is shown to find on a seeded line; `init` and `host` start the host as a process of their own and load none of its code (R133, D-P9-07)',
+      run: assertCliImportsNoApiCode,
+    }),
+    // R133: a person's own assistant drives the CLI through the shipped skills, in each pinned image under the paid label.
+    external({
+      id: 'I9.claude-code-session-drives-cli-through-skills',
+      title:
+        `in the pinned Claude Code image, through the driver's relay and credential, a session whose home holds the shipped skills where skills install writes them lists every one, and asked in plain words to use factory-why-stopped invokes that skill and runs the command it names, ${CLI} --env-file <file> waiting, and, told the host is down, sends that command nothing else; ` +
+        'the same session with no skills installed lists none of them and never runs waiting (R133)',
+      level: 'runtime',
+      package: '@olympus-ai/driver-claude-code',
+      file: 'test/skills.test.ts',
+    }),
+    external({
+      id: 'I9.codex-session-drives-cli-through-skills',
+      title:
+        `in the pinned Codex image, through the driver's relay and credential, a session whose home holds the shipped skills where skills install writes them sends a request listing every one, and asked in plain words to use factory-why-stopped runs the command it names, ${CLI} --env-file <file> waiting, and, told the host is down, sends that command nothing else; ` +
+        'the same session with no skills installed lists none of them and never runs waiting (R133)',
+      level: 'runtime',
+      package: CODEX_PACKAGE,
+      file: 'test/skills.test.ts',
+    }),
+    runtime({
       id: 'I9.packaged-host-runs',
-      title: 'the one package the release publishes, which carries every other released package, installs from its tarball into an empty directory with no package of the workspace\'s scope beside it and none named in its manifest (R46a); both commands are its own bin; factory-host, started from its installed bin, refuses an empty environment with every required variable in one list and no stack frame, and configured from the shipped examples refuses a model key the provider rejects (R55) and otherwise listens headless, having first said on stderr that an endpoint key with no declared check is unchecked (R65); the CLI, from its own installed bin, reaches it over HTTP (R35)',
+      title: 'the one package the release publishes, which carries every other released package, installs from its tarball into an empty directory with no package of the workspace\'s scope beside it and none named in its manifest (R46a); both commands are its own bin; factory-host, started from its installed bin, refuses an empty environment with every required variable in one list and no stack frame, and configured from the shipped examples refuses a model key the provider rejects (R55) and otherwise listens headless, having first said on stderr that an endpoint key with no declared check is unchecked (R65); the CLI, from its own installed bin, reaches it over HTTP (R35); the package ships the CLI\'s skills with the bytes the workspace holds, the CLI\'s init writes what `factory-host init` writes byte for byte but the random API token, the CLI\'s host starts the host program and serves the API, the waiting list answers, a stopped host is said with the command that starts it, and `skills install` writes the skills a home\'s assistants read and a second run writes nothing (R133)',
       run: assertPackagedHostRuns,
       // Builds, packs, installs, and composes the host, which builds the driver image on a cold Docker cache.
       timeoutMs: 1_200_000,

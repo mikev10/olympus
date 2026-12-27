@@ -167,6 +167,7 @@ git grep -n "D-P3-06" -- docs/decisions
 | [R126.md](R126.md) | D-R126-01: what R126 builds, and what proves it done<br>D-R126-02: the choices the entry left open<br>D-R126-03: what was shown failing<br>D-R126-04: the review fixes, and what goes to R46b |
 | [R128.md](R128.md) | D-R128-01: what R128 builds, and what proves it done<br>D-R128-02: the choices the entry left open<br>D-R128-03: what was shown failing |
 | [R132.md](R132.md) | D-R132-01: what R132 builds, and what proves it done<br>D-R132-02: how the registry says which file runs an entry<br>D-R132-03: an entry two files report is refused as run twice<br>D-R132-04: what was shown failing, the count, and each share's time<br>D-R132-05: each share's time in the pull request's run, and the limit<br>D-R132-06: the limit stays at 15 minutes, weighed against a slow runner<br>D-R132-07: what the external reviews changed |
+| [R133.md](R133.md) | D-R133-01: what R133 builds, and what proves it done<br>D-R133-02: where the unit stops, and the question it asks |
 | [tooling.md](tooling.md) | Tooling: external review automation |
 | [amendment-agent-run-delivery.md](amendment-agent-run-delivery.md) | Amendment: the line checked against an account of agent-run delivery |
 | [amendment-backlog-after-r45.md](amendment-backlog-after-r45.md) | Amendment: the backlog after R45 |

@@ -6,6 +6,10 @@ What [Getting started](getting-started.md) leaves out: the other commands, where
 
 | Command | What it does |
 |---|---|
+| `init [--base-branch <branch>] [--repository <path>] [--config-dir <path>] [--skills]` | Runs `factory-host init` with the flags given, and with `--skills` then installs the assistant skills. |
+| `host [--env-file <host.env>]` | Starts the `factory-host` the same install carries, as a process of its own, and returns its exit code. |
+| `skills install` | Writes the skills Claude Code and Codex drive these commands with to your home directory (see [Getting started](getting-started.md#driving-it-from-claude-code-or-codex)). |
+| `waiting` | The runs stopped at a gate the policy holds for a person, as JSON: each run's id and the standing `status` derives, which names the gate and, at a drafted exit, the draft. |
 | `cancel <run id>` | Stops a run. |
 | `outcomes [--from <time>] [--to <time>]` | Safety and throughput rates over every run, each with its sample and bound. |
 | `findings` | Every located review, critic, and nightly finding, and whether it is open, addressed, or dismissed. |

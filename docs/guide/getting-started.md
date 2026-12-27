@@ -1,8 +1,11 @@
 # Getting started
 
-The runtime runs as a service. The `factory-host` executable serves the HTTP
-API and is configured only from its environment. The `olympus-ai` command
-line is a client of that API and nothing more.
+The runtime runs as a service, the host, which serves the HTTP API and is
+configured only from its environment. The `olympus-ai` command line is a
+client of that API. It also starts the host: `olympus-ai init` and
+`olympus-ai host` run the `factory-host` program the same install carries,
+as a process of its own. `factory-host` stays, for a container, a service or
+a script, and takes the same arguments.
 
 Olympus 5 is an early release: it has not yet been proven by regular use on
 real projects. Start on a repository you can afford to experiment with.
@@ -86,7 +89,8 @@ rewrite does not build on.
 
 This is the path the release tests: each version, once published, is
 installed by name from the registry into an empty directory, and
-`factory-host` is set up with `init`, started, and driven with `olympus-ai`.
+set up with `init`, started by `factory-host` and by `olympus-ai host`, and
+driven with `olympus-ai`.
 Every version is published from CI and carries a provenance statement that
 names the workflow run that built it (`npm audit signatures` checks it).
 
@@ -126,13 +130,17 @@ reaches you only in a new release of this package.
 
 ## First run
 
-`factory-host init` writes everything a first run needs, so no file is written
+`olympus-ai init` writes everything a first run needs, so no file is written
 by hand. Run it in your repository's working copy, naming the branch a passed
 run merges into (it is never guessed):
 
 ```sh
-factory-host init --base-branch <branch>
+olympus-ai init --base-branch <branch>
 ```
+
+`factory-host init` takes the same flags and writes the same files. Add
+`--skills` to install the [assistant skills](#driving-it-from-claude-code-or-codex)
+in the same command.
 
 It reads the repository's stack with the same detector a run uses: vitest or
 jest declared in `package.json`, pytest, or `go test` in a `go.mod`
@@ -174,17 +182,18 @@ and the git token set in its environment. In bash:
 
 ```bash
 export ANTHROPIC_API_KEY=<key> FACTORY_GIT_TOKEN=<token>
-factory-host --env-file ~/.factory/host.env
+olympus-ai host --env-file ~/.factory/host.env
 ```
 
 In PowerShell:
 
 ```powershell
 $env:ANTHROPIC_API_KEY = "<key>"; $env:FACTORY_GIT_TOKEN = "<token>"
-factory-host --env-file $HOME\.factory\host.env
+olympus-ai host --env-file $HOME\.factory\host.env
 ```
 
-`factory-host --env-file` reads the file through the same table as its
+`olympus-ai host` runs `factory-host` with the arguments given and returns its
+exit code, so either command starts the same host. `--env-file` reads the file through the same table as its
 environment: a name the host does not read is refused, and so is one set in
 both with different values. Before it listens it asks the model provider
 whether it accepts `ANTHROPIC_API_KEY`, with one request that spends nothing,
@@ -282,7 +291,9 @@ every call and every retry its role's `budget` allows. Under the total it
 prints one line for each task: its station and role, the model its first
 call runs on, the most calls it can make, and the ceiling of each call.
 Approve that exact figure by running the same command again with
-`--approve-cost <usd>`.
+`--approve-cost <usd>`. With `--json`, `create` prints the host's answer as
+JSON on stdout instead, the refusal and its worst case included, for a
+program to read.
 
 The figure is a ceiling the runtime enforces, not an estimate: a call is
 stopped at its role's `maxCostUsd`. The run this project built its own first
@@ -308,12 +319,62 @@ hash, and the `approve` command for it, which adds `--draft <hash>`. To send
 it back instead, `olympus-ai reject` takes the same hash. A draft is kept in
 the Vault and, once approved, in the run's own base under `FACTORY_TREES`;
 nothing is written into your working copy, so `draft` is where you read it.
+`draft --json` prints the draft as the host sent it, as JSON.
+`olympus-ai waiting` lists every run stopped at a gate the policy holds for
+a person, as JSON.
 The acceptance tests a run drafted reach its pull request as a commit of
 their own beneath the change, and the description names that commit and
 each file's locked hash.
 `olympus-ai report <run id>` prints what it cost
 and what was decided. Every command prints its flags with
 `olympus-ai <command> --help`.
+
+## Driving it from Claude Code or Codex
+
+The commands above are the whole interface, and they stay the first thing
+documented. If you work in Claude Code or Codex, the package also ships
+skills that let that assistant run them for you, from the session you are
+already in:
+
+```sh
+olympus-ai skills install
+```
+
+It writes each skill to your home directory, under `~/.claude/skills/` for
+Claude Code and `~/.agents/skills/` for Codex, and to no repository. It names
+each directory it wrote. Run it again at the same version and it writes
+nothing. It refuses, and writes nothing at all, where a skill directory of the
+same name holds a skill it did not write or one you have edited since; move
+that directory aside first. Nothing is installed by `npm install`, and `init`
+installs the skills only when given `--skills`.
+
+The skills carry the package's version. After an upgrade, any `olympus-ai`
+command that finds skills of another version says so on stderr, with the
+command that refreshes them, and then runs as asked.
+
+| Skill | What it does |
+|---|---|
+| `factory-setup` | Runs `olympus-ai init` if the host has no setup yet, then `readiness --manifest`, and reads back the ceiling and what holds the repository under it. |
+| `factory-start-run` | Takes what you want changed, runs `create`, and shows the worst-case cost it prints. It sends `--approve-cost` only after you have answered yes to that figure. |
+| `factory-why-stopped` | Reads `status`, `report` and `events` for a run that was refused, parked or failed, and quotes what the runtime recorded. It sends nothing that changes a run. |
+
+What every skill holds to:
+
+- **The host is yours to start.** Each skill first runs `olympus-ai waiting`.
+  If the host does not answer, the command prints the `olympus-ai host` line
+  that starts it, the skill shows you that line, and it stops. No skill starts
+  the host, reads `host.env` into the session, or asks for a key.
+- **What the assistant says about a run is the command's output, quoted.** It
+  never reports a state of its own, and never approves a cost by its own
+  judgment.
+- **Subagents only read.** A skill may hand a long report to a subagent as a
+  file, with a file-reading tool and no other; only your session runs
+  `olympus-ai`.
+
+These run in your own session, outside any run. A run's seats still load no
+skill from anywhere, and a change to a skill file in a repository still waits
+for a person. Other assistants that read `~/.agents/skills` get the same
+files; only Claude Code and Codex are tested.
 
 ## Where to go next
 

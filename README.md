@@ -53,7 +53,7 @@ Then, in your repository's working copy, write the setup a first run needs,
 naming the branch a passed run merges into:
 
 ```sh
-factory-host init --base-branch <branch>
+olympus-ai init --base-branch <branch>
 ```
 
 `init` prints the next commands: start the host, check the setup without

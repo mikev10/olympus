@@ -1,11 +1,11 @@
 # Configuration
 
-[Getting started](getting-started.md) sets a host up with `factory-host init`. This page is the reference for what that writes: every variable the host reads, the GitHub token it needs, and the policy a run is admitted under.
+[Getting started](getting-started.md) sets a host up with `olympus-ai init` (or `factory-host init`, the same program). This page is the reference for what that writes: every variable the host reads, the GitHub token it needs, and the policy a run is admitted under.
 
 ## Configure the host
 
 `factory-host` reads these variables and no others, from its environment and
-from the file `--env-file <path>` names; `factory-host init` writes that file
+from the file `--env-file <path>` names; `init` writes that file
 (see [Getting started](getting-started.md#first-run)). [.env.example](../../.env.example) lists them with comments. A
 missing or invalid one stops the host before it listens, and the host prints
 every problem in one list.

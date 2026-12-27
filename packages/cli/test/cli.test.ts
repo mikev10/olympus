@@ -229,6 +229,40 @@ describe('the CLI is a client of a remote API URL', () => {
     expect((await cli(remote('outcomes', '--from', 'yesterday'))).code).toBe(1);
   });
 
+  test('create --json prints the cost refusal as the host sent it; waiting lists a run at a person\'s gate with the standing status derives, and no other (R133)', async () => {
+    const asked = await cli(remote(...createArgs('--json')));
+    expect(asked.code).toBe(1);
+    // A program reads the figure from the host's own answer; nothing about it is worded on stderr.
+    expect(asked.err).toEqual([]);
+    const refusal = JSON.parse(asked.out.join('\n')) as { error: string; refusal: { reason: string; worstCase: { usd: number } } };
+    expect(refusal.refusal).toMatchObject({ reason: 'cost-unapproved', worstCase: { usd: 3.75 } });
+
+    const none = await cli(remote('waiting'));
+    expect(none.err).toEqual([]);
+    expect(JSON.parse(none.out.join('\n'))).toEqual([]);
+    const created = await cli(remote(...createArgs('--json', '--approve-cost', String(refusal.refusal.worstCase.usd))));
+    expect(created.code).toBe(0);
+    const run = JSON.parse(created.out.join('\n')) as CreatedRun;
+    const view = await settle(run.runId);
+    expect(view.standing.standing).toBe('awaiting-approval');
+
+    const listed = await cli(remote('waiting'));
+    expect(listed.code).toBe(0);
+    expect(JSON.parse(listed.out.join('\n'))).toEqual([{ runId: run.runId, standing: view.standing }]);
+
+    expect((await cli(remote('approve', run.runId, 'integrate:1'))).code).toBe(0);
+    expect((await settle(run.runId)).standing).toEqual({ standing: 'passed' });
+    // A run that has passed waits on nobody.
+    expect(JSON.parse((await cli(remote('waiting'))).out.join('\n'))).toEqual([]);
+
+    // The route answers that one question and lists nothing else.
+    for (const query of ['', '?standing=passed', '?standing=awaiting-approval&x=1', '?standing=awaiting-approval&standing=awaiting-approval']) {
+      const res = await fetch(`${url}/runs${query}`, { headers: { authorization: `Bearer ${TOKEN}` } });
+      expect(res.status, query).toBe(400);
+    }
+    expect((await fetch(`${url}/runs?standing=awaiting-approval`)).status).toBe(401);
+  });
+
   test('cancel stops a run; cancelling it again is refused with the runtime\'s reason', async () => {
     const created = await cli(remote(...createArgs('--approve-cost', '3.75')));
     const run = JSON.parse(created.out.join('\n')) as CreatedRun;

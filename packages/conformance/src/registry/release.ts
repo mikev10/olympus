@@ -295,6 +295,59 @@ function checkInstalledTree(root: string, install: string, env: Record<string, s
 }
 
 /**
+ * Every file a setup can have written, by where it is: the repository's own
+ * files and its git configuration, and the configuration directory. The rest
+ * of `.git` is git's, and changes with every command git runs.
+ */
+function setupFiles(repository: string, configDir: string): Map<string, Buffer> {
+  const out = new Map<string, Buffer>();
+  const walk = (base: string, label: string, rel: string): void => {
+    for (const entry of readdirSync(join(base, rel), { withFileTypes: true })) {
+      const path = rel === '' ? entry.name : `${rel}/${entry.name}`;
+      if (label === 'repository' && path === '.git') continue;
+      if (entry.isDirectory()) walk(base, label, path);
+      else out.set(`${label}/${path}`, readFileSync(join(base, ...path.split('/'))));
+    }
+  };
+  walk(repository, 'repository', '');
+  out.set('repository/.git/config', readFileSync(join(repository, '.git', 'config')));
+  if (existsSync(configDir)) walk(configDir, 'config', '');
+  return out;
+}
+
+/** The token init draws at random, as a line of the host.env it writes. */
+const TOKEN_LINE = /^FACTORY_API_TOKEN=(.*)$/mu;
+
+/**
+ * Two setups are the same when they hold the same files, each with the same
+ * bytes, but the host.env's API token, which each must set (R133).
+ */
+function assertSameSetup(byHost: ReadonlyMap<string, Buffer>, viaCli: ReadonlyMap<string, Buffer>): void {
+  const names = [...new Set([...byHost.keys(), ...viaCli.keys()])].sort();
+  const differ: string[] = [];
+  for (const name of names) {
+    const a = byHost.get(name);
+    const b = viaCli.get(name);
+    if (a === undefined || b === undefined) {
+      differ.push(`${name} is written by ${a === undefined ? ONE_PACKAGE : 'factory-host'} init alone`);
+      continue;
+    }
+    if (name === 'config/host.env') {
+      const [ta, tb] = [TOKEN_LINE.exec(a.toString('utf8'))?.[1], TOKEN_LINE.exec(b.toString('utf8'))?.[1]];
+      if (ta === undefined || ta === '' || tb === undefined || tb === '') {
+        differ.push(`${name} sets no FACTORY_API_TOKEN`);
+        continue;
+      }
+      if (a.toString('utf8').replace(TOKEN_LINE, '') !== b.toString('utf8').replace(TOKEN_LINE, '')) differ.push(`${name} differs beyond its token`);
+      continue;
+    }
+    if (!a.equals(b)) differ.push(`${name} differs`);
+  }
+  if (byHost.size === 0) differ.push('factory-host init wrote nothing');
+  if (differ.length > 0) throw new Error(`I9: ${ONE_PACKAGE} init does not write what factory-host init writes\n  ${differ.join('\n  ')}`);
+}
+
+/**
  * What both drives share: `install` holds the one package, however it got
  * there, and `dir` is a scratch directory beside it that the caller removes.
  */
@@ -311,6 +364,15 @@ async function drivePackagedInstall(root: string, dir: string, install: string):
     for (const [name, directory] of SHIPPED_BESIDE_CODE) {
       const shipped = join(install, 'node_modules', ONE_PACKAGE, 'dist', 'node_modules', SCOPE_DIRECTORY, name, directory);
       if (!existsSync(shipped) || readdirSync(shipped).length === 0) throw new Error(`I9: the install holds no ${directory} for ${name}, which that package ships beside its code and reads from there`);
+    }
+    // The skills the CLI ships, each with the bytes the workspace holds: the published file list carries them (R133).
+    const shippedSkills = join(install, 'node_modules', ONE_PACKAGE, 'dist', 'skills');
+    const sourceSkills = join(root, 'packages', 'cli', 'src', 'skills');
+    const skillNames = readdirSync(sourceSkills).filter((name) => existsSync(join(sourceSkills, name, 'SKILL.md'))).sort();
+    if (skillNames.length === 0) throw new Error('I9: the workspace holds no skills for the CLI to ship');
+    for (const name of skillNames) {
+      const file = join(shippedSkills, name, 'SKILL.md');
+      if (!existsSync(file) || !readFileSync(file).equals(readFileSync(join(sourceSkills, name, 'SKILL.md')))) throw new Error(`I9: the package does not ship the skill ${name} as the workspace holds it`);
     }
     const hostBin = installedBin(install, ONE_PACKAGE, 'factory-host');
     const cliBin = installedBin(install, ONE_PACKAGE, ONE_PACKAGE);
@@ -342,8 +404,20 @@ async function drivePackagedInstall(root: string, dir: string, install: string):
     await vitestRepository(repository);
     asClone(repository);
     const configDir = join(dir, 'config');
-    const initialized = await runLinked(hostCmd, ['init', '--base-branch', 'main', '--repository', repository, '--config-dir', configDir], baseEnv());
+    const initArgs = ['init', '--base-branch', 'main', '--repository', repository, '--config-dir', configDir];
+    const pristine = join(dir, 'repo-before-init');
+    await cp(repository, pristine, { recursive: true });
+    const initialized = await runLinked(hostCmd, initArgs, baseEnv());
     if (initialized.code !== 0) throw new Error(`I9: the installed factory-host init did not write a setup\n${initialized.stderr}`);
+    // The same setup through the CLI's own command, from the same repository as it stood: every file the same bytes,
+    // but the API token, which init draws at random each time (R133).
+    const byHost = setupFiles(repository, configDir);
+    await rm(repository, { recursive: true, force: true });
+    await rm(configDir, { recursive: true, force: true });
+    await cp(pristine, repository, { recursive: true });
+    const viaCli = await runLinked(cliCmd, initArgs, baseEnv());
+    if (viaCli.code !== 0) throw new Error(`I9: the installed ${ONE_PACKAGE} init did not write a setup\n${viaCli.stderr}`);
+    assertSameSetup(byHost, setupFiles(repository, configDir));
     // The one line an operator edits: the port init writes may be taken here.
     const envFile = join(configDir, 'host.env');
     const port = await freePort();
@@ -421,6 +495,50 @@ ${rejected.stderr}`);
     if (unknown.code !== 1 || !unknown.stderr.includes('error 404')) throw new Error(`I9: the CLI did not report the host's 404 for an unknown run\n${unknown.stderr}`);
     const help = await runLinked(cliCmd, ['create', '--help'], baseEnv());
     if (help.code !== 0 || !help.stdout.includes('--workspace')) throw new Error(`I9: the installed CLI's create --help failed\n${help.stderr}`);
+
+    // The same host, started by the CLI's own command: it serves the API, and the list the skills read answers (R133).
+    const first = started;
+    const firstExited = new Promise((r) => first.once('exit', r));
+    stop(first);
+    await firstExited;
+    const viaHost = invoke(cliCmd, ['host', '--env-file', envFile]);
+    let cliHostErr = '';
+    const second = spawn(viaHost.command, viaHost.args, { cwd: dir, env: listening, stdio: ['ignore', 'ignore', 'pipe'], shell: viaHost.shell });
+    host = second;
+    second.stderr.on('data', (chunk: Buffer) => { cliHostErr += chunk.toString('utf8'); });
+    const secondDeadline = Date.now() + LISTEN_MS;
+    for (;;) {
+      if (second.exitCode !== null) throw new Error(`I9: ${ONE_PACKAGE} host exited ${String(second.exitCode)}\n${cliHostErr}`);
+      const ran = await cli('waiting');
+      if (ran.code === 0) {
+        if (JSON.stringify(JSON.parse(ran.stdout)) !== '[]') throw new Error(`I9: a host with no run lists runs waiting at a gate\n${ran.stdout}`);
+        break;
+      }
+      if (Date.now() > secondDeadline) throw new Error(`I9: ${ONE_PACKAGE} host did not answer within ${String(LISTEN_MS)} ms\n${ran.stderr}\n${cliHostErr}`);
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    if (!cliHostErr.includes('factory-host: listening on ')) throw new Error(`I9: what ${ONE_PACKAGE} host started is not the host program\n${cliHostErr}`);
+    const secondExited = new Promise((r) => second.once('exit', r));
+    stop(second);
+    await secondExited;
+    // With the host stopped, the command that starts it is said, by the installed CLI (R133).
+    const down = await runLinked(cliCmd, ['--env-file', envFile, 'waiting'], baseEnv());
+    if (down.code !== 2 || !down.stderr.includes(`${ONE_PACKAGE} host --env-file ${envFile}`)) throw new Error(`I9: with the host stopped, the installed CLI did not say the command that starts it\n${down.stderr}`);
+
+    // The skills, installed by the installed CLI into a home of the drive's own, with the bytes it ships (R133).
+    const home = join(dir, 'home');
+    await mkdir(home);
+    const homeEnv = { ...baseEnv(), HOME: home, USERPROFILE: home };
+    const installed = await runLinked(cliCmd, ['skills', 'install'], homeEnv);
+    if (installed.code !== 0) throw new Error(`I9: the installed ${ONE_PACKAGE} skills install failed\n${installed.stderr}`);
+    for (const root of [['.claude', 'skills'], ['.agents', 'skills']]) {
+      for (const name of skillNames) {
+        const file = join(home, ...root, name, 'SKILL.md');
+        if (!existsSync(file) || !readFileSync(file).equals(readFileSync(join(shippedSkills, name, 'SKILL.md')))) throw new Error(`I9: skills install did not write ${name} under ${root.join('/')} as the package ships it`);
+      }
+    }
+    const again = await runLinked(cliCmd, ['skills', 'install'], homeEnv);
+    if (again.code !== 0 || again.stdout.includes('wrote ')) throw new Error(`I9: a second skills install at the same version wrote again\n${again.stdout}${again.stderr}`);
   } finally {
     if (host?.exitCode === null) {
       const exited = new Promise((r) => host?.once('exit', r));
