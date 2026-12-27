@@ -211,6 +211,15 @@ describe('the decisions index (R121)', () => {
     expect(indexProblems(DECOMPOSITION, INDEX.replace(`${INDEX_UNITS_END}\n`, ''), FILES)).toEqual([expect.stringContaining('the four marker lines')]);
   });
 
+  test('a marker line twice, or a record\'s line outside both blocks, is refused (codex-4)', () => {
+    const twice = INDEX.replace('Other records:', `Other records:\n\n${INDEX_UNITS_END}`);
+    expect(indexProblems(DECOMPOSITION, twice, FILES)).toContainEqual(expect.stringContaining('appears more than once'));
+    for (const at of ['Prose.', 'Other records:']) {
+      const outside = INDEX.replace(at, `${at}\n${indexLine('P1.md', 'P1: stale')}`);
+      expect(indexProblems(DECOMPOSITION, outside, FILES)).toContainEqual(expect.stringContaining('outside both blocks: - [P1.md](P1.md): P1: stale'));
+    }
+  });
+
   test('the committed index lists every file in docs/decisions/ and is what write makes of it', () => {
     const decomposition = readFileSync(join(ROOT, 'docs', 'plan', 'DECOMPOSITION.md'), 'utf8');
     const readme = readFileSync(join(ROOT, 'docs', 'decisions', 'README.md'), 'utf8');

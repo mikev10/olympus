@@ -275,6 +275,14 @@ export function parseIndex(readme: string, units: readonly Unit[]): DecisionsInd
       problems: ['docs/decisions/README.md: the four marker lines of the units\' block and the other block are not all there, in that order'],
     };
   }
+  // A second copy of a marker, or a record's line outside both blocks, would
+  // stay in the file as prose, unread and unchecked, so neither is accepted (codex-4).
+  for (const marker of [INDEX_UNITS_BEGIN, INDEX_UNITS_END, INDEX_OTHERS_BEGIN, INDEX_OTHERS_END]) {
+    if (lines.filter((line) => line === marker).length > 1) problems.push(`docs/decisions/README.md: a marker line appears more than once: ${marker}`);
+  }
+  for (const line of [...lines.slice(0, unitsBegin), ...lines.slice(unitsEnd + 1, othersBegin), ...lines.slice(othersEnd + 1)]) {
+    if (INDEX_LINE.test(line)) problems.push(`docs/decisions/README.md: a record's line outside both blocks: ${line}`);
+  }
   const ids = new Set(units.map((unit) => unit.id));
   const parents = new Set(units.map((unit) => parentOf(unit.id)).filter((id): id is string => id !== undefined));
   const unitRecords = new Map<string, string>();
