@@ -257,6 +257,15 @@ describe('two units in flight do not conflict (R121)', () => {
     return { decomposition: grown, units: parseUnits(grown).units, ids };
   }
 
+  /** The decomposition's first two units, taken as open with no record yet: the pair with no unit row above the first (codex-2). */
+  function first(): { decomposition: string; units: readonly Unit[]; ids: readonly [string, string] } {
+    const decomposition = read('docs', 'plan', 'DECOMPOSITION.md');
+    const { units } = parseUnits(decomposition);
+    const [one, two] = units;
+    if (one === undefined || two === undefined) throw new Error('the decomposition names fewer than two units');
+    return { decomposition, units, ids: [one.id, two.id] };
+  }
+
   /** The output apart from the diagnostics, so an OID is read from what git printed for it (gemini-3). */
   function git(cwd: string, ...args: string[]): { status: number; stdout: string; stderr: string } {
     const ran = spawnSync('git', ['-c', 'user.name=r121', '-c', 'user.email=r121@example.test', '-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
@@ -270,8 +279,10 @@ describe('two units in flight do not conflict (R121)', () => {
     readonly merged: ReadonlyArray<{ readonly status: string; readonly index: string }>;
   }
 
-  function scenario(removed: Removed): Outcome {
-    const { units, ids } = placed();
+  const PAIRS = [['the two placed last', placed], ['the first two in the decomposition', first]] as const;
+
+  function scenario(removed: Removed, pair = placed()): Outcome {
+    const { units, ids } = pair;
     const status = (text: string): string => (removed.fillers ? text.split('\n').filter((line) => !line.startsWith('| <!--')).join('\n') : text);
     const index = (text: string): string => (removed.anchors ? text.split('\n').filter((line) => !/^<!-- [A-Z]\d+[ab]? -->$/u.test(line)).join('\n') : text);
     const registry = (text: string): string => (removed.gather ? text.replace(GATHER, '') : text);
@@ -287,8 +298,16 @@ describe('two units in flight do not conflict (R121)', () => {
         expect(git(dir, 'commit', '--no-verify', '-qm', message).status).toBe(0);
       };
       expect(git(dir, 'init', '-q', '-b', 'base').status).toBe(0);
-      write(STATUS_PATH, status(render(units, parseDone(read(...STATUS_PATH.split('/'))))));
-      write(INDEX_PATH, index(renderIndex(parseIndex(read(...INDEX_PATH.split('/')), units), units)));
+      // The base has neither unit done, and neither unit's record.
+      const doneAtBase = parseDone(read(...STATUS_PATH.split('/')));
+      const indexAtBase = parseIndex(read(...INDEX_PATH.split('/')), units);
+      const records = new Map(indexAtBase.units);
+      for (const id of ids) {
+        doneAtBase.delete(id);
+        records.delete(id);
+      }
+      write(STATUS_PATH, status(render(units, doneAtBase)));
+      write(INDEX_PATH, index(renderIndex({ ...indexAtBase, units: records }, units)));
       write(REGISTRY_PATH, registry(read(...REGISTRY_PATH.split('/'))));
       commit('base');
       for (const id of ids) {
@@ -338,10 +357,11 @@ describe('two units in flight do not conflict (R121)', () => {
     }
   }
 
-  test('two units with neighbouring ids merge in either order, when each starts and when each is marked done', () => {
-    const { started, done, merged } = scenario({});
+  test.each(PAIRS)('two units with neighbouring ids merge in either order, when each starts and when each is marked done: %s', (_, pairOf) => {
+    const pair = pairOf();
+    const { started, done, merged } = scenario({}, pair);
     expect({ started, done }).toEqual({ started: [0, 0], done: [0, 0] });
-    const { decomposition, units, ids } = placed();
+    const { decomposition, units, ids } = pair;
     expect(merged).toHaveLength(2);
     for (const { status, index } of merged) {
       // Each merge is what `write` would make, so `check` passes on it with no further edit (gemini-3).
@@ -349,21 +369,21 @@ describe('two units in flight do not conflict (R121)', () => {
       expect(parseIndex(index, units).problems).toEqual([]);
       expect(renderIndex(parseIndex(index, units), units)).toBe(index);
       for (const id of ids) {
-        expect(status).toContain(`| ${id} | ${id === ids[0] ? 'First' : 'Second'} | M2 | — | done |`);
+        expect(parseDone(status).has(id), id).toBe(true);
         expect(index).toContain(`${indexLine(`${id}.md`, `D-${id}-01: what ${id} builds`)}\n${indexAnchor(id)}`);
       }
     }
   }, 60_000);
 
-  test('without the row under each unit row, marking the two done conflicts', () => {
-    expect(scenario({ fillers: true }).done).toEqual([1, 1]);
+  test.each(PAIRS)('without the row under each unit row, marking the two done conflicts: %s', (_, pairOf) => {
+    expect(scenario({ fillers: true }, pairOf()).done).toEqual([1, 1]);
   }, 60_000);
 
-  test('without a comment for each unit in the index, the two index lines conflict', () => {
-    expect(scenario({ anchors: true }).started).toEqual([1, 1]);
+  test.each(PAIRS)('without a comment for each unit in the index, the two index lines conflict: %s', (_, pairOf) => {
+    expect(scenario({ anchors: true }, pairOf()).started).toEqual([1, 1]);
   }, 60_000);
 
-  test('without the gather, the two registry entries conflict', () => {
-    expect(scenario({ gather: true }).started).toEqual([1, 1]);
+  test.each(PAIRS)('without the gather, the two registry entries conflict: %s', (_, pairOf) => {
+    expect(scenario({ gather: true }, pairOf()).started).toEqual([1, 1]);
   }, 60_000);
 });
