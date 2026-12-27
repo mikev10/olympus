@@ -25,6 +25,7 @@ import { R13A_I2 } from './nightly.js';
 import { R8A_I2 } from './observe.js';
 import { R11_I2 } from './learning.js';
 import { R8B_I2 } from './observe-plan.js';
+import { R33_I2 } from './chat.js';
 import { R30_I2 } from './deploy-signals.js';
 import { R8A_REVIEW_I2 } from './observe-review.js';
 import { R13B_I2 } from './nightly-review.js';
@@ -51,6 +52,8 @@ export const I2: InvariantEntry = {
     ...R11_I2,
     ...R8B_I2,
     ...R30_I2,
+    // R33: a run from a chat candidate names its thread.
+    ...R33_I2,
     ...R8A_REVIEW_I2,
     // R13b: the nightly reviewers.
     ...R13B_I2,

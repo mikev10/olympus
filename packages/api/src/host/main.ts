@@ -118,6 +118,7 @@ async function start(): Promise<void> {
       policyFile: config.policyFile,
       rolesDirectory: config.rolesDirectory,
       secrets: config.webhookSecret,
+      chatTokens: config.chatToken,
       // The nightly sweep scans the branch runs merge into, as the working copy holds it (D-R13a-04).
       nightlyTarget: {
         checkout: config.repository, branch: config.git.baseBranch,

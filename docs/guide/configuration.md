@@ -36,6 +36,7 @@ every problem in one list.
 | `FACTORY_CODEX_KEY` | no | yes | The OpenAI key the Codex relay is given. It needs permission to write responses and no other. |
 | `FACTORY_CHECKS_TOKEN` | no | yes | Reads check runs, for runs with an observation window. Unset, such a run is refused when its window closes, and a run that drafts its observation plan is refused at admission: a drafted plan may name only checks reported on the run's base commit. |
 | `FACTORY_WEBHOOK_*` | no | yes | Each webhook subscription's secret, by the full name the policy gives it. Unset, that subscription verifies no delivery. |
+| `FACTORY_CHAT_TOKEN_*` | no | yes | Each chat subscription's bot token, by the full name its grant's `post` gives it, used only to post into a candidate's thread. Unset, a granted post is recorded as failed (`no-token`) and nothing is sent. See [Chat as a trigger source](#chat-as-a-trigger-source). |
 
 For GitHub, use a fine-grained token restricted to `FACTORY_GIT_REPOSITORY` with
 **Contents: Read and write** and **Pull requests: Read and write**. The runtime
@@ -301,3 +302,57 @@ gate](previews.md#viewing-a-change-at-a-gate) says how to open one.
 Every run is also scanned by two security checks its manifest must pin.
 [Security checks](security-checks.md) says what they run, how their rules
 are written, and what they do not show.
+
+### Chat as a trigger source
+
+A mention of your Slack app in a channel you grant becomes an intake
+candidate that names the thread it was posted in. Nothing runs from it: a
+person reads the candidate (`GET /intake/<id>`), reads the thread in Slack,
+and may admit a run from it with `POST /runs`, writing the intent
+themselves. No message's text reaches a prompt, chooses a template, or
+supplies a parameter, and no model reads it.
+
+The policy enables the `chat` kind with its whole route, routes it to
+`intake-candidate` (the only template it takes), and names a subscription
+whose source is `slack`:
+
+```yaml
+triggers:
+  subscriptions:
+    - id: slack-mentions
+      kind: chat
+      source: slack
+      transport: signed-webhook
+      secret: FACTORY_WEBHOOK_SLACK      # the app's signing secret
+      trustCeiling: collaborator
+      labels: []
+      chat:
+        workspace: T0123ABCD             # the only workspace it records
+        channels: [C0123ABCD]            # where a mention is read; elsewhere it is ignored
+        authors:                         # who is trusted, by Slack user id; anyone else is anonymous
+          - { user: U0123ABCD, trust: collaborator }
+        post: null                       # or FACTORY_CHAT_TOKEN_SLACK to post back
+```
+
+Slack delivers to `POST /events/slack-mentions`. Reaching the service from
+Slack, the app's settings and its install are yours to set up. The route
+checks Slack's signature over its timestamp and the exact body, refuses a
+delivery more than five minutes from the runtime's clock (or the policy's
+`maxDeliveryAgeMs`, if lower), answers Slack's URL handshake with its
+challenge, and refuses a delivery from any other workspace as `workspace`.
+An edited mention, another app's message, and a mention in a channel the
+grant does not list are recorded as ignored. Every refusal tells Slack not
+to retry.
+
+With `post` naming a host variable, the runtime posts into the candidate's
+thread at most three times: when the candidate is recorded, when a run is
+admitted from it, and when that run ends as `merged`, `passed`, `parked`,
+`refused`, `cancelled` or `halted`. Each post is one fixed sentence
+holding only the candidate's id, the run's id and the ending. It never
+carries the message, the intent, a spec, a finding, or anything a model
+wrote, and it carries no link. Each post is recorded before it is sent and
+never retried; a failed post leaves the thread silent, and the run's own
+records are the same whether a post was sent or not.
+
+The bodies these checks were built against are written from Slack's
+documentation and have not yet been captured from Slack itself.

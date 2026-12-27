@@ -4,7 +4,7 @@
  * can enforce (D-A-I1-05). The CLI composes nothing; it is a client of the
  * service this graph is served by (I9).
  */
-import { WEBHOOK_SECRET_PREFIX } from '@olympus-ai/core';
+import { CHAT_TOKEN_PREFIX, WEBHOOK_SECRET_PREFIX } from '@olympus-ai/core';
 import { BASE_IMAGE, ClaudeCodeDriver, ensureImage, MODEL_CREDENTIAL } from '@olympus-ai/driver-claude-code';
 import { CodexDriver, ensureImage as ensureCodexImage, MODEL_CREDENTIAL as CODEX_CREDENTIAL } from '@olympus-ai/driver-codex';
 import { checkConfig, ENDPOINT_CREDENTIAL, OpenAICompatibleDriver, type EndpointConfig } from '@olympus-ai/driver-openai-compatible';
@@ -228,6 +228,14 @@ export function providerCredentials(modelKey: string, endpoint: HostEndpoint | n
  */
 export function webhookSecrets(env: Readonly<Record<string, string | undefined>>): (name: string) => string | undefined {
   return (name) => (name.startsWith(WEBHOOK_SECRET_PREFIX) && name.length > WEBHOOK_SECRET_PREFIX.length ? env[name] : undefined);
+}
+
+/**
+ * Where the API server reads a chat grant's token: the host's own environment, and only a variable with the chat
+ * token's prefix, so a policy cannot name a webhook secret, the model key or any other host secret as one (R33).
+ */
+export function chatTokens(env: Readonly<Record<string, string | undefined>>): (name: string) => string | undefined {
+  return (name) => (name.startsWith(CHAT_TOKEN_PREFIX) && name.length > CHAT_TOKEN_PREFIX.length ? env[name] : undefined);
 }
 
 export async function composeHost(config: HostConfig): Promise<BuiltGraph> {

@@ -182,5 +182,8 @@ export interface CandidateView extends CandidateSummary {
   readonly decisionSha256: string;
 }
 
-/** 202 from `POST /events/:subscription`: what the delivery came to. A refusal is a 4xx with the cause, and no body text. */
-export type DeliveryAnswer = DeliveryOutcome;
+/**
+ * 202 from `POST /events/:subscription`: what the delivery came to. A refusal is a 4xx with the cause, and no body
+ * text. A Slack handshake is answered as plain text and never as this, so no JSON answer can carry a challenge (R33).
+ */
+export type DeliveryAnswer = Exclude<DeliveryOutcome, { readonly outcome: 'challenge' }>;

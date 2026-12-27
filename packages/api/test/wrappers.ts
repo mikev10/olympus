@@ -23,7 +23,7 @@ import type {
 import type { IntegrityViolation } from '@olympus-ai/integrity';
 import type { ExecOptions, ExecResult, SandboxCapabilities, SandboxHandle, SandboxProvider, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
 import type {
-  AdmissionRecord, BaseRunRecord, CandidateRecord, CountedRefusalCause, CriticRecord, DismissalCause, DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntakeEntry, IntegrationRecord, IntentRecord, LockManifest, LockVerdict, NightlyEntry, NightlyRecord, ObservationEntry, ObservationRecord, RefusedDeliveryCount, StoredObject, RubricRecord, TriggerDecision, UsageRecord, Vault, FindingOutcomeEntry, FindingOutcomeRecord, ReviewFindingsRecord, ReviewPanelRecord, ProposalDismissalEntry, ProposalDismissalRecord,
+  AdmissionRecord, BaseRunRecord, CandidateRecord, ChatPostEntry, ChatPostRecord, ChatPostResult, CountedRefusalCause, CriticRecord, DismissalCause, DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntakeEntry, IntegrationRecord, IntentRecord, LockManifest, LockVerdict, NightlyEntry, NightlyRecord, ObservationEntry, ObservationRecord, RefusedDeliveryCount, StoredObject, RubricRecord, TriggerDecision, UsageRecord, Vault, FindingOutcomeEntry, FindingOutcomeRecord, ReviewFindingsRecord, ReviewPanelRecord, ProposalDismissalEntry, ProposalDismissalRecord,
 } from '@olympus-ai/vault';
 
 export class DelegatingVault implements Vault {
@@ -148,6 +148,18 @@ export class DelegatingVault implements Vault {
 
   readRefusedDeliveryCounts(): Promise<readonly RefusedDeliveryCount[]> {
     return this.inner.readRefusedDeliveryCounts();
+  }
+
+  recordChatPost(r: ChatPostRecord): Promise<boolean> {
+    return this.inner.recordChatPost(r);
+  }
+
+  recordChatPostResult(r: ChatPostRecord, result: ChatPostResult): Promise<void> {
+    return this.inner.recordChatPostResult(r, result);
+  }
+
+  readChatPosts(): Promise<readonly ChatPostEntry[]> {
+    return this.inner.readChatPosts();
   }
 
   recordNightly(r: NightlyRecord): Promise<string> {

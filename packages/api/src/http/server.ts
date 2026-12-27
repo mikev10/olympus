@@ -17,7 +17,8 @@ import type { Socket } from 'node:net';
 import { isAbsolute } from 'node:path';
 import { DRAFT_STATIONS, isApprovalKey, isRunTemplate, type CandidateId, type DraftStation, type RunCancellation, type RunId, type RunState, type TaskId } from '@olympus-ai/core';
 import { MAX_DELIVERY_BYTES } from '@olympus-ai/triggers';
-import { DISMISSAL_CAUSES, PROPOSAL_DISMISSAL_CAUSES, UNSUBSCRIBED_BUCKET, isNoRunState, type AttemptFailure, type CandidateRecord, type DismissalCause, type IntakeEntry, type ProposalDismissalCause } from '@olympus-ai/vault';
+import { DISMISSAL_CAUSES, PROPOSAL_DISMISSAL_CAUSES, UNSUBSCRIBED_BUCKET, isNoRunState, type AdmissionRecord, type AttemptFailure, type CandidateRecord, type DismissalCause, type IntakeEntry, type ProposalDismissalCause } from '@olympus-ai/vault';
+import { ChatPoster, type ChatTransport } from '../chat-post.js';
 import { Intake, type DeliveryOutcome, type SecretSource } from '../intake.js';
 import { startSchedules, type Scheduler } from '../schedule.js';
 import { NightlyJobs, type NightlyTarget } from '../nightly.js';
@@ -29,7 +30,7 @@ import type { ReadinessScanner } from '../readiness-scan.js';
 import { admitRun, approveStation, cancelRun, rejectDraft, resumeRun, runStanding, type DriveHooks, type RunOutcome } from '../run.js';
 import { imageFor, type BuiltGraph } from '../graph.js';
 import { runReport, type RunReport } from '../report.js';
-import { outcomes, type OutcomeWindow } from '../outcomes.js';
+import { outcomes, readRunRecords, type OutcomeWindow } from '../outcomes.js';
 import { removeDiscarded, type LeftBehind } from '../workspace.js';
 import { dismissFinding, listFindings } from '../findings.js';
 import { dismissProposal, listProposals } from '../learning.js';
@@ -54,6 +55,13 @@ export interface ApiServerOptions {
    * a name with the webhook prefix is asked for; absent, no delivery verifies.
    */
   readonly secrets?: SecretSource;
+  /**
+   * Where a chat grant's token is read from, on the host (R33). Only a name with the chat token's prefix is asked
+   * for; absent, a granted post is recorded as failed for want of one and no request is made.
+   */
+  readonly chatTokens?: SecretSource;
+  /** What sends a chat post's request to its one fixed address; absent, `fetch`. A test stands a listener there. */
+  readonly chatTransport?: ChatTransport;
   /**
    * The checkout and branch the `nightly-security` job scans: the target's
    * default branch (R13a, D-R13a-04). Absent or null, that job is refused
@@ -411,11 +419,13 @@ async function readCapped(req: IncomingMessage, cap: number): Promise<Buffer | '
 }
 
 /** A delivery's answer: 202 for what was recorded, and the cause's status for a refusal. */
-function deliveryStatus(outcome: DeliveryOutcome): number {
+function deliveryStatus(outcome: DeliveryAnswer): number {
   if (outcome.outcome !== 'refused') return 202;
   switch (outcome.cause) {
     case 'not-subscribed': return 404;
     case 'unverified': return 401;
+    // Verified, and from a workspace the policy did not grant (R33).
+    case 'workspace': return 403;
     case 'oversize': return 413;
     case 'replayed': return 409;
     case 'budget': return 429;
@@ -485,7 +495,27 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
       image: components.profile === null ? 'none' : imageFor(components.profile, components.reviewer),
     },
   });
-  const intake = new Intake({ vault: components.vault, secrets: options.secrets ?? (() => undefined), jobs });
+  const chat = new ChatPoster({ vault: components.vault, tokens: options.chatTokens ?? (() => undefined), ...(options.chatTransport === undefined ? {} : { transport: options.chatTransport }) });
+  const intake = new Intake({ vault: components.vault, secrets: options.secrets ?? (() => undefined), jobs, chat });
+
+  /**
+   * Posts a chat run's ending into its candidate's thread, once per ending, after the fact is recorded and outside
+   * any request's turn (R33). A run from any other kind, or one still unfinished, posts nothing.
+   */
+  const postEnding = async (runId: RunId): Promise<void> => {
+    try {
+      const state = await components.vault.readRunState(runId);
+      const record = JSON.parse(new TextDecoder().decode(await components.vault.read(state.admission))) as AdmissionRecord;
+      if (record.run.trigger.kind !== 'chat') return;
+      const { ending } = await readRunRecords(components.vault, runId);
+      if (ending === 'unfinished') return;
+      const policy = await loadPolicyFile(options.policyFile);
+      if (!policy.ok) return;
+      await chat.post(policy.policy, record.run.trigger.eventId as CandidateId, 'ended', runId, ending);
+    } catch {
+      // A post is a courtesy: a run whose records cannot be read here posts nothing, and the run is unchanged.
+    }
+  };
   let scheduler: Scheduler | null = null;
 
   const tracked = (runId: RunId): Tracked => {
@@ -526,6 +556,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
         const standing = await runStanding(components.vault, components.workspaces, runId).then((s) => s.standing, () => undefined);
         if (standing !== undefined) publish(entry, { event: 'standing', data: standing });
         publish(entry, { event: 'end', data: end });
+        void postEnding(runId);
       });
   };
 
@@ -627,6 +658,8 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     });
     if (!admission.ok) throw new HttpError(refusalStatus(admission), 'refused', `run refused: ${admission.reason}`, admission);
     const { admitted } = admission;
+    // A chat candidate's thread is told the run was admitted, before it is driven, and never awaited (R33).
+    if (request.candidate != null) void chat.post(policy.policy, request.candidate, 'admitted', runId, null);
     drive(runId, (hooks) => admitted.drive(hooks));
     return { runId, worstCase: admitted.worstCase, state: admitted.state };
   };
@@ -674,6 +707,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     const now = await view(runId);
     publish(entry, { event: 'state', data: now.state });
     publish(entry, { event: 'standing', data: now.standing });
+    void postEnding(runId);
     return now;
   };
 
@@ -768,11 +802,25 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
       if (body === 'oversize') {
         outcome = await intake.count(subscription.id, 'oversize');
         discard(req, res);
+      } else if (subscription.source === 'slack') {
+        // Slack's two headers and no other: GitHub's on a Slack subscription verifies nothing (R33).
+        const signature = req.headers['x-slack-signature'];
+        const timestamp = req.headers['x-slack-request-timestamp'];
+        outcome = await intake.deliver(policy.policy, subscription, typeof signature === 'string' ? signature : undefined, body, typeof timestamp === 'string' ? timestamp : undefined);
       } else {
         const signature = req.headers['x-hub-signature-256'];
         outcome = await intake.deliver(policy.policy, subscription, typeof signature === 'string' ? signature : undefined, body);
       }
     }
+    if (outcome.outcome === 'challenge') {
+      // The one answer that carries any of a body's text: a verified handshake's challenge, checked against its
+      // class, to the sender alone. It is written to no record and no log (R33).
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-length': Buffer.byteLength(outcome.challenge) });
+      res.end(outcome.challenge);
+      return;
+    }
+    // A recorded outcome is final for its body, so a retry could only be counted as a replay: Slack is told not to send one (R33).
+    if (outcome.outcome === 'refused' && subscription?.source === 'slack') res.setHeader('x-slack-no-retry', '1');
     send(res, deliveryStatus(outcome), outcome satisfies DeliveryAnswer);
   };
 

@@ -959,13 +959,13 @@ export interface AdmissionRecord {
 }
 
 /**
- * Every cause a trigger refusal names (A-R22-05, D-R22-02). Admission's three
+ * Every cause a trigger refusal names (A-R22-05, D-R22-02, A-R33-05). Admission's three
  * (`not-enabled`, `trust`, `depth`) are in the run's own P14 record as
  * `trigger-refused`; the others are a delivery's, kept beside the runs.
  */
 export type TriggerRefusalCause =
   | 'not-subscribed' | 'unverified' | 'replayed' | 'stale' | 'oversize'
-  | 'schema' | 'not-enabled' | 'depth' | 'budget' | 'trust';
+  | 'schema' | 'not-enabled' | 'depth' | 'budget' | 'trust' | 'workspace';
 
 /**
  * The causes counted rather than written one by one: a request refused before
@@ -1030,7 +1030,8 @@ export interface TriggerDecision {
     | { readonly kind: 'ignored' }
     | { readonly kind: 'refused'; readonly cause: 'schema'; readonly defects: readonly FieldDefect[] }
     | { readonly kind: 'refused'; readonly cause: 'stale'; readonly signedAt: string }
-    | { readonly kind: 'refused'; readonly cause: 'budget' | 'not-enabled' }
+    /** `workspace`: verified, and from a chat workspace the subscription does not grant (R33, A-R33-05). */
+    | { readonly kind: 'refused'; readonly cause: 'budget' | 'not-enabled' | 'workspace' }
     /** Firings a stopped service missed, recorded and never run late (D-A-TF-08). */
     | { readonly kind: 'missed'; readonly first: string; readonly last: string }
     /** A schedule's job ran in place of a candidate, and wrote the nightly record whose SHA-256 this is (A-R13a-07). */
@@ -1069,6 +1070,51 @@ export interface CandidateDismissal {
   readonly cause: DismissalCause;
   /** The runtime's clock when it was recorded. */
   readonly at: string;
+}
+
+/**
+ * Which of a chat candidate's three posts a record is (R33, A-R33-06): the candidate recorded, a run admitted
+ * from it, or that run's ending.
+ */
+export type ChatPostKind = 'recorded' | 'admitted' | 'ended';
+
+/** The endings a post may name: every ending a run is derived to have, but `unfinished`, which posts nothing. */
+export type ChatPostEnding = 'merged' | 'passed' | 'parked' | 'refused' | 'cancelled' | 'halted';
+
+export const CHAT_POST_ENDINGS: readonly ChatPostEnding[] = Object.freeze(['merged', 'passed', 'parked', 'refused', 'cancelled', 'halted']);
+
+/** Why a post was not sent, from a closed set: no text from the platform's answer is kept (A-R33-06). */
+export type ChatPostFailure = 'no-token' | 'timeout' | 'transport' | 'http' | 'refused';
+
+export const CHAT_POST_FAILURES: readonly ChatPostFailure[] = Object.freeze(['no-token', 'timeout', 'transport', 'http', 'refused']);
+
+/**
+ * A post into a chat candidate's thread, recorded before it is sent (R33, A-R33-06). It names what it reports and
+ * nothing it says: the sentence is fixed in code, and its only holes are the candidate's id, the run's id and the
+ * ending. One is written per candidate, kind and ending, once; a second write under the same key is refused, so a
+ * post is made at most once.
+ */
+export interface ChatPostRecord {
+  readonly candidate: CandidateId;
+  readonly kind: ChatPostKind;
+  /** The run the post names; null for `recorded`. */
+  readonly run: RunId | null;
+  /** The ending an `ended` post names; null for the other two. */
+  readonly ending: ChatPostEnding | null;
+  /** The runtime's clock when it was recorded, before the request was made. */
+  readonly recordedAt: string;
+  readonly collectedBy: 'runtime';
+}
+
+/** What became of a recorded post, added after its request; never retried and never queued. */
+export type ChatPostResult =
+  | { readonly outcome: 'sent'; readonly at: string }
+  | { readonly outcome: 'failed'; readonly cause: ChatPostFailure; readonly at: string };
+
+/** A post as stored: its record, and its result once one is written; null while the request is out, or if it never came back. */
+export interface ChatPostEntry {
+  readonly record: ChatPostRecord;
+  readonly result: ChatPostResult | null;
 }
 
 /** One hour's counted refusals for one bucket (D-R22-03). `hour` is the UTC hour, `YYYY-MM-DDTHH`. */
@@ -1938,6 +1984,17 @@ export interface Vault {
   countRefusedDelivery(bucket: string, hour: string, cause: CountedRefusalCause): Promise<void>;
   /** Every bucket's counts, sorted by hour then bucket. */
   readRefusedDeliveryCounts(): Promise<readonly RefusedDeliveryCount[]>;
+  /**
+   * Records a post into a chat candidate's thread before it is sent, once per candidate, kind and ending (R33,
+   * A-R33-06). `false` where that post was recorded before, so it is not sent again. Refused unless
+   * `collectedBy` is `'runtime'`, the candidate exists, and the run and ending are present exactly where the
+   * kind needs them.
+   */
+  recordChatPost(r: ChatPostRecord): Promise<boolean>;
+  /** Adds a recorded post's result, once; a second result for the same post is refused. */
+  recordChatPostResult(r: ChatPostRecord, result: ChatPostResult): Promise<void>;
+  /** Every post, sorted by when it was recorded, then by candidate and kind. */
+  readChatPosts(): Promise<readonly ChatPostEntry[]>;
   /**
    * One nightly job's record, write-once and content-addressed beside the
    * runs; its SHA-256 is returned (A-R13a-02). Refused unless `collectedBy`

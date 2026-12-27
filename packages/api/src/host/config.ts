@@ -9,7 +9,7 @@
  * list, before it listens (I5): a host that stopped at the first problem
  * would make a user fix them one start at a time.
  */
-import { WEBHOOK_SECRET_PREFIX } from '@olympus-ai/core';
+import { CHAT_TOKEN_PREFIX, WEBHOOK_SECRET_PREFIX } from '@olympus-ai/core';
 import { readFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 import { MIN_TOKEN_LENGTH } from '../http/server.js';
@@ -58,6 +58,7 @@ export const HOST_VARIABLES: readonly HostVariable[] = [
   { name: 'FACTORY_CODEX_KEY', required: false, secret: true, purpose: 'the OpenAI key the Codex relay is given' },
   { name: 'FACTORY_CHECKS_TOKEN', required: false, secret: true, purpose: 'a token that reads check runs, for observation windows; unset, a run with an observation plan is refused at its window\'s close' },
   { name: WEBHOOK_SECRET_PREFIX, prefix: true, required: false, secret: true, purpose: 'each webhook subscription\'s secret, the full name given by the policy; unset, that subscription verifies no delivery' },
+  { name: CHAT_TOKEN_PREFIX, prefix: true, required: false, secret: true, purpose: 'each chat subscription\'s token for posting into a candidate\'s thread, the full name its grant\'s post gives; unset, a granted post is recorded as failed and nothing is sent' },
 ];
 
 /** The host's settings, read and checked: everything `main.ts` needs before it composes. */
@@ -82,6 +83,8 @@ export interface HostSettings {
   readonly checksToken: string | null;
   /** A subscription's secret by its full name, and only a name with the webhook prefix (D-A-TF-05). */
   readonly webhookSecret: (name: string) => string | undefined;
+  /** A chat grant's token by its full name, and only a name with the chat token's prefix (R33). */
+  readonly chatToken: (name: string) => string | undefined;
 }
 
 /**
@@ -176,6 +179,8 @@ export function readHostConfig(env: Readonly<Record<string, string | undefined>>
       codex, checksToken,
       // Only a name with the webhook prefix is ever read, so a policy cannot name another host secret as one.
       webhookSecret: (name) => (name.startsWith(WEBHOOK_SECRET_PREFIX) && name.length > WEBHOOK_SECRET_PREFIX.length ? optional(name) ?? undefined : undefined),
+      // Only a name with the chat token's prefix is ever read, so a policy cannot name a webhook secret, or any other host secret, as one (R33).
+      chatToken: (name) => (name.startsWith(CHAT_TOKEN_PREFIX) && name.length > CHAT_TOKEN_PREFIX.length ? optional(name) ?? undefined : undefined),
     },
   };
 }

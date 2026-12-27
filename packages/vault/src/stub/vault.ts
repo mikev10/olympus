@@ -11,14 +11,14 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { CandidateId, RunId, RunState, StationId, TaskId, TaskResult, VaultRef } from '@olympus-ai/core';
-import { intakeId, intakeProblem } from '../intake.js';
+import { chatPostKey, chatPostProblem, intakeId, intakeProblem } from '../intake.js';
 import type { IntegrityViolation } from '@olympus-ai/integrity';
 import type {
-  AdmissionRecord, BaseRunRecord, CandidateRecord, CountedRefusalCause, CriticRecord, DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntakeEntry, IntegrationRecord, IntentRecord, NightlyEntry, NightlyRecord, RefusedDeliveryCount, StoredObject, TriggerDecision,
+  AdmissionRecord, BaseRunRecord, CandidateRecord, ChatPostEntry, ChatPostRecord, ChatPostResult, CountedRefusalCause, CriticRecord, DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntakeEntry, IntegrationRecord, IntentRecord, NightlyEntry, NightlyRecord, RefusedDeliveryCount, StoredObject, TriggerDecision,
   LockEntry, LockManifest, LockVerdict, NoRunState, ObservationEntry, ObservationRecord, RubricRecord, UsageRecord, Vault, DismissalCause, FindingOutcomeEntry, FindingOutcomeRecord, ReviewFindingsRecord, ReviewPanelRecord,
   ProposalDismissalEntry, ProposalDismissalRecord,
 } from '../types.js';
-import { DISMISSAL_CAUSES } from '../types.js';
+import { CHAT_POST_FAILURES, DISMISSAL_CAUSES } from '../types.js';
 
 /** Reported as `actual` for a locked path that no longer exists: a deleted artifact is a mismatch, not an empty file. */
 const MISSING = 'missing';
@@ -67,6 +67,7 @@ export class StubVault implements Vault {
   /** Trigger decisions by id, kept beside the runs (D-R22-03). */
   private readonly intake = new Map<CandidateId, IntakeEntry>();
   private readonly refusedCounts = new Map<string, Partial<Record<CountedRefusalCause, number>>>();
+  private readonly chatPosts = new Map<string, { record: ChatPostRecord; result: ChatPostResult | null }>();
   private readonly nightly = new Map<string, Uint8Array>();
   private readonly observations = new Map<string, Uint8Array>();
   private readonly reviewFindings = new Map<RunId, VaultRef[]>();
@@ -458,6 +459,27 @@ export class StubVault implements Vault {
     }
   }
 
+  recordChatPost(r: ChatPostRecord): Promise<boolean> {
+    const problem = chatPostProblem(r);
+    if (problem !== undefined) return Promise.reject(new Error(`StubVault: ${problem}`));
+    if (this.intake.get(r.candidate)?.candidate == null) return Promise.reject(new Error(`StubVault: no candidate ${r.candidate}`));
+    const key = chatPostKey(r);
+    if (this.chatPosts.has(key)) return Promise.resolve(false);
+    this.chatPosts.set(key, { record: structuredClone(r), result: null });
+    return Promise.resolve(true);
+  }
+  recordChatPostResult(r: ChatPostRecord, result: ChatPostResult): Promise<void> {
+    const entry = this.chatPosts.get(chatPostKey(r));
+    if (entry === undefined) return Promise.reject(new Error("StubVault: a chat post's result is written after its record"));
+    if (entry.result !== null) return Promise.reject(new Error("StubVault: a chat post's result is written once"));
+    if (result.outcome === 'failed' && !CHAT_POST_FAILURES.includes(result.cause)) return Promise.reject(new Error("StubVault: a chat post's failure is from the closed set"));
+    entry.result = structuredClone(result);
+    return Promise.resolve();
+  }
+  readChatPosts(): Promise<readonly ChatPostEntry[]> {
+    return Promise.resolve([...this.chatPosts.values()].map((e) => structuredClone(e))
+      .sort((a, b) => a.record.recordedAt.localeCompare(b.record.recordedAt) || a.record.candidate.localeCompare(b.record.candidate) || a.record.kind.localeCompare(b.record.kind)));
+  }
   readRefusedDeliveryCounts(): Promise<readonly RefusedDeliveryCount[]> {
     return Promise.resolve(
       [...this.refusedCounts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, counts]) => {

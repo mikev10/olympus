@@ -11,6 +11,7 @@ import { R30_I7 } from './deploy-signals.js';
 import { R8A_REVIEW_I7 } from './observe-review.js';
 import { R13B_I7 } from './nightly-review.js';
 import { R22_I7 } from './triggers.js';
+import { R33_I7 } from './chat.js';
 import { R19_ASSERTIONS, R44B_DRAFTING } from './drafting.js';
 import { R5A_ASSERTIONS } from './planning.js';
 import { R16_ASSERTIONS } from './bug-fix.js';
@@ -38,9 +39,9 @@ const UNTRUSTED_TYPES: ReadonlySet<string> = new Set(['UntrustedText', 'Untruste
 /**
  * Files permitted to cast UntrustedText or UntrustedPayload, as
  * workspace-relative POSIX paths. The trigger extractor is the only
- * legitimate reader (R22).
+ * legitimate reader (R22), one file per source: GitHub's and Slack's (R33).
  */
-const CAST_ALLOWLIST: readonly string[] = ['packages/triggers/src/github.ts'];
+const CAST_ALLOWLIST: readonly string[] = ['packages/triggers/src/github.ts', 'packages/triggers/src/slack.ts'];
 
 /** I7: Event payloads are data, never instructions. */
 export const I7: InvariantEntry = {
@@ -54,6 +55,8 @@ export const I7: InvariantEntry = {
     ...R37_I7,
     // R22: the trigger framework, which registers the three entries M2 owed.
     ...R22_I7,
+    // R33: chat as a trigger source.
+    ...R33_I7,
     // R13a: the nightly checks that call no model.
     ...R13A_I7,
     ...R8A_I7,
