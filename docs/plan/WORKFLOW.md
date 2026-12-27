@@ -190,6 +190,15 @@ another (D-A-PB-01, D-A-PB-02).
 A release candidate needs steps 1, 3 and 4. It is how step 2 can be done, so
 it does not wait for it.
 
+**A change to what is already published is the maintainer's too**, and so is
+one to who may publish (`CLAUDE.md`, working rule 8; D-A-PB-04). That is
+moving a dist-tag, deprecating or withdrawing a version, `npm access` and
+`npm owner`, a GitHub release, the publisher npm trusts, the reviewers of the
+`npm` environment and the ruleset over `v*` tags, by any command, tool or
+settings page. A session asks, in a question that covers nothing else, and
+prints the steps. What goes into the tarball is changed by a pull request like
+any other code, and is held by its review and its merge.
+
 ## Issues: what stays open
 
 The decomposition is the backlog. The Issues tab is for what is wrong with

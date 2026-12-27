@@ -706,7 +706,7 @@ order between them is settled before any of them is picked up.
 | R105 | Readiness reports a dependency tree in the commit that `create` will refuse ([#401](https://github.com/mikev10/olympus/issues/401)) | M2 | R67 | — |
 | R106 | A task's id and role are held to an alphabet at admission ([#410](https://github.com/mikev10/olympus/issues/410)) | M2 | R5a | — |
 | R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer ([#412](https://github.com/mikev10/olympus/issues/412)) | M2 | R87 | — |
-| R108 | A registry report is evidence that the change it judges did not write ([#413](https://github.com/mikev10/olympus/issues/413)) | M3 | R81 | — |
+| R108 | A registry report is evidence that the change it judges did not write | M3 | R81 | — |
 | R109 | An error late in admission leaves no base behind, and a removal that fails is not silent ([#431](https://github.com/mikev10/olympus/issues/431)) | M2 | R104 | — |
 | R110 | A plan's reading, its count and its window's close are made at one cutoff ([#435](https://github.com/mikev10/olympus/issues/435)) | M3 | R8b, R30 | — |
 | R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through ([#436](https://github.com/mikev10/olympus/issues/436)) (opens with a contract amendment) | M3 | R30 | — |
@@ -734,6 +734,8 @@ order between them is settled before any of them is picked up.
 | R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | — |
 | R134 | What a browser observation's `visible` promises ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | R3 | `docs/plan/R134-browser-visible.md` |
 | R135 | A network the daemon refuses over its addresses is asked for again, and a sandbox is refused only after a bound ([#529](https://github.com/mikev10/olympus/issues/529)) | M2 | P10, P12, R21 | — |
+| R136 | A verdict the code under test cannot write ([#216](https://github.com/mikev10/olympus/issues/216), [#413](https://github.com/mikev10/olympus/issues/413)) | M3 | R50, R76 | — |
+| R137 | A nightly review seat's record names the image it ran in ([#218](https://github.com/mikev10/olympus/issues/218)) | M2 | R13b, R53 | — |
 
 ### R1 — Readiness
 
@@ -2839,6 +2841,10 @@ without a token the policy names. Which platform, which event, where an
 author's trust comes from and what is posted are questions the amendment
 puts to the maintainer.
 
+R33's merge closes #110. Microsoft Teams, which the issue names too, is
+not scheduled: it is a watch item under "The backlog after R121 and R134"
+(D-A-BL-42).
+
 - A second source in the trigger framework: a signed chat event (a message in
   a subscribed channel, or an explicit command) becomes an envelope selecting
   a pre-declared template, as every R22 trigger does.
@@ -3213,7 +3219,9 @@ record says so.
   passes the line) joins R25: a property check is the check that runs inputs
   the builder never saw.
 - [#51](https://github.com/mikev10/olympus/issues/51) (webhook and chat
-  intake evidence) is input to R33's spec.
+  intake evidence) was input to R33's spec, which is written. Its one note
+  no unit has used, an event stream in place of a webhook, is the watch
+  item under "The backlog after R121 and R134" (D-A-BL-42).
 - [#94](https://github.com/mikev10/olympus/issues/94) (ship-unit's paid-suite
   exemption omits driver-codex) is maintainer tooling, fixed in the amendment
   that automates the merge gate.
@@ -3892,8 +3900,8 @@ stays refused for it. What is not specified is a verdict carried out of
 the process the change's code runs in ([#216](https://github.com/mikev10/olympus/issues/216), and the third point of #160
 for the scan): in every supported framework the process that runs the
 product's code is the one that reports each test, and nothing run for the
-spec found a way round that. That half is left to a unit an amendment
-places once R76 has merged.
+spec found a way round that. That half is R136, which starts once this
+unit and R76 have merged (D-A-BL-42).
 
 Issue [#42](https://github.com/mikev10/olympus/issues/42), with its pending
 registry entry `I3.runner-process-loads-only-base-code` (D-R15-08, D-R29-15).
@@ -4185,8 +4193,9 @@ so.
 - [#216](https://github.com/mikev10/olympus/issues/216) (suite and property checks read evidence from the process the
   change runs in) joins R50. Both are the same gap: the process that
   produces a verdict also runs code the change wrote, so a change can forge
-  the result it is judged by. R50's runner must also carry the verdict and
-  the property reports out of that process.
+  the result it is judged by. R50's spec then left out carrying the verdict
+  and the property reports out of that process, so #216 is R136's
+  (D-A-BL-42).
 - [#238](https://github.com/mikev10/olympus/issues/238) (what a sandboxed browser cannot reach) is input to R3's spec.
 - [#232](https://github.com/mikev10/olympus/issues/232) (a finding outcome that proves the problem fixed) joins R11, the
   first reader that needs "fixed" rather than "addressed". It opens with a
@@ -4196,8 +4205,9 @@ so.
   amendment A-R28-02, which landed as #233.
 - [#218](https://github.com/mikev10/olympus/issues/218) (the nightly review seat's record names no harness image) is an
   **amendment**: a field on a Vault type, which R53's decision record
-  recorded as contract work rather than unit work. It lands before the next
-  unit that changes `packages/api/src/nightly-review.ts`.
+  recorded as contract work rather than unit work. It was to land before the
+  next unit that changed `packages/api/src/nightly-review.ts`. Four units
+  changed that file without it, so it is R137 (D-A-BL-42).
 
 **Watch item:** [#197](https://github.com/mikev10/olympus/issues/197) (spend tokens on judgment, do in code what code can
 do) is the tracker for R58 to R61 and stays open until they ship.
@@ -5431,15 +5441,18 @@ R133 (skills a person's own assistant session drives the CLI with, and the
 command that installs them) is built next: it changes nothing a run does,
 and it is what lets a person use the published package from the session
 they work in; added on 2026-12-24 (D-A-BL-39).
-Two open bugs that are not units come after the publish too: #424 (the
-weekly cap on paid runs is held by `/merge-unit`'s text alone, a tooling
-change) and #218 (the nightly review seat's record names no harness image,
-an amendment to a Vault type). The first is not in the published package:
-it is this repository's maintainer tooling. The second is, and changes
-nothing a run does: a nightly review job, which intake starts and `create`
-never does, writes its record without one field that names the image its
-reviewer ran in. Each publish's release notes name both; added on
-2026-12-19 (D-A-BL-33).
+R137 (the nightly review seat's record names no harness image) joins the M2
+units after the publish. It owns #218, which was to be an amendment. The
+fault is in the published package and changes nothing a run does: a nightly
+review job, which intake starts and `create` never does, writes its record
+without one field that names the image its reviewer ran in. Each publish's
+release notes name #218 until the unit merges; placed on 2026-12-19
+(D-A-BL-33) and made a unit on 2026-12-27 (D-A-BL-42). #424, placed with it,
+is closed (D-TOOLING-47).
+R136 (a verdict the code under test cannot write) is an M3 unit after R50
+and R76, and does not start before an amendment gives it a spec. Its bug,
+#216, is in the published package, and each publish's release notes name it
+until the unit merges; added on 2026-12-27 (D-A-BL-42).
 
 Two open bugs whose units come after the publish are named in each
 publish's release notes with them, until their units merge: #484 (R131)
@@ -6760,6 +6773,10 @@ What the unit delivers:
 - What cannot be closed on GitHub's own runners is recorded as a limit
   with its reason, and the registry's summary says what each counted entry
   rests on.
+
+R108 merged as #453 (`reviewed/R108`). It binds a report to the job and the
+step that produced it, and not to the tests that step ran (D-R108-05). What
+is left of #413 is R136's (D-A-BL-42).
 
 **Out of scope:** what the registry asserts; the shard layout, which R78
 set; R81's hand-over and its merge artifacts; the benchmark's results
@@ -8836,3 +8853,135 @@ which engine, against a number written before the first.
 `@olympus-ai/sandbox` has a changeset; `pnpm typecheck`, `pnpm lint`,
 `pnpm test` and `pnpm conformance` pass; and #529 is closed by the unit's
 pull request.
+
+### The backlog after R121 and R134: five issues whose owner was wrong or missing
+
+Placed on 2026-12-27 by an amendment the maintainer asked a session to draft
+(D-A-BL-42), after a reading of every open issue against the plan. Five
+issues were named in this file and still had no unit that would finish them.
+
+**New units:** R136 ([#216](https://github.com/mikev10/olympus/issues/216), [#413](https://github.com/mikev10/olympus/issues/413)) and R137 ([#218](https://github.com/mikev10/olympus/issues/218)).
+
+**Watch items,** each with what starts it:
+
+- **An event stream in place of a webhook**, from [#51](https://github.com/mikev10/olympus/issues/51). A
+  host opens a connection to GitHub and reads events from it, so it needs no
+  address GitHub can reach. That fits a host on a person's own machine, which
+  today needs a tunnel. The issue records it as a preview, read on
+  2026-11-24. It gets a unit when GitHub says it is generally available, or
+  when an operator cannot give the host an address. What D-A-DD-02 says of a
+  webhook holds for it: the payload is untrusted, a subscription is granted
+  in policy, and the credential never enters a sandbox. #51 closes with this
+  amendment.
+- **Microsoft Teams as a chat source**, from [#110](https://github.com/mikev10/olympus/issues/110). R33 is
+  written for Slack. It gets a unit when an operator asks for it, after R33
+  has merged. R33's spec says what carries over: the kind, the schema, the
+  grant's shape and the order of the checks stand, and the verifier, the
+  extractor and the address a post goes to are written again.
+
+### R136 — A verdict the code under test cannot write
+
+Issues [#216](https://github.com/mikev10/olympus/issues/216) and [#413](https://github.com/mikev10/olympus/issues/413). A check's verdict is written by
+the process that runs the change's code. In vitest and jest that is the
+worker, and in pytest the one process. Code of the change that is imported by
+a locked test can print a property check's report, write the runner's report,
+or end the process with the exit code it likes. It takes deliberate forgery,
+and the lock on the test files does not stop it.
+
+R50 holds the test framework to the base and requires the runner's report. It
+does not move the verdict out of that process, and its runs found no way to
+inside the frameworks. The direction it left open is an acceptance test that
+reaches the product only across a boundary the runtime owns, which is what
+R76 wires for a behavioral scenario.
+
+What the unit delivers:
+
+- **An acceptance check whose verdict is written outside the process the
+  change's code runs in.** A product that forges a report, prints a property
+  check's lines or ends its own process early does not pass a check it
+  fails.
+- **Property reports by the same route,** or the reason they cannot take it,
+  recorded.
+- **The coverage report,** which the suite can write today
+  (`I3.coverage-report-is-not-writable-by-the-suite`), and **the readiness
+  scan's test probes,** which carry the same limit (the third point of #160).
+  Each is closed or stated as a limit with its reason.
+- **The two limits R50 passes on:** a verdict written where the change runs,
+  and a file an installed package loads by its own convention.
+- **An answer for this repository's own CI (#413).** R108 binds a registry
+  report to its job and step and not to the tests that step ran. The unit
+  either applies its route to the registry's jobs, or records that it cannot
+  and why. #413 closes on either.
+- **`suite-verdict` made available** on an adapter set only where an assertion
+  shows a forged verdict failing on that set. It stays unavailable on every
+  other, and L3 stays refused there.
+
+**Out of scope:** what R50 builds; mutation testing; a unit check of code
+that has no boundary to reach it across, which stays a stated limit unless
+the spec finds a route; what the registry asserts, and its shard layout.
+
+**Depends on:** R50, whose control and limits it takes over, and R76, whose
+scenario is the one boundary that has been specified.
+
+**It does not start before an amendment gives it a spec,** written once R50
+and R76 have merged and read against what they built. The spec names its gate
+paths and its contract amendments.
+
+**Why M3:** R50 and R76 are M3 units, and what it closes is what L3 waits on.
+Below L3
+it is a limit: the guide states it for Go, and R50 has the README state it
+for every stack.
+
+**Done when:** for each supported framework, a change that forges its verdict
+fails the check on the real path, and the test that shows it fails when the
+route is removed; every limit above is closed, or stated with its reason
+where an operator reads what a check is judged by; `pnpm typecheck`,
+`pnpm lint`, `pnpm test` and `pnpm conformance` pass; and #216 and #413 are
+closed by the unit's pull request.
+
+### R137 — A nightly review seat's record names the image it ran in
+
+Issue [#218](https://github.com/mikev10/olympus/issues/218). Each driver call on the line records the content ID
+of the image it ran in (R53). The nightly review seat calls its driver itself
+and keeps its reading in the night's record, which has no such field. So the
+record says what the call cost and not which bytes made it.
+
+The fix was placed as an amendment that would land before the next unit to
+change `packages/api/src/nightly-review.ts`. R5a, R41, R32 and R73 each
+changed that file, and it did not land. It is a unit so that something in the
+order carries it.
+
+What the unit delivers:
+
+- **The field.** `NightlyReview` in `packages/vault/src/types.ts` gains
+  `harnessImage: HarnessImage | null`, null where no call was made, as `usage`
+  and `egress` are. This is the unit's contract amendment.
+- **Filled by the runtime,** from the image the seat's sandbox was started
+  from, for every call that was made: one that failed, and one whose sandbox
+  could not be read at teardown, included. A sandbox that runs no image is
+  `no-sandbox`. Nothing a driver says is read.
+- **Held as R53's field is.** The Vault refuses to write a nightly record
+  whose image is `not-recorded` or is not a content ID.
+- **Older records still read.** A review stored without the field reads as
+  `not-recorded`. Its bytes and its hash are not touched.
+
+**Out of scope:** any other field of a nightly record; recording the call as a
+`UsageRecord`; the seat's grade; the learner's use of nightly records.
+
+**Depends on:** R13b, which built the seat, and R53, which built the field.
+
+**Why M2, and after the publish:** no run is judged by it. The record is
+missing one fact.
+
+**Gate paths:** `packages/vault/src/types.ts` and `packages/conformance/`. The
+pull request carries `gate-change`. `packages/api` depends on the Vault, so
+the composed line's paid report is stale and the merge needs a `run-driver`
+run.
+
+**Done when:** a registry entry shows a nightly seat's record naming the
+image its sandbox was started from, for a call that returned and one that
+failed, and fails when the field is not filled; a test shows a stored review
+without the field reading as `not-recorded`, and a write of `not-recorded` or
+of a tag refused; R53's and R13b's entries pass unloosened; every package
+change has a changeset; `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass; and #218 is closed by the unit's pull request.

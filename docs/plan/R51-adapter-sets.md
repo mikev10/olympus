@@ -148,7 +148,7 @@ nothing here ran through the runtime.
   reporters read a file the runner writes. `go test -json` prints, and runs
   2 and 3 show the test process deciding what it says. That the same is
   true of a file the test process could write is
-  [#216](https://github.com/mikev10/olympus/issues/216), which R50 owns.
+  [#216](https://github.com/mikev10/olympus/issues/216), which R136 owns.
   For Go it takes three lines.
 
 ---
@@ -330,8 +330,8 @@ one stops the unit.
   tamper check would not see.
 - **The report is the test process's word** (runs 2 and 3). The unit
   builds the reporter's refusals and the `TestMain` marker and stops
-  there. It does not build a runner outside the test process, which is
-  R50's.
+  there. It does not build a verdict written outside the test process,
+  which is R136's.
 - **A module that needs a private proxy or a checksum host** is refused
   by name, and neither is granted by this unit. **cgo is off** in every
   check: a package that builds only with it does not build, which fails

@@ -196,7 +196,8 @@ need for any other change to a contract file stops the unit.
   pending `I3.unchanged-assertion-still-judges` and its own unit; and an
   acceptance test that reaches the product only across a boundary the
   runtime owns, which is what a behavioral scenario is and R76 wires. That
-  half is a unit of its own, placed by an amendment once R76 has merged.
+  half is a unit of its own, R136, which starts once this unit and R76
+  have merged (D-A-BL-42).
   It takes #216, the third point of #160 for the readiness scan, and
   `I3.coverage-report-is-not-writable-by-the-suite`, which is the same
   gap in the coverage report.
@@ -308,8 +309,8 @@ without one.
   nothing, and `pnpm conformance` reports I3 with no more pending entries
   than before
 - [#42](https://github.com/mikev10/olympus/issues/42) is closed by the
-  unit's merge on the boundary this spec states, and #216 is moved to the
-  unit that follows, with the two limits the narrower pending entry names
+  unit's merge on the boundary this spec states, and #216, which R136
+  owns, is told of the two limits the narrower pending entry names
 - `README.md` says what a suite check is judged by and what it is not,
   and every other sentence in `README.md`, `CONTRIBUTING.md` and
   `docs/plan/` the unit makes false is corrected, and the pull request
