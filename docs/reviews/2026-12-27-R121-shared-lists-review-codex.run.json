@@ -1,0 +1,62 @@
+{
+  "unit": "R121",
+  "family": "codex",
+  "artifacts": {
+    "promptFile": "2026-12-27-R121-shared-lists-review-prompt.txt",
+    "bundleFile": "2026-12-27-R121-shared-lists-review-bundle.txt",
+    "matchingPairs": 1
+  },
+  "invocation": {
+    "kind": "cli",
+    "command": "C:\\Program Files\\nodejs\\node.exe",
+    "argv": [
+      "C:\\Users\\Mike\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js",
+      "exec",
+      "--model",
+      "gpt-6-sol",
+      "--sandbox",
+      "read-only",
+      "--ignore-user-config",
+      "--skip-git-repo-check",
+      "--json",
+      "-o",
+      "C:\\Users\\Mike\\AppData\\Local\\Temp\\factory-codex-scratch-Od2e93\\last-message.txt",
+      "-"
+    ],
+    "envOverrides": {
+      "CODEX_HOME": "C:\\Users\\Mike\\AppData\\Local\\Temp\\factory-codex-scratch-Od2e93\\config"
+    },
+    "modelRequested": "gpt-6-sol"
+  },
+  "cleanRoom": {
+    "configHome": [
+      "auth.json"
+    ],
+    "workDir": []
+  },
+  "exitCode": 0,
+  "timedOut": false,
+  "startedAt": "2026-12-27T09:27:36.943Z",
+  "endedAt": "2026-12-27T09:29:32.625Z",
+  "durationMs": 115682,
+  "cliVersion": "0.155.1",
+  "modelReported": "gpt-6-sol",
+  "tokenUsage": {
+    "input_tokens": 66016
+  },
+  "payloadSha256": "371468ade2f427790a14e9207243e7e1256a6858c3cff88d86b411d72ca51173",
+  "payloadBytes": 206485,
+  "ingestion": {
+    "kind": "complete",
+    "inputTokens": 66016,
+    "floor": 41297
+  },
+  "postRunFileCount": 703,
+  "recordedApprovalPolicy": "never",
+  "bundleSha256": "b74ea36b335e64c7f9b06ce3d24186a91935d337893987d69b368e085b5e3553",
+  "integrity": {
+    "kind": "verified"
+  },
+  "replySha256": "6da1aa8b3513614446141d6a6612f0a09e9b4e6ff895314d968a0ff083d3cfa3",
+  "outcome": "counted"
+}
