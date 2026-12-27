@@ -344,6 +344,8 @@ Units, in the decomposition's order:
 - [R134.md](R134.md): D-R134-01: what R134 builds, and what proves it done<br>D-R134-02 to D-R134-06: the choices the spec left open<br>D-R134-07, D-R134-08: the fail-first runs and the full check<br>D-R134-09: the review's fixes, and the limits they leave
 <!-- R134 -->
 <!-- R135 -->
+<!-- R136 -->
+<!-- R137 -->
 <!-- end of units -->
 
 Every other record:
@@ -386,6 +388,7 @@ Every other record:
 - [amendment-placement-2026-12-12.md](amendment-placement-2026-12-12.md): Amendment: the backlog after R94 and R30's merge
 - [amendment-placement-2026-12-14.md](amendment-placement-2026-12-14.md): Amendment: two units from a reading of two weeks' outside work
 - [amendment-placement-2026-12-19.md](amendment-placement-2026-12-19.md): Amendment: two open bugs placed after the first publish
+- [amendment-placement-2026-12-27.md](amendment-placement-2026-12-27.md): Amendment: five issues whose owner was wrong or missing
 - [amendment-publish-approval.md](amendment-publish-approval.md): Amendment: publishing is the maintainer's own act, and comes after the maintainer's own use
 - [amendment-r128-after-publish.md](amendment-r128-after-publish.md): Amendment: `5.0.0` was published without R128, and `5.0.1` carries it
 - [amendment-r88-first.md](amendment-r88-first.md): Amendment: R88 is taken after R133, and the next version is `5.1.0`

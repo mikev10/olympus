@@ -71,3 +71,30 @@ Recorded on 2026-12-26, on the maintainer's word
 - **Rejected.** *Naming the three commands as well.* A longer list has the
   same fault: the next command nobody thought of is missing from it.
 - **Reverse.** Remove the clause.
+
+### D-A-PB-04: the rule covers a change to what is published, and to who may publish
+
+Drafted on 2026-12-27 at the maintainer's request
+([#534](https://github.com/mikev10/olympus/issues/534)). Merging the
+amendment is the confirmation.
+
+- **Problem.** Since D-A-PB-03 the rule bars publishing by any command or
+  workflow. Some acts change what a user installs, or who may publish, and
+  publish nothing: `pnpm dist-tag`, `npm access`, `npm owner`, and creating or
+  editing a GitHub release. Both external reviews of R121 raised it (codex-6
+  and gemini-4).
+- **Decided.** The rule's first sentence and its closing clause now cover
+  every change to what is published or to who may publish it, by any command,
+  tool, setting or workflow. `npm access`, `npm owner` and a GitHub release
+  are named. `docs/plan/WORKFLOW.md`, "Publishing", says the same and also
+  names the settings that decide who may publish.
+- **Not covered, on purpose.** Codex asked for changes to the packaging too.
+  Those are code: they reach `v2` through a review and the maintainer's merge,
+  and reach nobody until the maintainer publishes.
+- **What this does not do.** It is still an instruction and not a control, as
+  D-A-PB-01 says of the whole rule.
+- **Rejected.** *Only adding the commands to the list.* D-A-PB-03 rejected
+  that for a reason that still holds: the next command nobody thought of is
+  missing. The commands are examples, and the clause is the rule.
+- **Reverse.** Restore the two sentences of working rule 8 and remove the last
+  paragraph of "Publishing".
