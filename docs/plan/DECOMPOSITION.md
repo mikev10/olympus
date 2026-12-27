@@ -733,6 +733,7 @@ order between them is settled before any of them is picked up.
 | R132 | An invariant's registry entries run from more than one file, so no share is held to the longest ([#491](https://github.com/mikev10/olympus/issues/491)) | M2 | R78, R108 | — |
 | R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | — |
 | R134 | What a browser observation's `visible` promises ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | R3 | `docs/plan/R134-browser-visible.md` |
+| R135 | A network the daemon refuses over its addresses is asked for again, and a sandbox is refused only after a bound ([#529](https://github.com/mikev10/olympus/issues/529)) | M2 | P10, P12, R21 | — |
 
 ### R1 — Readiness
 
@@ -5447,6 +5448,14 @@ deterministic job is not one the required check waits for, and the
 registry's shares have run under a 25-minute limit since D-A-CI-12; added
 on 2026-12-22 (D-A-BL-36).
 
+R135 (a sandbox refused because the daemon gave its new network addresses
+that overlap another's) joins the M2 units after the publish: provisioning
+refuses, which is the safe way to fail, and a run that is started again
+gets its network. Its bug, #529, is named in each publish's release notes
+until the unit merges, with the two above. Unlike them it is in the
+published package: an operator whose host provisions several sandboxes at
+once can meet the same refusal; added on 2026-12-27 (D-A-BL-41).
+
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
 
@@ -8701,3 +8710,129 @@ delivers.
 **Not placed, with the reason in the decision record:** the message #515
 asks for, which would have the entry name the commit it had stopped after
 and the call it was waiting on, and a longer limit for that one entry.
+
+### The backlog after ten days of CI on `v2`: a sandbox refused over another network's addresses
+
+Placed on 2026-12-27 by an amendment the nightly agent drafted (D-A-BL-41).
+One open issue named no unit. [#529](https://github.com/mikev10/olympus/issues/529) was filed on 2026-12-27, after a
+registry share failed on a push to `v2` that changed two documents: the
+daemon refused a new network because its addresses overlapped another
+network's, so the egress allowlist could not be stood up and the sandbox
+was refused.
+
+**New unit:** R135 ([#529](https://github.com/mikev10/olympus/issues/529)).
+
+**Corrected from the issue:** it says this failed `v2`'s CI once. The logs
+of the jobs that failed in the 300 most recent CI runs hold the same
+refusal three times, in two entries, and R135's section names each.
+
+### R135 — A network the daemon refuses over its addresses is asked for again, and a sandbox is refused only after a bound
+
+Issue [#529](https://github.com/mikev10/olympus/issues/529). The sandbox package asks the daemon for a network in
+three places and names no addresses, so the daemon picks them: the
+internal network of a proxy or a relay (`createSandboxNetwork`), a proxy's
+outbound network, and a relay's outbound network. Each asks once. A daemon
+that answers `networks have overlapping IPv4` has refused the network, the
+proxy or the relay is not started, and provisioning refuses the sandbox,
+as it should for an allowlist it cannot enforce (I5). What that refusal
+becomes depends on who asked: an install that did not run, a check that
+never started, a nightly audit recorded as failed, a readiness probe that
+stopped.
+
+The refusal was seen three times in the 300 most recent runs of the CI
+workflow, from 2026-12-17 to 2026-12-27, every attempt read. In them 1,038
+jobs of the registry's shares ran to an end and 13 failed, three of the 13
+on this refusal, each on a Docker engine at 29.4.2:
+
+- 2026-12-24, a push to `v2` at f9a9c60a, in
+  `I5.nightly-audit-after-an-error-asks-only-its-expected-requests`. The
+  run was not run again, so that commit's check is still red.
+- 2026-12-25, pull request #506, in the same entry.
+- 2026-12-26, a push to `v2` at e076fb3d, in
+  `I5.nightly-audit-asks-only-its-advisory-requests-by-path`. This is the
+  one #529 reports.
+
+Both entries run several audits side by side, each with a sandbox, a proxy
+and two networks of its own, made and removed while the others' are. In
+the third job the three other auditors' audits, which ran beside the one
+refused, were not refused. No job outside the two entries failed this way.
+
+**The cause is not known.** It was not reproduced when this was drafted:
+about 2,500 networks made and removed side by side, with and without
+containers on them, on engines at 29.4.2 and at 29.10.2, and the third
+job's entry run thirteen times on 29.4.2, gave no refusal. A daemon that
+hands a new network a range still held by one it is removing fits what was
+seen, and so does an allocator that gives one range twice. An engine fault
+of the second kind was fixed in the engine's 27.0 releases, and these jobs
+ran 29.4.2. Neither is shown.
+
+What the unit delivers:
+
+- **The cause, sought first.** The unit tries to make the refusal on
+  purpose, on the engine version CI runs, and records what did it, or how
+  many attempts of which kind did not, against a number written before
+  the first.
+- **A bounded second asking.** Each of the three places asks again when
+  the daemon refuses with this one error, after a short pause, a small
+  fixed number of times. Nothing else is asked again: any other answer
+  from the daemon is the refusal it is today, at once.
+- **The same refusal after the bound.** A daemon that refuses every time
+  refuses the sandbox as it does now, through the same layer, and the
+  message says how many times the network was asked for and gives the
+  daemon's last answer.
+- **Nothing left behind.** A network counts as made only when the daemon
+  made it. What a refused asking left, if it left anything, is removed
+  before the next, and the read-back that refuses a network with the host
+  on it runs on the network that was made, as today.
+- **One function for the three.** The two outbound networks are made
+  through the same function the internal ones are, so the rule has one
+  place and one test.
+
+**Out of scope:** asking again for any other error, or for any other step
+of provisioning; running an entry or a test again when it fails, which
+would hide from CI the refusal an operator still meets; lowering how many
+audits the two entries run at once, or any other change under
+`packages/conformance/`; addresses the runtime names itself; one network
+made at a time across providers; the sweep and what it removes (R79); the
+engine version a host or a runner has.
+
+**Depends on:** P10, whose proxy makes two of the networks; P12, whose
+relay makes the others; and R21, which gave the internal networks their
+one function and its read-back (D-R21-09).
+
+**Why M2, and after the publish:** provisioning fails closed. No sandbox
+runs without its allowlist, and nothing is reported done that was not. A
+run refused this way is started again and gets its network. It is in the
+published package, so each publish's release notes name #529 until this
+merges.
+
+**Checked first, before anything is built:** whether a second asking is
+answered differently. If the refusal can be made on purpose and asking
+again is refused every time, the rule above does not fix it, and the unit
+stops for the maintainer with what it found: the other remedies (addresses
+the runtime names, or one network made at a time) change more than this
+entry declares. And whether a refused asking leaves a network behind, by
+listing the daemon's networks after one.
+
+**Gate paths:** none. `packages/sandbox/src/local/docker.ts`, `proxy.ts`
+and `relay.ts` are not protected, and the tests are the sandbox package's
+own. A need for a protected path stops the unit. The merge needs a
+`run-driver` run all the same: a change under `packages/sandbox` moves the
+report key of each paid suite.
+
+**Done when:** a test under `packages/sandbox/test/`, with a stand-in for
+the daemon's answers as `relay.test.ts` already gives
+`createSandboxNetwork`, shows each of these, and each is seen failing on
+the old code first: a network refused once with the overlap error and
+made on the second asking is made, and is listed as made once; one refused
+every time is refused after the bound, with the number of askings and the
+daemon's last answer in the message; any other error is refused on the
+first asking, with one asking made; the read-back still refuses a network
+with a gateway, with IPv6, or without the isolated mode; and both outbound
+networks follow the same rule. `packages/sandbox/test/relay.test.ts`'s
+existing cases pass unedited. The unit's decision record names the cause
+with what showed it, or says how many attempts were made without one, on
+which engine, against a number written before the first.
+`@olympus-ai/sandbox` has a changeset; `pnpm typecheck`, `pnpm lint`,
+`pnpm test` and `pnpm conformance` pass; and #529 is closed by the unit's
+pull request.
