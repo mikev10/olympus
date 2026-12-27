@@ -1,3 +1,19 @@
+# External review of R121, gemini, 2026-12-27
+
+The external review of R121 (Two units in flight do not conflict in the status file, the decisions index, or the registry's lists), by the Google family. The triage is `2026-12-27-R121-shared-lists-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to `gemini-4-neon`, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration. Three flex-tier requests got HTTP 503, and the fourth, at the standard tier, answered. All four are in `invocation.attempts`. The subscription route was not tried, because the payload is over 180,000 bytes.
+- **Cross-family agreement:** gemini-2 = codex-1; gemini-6 = codex-3; gemini-3, part 1 = codex-5; gemini-4 = codex-6. Raised by gemini alone: gemini-1, gemini-3 parts 2 and 3, gemini-5, gemini-7.
+- **Date:** 2026-12-27
+- **Bundle:** `2026-12-27-R121-shared-lists-review-bundle.txt`, SHA-256 `b74ea36b335e64c7f9b06ce3d24186a91935d337893987d69b368e085b5e3553` (the manifest's `bundleSha256`), base `aa85ba73` (`reviewed/R132`), head `89c203e9` (R121's branch tip at ship). It holds 22 sections: the R121 changes to `scripts/`, `packages/conformance/`, `CONTRIBUTING.md` and the changeset, plus the `CLAUDE.md` edit from amendment #528, which rode in the range. Left out by construction: `docs/decisions/`, `docs/plan/` (so the generated `STATUS.md` itself) and `docs/reviews/`. Prompt: `2026-12-27-R121-shared-lists-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer reported none and no lookups. This is its own report and cannot be checked independently.
+- **Coverage, and any gap:** items 1 to 5 are answered across the seven findings. Items 6 and 7 each have a section of their own.
+- **Citations:** line numbers are positions in the bundle's sections, not in the repository, and are hints. Its four echo lines omit the `BASE:` and `HEAD:` labels and still carry the values.
+
+---
+
 reviewed/R132
 89c203e9
 scripts/unit-status.ts

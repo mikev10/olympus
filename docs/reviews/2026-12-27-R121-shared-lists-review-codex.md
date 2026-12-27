@@ -1,3 +1,19 @@
+# External review of R121, codex, 2026-12-27
+
+The external review of R121 (Two units in flight do not conflict in the status file, the decisions index, or the registry's lists), by the OpenAI family. The triage is `2026-12-27-R121-shared-lists-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-sol. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 = gemini-2 (files under `units/` the gather does not load); codex-3 = gemini-6 (the loose `isAssertion`); codex-5 = gemini-3, part 1 (the test's gather detection); codex-6 = gemini-4 (working rule 8). Raised by codex alone: codex-2, codex-4.
+- **Date:** 2026-12-27
+- **Bundle:** `2026-12-27-R121-shared-lists-review-bundle.txt`, SHA-256 `b74ea36b335e64c7f9b06ce3d24186a91935d337893987d69b368e085b5e3553` (the manifest's `bundleSha256`), base `aa85ba73` (`reviewed/R132`), head `89c203e9` (R121's branch tip at ship). It holds 22 sections: the R121 changes to `scripts/`, `packages/conformance/`, `CONTRIBUTING.md` and the changeset, plus the `CLAUDE.md` edit from amendment #528, which rode in the range. Left out by construction: `docs/decisions/`, `docs/plan/` (so the generated `STATUS.md` itself) and `docs/reviews/`. Prompt: `2026-12-27-R121-shared-lists-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer reported none used and no lookups. This is its own report and cannot be checked independently.
+- **Coverage, and any gap:** items 1 to 5 are answered across the six findings. Item 6 is answered in the paragraph after them. Item 7 is answered in the closing paragraph, on what layout checks can and cannot prove about an assertion.
+- **Citations:** the links name a scratch path on the runner's host. Line numbers are positions in the bundle's sections, not in the repository, and are hints.
+
+---
+
 BASE: reviewed/R132  
 HEAD: 89c203e9  
 scripts/unit-status.ts  
