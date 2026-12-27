@@ -95,7 +95,7 @@ export function extractSlack(subscription: TriggerSubscription, payload: Untrust
   const ts = at(event, 'ts');
   const threadTs = at(event, 'thread_ts');
   // The thread is named by its first message's time: the mention's own where it opened no thread.
-  const checked = checkFields('chat', { workspace, channel, thread: threadTs === undefined ? ts : threadTs, message: ts, authorTrust: trust });
+  const checked = checkFields('chat', { workspace, channel, thread: threadTs === undefined ? ts : threadTs, mention: ts, authorTrust: trust });
   if (!checked.ok) return { ok: false, outcome: 'refused', cause: 'schema', defects: checked.defects };
   return { ok: true, kind: 'chat', extracted: checked.fields, authorTrust: trust };
 }

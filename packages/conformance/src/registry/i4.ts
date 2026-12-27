@@ -31,6 +31,7 @@ import { R40_I4 } from './admission-readiness.js';
 import { R36A_I4 } from './first-run.js';
 import { R13B_I4 } from './nightly-review.js';
 import { R22_I4 } from './triggers.js';
+import { R33_I4 } from './chat.js';
 import { R30_I4, R111_I4 } from './deploy-signals.js';
 import { R10_I4 } from './ratchet.js';
 import { R19_ASSERTIONS } from './drafting.js';
@@ -64,6 +65,8 @@ export const I4: InvariantEntry = {
     ...R20_I4,
     // R22: the trigger framework.
     ...R22_I4,
+    // R33: chat as a trigger source.
+    ...R33_I4,
     ...R30_I4,
     ...R111_I4,
     // R10: the trust ratchet.

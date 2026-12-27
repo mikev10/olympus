@@ -260,14 +260,14 @@ export const FIELD_SCHEMAS = Object.freeze({
   }),
   /**
    * A mention of the app in a chat thread (R33, A-R33-03): which workspace, which channel, which thread (the time
-   * of its first message), which message, and the trust the subscription's grant gives its author. No field holds
+   * of its first message), which mention (its own time), and the trust the subscription's grant gives its author. No field holds
    * the message's text, the author's name or id, or a channel's name.
    */
   chat: Object.freeze({
     workspace: { maxBytes: CHAT_ID_MAX_BYTES, charClass: 'chat-id' },
     channel: { maxBytes: CHAT_ID_MAX_BYTES, charClass: 'chat-id' },
     thread: { maxBytes: CHAT_TIME_MAX_BYTES, charClass: 'chat-time' },
-    message: { maxBytes: CHAT_TIME_MAX_BYTES, charClass: 'chat-time' },
+    mention: { maxBytes: CHAT_TIME_MAX_BYTES, charClass: 'chat-time' },
     authorTrust: { maxBytes: 12, charClass: 'author-trust' },
   }),
 } as const satisfies Partial<Record<TriggerKind, Readonly<Record<string, FieldSpec>>>>);
