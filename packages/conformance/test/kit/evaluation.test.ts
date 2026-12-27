@@ -4,7 +4,7 @@
  * evaluation could come to load code a change wrote (R81, D-R81-02), the
  * constructions the external review gave included (D-R81-09).
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -220,6 +220,35 @@ describe('the registry evaluation loads no application code', () => {
           expect.stringContaining('an import.meta.glob whose pattern is not a literal ./<directory>/*.ts'),
         );
       }
+    });
+
+    test('a symbolic link is followed to where it leads, by a glob or an import, and judged there (gemini-1)', () => {
+      const glob = `export const units = import.meta.glob('./units/*.ts', { eager: true });\nexport { hook } from './linked.js';\n`;
+      const vaulted = `import { isNoRunState } from '@olympus-ai/vault';\nexport const ENTRIES = isNoRunState;\n`;
+      const inputs = fixture({ 'src/kit/helper.ts': glob, 'src/kit/vaulted.ts': vaulted, ...OUTSIDE });
+      const kit = join(inputs.conformanceDir, 'src', 'kit');
+      const hook = join(inputs.conformanceDir, '..', 'sandbox', 'test', 'hook.ts');
+      mkdirSync(join(kit, 'units'), { recursive: true });
+      symlinkSync(hook, join(kit, 'units', 'R2.ts'), 'file');
+      symlinkSync(join(kit, 'vaulted.ts'), join(kit, 'units', 'R3.ts'), 'file');
+      symlinkSync(hook, join(kit, 'linked.ts'), 'file');
+      expect(evaluationProblems(inputs)).toEqual([
+        '../sandbox/test/hook.ts: outside the conformance package, and the evaluation loads it',
+        'src/kit/vaulted.ts: imports @olympus-ai/vault as a value, and the evaluation would load application code',
+      ]);
+    });
+
+    test('a glob entry that leads to a directory, or to nothing, is a problem (gemini-1)', () => {
+      const glob = `export const units = import.meta.glob('./units/*.ts', { eager: true });\n`;
+      const inputs = fixture({ 'src/kit/helper.ts': glob, 'src/kit/folder/x.ts': 'export const x = 1;\n' });
+      const kit = join(inputs.conformanceDir, 'src', 'kit');
+      mkdirSync(join(kit, 'units'), { recursive: true });
+      symlinkSync(join(kit, 'folder'), join(kit, 'units', 'R2.ts'), 'junction');
+      symlinkSync(join(kit, 'gone.ts'), join(kit, 'units', 'R3.ts'), 'file');
+      expect(evaluationProblems(inputs)).toEqual([
+        'src/kit/folder: the evaluation loads it, and it is not a file',
+        'src/kit/units/R3.ts: the evaluation loads it, and it is not there',
+      ]);
     });
 
     test('an extensionless import of a directory is followed to its index (gemini-8)', () => {

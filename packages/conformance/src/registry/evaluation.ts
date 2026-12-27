@@ -31,7 +31,7 @@
  * It is a check on files a change cannot edit without the gate-change label,
  * so what it catches is drift in them, not an attack through them.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { conformanceRoot, toPosix, workspacePackages, workspaceRoot } from '../kit/workspace.js';
@@ -302,7 +302,8 @@ function globbed(from: string, pattern: string): string[] | undefined {
   const directory = resolve(dirname(from), GLOB_PATTERN.exec(pattern)?.[1] ?? '.');
   if (!existsSync(directory)) return undefined;
   return readdirSync(directory, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
+    // A link is listed as vitest's glob lists it, and walked where it leads (gemini-1).
+    .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith('.ts'))
     .map((entry) => join(directory, entry.name));
 }
 
@@ -322,14 +323,22 @@ function packageOf(specifier: string): string {
 /** Node's module API, whose `createRequire` loads by any path at run time. */
 const MODULE_API = ['node:module', 'module'];
 
+/** Where a path leads: through every symbolic link, as Node loads a module; the path itself where nothing is there. */
+function realPathOf(path: string): string {
+  return existsSync(path) ? realpathSync(path) : resolve(path);
+}
+
 function closureProblems(roots: readonly string[], inputs: EvaluationInputs): string[] {
   const problems: string[] = [];
-  const inside = `${toPosix(resolve(inputs.conformanceDir))}/`;
-  const name = (file: string): string => toPosix(relative(inputs.conformanceDir, file));
+  // Judged by real path, so a link inside the package to a file outside it is outside (gemini-1).
+  const conformanceDir = realPathOf(inputs.conformanceDir);
+  const inside = `${toPosix(conformanceDir)}/`;
+  const name = (file: string): string => toPosix(relative(conformanceDir, file));
   const seen = new Set<string>();
   const queue = [...roots];
-  for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
-    const key = toPosix(resolve(file));
+  for (let queued = queue.shift(); queued !== undefined; queued = queue.shift()) {
+    const file = realPathOf(queued);
+    const key = toPosix(file);
     if (seen.has(key)) continue;
     seen.add(key);
     if (!key.startsWith(inside)) {
@@ -338,6 +347,10 @@ function closureProblems(roots: readonly string[], inputs: EvaluationInputs): st
     }
     if (!existsSync(file)) {
       problems.push(`${name(file)}: the evaluation loads it, and it is not there`);
+      continue;
+    }
+    if (!statSync(file).isFile()) {
+      problems.push(`${name(file)}: the evaluation loads it, and it is not a file`);
       continue;
     }
     const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
