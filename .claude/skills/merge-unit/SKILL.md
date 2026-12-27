@@ -109,8 +109,8 @@ Where that fails, merge `origin/v2` into the branch and push it with the
 label off, as "A later id that `v2` has moved under" does, and wait for
 the free jobs on that push. Then add the label. Where the label is already
 on the pull request and the trees differ, remove it, bring the branch up
-to date the same way, and add it again, writing a ledger line first, and
-read that run. Never merge on a run whose tested tree is not the tree the
+to date the same way, release the hold, reserve again (below), add the
+label again, and read that run. Never merge on a run whose tested tree is not the tree the
 merge lands.
 
 **One paid run at a time** (D-TOOLING-43). Before adding `run-driver` or
@@ -125,6 +125,29 @@ gh run list --branch <that branch> --workflow CI --limit 1 --json status,databas
 Where one is `queued` or `in_progress`, wait for it to end, and where it ended
 green, for its pull request to merge, before going on. A label left on a pull
 request whose run has ended holds nothing up.
+
+GitHub shows a run only once it is queued, so two sessions that look at the
+same moment both see none. What stops them is **the hold** (D-TOOLING-47):
+one file for every session on this machine, which `scripts/paid-run.ts` makes
+so that only one of those asking gets it. The look at GitHub above stays,
+for a label added by hand or from another machine. Take the hold with
+`reserve` before the label, keep it through the merge and the tag, and
+release it then:
+
+```
+node scripts/paid-run.ts release --pr <n>
+```
+
+**Release it wherever this skill stops**, once the run it was taken for has
+ended: a failed check, a refused comparison, a condition that is false. A
+hold left behind stops every other session.
+
+Exit 3 means another pull request holds it, and the message names it. Wait
+for it, and never release another's hold to get past it. One that looks left
+behind (its pull request is merged or closed, or its run ended and no live
+session is on it) is reported to the maintainer with those facts, and
+released on their word. Where the hold names this same pull request and this
+session did not take it, another session may be merging it: stop and say so.
 
 **The free jobs.** A push with no `run-driver` label runs every job that
 spends nothing, on the head merged into the current `v2`, in about 13
@@ -168,18 +191,33 @@ ledger="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.c
 The cap is one per maintainer, not one per checkout. A path relative to the
 current checkout gives each worktree session its own ledger, and parallel
 sessions would each spend a full $8. Create the directory if it is absent.
-One line per paid run this skill starts:
+One line per paid run this skill starts, written by the script below and
+never by hand:
 
 ```
 {"at":"<ISO time>","unit":"<id>","pr":<n>,"kind":"label|rerun","usd":0.40}
 ```
 
-Before adding the label or rerunning, sum `usd` over the lines from the last
-7 days whose `kind` is `label` or `rerun`. Lines of any other kind, such as a
-benchmark's, are spend the maintainer approved one at a time and are not
-counted against this cap (D-TOOLING-30). If one more run would pass $8.00,
-stop and ask, naming the total. A missing ledger is an empty one. Write the line before starting the run, so a
-run interrupted after it began is still counted.
+Before adding the label or rerunning, reserve the run:
+
+```
+node scripts/paid-run.ts reserve --pr <n> --unit <id> --kind label    # or rerun
+```
+
+It takes the hold, sums `usd` over the lines from the last 7 days whose
+`kind` is `label` or `rerun`, and writes the line, so a run interrupted after
+it began is still counted. Lines of any other kind, such as a benchmark's, are
+spend the maintainer approved one at a time and are not counted against this
+cap (D-TOOLING-30). A missing ledger is an empty one. Anything but exit 0
+starts nothing: 3 is held by another, 4 is one more run passing $8.00, and 1
+is a ledger or a hold that cannot be read, which is reported and not worked
+around.
+
+On exit 4, stop and ask, naming the total it printed. Where the maintainer
+approves the run, reserve again with
+`--approved "over cap, maintainer approved"`. That flag is only ever their
+answer in this session, for the runs they named. `status` prints the week and
+the hold and changes nothing.
 
 Then:
 
@@ -191,7 +229,8 @@ gh run watch <run id> --exit-status
 **A failed check:**
 - **A known-intermittent paid assertion, alone:** every failing test is on
   the intermittent list below, and nothing else failed. Rerun the failed
-  jobs once (`gh run rerun <run id> --failed`), recording a ledger line, and
+  jobs once (`gh run rerun <run id> --failed`), reserving it first with
+  `--kind rerun`, and
   comment the run id on that issue, so its frequency is on record. A second
   failure stops the skill.
 - **Anything else:** stop and report the failing check with its first error
@@ -224,6 +263,11 @@ git show origin/unit/<id lowercase>:docs/plan/STATUS.md | grep -F "| <ID> |"    
 A row that ends `**open**`, or no row: stop and name it. `ship-unit` step 2a
 writes it; the merge is what makes it true, so it is never added after.
 
+Then the hold: `node scripts/paid-run.ts status` names this pull request.
+Where the paid suites were already green and this session reserved no run,
+take it for the merge with
+`node scripts/paid-run.ts hold --pr <n> --unit <id>`.
+
 ```
 gh pr merge <n> --squash --body "Gate-Change: acknowledged"   # the PR carries gate-change
 gh pr merge <n> --squash                                        # it does not
@@ -243,6 +287,8 @@ git tag reviewed/<id> <that sha> && git push origin reviewed/<id>
 If `origin/v2`'s tip is not this PR's squash commit, find the squash commit
 with `gh pr view <n> --json mergeCommit` and tag that. The tag is the diff
 base for the next review bundle, so it never goes on a branch tip.
+
+Release the hold: `node scripts/paid-run.ts release --pr <n>`.
 
 ## 5. Close what the unit delivered
 
@@ -286,5 +332,7 @@ next", as the exact command for a fresh session: `/start-unit <next id>`.
 - Rerun a paid job more than once per pull request, or for a failure not in
   an intermittent issue
 - Start a paid run that takes the rolling week past $8.00 without asking
+- Add `run-driver`, rerun a paid job, or merge without the hold, or release a
+  hold another pull request has without the maintainer's word
 - Tag before the merge, or tag anything but the squash commit on `v2`
 - Start the next unit
