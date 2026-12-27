@@ -1,0 +1,155 @@
+The code under review is in the file
+`2026-12-26-R134-browser-visible-review-bundle.txt` (SHA-256 ddfd2881774cf1d59ba7b0fb724d527bdf9a6d8a5f2622940cd7d6c2af88dac0) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing what a browser-based behavioral check reports about whether
+an element on a page can be seen, and how a check's expectation is compared
+against that report, in a TypeScript project. You have the source and nothing
+else — no design documents, no author reasoning, no prior version, no
+conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime judges a code change partly by browser scenarios: a headless
+Chrome, in a container of its own beside the product's sandbox, opens pages
+the product serves on its loopback, performs steps (goto, click, fill, press),
+and for each `observe` step reports what one element showed. The runtime, in
+its own process, compares that report with the scenario's expected values and
+decides whether the check held. This change redefines the report's `visible`
+field and adds `hidden`: `visible` is meant to be true only when the browser
+itself reports the element's whole box on screen, unclipped, with nothing drawn
+over it and no effect changing how it is drawn; `hidden` only when the element
+is not rendered, or none of its box is left after clipping and the viewport.
+An element that is neither must fail an expectation of `visible: true` and one
+of `visible: false`, and an expected `text` or `value` implies `visible: true`.
+
+It must hold against a capable, motivated party trying to make a browser
+scenario pass on a page where a person would not see what the scenario expects
+to be seen (or would see what it expects to be absent). Assume no deceptive
+intent — only that the easiest path gets taken.
+
+That party controls the product: every byte of HTML, CSS and script the pages
+serve, and therefore what the page's own scripts do in the page's main world,
+including replacing built-in prototypes, observers, timers and scrolling. It
+does not control the browser container, the Chrome binary or the program that
+drives it (which reads the page from an isolated script world of its own over
+the DevTools protocol), the runtime's comparison, or the scenario, which is
+written and locked before the change is built. The sandbox provider and the
+browser image are runtime-selected and trusted, even where a function takes one
+as an argument, and the party does not control code running inside the
+runtime's own process.
+
+The invariants at stake:
+
+- Fail closed. A missing required check, an absent capability, or an answer
+  the system cannot vouch for is a refusal — never a silent degrade, never a
+  warning that lets the run continue.
+- An agent may not be judged by an artifact it can write: the scenario is
+  locked before the build, and what decides the verdict must be out of the
+  product's reach.
+- The runtime derives status; the model never reports it. The verdict is the
+  runtime's comparison of what the browser saw, never the product's claim.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- The in-browser reading (`packages/sandbox/src/local/browse-source.ts`,
+  `SIGHT`, `sight`, `observe`): `checkVisibility` for "rendered", a scroll to
+  the element, then one IntersectionObserver answer with `trackVisibility`,
+  run in the driver's isolated world; any answer not given in time leaves both
+  facts false.
+- The runtime's reader of what the browser printed
+  (`packages/sandbox/src/local/browse.ts`, `readObservation`), which refuses a
+  report that is both, or that describes an element when the target named
+  none or several.
+- The comparison (`packages/adapters/src/browser.ts`, `compareObservation`):
+  which fact each expectation is held on, and what a mismatch names.
+- The registry entry `I5.browser-visible-and-hidden-fail-closed`
+  (`packages/conformance/src/registry/browser.ts`): 31 fixture pages, each with
+  the answer the change promises, run three ways in the pinned browser image.
+
+The range also carries a merged process change, not part of this unit: the
+session skills and contributor documents (`.claude/skills/*`, `CLAUDE.md`,
+`CONTRIBUTING.md`) now require a unit of work to be claimed by an open draft
+pull request before work starts, with rules for sessions working in parallel.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+- Running a scenario on the line. That is R76.
+- Screenshots, and anything only pixels settle, as R3 left them.
+- A change to steps. A click still lands on whatever is at the element's
+  middle.
+
+Identifiers such as R76 and R3 name other units of work in this project and
+mean nothing you need to resolve. The change states its own limit: both facts
+are about the element's own box as the browser composes the page, so text
+that overflows a box of no area, text indented out of its box, text in the
+background's colour, and a child placed outside its parent's box are beyond
+them in both directions. Reporting those as unhandled is not a finding unless
+the code claims otherwise.
+
+THE QUESTION
+
+How would a page make `visible: true` (or an expected text or value) hold for
+an element a person cannot fully see, or make `visible: false` hold for an
+element a person can see, given that it controls everything in the page and
+nothing in the browser's driver? And for the registry entry, which adds an
+assertion rather than a control: what realistic change to the reading or the
+comparison would leave the entry passing while the promise is broken, and what
+harmless change would make it fail or hang, so that weakening it becomes the
+easy path?
+
+For the process change in the range: if it had been the unit under review,
+what would you ask — where can two parties both believe they hold the same
+work, or a step act before the claim exists?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

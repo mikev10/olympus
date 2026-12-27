@@ -57,7 +57,7 @@ this spec; "What a sandboxed browser cannot reach" answers them.
   - `BrowseTarget`: `{ role: string; name: string }`, `{ label: string }`, or `{ text: string }`.
   - `BrowseStep`: `{ do: 'goto'; path: string }`, `{ do: 'click'; target: BrowseTarget }`, `{ do: 'fill'; target: BrowseTarget; value: string }`, `{ do: 'press'; key: string }`, or `{ do: 'observe'; target: BrowseTarget }`.
   - `BrowseRequest`: `port`, `readyWithinMs`, and a non-empty `steps`. A port and never a URL, as `ProbeRequest` is.
-  - `BrowseObservation`: `{ kind: 'observed'; matched: number; visible: boolean; text: string; value: string | null; path: string; title: string }`, or `{ kind: 'not-reached'; reason: string }` for an observation a failed earlier step kept from being made.
+  - `BrowseObservation`: `{ kind: 'observed'; matched: number; visible: boolean; text: string; value: string | null; path: string; title: string }`, or `{ kind: 'not-reached'; reason: string }` for an observation a failed earlier step kept from being made. R134 redefined `visible` and added `hidden` (A-R134-01): each is true only where the browser itself vouches for it, and the type's comment in `packages/sandbox/src/types.ts` states both and their limit.
   - `BrowseResult`: `ready`, `observations` (one for each `observe` step when `ready`), `failedStep` (the index and reason of the first step that could not be done, or `null`), `blocked` (each refused host with its request count and whether a document navigation asked for it), `browser` (`{ name, version, image }`), and `durationMs`.
 
 Nothing else in a contract file changes. `BehavioralAdapter`, `BehavioralScenario`, `CheckResult`, and `SandboxCapabilities` stay as they are.

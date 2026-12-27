@@ -332,7 +332,7 @@ node scripts/unit-status.ts
 | <!-- R132 --> | | | | |
 | R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | **open** |
 | <!-- R133 --> | | | | |
-| R134 | What a browser observation's `visible` promises | M3 | R3 | **open** |
+| R134 | What a browser observation's `visible` promises | M3 | R3 | done |
 | <!-- R134 --> | | | | |
 | R135 | A network the daemon refuses over its addresses is asked for again, and a sandbox is refused only after a bound | M2 | P10, P12, R21 | **open** |
 | <!-- R135 --> | | | | |

@@ -341,6 +341,7 @@ Units, in the decomposition's order:
 - [R132.md](R132.md): D-R132-01: what R132 builds, and what proves it done<br>D-R132-02: how the registry says which file runs an entry<br>D-R132-03: an entry two files report is refused as run twice<br>D-R132-04: what was shown failing, the count, and each share's time<br>D-R132-05: each share's time in the pull request's run, and the limit<br>D-R132-06: the limit stays at 15 minutes, weighed against a slow runner<br>D-R132-07: what the external reviews changed
 <!-- R132 -->
 <!-- R133 -->
+- [R134.md](R134.md): D-R134-01: what R134 builds, and what proves it done<br>D-R134-02 to D-R134-06: the choices the spec left open<br>D-R134-07, D-R134-08: the fail-first runs and the full check<br>D-R134-09: the review's fixes, and the limits they leave
 <!-- R134 -->
 <!-- R135 -->
 <!-- end of units -->

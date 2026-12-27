@@ -23,6 +23,7 @@
  */
 import type { BrowseBlockedHost, BrowseObservation, BrowseRequest, BrowseResult, BrowseStep } from '../types.js';
 import { BROWSE_SOURCE } from './browse-source.js';
+import { decideSight } from './browse-sight.js';
 import { refuse } from './refusal.js';
 
 /**
@@ -138,7 +139,7 @@ export function checkBrowseRequest(request: BrowseRequest): void {
  * scenario is read as code.
  */
 export function browseProgram(request: BrowseRequest): string {
-  return `'use strict';\nconst REQUEST = ${JSON.stringify(JSON.stringify(request))};\n${BROWSE_SOURCE}`;
+  return `'use strict';\nconst REQUEST = ${JSON.stringify(JSON.stringify(request))};\nconst DECIDE_SIGHT = ${decideSight.toString()};\n${BROWSE_SOURCE}`;
 }
 
 function readObservation(value: unknown): BrowseObservation {
@@ -148,12 +149,17 @@ function readObservation(value: unknown): BrowseObservation {
     value.kind === 'observed' &&
     typeof value.matched === 'number' && Number.isInteger(value.matched) && value.matched >= 0 &&
     typeof value.visible === 'boolean' &&
+    typeof value.hidden === 'boolean' &&
     typeof value.text === 'string' &&
     (value.value === null || typeof value.value === 'string') &&
     typeof value.path === 'string' &&
     typeof value.title === 'string'
   ) {
-    return { kind: 'observed', matched: value.matched, visible: value.visible, text: value.text, value: value.value, path: value.path, title: value.title };
+    // Each is true only where the browser vouched for it, so both at once is a report the program never makes (A-R134-01).
+    if (value.visible && value.hidden) throw new Error('an observation reports its element both visible and hidden');
+    // Nothing is described when the target did not name exactly one element.
+    if (value.matched !== 1 && (value.visible || value.hidden)) throw new Error(`an observation of ${String(value.matched)} elements describes one`);
+    return { kind: 'observed', matched: value.matched, visible: value.visible, hidden: value.hidden, text: value.text, value: value.value, path: value.path, title: value.title };
   }
   throw new Error(`an observation has an unknown shape: ${JSON.stringify(value).slice(0, 200)}`);
 }
