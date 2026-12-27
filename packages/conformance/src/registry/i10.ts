@@ -1,3 +1,4 @@
+import { UNIT_ENTRIES } from './units.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
@@ -69,6 +70,8 @@ function jsonStrings(value: unknown, path: string, out: Array<{ path: string; te
 export const I10: InvariantEntry = {
   title: INVARIANTS.I10,
   assertions: [
+    // R121: the entries of every unit file under units/, gathered without naming one.
+    ...UNIT_ENTRIES.I10,
     runtime({
       id: 'I10.no-greek-names-in-code',
       title: 'no identifier, string literal, file path, or config key in any package, in the repository\'s scripts, or in its root config contains a Greek name; the npm scope and the CLI\'s exact name are the exemptions',

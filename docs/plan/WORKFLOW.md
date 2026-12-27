@@ -232,11 +232,20 @@ any work type, leaves the documents true in the same pull request:
   in `DECOMPOSITION.md` and its own done rows, and a tooling test fails in CI
   when the committed file is not what that derives. A unit's pull request
   runs `write --done <id>`, which changes that unit's row and no other line,
-  so the merge is what makes the row true and two open units do not meet in
-  the file. An amendment that adds, splits, or renames a unit changes its
+  so the merge is what makes the row true. Under each unit's row is a row
+  that never changes, so two open units' rows never touch and they merge in
+  either order (R121). An amendment that adds, splits, or renames a unit changes its
   row in a table in `DECOMPOSITION.md` and runs `write`. The counts and the
   units ready to start are printed by `node scripts/unit-status.ts` and are
   not committed.
+- **The two other places every unit adds a line** are laid out the same way
+  (R121). In `docs/decisions/README.md` each unit has a comment of its own,
+  `<!-- <id> -->`, and its record's line goes directly above it; `write`
+  puts each line in its place and adds the comment of a unit an amendment
+  adds, and `check` fails when a file in `docs/decisions/` has no line. A
+  unit's registry entries go in `packages/conformance/src/registry/units/<id>.ts`,
+  which every invariant's file gathers without naming it (`CONTRIBUTING.md`,
+  "Where a unit's entries go").
 - **`README.md`, the guides under `docs/guide/`, and `CONTRIBUTING.md`**
   state what the runtime does and how to work on it. The README is the
   short introduction npm shows; how to install, configure, and run Olympus

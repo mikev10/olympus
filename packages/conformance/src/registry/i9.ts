@@ -1,3 +1,4 @@
+import { UNIT_ENTRIES } from './units.js';
 import { compileError, runtime } from '../kit/assert.js';
 import { moduleSpecifiers, packageProgram, propertyChains, sourceFilesOutsideProgram, terminalBindings } from '../kit/scan.js';
 import { INVARIANTS, type InvariantEntry } from '../kit/types.js';
@@ -122,6 +123,8 @@ function assertHostLogsFailedAttempts(): void {
 export const I9: InvariantEntry = {
   title: INVARIANTS.I9,
   assertions: [
+    // R121: the entries of every unit file under units/, gathered without naming one.
+    ...UNIT_ENTRIES.I9,
     runtime({
       id: 'I9.core-never-touches-a-terminal',
       title: 'no file in core imports a terminal module or touches process streams, argv, exit, isTTY, or console, and every .ts under its src is in the scanned program',
