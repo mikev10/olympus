@@ -236,7 +236,7 @@ node scripts/unit-status.ts
 | <!-- R84 --> | | | | |
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path | M2 | R83 | done |
 | <!-- R85 --> | | | | |
-| R86 | The paid benchmark run takes its harness and its cap from the base branch | M2 | R78 | **open** |
+| R86 | The paid benchmark run takes its harness and its cap from the base branch | M2 | R78, R54 | **open** |
 | <!-- R86 --> | | | | |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else | M2 | R84 | done |
 | <!-- R87 --> | | | | |
@@ -334,3 +334,5 @@ node scripts/unit-status.ts
 | <!-- R133 --> | | | | |
 | R134 | What a browser observation's `visible` promises | M3 | R3 | **open** |
 | <!-- R134 --> | | | | |
+| R135 | A network the daemon refuses over its addresses is asked for again, and a sandbox is refused only after a bound | M2 | P10, P12, R21 | **open** |
+| <!-- R135 --> | | | | |

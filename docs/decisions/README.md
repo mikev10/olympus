@@ -265,6 +265,7 @@ Units, in the decomposition's order:
 <!-- R84 -->
 - [R85.md](R85.md): D-R85-01: what R85 builds, and what proves it done<br>D-R85-02 to D-R85-07: the choices the entry left to the start
 <!-- R85 -->
+- [R86.md](R86.md): A-R86-01: what R86 builds, and what proves it done
 <!-- R86 -->
 - [R87.md](R87.md): D-R87-01: what R87 builds, and what proves it done<br>D-R87-02: pnpm is present because the image holds it<br>D-R87-03: how a run finds a request that is not the advisory request<br>D-R87-04: what the external review changed, and the limit it named
 <!-- R87 -->
@@ -341,6 +342,7 @@ Units, in the decomposition's order:
 <!-- R132 -->
 <!-- R133 -->
 <!-- R134 -->
+<!-- R135 -->
 <!-- end of units -->
 
 Every other record:
@@ -376,6 +378,7 @@ Every other record:
 - [amendment-nightly-placement-2026-12-19.md](amendment-nightly-placement-2026-12-19.md): Amendment: the backlog after R46a
 - [amendment-nightly-placement-2026-12-22.md](amendment-nightly-placement-2026-12-22.md): Amendment: the backlog after two days of CI on `v2`
 - [amendment-nightly-placement-2026-12-25.md](amendment-nightly-placement-2026-12-25.md): Amendment: the backlog after a week of CI on `v2`
+- [amendment-nightly-placement-2026-12-27.md](amendment-nightly-placement-2026-12-27.md): Amendment: the backlog after ten days of CI on `v2`
 - [amendment-operator-skills.md](amendment-operator-skills.md): Amendment: skills a person's own assistant session drives the CLI with
 - [amendment-place-387.md](amendment-place-387.md): Amendment: the family comparison gets a unit
 - [amendment-place-389.md](amendment-place-389.md): Amendment: cost options for operators get units
