@@ -323,7 +323,7 @@ Units, in the decomposition's order:
 <!-- R119 -->
 - [R120.md](R120.md): D-R120-01: what R120 builds, and what proves it done<br>D-R120-02: the choices the entry left open<br>D-R120-03: how the assertion runs, what was shown failing, and what is not explained<br>D-R120-04: what the maintainer is asked
 <!-- R120 -->
-- [R121.md](R121.md): D-R121-01: what R121 builds, and what proves it done
+- [R121.md](R121.md): D-R121-01: what R121 builds, and what proves it done<br>D-R121-02: what was shown failing, and the count
 <!-- R121 -->
 <!-- R122 -->
 <!-- R123 -->
