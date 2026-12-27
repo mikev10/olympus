@@ -45,6 +45,10 @@ describe('a unit file under src/registry/units/', () => {
     expect(refused({ './units/R9.ts': { ENTRIES: { I5: [] } } })).toContain('ENTRIES.I5 is not a list of one or more assertions');
     expect(refused({ './units/R9.ts': { ENTRIES: {} } })).toContain('ENTRIES names no invariant');
     expect(refused({ './units/R9.ts': { ENTRIES: { I5: [{ id: 'I5.x' }] } } })).toContain('holds something that is not an assertion');
+    // An entry the gate would only refuse later, when it runs or reconciles it, is refused here by name (codex-3, gemini-6).
+    expect(refused({ './units/R9.ts': { ENTRIES: { I5: [{ id: 'I5.x', kind: 'local' }] } } })).toContain('holds something that is not an assertion');
+    expect(refused({ './units/R9.ts': { ENTRIES: { I5: [{ id: 'I5.x', kind: 'local', title: 't', level: 'runtime' }] } } })).toContain('holds something that is not an assertion');
+    expect(refused({ './units/R9.ts': { ENTRIES: { I5: [{ id: 'I5.x', kind: 'external', title: 't', level: 'runtime', package: '@olympus-ai/x' }] } } })).toContain('holds something that is not an assertion');
     expect(refused({ './units/R9.ts': { ENTRIES: { I5: [entry('I3.x')] } } })).toContain('I3.x is listed under I5');
   });
 

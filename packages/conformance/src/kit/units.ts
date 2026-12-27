@@ -32,8 +32,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * Every field the gate reads, for the kind given: an entry missing one would
+ * be refused only later, when it is run or reconciled, so it is refused here
+ * by the file that holds it (codex-3, gemini-6).
+ */
 function isAssertion(value: unknown): value is Assertion {
-  return isRecord(value) && typeof value.id === 'string' && (value.kind === 'local' || value.kind === 'external');
+  if (!isRecord(value) || typeof value.id !== 'string' || typeof value.title !== 'string' || typeof value.level !== 'string') return false;
+  if (value.kind === 'local') return typeof value.run === 'function';
+  return value.kind === 'external' && typeof value.package === 'string' && typeof value.file === 'string';
 }
 
 /**
