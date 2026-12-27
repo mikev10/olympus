@@ -12,7 +12,7 @@ codex-6/gemini-4.
 - Holds, fixed on this branch: 8 findings. Six of them are both families'
   (three pairs): codex-1, codex-2, codex-3, codex-4, codex-5; gemini-1,
   gemini-2, gemini-3 (parts 1 and 2), gemini-5, gemini-6.
-- Holds in part, the rest rejected: gemini-3 part 3 (the controls' fixed
+- Does not hold as a defect: the rest of gemini-3 (the controls' fixed
   patterns).
 - Holds, belongs elsewhere: codex-6 and gemini-4 (working rule 8, from the
   amendment that rode in the range).
@@ -134,7 +134,9 @@ files and for static imports alike.
 judges each module by its real path (`realpathSync`), so a link is walked
 where it leads, and refused when that is outside the package. The static
 import case is closed by the same line. It predates R121, and it rides here
-because one comparison serves both.
+because one comparison serves both. Two cases the fix met on the way are
+refused too: a link that leads to a directory ("not a file") and a link that
+leads to nothing ("not there"). Both are tested with real links.
 
 ## gemini-5: a glob over a missing directory
 
@@ -173,4 +175,23 @@ listed.
 
 ## Fixes applied
 
-FIXES
+One commit per fix, each after `node scripts/local-check.ts preflight`
+passed with the entries it touches named. The full local check ran once
+after the last fix.
+
+| Finding | Commit | Change |
+|---|---|---|
+| codex-1 / gemini-2 | c360e545 | `UNIT_FILES` names the files the glob loaded; a test holds them equal to the unfiltered directory, each a regular `<UNIT>.ts` file |
+| codex-3 / gemini-6 | c514c68e | the gather refuses an entry missing a field the gate reads |
+| gemini-5 | abb16b0a | a glob over a missing directory is a problem |
+| gemini-1 | 686bfa9b | the isolation check judges each module by its real path; links are listed and followed; a link to a directory or to nothing is refused |
+| codex-4 | ecd622f2 | the index refuses a marker line twice, and a record's line outside both blocks |
+| codex-5 / gemini-3.1 | 2b443810 | a test holds each `i<n>.ts` to spread `UNIT_ENTRIES.I<n>` in a line of code; the merge test uses the same pattern |
+| gemini-3.2, 3.3 | c4262249 | `git()` keeps stdout apart; both merges are held to `problemsOf` and to what `write` makes of the index |
+| codex-2 | fd2684b8 | the scenario and its three controls also run on the decomposition's first two units |
+
+The codex-4 commit was made before its preflight finished, and that first
+run refused because no registry id was named. The second run, on the same
+tree with an id named, passed. No file changed between the two.
+
+Filed: #534, working rule 8 (codex-6 / gemini-4), for an amendment.
