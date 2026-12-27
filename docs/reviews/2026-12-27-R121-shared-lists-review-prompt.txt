@@ -1,0 +1,157 @@
+The code under review is in the file
+`2026-12-27-R121-shared-lists-review-bundle.txt` (SHA-256 b74ea36b335e64c7f9b06ce3d24186a91935d337893987d69b368e085b5e3553) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the repository tooling and conformance-registry plumbing that
+decide how three shared files are laid out, of a TypeScript project. You have
+the source and nothing else — no design documents, no author reasoning, no
+prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is built as numbered units of work, several in flight at once on
+their own branches. Every unit's pull request touches three shared places: a
+generated status table (one row per unit; the unit's row changes from open to
+done), an index of the per-unit decision records, and the conformance
+registry, which is the list of executable assertions the project's CI gate
+evaluates. Git reports a conflict when two branches change lines that touch, so
+units with neighbouring ids used to block each other. This change lays the
+three out so that two such branches merge in either order:
+
+- `scripts/unit-status.ts` `render` puts a row under every unit's row in the
+  status table that never changes, `| <!-- <id> --> | | | | |`, so two units'
+  rows always have an unchanged line between them. Its `parseIndex`,
+  `renderIndex` and `indexProblems` keep the decisions index
+  (`docs/decisions/README.md`, which the bundle leaves out, as it leaves out
+  the status table itself): two lists between four marker lines. In the units'
+  list every unit in the plan has a line `<!-- <id> -->`, and a unit's record
+  line, `- [<id>.md](<id>.md): <text>`, goes directly above it. `write`
+  rewrites both files and `check` (run in CI through a test) fails when either
+  is not what `write` makes, or when a file in the decisions directory has no
+  line or a line names no file.
+- `packages/conformance/src/kit/units.ts` and `src/registry/units.ts`: a unit's
+  registry entries go in `src/registry/units/<unit id>.ts`, exporting
+  `ENTRIES`; one eager `import.meta.glob` (compiled by vitest) gathers every
+  such file, and each invariant's file (`i1.ts` to `i10.ts`) spreads its share.
+  One existing unit's entry (R120's) moved there.
+- `src/registry/evaluation.ts`: a static check that the process evaluating the
+  registry loads no application code (no value import of a workspace package,
+  nothing outside the conformance package). It walked static imports and
+  literal `import()`; it now also expands `import.meta.glob('./<dir>/*.ts')`
+  and walks every matched file, and refuses any other glob.
+- `scripts/test/unit-status.test.ts` asserts the property: in a scratch git
+  repository built from the repository's own three files, two units with the
+  next free ids are added, two branches each do what a unit does, and
+  `git merge-tree --write-tree` must report no conflict in either order, both
+  after each branch starts and after each is marked done. Three more tests
+  remove one mechanism each and expect the conflict.
+
+It must hold against a capable, motivated party trying to make the registry
+gate pass while an assertion it should run is absent, or to make a shared file
+merge cleanly into a state that is wrong. Assume no deceptive intent — only
+that the easiest path gets taken.
+
+That party controls the content of a pull request: any file it adds under
+`src/registry/units/`, the text of the decisions index and the status table,
+and the decision files present. It does not control the components the
+runtime is wired with, the CI workflow, the base branch's history, or code
+running inside the test runner's own process except through files it adds.
+
+The invariants at stake:
+
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. Documentation asserting a subsystem is wired is not
+  evidence that it is. (The registry is how this is enforced, and its
+  evaluation must load no code a change to an application package could write.)
+- Fail closed. A missing required check, an absent capability, an unsupported
+  stack, or a shrunken suite enumeration is a refusal, never a silent degrade,
+  never a warning that lets the run continue.
+
+The mechanisms that matter most:
+
+- The gather in `kit/units.ts`: what it accepts and what it refuses, and
+  whether any registry entry can be dropped or misfiled without a failure.
+- The glob handling added to the isolation check in `evaluation.ts`: whether
+  any file the glob loads at run time can escape the walk.
+- `parseIndex` / `renderIndex` / `indexProblems`: whether an index that loses a
+  record, or holds a line in the wrong place, can pass `check`.
+- The scratch-repository assertion: whether it can pass while the property
+  (two neighbouring units merge cleanly in the real files) is false, or fail
+  for a reason unrelated to it.
+
+A second change rides in this range: an edit to `CLAUDE.md`, the project's
+instructions for coding sessions, widening a working rule on publishing so it
+covers every command or workflow that publishes a package, not only the ones it
+named. Review it as you would if it were the whole change: can a session
+following the rule as now written still publish, or change what is published,
+without the maintainer's own approval?
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Conflicts in logic, a test, or a check, which are real and stay a person's to
+resolve; the section a unit adds to this document, which only amendments edit;
+changesets, which are already one file each; how `/merge-unit` and `/open-prs`
+bring a branch up to date (D-TOOLING-39).
+
+The ids above (unit and decision ids, slash commands) name parts of the
+project you do not have; "this document" is the project's plan. Absent work
+listed here is not a defect.
+
+THE QUESTION
+
+How would I get the registry to pass with an assertion missing, or get the
+status table or the decisions index to merge or check cleanly into a wrong
+state? And for the assertion this change adds: which realistic change to the
+three files' layout leaves it passing while two neighbouring units would
+conflict in the real repository, and which harmless change makes it fail, so
+that weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

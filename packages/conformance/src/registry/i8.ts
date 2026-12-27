@@ -1,3 +1,4 @@
+import { UNIT_ENTRIES } from './units.js';
 import { join, resolve } from 'node:path';
 import { compileError, keysEqual, pending, runtime } from '../kit/assert.js';
 import { PENDING_BASELINE_FILE, readPendingBaseline } from '../kit/baseline.js';
@@ -21,6 +22,8 @@ const CONFORMANCE = '@olympus-ai/conformance';
 export const I8: InvariantEntry = {
   title: INVARIANTS.I8,
   assertions: [
+    // R121: the entries of every unit file under units/, gathered without naming one.
+    ...UNIT_ENTRIES.I8,
     // R28: each stack names the changed lines a finding's resolution reads.
     ...R28_ASSERTIONS.I8,
     // R3: the browser that ran is named in the evidence.

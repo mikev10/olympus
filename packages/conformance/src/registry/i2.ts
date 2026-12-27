@@ -1,3 +1,4 @@
+import { UNIT_ENTRIES } from './units.js';
 import { R73_ASSERTIONS } from './review-depth.js';
 import { R31_ASSERTIONS } from './panel.js';
 import { compileError, external } from '../kit/assert.js';
@@ -38,6 +39,8 @@ import { PREVIEW_CHANGES_NOTHING_JUDGED } from './preview.js';
 export const I2: InvariantEntry = {
   title: INVARIANTS.I2,
   assertions: [
+    // R121: the entries of every unit file under units/, gathered without naming one.
+    ...UNIT_ENTRIES.I2,
     // R31: the review panel.
     ...R31_ASSERTIONS.I2,
     ...R73_ASSERTIONS.I2,

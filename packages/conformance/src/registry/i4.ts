@@ -1,3 +1,4 @@
+import { UNIT_ENTRIES } from './units.js';
 import { R73_ASSERTIONS } from './review-depth.js';
 import { compileError, external, runtime } from '../kit/assert.js';
 import { R4_I4 } from './parallel.js';
@@ -53,6 +54,8 @@ import {
 export const I4: InvariantEntry = {
   title: INVARIANTS.I4,
   assertions: [
+    // R121: the entries of every unit file under units/, gathered without naming one.
+    ...UNIT_ENTRIES.I4,
     // R24: the target repository's instructions as granted context.
     ...R24_I4,
     // R20: the role compiler.

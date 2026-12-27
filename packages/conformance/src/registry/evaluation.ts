@@ -31,7 +31,7 @@
  * It is a check on files a change cannot edit without the gate-change label,
  * so what it catches is drift in them, not an attack through them.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { conformanceRoot, toPosix, workspacePackages, workspaceRoot } from '../kit/workspace.js';
@@ -227,6 +227,18 @@ interface Load {
   readonly specifier: string;
   /** Whether it is loaded when the module is, rather than only if a function runs. */
   readonly atLoad: boolean;
+  /** An `import.meta.glob` pattern, `./<directory>/*.ts`, rather than one module: every file it matches is loaded (R121). */
+  readonly glob?: true;
+}
+
+/** The one glob pattern this check can expand: every `.ts` file directly inside one directory, named relative to the file. */
+const GLOB_PATTERN = /^(\.\/(?:[\w-]+\/)+)\*\.ts$/u;
+
+/** `import.meta.glob(...)`, which vitest compiles into an import of every file its pattern matches. */
+function isImportGlob(node: ts.CallExpression): boolean {
+  const callee = node.expression;
+  return ts.isPropertyAccessExpression(callee) && callee.name.text === 'glob'
+    && ts.isMetaProperty(callee.expression) && callee.expression.keywordToken === ts.SyntaxKind.ImportKeyword && callee.expression.name.text === 'meta';
 }
 
 /**
@@ -253,6 +265,14 @@ function loadsOf(file: ts.SourceFile, everywhere = false): { loads: Load[]; unre
       else if (atLoad) unreadable.push('an import() at load whose specifier is not a string literal');
       else if (everywhere) unreadable.push('an import() whose specifier is not a string literal');
     }
+    if (ts.isCallExpression(node) && isImportGlob(node)) {
+      // A glob is followed only where its pattern is a literal this check can
+      // expand, so no file it loads goes unread (R121).
+      const [argument] = node.arguments;
+      const atLoad = runsAtLoad(node);
+      if (argument !== undefined && ts.isStringLiteralLike(argument) && GLOB_PATTERN.test(argument.text)) loads.push({ specifier: argument.text, atLoad, glob: true });
+      else unreadable.push('an import.meta.glob whose pattern is not a literal ./<directory>/*.ts');
+    }
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require') {
       unreadable.push('a require() call');
     }
@@ -277,6 +297,16 @@ function recordsScriptProblems(file: string): string[] {
   return problems;
 }
 
+/** Every file a glob pattern matches, as vitest expands it: each `.ts` file directly inside the directory it names; undefined when there is no such directory. */
+function globbed(from: string, pattern: string): string[] | undefined {
+  const directory = resolve(dirname(from), GLOB_PATTERN.exec(pattern)?.[1] ?? '.');
+  if (!existsSync(directory)) return undefined;
+  return readdirSync(directory, { withFileTypes: true })
+    // A link is listed as vitest's glob lists it, and walked where it leads (gemini-1).
+    .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith('.ts'))
+    .map((entry) => join(directory, entry.name));
+}
+
 /** `./x.js` -> the `.ts` file the kit means, as vitest maps it; a directory -> its index. */
 function resolveRelative(from: string, specifier: string): string | undefined {
   const base = resolve(dirname(from), specifier);
@@ -293,14 +323,22 @@ function packageOf(specifier: string): string {
 /** Node's module API, whose `createRequire` loads by any path at run time. */
 const MODULE_API = ['node:module', 'module'];
 
+/** Where a path leads: through every symbolic link, as Node loads a module; the path itself where nothing is there. */
+function realPathOf(path: string): string {
+  return existsSync(path) ? realpathSync(path) : resolve(path);
+}
+
 function closureProblems(roots: readonly string[], inputs: EvaluationInputs): string[] {
   const problems: string[] = [];
-  const inside = `${toPosix(resolve(inputs.conformanceDir))}/`;
-  const name = (file: string): string => toPosix(relative(inputs.conformanceDir, file));
+  // Judged by real path, so a link inside the package to a file outside it is outside (gemini-1).
+  const conformanceDir = realPathOf(inputs.conformanceDir);
+  const inside = `${toPosix(conformanceDir)}/`;
+  const name = (file: string): string => toPosix(relative(conformanceDir, file));
   const seen = new Set<string>();
   const queue = [...roots];
-  for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
-    const key = toPosix(resolve(file));
+  for (let queued = queue.shift(); queued !== undefined; queued = queue.shift()) {
+    const file = realPathOf(queued);
+    const key = toPosix(file);
     if (seen.has(key)) continue;
     seen.add(key);
     if (!key.startsWith(inside)) {
@@ -311,11 +349,19 @@ function closureProblems(roots: readonly string[], inputs: EvaluationInputs): st
       problems.push(`${name(file)}: the evaluation loads it, and it is not there`);
       continue;
     }
+    if (!statSync(file).isFile()) {
+      problems.push(`${name(file)}: the evaluation loads it, and it is not a file`);
+      continue;
+    }
     const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
     const { loads, unreadable } = loadsOf(source);
     for (const what of unreadable) problems.push(`${name(file)}: ${what}, which this check cannot follow`);
-    for (const { specifier, atLoad } of loads) {
-      if (specifier.startsWith('.')) {
+    for (const { specifier, atLoad, glob } of loads) {
+      if (glob === true) {
+        const matched = globbed(file, specifier);
+        if (matched === undefined) problems.push(`${name(file)}: globs ${specifier}, which matches no directory`);
+        else queue.push(...matched);
+      } else if (specifier.startsWith('.')) {
         const target = resolveRelative(file, specifier);
         if (target === undefined) problems.push(`${name(file)}: imports ${specifier}, which resolves to no file`);
         else queue.push(target);

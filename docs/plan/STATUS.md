@@ -17,162 +17,322 @@ node scripts/unit-status.ts
 | ID | Unit | Milestone | Depends on | Status |
 |---|---|---|---|---|
 | F1 | Spine | M1 | — | done |
+| <!-- F1 --> | | | | |
 | F2 | Contracts | M1 | F1 | done |
+| <!-- F2 --> | | | | |
 | F3 | Conformance harness + repo scaffold | M1 | F2 | done |
+| <!-- F3 --> | | | | |
 | S1 | Walking skeleton | M1 | F2, F3 | done |
+| <!-- S1 --> | | | | |
 | P1 | Vault | M1 | F2, F3 | done |
+| <!-- P1 --> | | | | |
 | P2 | Sandbox (local Docker) | M1 | F2, F3 | done |
+| <!-- P2 --> | | | | |
 | P3 | Policy engine | M1 | F2, F3 | done |
+| <!-- P3 --> | | | | |
 | P4 | Station machine | M1 | P1, P3 | done |
+| <!-- P4 --> | | | | |
 | P5 | Driver: Claude Code | M1 | P2, P10 | done |
+| <!-- P5 --> | | | | |
 | P6 | Verification + evidence | M1 | P1, P2, P8 | done |
+| <!-- P6 --> | | | | |
 | P7 | Tamper detection | M1 | P8 | done |
+| <!-- P7 --> | | | | |
 | P8 | Adapters (TypeScript) | M1 | F2, F3 | done |
+| <!-- P8 --> | | | | |
 | P9 | API + CLI | M1 | P4 | done |
+| <!-- P9 --> | | | | |
 | P10 | Sandbox egress allowlist | M1 | P2 | done |
+| <!-- P10 --> | | | | |
 | P11 | Sandbox network probe + HTTP behavioral | M1 | P8, P10 | done |
+| <!-- P11 --> | | | | |
 | P12 | Credential at the egress layer | M1 | P5, P10 | done |
+| <!-- P12 --> | | | | |
 | P13 | Cost control: budget at the relay, cost in evidence | M1 | P6, P12 | done |
+| <!-- P13 --> | | | | |
 | P14 | Enforcement record | M1 | P1, P4, P10, P13 | done |
+| <!-- P14 --> | | | | |
 | I1a | Integration: the real line | M1 | P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13, P14 | done |
+| <!-- I1a --> | | | | |
 | I1b | Integration: merge + M1 proof | M1 | I1a | done |
+| <!-- I1b --> | | | | |
 | R1 | Readiness | M2 | P2, P8, P3 | done |
+| <!-- R1 --> | | | | |
 | R2 | Outcome measurement | M2 | P4, P6, P9, P14 | done |
+| <!-- R2 --> | | | | |
 | R3 | Behavioral breadth (browser) | M3 | P8, P11 | done |
+| <!-- R3 --> | | | | |
 | R4 | Parallel task execution | M2 | P4, P6, I1 | done |
+| <!-- R4 --> | | | | |
 | R5a | Drafting at `plan` | M2 | R4, R19, R20 | done |
+| <!-- R5a --> | | | | |
 | R5b | Goal decomposition | M3 | R5a, R4, R20 | **open** |
+| <!-- R5b --> | | | | |
 | R6 | Driver: any OpenAI-compatible endpoint | M2 | P5, P10, P12 | done |
+| <!-- R6 --> | | | | |
 | R7 | False-done benchmark | M2 | P6, P7, I1, R17, R19 | done |
+| <!-- R7 --> | | | | |
 | R8a | Post-merge attribution and the baseline | M2 | I1, R2, R22 | done |
+| <!-- R8a --> | | | | |
 | R8b | The observation plan | M2 | R8a, R19 | done |
+| <!-- R8b --> | | | | |
 | R9 | Separation of duties across every seat | M2 | P6, P9, R17, R26 | done |
+| <!-- R9 --> | | | | |
 | R10 | Trust ratchet | M2 | P12, P14, R22 | done |
+| <!-- R10 --> | | | | |
 | R11 | Learning loop | M3 | R2, R7, R8a, P14, R13b, R20 | done |
+| <!-- R11 --> | | | | |
 | R12 | Telemetry export (OpenTelemetry) | M2 | P9, P13, P14, R2 | done |
+| <!-- R12 --> | | | | |
 | R13a | Nightly checks without a model | M2 | P14, R2, R17, R22 | done |
+| <!-- R13a --> | | | | |
 | R13b | Nightly reviewers | M2 | R13a, R9 | done |
+| <!-- R13b --> | | | | |
 | R14 | Model tier per station and escalation | M2 | P3, P4, P13, P14 | done |
+| <!-- R14 --> | | | | |
 | R15 | Acceptance checks run on the base before build | M2 | P4, P6, P8, P14 | done |
+| <!-- R15 --> | | | | |
 | R16 | Bug-fix intake | M2 | R15, R19, P14, R22 | done |
+| <!-- R16 --> | | | | |
 | R17 | Security at the gate | M2 | P6, P7, P8, P14, R1, R15 | done |
+| <!-- R17 --> | | | | |
 | R18 | Stack recorded per run | M2 | R2, P8 | done |
+| <!-- R18 --> | | | | |
 | R19 | Drafting at `spec` and `test-design` | M2 | P4, P5, P9, P13, P14, R14, R15, R17, R20 | done |
+| <!-- R19 --> | | | | |
 | R20 | Role compiler | M2 | P1, P4, P5, P9 | done |
+| <!-- R20 --> | | | | |
 | R21 | Local model endpoint | M2 | R6 | done |
+| <!-- R21 --> | | | | |
 | R22 | Trigger framework | M2 | P3, P9, P12, P14, R19 | done |
+| <!-- R22 --> | | | | |
 | R23 | Workspace skills and instruction discovery | M2 | P5, R6, R20 | done |
+| <!-- R23 --> | | | | |
 | R24 | Repository instructions as granted context | M2 | P1, P4, R10, R20, R23 | done |
+| <!-- R24 --> | | | | |
 | R25 | Property checks | M3 | P6, P8, R7, R15, R19 | done |
+| <!-- R25 --> | | | | |
 | R26 | Driver: Codex | M2 | P5, P10, P12, P13, R23 | done |
+| <!-- R26 --> | | | | |
 | R28 | Finding outcomes, derived by the runtime | M2 | P14, R2, R9, R13b, R19, R29 | done |
+| <!-- R28 --> | | | | |
 | R29 | Adapter sets beyond TypeScript, Python first | M2 | P8, R1, R18, R34 | done |
+| <!-- R29 --> | | | | |
 | R30 | Hosting-platform integration | M3 | R8a, R8b, R22, P10, P11 | done |
+| <!-- R30 --> | | | | |
 | R31 | Multi-seat review panel | M3 | R9, R14, R20 | done |
+| <!-- R31 --> | | | | |
 | R32 | Policy-granted preview of a running sandbox | M3 | P2, P9, P10, P11, P14 | done |
+| <!-- R32 --> | | | | |
 | R33 | Chat as a trigger source | M3 | R22 | **open** |
+| <!-- R33 --> | | | | |
 | R34 | Dependencies installed by the runtime from the lockfile | M2 | P3, P6, P10, P14, R1, R15 | done |
+| <!-- R34 --> | | | | |
 | R35 | Runnable release and first-run docs | M2 | P3, P9, R1, R19, R20 | done |
+| <!-- R35 --> | | | | |
 | R36a | The shipped example runs on the real driver | M2 | P5, P6, P14, I1b, R17, R19, R34, R35 | done |
+| <!-- R36a --> | | | | |
 | R36b | `init`, and a real feature from a fresh clone | M2 | R36a, R37, R18, R19, R35 | done |
+| <!-- R36b --> | | | | |
 | R37 | A failed gate tells the retry, and the run, why | M2 | R36a, R19 | done |
+| <!-- R37 --> | | | | |
 | R38 | Paid driver evidence that does not flake | M2 | P5, P12, R23, R26, R36a | done |
+| <!-- R38 --> | | | | |
 | R39 | Tests that cannot pass by accident | M2 | P10, P11, R1, I1b | done |
+| <!-- R39 --> | | | | |
 | R40 | Admission enforces the readiness ceiling | M2 | R1, P4, P14, R36b | done |
+| <!-- R40 --> | | | | |
 | R41 | The enforcement record: order, completeness, and what it may hold | M2 | P1, P14, R2, R37 | done |
+| <!-- R41 --> | | | | |
 | R42 | Getting-started docs and readable readiness | M2 | R35, R36b | done |
+| <!-- R42 --> | | | | |
 | R43 | Readiness installs from manifests, with granted hosts | M2 | R1, R29, R34, R40 | done |
+| <!-- R43 --> | | | | |
 | R44a | What a drafted check may be judged by | M2 | P7, R19, R60 | done |
+| <!-- R44a --> | | | | |
 | R44b | What the critic and the test drafter are told | M2 | R7, R8b, R19 | done |
+| <!-- R44b --> | | | | |
 | R45 | Workspace repositories install | M2 | R34, R29 | done |
+| <!-- R45 --> | | | | |
 | R46a | One package that can be published, and the workflow that publishes it | M2 | R35, R36b | done |
+| <!-- R46a --> | | | | |
 | R46b | The first v2 publish | M2 | R46a, R126 | done |
+| <!-- R46b --> | | | | |
 | R47 | Security scanning beyond TypeScript | M2 | R13a, R17, R29 | done |
+| <!-- R47 --> | | | | |
 | R48 | Code-scanning alerts as a bug-fix intake source | M3 | R16, R22 | **open** |
+| <!-- R48 --> | | | | |
 | R49 | The store authenticates its own history | M3 | R13a, R41 | **open** |
+| <!-- R49 --> | | | | |
 | R50 | A runner the change cannot reach | M3 | R15, R29 | **open** |
+| <!-- R50 --> | | | | |
 | R51 | Adapter sets after Python | M3 | R29, R47 | done |
+| <!-- R51 --> | | | | |
 | R52 | The driver's CLI is current, and Code Mode is off | M2 | P5, R36a | done |
+| <!-- R52 --> | | | | |
 | R53 | Harness integrity: the agent CLI by content, the image in evidence | M2 | P5, R26, R9, R52 | done |
+| <!-- R53 --> | | | | |
 | R54 | The `deep` tier's model, chosen by the benchmark | M2 | R7, R14, P13, R52 | done |
+| <!-- R54 --> | | | | |
 | R55 | An operator can read a draft, and the host refuses a rejected key | M2 | R19, R36b | done |
+| <!-- R55 --> | | | | |
 | R56 | The relay forwards only the tools a task was granted | M2 | P12, P13, R26 | done |
+| <!-- R56 --> | | | | |
 | R57 | A build runs the locked acceptance tests in its own sandbox before it claims done | M2 | R37, R36b, R56 | done |
+| <!-- R57 --> | | | | |
 | R58 | A refused run says so, and a spent budget parks at once | M2 | P4, P9, P13, P14, R37 | done |
+| <!-- R58 --> | | | | |
 | R59 | Token efficiency is reported, and a regression fails the benchmark | M2 | P13, R2, R7 | done |
+| <!-- R59 --> | | | | |
 | R60 | What code can derive from a draft, code writes and checks | M2 | R15, R19, R36b, R37 | done |
+| <!-- R60 --> | | | | |
 | R61 | One repository map per base commit | M2 | R19, R59, R60 | **open** |
+| <!-- R61 --> | | | | |
 | R62 | The base install is reused while the lockfile is unchanged | M2 | R29, R34, R57 | done |
+| <!-- R62 --> | | | | |
 | R63 | Drafted files stay out of the person's tree, and approved tests ship with the change | M2 | R15, R19, R36b, R55 | done |
+| <!-- R63 --> | | | | |
 | R64 | `init` prepares the first run | M2 | R17, R26, R35, R36b | done |
+| <!-- R64 --> | | | | |
 | R65 | Start-up checks every key the host holds | M2 | R6, R26, R55 | done |
+| <!-- R65 --> | | | | |
 | R66 | The relay meters what it forwards, and starts on Windows | M2 | P13, R6, R26, R38, R56 | done |
+| <!-- R66 --> | | | | |
 | R67 | Committed directories named like dependency trees are judged or refused | M2 | R17, R34 | done |
+| <!-- R67 --> | | | | |
 | R68 | Instruction files loaded during tool use are covered | M2 | R24, R38, R52 | done |
+| <!-- R68 --> | | | | |
 | R69 | A Python build runs its tests in its own sandbox | M2 | R29, R57 | done |
+| <!-- R69 --> | | | | |
 | R70 | The benchmark can tell two critics apart, and a real model builds | M2 | R7, R19, R54 | **open** |
+| <!-- R70 --> | | | | |
 | R71 | A committed benchmark result is bound to the run that produced it | M2 | R7, R38, R54 | **open** |
+| <!-- R71 --> | | | | |
 | R72 | The Codex driver's tiers, chosen by the benchmark | M2 | P13, R7, R14, R26, R70 | **open** |
+| <!-- R72 --> | | | | |
 | R73 | Review depth set by policy risk class | M3 | P3, P14, R14, R31 | done |
+| <!-- R73 --> | | | | |
 | R74 | A run can start from a spec a person already approved | M3 | R11, R19, R60, R63 | **open** |
+| <!-- R74 --> | | | | |
 | R75 | A spec for a UI change carries a mockup | M3 | R3, R19, R55 | **open** |
+| <!-- R75 --> | | | | |
 | R76 | The line runs behavioral scenarios from the locked manifest | M3 | P6, P11, R3, R15, R134 | **open** |
+| <!-- R76 --> | | | | |
 | R77 | Test runs are deterministic and leave nothing behind | M2 | P1, P2, R53 | done |
+| <!-- R77 --> | | | | |
 | R78 | The registry shards across runners, and the paid suites run side by side | M2 | F3, P5, R26, I1a | done |
+| <!-- R78 --> | | | | |
 | R79 | The sweep keeps what a live owner still holds | M2 | R77 | **open** |
+| <!-- R79 --> | | | | |
 | R80 | A security scan that could find nothing is refused | M2 | R47 | done |
+| <!-- R80 --> | | | | |
 | R81 | The registry's reports are read where a change cannot write them, and kept for the merge | M2 | R78 | done |
+| <!-- R81 --> | | | | |
 | R82 | The Codex driver's instruction files loaded during tool use are covered | M2 | R26, R68 | done |
+| <!-- R82 --> | | | | |
 | R83 | A security scan that read part of the tree is refused | M2 | R80 | done |
+| <!-- R83 --> | | | | |
 | R84 | The install runs pnpm 12, and the line runs on this repository | M2 | R45 | done |
+| <!-- R84 --> | | | | |
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path | M2 | R83 | done |
+| <!-- R85 --> | | | | |
 | R86 | The paid benchmark run takes its harness and its cap from the base branch | M2 | R78, R54 | **open** |
+| <!-- R86 --> | | | | |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else | M2 | R84 | done |
+| <!-- R87 --> | | | | |
 | R88 | Hosts a build or a generation step may reach, granted by policy | M2 | R43, R34 | **open** |
+| <!-- R88 --> | | | | |
 | R89 | The install refuses a file where a dependency tree belongs | M2 | R43 | done |
+| <!-- R89 --> | | | | |
 | R90 | The example run grants planning, so `--draft-plan` works on a first run | M2 | R5a, R64 | done |
+| <!-- R90 --> | | | | |
 | R91 | What the test drafter is told about the repository's checks | M3 | R44b | **open** |
+| <!-- R91 --> | | | | |
 | R92 | The host can name the identity its commits carry | M2 | R64 | done |
+| <!-- R92 --> | | | | |
 | R93 | Static analysis reads each source file under a name its language rule parses | M2 | R85 | done |
+| <!-- R93 --> | | | | |
 | R94 | The secret scan reads the bytes of every path it proved | M2 | R85 | done |
+| <!-- R94 --> | | | | |
 | R95 | A scan refuses with a reason where its copy cannot be changed | M2 | R85 | done |
+| <!-- R95 --> | | | | |
 | R96 | A delivery refused before it is parsed is answered every time | M2 | — | done |
+| <!-- R96 --> | | | | |
 | R97 | Admission reads a run's artifacts only from inside the workspace | M2 | R64 | done |
+| <!-- R97 --> | | | | |
 | R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | **open** |
+| <!-- R98 --> | | | | |
 | R99 | What a second model family adds to review is measured against a same-family reviewer | M2 | — | **open** |
+| <!-- R99 --> | | | | |
 | R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded | M2 | P13, R6 | **open** |
+| <!-- R100 --> | | | | |
 | R101 | The policy names the family that reviews | M2 | R9, R14 | **open** |
+| <!-- R101 --> | | | | |
 | R102 | Driver: a Google model | M2 | P5, P10, P12, P13, R23 | **open** |
+| <!-- R102 --> | | | | |
 | R103 | Admission bounds how many artifacts a request names and how many bytes it reads | M2 | R97 | done |
+| <!-- R103 --> | | | | |
 | R104 | An error while admission reads the base is a refusal that leaves nothing behind | M2 | R67 | done |
+| <!-- R104 --> | | | | |
 | R105 | Readiness reports a dependency tree in the commit that `create` will refuse | M2 | R67 | **open** |
+| <!-- R105 --> | | | | |
 | R106 | A task's id and role are held to an alphabet at admission | M2 | R5a | done |
+| <!-- R106 --> | | | | |
 | R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer | M2 | R87 | done |
+| <!-- R107 --> | | | | |
 | R108 | A registry report is evidence that the change it judges did not write | M3 | R81 | done |
+| <!-- R108 --> | | | | |
 | R109 | An error late in admission leaves no base behind, and a removal that fails is not silent | M2 | R104 | done |
+| <!-- R109 --> | | | | |
 | R110 | A plan's reading, its count and its window's close are made at one cutoff | M3 | R8b, R30 | **open** |
+| <!-- R110 --> | | | | |
 | R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through | M3 | R30 | done |
+| <!-- R111 --> | | | | |
 | R112 | A secret that crosses one of the scanner's reads is reported | M2 | R94 | done |
+| <!-- R112 --> | | | | |
 | R113 | An allowlist cannot be satisfied by text a change writes beside a secret | M2 | R94 | done |
+| <!-- R113 --> | | | | |
 | R114 | A preview deploy is evidence before a change merges | M3 | R30, R76 | **open** |
+| <!-- R114 --> | | | | |
 | R115 | A rollback and an error-rate alert are read from a platform's own events | M3 | R30 | **open** |
+| <!-- R115 --> | | | | |
 | R116 | The time a run spends in each station is published, with how much of it was waiting | M2 | R2, R12 | done |
+| <!-- R116 --> | | | | |
 | R117 | A review seat reads a change against the rules its locked spec states | M3 | R9, R17, R31 | **open** |
+| <!-- R117 --> | | | | |
 | R118 | The shipped rules report a generic secret whatever name a change gives its key | M2 | R113 | **open** |
+| <!-- R118 --> | | | | |
 | R119 | A finding says where on its line it starts, so two occurrences of one secret are two findings | M2 | R112 | done |
+| <!-- R119 --> | | | | |
 | R120 | The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect | M2 | R107 | done |
-| R121 | Two units in flight do not conflict in the status file, the decisions index, or the registry's lists | M2 | R78 | **open** |
+| <!-- R120 --> | | | | |
+| R121 | Two units in flight do not conflict in the status file, the decisions index, or the registry's lists | M2 | R78 | done |
+| <!-- R121 --> | | | | |
 | R122 | A merge decision is recorded for each unit before the maintainer makes it, and the two are compared | M2 | — | **open** |
+| <!-- R122 --> | | | | |
 | R123 | Pull requests seeded with a known defect measure what the merge decision catches | M2 | R122 | **open** |
+| <!-- R123 --> | | | | |
 | R124 | What a merged unit let through, what triage rejected, and what a session decided without asking are counted | M2 | — | **open** |
+| <!-- R124 --> | | | | |
 | R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | **open** |
+| <!-- R125 --> | | | | |
 | R126 | The published package installs the dependency tree this repository's lockfile holds | M2 | R46a | done |
+| <!-- R126 --> | | | | |
 | R127 | Proposals to roles, prompts and task templates, accepted on evidence the learner could not see | M3 | R11, R70 | **open** |
+| <!-- R127 --> | | | | |
 | R128 | A change to a file an agent or an editor runs or obeys waits for a person | M2 | P7, R24 | done |
+| <!-- R128 --> | | | | |
 | R129 | What building in parallel costs is published: conflicts, and the spend on work rebuilt | M2 | R2, R4 | **open** |
+| <!-- R129 --> | | | | |
 | R130 | One migration put off for its cost is run through the line, against an estimate written first | M2 | R8a, R46b, R129 | **open** |
+| <!-- R130 --> | | | | |
 | R131 | A run refused before its item's change is built fails the deterministic tier, with the check named | M2 | R7, R15, R25 | **open** |
+| <!-- R131 --> | | | | |
 | R132 | An invariant's registry entries run from more than one file, so no share is held to the longest | M2 | R78, R108 | done |
+| <!-- R132 --> | | | | |
 | R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | **open** |
+| <!-- R133 --> | | | | |
 | R134 | What a browser observation's `visible` promises | M3 | R3 | done |
+| <!-- R134 --> | | | | |
 | R135 | A network the daemon refuses over its addresses is asked for again, and a sandbox is refused only after a bound | M2 | P10, P12, R21 | **open** |
+| <!-- R135 --> | | | | |

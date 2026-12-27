@@ -229,6 +229,25 @@ without creating a workspace cycle. The conformance package reads the
 report your package's tests write, so run your package's tests before
 `pnpm conformance`; `node scripts/local-check.ts full` keeps that order.
 
+**Where a unit's entries go.** A unit adds its entries in a file of its own,
+`packages/conformance/src/registry/units/<unit id>.ts`, which exports one
+thing, `ENTRIES`, its assertions by invariant:
+
+```ts
+// packages/conformance/src/registry/units/R120.ts
+import { defineUnitEntries } from '../../kit/units.js';
+import { R120_I5 } from '../audit-errors.js';
+
+export const ENTRIES = defineUnitEntries({ I5: R120_I5 });
+```
+
+Every invariant's file gathers every file in that directory, so a unit's
+pull request adds a file and changes no line another unit's also changes,
+and two units open at once merge in either order (R121). A file named for
+no unit, one that exports anything else, or an entry listed under an
+invariant its id does not name is refused when the registry loads. The
+entries that were added before R121 stay where they are, imported by name.
+
 **How the registry runs.** `pnpm conformance` is two runs. The first runs
 the registry's own entries, which are split by invariant into the files
 under `packages/conformance/test/registry/`, and writes a report of what
@@ -362,7 +381,13 @@ type, so omitting one is a compile error.
   that sentence. A unit's pull request also marks the unit done:
   `node scripts/unit-status.ts write --done <id>` regenerates
   [STATUS.md](docs/plan/STATUS.md), and a test fails when that file is not
-  what the decomposition derives.
+  what the decomposition derives. Each unit's row there has a row under it
+  that never changes, and each unit has a comment of its own in
+  [the decisions index](docs/decisions/README.md), with its record's line
+  directly above it, so two units open at once never change lines that
+  touch (R121). The same command puts each index line in its place, and
+  `node scripts/unit-status.ts check` fails when a file in
+  `docs/decisions/` has no line there.
 - **Docker is required, and its absence fails the suite rather than skipping
   it.** The sandbox package and the I1 registry assertions provision real
   Linux containers, because the mount layer is where I1 is enforced and there
