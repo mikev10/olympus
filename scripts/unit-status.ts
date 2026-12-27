@@ -20,6 +20,13 @@
  * fails when a tagged unit is not marked done. It is one direction only: a
  * unit marked done with no tag is the unit whose pull request is open, or one
  * that shipped before the tags existed (F1, F2).
+ *
+ * The same two commands keep `docs/decisions/README.md`, the index of every
+ * record in `docs/decisions/` (R121): `write` puts each line in its place and
+ * gives each unit its comment, and `check` fails when a file has no line or
+ * the index is not what `write` makes of it. Both files are laid out so that
+ * each unit's line has an unchanged line on either side, and two units open
+ * at once merge in either order.
  */
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -229,6 +236,8 @@ export interface DecisionsIndex {
   readonly units: ReadonlyMap<string, string>;
   /** Every other record by its file name. */
   readonly others: ReadonlyMap<string, string>;
+  /** False when the marker lines were not found, so nothing in the file was read as a block. */
+  readonly found: boolean;
   readonly problems: readonly string[];
 }
 
@@ -262,7 +271,7 @@ export function parseIndex(readme: string, units: readonly Unit[]): DecisionsInd
   const [unitsBegin = -1, unitsEnd = -1, othersBegin = -1, othersEnd = -1] = marks;
   if (marks.some((mark) => mark === -1) || !(unitsBegin < unitsEnd && unitsEnd < othersBegin && othersBegin < othersEnd)) {
     return {
-      before: lines, between: [], after: [], units: new Map(), others: new Map(),
+      before: lines, between: [], after: [], units: new Map(), others: new Map(), found: false,
       problems: ['docs/decisions/README.md: the four marker lines of the units\' block and the other block are not all there, in that order'],
     };
   }
@@ -299,6 +308,7 @@ export function parseIndex(readme: string, units: readonly Unit[]): DecisionsInd
     after: lines.slice(othersEnd + 1),
     units: unitRecords,
     others,
+    found: true,
     problems,
   };
 }
@@ -342,6 +352,7 @@ export function indexProblems(decomposition: string, readme: string, files: read
 
 function listedProblems(index: DecisionsIndex, files: readonly string[]): string[] {
   const problems: string[] = [];
+  if (!index.found) return problems;
   const listed = new Set([...[...index.units.keys()].map((id) => `${id}.md`), ...index.others.keys()]);
   const present = new Set(files.filter((file) => file !== 'README.md'));
   for (const file of [...present].sort()) {
