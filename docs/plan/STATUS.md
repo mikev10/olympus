@@ -126,7 +126,7 @@ node scripts/unit-status.ts
 | R83 | A security scan that read part of the tree is refused | M2 | R80 | done |
 | R84 | The install runs pnpm 12, and the line runs on this repository | M2 | R45 | done |
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path | M2 | R83 | done |
-| R86 | The paid benchmark run takes its harness and its cap from the base branch | M2 | R78 | **open** |
+| R86 | The paid benchmark run takes its harness and its cap from the base branch | M2 | R78, R54 | **open** |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else | M2 | R84 | done |
 | R88 | Hosts a build or a generation step may reach, granted by policy | M2 | R43, R34 | **open** |
 | R89 | The install refuses a file where a dependency tree belongs | M2 | R43 | done |
@@ -175,3 +175,4 @@ node scripts/unit-status.ts
 | R132 | An invariant's registry entries run from more than one file, so no share is held to the longest | M2 | R78, R108 | done |
 | R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | **open** |
 | R134 | What a browser observation's `visible` promises | M3 | R3 | done |
+| R135 | A network the daemon refuses over its addresses is asked for again, and a sandbox is refused only after a bound | M2 | P10, P12, R21 | **open** |
