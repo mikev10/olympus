@@ -7,4 +7,9 @@
  */
 import { gatherUnitEntries, type GatheredEntries } from '../kit/units.js';
 
-export const UNIT_ENTRIES: GatheredEntries = gatherUnitEntries(import.meta.glob('./units/*.ts', { eager: true }));
+const MODULES = import.meta.glob('./units/*.ts', { eager: true });
+
+/** The file names gathered, sorted: what a test holds to the directory's own listing, so a file the gather never loads is seen. */
+export const UNIT_FILES: readonly string[] = Object.keys(MODULES).map((path) => path.replace(/^\.\/units\//u, '')).sort();
+
+export const UNIT_ENTRIES: GatheredEntries = gatherUnitEntries(MODULES);

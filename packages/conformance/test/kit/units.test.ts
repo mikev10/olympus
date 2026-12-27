@@ -11,7 +11,7 @@ import { external } from '../../src/kit/assert.js';
 import { INVARIANT_IDS, type AssertionId } from '../../src/kit/types.js';
 import { gatherUnitEntries } from '../../src/kit/units.js';
 import { REGISTRY } from '../../src/registry/index.js';
-import { UNIT_ENTRIES } from '../../src/registry/units.js';
+import { UNIT_ENTRIES, UNIT_FILES } from '../../src/registry/units.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -48,11 +48,11 @@ describe('a unit file under src/registry/units/', () => {
     expect(refused({ './units/R9.ts': { ENTRIES: { I5: [entry('I3.x')] } } })).toContain('I3.x is listed under I5');
   });
 
-  test('every file in the directory is gathered, so the glob and the directory cannot drift apart', () => {
-    const files = readdirSync(join(HERE, '..', '..', 'src', 'registry', 'units')).filter((name) => name.endsWith('.ts'));
-    expect(files.length).toBeGreaterThan(0);
-    const globbed = Object.keys(import.meta.glob('../../src/registry/units/*.ts', { eager: true })).map((path) => path.split('/').pop());
-    expect(globbed.sort()).toEqual(files.sort());
+  test('everything in the directory is a unit file the registry gathered, so nothing there goes unloaded (codex-1, gemini-2)', () => {
+    const listed = readdirSync(join(HERE, '..', '..', 'src', 'registry', 'units'), { withFileTypes: true });
+    expect(listed.filter((entry) => !(entry.isFile() && /^[A-Z]\d+[ab]?\.ts$/u.test(entry.name))).map((entry) => entry.name)).toEqual([]);
+    expect([...UNIT_FILES]).toEqual(listed.map((entry) => entry.name).sort());
+    expect(UNIT_FILES.length).toBeGreaterThan(0);
   });
 
   test('each invariant asserts every entry gathered for it', () => {
