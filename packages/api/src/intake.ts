@@ -32,6 +32,7 @@ import {
   intakeId, type AdmissionRecord, type CandidateRecord, type CountedRefusalCause,
   type TriggerDecision, type Vault,
 } from '@olympus-ai/vault';
+import type { ChatPoster } from './chat-post.js';
 import { readIntegration } from './line.js';
 import type { NightlyJobs } from './nightly.js';
 
@@ -45,6 +46,8 @@ export interface IntakeOptions {
   readonly now?: () => number;
   /** What runs a schedule whose template is a job (R13a). Absent, a job's firing is recorded as refused and nothing runs (I5). */
   readonly jobs?: NightlyJobs;
+  /** What posts into a chat candidate's thread once it is recorded (R33). Absent, nothing is posted. */
+  readonly chat?: ChatPoster;
 }
 
 /** What a delivery came to, as the route answers it. Nothing here is the body's text. */
@@ -75,6 +78,7 @@ export class Intake {
   readonly #secrets: SecretSource;
   readonly #now: () => number;
   readonly #jobs: NightlyJobs | null;
+  readonly #chat: ChatPoster | null;
   #turn: Promise<unknown> = Promise.resolve();
 
   constructor(options: IntakeOptions) {
@@ -82,6 +86,7 @@ export class Intake {
     this.#secrets = options.secrets;
     this.#now = options.now ?? Date.now;
     this.#jobs = options.jobs ?? null;
+    this.#chat = options.chat ?? null;
   }
 
   /** The subscription a delivery names, or null; null is counted as `not-subscribed` and the body is never read. */
@@ -177,7 +182,10 @@ export class Intake {
         recordedAt: new Date(now).toISOString(),
         collectedBy: 'runtime',
       };
-      return write(decide({ kind: 'candidate', candidate: id }), candidate, { outcome: 'candidate', candidate: id });
+      const recorded = await write(decide({ kind: 'candidate', candidate: id }), candidate, { outcome: 'candidate', candidate: id });
+      // Posted outside this turn and never awaited, so a slow platform holds up no delivery (R33).
+      if (recorded.outcome === 'candidate' && extracted.kind === 'chat' && this.#chat !== null) void this.#chat.post(policy, id, 'recorded', null, null);
+      return recorded;
     });
   }
 

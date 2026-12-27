@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { CandidateId } from '@olympus-ai/core';
-import type { CandidateRecord, TriggerDecision } from './types.js';
+import type { CandidateRecord, ChatPostRecord, TriggerDecision } from './types.js';
 
 /** The job output schemas a scheduled candidate may name, repeated from core's `JOB_FIELD_SCHEMAS` (A-R13a-07, A-R13b-01). */
 const NIGHTLY_JOB_SCHEMAS: ReadonlySet<string> = new Set(['nightly-finding', 'nightly-tree-finding', 'nightly-record-finding']);
@@ -33,4 +33,24 @@ export function intakeProblem(d: TriggerDecision, candidate: CandidateRecord | n
     return undefined;
   }
   return candidate === null ? undefined : 'only a candidate outcome carries a candidate';
+}
+
+const CHAT_POST_KINDS: ReadonlySet<string> = new Set(['recorded', 'admitted', 'ended']);
+const CHAT_POST_ENDING_SET: ReadonlySet<string> = new Set(['merged', 'passed', 'parked', 'refused', 'cancelled', 'halted']);
+
+/** A chat post's key: one per candidate, kind and ending, so each post is made at most once (R33, A-R33-06). */
+export function chatPostKey(r: ChatPostRecord): string {
+  return createHash('sha256').update(`${r.candidate}\0${r.kind}\0${r.ending ?? ''}`, 'utf8').digest('hex');
+}
+
+/** Why a chat post record may not be written, or undefined when it may (R33, A-R33-06). */
+export function chatPostProblem(r: ChatPostRecord): string | undefined {
+  if ((r.collectedBy as string) !== 'runtime') return 'a chat post is collected by the runtime';
+  if (!/^[0-9a-f]{64}$/u.test(r.candidate)) return 'a chat post names its candidate by id';
+  if (!CHAT_POST_KINDS.has(r.kind)) return 'a chat post is recorded, admitted or ended';
+  if (r.kind === 'recorded' && (r.run !== null || r.ending !== null)) return 'a recorded post names no run and no ending';
+  if (r.kind === 'admitted' && (r.run === null || r.ending !== null)) return 'an admitted post names its run and no ending';
+  if (r.kind === 'ended' && (r.run === null || r.ending === null || !CHAT_POST_ENDING_SET.has(r.ending))) return 'an ended post names its run and an ending a run can end with';
+  if (Number.isNaN(Date.parse(r.recordedAt))) return 'a chat post names when it was recorded';
+  return undefined;
 }

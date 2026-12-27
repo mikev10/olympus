@@ -35,7 +35,7 @@ import { dirname, join, posix, relative, resolve, win32 } from 'node:path';
 import type { CandidateId, RunId, RunState, StationId, TaskId, TaskResult, VaultRef, VaultRefKind } from '@olympus-ai/core';
 import type { IntegrityViolation } from '@olympus-ai/integrity';
 import type {
-  AdmissionRecord, BaseRunRecord, CandidateRecord, CountedRefusalCause, CriticRecord, DecisionCause, DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntakeEntry, IntegrationRecord, IntentRecord, NightlyEntry, NightlyRecord, RefusedDeliveryCount, StoredObject, TriggerDecision,
+  AdmissionRecord, BaseRunRecord, CandidateRecord, ChatPostEntry, ChatPostRecord, ChatPostResult, CountedRefusalCause, CriticRecord, DecisionCause, DraftLockRecord, DraftRecord, EnforcementDecision, EvidenceBundle, IntakeEntry, IntegrationRecord, IntentRecord, NightlyEntry, NightlyRecord, RefusedDeliveryCount, StoredObject, TriggerDecision,
   LockEntry, LockManifest, LockVerdict, NoRunState, ObservationEntry, ObservationRecord, RubricRecord, UsageRecord, Vault, DismissalCause, CriticFinding, FindingOutcomeEntry, FindingOutcomeRecord, FindingRef, ReviewFindingsRecord, ReviewPanelRecord,
   ProposalDismissalEntry, ProposalDismissalRecord,
 } from '../types.js';
@@ -1228,6 +1228,24 @@ function intakeIdOf(source: string, key: string): string {
   return createHash('sha256').update(`${source}\0${key}`, 'utf8').digest('hex');
 }
 
+/** As `chatPostKey` in `../intake.ts`, repeated for the same reason. */
+function chatPostKeyOf(r: ChatPostRecord): string {
+  return createHash('sha256').update(`${r.candidate}\0${r.kind}\0${r.ending ?? ''}`, 'utf8').digest('hex');
+}
+
+const LOCAL_CHAT_POST_ENDINGS: ReadonlySet<string> = new Set(['merged', 'passed', 'parked', 'refused', 'cancelled', 'halted']);
+const LOCAL_CHAT_POST_FAILURES: ReadonlySet<string> = new Set(['no-token', 'timeout', 'transport', 'http', 'refused']);
+
+/** As `chatPostProblem` in `../intake.ts`, repeated for the same reason. */
+function chatPostRecordProblem(r: ChatPostRecord): string | undefined {
+  if (!isRecord(r) || (r.collectedBy as string) !== 'runtime') return 'a chat post is collected by the runtime';
+  if (typeof r.candidate !== 'string' || !/^[0-9a-f]{64}$/u.test(r.candidate)) return 'a chat post names its candidate by id';
+  if (r.kind === 'recorded') return r.run === null && r.ending === null ? undefined : 'a recorded post names no run and no ending';
+  if (r.kind === 'admitted') return typeof r.run === 'string' && r.ending === null ? undefined : 'an admitted post names its run and no ending';
+  if ((r.kind as string) === 'ended') return typeof r.run === 'string' && typeof r.ending === 'string' && LOCAL_CHAT_POST_ENDINGS.has(r.ending) ? undefined : 'an ended post names its run and an ending a run can end with';
+  return 'a chat post is recorded, admitted or ended';
+}
+
 /** As `intakeProblem` in `../intake.ts`, repeated for the same reason. */
 function intakeRecordProblem(d: TriggerDecision, candidate: CandidateRecord | null): string | undefined {
   if ((d.collectedBy as string) !== 'runtime') return 'a trigger decision is collected by the runtime';
@@ -1884,6 +1902,48 @@ export class LocalVault implements Vault {
       out.push(...rows.sort((a, b) => a.bucket.localeCompare(b.bucket)));
     }
     return out;
+  }
+
+  /**
+   * One exclusive create under `intake/posts/<key>.json`, before the request is made, so a post is sent at most
+   * once (R33, A-R33-06). Its result is a second exclusive create beside it, `<key>.result.json`.
+   */
+  async recordChatPost(r: ChatPostRecord): Promise<boolean> {
+    const problem = chatPostRecordProblem(r);
+    if (problem !== undefined) throw new Error(`LocalVault: ${problem}`);
+    if ((await this.readCandidate(r.candidate)) === null) throw new Error(`LocalVault: no candidate ${r.candidate}`);
+    return createExclusive(join(this.#store, 'intake', 'posts', `${chatPostKeyOf(r)}.json`), encode(r));
+  }
+
+  async recordChatPostResult(r: ChatPostRecord, result: ChatPostResult): Promise<void> {
+    const key = chatPostKeyOf(r);
+    if (!(await pathExists(join(this.#store, 'intake', 'posts', `${key}.json`)))) throw new Error('LocalVault: a chat post\'s result is written after its record');
+    const valid = isRecord(result) && typeof result.at === 'string'
+      && (result.outcome === 'sent' || ((result.outcome as string) === 'failed' && LOCAL_CHAT_POST_FAILURES.has(result.cause)));
+    if (!valid) throw new Error('LocalVault: a chat post\'s result is sent, or failed with a cause from the closed set');
+    if (!(await createExclusive(join(this.#store, 'intake', 'posts', `${key}.result.json`), encode(result)))) {
+      throw new Error('LocalVault: a chat post\'s result is written once');
+    }
+  }
+
+  async readChatPosts(): Promise<readonly ChatPostEntry[]> {
+    const dir = join(this.#store, 'intake', 'posts');
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch (error) {
+      if (isAbsent(error)) return [];
+      throw error;
+    }
+    const out: ChatPostEntry[] = [];
+    for (const name of names) {
+      const key = /^([0-9a-f]{64})\.json$/u.exec(name)?.[1];
+      if (key === undefined) continue;
+      const record = await readJson(join(dir, name)) as ChatPostRecord;
+      const result = await readJsonOrNull(join(dir, `${key}.result.json`)) as ChatPostResult | null;
+      out.push({ record, result });
+    }
+    return out.sort((a, b) => a.record.recordedAt.localeCompare(b.record.recordedAt) || a.record.candidate.localeCompare(b.record.candidate) || a.record.kind.localeCompare(b.record.kind));
   }
 
   /** Under `nightly/<sha256>.json`, beside `runs/` and `intake/`, so `listRuns` never names one (A-R13a-02). */

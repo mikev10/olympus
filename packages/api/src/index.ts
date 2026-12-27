@@ -73,6 +73,7 @@ export {
   type SecurityScanners,
 } from './security.js';
 export { Intake, utcHour, type DeliveryOutcome, type IntakeOptions, type SecretSource } from './intake.js';
+export { CHAT_POST_ADDRESS, CHAT_POST_TIMEOUT_MS, ChatPoster, chatPostText, type ChatPostRequest, type ChatPosterOptions, type ChatTransport } from './chat-post.js';
 export { firingTime, lastCovered, missedDates, startSchedules, utcDate, type Scheduler } from './schedule.js';
 export { ADDED_FIGURE_GROUPS, NightlyJobs, SETTLED, flattenFigures, rateDrifts, settledForRates, type NightlyOptions, type NightlyTarget } from './nightly.js';
 export { dismissProposal, latestLearning, learnProposals, listProposals, policySha256, type ProposalSummary, type ProposalsView } from './learning.js';
