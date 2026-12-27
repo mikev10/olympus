@@ -684,7 +684,7 @@ order between them is settled before any of them is picked up.
 | R83 | A security scan that read part of the tree is refused ([#321](https://github.com/mikev10/olympus/issues/321)) | M2 | R80 | — |
 | R84 | The install runs pnpm 12, and the line runs on this repository ([#337](https://github.com/mikev10/olympus/issues/337)) | M2 | R45 | — |
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path ([#345](https://github.com/mikev10/olympus/issues/345), [#350](https://github.com/mikev10/olympus/issues/350), [#351](https://github.com/mikev10/olympus/issues/351), [#352](https://github.com/mikev10/olympus/issues/352)) | M2 | R83 | — |
-| R86 | The paid benchmark run takes its harness and its cap from the base branch ([#353](https://github.com/mikev10/olympus/issues/353)) | M2 | R78 | — |
+| R86 | The paid benchmark run takes its harness and its cap from the base branch ([#353](https://github.com/mikev10/olympus/issues/353)) | M2 | R78, R54 | `docs/plan/R86-benchmark-base.md` |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else ([#355](https://github.com/mikev10/olympus/issues/355)) | M2 | R84 | — |
 | R88 | Hosts a build or a generation step may reach, granted by policy ([#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R43, R34 | — |
 | R89 | The install refuses a file where a dependency tree belongs ([#365](https://github.com/mikev10/olympus/issues/365)) | M2 | R43 | — |
@@ -5684,6 +5684,22 @@ no agent can reach three of the four. The fourth it can: a change may add a
 file in a language the base names no manifest for.
 
 ### R86 — The paid benchmark run takes its harness and its cap from the base branch
+
+**Spec:** `docs/plan/R86-benchmark-base.md` (A-R86-01, drafted on 2026-12-27),
+which holds what the code and GitHub's records hold, the deliverables, the
+tests that prove them, the out-of-scope list and the done-when. Read
+against the code as it stood on that date, the spec has a paid run started
+from `v2` by a dispatch that names the pull request and the commit, and run
+by `v2`'s copy of the workflow, the harness and the cap. The pull request's
+request is read through GitHub's API as data, at the named commit, and
+nothing of the pull request is checked out. The key is the benchmark's own,
+kept in an environment GitHub opens to a run of `v2` alone. GitHub's record
+of R54's run shows why the label cannot stay: a labelled pull request runs
+its own copy of the workflow file, so nothing written on `v2` holds it. The
+spec adds R54, which built the workflow, to this unit's dependencies. Three
+choices are the maintainer's, and the spec lists them with a recommendation
+each: how a paid run is started, where the key is kept, and how a unit
+whose change is the harness itself gets its paid run.
 
 Issue [#353](https://github.com/mikev10/olympus/issues/353), raised by both families' reviews of R83 (codex-1, gemini-1,
 gemini-2, gemini-7), in whose range the `model-part` job rode
