@@ -175,3 +175,4 @@ node scripts/unit-status.ts
 | R132 | An invariant's registry entries run from more than one file, so no share is held to the longest | M2 | R78, R108 | done |
 | R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | **open** |
 | R134 | What a browser observation's `visible` promises | M3 | R3 | **open** |
+| R135 | A network the daemon refuses over its addresses is asked for again, and a sandbox is refused only after a bound | M2 | P10, P12, R21 | **open** |
