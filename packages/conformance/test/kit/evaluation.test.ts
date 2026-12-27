@@ -207,6 +207,8 @@ describe('the registry evaluation loads no application code', () => {
     test('a glob is followed to every file it matches, and a glob this check cannot expand is refused (R121)', () => {
       const glob = `export const units = import.meta.glob('./units/*.ts', { eager: true });\n`;
       expect(withHelper(glob, { 'src/kit/units/R1.ts': 'export const ENTRIES = {};\n' })).toEqual([]);
+      // A glob over a directory that is not there is a problem, as an import of a file that is not there is (gemini-5).
+      expect(withHelper(glob)).toEqual(['src/kit/helper.ts: globs ./units/*.ts, which matches no directory']);
       expect(withHelper(glob, { 'src/kit/units/R1.ts': 'export const ENTRIES = {};\n', 'src/kit/units/R2.ts': `import { isNoRunState } from '@olympus-ai/vault';\nexport const ENTRIES = isNoRunState;\n` })).toEqual([
         'src/kit/units/R2.ts: imports @olympus-ai/vault as a value, and the evaluation would load application code',
       ]);

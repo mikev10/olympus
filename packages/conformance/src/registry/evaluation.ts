@@ -297,10 +297,10 @@ function recordsScriptProblems(file: string): string[] {
   return problems;
 }
 
-/** Every file a glob pattern matches, as vitest expands it: each `.ts` file directly inside the directory it names. */
-function globbed(from: string, pattern: string): string[] {
+/** Every file a glob pattern matches, as vitest expands it: each `.ts` file directly inside the directory it names; undefined when there is no such directory. */
+function globbed(from: string, pattern: string): string[] | undefined {
   const directory = resolve(dirname(from), GLOB_PATTERN.exec(pattern)?.[1] ?? '.');
-  if (!existsSync(directory)) return [];
+  if (!existsSync(directory)) return undefined;
   return readdirSync(directory, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
     .map((entry) => join(directory, entry.name));
@@ -345,7 +345,9 @@ function closureProblems(roots: readonly string[], inputs: EvaluationInputs): st
     for (const what of unreadable) problems.push(`${name(file)}: ${what}, which this check cannot follow`);
     for (const { specifier, atLoad, glob } of loads) {
       if (glob === true) {
-        queue.push(...globbed(file, specifier));
+        const matched = globbed(file, specifier);
+        if (matched === undefined) problems.push(`${name(file)}: globs ${specifier}, which matches no directory`);
+        else queue.push(...matched);
       } else if (specifier.startsWith('.')) {
         const target = resolveRelative(file, specifier);
         if (target === undefined) problems.push(`${name(file)}: imports ${specifier}, which resolves to no file`);
