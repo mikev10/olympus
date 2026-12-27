@@ -19,6 +19,13 @@
  * same write. A candidate starts nothing: a person reads it and may admit a
  * run from it through `POST /runs` (D-A-TF-01).
  *
+ * A Slack subscription (R33) verifies Slack's own scheme in step 3, which
+ * signs a timestamp with the body: a timestamp more than five minutes old, or
+ * older than the policy's age, is refused before the body is parsed. Slack's
+ * URL handshake is answered with its challenge and starts nothing. A chat
+ * candidate may be answered in its thread by `ChatPoster`, with what the
+ * runtime derived, and only where the grant names a token (A-R33-06).
+ *
  * The secret is resolved on the host, from a variable the subscription names
  * and only one with the webhook prefix (D-A-TF-05). No sandbox spec carries
  * it, and no driver request carries any byte of a body.

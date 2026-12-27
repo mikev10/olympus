@@ -145,7 +145,8 @@ must say what supplies the spec when no person wrote an intent.
   in a sliding window; an event over it is refused and recorded, never queued.
   Every refusal names its cause: `not-subscribed`, `unverified`, `replayed`,
   `stale`, `oversize`, `schema`, `not-enabled`, `depth`, `budget`, or
-  `trust`. A refusal at a run's admission is in that run's P14 record. A
+  `trust`. R33 added an eleventh, `workspace`, for a chat delivery from a
+  workspace its subscription does not grant. A refusal at a run's admission is in that run's P14 record. A
   verified delivery's outcome is a trigger decision kept beside the runs, not
   under them; a request refused before its signature verifies is counted per
   subscription and hour, by cause, and never written alone (D-R22-03). A
@@ -163,6 +164,11 @@ must say what supplies the spec when no person wrote an intent.
   and its trigger decision. A candidate admitted cannot be admitted again; one
   older than the policy's `candidateExpiryMs`, on the runtime's clock from
   when it was recorded, is recorded as expired and refused (D-R22-04).
+- **A second source (R33).** A subscription's `source` is `github` or
+  `slack`. Slack sends one kind, `chat`: a mention of the app in a granted
+  channel, verified under Slack's own signature scheme, which signs a
+  timestamp with the body. The scheme is chosen by the subscription's
+  source, never by a header. `docs/plan/R33-chat-trigger.md` holds the rest.
 
 ## Contract amendments, owed by the unit's pull request
 
