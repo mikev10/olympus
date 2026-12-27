@@ -545,3 +545,7 @@ passed:
   that are themselves in the bundle.
 - **Reverse:** restore the inline generator in the skill and delete the
   script and its test.
+
+### D-TOOLING-47: a paid run or a merge is held atomically, claims are looked for wherever they are made, and a stopped draft says so
+
+- **Problem:** the external reviews of R134 found four gaps in D-TOOLING-43, and #535 showed a fifth (#536). Being worked on; this entry is completed by the same pull request.
