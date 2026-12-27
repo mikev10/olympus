@@ -87,69 +87,87 @@ function starts at any column-0 line: top-level `function`, `class`, and
 `const` declarations bound it, and a change inside a class method shows the
 whole class.
 
+The script builds the bundle and checks it, and exits non-zero when any check
+fails (D-TOOLING-46). Run it from the repository root, and send nothing it
+refuses:
+
 ```bash
-{
-  echo "BASE: <base>"; echo "HEAD: $(git rev-parse --short HEAD)"; echo
-  echo "=== COMMITS ==="; git log --oneline <base>..HEAD; echo
-  echo "=== CHANGED ==="; git diff --stat <base>..HEAD; echo
-  git diff -z --name-only --diff-filter=ACMR <base>..HEAD | while IFS= read -r -d '' f; do
-    [ -f "$f" ] || continue
-    case "$f" in docs/decisions/*|docs/reviews/*|docs/plan/*|pnpm-lock.yaml|CHANGELOG.md|*/CHANGELOG.md) continue ;; esac
-    printf '\n===== %s =====\n' "$f"
-    if git cat-file -e "<base>:$f" 2>/dev/null; then
-      git diff --no-color --no-ext-diff -W <base>..HEAD -- "$f"
-    else
-      cat "$f"
-    fi
-  done
-  printf '\n=== BUNDLE END === %s\n' "$(openssl rand -hex 16)"
-} > docs/reviews/<date>-<UNIT>-<slug>-review-bundle.txt
+bash scripts/review-bundle.sh <base> docs/reviews/<date>-<UNIT>-<slug>-review-bundle.txt
 ```
 
-**`-z` and `read -d ''` are load-bearing: do not simplify them back.** Without
-`-z`, `git diff --name-only` wraps any path outside plain ASCII in double quotes
-with C-style escapes — `"caf\303\251.ts"` for a file named `café.ts` — because
-`core.quotePath` is on by default, here and everywhere. The loop's `[ -f "$f" ]`
-test then fails against that literal string and the file is skipped: its contents
-never reach the bundle, nothing is printed, and the generator exits 0. Measured
-in a throwaway repository on 2026-09-21, with `core.quotePath` at its default:
-`café.ts` was dropped from the bundle and every check below still passed. A
-reviewer cannot report a bypass in code it was never shown, and nothing in the
-reply would say a file was missing. `-z` emits raw paths separated by NUL, which
-is the one form no filename can contain, so every name git can produce survives.
-The same `-z` form is used in the section count below, so the two agree.
+It prints `ok:` with the number of sections, the paths it left out, and the
+bytes. Anything else, and a non-zero exit, means the bundle must not be sent:
+find out which path and why before going on. Where the change itself puts the
+bundle in the wrong (a section header or a nonce line inside a changed file),
+say so, and the maintainer decides how the review goes. Never edit the
+bundle, and never get past a refusal by changing the script for one run.
+
+**What the script does, and why each part is load-bearing.** Do not simplify
+any of these back.
+
+- **Content comes only from git objects.** A new file is `git show HEAD:<path>`;
+  every other path is a `<base>..HEAD` diff. An uncommitted edit never reaches a
+  bundle whose header says `HEAD:` (R46b review, gemini-6).
+- **Every changed path gets its status, from `--name-status --no-renames`.** A
+  deleted or type-changed file is a section, and its diff shows what was
+  removed, so a deleted test reaches the reviewers (codex-2, gemini-2). A rename
+  is a deletion and an addition.
+- **`-z` and `read -d ''`.** Without `-z`, git quotes any path outside plain
+  ASCII (`"caf\303\251.ts"`), and the generator used to skip it silently.
+  Measured on 2026-09-21: `café.ts` was dropped and every check passed. The
+  script's test keeps that case.
+- **`MSYS_NO_PATHCONV=1`.** Under Git Bash, an argument like
+  `reviewed/R128:.claude/x` is rewritten into a Windows path list, so
+  `git cat-file -e` reported every modified file under `.claude/`, `.github/`
+  or `.changeset/` as new, and it went in whole with no diff (R46b's bundle).
+- **The check compares lists, not counts.** The paths of the section headers
+  must equal the changed paths not left out, in order. A dropped file and a
+  stray `===== x =====` line inside a changed file can no longer cancel out
+  (gemini-7). A stray header line fails the build on its own: the runner derives
+  the bundle's final-section marker with the same pattern, so it would name a
+  line inside a file and not the last section.
+- **One nonce, on the last line, checked here and again by the runner.** The
+  runner's `bundleMarkers` refuses a bundle whose last non-empty line is not the
+  nonce, or that holds more than one nonce-shaped line. The script checks both
+  first, so the fault is found before the bundle is committed.
 
 **The last line is a fresh random nonce, and it is the only proof the tail
-arrived.** `openssl rand -hex 16` yields the 32 hex characters the runner
-matches on; where `openssl` is absent, `head -c16 /dev/urandom | xxd -p | tr -d
-'\n'` does the same. Generate it per bundle and never reuse one: a value that
-appeared in an earlier bundle is a value a reviewer can echo without having read
-this one. Regenerate a bundle with `>`, never `>>`, so the previous run's nonce
-does not survive in the middle of the file.
+arrived.** `openssl rand -hex 16` gives the 32 hex characters the runner
+matches on. It is generated per bundle and never reused: a value from an earlier
+bundle is one a reviewer can echo without having read this one. The script
+writes the bundle with `>`, so no earlier run's nonce survives inside it. If
+anything followed the nonce, the echo would prove delivery only that far; if the
+marker appeared twice, a reviewer that read everything could echo the earlier
+one and be recorded as having failed.
 
-The header at its top (base, head, commits, changed files) is the bundle's
-provenance. Record the bundle's SHA-256 for the prompt:
+The header at its top (base, head, commits, changed files, and the paths left
+out) is the bundle's provenance. Record the bundle's SHA-256 for the prompt:
 
 ```
 sha256sum docs/reviews/<date>-<UNIT>-<slug>-review-bundle.txt
 ```
 
-**Excluded by construction, and why.** `docs/decisions/` carries author
-reasoning and prior review outcomes — a reviewer reading it inherits
-conclusions already reached and stops questioning them. `docs/reviews/` holds
-what earlier reviewers found. `docs/plan/` is the spec the code is judged
-against; the reviewer gets the invariants restated in the prompt instead.
-`pnpm-lock.yaml` is generated, and the `package.json` diffs beside it show
-every dependency change a reviewer can judge. Because it sorts after
-`packages/`, it was the bundle's final section, and Gemini twice echoed the
-last code file in its place, so R22's review never counted (D-TOOLING-10).
+**Excluded by construction, and why.** Each path left out is still named, with
+its status, under `=== EXCLUDED ===` in the header, so a reviewer can see that a
+change was made there. `docs/decisions/` carries author reasoning and prior
+review outcomes: a reviewer reading it inherits conclusions already reached and
+stops questioning them. `docs/reviews/` holds what earlier reviewers found.
+`docs/plan/` is the spec the code is judged against; the reviewer gets the
+invariants restated in the prompt instead. `pnpm-lock.yaml` is generated, and
+the `package.json` diffs beside it show every dependency change a reviewer can
+judge. Because it sorts after `packages/`, it was the bundle's final section,
+and Gemini twice echoed the last code file in its place, so R22's review never
+counted (D-TOOLING-10).
 
-`CHANGELOG.md` files are written by the release tool from the changesets,
-and each changeset's text is in the bundle in the range that added it. A
-release rewrites every package's changelog at once: `5.0.0-rc.1` and
-`5.0.0` put 1.33 MB of them in one range, more than twice the runner's
-ceiling, and held three reviews (D-TOOLING-41). The `package.json` version
-lines beside them stay in.
+`CHANGELOG.md` is left out only where the release tool writes one: at the
+repository root, and beside a `package.json`. Anywhere else it is a file like
+any other, because a name is not evidence of what a file holds (R46b review,
+codex-1, gemini-1). The release tool writes changelogs from the changesets, and
+each changeset's text is in the bundle in the range that added it. A release
+rewrites every package's changelog at once: `5.0.0-rc.1` and `5.0.0` put
+1.33 MB of them in one range, more than twice the runner's ceiling, and held
+three reviews (D-TOOLING-41). The `package.json` version lines beside them stay
+in.
 
 **The hash is the authority, the tracked copy is the convenience.** A copy can
 be edited and a hash cannot; with the base and head in the bundle's header,
@@ -157,66 +175,9 @@ anyone can regenerate the bundle and prove it is the one that was sent. Because
 `docs/reviews/*` is excluded above, a tracked bundle never appears inside a
 later one.
 
-Never include anything from `.plan/`. Confirm before going on that both of these
-print `0`:
-
-```
-grep -c '^===== \.plan/'                    docs/reviews/<date>-<UNIT>-<slug>-review-bundle.txt
-grep -c '^===== docs/decisions\.md =====$'  docs/reviews/<date>-<UNIT>-<slug>-review-bundle.txt
-```
-
-They match the bundle's section headers, not prose. A count over the bare
-path would report a false hit whenever README.md, CONTRIBUTING.md, or a
-changeset that mentions the decisions log is in the diff.
-
-**Confirm the bundle holds one section per changed file.** Nothing downstream
-compares the bundle against the diff it was built from, so a file that is simply
-absent raises nothing anywhere:
-
-```bash
-sections=$(grep -cE '^===== .* =====$' docs/reviews/<date>-<UNIT>-<slug>-review-bundle.txt)
-expected=$(git diff -z --name-only --diff-filter=ACMR <base>..HEAD | while IFS= read -r -d '' f; do
-  case "$f" in docs/decisions/*|docs/reviews/*|docs/plan/*|pnpm-lock.yaml|CHANGELOG.md|*/CHANGELOG.md) continue ;; esac
-  echo x
-done | wc -l)
-[ "$sections" -eq "$expected" ] || echo "FAIL: $sections sections for $expected changed files"
-```
-
-The `case` list is the same one the generator excludes by, so the two counts are
-built from the same rule; change one and change the other.
-
-**A mismatch means the bundle must not be sent, whichever way it went.** Fewer
-sections than files means a file the diff lists is missing from the bundle — the
-quoting above is one cause and this check is not specific to it, so treat any
-future cause the same way: find out which file and why before sending anything.
-More sections than files means a changed file's own contents carry a line shaped
-like `===== something =====` at column 0, which is worth knowing for a second
-reason: the runner derives the bundle's final-section marker with that same
-pattern, so it would name a line inside a file rather than the last section, and
-an honest reviewer would echo a value the runner never asked for.
-
-Confirm two more things about the nonce, so a bundle that breaks either is fixed
-here rather than refused at the next run:
-
-```
-tail -1 docs/reviews/<date>-<UNIT>-<slug>-review-bundle.txt | grep -qE '^=== BUNDLE END === [0-9a-f]{32}$' || echo 'FAIL: nonce is not the last line'
-grep -c '^=== BUNDLE END === ' docs/reviews/<date>-<UNIT>-<slug>-review-bundle.txt   # must print exactly 1
-```
-
-**One nonce, on the last line.** Both properties are load-bearing, and both are
-now checked twice. The runner refuses a bundle that breaks either: `bundleMarkers`
-requires the nonce on the last non-empty line and refuses a bundle carrying more
-than one nonce-shaped line, before anything is sent. The two commands above are
-the generator-side check, which finds the same problem here, before the bundle is
-committed, rather than at the next run. Neither replaces the other: what used to
-be true is that these commands were the only check, and a check an operator has
-to remember to run is not a check.
-
-If anything follows the nonce, the echo proves delivery only as far as the
-nonce, and the prompt's instruction to read the very last line is false. If the
-marker appears twice, a reviewer that read the whole bundle can echo the earlier
-one and be recorded as having failed a check it passed — a refusal that throws
-away a good review.
+Never include anything from `.plan/`. The script refuses a bundle with a
+`.plan/` section. The maintainer-local directory is untracked, so no diff
+should ever name it, and the check is there in case one does.
 
 ## 3. Derive the unit-specific half of the prompt
 

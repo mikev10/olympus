@@ -42,9 +42,14 @@ export function gatedIterations(attempts: TaskAttempts): number {
  * ceiling. A ceiling below the station tier never lowers it: validation
  * refuses such a policy, and this function would not act on one if it got
  * through.
+ *
+ * `floor` is a risk class's tier at `review` (A-R73-02): the base is the higher
+ * of it and the station tier, an escalation steps from that base, and a
+ * ceiling below it does not lower it. Null where no class raises the task.
  */
-export function tierFor(scope: CapabilityScope, station: StationId, attempts: TaskAttempts): ModelTier {
-  const base = stationTier(scope, station);
+export function tierFor(scope: CapabilityScope, station: StationId, attempts: TaskAttempts, floor: ModelTier | null = null): ModelTier {
+  const own = stationTier(scope, station);
+  const base = floor !== null && tierRank(floor) > tierRank(own) ? floor : own;
   const grant = scope.escalation;
   if (grant === 'none') return base;
   const steps = Math.floor(failedGates(attempts) / grant.afterFailedGates);
@@ -65,9 +70,9 @@ export interface Escalation {
  * the tier the iteration before it ran at. The first iteration never
  * escalates: no gate has failed.
  */
-export function escalationAt(scope: CapabilityScope, station: StationId, attempts: TaskAttempts): Escalation | null {
+export function escalationAt(scope: CapabilityScope, station: StationId, attempts: TaskAttempts, floor: ModelTier | null = null): Escalation | null {
   if (attempts.iterations < 2) return null;
-  const to = tierFor(scope, station, attempts);
-  const from = tierFor(scope, station, { ...attempts, iterations: attempts.iterations - 1 });
+  const to = tierFor(scope, station, attempts, floor);
+  const from = tierFor(scope, station, { ...attempts, iterations: attempts.iterations - 1 }, floor);
   return from === to ? null : { from, to, failedGates: failedGates(attempts) };
 }

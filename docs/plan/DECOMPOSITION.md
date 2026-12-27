@@ -8482,6 +8482,8 @@ says how the files are shared out, and `CONTRIBUTING.md`'s count of the
 runners is true; every package change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test`,
 `pnpm conformance` and `pnpm test:tooling` pass.
 
+### R133 — Skills a person's own assistant session drives the CLI with
+
 Placed on 2026-12-24 by an amendment the maintainer asked for (D-A-BL-39).
 A person using the published package keeps one terminal on the host and a
 second for `olympus-ai`, beside the coding assistant they work in. The
@@ -8489,8 +8491,6 @@ commands stay as they are. This unit lets the person drive them from that
 assistant's session.
 
 **New unit:** R133.
-
-### R133 — Skills a person's own assistant session drives the CLI with
 
 Olympus 5 is used through two executables: `factory-host`, which a person
 starts and which holds the model key and the git token, and `olympus-ai`,

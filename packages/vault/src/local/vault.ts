@@ -542,6 +542,7 @@ const DECIDERS: Readonly<Record<DecisionCause['cause'], readonly string[]>> = {
   'violation-recorded': ['line'],
   'relay-refused': ['model-relay'],
   'tier-escalated': ['line'],
+  'review-classified': ['line'],
   'task-conflict': ['line'],
   'attempt-failed': ['line'],
   'capability-narrowed': ['admission', 'line'],

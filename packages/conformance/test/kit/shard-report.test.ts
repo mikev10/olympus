@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { runtime } from '../../src/kit/assert.js';
-import { localReconciler } from '../../src/kit/reconcile.js';
+import { entryFileOf, localReconciler } from '../../src/kit/reconcile.js';
 import { RegistryShardReporter } from '../../src/kit/shard-reporter.js';
 import { evaluateRegistry, formatReport } from '../../src/kit/registry.js';
 import {
@@ -108,7 +108,7 @@ describe('evaluateRegistry with a local reconciler', () => {
   const entries = (Object.keys(INVARIANTS) as InvariantId[]).map((id) => runtime({ id: `${id}.something`, title: 'holds', run: noop }));
   const tests = entries.map((a) => {
     const invariant = a.id.split('.')[0] ?? '';
-    return passing({ id: a.id, name: `${invariant} x > [${a.id}] holds`, module: `test/registry/${invariant}.test.ts` });
+    return passing({ id: a.id, name: `${invariant} x > [${a.id}] holds`, module: entryFileOf(a.id) });
   });
 
   test('a registry whose every entry ran in a shard has no problems', () => {
