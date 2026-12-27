@@ -126,7 +126,7 @@ node scripts/unit-status.ts
 | R83 | A security scan that read part of the tree is refused | M2 | R80 | done |
 | R84 | The install runs pnpm 12, and the line runs on this repository | M2 | R45 | done |
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path | M2 | R83 | done |
-| R86 | The paid benchmark run takes its harness and its cap from the base branch | M2 | R78 | **open** |
+| R86 | The paid benchmark run takes its harness and its cap from the base branch | M2 | R78, R54 | **open** |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else | M2 | R84 | done |
 | R88 | Hosts a build or a generation step may reach, granted by policy | M2 | R43, R34 | **open** |
 | R89 | The install refuses a file where a dependency tree belongs | M2 | R43 | done |
