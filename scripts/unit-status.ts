@@ -22,13 +22,15 @@
  * that shipped before the tags existed (F1, F2).
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DECOMPOSITION = join(ROOT, 'docs', 'plan', 'DECOMPOSITION.md');
 const STATUS = join(ROOT, 'docs', 'plan', 'STATUS.md');
+const DECISIONS = join(ROOT, 'docs', 'decisions');
+const INDEX = join(DECISIONS, 'README.md');
 
 export interface Unit {
   readonly id: string;
@@ -176,10 +178,179 @@ export function render(units: readonly Unit[], done: ReadonlySet<string>): strin
     '',
     '| ID | Unit | Milestone | Depends on | Status |',
     '|---|---|---|---|---|',
-    ...units.map((unit) => `| ${unit.id} | ${unit.title} | ${unit.milestone} | ${unit.dependsOn.length === 0 ? '—' : unit.dependsOn.join(', ')} | ${done.has(unit.id) ? 'done' : '**open**'} |`),
+    ...units.flatMap((unit) => [
+      `| ${unit.id} | ${unit.title} | ${unit.milestone} | ${unit.dependsOn.length === 0 ? '—' : unit.dependsOn.join(', ')} | ${done.has(unit.id) ? 'done' : '**open**'} |`,
+      fillerRow(unit.id),
+    ]),
     '',
   ];
   return lines.join('\n');
+}
+
+/**
+ * The row under each unit's row, which never changes (R121). Git reports a
+ * conflict when two branches change lines that touch, and units open at once
+ * have neighbouring rows; with this row between them, each unit's row has an
+ * unchanged line on either side. It names its unit in a comment, so it
+ * renders as an empty row, no reader takes it for a unit (its first cell is
+ * no unit id), and no two filler rows are alike: identical ones would let
+ * git's diff slide an insertion onto the line beside a neighbour's row.
+ */
+export function fillerRow(id: string): string {
+  return `| <!-- ${id} --> | | | | |`;
+}
+
+/**
+ * The decisions index, `docs/decisions/README.md` (R121). It lists every
+ * file in `docs/decisions/` in two blocks, each between two marker lines:
+ * the units' records, in the decomposition's order, and every other record
+ * (amendments, tooling), by file name. In the units' block each unit has a
+ * line of its own that never changes, `<!-- <id> -->`, and its record's line
+ * goes directly above it, with a split unit's parent above its first half.
+ * Two units open at once each insert above their own comment, so their lines
+ * never meet, and an amendment that adds a unit adds its comment below the
+ * last. Everything outside the two blocks is prose and is kept as written.
+ */
+export const INDEX_UNITS_BEGIN = '<!-- units: one comment per unit, kept by `node scripts/unit-status.ts write`; a unit\'s line goes directly above the comment that names it -->';
+export const INDEX_UNITS_END = '<!-- end of units -->';
+export const INDEX_OTHERS_BEGIN = '<!-- other records, by file name -->';
+export const INDEX_OTHERS_END = '<!-- end of other records -->';
+
+const INDEX_ANCHOR = /^<!-- ([A-Z]\d+[ab]?) -->$/u;
+const INDEX_LINE = /^- \[([^\]]+)\]\(([^)]+)\): (.+)$/u;
+const RECORD_STEM = /^([A-Z]\d+[ab]?)\.md$/u;
+
+export interface DecisionsIndex {
+  /** The prose before the units' block, the text between the two blocks, and the prose after, each as written. */
+  readonly before: readonly string[];
+  readonly between: readonly string[];
+  readonly after: readonly string[];
+  /** A unit's record (or a split unit's parent's) by its id: the text after the link. */
+  readonly units: ReadonlyMap<string, string>;
+  /** Every other record by its file name. */
+  readonly others: ReadonlyMap<string, string>;
+  readonly problems: readonly string[];
+}
+
+/** The line the index holds for one record. */
+export function indexLine(file: string, text: string): string {
+  return `- [${file}](${file}): ${text}`;
+}
+
+/** The comment that holds a unit's place in the index. */
+export function indexAnchor(id: string): string {
+  return `<!-- ${id} -->`;
+}
+
+/** The parent a split unit's first half carries above it: `R5` for `R5a`, nothing for any other unit. */
+function parentOf(id: string): string | undefined {
+  return id.endsWith('a') ? id.slice(0, -1) : undefined;
+}
+
+/**
+ * Reads the index. Where a line stands inside a block is not read: `write`
+ * puts each in its place, and `check` refuses a file that is not what `write`
+ * makes. What a block may hold is: in the units' block, a unit's comment, or
+ * the line of a record named for a unit or for a split unit's parent; in the
+ * other block, the line of a record that is not.
+ */
+export function parseIndex(readme: string, units: readonly Unit[]): DecisionsIndex {
+  const lines = readme.replace(/\r\n/gu, '\n').split('\n');
+  const problems: string[] = [];
+  const at = (marker: string): number => lines.indexOf(marker);
+  const marks = [INDEX_UNITS_BEGIN, INDEX_UNITS_END, INDEX_OTHERS_BEGIN, INDEX_OTHERS_END].map(at);
+  const [unitsBegin = -1, unitsEnd = -1, othersBegin = -1, othersEnd = -1] = marks;
+  if (marks.some((mark) => mark === -1) || !(unitsBegin < unitsEnd && unitsEnd < othersBegin && othersBegin < othersEnd)) {
+    return {
+      before: lines, between: [], after: [], units: new Map(), others: new Map(),
+      problems: ['docs/decisions/README.md: the four marker lines of the units\' block and the other block are not all there, in that order'],
+    };
+  }
+  const ids = new Set(units.map((unit) => unit.id));
+  const parents = new Set(units.map((unit) => parentOf(unit.id)).filter((id): id is string => id !== undefined));
+  const unitRecords = new Map<string, string>();
+  const others = new Map<string, string>();
+  const read = (block: readonly string[], inUnits: boolean): void => {
+    for (const line of block) {
+      if (inUnits && INDEX_ANCHOR.test(line)) continue;
+      const match = INDEX_LINE.exec(line);
+      const [, file = '', link = '', text = ''] = match ?? [];
+      if (match === null || file !== link) {
+        problems.push(`docs/decisions/README.md: a line the index does not read, in the ${inUnits ? 'units\'' : 'other'} block: ${line === '' ? '(an empty line)' : line}`);
+        continue;
+      }
+      const stem = RECORD_STEM.exec(file)?.[1];
+      const isUnit = stem !== undefined && (ids.has(stem) || parents.has(stem));
+      if (inUnits !== isUnit) {
+        problems.push(`docs/decisions/README.md: ${file} is in the ${inUnits ? 'units\'' : 'other'} block, and belongs in the ${isUnit ? 'units\'' : 'other'} block`);
+        continue;
+      }
+      const into = inUnits ? unitRecords : others;
+      const key = inUnits && stem !== undefined ? stem : file;
+      if (into.has(key)) problems.push(`docs/decisions/README.md: ${file} has two lines`);
+      into.set(key, text);
+    }
+  };
+  read(lines.slice(unitsBegin + 1, unitsEnd), true);
+  read(lines.slice(othersBegin + 1, othersEnd), false);
+  return {
+    before: lines.slice(0, unitsBegin),
+    between: lines.slice(unitsEnd + 1, othersBegin),
+    after: lines.slice(othersEnd + 1),
+    units: unitRecords,
+    others,
+    problems,
+  };
+}
+
+/** The index as `write` makes it: each unit's comment in the decomposition's order, each record's line in its place. */
+export function renderIndex(index: DecisionsIndex, units: readonly Unit[]): string {
+  const unitBlock: string[] = [];
+  for (const unit of units) {
+    const parent = parentOf(unit.id);
+    for (const id of parent === undefined ? [unit.id] : [parent, unit.id]) {
+      const text = index.units.get(id);
+      if (text !== undefined) unitBlock.push(indexLine(`${id}.md`, text));
+    }
+    unitBlock.push(indexAnchor(unit.id));
+  }
+  const otherBlock = [...index.others.keys()].sort().map((file) => indexLine(file, index.others.get(file) ?? ''));
+  return [
+    ...index.before,
+    INDEX_UNITS_BEGIN, ...unitBlock, INDEX_UNITS_END,
+    ...index.between,
+    INDEX_OTHERS_BEGIN, ...otherBlock, INDEX_OTHERS_END,
+    ...index.after,
+  ].join('\n');
+}
+
+/**
+ * Why the index is not current, one line each; empty when it is. `files` is
+ * every file name in `docs/decisions/`: each but the index itself needs a
+ * line, and no line may name a file that is not there.
+ */
+export function indexProblems(decomposition: string, readme: string, files: readonly string[]): string[] {
+  const { units, problems: unitProblems } = parseUnits(decomposition);
+  if (unitProblems.length > 0) return [...unitProblems];
+  const index = parseIndex(readme, units);
+  const problems = [...index.problems, ...listedProblems(index, files)];
+  if (problems.length === 0 && renderIndex(index, units) !== readme.replace(/\r\n/gu, '\n')) {
+    problems.push('docs/decisions/README.md is not what `node scripts/unit-status.ts write` makes of it: run it and commit the result');
+  }
+  return problems;
+}
+
+function listedProblems(index: DecisionsIndex, files: readonly string[]): string[] {
+  const problems: string[] = [];
+  const listed = new Set([...[...index.units.keys()].map((id) => `${id}.md`), ...index.others.keys()]);
+  const present = new Set(files.filter((file) => file !== 'README.md'));
+  for (const file of [...present].sort()) {
+    if (!listed.has(file)) problems.push(`docs/decisions/${file} has no line in docs/decisions/README.md: add one directly above its unit's comment, or in the other block`);
+  }
+  for (const file of [...listed].sort()) {
+    if (!present.has(file)) problems.push(`docs/decisions/README.md has a line for ${file}, which is not in docs/decisions/`);
+  }
+  return problems;
 }
 
 /** What the bare command prints: the counts by milestone, then each open unit, the ready ones first. */
@@ -230,9 +401,12 @@ function main(argv: readonly string[]): number {
       console.error(`unit-status check: unknown argument ${unknown.join(' ')}`);
       return 2;
     }
-    const problems = problemsOf(decomposition, readFileSync(STATUS, 'utf8'), rest.includes('--tags') ? reviewedTags() : null);
+    const problems = [
+      ...problemsOf(decomposition, readFileSync(STATUS, 'utf8'), rest.includes('--tags') ? reviewedTags() : null),
+      ...indexProblems(decomposition, readFileSync(INDEX, 'utf8'), readdirSync(DECISIONS)),
+    ];
     for (const problem of problems) console.error(problem);
-    if (problems.length === 0) console.log('docs/plan/STATUS.md is current.');
+    if (problems.length === 0) console.log('docs/plan/STATUS.md and docs/decisions/README.md are current.');
     return problems.length === 0 ? 0 : 1;
   }
   const { units, problems } = parseUnits(decomposition);
@@ -246,13 +420,15 @@ function main(argv: readonly string[]): number {
       }
       done.add(id);
     }
-    const all = [...problems, ...waiting(units, done).problems];
+    const index = parseIndex(readFileSync(INDEX, 'utf8'), units);
+    const all = [...problems, ...waiting(units, done).problems, ...index.problems, ...listedProblems(index, readdirSync(DECISIONS))];
     if (all.length > 0) {
       for (const problem of all) console.error(problem);
       return 1;
     }
     writeFileSync(STATUS, render(units, done));
-    console.log(`wrote docs/plan/STATUS.md: ${String(done.size)} of ${String(units.length)} units done`);
+    writeFileSync(INDEX, renderIndex(index, units));
+    console.log(`wrote docs/plan/STATUS.md: ${String(done.size)} of ${String(units.length)} units done, and docs/decisions/README.md`);
     return 0;
   }
   if (command !== undefined) {

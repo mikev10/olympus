@@ -204,6 +204,22 @@ describe('the registry evaluation loads no application code', () => {
       expect(withHelper(`const name = '../../../sandbox/test/hook.ts';\nawait import(name);\n`)).toContainEqual(expect.stringContaining('whose specifier is not a string literal'));
     });
 
+    test('a glob is followed to every file it matches, and a glob this check cannot expand is refused (R121)', () => {
+      const glob = `export const units = import.meta.glob('./units/*.ts', { eager: true });\n`;
+      expect(withHelper(glob, { 'src/kit/units/R1.ts': 'export const ENTRIES = {};\n' })).toEqual([]);
+      expect(withHelper(glob, { 'src/kit/units/R1.ts': 'export const ENTRIES = {};\n', 'src/kit/units/R2.ts': `import { isNoRunState } from '@olympus-ai/vault';\nexport const ENTRIES = isNoRunState;\n` })).toEqual([
+        'src/kit/units/R2.ts: imports @olympus-ai/vault as a value, and the evaluation would load application code',
+      ]);
+      expect(withHelper(glob, { 'src/kit/units/R2.ts': `export { hook } from '../../../../sandbox/test/hook.js';\n`, ...OUTSIDE })).toEqual([
+        '../sandbox/test/hook.ts: outside the conformance package, and the evaluation loads it',
+      ]);
+      for (const pattern of ["'./units/**/*.ts'", "'../../../sandbox/test/*.ts'", "'./units/*.js'", 'pattern']) {
+        expect(withHelper(`const pattern = './units/*.ts';\nexport const units = import.meta.glob(${pattern}, { eager: true });\n`), pattern).toContainEqual(
+          expect.stringContaining('an import.meta.glob whose pattern is not a literal ./<directory>/*.ts'),
+        );
+      }
+    });
+
     test('an extensionless import of a directory is followed to its index (gemini-8)', () => {
       expect(withHelper(`export { other } from './lib';\n`, { 'src/kit/lib/index.ts': 'export const other = 1;\n' })).toEqual([]);
     });

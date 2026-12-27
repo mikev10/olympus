@@ -1,3 +1,4 @@
+import { UNIT_ENTRIES } from './units.js';
 import { R25_ASSERTIONS } from './property.js';
 import { mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -68,6 +69,8 @@ function soleTampered(verdict: LockVerdict, context: string): { path: string; ex
 export const I3: InvariantEntry = {
   title: INVARIANTS.I3,
   assertions: [
+    // R121: the entries of every unit file under units/, gathered without naming one.
+    ...UNIT_ENTRIES.I3,
     // R3: the browser that judges a page runs where the product cannot reach it.
     ...R3_ASSERTIONS.I3,
     // R24: the target repository's instructions as granted context.

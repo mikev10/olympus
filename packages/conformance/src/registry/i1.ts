@@ -1,3 +1,4 @@
+import { UNIT_ENTRIES } from './units.js';
 import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -36,6 +37,8 @@ const NAMED_OPERATIONS: readonly string[] = [
 export const I1: InvariantEntry = {
   title: INVARIANTS.I1,
   assertions: [
+    // R121: the entries of every unit file under units/, gathered without naming one.
+    ...UNIT_ENTRIES.I1,
     // R20: the role compiler.
     ...R20_I1,
     compileError({

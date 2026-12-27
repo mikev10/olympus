@@ -31,7 +31,7 @@
  * It is a check on files a change cannot edit without the gate-change label,
  * so what it catches is drift in them, not an attack through them.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { conformanceRoot, toPosix, workspacePackages, workspaceRoot } from '../kit/workspace.js';
@@ -227,6 +227,18 @@ interface Load {
   readonly specifier: string;
   /** Whether it is loaded when the module is, rather than only if a function runs. */
   readonly atLoad: boolean;
+  /** An `import.meta.glob` pattern, `./<directory>/*.ts`, rather than one module: every file it matches is loaded (R121). */
+  readonly glob?: true;
+}
+
+/** The one glob pattern this check can expand: every `.ts` file directly inside one directory, named relative to the file. */
+const GLOB_PATTERN = /^(\.\/(?:[\w-]+\/)+)\*\.ts$/u;
+
+/** `import.meta.glob(...)`, which vitest compiles into an import of every file its pattern matches. */
+function isImportGlob(node: ts.CallExpression): boolean {
+  const callee = node.expression;
+  return ts.isPropertyAccessExpression(callee) && callee.name.text === 'glob'
+    && ts.isMetaProperty(callee.expression) && callee.expression.keywordToken === ts.SyntaxKind.ImportKeyword && callee.expression.name.text === 'meta';
 }
 
 /**
@@ -253,6 +265,14 @@ function loadsOf(file: ts.SourceFile, everywhere = false): { loads: Load[]; unre
       else if (atLoad) unreadable.push('an import() at load whose specifier is not a string literal');
       else if (everywhere) unreadable.push('an import() whose specifier is not a string literal');
     }
+    if (ts.isCallExpression(node) && isImportGlob(node)) {
+      // A glob is followed only where its pattern is a literal this check can
+      // expand, so no file it loads goes unread (R121).
+      const [argument] = node.arguments;
+      const atLoad = runsAtLoad(node);
+      if (argument !== undefined && ts.isStringLiteralLike(argument) && GLOB_PATTERN.test(argument.text)) loads.push({ specifier: argument.text, atLoad, glob: true });
+      else unreadable.push('an import.meta.glob whose pattern is not a literal ./<directory>/*.ts');
+    }
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require') {
       unreadable.push('a require() call');
     }
@@ -275,6 +295,15 @@ function recordsScriptProblems(file: string): string[] {
     }
   }
   return problems;
+}
+
+/** Every file a glob pattern matches, as vitest expands it: each `.ts` file directly inside the directory it names. */
+function globbed(from: string, pattern: string): string[] {
+  const directory = resolve(dirname(from), GLOB_PATTERN.exec(pattern)?.[1] ?? '.');
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
+    .map((entry) => join(directory, entry.name));
 }
 
 /** `./x.js` -> the `.ts` file the kit means, as vitest maps it; a directory -> its index. */
@@ -314,8 +343,10 @@ function closureProblems(roots: readonly string[], inputs: EvaluationInputs): st
     const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
     const { loads, unreadable } = loadsOf(source);
     for (const what of unreadable) problems.push(`${name(file)}: ${what}, which this check cannot follow`);
-    for (const { specifier, atLoad } of loads) {
-      if (specifier.startsWith('.')) {
+    for (const { specifier, atLoad, glob } of loads) {
+      if (glob === true) {
+        queue.push(...globbed(file, specifier));
+      } else if (specifier.startsWith('.')) {
         const target = resolveRelative(file, specifier);
         if (target === undefined) problems.push(`${name(file)}: imports ${specifier}, which resolves to no file`);
         else queue.push(target);

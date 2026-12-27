@@ -1,3 +1,4 @@
+import { UNIT_ENTRIES } from './units.js';
 import { R73_ASSERTIONS } from './review-depth.js';
 import { R31_ASSERTIONS } from './panel.js';
 import type { AutonomyLevel, RunId, StationId } from '@olympus-ai/core';
@@ -40,7 +41,6 @@ import { INDETERMINATE_PROBE_LOWERS, UNSUPPORTED_STACK_REFUSES, REFUSAL_NAMES_TH
 import { R20_I5 } from './roles.js';
 import { R13A_I5, R84_NIGHTLY_I5 } from './nightly.js';
 import { R87_I5 } from './audit-egress.js';
-import { R120_I5 } from './audit-errors.js';
 import { R107_I5 } from './audit-requests.js';
 import { R34_I5 } from './install.js';
 import { R62_I5 } from './install-reuse.js';
@@ -108,6 +108,8 @@ const CONTENDERS = 8;
 export const I5: InvariantEntry = {
   title: INVARIANTS.I5,
   assertions: [
+    // R121: the entries of every unit file under units/, gathered without naming one.
+    ...UNIT_ENTRIES.I5,
     // R31: the review panel.
     ...R31_ASSERTIONS.I5,
     ...R73_ASSERTIONS.I5,
@@ -191,7 +193,6 @@ export const I5: InvariantEntry = {
     ...R87_I5,
     // R107: and by path, before its answer and after it, against a stand-in under the host's own name.
     ...R107_I5,
-    ...R120_I5,
     ...R40_I5,
     ...R8A_I5,
     ...R11_I5,

@@ -1,3 +1,4 @@
+import { UNIT_ENTRIES } from './units.js';
 import { castFixture, compileError, lintFixture, runtime } from '../kit/assert.js';
 import { inlineSuppressions, resolvedRuleSeverity, workspaceEslint } from '../kit/eslint.js';
 import { castsFrom, packageProgram } from '../kit/scan.js';
@@ -46,6 +47,8 @@ const CAST_ALLOWLIST: readonly string[] = ['packages/triggers/src/github.ts'];
 export const I7: InvariantEntry = {
   title: INVARIANTS.I7,
   assertions: [
+    // R121: the entries of every unit file under units/, gathered without naming one.
+    ...UNIT_ENTRIES.I7,
     // R42: a scanned repository's output reaches the terminal as words only.
     ...R42_I7,
     // R24: the target repository's instructions as granted context.
