@@ -249,20 +249,28 @@ describe('two units in flight do not conflict (R121)', () => {
   }
 
   /** The two units an amendment placed last, with the next free ids, added to the real decomposition. */
-  function placed(): { units: readonly Unit[]; ids: readonly [string, string] } {
+  function placed(): { decomposition: string; units: readonly Unit[]; ids: readonly [string, string] } {
     const decomposition = read('docs', 'plan', 'DECOMPOSITION.md');
     const highest = Math.max(...parseUnits(decomposition).units.map((unit) => Number(/^R(\d+)/u.exec(unit.id)?.[1] ?? 0)));
     const ids = [`R${String(highest + 1)}`, `R${String(highest + 2)}`] as const;
     const grown = `${decomposition}\n\n| ID | Unit | Milestone | Depends on | Spec |\n|---|---|---|---|---|\n| ${ids[0]} | First | M2 | — | — |\n| ${ids[1]} | Second | M2 | — | — |\n`;
-    return { units: parseUnits(grown).units, ids };
+    return { decomposition: grown, units: parseUnits(grown).units, ids };
   }
 
-  function git(cwd: string, ...args: string[]): { status: number; out: string } {
+  /** The output apart from the diagnostics, so an OID is read from what git printed for it (gemini-3). */
+  function git(cwd: string, ...args: string[]): { status: number; stdout: string; stderr: string } {
     const ran = spawnSync('git', ['-c', 'user.name=r121', '-c', 'user.email=r121@example.test', '-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
-    return { status: ran.status ?? -1, out: `${ran.stdout}${ran.stderr}` };
+    return { status: ran.status ?? -1, stdout: ran.stdout, stderr: ran.stderr };
   }
 
-  function scenario(removed: Removed): { started: number[]; done: number[]; merged: string | undefined } {
+  interface Outcome {
+    readonly started: number[];
+    readonly done: number[];
+    /** The status file and the index of each merge of the two done branches, in either order. */
+    readonly merged: ReadonlyArray<{ readonly status: string; readonly index: string }>;
+  }
+
+  function scenario(removed: Removed): Outcome {
     const { units, ids } = placed();
     const status = (text: string): string => (removed.fillers ? text.split('\n').filter((line) => !line.startsWith('| <!--')).join('\n') : text);
     const index = (text: string): string => (removed.anchors ? text.split('\n').filter((line) => !/^<!-- [A-Z]\d+[ab]? -->$/u.test(line)).join('\n') : text);
@@ -313,8 +321,17 @@ describe('two units in flight do not conflict (R121)', () => {
       const merge = (a: string, b: string): number => git(dir, 'merge-tree', '--write-tree', a, b).status;
       const started = [merge(`${first}-started`, `${second}-started`), merge(`${second}-started`, `${first}-started`)];
       const done = [merge(first, second), merge(second, first)];
-      const tree = git(dir, 'merge-tree', '--write-tree', first, second);
-      const merged = tree.status === 0 ? git(dir, 'show', `${tree.out.trim()}:${STATUS_PATH}`).out + git(dir, 'show', `${tree.out.trim()}:${INDEX_PATH}`).out : undefined;
+      const merged = [[first, second], [second, first]].flatMap(([a = '', b = '']) => {
+        const tree = git(dir, 'merge-tree', '--write-tree', a, b);
+        if (tree.status !== 0) return [];
+        const oid = tree.stdout.split('\n')[0] ?? '';
+        const show = (path: string): string => {
+          const shown = git(dir, 'show', `${oid}:${path}`);
+          expect(shown.status, shown.stderr).toBe(0);
+          return shown.stdout;
+        };
+        return [{ status: show(STATUS_PATH), index: show(INDEX_PATH) }];
+      });
       return { started, done, merged };
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -324,10 +341,17 @@ describe('two units in flight do not conflict (R121)', () => {
   test('two units with neighbouring ids merge in either order, when each starts and when each is marked done', () => {
     const { started, done, merged } = scenario({});
     expect({ started, done }).toEqual({ started: [0, 0], done: [0, 0] });
-    const { ids } = placed();
-    for (const id of ids) {
-      expect(merged).toContain(`| ${id} | ${id === ids[0] ? 'First' : 'Second'} | M2 | — | done |`);
-      expect(merged).toContain(`${indexLine(`${id}.md`, `D-${id}-01: what ${id} builds`)}\n${indexAnchor(id)}`);
+    const { decomposition, units, ids } = placed();
+    expect(merged).toHaveLength(2);
+    for (const { status, index } of merged) {
+      // Each merge is what `write` would make, so `check` passes on it with no further edit (gemini-3).
+      expect(problemsOf(decomposition, status, null)).toEqual([]);
+      expect(parseIndex(index, units).problems).toEqual([]);
+      expect(renderIndex(parseIndex(index, units), units)).toBe(index);
+      for (const id of ids) {
+        expect(status).toContain(`| ${id} | ${id === ids[0] ? 'First' : 'Second'} | M2 | — | done |`);
+        expect(index).toContain(`${indexLine(`${id}.md`, `D-${id}-01: what ${id} builds`)}\n${indexAnchor(id)}`);
+      }
     }
   }, 60_000);
 
