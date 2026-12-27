@@ -3,7 +3,7 @@
  * refuses, that every file under `src/registry/units/` is gathered, and that
  * each invariant asserts its share of them.
  */
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
@@ -57,6 +57,13 @@ describe('a unit file under src/registry/units/', () => {
     expect(listed.filter((entry) => !(entry.isFile() && /^[A-Z]\d+[ab]?\.ts$/u.test(entry.name))).map((entry) => entry.name)).toEqual([]);
     expect([...UNIT_FILES]).toEqual(listed.map((entry) => entry.name).sort());
     expect(UNIT_FILES.length).toBeGreaterThan(0);
+  });
+
+  test('each invariant\'s file spreads its gathered entries in a line of code, not a comment (codex-5, gemini-3)', () => {
+    for (const id of INVARIANT_IDS) {
+      const source = readFileSync(join(HERE, '..', '..', 'src', 'registry', `${id.toLowerCase()}.ts`), 'utf8');
+      expect(new RegExp(`^[ \\t]*\\.\\.\\.UNIT_ENTRIES\\.${id}[ \\t]*,?[ \\t]*\\r?$`, 'mu').test(source), id).toBe(true);
+    }
   });
 
   test('each invariant asserts every entry gathered for it', () => {

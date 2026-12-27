@@ -239,7 +239,8 @@ describe('two units in flight do not conflict (R121)', () => {
   const STATUS_PATH = 'docs/plan/STATUS.md';
   const INDEX_PATH = 'docs/decisions/README.md';
   const REGISTRY_PATH = 'packages/conformance/src/registry/i5.ts';
-  const GATHER = '    ...UNIT_ENTRIES.I5,';
+  // The spread, as a line of code with any spacing; a comment holding the text is not one (codex-5).
+  const GATHER = /^[ \t]*\.\.\.UNIT_ENTRIES\.I5[ \t]*,?[ \t]*\n/mu;
 
   interface Removed {
     readonly fillers?: true;
@@ -265,7 +266,7 @@ describe('two units in flight do not conflict (R121)', () => {
     const { units, ids } = placed();
     const status = (text: string): string => (removed.fillers ? text.split('\n').filter((line) => !line.startsWith('| <!--')).join('\n') : text);
     const index = (text: string): string => (removed.anchors ? text.split('\n').filter((line) => !/^<!-- [A-Z]\d+[ab]? -->$/u.test(line)).join('\n') : text);
-    const registry = (text: string): string => (removed.gather ? text.replace(`${GATHER}\n`, '') : text);
+    const registry = (text: string): string => (removed.gather ? text.replace(GATHER, '') : text);
     const dir = mkdtempSync(join(tmpdir(), 'r121-'));
     try {
       const write = (path: string, text: string): void => {
@@ -292,7 +293,7 @@ describe('two units in flight do not conflict (R121)', () => {
         lines.splice(anchor === -1 ? lastUnitLine + 1 : anchor, 0, indexLine(`${id}.md`, `D-${id}-01: what ${id} builds`));
         write(INDEX_PATH, lines.join('\n'));
         const i5 = at(REGISTRY_PATH);
-        if (i5.includes(GATHER)) {
+        if (GATHER.test(i5)) {
           write(`packages/conformance/src/registry/units/${id}.ts`, `export const ENTRIES = { I5: [] };\n`);
         } else {
           const imports = i5.split('\n');
