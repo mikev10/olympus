@@ -121,7 +121,9 @@ the open pull requests and the remote branches. Any hit means it is taken.
 Then push a first commit that creates the decision record, and open the
 draft. Look once more after opening it: where two pull requests claim the
 same unit, the lower-numbered one keeps it and the other closes. A small fix
-is claimed by a comment on its issue instead.
+is claimed by a comment on its issue instead, so the comments on the issues a
+unit owns are read before the unit is claimed. A draft on any branch is a
+claim.
 
 **Ids are claimed the same way.** A new unit or decision id is read past
 every open pull request's branch, not only past `v2`, and is pushed in the
@@ -135,7 +137,9 @@ checkout it did not create. It stages paths by name.
 **One merge at a time.** Nothing merges into `v2` while another pull
 request's paid run is in progress, because the merge makes that run test a
 `v2` that is gone. No paid run starts while another is in progress, and the
-pull request whose run ended green merges before the next one starts.
+pull request whose run ended green merges before the next one starts. One
+person's sessions take a hold before either (`scripts/paid-run.ts`,
+D-TOOLING-47), which only one of them can have at a time.
 
 **Say what is happening.** Before a step that touches somebody else's work (a
 merge to `v2`, a paid run, an edit to a file their pull request changes), tell
@@ -151,6 +155,10 @@ branch, comments that they have it, and only then edits. Someone who cannot
 push to the branch opens a new pull request that links the old one, which is
 then closed. Rule 1 still holds: a session takes a unit only when it has none
 in progress.
+
+**Stopping before it ships.** Work that stops to wait for something says so
+in its draft's description: what is built, what it waits on and from whom,
+and why any check is red. "Work has started" is true only while it is.
 
 **Dropping work.** Closing the draft gives up the claim. A draft with no push
 for seven days, whose holder does not answer, is the maintainer's to release.

@@ -43,12 +43,13 @@ A pull request is **busy**, and this skill does not touch it, when any holds:
   last 30 minutes (`gh pr view <n> --json commits`, newest `committedDate`).
 - `.claude/handoff/current.md` in the main checkout names its unit as the one
   in progress.
-- It is a draft on a `unit/*` or `amend/*` branch: the draft is somebody's
-  claim (`docs/plan/WORKFLOW.md`, "Working in parallel"). Where its last push
+- It is a draft, on any branch: the draft is somebody's claim
+  (`docs/plan/WORKFLOW.md`, "Working in parallel"). The nightly jobs open
+  theirs ready, so no draft is theirs to be picked up. Where its last push
   is more than seven days old, list it under **yours** instead, with the
   question whether to release it. Where it carries an unanswered
-  `Overnight unit run stopped` comment, list it under **yours** with that
-  question. Never close a draft or work on it unasked.
+  `Overnight unit run stopped` comment, or a description that says the work
+  stopped and what it waits on, list it under **yours** with that question. Never close a draft or work on it unasked.
 
 None of these proves a session is open; together they are what can be read
 from here. List the busy ones with the reason, so the maintainer can say one
@@ -71,11 +72,8 @@ For every one, also read: `mergeable`; which checks are red and why (a red
 paid suites with no `run-driver` label have not been run); any comment
 starting `Overnight unit run stopped` with no later maintainer reply.
 
-Paid-run room: sum `usd` over the last 7 days of lines whose `kind` is
-`label` or `rerun` in the main checkout's
-`.claude/handoff/run-driver-ledger.jsonl`. The cap and the cost per run are
-the ones `merge-unit` names. Runs left is the room divided by the cost,
-rounded down.
+Paid-run room: `node scripts/paid-run.ts status` prints the week's runs, the
+runs left under the cap, and who holds a paid run or a merge now.
 
 Print the table before doing anything: number, kind, one line on where it
 stands, and what it waits on, grouped as **busy**, **session's work**,
@@ -141,10 +139,28 @@ Then carry out exactly what was chosen, nothing inferred:
 - A label: `gh pr edit <n> --add-label gate-change`. If the session is
   refused, print the command for the maintainer to run with `!`.
 - An amendment or tooling merge: checks green on a run that tested the tree
-  the merge lands (the rule in `merge-unit` section 2), then
+  the merge lands (the rule in `merge-unit` section 2). Then, for each one,
+  immediately before it merges, make sure no paid run is in progress, since a
+  merge under one wastes it (D-TOOLING-47):
+
+  ```
+  node scripts/paid-run.ts hold --pr <n> --unit <the branch's slug>
+  gh pr list --state open --label run-driver --json number,headRefName
+  gh run list --branch <that branch> --workflow CI --limit 1 --json status,databaseId
+  ```
+
+  Exit 3 from the first means another session holds a paid run or a merge,
+  and the message names it: merge nothing until it is released. A labelled
+  pull request whose newest run is `queued` or `in_progress`: release the
+  hold, wait for that run to end and, where it ended green, for its pull
+  request to merge, then start this step again. `merge-unit` says what to do
+  about a hold that looks left behind.
+
+  With the hold taken and nothing running:
   `gh pr merge <n> --squash --delete-branch`, with
-  `--body "Gate-Change: acknowledged"` when it is labelled `gate-change`.
-  After each, `git fetch` and apply that rule to the next.
+  `--body "Gate-Change: acknowledged"` when it is labelled `gate-change`,
+  then `node scripts/paid-run.ts release --pr <n>`, whether it merged or not.
+  After each, `git fetch` and apply the tree rule to the next.
 
   **Two or more picked: stack them first** (D-TOOLING-40), so their checks
   run side by side and not one after another. Take the picked pull requests

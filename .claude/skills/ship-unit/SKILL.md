@@ -120,7 +120,11 @@ Never `git add -A` or `git add .`. Stage explicit paths.
 
 `start-unit` step 2a made the branch, `unit/<id>` in lowercase, when it claimed
 the unit. Check that it is the one checked out (`git branch --show-current`).
-Where the unit has no branch yet, create it: `git checkout -b unit/<id>`.
+Where the unit has no branch yet, it was never claimed, and somebody may have
+taken it since the work began. Look again before making one: run the commands
+of `start-unit` step 2a, the issues' comments among them. Where anything but
+this session's own work turns up, stop, name it, and push nothing. Where
+nothing does, `git checkout -b unit/<id>`.
 
 Commit message: `<id>: <unit title>`, then a body listing what was delivered.
 Reference decisions by their `docs/decisions/` id rather than restating them.
@@ -138,8 +142,18 @@ gh pr edit <n> --title "<id>: <unit title>" --body-file <tmp>
 gh pr ready <n>
 ```
 
-Where the unit has no pull request, open one:
-`gh pr create --base v2 --title "<id>: <unit title>" --body-file <tmp>`.
+Where the unit has no pull request, look again in the same way first, then
+push and open it as a draft, so that it claims the unit before it asks for a
+review:
+
+```
+gh pr create --draft --base v2 --title "<id>: <unit title>" --body-file <tmp>
+gh pr list --state open --limit 200 --json number,title,headRefName
+```
+
+Where the list shows another pull request for the unit with a lower number,
+that one keeps it: close this one, say so in a comment, and stop. Otherwise
+`gh pr ready <n>`.
 
 The body is generated from the unit spec, in this order:
 
