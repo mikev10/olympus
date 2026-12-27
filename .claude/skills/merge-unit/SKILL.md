@@ -140,7 +140,10 @@ node scripts/paid-run.ts release --pr <n>
 
 **Release it wherever this skill stops**, once the run it was taken for has
 ended: a failed check, a refused comparison, a condition that is false. A
-hold left behind stops every other session.
+hold left behind stops every other session. **Take the label off in the same
+step** (`gh pr edit <n> --remove-label run-driver`), before the release: left
+on, the next push to the branch starts a paid run that no ledger line records
+and no cap stopped.
 
 Exit 3 means another pull request holds it, and the message names it. Wait
 for it, and never release another's hold to get past it. One that looks left
@@ -190,7 +193,8 @@ ledger="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.c
 
 The cap is one per maintainer, not one per checkout. A path relative to the
 current checkout gives each worktree session its own ledger, and parallel
-sessions would each spend a full $8. Create the directory if it is absent.
+sessions would each spend a full $8. Worktrees share it. A second clone does
+not: it has a ledger and a hold of its own, so start paid runs from one clone.
 One line per paid run this skill starts, written by the script below and
 never by hand:
 
@@ -246,7 +250,7 @@ The list is empty: no paid failure is rerun. (`driver.subagents`, #165, left
 when R38 merged, 3fde9eb. `I5.init-setup-merges-on-the-real-driver`, #220,
 left when R57 merged, df9a614.)
 
-When every newest check is green, remove the label
+When every newest check is green, remove the label too
 (`gh pr edit <n> --remove-label run-driver`), so a later push to the branch
 does not start another paid run.
 
