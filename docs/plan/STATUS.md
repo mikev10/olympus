@@ -306,7 +306,7 @@ node scripts/unit-status.ts
 | <!-- R119 --> | | | | |
 | R120 | The nightly audit's request check holds each tool to what it asks after an error, a rate limit and a redirect | M2 | R107 | done |
 | <!-- R120 --> | | | | |
-| R121 | Two units in flight do not conflict in the status file, the decisions index, or the registry's lists | M2 | R78 | **open** |
+| R121 | Two units in flight do not conflict in the status file, the decisions index, or the registry's lists | M2 | R78 | done |
 | <!-- R121 --> | | | | |
 | R122 | A merge decision is recorded for each unit before the maintainer makes it, and the two are compared | M2 | — | **open** |
 | <!-- R122 --> | | | | |
