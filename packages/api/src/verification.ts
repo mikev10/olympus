@@ -85,6 +85,15 @@ export async function suiteRunner(base: string): Promise<TestFrameworkAdapter | 
   }
 }
 
+/** Why the base's adapter set has no test framework, as the set records it, or undefined where it records nothing. */
+async function noRunnerReason(base: string): Promise<string | undefined> {
+  try {
+    return (await buildAdapterSet(base, { provider: null, coverage: null })).reasons.get('test');
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
 /**
  * The image every check over the base's stack runs in, or null for the host
  * profile's: Python's checks run in the image its install ran in, since the
@@ -206,7 +215,9 @@ export async function suiteBindingProblems(checks: readonly CheckSpec[], base: s
     const at = `manifest.checks[${String(i)}]`;
     const missing = installed && runner !== null ? undefined : await runnerMissing(check, runner, base);
     if (missing !== undefined) {
-      problems.push({ path: at, code: 'unbound', message: `${at}: ${missing}; a suite check runs the base's own test framework or nothing` });
+      // Why the base has no framework, as its adapter set says: a configuration it refused to read is named, not hidden (I5).
+      const why = runner === null ? await noRunnerReason(base) : undefined;
+      problems.push({ path: at, code: 'unbound', message: `${at}: ${missing}${why === undefined ? '' : ` (${why})`}; a suite check runs the base's own test framework or nothing` });
       continue;
     }
     // What the framework's own process runs is read from the configuration before any check is admitted on it:

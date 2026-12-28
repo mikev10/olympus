@@ -21,12 +21,12 @@ import { ARTIFACTS, HELLO_TASK, readRecord, refusalOf, stubDriver, withLine, wri
 
 const api = async () => import('@olympus-ai/api');
 
-const COMPILES = { id: 'hello-exit-zero', kind: 'compile', command: ['node', '-e', 'process.exit(0)'], required: true, timeoutMs: 10_000 };
+export const COMPILES = { id: 'hello-exit-zero', kind: 'compile', command: ['node', '-e', 'process.exit(0)'], required: true, timeoutMs: 10_000 };
 /** The locked acceptance test: it throws until `hello.txt` exists. It builds the name rather than spelling it (D-R15-03). */
-const HELLO_TEST = 'hello.test.mjs';
+export const HELLO_TEST = 'hello.test.mjs';
 /** A locked acceptance test that passes whatever the tree holds, and one that never does. */
-const PASSING_TEST = 'passes.test.mjs';
-const FAILING_TEST = 'fails.test.mjs';
+export const PASSING_TEST = 'passes.test.mjs';
+export const FAILING_TEST = 'fails.test.mjs';
 /** The fixture's reproduction as an acceptance check: it runs the locked test, which fails on the base and passes once the build writes the file. */
 export const REPRODUCES = { id: 'hello-written', kind: 'acceptance', onBase: 'fails', tests: [HELLO_TEST], required: true, timeoutMs: 10_000 };
 
@@ -38,8 +38,9 @@ export const REPRODUCES = { id: 'hello-written', kind: 'acceptance', onBase: 'fa
  * given vitest's `--outputFile.json` it writes vitest's JSON report there:
  * an entry per file, and one `assertionResults` entry per case, so a file
  * that did not load has none (R60). A file that registers no case is
- * reported with none and fails nothing, which a property file relies on:
- * it reaches its properties as it loads (R25). The stub sandbox runs it on
+ * reported with none, which a suite check's gate reads as a file that did
+ * not load, as vitest 4.1.11 fails one (A-R50-02); a property file hands
+ * each property to `fc.assert` inside a case (R25). The stub sandbox runs it on
  * the host, so the runner the line starts is this file, from the base.
  */
 export const STAND_IN_VITEST = [
@@ -318,7 +319,7 @@ async function expectRefused(write: Promise<unknown>, what: string): Promise<voi
   throw new Error(`I2: ${what} was stored`);
 }
 
-const VITEST_RUNNER = 'node_modules/vitest/vitest.mjs';
+export const VITEST_RUNNER = 'node_modules/vitest/vitest.mjs';
 
 /** A provider that records every argument vector it runs, so an assertion can see what the line started. */
 async function recording(): Promise<{ provider: SandboxProvider; ran: () => ReadonlyArray<readonly string[]> }> {
