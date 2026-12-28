@@ -7,7 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import { relative } from 'node:path';
 import picomatch from 'picomatch';
-import { buildAdapterSet, testReporter, type TestFrameworkAdapter } from '@olympus-ai/adapters';
+import { buildAdapterSet, ownProcessInputs, testReporter, type TestFrameworkAdapter } from '@olympus-ai/adapters';
 import type { AgentClaim } from '@olympus-ai/core';
 import type { CheckSpec, SuiteCheckSpec, TestOutcome } from '@olympus-ai/integrity';
 import type { ExecOptions, ExecResult, SandboxHandle, SandboxProvider } from '@olympus-ai/sandbox';
@@ -209,6 +209,15 @@ export async function suiteBindingProblems(checks: readonly CheckSpec[], base: s
       problems.push({ path: at, code: 'unbound', message: `${at}: ${missing}; a suite check runs the base's own test framework or nothing` });
       continue;
     }
+    // What the framework's own process runs is read from the configuration before any check is admitted on it:
+    // a setting the adapter cannot read is refused here, not guessed at verify (A-R50-01, I5).
+    if (runner !== null) {
+      const unread = await ownProcessUnread(base, runner);
+      if (unread !== undefined) {
+        problems.push({ path: at, code: 'unbound', message: `${at}: ${unread}; what the framework's own process runs is read from its configuration, or no suite check runs` });
+        continue;
+      }
+    }
     if (check.kind === 'unit' || runner === null) continue;
     check.tests.forEach((test, j) => {
       if (!admitted.has(test)) {
@@ -234,6 +243,16 @@ export async function suiteBindingProblems(checks: readonly CheckSpec[], base: s
     }
   }
   return problems;
+}
+
+/** Why what `runner`'s own process runs cannot be read from the configuration in `base`, or undefined where it can (A-R50-01). */
+async function ownProcessUnread(base: string, runner: TestFrameworkAdapter): Promise<string | undefined> {
+  try {
+    await ownProcessInputs(base, runner);
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
 }
 
 /**

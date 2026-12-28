@@ -491,3 +491,199 @@ export async function jestSuites(root: string): Promise<string[]> {
   }
   return [...found].sort();
 }
+
+// ---------------------------------------------------------------------------
+// What the framework's own process runs (R50)
+
+/**
+ * What a framework's own process runs that its configuration names: files
+ * of the tree, repository-relative with `/` separators, and packages, by
+ * name (A-R50-01). A file is a protected path at `verify`; a package is held
+ * to the base's lockfile with the framework's own. Each is read from the
+ * configuration as discovery reads it, never by running it, and a value that
+ * cannot be read, or names a file outside the repository, refuses with
+ * `unresolvable-config` naming the setting.
+ */
+export interface OwnProcessInputs {
+  readonly files: readonly string[];
+  readonly packages: readonly string[];
+}
+
+/**
+ * vitest's reporters by name, from `ReportersMap` and `BenchmarkReportsMap`:
+ * vitest 3.2.4 dist/chunks/index.VByaPkjc.js:2169 and index.BCWujgDG.js:226;
+ * vitest 4.1.11 dist/chunks/index.UpGiHP7g.js:4234 and :4239.
+ */
+const VITEST_REPORTERS: Readonly<Record<VitestRules['major'], ReadonlySet<string>>> = {
+  3: new Set(['default', 'basic', 'blob', 'verbose', 'dot', 'json', 'tap', 'tap-flat', 'junit', 'hanging-process', 'github-actions']),
+  4: new Set(['default', 'agent', 'minimal', 'blob', 'verbose', 'dot', 'json', 'tap', 'tap-flat', 'junit', 'tree', 'hanging-process', 'github-actions']),
+};
+const VITEST_BENCHMARK_REPORTERS: ReadonlySet<string> = new Set(['default', 'verbose']);
+
+/** vitest 3.2.4's own pools, `builtinPools` in dist/chunks/coverage.DL5VHqXY.js:3290. */
+const VITEST_3_POOLS: ReadonlySet<string> = new Set(['forks', 'threads', 'browser', 'vmThreads', 'vmForks', 'typescript']);
+
+/** istanbul-reports 3.2.0's reports by name, which vitest's and jest's coverage reporters load from it. */
+const ISTANBUL_REPORTS: ReadonlySet<string> = new Set([
+  'clover', 'cobertura', 'html', 'html-spa', 'json', 'json-summary', 'lcov', 'lcovonly', 'none', 'teamcity', 'text', 'text-lcov', 'text-summary',
+]);
+
+/** jest's reporters by name: `TestScheduler` in @jest/core 29.7.0 build/TestScheduler.js:344-363, and its 30.2.0 build/index.js:1195-1206. */
+const JEST_REPORTERS: ReadonlySet<string> = new Set(['default', 'github-actions', 'summary']);
+
+/** The package a bare specifier names: `@scope/name/sub` is `@scope/name`, `name/sub` is `name`. */
+function packageOfSpecifier(specifier: string): string {
+  const parts = specifier.split('/');
+  return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0] ?? specifier;
+}
+
+/** Collects what one setting names: a file it resolves to inside the repository, or a package. */
+class OwnProcess {
+  readonly files = new Set<string>();
+  readonly packages = new Set<string>();
+  constructor(private readonly repository: string) {}
+
+  /**
+   * One value of `label`, resolved against `base` where it is a path. A
+   * value the framework reads as one of its own names is nothing; one that
+   * starts with `.` or `/` is a path; any other is a package, and where a
+   * file of that name sits under `base` it is protected too, since which of
+   * the two a resolver picks is not this package's to decide.
+   */
+  async add(value: string, base: string, label: string, builtins: ReadonlySet<string> = new Set()): Promise<void> {
+    if (builtins.has(value)) return;
+    if (value === '' || /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(value) && !/^[A-Za-z]:[\\/]/u.test(value)) {
+      refuse('unresolvable-config', `${label} is '${value}', which names no file of the repository and no package`);
+    }
+    if (value.startsWith('.') || value.startsWith('/') || isAbsolute(value)) {
+      this.files.add(this.relative(inside(this.repository, resolve(base, value), label)));
+      return;
+    }
+    this.packages.add(packageOfSpecifier(value));
+    const local = resolve(base, value);
+    const offset = relative(resolve(this.repository), local);
+    if (!offset.startsWith('..') && !isAbsolute(offset) && (await exists(local))) this.files.add(this.relative(local));
+  }
+
+  async addAll(values: readonly string[] | undefined, base: string, label: string, builtins?: ReadonlySet<string>): Promise<void> {
+    for (const [i, value] of (values ?? []).entries()) await this.add(value, base, `${label}[${String(i)}]`, builtins);
+  }
+
+  private relative(path: string): string {
+    return toPosix(relative(resolve(this.repository), path));
+  }
+
+  result(): OwnProcessInputs {
+    return { files: [...this.files].sort(), packages: [...this.packages].sort() };
+  }
+}
+
+/**
+ * What vitest's own process runs that its configuration names (A-R50-01),
+ * read for each major from its published source: `globalSetup`
+ * (3.2.4 cli-api.BkDphVBG.js:5795; 4.1.11 cli-api.CnMVyzaz.js:9347), a
+ * reporter or a benchmark reporter named by path or package (3.2.4 :7703,
+ * :7731; 4.1.11 :11427, :11451), and with coverage enabled its provider
+ * and a coverage reporter it names (3.2.4 coverage.DVF1vEu8.js:17; 4.1.11
+ * coverage.CTzCuANN.js:20). vitest 3 also runs a pool named by path in its
+ * own process (coverage.DL5VHqXY.js:3356); vitest 4 a VCS provider
+ * (cli-api.CnMVyzaz.js:12851). `setupFiles`, `environment`, `runner` and
+ * `snapshotSerializers` run in the workers that run the tests. A module the
+ * configuration imports from the repository is refused by discovery before
+ * any of this is read, so none is named here.
+ */
+export async function vitestOwnProcess(root: string): Promise<OwnProcessInputs> {
+  const discovery = await vitestDiscovery(root);
+  const found = new OwnProcess(root);
+  if (discovery.configFile === null) return found.result();
+  const configFile = discovery.configFile;
+  const scope = await readConfigModule(join(root, configFile), vitestKnown(discovery.rules));
+  const config = resolved(StaticSettings.of(resolved(vitestConfigObject(scope, configFile)), scope, configFile));
+  const test = resolved(config.object('test'));
+  if (test === undefined) return found.result();
+  const projectRoot = resolve(root, resolved(test.string('root')) ?? resolved(config.string('root')) ?? '.');
+  const major = discovery.rules.major;
+  await found.addAll(resolved(test.specifiers('globalSetup')), projectRoot, `${configFile} test.globalSetup`);
+  await found.addAll(resolved(test.specifiers('reporters')), projectRoot, `${configFile} test.reporters`, VITEST_REPORTERS[major]);
+  const benchmark = resolved(test.object('benchmark'));
+  await found.addAll(resolved(benchmark?.specifiers('reporters')), projectRoot, `${configFile} test.benchmark.reporters`, VITEST_BENCHMARK_REPORTERS);
+  const coverage = resolved(test.object('coverage'));
+  if (resolved(coverage?.boolean('enabled')) === true && coverage !== undefined) {
+    const provider = resolved(coverage.string('provider')) ?? 'v8';
+    if (provider === 'custom') {
+      const module = resolved(coverage.specifier('customProviderModule'));
+      if (module === undefined) refuse('unresolvable-config', `${configFile} test.coverage.provider is custom and names no customProviderModule`);
+      await found.add(module, projectRoot, `${configFile} test.coverage.customProviderModule`);
+    } else if (provider === 'v8' || provider === 'istanbul') {
+      found.packages.add(`@vitest/coverage-${provider}`);
+    } else {
+      refuse('unresolvable-config', `${configFile} test.coverage.provider is '${provider}', which vitest ${String(major)} does not name`);
+    }
+    await found.addAll(resolved(coverage.specifiers('reporter')), projectRoot, `${configFile} test.coverage.reporter`, ISTANBUL_REPORTS);
+  }
+  if (major === 3) {
+    const pool = resolved(test.string('pool'));
+    if (pool !== undefined) await found.add(pool, projectRoot, `${configFile} test.pool`, VITEST_3_POOLS);
+    if (test.keys().includes('poolMatchGlobs')) {
+      refuse('unresolvable-config', `${configFile} sets test.poolMatchGlobs, whose pools run in vitest's own process and are not read by this package`);
+    }
+  } else {
+    const experimental = resolved(test.object('experimental'));
+    const vcs = resolved(experimental?.specifier('vcsProvider'));
+    if (vcs !== undefined && vcs !== 'git') await found.add(vcs, projectRoot, `${configFile} test.experimental.vcsProvider`);
+  }
+  return found.result();
+}
+
+/** jest's settings whose module its own process loads, each a single module (A-R50-01). */
+const JEST_OWN_PROCESS: readonly string[] = [
+  'globalSetup', 'globalTeardown', 'testSequencer', 'testResultsProcessor', 'runner', 'filter', 'snapshotResolver', 'resolver', 'dependencyExtractor',
+];
+
+/**
+ * What jest's own process runs that its configuration names (A-R50-01),
+ * read for each major from its published source: `globalSetup` and
+ * `globalTeardown` (29.7.0 @jest/core runGlobalHook.js:97-101; 30.2.0
+ * build/index.js:3160), `reporters` (TestScheduler.js:388; :1222),
+ * `testSequencer` (runJest.js:226; :3344), `testResultsProcessor`
+ * (runJest.js:183; :3309), `runner` (TestScheduler.js:221; :1105),
+ * `filter`, `snapshotResolver`, `resolver`, `dependencyExtractor`, the
+ * `haste` modules (jest-haste-map 29.7.0 index.js:250, 321; 30.2.0
+ * :2390, 2447), a coverage reporter named by path or package, and each
+ * `transform`, which compiles the others in that process. `testEnvironment`,
+ * `testRunner`, `setupFiles`, `setupFilesAfterEnv` and
+ * `snapshotSerializers` run where the tests run: in a worker, or in jest's
+ * own process when it runs in band, where the tests and the product run too.
+ */
+export async function jestOwnProcess(root: string): Promise<OwnProcessInputs> {
+  await jestDiscovery(root);
+  const manifest = await requireManifest(root);
+  const range = declaredRange(manifest, 'jest');
+  if (range === undefined) refuse('unsupported-version', `${manifest.path} does not declare jest`);
+  const { settings, source } = await jestSettings(root, manifest, jestRules(range));
+  const rootDir = resolve(root, resolved(settings.string('rootDir')) ?? '.');
+  const withRootDir = (value: string): string => value.replaceAll('<rootDir>', toPosix(rootDir));
+  const found = new OwnProcess(root);
+  for (const key of JEST_OWN_PROCESS) {
+    const value = resolved(settings.specifier(key));
+    if (value === undefined) continue;
+    await found.add(withRootDir(value), rootDir, `${source} ${key}`);
+    // jest tries `jest-runner-<name>` before `<name>` (jest-config `getRunner`), so either package may be the one run.
+    if (key === 'runner' && !value.startsWith('.') && !value.startsWith('/') && !value.startsWith('<rootDir>') && !value.startsWith('jest-runner-')) {
+      found.packages.add(packageOfSpecifier(`jest-runner-${value}`));
+    }
+  }
+  const haste = resolved(settings.object('haste'));
+  for (const key of ['hasteImplModulePath', 'hasteMapModulePath']) {
+    const value = resolved(haste?.specifier(key));
+    if (value !== undefined) await found.add(withRootDir(value), rootDir, `${source} haste.${key}`);
+  }
+  await found.addAll(resolved(settings.specifiers('reporters'))?.map(withRootDir), rootDir, `${source} reporters`, JEST_REPORTERS);
+  await found.addAll(resolved(settings.specifiers('coverageReporters'))?.map(withRootDir), rootDir, `${source} coverageReporters`, ISTANBUL_REPORTS);
+  const transform = resolved(settings.object('transform'));
+  for (const pattern of transform?.keys() ?? []) {
+    const value = resolved(transform?.specifier(pattern));
+    if (value !== undefined) await found.add(withRootDir(value), rootDir, `${source} transform['${pattern}']`);
+  }
+  return found.result();
+}

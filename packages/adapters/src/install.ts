@@ -35,7 +35,8 @@ import { DEPENDENCY_AUDIT_IMAGE, PNPM_PACKAGE } from './audit.js';
 import { PIP_INSTALLER, UV_INSTALLER } from './python/install.js';
 import { GO_INSTALLER } from './go/install.js';
 import { NODE_DEPENDENCY_TREES } from './trees.js';
-import type { DependencyInstaller, LockedPackage } from './types.js';
+import { addEdge, withEdges, type Unlinked } from './lock-edges.js';
+import type { DependencyInstaller } from './types.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -128,7 +129,7 @@ function npmPackages(document: unknown): ReturnType<DependencyInstaller['package
   for (const [key, entry] of entries) if (inTree(key) && entry.link !== true) depends(depended, key, entry);
   const linkKeys = entries.filter(([, entry]) => entry.link === true).map(([key]) => key);
   const targeted = new Set<string>();
-  const packages: LockedPackage[] = [];
+  const packages: Unlinked[] = [];
   for (const [key, entry] of entries) {
     if (entry.link !== true) continue;
     const resolved = typeof entry.resolved === 'string' ? entry.resolved : null;
@@ -157,7 +158,45 @@ function npmPackages(document: unknown): ReturnType<DependencyInstaller['package
     else unverifiable = typeof entry.resolved === 'string' ? notRegistry(entry.resolved) : null;
     packages.push({ key, integrity, unverifiable, link: null });
   }
-  return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
+  const edges = new Map<string, Set<string>>();
+  for (const [key, entry] of entries) {
+    if (entry.link === true) continue;
+    for (const field of DEPENDED) {
+      const listed = entry[field];
+      if (!isRecord(listed)) continue;
+      for (const name of Object.keys(listed)) {
+        const found = npmResolve(byKey, key, name);
+        if (found !== null) addEdge(edges, key, found);
+      }
+    }
+  }
+  return { ok: true, packages: withEdges(packages, edges).sort((a, b) => a.key.localeCompare(b.key)) };
+}
+
+/**
+ * Where Node finds `name` from the package installed at `from`: in its own
+ * `node_modules`, then each enclosing one, up to the root's (A-R50-03). An
+ * entry a link put there resolves to the link's key. Null where none is
+ * installed, as an optional or a peer dependency may not be.
+ */
+function npmResolve(byKey: ReadonlyMap<string, Record<string, unknown>>, from: string, name: string): string | null {
+  let dir = from;
+  for (;;) {
+    const candidate = `${dir}/node_modules/${name}`;
+    if (byKey.has(candidate)) return candidate;
+    const up = dir.lastIndexOf('/node_modules/');
+    if (up < 0) break;
+    dir = dir.slice(0, up);
+  }
+  // The root's own tree, or a workspace member's, is the last place looked.
+  const root = `node_modules/${name}`;
+  return byKey.has(root) ? root : null;
+}
+
+/** A pnpm snapshot's key or a resolved version without its peer suffix: `vite@7.0.0(@types/node@22.0.0)` is `vite@7.0.0`. */
+function withoutPeers(value: string): string {
+  const open = value.indexOf('(');
+  return open < 0 ? value : value.slice(0, open);
 }
 
 /**
@@ -183,7 +222,8 @@ function pnpmProject(document: unknown): ReturnType<DependencyInstaller['package
   const configured = [document, ...(isRecord(document.importers) ? Object.values(document.importers) : [])]
     .flatMap((holder) => (isRecord(holder) && isRecord(holder.configDependencies) ? Object.keys(holder.configDependencies) : isRecord(holder) && holder.configDependencies != null ? ['an unreadable set'] : []));
   if (configured.length > 0) return { ok: false, reason: `pnpm-lock.yaml declares config dependencies (${configured.join(', ')}), packages that configure the install itself` };
-  const packages: LockedPackage[] = [];
+  const packages: Unlinked[] = [];
+  const edges = new Map<string, Set<string>>();
   // What hashed code loads by name: each registry package's peers, and what each installed copy resolved.
   const depended = new Map<string, string>();
   for (const [section, name] of [[document.packages, 'packages'], [document.snapshots, 'snapshots']] as const) {
@@ -192,6 +232,19 @@ function pnpmProject(document: unknown): ReturnType<DependencyInstaller['package
     for (const [key, entry] of Object.entries(section)) {
       if (!isRecord(entry)) return { ok: false, reason: `pnpm-lock.yaml's ${name} entry ${key} is not a mapping` };
       depends(depended, key, entry);
+      // A snapshot is one installed copy of a package; its resolved dependencies are the package's edges (A-R50-03).
+      if (name === 'snapshots') {
+        for (const field of DEPENDED) {
+          const listed = entry[field];
+          if (!isRecord(listed)) continue;
+          for (const [dep, resolved] of Object.entries(listed)) {
+            if (typeof resolved !== 'string' || resolved.startsWith('link:') || resolved.startsWith('file:')) continue;
+            // An alias resolves to another package's `name@version`; a plain entry to a version of `dep`.
+            const target = /^@?[^@(]+@/u.test(resolved) && !/^\d/u.test(resolved) ? withoutPeers(resolved) : `${dep}@${withoutPeers(resolved)}`;
+            addEdge(edges, withoutPeers(key), target);
+          }
+        }
+      }
       if (Array.isArray(entry.transitivePeerDependencies)) for (const peer of entry.transitivePeerDependencies) if (typeof peer === 'string' && !depended.has(peer)) depended.set(peer, key);
       // A registry package whose own dependency resolved to a directory of the tree: a peer a workspace package satisfied.
       for (const field of DEPENDED) {
@@ -236,7 +289,7 @@ function pnpmProject(document: unknown): ReturnType<DependencyInstaller['package
       }
     }
   }
-  if (document.packages === undefined || document.packages === null) return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
+  if (document.packages === undefined || document.packages === null) return { ok: true, packages: withEdges(packages, edges).sort((a, b) => a.key.localeCompare(b.key)) };
   for (const [key, entry] of Object.entries(document.packages as Record<string, unknown>)) {
     if (!isRecord(entry) || !isRecord(entry.resolution)) return { ok: false, reason: `pnpm-lock.yaml's entry ${key} has no resolution` };
     const resolution = entry.resolution;
@@ -246,7 +299,7 @@ function pnpmProject(document: unknown): ReturnType<DependencyInstaller['package
     else if (typeof resolution.tarball === 'string') unverifiable ??= notRegistry(resolution.tarball);
     packages.push({ key, integrity, unverifiable, link: null });
   }
-  return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
+  return { ok: true, packages: withEdges(packages, edges).sort((a, b) => a.key.localeCompare(b.key)) };
 }
 
 /** The keys pnpm 12 writes at the top of the document that records the package manager itself. */

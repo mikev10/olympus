@@ -66,7 +66,7 @@ describe('planInstall (D-R34-04)', () => {
   test('a hashed lockfile with a registry granted is installed by its installer', async () => {
     await files({ 'package.json': '{}', 'package-lock.json': hashedLockfile('x', ['node_modules/a']) });
     const plan = await planInstall(root, INSTALLERS, GRANTED);
-    expect(plan).toMatchObject({ kind: 'install', installer: NPM_INSTALLER, packages: [{ key: 'node_modules/a', integrity: HASH, unverifiable: null, link: null }] });
+    expect(plan).toMatchObject({ kind: 'install', installer: NPM_INSTALLER, packages: [{ key: 'node_modules/a', integrity: HASH, unverifiable: null, link: null, dependencies: [] }] });
   });
 });
 
@@ -125,10 +125,10 @@ describe('the installers read their lockfiles (D-R34-06)', () => {
     expect(read).toEqual({
       ok: true,
       packages: [
-        { key: 'node_modules/a', integrity: HASH, unverifiable: null, link: null },
-        { key: 'node_modules/git', integrity: null, unverifiable: 'it records no integrity hash', link: null },
-        { key: 'node_modules/local', integrity: HASH, unverifiable: 'it resolves from file:local-1.0.0.tgz, not from a registry', link: null },
-        { key: 'node_modules/ws', integrity: null, unverifiable: 'it links to packages/ws in the tree, which the lockfile does not declare as a workspace member', link: null },
+        { key: 'node_modules/a', integrity: HASH, unverifiable: null, link: null, dependencies: [] },
+        { key: 'node_modules/git', integrity: null, unverifiable: 'it records no integrity hash', link: null, dependencies: [] },
+        { key: 'node_modules/local', integrity: HASH, unverifiable: 'it resolves from file:local-1.0.0.tgz, not from a registry', link: null, dependencies: [] },
+        { key: 'node_modules/ws', integrity: null, unverifiable: 'it links to packages/ws in the tree, which the lockfile does not declare as a workspace member', link: null, dependencies: [] },
       ],
     });
   });
@@ -156,10 +156,10 @@ describe('the installers read their lockfiles (D-R34-06)', () => {
     expect(read).toEqual({
       ok: true,
       packages: [
-        { key: 'a@1.0.0', integrity: HASH, unverifiable: null, link: null },
-        { key: 'evil@file:evil-1.0.0.tgz', integrity: HASH, unverifiable: 'it resolves from file:evil-1.0.0.tgz, not from a registry', link: null },
-        { key: 'g@https://codeload.github.com/x/y/tar.gz/abc', integrity: null, unverifiable: 'it records no integrity hash', link: null },
-        { key: 'r@git+https://example.com/r.git#abc', integrity: null, unverifiable: 'it is a git dependency, not a registry download', link: null },
+        { key: 'a@1.0.0', integrity: HASH, unverifiable: null, link: null, dependencies: [] },
+        { key: 'evil@file:evil-1.0.0.tgz', integrity: HASH, unverifiable: 'it resolves from file:evil-1.0.0.tgz, not from a registry', link: null, dependencies: [] },
+        { key: 'g@https://codeload.github.com/x/y/tar.gz/abc', integrity: null, unverifiable: 'it records no integrity hash', link: null, dependencies: [] },
+        { key: 'r@git+https://example.com/r.git#abc', integrity: null, unverifiable: 'it is a git dependency, not a registry download', link: null, dependencies: [] },
       ],
     });
   });
@@ -189,8 +189,8 @@ describe('no code from the tree is installed where hashed code loads from (R34 e
     expect(npm({ 'node_modules/@w/a': { resolved: 'packages/a', link: true }, 'packages/a': { name: '@w/a', version: '1.0.0' }, 'packages/a/node_modules/dep': REGISTRY })).toEqual({
       ok: true,
       packages: [
-        { key: 'node_modules/@w/a', integrity: null, unverifiable: null, link: { path: 'node_modules/@w/a', target: 'packages/a' } },
-        { key: 'packages/a/node_modules/dep', integrity: HASH, unverifiable: null, link: null },
+        { key: 'node_modules/@w/a', integrity: null, unverifiable: null, link: { path: 'node_modules/@w/a', target: 'packages/a' }, dependencies: [] },
+        { key: 'packages/a/node_modules/dep', integrity: HASH, unverifiable: null, link: null, dependencies: [] },
       ],
     });
   });
@@ -317,7 +317,7 @@ describe('pnpm 12: two documents, and the workspace file (R84, A-R84-01)', () =>
   };
 
   test('two documents are read as the package manager\'s record and the project, and only the project\'s packages are pinned', () => {
-    expect(read(`${MANAGER}${PROJECT}`)).toEqual({ ok: true, packages: [{ key: 'a@1.0.0', integrity: HASH, unverifiable: null, link: null }] });
+    expect(read(`${MANAGER}${PROJECT}`)).toEqual({ ok: true, packages: [{ key: 'a@1.0.0', integrity: HASH, unverifiable: null, link: null, dependencies: [] }] });
     // One document with no marker is the project's. Behind a marker pnpm reads it as its own record and finds no lockfile (run in the pinned image, codex-7).
     expect(read(PROJECT.replace('---\n', ''))).toMatchObject({ ok: true, packages: [{ key: 'a@1.0.0' }] });
     expect(refused(PROJECT)).toMatch(/opens with a document marker and holds no second document/);

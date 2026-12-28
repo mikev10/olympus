@@ -137,14 +137,14 @@ import type { LockedTest } from './integrate.js';
 import { seatedRolesOf } from './planning.js';
 import type { RunRequirements } from './spec-parts.js';
 import { imageFor, type BuiltGraph } from './graph.js';
-import { installInto } from './install.js';
+import { frameworkUnheld, installInto } from './install.js';
 import type { RunOutcome } from './run.js';
 import { acceptedEscalations, analyzeTamper, notCarriedFindings, tamperFindings } from './tamper.js';
 import { prepareProperty, propertyResult, type PreparedProperty } from './property.js';
 import { readSeatFindings } from './findings.js';
 import { combinePanel, panelledReviews, reviewDriverOf, seatFamilyOf } from './panel.js';
 import { classifyReview, type ReviewDepth } from './review-depth.js';
-import { checkImageOf, claimEvidenceDiff, commandOf, execCheck, runnerMissing, suiteRunner, suitesRun, taskResultProblems, writesOutsideGrant } from './verification.js';
+import { checkImageOf, claimEvidenceDiff, commandOf, execCheck, isSuiteCheck, runnerMissing, suiteRunner, suitesRun, taskResultProblems, writesOutsideGrant } from './verification.js';
 import {
   attemptPaths,
   propertyPaths,
@@ -1983,6 +1983,8 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
   const installed = await installInto(ctx, tree, basePath(workspaces, ctx.run.id), task.id, ctx.state.station);
   if (!installed.ok && installed.at === 'provision') return spendRetry(ctx, task, installed.reason);
   const runner = await suiteRunner(basePath(workspaces, ctx.run.id));
+  // A-R50-01: a suite check is judged by the base's framework, so where the change pins its packages otherwise none starts.
+  const unheld = installed.ok ? await frameworkUnheld(ctx.components.installers, tree, basePath(workspaces, ctx.run.id), runner, ctx.policy.installRegistries) : null;
   const stackImage = await checkImageOf(basePath(workspaces, ctx.run.id));
   const security = ctx.checks.filter(isSecurityCheck);
   const tamper = await analyzeTamper(prior.tree, tree, {
@@ -2014,6 +2016,11 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
     if (!installed.ok) {
       results.push(undefined);
       unstarted.push({ checkId: check.id, reason: installed.reason });
+      continue;
+    }
+    if (unheld !== null && isSuiteCheck(check)) {
+      results.push(undefined);
+      unstarted.push({ checkId: check.id, reason: unheld });
       continue;
     }
     const missing = await runnerMissing(check, runner, tree);
