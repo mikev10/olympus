@@ -479,7 +479,7 @@ async function anotherAttempt(prefix: string, attempt: (startsAtStop: number) =>
     let standIn: VaultRef | null = null;
     const vault = over(base.vault, {
       writeEvidence: async (b) => {
-        if (first === null) first = b;
+        first ??= b;
         return base.vault.writeEvidence(b);
       },
       recordTaskResult: async (runId, r) => {
@@ -488,7 +488,7 @@ async function anotherAttempt(prefix: string, attempt: (startsAtStop: number) =>
         // Written after the first bundle, so R41's rule on order does not reach it, and passing.
         if (first === null) throw new Error('R49 control: no bundle was written before the second build');
         const starts = (await base.vault.readRunState(runId)).attempts[HELLO_TASK]?.starts ?? 0;
-        const passing: EvidenceBundle = { ...(first as EvidenceBundle), checks: (first as EvidenceBundle).checks.map((c) => ({ ...c, exitCode: 0 })), unstarted: [], attempt: attempt(starts) };
+        const passing: EvidenceBundle = { ...first, checks: first.checks.map((c) => ({ ...c, exitCode: 0 })), unstarted: [], attempt: attempt(starts) };
         standIn = await base.vault.writeEvidence(passing);
         throw stopped;
       },
