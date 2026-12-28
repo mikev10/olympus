@@ -1,3 +1,19 @@
+# External review of R118, codex, 2026-12-27
+
+The OpenAI family's review of R118: the runtime's copy of gitleaks' `generic-api-key`, how it is added to a rule set, how the report is read, and the two registry entries that hold it. The range also carried `scripts/paid-run.ts` (#537) and a sentence of `CLAUDE.md` (#538). Its triage, with every finding's verdict, is `2026-12-27-R118-generic-secret-any-name-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-sol. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-1 was raised by gemini as gemini-1, codex-3 as gemini-2, codex-6 as gemini-3, codex-7 as gemini-5, codex-9 as gemini-8. codex-2, codex-4, codex-5 and codex-8 were raised by codex alone. Its findings are not numbered; they are cited in the order it gives them.
+- **Date:** 2026-12-27
+- **Bundle:** `2026-12-27-R118-generic-secret-any-name-review-bundle.txt`, SHA-256 `78da6a6a7ae4970c0ef7173904703410aff640f2edf10d105f5209e269949759` (the manifest's `bundleSha256`), base `8351aeed` (`reviewed/R134`), head `26954110` (the unit branch after `v2` was merged in and the full local check passed). New files in full and modified files as function-context diffs; `docs/decisions/`, `docs/plan/` and `docs/reviews/` left out and named in its header. Prompt: `2026-12-27-R118-generic-secret-any-name-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer says it had no prior context and made no lookup, and that a local attempt to open the bundle file was blocked; a self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2 (codex-8), 3, 4 (none found), 5, 6 and 7 answered.
+- **Citations:** line numbers are positions in the bundle or on the new side of its diffs; each was located by construct before it was checked.
+
+---
+
 BASE: reviewed/R134  
 HEAD: 26954110  
 scripts/test/paid-run.test.ts  

@@ -1,3 +1,19 @@
+# External review of R118, gemini, 2026-12-27
+
+The Google family's review of R118: the runtime's copy of gitleaks' `generic-api-key`, how it is added to a rule set, how the report is read, and the two registry entries that hold it. The range also carried `scripts/paid-run.ts` (#537) and a sentence of `CLAUDE.md` (#538). Its triage, with every finding's verdict, is `2026-12-27-R118-generic-secret-any-name-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition. The pre-run listing is the manifest's `cleanRoom`. The model's name is the one the CLI's own stream gave, checked against the one asked for, and not one Google's API service reported.
+- **Cross-family agreement:** gemini-1 was raised by codex as codex-1, gemini-2 as codex-3, gemini-3 as codex-6, gemini-5 as codex-7, gemini-8 as codex-9. gemini-4, gemini-6, gemini-7 and gemini-9 were raised by gemini alone.
+- **Date:** 2026-12-27
+- **Bundle:** `2026-12-27-R118-generic-secret-any-name-review-bundle.txt`, SHA-256 `78da6a6a7ae4970c0ef7173904703410aff640f2edf10d105f5209e269949759` (the manifest's `bundleSha256`), base `8351aeed` (`reviewed/R134`), head `26954110` (the unit branch after `v2` was merged in and the full local check passed). New files in full and modified files as function-context diffs; `docs/decisions/`, `docs/plan/` and `docs/reviews/` left out and named in its header. Prompt: `2026-12-27-R118-generic-secret-any-name-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer says none and none; a self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2 (none found), 3, 4 (none in production code), 5, 6 and 7 answered. Its four echo values were given without labels, on four lines.
+- **Citations:** line numbers are positions in the bundle or on the new side of its diffs; each was located by construct before it was checked.
+
+---
+
 reviewed/R134
 26954110
 scripts/test/paid-run.test.ts

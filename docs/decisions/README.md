@@ -319,7 +319,7 @@ Units, in the decomposition's order:
 - [R116.md](R116.md): D-R116-01: what R116 builds, and what proves it done<br>D-R116-02: where a run's last station ends<br>D-R116-03: when a parked run's station ends<br>D-R116-04: one sample per run and station, waiting beside it<br>D-R116-05: the figures stay out of the nightly snapshot<br>D-R116-06: what was shown failing<br>D-R116-07: the review fixes
 <!-- R116 -->
 <!-- R117 -->
-- [R118.md](R118.md): D-R118-01: what R118 builds, and what proves it done<br>D-R118-02: the choices the entry left open<br>D-R118-03: what was shown failing<br>D-R118-04: two of the image's stopwords are Greek names, and the copy leaves them out
+- [R118.md](R118.md): D-R118-01: what R118 builds, and what proves it done<br>D-R118-02: the choices the entry left open<br>D-R118-03: what was shown failing<br>D-R118-04: two of the image's stopwords are Greek names, and the copy leaves them out<br>D-R118-05: the review fixes
 <!-- R118 -->
 - [R119.md](R119.md): D-R119-01: what R119 builds, and what proves it done<br>A-R119-01: `column` on `Finding.location`<br>D-R119-02: where a match is, found in the bytes<br>D-R119-03: an occurrence is the place of the secret<br>D-R119-04: what does not change<br>D-R119-05: the stand-in scanner reads as gitleaks does<br>D-R119-06: a file named after its secret is at one redacted path<br>D-R119-07: what was shown failing<br>D-R119-08: what the bytes do not settle is refused
 <!-- R119 -->
