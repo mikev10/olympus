@@ -1993,6 +1993,8 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
     // A security check pins no command: its scanner's arguments are the runtime's, and name no file in the tree.
     commands: ctx.checks.filter((c) => !isSecurityCheck(c)).map((c) => commandOf(c, runner)),
     markers: [...new Set(security.map((c) => c.kind))].map((kind) => ({ kind, markers: scannerFor(kind, ctx.components.scanners).markers })),
+    // Read from the run's base, as admission read it where a suite check runs (external review, gemini-6).
+    ownProcess: runner === null ? null : { root: basePath(workspaces, ctx.run.id), runner, suiteChecks: ctx.checks.some(isSuiteCheck) },
   });
 
   const results: Array<CheckResult | undefined> = [];
