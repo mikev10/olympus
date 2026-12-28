@@ -1,3 +1,19 @@
+# External review of R49, codex, 2026-12-28
+
+The Codex family's review of R49, the store's history anchor and an evidence bundle's attempt, together with the two changes that rode in the range. The triage of both reviews is `2026-12-28-R49-store-history-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-sol. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`. It took in 103,290 input tokens against a floor of 69,422, and echoed all four bundle markers.
+- **Cross-family agreement:** codex-1, codex-2 and codex-3 were raised by gemini as well (gemini-1, gemini-2, gemini-3). codex-5 and codex-6 overlap gemini-5 and gemini-8 on the paid-run hold. codex-8's table overlaps gemini-6 on the torn last line and the symlink. codex-4 and codex-7 are this family's alone; gemini made codex-4's point as a framing remark, not as a finding.
+- **Date:** 2026-12-28
+- **Bundle:** `2026-12-28-R49-store-history-review-bundle.txt`, SHA-256 `4e6fadf351be9d77f5f98b8af13fe01dd70dca4730c6e99c4ba00a735cc0c8ba` (the manifest's `bundleSha256`), base `8351aeed` (`reviewed/R134`), head `c86d7c47` (the unit commit on `unit/r49`, with STATUS marked done). It held 30 sections: every new file in full and every modified file as a function-context diff, covering R49's code, tests and documents, and two changes that rode in the range: the paid-run hold tooling (#537) and the amendment that rewrote `CLAUDE.md` working rule 8 (#538). Eleven paths were left out by construction: `docs/decisions/` and `docs/plan/`. Prompt: `2026-12-28-R49-store-history-review-prompt.txt`.
+- **Prior context and lookups:** it said it had no prior context and made no project, author or external lookups, and that local file access was blocked. This is the reviewer's own report and cannot be checked independently.
+- **Coverage, and any gap:** items 1, 3 and 5 answered through the numbered findings; item 2 (tautological checks) through codex-8's table; item 6 in "Assessed as sound"; item 7 inside codex-4, which says the attempt question should be told apart from authenticating evidence. Item 4 (language escape hatches) has only the casts named in codex-4 and no separate answer.
+- **Citations:** line numbers refer to positions in the bundle's new-side diff hunks, not to the repository. They are hints; each finding was located in the code at triage.
+
+---
+
 BASE: reviewed/R134  
 HEAD: c86d7c47  
 scripts/test/paid-run.test.ts  

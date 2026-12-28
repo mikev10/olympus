@@ -1,3 +1,19 @@
+# External review of R49, gemini, 2026-12-28
+
+The Gemini family's review of R49, the store's history anchor and an evidence bundle's attempt, together with the two changes that rode in the range. The triage of both reviews is `2026-12-28-R49-store-history-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon, the `modelVersion` Google's API service reported. Family: gemini. A direct `generateContent` API call to `gemini-4-neon`, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration. The subscription route was not tried, because the payload was over 180,000 bytes. Three flex-tier requests ended with HTTP 503, and the standard-tier request answered. It took in 100,291 input tokens against a floor of 69,422, and echoed all four bundle markers.
+- **Cross-family agreement:** gemini-1, gemini-2 and gemini-3 were raised by codex as well (codex-1, codex-2, codex-3). gemini-5 and gemini-8 overlap codex-5 and codex-6 on the paid-run hold. gemini-6 overlaps codex-8 on the torn last line and the symlink check. gemini-4, gemini-7, gemini-9 and gemini-10 are this family's alone.
+- **Date:** 2026-12-28
+- **Bundle:** `2026-12-28-R49-store-history-review-bundle.txt`, SHA-256 `4e6fadf351be9d77f5f98b8af13fe01dd70dca4730c6e99c4ba00a735cc0c8ba` (the manifest's `bundleSha256`), base `8351aeed` (`reviewed/R134`), head `c86d7c47` (the unit commit on `unit/r49`, with STATUS marked done). It held 30 sections: every new file in full and every modified file as a function-context diff, covering R49's code, tests and documents, and two changes that rode in the range: the paid-run hold tooling (#537) and the amendment that rewrote `CLAUDE.md` working rule 8 (#538). Eleven paths were left out by construction: `docs/decisions/` and `docs/plan/`. Prompt: `2026-12-28-R49-store-history-review-prompt.txt`.
+- **Prior context and lookups:** it said "Prior context: none. Lookups performed: none." This is the reviewer's own report and cannot be checked independently.
+- **Coverage, and any gap:** items 1, 3, 5 answered through findings 1–5 and 9; item 2 through gemini-6; item 6 in "Assessment of Sound Mechanisms"; item 7 in "Assessment of Framing". Item 4 (language escape hatches) has no answer.
+- **Citations:** line numbers refer to positions in the bundle's new-side diff hunks, not to the repository. They are hints; each finding was located in the code at triage.
+
+---
+
 reviewed/R134
 c86d7c47
 scripts/test/paid-run.test.ts
