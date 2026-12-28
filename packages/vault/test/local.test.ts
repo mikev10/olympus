@@ -66,6 +66,7 @@ function bundle(): EvidenceBundle {
     collectedBy: 'runtime',
     driverProvenanceId: 'local-vault-test@1.0.0',
     harnessImage: { id: IMAGE },
+    attempt: 1,
     contractVersion: '1.0.0',
   };
 }

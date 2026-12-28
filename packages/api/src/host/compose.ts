@@ -56,6 +56,17 @@ export interface HostConfig {
    * nowhere. A seat it and the endpoint both name stops the host.
    */
   readonly codex?: HostCodex | null;
+  /**
+   * The history anchor's file (R49), or absent where the host names none. It
+   * joins the paths the sandbox provider treats as the Vault's, so no sandbox
+   * mounts it or a directory that holds it (I1).
+   */
+  readonly historyAnchor?: string | null;
+}
+
+/** The host paths no sandbox may mount: the store, the repository, and the history anchor where one is named (I1, R49). */
+export function hostVaultPaths(config: Pick<HostConfig, 'store' | 'repository' | 'historyAnchor'>): string[] {
+  return [config.store, config.repository, ...(config.historyAnchor === undefined || config.historyAnchor === null ? [] : [config.historyAnchor])];
 }
 
 /** The Codex driver's seats and the key its relay is given, held by the sandbox provider and given to no sandbox (A-P12-01). */
@@ -240,7 +251,7 @@ export async function composeHost(config: HostConfig): Promise<BuiltGraph> {
   const grants = endpointGrants(endpoint);
   const sandbox = await LocalDockerProvider.create({
     ...docker,
-    vaultPaths: [config.store, config.repository],
+    vaultPaths: hostVaultPaths(config),
     credentials: providerCredentials(config.modelKey, endpoint, codexSeats),
     dockerHostPorts: grants.dockerHostPorts,
   });

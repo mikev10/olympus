@@ -10,7 +10,8 @@
  * would make a user fix them one start at a time.
  */
 import { WEBHOOK_SECRET_PREFIX } from '@olympus-ai/core';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { parseEnv } from 'node:util';
 import { MIN_TOKEN_LENGTH } from '../http/server.js';
 import { commitIdentityProblems, type CommitIdentity } from '../integrate.js';
@@ -56,6 +57,7 @@ export const HOST_VARIABLES: readonly HostVariable[] = [
   { name: 'FACTORY_ENDPOINT_KEY', required: false, secret: true, purpose: 'that endpoint\'s credential; not set for an endpoint declaring scheme none' },
   { name: 'FACTORY_CODEX_SEATS', required: false, secret: false, purpose: 'the seats the Codex driver fills, comma-separated; with FACTORY_CODEX_KEY, both or neither' },
   { name: 'FACTORY_CODEX_KEY', required: false, secret: true, purpose: 'the OpenAI key the Codex relay is given' },
+  { name: 'FACTORY_HISTORY_ANCHOR', required: false, secret: false, purpose: 'a file outside the store, the trees and the repository, made empty by the operator, that holds one line per night naming that night\'s integrity record; unset, the nightly baseline rests on the store alone' },
   { name: 'FACTORY_CHECKS_TOKEN', required: false, secret: true, purpose: 'a token that reads check runs, for observation windows; unset, a run with an observation plan is refused at its window\'s close' },
   { name: WEBHOOK_SECRET_PREFIX, prefix: true, required: false, secret: true, purpose: 'each webhook subscription\'s secret, the full name given by the policy; unset, that subscription verifies no delivery' },
 ];
@@ -80,6 +82,8 @@ export interface HostSettings {
   readonly endpoint: { readonly file: string; readonly key: string } | null;
   readonly codex: HostCodex | null;
   readonly checksToken: string | null;
+  /** The history anchor's file, or null where the host names none (R49). Start-up has checked where it is and that it exists. */
+  readonly historyAnchor: string | null;
   /** A subscription's secret by its full name, and only a name with the webhook prefix (D-A-TF-05). */
   readonly webhookSecret: (name: string) => string | undefined;
 }
@@ -91,7 +95,19 @@ export interface HostSettings {
  */
 export type HostConfigResult =
   | { readonly ok: true; readonly settings: HostSettings }
-  | { readonly ok: false; readonly problems: readonly string[]; readonly trees: string; readonly endpoint: HostSettings['endpoint']; readonly modelKey: string; readonly codexKey: string };
+  | {
+    readonly ok: false; readonly problems: readonly string[]; readonly trees: string; readonly endpoint: HostSettings['endpoint']; readonly modelKey: string; readonly codexKey: string;
+    /** The anchor and the paths it must keep out of, so its own check runs in the same list. */
+    readonly anchor: AnchorPaths;
+  };
+
+/** What the anchor's check reads: its path, or empty where none is named, and the three trees it must be outside. */
+export interface AnchorPaths {
+  readonly anchor: string;
+  readonly store: string;
+  readonly trees: string;
+  readonly repository: string;
+}
 
 function declared(name: string): HostVariable | undefined {
   return HOST_VARIABLES.find((v) => (v.prefix === true ? name.startsWith(v.name) && name.length > v.name.length : v.name === name));
@@ -165,15 +181,16 @@ export function readHostConfig(env: Readonly<Record<string, string | undefined>>
   const principal = optional('FACTORY_PRINCIPAL') ?? 'local';
   const rubricsDirectory = optional('FACTORY_RUBRICS_DIR');
   const checksToken = optional('FACTORY_CHECKS_TOKEN');
+  const historyAnchor = optional('FACTORY_HISTORY_ANCHOR');
 
-  if (problems.length > 0) return { ok: false, problems, trees, modelKey, codexKey: codex?.key ?? '', endpoint: endpointFile === '' ? null : { file: endpointFile, key: endpointKey } };
+  if (problems.length > 0) return { ok: false, problems, trees, modelKey, codexKey: codex?.key ?? '', anchor: { anchor: historyAnchor ?? '', store, trees, repository }, endpoint: endpointFile === '' ? null : { file: endpointFile, key: endpointKey } };
   return {
     ok: true,
     settings: {
       token, port, listenHost, policyFile, rolesDirectory, rubricsDirectory, store, repository, trees, modelKey, principal, git,
       containerUser: user,
       endpoint: endpointFile === '' ? null : { file: endpointFile, key: endpointKey },
-      codex, checksToken,
+      codex, checksToken, historyAnchor,
       // Only a name with the webhook prefix is ever read, so a policy cannot name another host secret as one.
       webhookSecret: (name) => (name.startsWith(WEBHOOK_SECRET_PREFIX) && name.length > WEBHOOK_SECRET_PREFIX.length ? optional(name) ?? undefined : undefined),
     },
@@ -260,6 +277,8 @@ export async function checkStartup(
       problems.push(`FACTORY_ENDPOINT_CONFIG (${source.file}): ${(error instanceof Error ? error.message : String(error)).replace(/^factory-host: /u, '')}`);
     }
   }
+  const anchorPaths = read.ok ? { anchor: read.settings.historyAnchor ?? '', store: read.settings.store, trees: read.settings.trees, repository: read.settings.repository } : read.anchor;
+  problems.push(...(await anchorProblems(anchorPaths)));
   const trees = read.ok ? read.settings.trees : read.trees;
   if (trees !== '') {
     const links = await probeSymlinks(trees, makeLink);
@@ -322,6 +341,43 @@ export function mergeEnvFile(
   }
   if (problems.length > 0) return { ok: false, problems };
   return { ok: true, env: { ...env, ...set } };
+}
+
+/**
+ * Where the history anchor is, checked before anything is composed (R49,
+ * A-R49-02): the file the host names must exist, as a file, since the runtime
+ * never creates one and a missing anchor is never read as an empty one; and
+ * it must be outside the store, the trees and the repository, and hold none
+ * of them, or a party who can write those could write it too. Paths are
+ * compared as the file system resolves them, so a symbolic link does not
+ * walk past the check. Each problem names the variable, in the one list.
+ */
+export async function anchorProblems(paths: AnchorPaths): Promise<string[]> {
+  if (paths.anchor === '') return [];
+  const problems: string[] = [];
+  const canonical = async (path: string): Promise<string> => realpath(path).catch(() => resolve(path));
+  let anchor: string;
+  try {
+    anchor = await realpath(paths.anchor);
+    if (!(await stat(anchor)).isFile()) problems.push(`FACTORY_HISTORY_ANCHOR (${paths.anchor}) is not a file: the anchor is a file the operator makes, empty`);
+  } catch {
+    problems.push(`FACTORY_HISTORY_ANCHOR (${paths.anchor}) does not exist: the operator makes the file, empty, and the runtime never creates one`);
+    anchor = resolve(paths.anchor);
+  }
+  for (const [name, path] of [['FACTORY_VAULT_STORE', paths.store], ['FACTORY_TREES', paths.trees], ['FACTORY_REPOSITORY', paths.repository]] as const) {
+    if (path === '') continue;
+    const guarded = await canonical(path);
+    if (within(anchor, guarded)) problems.push(`FACTORY_HISTORY_ANCHOR (${paths.anchor}) is inside ${name} (${path}): the anchor is kept where what it guards cannot reach`);
+    else if (within(guarded, anchor)) problems.push(`FACTORY_HISTORY_ANCHOR (${paths.anchor}) holds ${name} (${path}): the anchor is kept where what it guards cannot reach`);
+  }
+  return problems;
+}
+
+/** Whether `path` is `root` or under it, folding case where the platform does. */
+function within(path: string, root: string): boolean {
+  const fold = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p);
+  const rel = relative(fold(root), fold(path));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 /** Why the host could not listen, as one line of the refusal list rather than a stack trace (I5). */

@@ -1376,9 +1376,9 @@ export class LocalVault implements Vault {
     return tampered.length === 0 ? { ok: true } : { ok: false, tampered };
   }
 
-  /** A bundle names the image its build call ran in, or it is not stored (A-R53-01). */
+  /** A bundle names the image its build call ran in and the attempt it verifies, or it is not stored (A-R53-01, A-R49-03). */
   writeEvidence(b: EvidenceBundle): Promise<VaultRef> {
-    const image = harnessImageProblem((b as { harnessImage?: unknown }).harnessImage);
+    const image = harnessImageProblem((b as { harnessImage?: unknown }).harnessImage) ?? bundleAttemptProblem((b as { attempt?: unknown }).attempt);
     if (image !== undefined) return Promise.reject(new Error(`LocalVault: refusing an evidence bundle for task ${String(b.taskId)}: ${image}`));
     // Placed as a decision is, so a run's bundles are listed in the order they were written (A-R41-01).
     return this.#storeInOrder(b.runId, 'evidence', b);
@@ -1916,7 +1916,9 @@ export class LocalVault implements Vault {
       if (!isRecord(record) || record.collectedBy !== 'runtime') throw new Error(`LocalVault: ${join(dir, name)} is not a nightly record`);
       // The hash is the name's, not recomputed: a drifted record is the re-hash's to find, not this reader's to hide.
       // A record stored before R13b has no review, one before R8a no observation, and one before R11 no learning; each is read as none.
-      out.push({ record: { review: null, observation: null, learning: null, ...record } as unknown as NightlyRecord, sha256: hash });
+      // An integrity record stored before R49 names no anchor, and is read as resting on the store alone, which it did.
+      const integrity = isRecord(record.integrity) ? { anchor: 'not-named', ...record.integrity } : record.integrity;
+      out.push({ record: { review: null, observation: null, learning: null, ...record, integrity } as unknown as NightlyRecord, sha256: hash });
     }
     return out.sort((a, b) => a.record.date.localeCompare(b.record.date) || a.record.schedule.localeCompare(b.record.schedule) || a.sha256.localeCompare(b.sha256));
   }
@@ -2188,6 +2190,17 @@ export function harnessImageProblem(value: unknown): string | undefined {
   if (value === 'not-recorded') return "its harness image is 'not-recorded', which is how a record from before R53 is read and is never written (A-R53-01)";
   if (!isRecord(value) || typeof value.id !== 'string') return 'it names no harness image the call ran in (A-R53-01)';
   if (!IMAGE_CONTENT_ID.test(value.id)) return `its harness image ${JSON.stringify(value.id)} is not a content ID, sha256: and 64 hex digits (A-R53-01)`;
+  return undefined;
+}
+
+/**
+ * Why `value` is not the attempt a bundle can be written with, or undefined
+ * (A-R49-03): the task's `starts` count, a whole number from 1. `not-recorded`
+ * is only ever read, for a bundle stored before R49, so writing it is refused.
+ */
+export function bundleAttemptProblem(value: unknown): string | undefined {
+  if (value === 'not-recorded') return "its attempt is 'not-recorded', which is how a bundle from before R49 is read and is never written (A-R49-03)";
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) return 'it names no attempt, the starts count of the build call it verifies (A-R49-03)';
   return undefined;
 }
 

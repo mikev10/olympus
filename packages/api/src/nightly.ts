@@ -31,7 +31,7 @@ import type { Finding, SecurityCheckSpec } from '@olympus-ai/integrity';
 import { materialize, resolveCommit } from '@olympus-ai/readiness';
 import type { EgressLog, SandboxHandle, SandboxProvider, SandboxSpec } from '@olympus-ai/sandbox';
 import {
-  isNoRunState, type IntegrityCoverage, type LearningCoverage, type NightlyEntry, type NightlyFinding, type NightlyRecord, type NightlyRefusal,
+  isNoRunState, type HistoryAnchor, type HistoryAnchorEntry, type IntegrityAnchorReading, type IntegrityCoverage, type LearningCoverage, type NightlyEntry, type NightlyFinding, type NightlyRecord, type NightlyRefusal,
   type NightlyReview, type ObservationCoverage, type RateSnapshot, type RecordDriftProblem, type SecurityCoverage, type Vault,
 } from '@olympus-ai/vault';
 import { installInput } from './install.js';
@@ -65,6 +65,12 @@ export interface NightlyOptions {
   readonly auditors?: readonly DependencyAuditor[];
   /** What seats the two reviewer jobs (R13b). Absent or null, each is refused `no-reviewer` (I5). */
   readonly seat?: NightlySeatOptions | null;
+  /**
+   * A log outside the store holding each night's integrity record, which the
+   * integrity job takes its baseline from and appends to (A-R49-02). Absent or
+   * null, the baseline rests on the store alone, and the record says so.
+   */
+  readonly anchor?: HistoryAnchor | null;
   readonly now?: () => number;
 }
 
@@ -220,7 +226,16 @@ export class NightlyJobs {
       outcome: refusedWith(part.refusals), findings: part.findings,
       integrity: part.integrity, security: part.security, review: part.review ?? null, observation: part.observation ?? null, learning: part.learning ?? null, collectedBy: 'runtime',
     };
-    return { record, sha256: await this.#options.vault.recordNightly(record) };
+    const sha256 = await this.#options.vault.recordNightly(record);
+    if (part.append !== undefined && part.append !== null) {
+      try {
+        await part.append.anchor.append({ schedule: schedule.id, date, record: sha256, previous: part.append.previous, at: new Date(this.#now()).toISOString(), collectedBy: 'runtime' });
+      } catch {
+        // Caught: the record stands and its firing is written. The record cannot say what became of its own entry, so the
+        // next night names this date `anchor-behind` (A-R49-02).
+      }
+    }
+    return { record, sha256 };
   }
 
   /** A delivery's signal, recorded in place of a candidate (R8a, D-R8a-11); the observation's hash is returned. */
@@ -232,24 +247,61 @@ export class NightlyJobs {
     const { vault } = this.#options;
     const findings: NightlyFinding[] = [];
     const refusals: NightlyRefusal[] = [];
-    let prior: NightlyEntry | undefined;
+
+    // The anchor first, before anything is compared: where the host names one, what the last night was is its word, never the store's (A-R49-02).
+    const anchor = this.#options.anchor ?? null;
+    let reading: IntegrityAnchorReading = 'not-named';
+    let entry: HistoryAnchorEntry | null = null;
+    if (anchor !== null) {
+      try {
+        entry = await anchor.latest(schedule.id);
+        reading = entry === null ? 'no-entry' : { date: entry.date, record: entry.record };
+      } catch (error) {
+        reading = 'unreadable';
+        refusals.push({ part: 'anchor', cause: 'anchor-unreadable', detail: `the history anchor could not be read, so nothing is compared against a baseline and nothing is appended: ${describe(error)}` });
+      }
+    }
+
+    let held: NightlyEntry[] | null = null;
     try {
-      prior = [...(await vault.readNightly())]
-        .filter((e) => e.record.schedule === schedule.id && e.record.integrity !== null && e.record.date < date)
-        .at(-1);
+      held = [...(await vault.readNightly())].filter((e) => e.record.schedule === schedule.id && e.record.integrity !== null);
     } catch (error) {
       refusals.push({ part: 'store', cause: 'store-unreadable', detail: `the nightly records could not be read: ${describe(error)}` });
     }
     // Each earlier firing names the record its job wrote. A baseline no firing names was not written by this job (codex-4, gemini-2).
     const named = new Map<string, string>();
-    for (const entry of await vault.readTriggerDecisions()) {
-      const { source, key, outcome } = entry.decision;
+    for (const decided of await vault.readTriggerDecisions()) {
+      const { source, key, outcome } = decided.decision;
       if (source === `schedule:${schedule.id}` && outcome.kind === 'job') named.set(key, outcome.nightly);
     }
-    if (prior !== undefined && named.get(prior.record.date) !== prior.sha256) {
-      findings.push(drift(null, `nightly/${prior.sha256}.json`, 'changed-since-snapshot', named.get(prior.record.date) ?? 'unnamed', prior.sha256));
-      refusals.push({ part: 'store', cause: 'baseline-unrecorded', detail: `the record for ${prior.record.date} is not the one that night's firing names, so nothing is compared against it` });
-      prior = undefined;
+
+    let prior: NightlyEntry | undefined;
+    if (entry !== null) {
+      // The entry's record is the baseline and no other: held under its name, as this schedule's integrity record for its date.
+      const anchored = entry;
+      prior = held?.find((e) => e.sha256 === anchored.record && e.record.date === anchored.date);
+      if (held !== null && prior === undefined) {
+        findings.push(drift(null, `nightly/${anchored.record}.json`, 'missing', anchored.record, `missing (named by the history anchor for ${anchored.date})`));
+        refusals.push({ part: 'anchor', cause: 'anchor-mismatch', detail: `the history anchor names ${anchored.record} as the record for ${anchored.date}, and the store does not hold it as that night's, so nothing is compared` });
+      }
+      // R13a's check stays, as a finding: it no longer decides the baseline where the anchor does.
+      if (prior !== undefined && named.get(anchored.date) !== anchored.record) {
+        findings.push(drift(null, `nightly/${anchored.record}.json`, 'changed-since-snapshot', named.get(anchored.date) ?? 'unnamed', anchored.record));
+      }
+      // A record the anchor never took is no baseline. The comparison is still made, against the anchored one.
+      const ahead = [...new Set((held ?? []).filter((e) => e.record.date > anchored.date && e.record.date < date).map((e) => e.record.date))];
+      for (const day of ahead) {
+        refusals.push({ part: 'anchor', cause: 'anchor-behind', detail: `the store holds an integrity record for ${day}, after the history anchor's last entry for ${anchored.date}, which the anchor never took, so it is no baseline` });
+      }
+    } else {
+      prior = held?.filter((e) => e.record.date < date).at(-1);
+      if (prior !== undefined && named.get(prior.record.date) !== prior.sha256) {
+        findings.push(drift(null, `nightly/${prior.sha256}.json`, 'changed-since-snapshot', named.get(prior.record.date) ?? 'unnamed', prior.sha256));
+        refusals.push({ part: 'store', cause: 'baseline-unrecorded', detail: `the record for ${prior.record.date} is not the one that night's firing names, so nothing is compared against it` });
+        prior = undefined;
+      }
+      // An anchor that could not be read leaves no baseline to trust: nothing is compared.
+      if (reading === 'unreadable') prior = undefined;
     }
 
     // Re-hash: the store names every object, and each content-addressed one is checked against its name.
@@ -363,9 +415,12 @@ export class NightlyJobs {
     }
 
     const integrity: IntegrityCoverage = {
-      objects, hashes, comparedWith: prior === undefined ? 'none' : { record: prior.sha256 }, rates,
+      objects, hashes, comparedWith: prior === undefined ? 'none' : { record: prior.sha256 }, rates, anchor: reading,
     };
-    return { findings, refusals, integrity, security: null };
+    // Tonight's record is appended once written, naming as its previous the record the anchor named when it was read.
+    // An anchor that could not be read takes nothing: an entry added to a log that could not be read may fork it.
+    const append = anchor === null || reading === 'unreadable' ? null : { anchor, previous: entry?.record ?? null };
+    return { findings, refusals, integrity, security: null, append };
   }
 
   async #security(policy: Policy, schedule: TriggerSchedule, date: string, intake: Intake): Promise<Part> {
@@ -542,4 +597,6 @@ interface Part {
   readonly review?: NightlyReview;
   readonly observation?: ObservationCoverage;
   readonly learning?: LearningCoverage;
+  /** The integrity job's: the anchor tonight's record is appended to, and the record its entry names as previous; null appends nothing. */
+  readonly append?: { readonly anchor: HistoryAnchor; readonly previous: string | null } | null;
 }

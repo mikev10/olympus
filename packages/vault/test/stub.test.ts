@@ -40,6 +40,7 @@ function bundle(): EvidenceBundle {
     collectedBy: 'runtime',
     driverProvenanceId: 'stub-driver@1.0.0',
     harnessImage: { id: `sha256:${'e'.repeat(64)}` },
+    attempt: 1,
     contractVersion: '1.0.0',
   };
 }
