@@ -164,7 +164,7 @@ node scripts/unit-status.ts
 | <!-- R48 --> | | | | |
 | R49 | The store authenticates its own history | M3 | R13a, R41 | **open** |
 | <!-- R49 --> | | | | |
-| R50 | A runner the change cannot reach | M3 | R15, R29 | **open** |
+| R50 | A runner the change cannot reach | M3 | R15, R29 | done |
 | <!-- R50 --> | | | | |
 | R51 | Adapter sets after Python | M3 | R29, R47 | done |
 | <!-- R51 --> | | | | |

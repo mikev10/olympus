@@ -3475,7 +3475,8 @@ started and its entry had no done-when and declared no gate path.
   gate as in the scan, so code the suite loads can forge it (#160's third
   point). That is not closed here. It is recorded as a limit of readiness
   on every stack, owned with the gate's by the pending
-  `I3.runner-process-loads-only-base-code` (#42).
+  `I3.verdict-is-written-where-the-change-runs` (#216), which R50 left
+  in place of `I3.runner-process-loads-only-base-code` (#42).
 - The runtime's install runs no lifecycle script, and every step of a scan
   but the install runs with no network, as every check of the line does. So
   a repository that generates code in `postinstall`, or fetches at build,
@@ -5614,7 +5615,7 @@ carries `Gate-Change: acknowledged`.
 **Out of scope:** workspaces in other package managers; a change that adds
 a workspace package, which stays refused; registry code that loads a member
 by a name it never declares, which `I3.runner-process-loads-only-base-code`
-owns.
+owned, and since R50 `I3.verdict-is-written-where-the-change-runs` does.
 
 **Why M2, and before the publish:** the publish says workspaces install,
 and the first repository anyone will try it against is this one. It is
