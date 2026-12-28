@@ -166,10 +166,12 @@ async function unreadableNight(rig: Rig, spoil: () => Promise<void>): Promise<{ 
 const UNREADABLE_ANCHOR_IS_REFUSED = runtime({
   id: 'I5.nightly-unreadable-anchor-is-refused',
   title:
-    "an anchor whose file is gone, one with a line that is not an entry, and one whose chain of previous records is broken each refuse the night as `anchor-unreadable`: nothing is compared and nothing is appended, and the missing file is not created",
+    "an anchor whose file is gone, one whose last line was cut short of its newline, one with a line that is not an entry, and one whose chain of previous records is broken each refuse the night as `anchor-unreadable`: nothing is compared and nothing is appended, and the missing file is not created",
   run: async () => {
     const cases: Array<{ name: string; spoil: (rig: Rig) => Promise<void> }> = [
       { name: 'gone', spoil: (rig) => rm(rig.anchor) },
+      // An append cut short: the last line holds a whole entry and lacks the newline that ends it.
+      { name: 'torn', spoil: async (rig) => writeFile(rig.anchor, String(await anchorBytes(rig.anchor)).replace(/\n$/u, '')) },
       { name: 'not-an-entry', spoil: async (rig) => writeFile(rig.anchor, `${String(await anchorBytes(rig.anchor))}{"schedule":"integrity","note":"not an entry"}\n`) },
       {
         name: 'broken-chain',
@@ -260,6 +262,10 @@ const RECORD_SAYS_WHAT_ITS_BASELINE_RESTED_ON = runtime({
       await rig.intake.fire(rig.policy, INTEGRITY, '2026-11-02');
       const record = await recordOn(rig.vault, INTEGRITY.id, '2026-11-02');
       if (record.integrity?.anchor !== 'not-named') throw new Error(`I5: a host with no anchor recorded ${JSON.stringify(record.integrity?.anchor)}`);
+      // As written, not as read: the Vault reads a record without the field as `not-named`, so the bytes are checked too.
+      const { sha256 } = await entryOn(rig, '2026-11-02');
+      const written = JSON.parse(await readFile(join(rig.store, 'nightly', `${sha256}.json`), 'utf8')) as { integrity?: { anchor?: unknown } };
+      if (written.integrity?.anchor !== 'not-named') throw new Error(`I5: a host with no anchor wrote ${JSON.stringify(written.integrity?.anchor)}`);
       // A record as R13a wrote it, before the field: read as resting on the store alone.
       const { anchor: _anchor, ...older } = record.integrity;
       await rig.vault.recordNightly({ ...record, date: '2026-10-30', integrity: older } as unknown as NightlyRecord);
