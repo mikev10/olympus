@@ -104,8 +104,11 @@ can append to and not rewrite, or under an append-only attribute
 holds the host and whatever protects the file can rewrite both. The runtime
 never creates, truncates, rewrites or removes the file: make it yourself,
 empty, before the host starts. The host refuses to start where the file does
-not exist, or where it is inside the store, the trees or the repository, or
-holds one of them, and no sandbox can mount it or a directory that holds it.
+not exist, or is not a file, or where it is inside the store, the trees or
+the repository, or holds one of them, whether by the path you give or by the
+file that path resolves to. It opens the file the path resolved to at
+start-up, so a link changed later does not move it, and no sandbox can mount
+it or a directory that holds it.
 An anchor belongs to one store: give each store its own file.
 
 The anchor covers the store's history. A dependency audit's report is still

@@ -7,7 +7,7 @@
  * and the filesystem Vault, through the rig R13a's entries use.
  */
 import { createHash } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { VaultRef } from '@olympus-ai/core';
@@ -282,17 +282,21 @@ const RECORD_SAYS_WHAT_ITS_BASELINE_RESTED_ON = runtime({
 const HOST_REFUSES_AN_ANCHOR_INSIDE_WHAT_IT_GUARDS = runtime({
   id: 'I5.host-refuses-an-anchor-inside-what-it-guards',
   title:
-    "start-up refuses an anchor path inside the store, the trees or the repository, one that holds the store, and a named file that does not exist, each named in the one list with the other problems; an anchor outside all three is not named",
+    "start-up refuses an anchor path inside the store, the trees or the repository, one that holds the store, one named through a link inside the store, a directory, and a named file that does not exist, each named in the one list with the other problems; an anchor outside all three is not named, and a sound start keeps it by the file its name resolves to",
   run: async () => {
     const { checkStartup } = await import('@olympus-ai/api');
     const base = await mkdtemp(join(tmpdir(), 'r49-host-'));
     try {
       const at = (...parts: string[]): string => join(base, ...parts);
-      for (const dir of ['state/store', 'trees', 'repo', 'outside']) await mkdir(at(dir), { recursive: true });
-      for (const file of ['state/store/anchor.jsonl', 'trees/anchor.jsonl', 'repo/anchor.jsonl', 'outside/anchor.jsonl']) await writeFile(at(file), '');
+      for (const dir of ['state/store', 'trees', 'repo', 'outside', 'kept']) await mkdir(at(dir), { recursive: true });
+      for (const file of ['state/store/anchor.jsonl', 'trees/anchor.jsonl', 'repo/anchor.jsonl', 'outside/anchor.jsonl', 'kept/anchor.jsonl']) await writeFile(at(file), '');
+      // A link inside the store to a directory outside it, and one outside everything to the same kind of place. A
+      // junction on Windows, which needs no privilege; a directory link elsewhere.
+      await symlink(at('kept'), at('state', 'store', 'out'), 'junction');
+      await symlink(at('kept'), at('outside', 'via'), 'junction');
       // Every other variable is set and sound, save the API token, which is too short: its problem is listed beside the anchor's.
-      const env = (anchor: string): Record<string, string> => ({
-        FACTORY_API_TOKEN: 'short', FACTORY_LISTEN_PORT: '7300', FACTORY_POLICY_FILE: at('policy.yaml'), FACTORY_ROLES_DIR: at('roles'),
+      const env = (anchor: string, token = 'short'): Record<string, string> => ({
+        FACTORY_API_TOKEN: token, FACTORY_LISTEN_PORT: '7300', FACTORY_POLICY_FILE: at('policy.yaml'), FACTORY_ROLES_DIR: at('roles'),
         FACTORY_VAULT_STORE: at('state', 'store'), FACTORY_REPOSITORY: at('repo'), FACTORY_TREES: at('trees'), ANTHROPIC_API_KEY: 'k',
         FACTORY_GIT_REPOSITORY: 'o/r', FACTORY_GIT_BASE_BRANCH: 'main', FACTORY_GIT_TOKEN: 't', FACTORY_CONTAINER_UID: '1000', FACTORY_CONTAINER_GID: '1000',
         FACTORY_HISTORY_ANCHOR: anchor,
@@ -309,6 +313,8 @@ const HOST_REFUSES_AN_ANCHOR_INSIDE_WHAT_IT_GUARDS = runtime({
         { path: at('repo', 'anchor.jsonl'), says: 'inside FACTORY_REPOSITORY' },
         { path: at('state'), says: 'holds FACTORY_VAULT_STORE' },
         { path: at('outside', 'never-made.jsonl'), says: 'does not exist' },
+        { path: at('state', 'store', 'out', 'anchor.jsonl'), says: 'inside FACTORY_VAULT_STORE' },
+        { path: at('outside'), says: 'is not a file' },
       ];
       for (const { path, says } of cases) {
         const named = await problemsFor(path);
@@ -317,6 +323,10 @@ const HOST_REFUSES_AN_ANCHOR_INSIDE_WHAT_IT_GUARDS = runtime({
       if (await anchorBytes(at('outside', 'never-made.jsonl')) !== null) throw new Error('I5: start-up created the anchor it found missing');
       const outside = await problemsFor(at('outside', 'anchor.jsonl'));
       if (outside.length > 0) throw new Error(`I5 control: an anchor outside all three was refused: ${JSON.stringify(outside)}`);
+      // A sound start names the anchor by the file its name resolved to, so a link replaced later cannot move it.
+      const started = await checkStartup(env(at('outside', 'via', 'anchor.jsonl'), 'a'.repeat(40)), undefined, { uids: true }, () => Promise.resolve(null));
+      if (!started.ok) throw new Error(`I5 control: a sound host was refused: ${JSON.stringify(started.problems)}`);
+      if (started.settings.historyAnchor !== await realpath(at('kept', 'anchor.jsonl'))) throw new Error(`I5: start-up kept the anchor by its name, ${String(started.settings.historyAnchor)}, not the file it resolves to`);
     } finally {
       await rm(base, { recursive: true, force: true });
     }

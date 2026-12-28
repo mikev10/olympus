@@ -308,7 +308,17 @@ export async function checkStartup(
     }
   }
   if (!read.ok || problems.length > 0) return { ok: false, problems };
-  return { ok: true, settings: read.settings, endpoint, notices };
+  // The anchor is opened, and kept from every mount, by the file it resolved to when it was checked, never through
+  // the name again: a link replaced after start-up cannot move it (R49).
+  let historyAnchor = read.settings.historyAnchor;
+  if (historyAnchor !== null) {
+    try {
+      historyAnchor = await realpath(historyAnchor);
+    } catch (error) {
+      return { ok: false, problems: [`FACTORY_HISTORY_ANCHOR (${historyAnchor}) could not be resolved: ${error instanceof Error ? error.message : String(error)}`] };
+    }
+  }
+  return { ok: true, settings: { ...read.settings, historyAnchor }, endpoint, notices };
 }
 
 /**
@@ -364,11 +374,14 @@ export async function anchorProblems(paths: AnchorPaths): Promise<string[]> {
     problems.push(`FACTORY_HISTORY_ANCHOR (${paths.anchor}) does not exist: the operator makes the file, empty, and the runtime never creates one`);
     anchor = resolve(paths.anchor);
   }
+  // The path as named is checked too, beside the file it resolves to: a link inside the store that points out is
+  // still a name the store's writer can replace, so neither the name nor its target may be inside what it guards.
+  const named = resolve(paths.anchor);
   for (const [name, path] of [['FACTORY_VAULT_STORE', paths.store], ['FACTORY_TREES', paths.trees], ['FACTORY_REPOSITORY', paths.repository]] as const) {
     if (path === '') continue;
-    const guarded = await canonical(path);
-    if (within(anchor, guarded)) problems.push(`FACTORY_HISTORY_ANCHOR (${paths.anchor}) is inside ${name} (${path}): the anchor is kept where what it guards cannot reach`);
-    else if (within(guarded, anchor)) problems.push(`FACTORY_HISTORY_ANCHOR (${paths.anchor}) holds ${name} (${path}): the anchor is kept where what it guards cannot reach`);
+    const guarded = [await canonical(path), resolve(path)];
+    if ([anchor, named].some((a) => guarded.some((g) => within(a, g)))) problems.push(`FACTORY_HISTORY_ANCHOR (${paths.anchor}) is inside ${name} (${path}): the anchor is kept where what it guards cannot reach`);
+    else if ([anchor, named].some((a) => guarded.some((g) => within(g, a)))) problems.push(`FACTORY_HISTORY_ANCHOR (${paths.anchor}) holds ${name} (${path}): the anchor is kept where what it guards cannot reach`);
   }
   return problems;
 }
