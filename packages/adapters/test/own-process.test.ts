@@ -20,7 +20,7 @@ function npmLock(packages: Readonly<Record<string, Readonly<Record<string, unkno
   return JSON.stringify({ lockfileVersion: 3, packages: { '': { name: 'p' }, ...packages } });
 }
 
-function read(installer: Parameters<typeof lockedPackages>[0], text: string): LockedPackage[] {
+function read(installer: Parameters<typeof lockedPackages>[0], text: string): readonly LockedPackage[] {
   const result = lockedPackages(installer, text);
   if (!result.ok) throw new Error(result.reason);
   return result.packages;

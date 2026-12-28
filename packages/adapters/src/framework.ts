@@ -102,9 +102,16 @@ export class VitestAdapter extends ExpectFrameworkAdapter {
     this.stack = `vitest@${String(major)}`;
   }
 
-  /** `run`, never watch. A file is a filter to vitest, so `selectSuites` says what it selects. */
+  /**
+   * `run`, never watch. A file is a filter to vitest, so `selectSuites` says
+   * what it selects. The configuration is loaded by vite's module runner,
+   * in memory: vite's default loader writes the bundled configuration under
+   * `node_modules/.vite-temp`, which a check's read-only tree refuses, and
+   * the run then never starts (R50, run in the pinned image). Both majors
+   * take the flag (vitest 3.2.4 and 4.1.11 `cac` options).
+   */
   invocation(tests: readonly string[] | null): readonly [string, ...string[]] {
-    return ['node', this.runner, 'run', ...(tests ?? []).map(asArgument)];
+    return ['node', this.runner, 'run', '--configLoader', 'runner', ...(tests ?? []).map(asArgument)];
   }
 
   selectSuites(dir: string, tests: readonly string[]): Promise<string[]> {
