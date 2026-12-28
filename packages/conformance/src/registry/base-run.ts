@@ -47,7 +47,8 @@ export const STAND_IN_VITEST = [
   "import { resolve } from 'node:path';",
   "import { pathToFileURL } from 'node:url';",
   "const args = process.argv.slice(process.argv.indexOf('run') + 1);",
-  "const files = args.filter((arg) => !arg.startsWith('--'));",
+  // `--configLoader runner` is an option and its value, never a file (R50).
+  "const files = args.filter((arg, i) => !arg.startsWith('--') && args[i - 1] !== '--configLoader');",
   "const flag = '--outputFile.json=';",
   'const out = args.find((arg) => arg.startsWith(flag))?.slice(flag.length);',
   'if (files.length === 0) process.exit(1);',
