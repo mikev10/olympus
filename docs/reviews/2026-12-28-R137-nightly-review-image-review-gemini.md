@@ -1,3 +1,19 @@
+# External review of R137, gemini, 2026-12-28
+
+Gemini's review of R137, which gives a nightly review seat's record the image its sandbox was started from, and of the tooling that rode in the range (`scripts/paid-run.ts`, four skills, one `CLAUDE.md` line). The triage of both reviews is `2026-12-28-R137-nightly-review-image-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI (agy 1.6.4), signed in to the maintainer's subscription, ran `gemini-4-neon-medium` as an agent with no tools and every action denied. It ran in a scratch home that was empty and a scratch work folder holding only the agent definition; the pre-run listing is the manifest's `cleanRoom`. `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, not a name Google's API service reported. 53,614 input tokens against a floor of 35,501; all four bundle markers echoed. Nothing was billed.
+- **Cross-family agreement:** gemini-1 and gemini-4 (the paid-run hold's rerun and release races) match codex-1 and codex-2; gemini-2 matches codex-4 and adds a case of its own; gemini-3 matches part of codex-6. gemini-5, gemini-6 and gemini-7 were raised by gemini alone.
+- **Date:** 2026-12-28
+- **Bundle:** `2026-12-28-R137-nightly-review-image-review-bundle.txt`, SHA-256 `a450ef7e90c6032fc0a4ac8beaabc660482e64de4be036c0adeb5ec6fd28b2d2`, base `8351aeed` (`reviewed/R134`), head `6b0d809a` (R137's branch with the unit marked done). It held 17 sections: R137's code and registry entries, its changeset, and the tooling and amendment changes merged since R134 (#537, #538). `docs/decisions/` and `docs/plan/` were left out and named in its header. Prompt: `2026-12-28-R137-nightly-review-image-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had none and made no lookups. This is a self-report and cannot be checked independently.
+- **Coverage, and any gap:** items 1, 2, 3 and 5 are answered through the findings, item 4 (language escape hatches) in gemini-6, item 6 under "Mechanisms Assessed as Sound", and item 7 under "Assessment of the Framing".
+- **Citations:** line numbers are positions in the bundle's files, and are treated as hints, not as located lines in the repository. The reply's links carry paths inside the reviewer's scratch folder, inserted by its tool, and are left as written.
+
+---
+
 reviewed/R134
 6b0d809a
 scripts/test/paid-run.test.ts
