@@ -108,7 +108,9 @@ describe('the host takes the nightly baseline from its history anchor (R49)', ()
     const create = vi.spyOn(LocalDockerProvider, 'create').mockRejectedValue(stopped);
     await expect(composeHost({
       store: join(side, 'store'), repository: join(side, 'repository'), trees: join(side, 'trees'), modelKey: 'never-sent',
-      git: { repository: 'o/r', baseBranch: 'main', token: 't' }, historyAnchor: anchor, containerUser: { uid: 1000, gid: 1000 },
+      git: { repository: 'o/r', baseBranch: 'main', token: 't' }, historyAnchor: anchor,
+      // A host with uids runs sandboxes as its own user; one without must be told, as `init` tells it.
+      ...(typeof process.getuid === 'function' ? {} : { containerUser: { uid: 1000, gid: 1000 } }),
     })).rejects.toBe(stopped);
     expect(create).toHaveBeenCalledTimes(1);
     expect(create.mock.calls[0]?.[0].vaultPaths).toContain(anchor);
