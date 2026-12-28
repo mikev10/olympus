@@ -27,6 +27,7 @@ export {
   BEHAVIORAL_KINDS,
   buildAdapterSet,
   missingControls,
+  SUITE_VERDICT_REASON,
   StackAdapterSet,
   type AdapterSetOptions,
   type Control,

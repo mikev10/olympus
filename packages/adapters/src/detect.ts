@@ -36,7 +36,17 @@ import { majorOf } from './versions.js';
 /** Every kind `BehavioralAdapter.kind` admits. A set missing one names it. */
 export const BEHAVIORAL_KINDS: ReadonlyArray<BehavioralAdapter['kind']> = ['cli', 'http', 'browser'];
 
-export type Control = 'test' | 'coverage' | 'mutation' | 'manifest' | 'static-analysis' | 'property' | `behavioral:${BehavioralAdapter['kind']}`;
+export type Control = 'test' | 'coverage' | 'mutation' | 'manifest' | 'static-analysis' | 'property' | 'suite-verdict' | `behavioral:${BehavioralAdapter['kind']}`;
+
+/**
+ * Why every set lacks `suite-verdict` (A-R50-01): the runner's report that
+ * judges a suite check is written by the process the change's code runs in,
+ * the worker in vitest and jest and the one process in pytest and go test,
+ * so a change can write a well-formed report and end that process. No set
+ * stops naming it until a unit shows the verdict is out of the change's
+ * reach (#216).
+ */
+export const SUITE_VERDICT_REASON = "a suite check's verdict is the runner's report, which the process the change's code runs in writes";
 
 export interface AdapterSetOptions {
   /** The provider behavioral scenarios run through, or null to build a set with no behavioral adapter. HTTP needs one with a probe, and browser one with a browse. */
@@ -56,6 +66,8 @@ export function missingControls(set: AdapterSet): Control[] {
   if (set.test === null) missing.push('test');
   if (set.coverage === null) missing.push('coverage');
   if (set.mutation === null) missing.push('mutation');
+  // No slot holds it: no set has a verdict the change cannot write, whatever it carries (I5).
+  missing.push('suite-verdict');
   if (set.manifest === null) missing.push('manifest');
   if (set.staticAnalysis === null) missing.push('static-analysis');
   const kinds = new Set(set.behavioral.map((b) => b.kind));
@@ -293,6 +305,7 @@ export async function buildAdapterSet(root: string, options: AdapterSetOptions):
   else coverage = stack === 'python' ? new CoveragePyAdapter({ ...options.coverage, tests: test }) : new IstanbulCoverageAdapter({ ...options.coverage, tests: test });
 
   reasons.set('mutation', 'mutation testing is M3');
+  reasons.set('suite-verdict', SUITE_VERDICT_REASON);
   const behavioral: BehavioralAdapter[] = [];
   if (options.provider === null) reasons.set('behavioral:cli', 'no sandbox provider was given to run CLI scenarios through');
   else behavioral.push(new CliBehavioralAdapter(options.provider));

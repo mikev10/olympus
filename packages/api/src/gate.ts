@@ -31,7 +31,29 @@ export function requiredShortfall(check: CheckSpec, result: CheckResult | undefi
   if (unknown || (counted !== null && required !== undefined && counted < required)) {
     return { checkId: check.id, exitCode: result.exitCode, cause: 'suite-count' };
   }
+  // An exit of 0, or an expectation met, with nothing run leaves no report: a suite check passes on what its
+  // runner reported of each suite it was made to run, never on how its process ended (A-R50-02, I2, I5).
+  if (SUITE_KINDS.has(check.kind) && !reportedPassing(check, result)) {
+    return { checkId: check.id, exitCode: result.exitCode, cause: 'not-reported' };
+  }
   return undefined;
+}
+
+/**
+ * Whether the runner's report shows every suite the check was made to run
+ * as passed, and nothing else (A-R50-02): each test an acceptance or a
+ * property check names, in its order, or for a unit check at least one
+ * suite and exactly as many as the adapter enumerated in the tree it ran
+ * over. A report that could not be read is none.
+ */
+export function reportedPassing(check: CheckSpec, result: CheckResult): boolean {
+  const tests = result.tests;
+  if (tests === null || tests.length === 0) return false;
+  if (!tests.every((t) => t.outcome === 'passed')) return false;
+  if (check.kind === 'acceptance' || check.kind === 'property') {
+    return tests.length === check.tests.length && tests.every((t, i) => t.path === check.tests[i]);
+  }
+  return new Set(tests.map((t) => t.path)).size === tests.length && tests.length === result.suiteCount;
 }
 
 /** The kinds whose result is a suite run, and so the ones a suite count is recorded for and required of. */

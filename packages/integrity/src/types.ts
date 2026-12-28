@@ -285,13 +285,15 @@ export interface CheckResult {
    */
   property: PropertyEvidence | null;
   /**
-   * An acceptance check's named tests, each with what the runner reported
-   * of it, in the check's order (A-R60-01). Read by the runtime from the
-   * runner's own report, never from what the check printed, which the test
-   * writes (I2). `null` for every other kind, and for an acceptance check
-   * whose report could not be read or named a file the check did not: a
-   * report the runtime cannot read never shows that a test failed (I5).
-   * Required, so omission is not representable.
+   * A suite check's suites, each with what the runner reported of it, in
+   * the check's order: an acceptance or a property check's named tests
+   * (A-R60-01), and a unit check's suites as the adapter enumerates them
+   * in the tree (A-R50-02). Read by the runtime from the runner's own
+   * report, never from what the check printed, which the test writes (I2).
+   * `null` for every other kind, and for a suite check whose report could
+   * not be read or named a file the check did not run: a report the
+   * runtime cannot read never shows that a test failed, or that one passed
+   * (I5). Required, so omission is not representable.
    */
   tests: readonly TestOutcome[] | null;
   durationMs: number;

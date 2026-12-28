@@ -115,30 +115,44 @@ export function commandOf(check: CheckSpec, runner: TestFrameworkAdapter | null)
 }
 
 /**
- * Runs a check's command in its sandbox. An acceptance check runs with its
+ * Runs a check's command in its sandbox. A suite check runs with its
  * runner's own report written to a file the runtime names, in the sandbox's
- * temporary directory, and read back by a second command: each named test's
- * outcome is the runner's, never what the test printed (A-R60-01, I2). A
- * runner with no reporter, a directory that could not be found, and a
- * report that could not be read each leave `tests` null, which a caller
- * that needs an outcome refuses on (I5). The exit code and the output are
- * the runner's either way. `tree` is the host's copy of the tree the check
- * runs over, which a reporter reads the named tests from (R51).
+ * temporary directory, and read back by a second command: each suite's
+ * outcome is the runner's, never what the test printed (A-R60-01, I2). The
+ * suites are the tests an acceptance or a property check names, and for a
+ * unit check every suite the adapter enumerates in `tree`, which the runner
+ * runs by its own configuration and the report must hold exactly
+ * (A-R50-02). A runner with no reporter, suites that could not be
+ * enumerated, a directory that could not be found, and a report that could
+ * not be read each leave `tests` null, which the gate refuses (I5). The
+ * exit code and the output are the runner's either way. `tree` is the
+ * host's copy of the tree the check runs over, which a reporter reads the
+ * named tests from (R51).
  */
 export async function execCheck(
   sandbox: Pick<SandboxProvider, 'exec'>, handle: SandboxHandle, check: CheckSpec, runner: TestFrameworkAdapter | null, given: ExecOptions | undefined, tree: string,
 ): Promise<{ exec: ExecResult; tests: TestOutcome[] | null }> {
   const options = suiteOptions(check, runner, given);
-  const reporter = check.kind === 'acceptance' && runner !== null ? testReporter(runner) : null;
-  if (check.kind !== 'acceptance' || reporter === null) return { exec: await sandbox.exec(handle, [...commandOf(check, runner)], options), tests: null };
+  const reporter = isSuiteCheck(check) && runner !== null ? testReporter(runner) : null;
+  const suites = reporter === null || runner === null || !isSuiteCheck(check) ? null : check.kind === 'unit' ? await enumerated(runner, tree) : check.tests;
+  if (!isSuiteCheck(check) || reporter === null || suites === null) return { exec: await sandbox.exec(handle, [...commandOf(check, runner)], options), tests: null };
   const found = await sandbox.exec(handle, [...reporter.temporaryDirectory]);
   const directory = found.exitCode === 0 ? found.stdout.trim() : '';
   if (directory === '') return { exec: await sandbox.exec(handle, [...commandOf(check, runner)], options), tests: null };
   // A name no test can know before it starts, so a file left there earlier is never read as this run's report.
   const report = `${directory.replace(/[\\/]+$/u, '')}/${reporter.reportName(randomBytes(16).toString('hex'))}`;
-  const exec = await sandbox.exec(handle, [...reporter.invocation(check.tests, report)], options);
+  const exec = await sandbox.exec(handle, [...reporter.invocation(check.kind === 'unit' ? null : check.tests, report, suites)], options);
   const read = await sandbox.exec(handle, [...reporter.read(report)]);
-  return { exec, tests: read.exitCode === 0 ? await reporter.outcomes(read.stdout, check.tests, tree) : null };
+  return { exec, tests: read.exitCode === 0 ? await reporter.outcomes(read.stdout, suites, tree) : null };
+}
+
+/** Every suite `runner` runs in `tree`, tree-relative and sorted, or null where they cannot be enumerated (I5). */
+async function enumerated(runner: TestFrameworkAdapter, tree: string): Promise<string[] | null> {
+  try {
+    return (await runner.enumerateSuites(tree)).map((abs) => relative(tree, abs).replaceAll('\\', '/')).sort();
+  } catch {
+    return null;
+  }
 }
 
 /**
