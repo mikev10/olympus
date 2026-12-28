@@ -123,6 +123,10 @@ describe('a generic secret under any key name (R118)', () => {
     expect(gitleaksWithOwnRules('[[rules]]\nid = "a"\n[[RULES]]\nid = "b"\n')).toBeUndefined();
     expect(gitleaksWithOwnRules('rules = "none"\n')).toBeUndefined();
     expect(gitleaksWithOwnRules(`[[rules]]\nID = "${GENERIC_SECRET_RULE.id}"\n`)).toBeUndefined();
+    // Tables nested this deep are read and cannot be written out again (R118 review, gemini-9): refused where rules are admitted, never thrown by a scan.
+    const deep = `${SECRET_SCANNER.defaultConfig ?? ''}[${Array.from({ length: 1000 }, () => 'a').join('.')}]\n`;
+    expect(gitleaksWithOwnRules(deep)).toBeUndefined();
+    expect(gitleaksRulesProblem(deep)).toBe("cannot be written out again with the runtime's rule generic-api-key-any-name beside them, so no scan could run them");
   });
 
   test('admission refuses a rule under the runtime\'s id, as it refuses one under a default rule\'s', () => {

@@ -281,6 +281,7 @@ export function gitleaksRulesProblem(config: string): string | null {
   }
   const allowed = [top, ...(Array.isArray(own) ? own.filter(isTable) : [])].map(allowlistProblem).find((problem) => problem !== null);
   if (allowed !== undefined) return allowed;
+  if (gitleaksWithOwnRules(config) === undefined) return `cannot be written out again with the runtime's rule ${ownId} beside them, so no scan could run them`;
   if (isTable(document.extend) && document.extend.useDefault === true) return null;
   return rules === 'some' ? 'do not extend the default set, so nothing shows they can find a secret' : 'hold no rule and do not extend the default set';
 }
@@ -289,7 +290,8 @@ export function gitleaksRulesProblem(config: string): string | null {
  * `config` with the runtime's copy of `generic-api-key` added to its rules
  * (R118), written out again, or undefined where the rule cannot be added: a
  * document that is not TOML, two keys that differ only in case, `rules` that
- * is not a list, or a rule already under the runtime's id. Undefined is a
+ * is not a list, a rule already under the runtime's id, or a document the
+ * writer refuses, as it does one nested 1,000 tables deep. Undefined is a
  * scan that does not run (I5). The rule is added to the parsed document under
  * whatever case its `rules` key has, never appended as text: beside an inline
  * `rules` list a `[[rules]]` table is not TOML, and beside `[[RULES]]` it
@@ -312,7 +314,12 @@ export function gitleaksWithOwnRules(config: string): string | undefined {
   const { id, regex, entropy, keywords, stopwords } = GENERIC_SECRET_RULE;
   // The stopwords are the default rule's allowlist's, which read the secret alone; its regexes, which read the match, are not (R113).
   document[key] = [...(rules as unknown[]), { id, regex, entropy, keywords: [...keywords], allowlist: { stopwords: [...stopwords] } }];
-  return stringifyToml(document);
+  try {
+    return stringifyToml(document);
+  } catch {
+    // Tables nested past the writer's limit are read and cannot be written.
+    return undefined;
+  }
 }
 
 /** Semgrep's rules: a `rules` list of at least one rule. Over `rules: []` Semgrep 1.95.0 exits 7 naming no rule file (run for R47). */
