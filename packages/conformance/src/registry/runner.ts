@@ -190,6 +190,12 @@ export const FRAMEWORK_PACKAGES_ARE_THE_BASES: LocalAssertion = runtime({
       ['the reporter repinned', npmEdit((p) => { p['node_modules/left-pad'] = { ...LEFT_PAD, integrity: OTHER_HASH }; }), /package-lock\.json: node_modules\/left-pad is pinned at another hash/u],
       ['nothing changed', {}, null],
     ]);
+    // So does a package the configuration module imports, a plugin loaded with it (external review, gemini-4).
+    const importing = { ...reporting, 'vitest.config.mjs': "import { defineConfig } from 'vitest/config';\nimport 'left-pad';\n\nexport default defineConfig({ test: { globalSetup: ['./tools/gs.mjs'] } });\n" };
+    await expect('npm, a package the configuration imports', importing, [
+      ['the package repinned', npmEdit((p) => { p['node_modules/left-pad'] = { ...LEFT_PAD, integrity: OTHER_HASH }; }), /package-lock\.json: node_modules\/left-pad is pinned at another hash/u],
+      ['nothing changed', {}, null],
+    ]);
 
     const pnpmLock = (vitestHash: string, viteHash: string, extra = ''): string => [
       "lockfileVersion: '9.0'",
@@ -265,7 +271,7 @@ function ownProcessTree(framework: 'vitest' | 'jest', major: number): Record<str
 export const OWN_PROCESS_FILE_IS_A_PROTECTED_PATH: LocalAssertion = runtime({
   id: 'I3.own-process-file-is-a-protected-path',
   title:
-    "a file the base's test configuration names for the framework's own process, a globalSetup file or a reporter named by path, is a protected path: a change that rewrites one has it among the protected paths touched, for vitest 3 and 4 and jest 29 and 30, and on the line the exit from integrate waits for a person; a change to product code touches nothing; a configuration that imports a module of the repository is refused before it is read, so no module it imports is ever run unprotected (R50, A-R50-01)",
+    "a file the base's test configuration names for the framework's own process, a globalSetup file or a reporter named by path, is a protected path: a change that rewrites one has it among the protected paths touched, for vitest 3 and 4 and jest 29 and 30, and on the line the exit from integrate waits for a person; a change to product code touches nothing; a configuration that imports a module of the repository, or loads one through a name the reader cannot follow, is refused before it is read, so no module it loads is ever run unprotected (R50, A-R50-01)",
   run: async () => {
     const { analyzeTamper } = await api();
     const { buildAdapterSet } = await adapters();
@@ -285,6 +291,14 @@ export const OWN_PROCESS_FILE_IS_A_PROTECTED_PATH: LocalAssertion = runtime({
       const set = await buildAdapterSet(base, { provider: null, coverage: null });
       if (set.test !== null || !(set.reasons.get('test') ?? '').includes('imports "./tools/gs.mjs" from the repository')) {
         throw new Error(`R50: a configuration importing a module of the repository gave the test adapter ${set.test?.stack ?? 'none'}, reason ${String(set.reasons.get('test'))}`);
+      }
+    });
+    // Nor one that loads a module of the repository through a loader under another name (external review, codex-2).
+    const loader = "import { createRequire } from 'node:module';\nconst load = createRequire(import.meta.url);\nload('./tools/gs.mjs');\nexport default { test: {} };\n";
+    await baseAndHead({ ...ownProcessTree('vitest', 4), 'vitest.config.mjs': loader }, {}, async (base) => {
+      const set = await buildAdapterSet(base, { provider: null, coverage: null });
+      if (set.test !== null || !(set.reasons.get('test') ?? '').includes('imports "node:module"')) {
+        throw new Error(`R50: a configuration loading a module through createRequire gave the test adapter ${set.test?.stack ?? 'none'}, reason ${String(set.reasons.get('test'))}`);
       }
     });
 

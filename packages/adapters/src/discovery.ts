@@ -96,22 +96,51 @@ async function requireManifest(root: string): Promise<PackageManifest> {
  * the config spreads, or reaching into the runner — is not in the file being
  * read. So a config that imports repository code is refused.
  *
- * An import of a package is left alone, for the reason `node_modules` is not
+ * An import of a package is not walked, for the reason `node_modules` is not
  * walked (D-P8-11): what a package contains is decided by the manifests and
  * lockfiles this package does report, and by the install the verification run
- * performs. A type-only import runs nothing.
+ * performs. It runs in the framework's own process, so its name is returned,
+ * to be held to the base's lockfile with the framework (external review,
+ * gemini-4). A type-only import runs nothing.
+ *
+ * Only a package's bare name and Node's own modules are read. Anything else
+ * names code of the tree, whatever its spelling: a path, `.` or `..`, a
+ * `file:` URL, a `#` subpath import the manifest maps to a file, and a
+ * package subpath that climbs out of the package with `..`. So is a module
+ * loaded through a name this reader cannot follow: `createRequire`, an
+ * alias of `require`, `eval`, `Function`, and the modules of Node's that load
+ * or run code by a name or text given at run time (external review, codex-2,
+ * gemini-4). Each is refused, never guessed at.
  */
-function assertImportsNoRepositoryCode(sf: ts.SourceFile, label: string): void {
+function assertImportsNoRepositoryCode(sf: ts.SourceFile, label: string): string[] {
+  const packages = new Set<string>();
+  const where = (node: ts.Node): string => `${label} line ${String(sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1)}`;
   const refuseSpecifier = (specifier: string, node: ts.Node): void => {
-    if (!/^(?:\.\.?[\\/]|[\\/]|[A-Za-z]:[\\/])/.test(specifier)) return;
-    const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
-    refuse(
-      'unsupported-feature',
-      `${label} line ${String(line + 1)} imports "${specifier}" from the repository, which runs when the framework loads this config `
-      + 'and can change what it yields; only packages and type-only imports are read',
-    );
+    // One of Node's modules by its `node:` name, or a loading one by its bare name; any other bare name is read as a package.
+    const builtin = specifier.startsWith('node:') ? specifier.slice('node:'.length) : LOADING_BUILTINS.has(specifier.split('/')[0] ?? specifier) ? specifier : null;
+    if (builtin !== null) {
+      if (LOADING_BUILTINS.has(builtin.split('/')[0] ?? builtin)) {
+        refuse('unresolvable-config', `${where(node)} imports "${specifier}", which loads or runs code by a name or text only running the config gives; what the framework's own process runs is read, never guessed`);
+      }
+      return;
+    }
+    if (!BARE_PACKAGE.test(specifier) || specifier.split('/').some((part) => part === '.' || part === '..')) {
+      refuse(
+        'unsupported-feature',
+        `${where(node)} imports "${specifier}" from the repository, which runs when the framework loads this config `
+        + 'and can change what it yields; only packages and type-only imports are read',
+      );
+    }
+    packages.add(packageOfSpecifier(specifier));
   };
   const visit = (node: ts.Node): void => {
+    if (ts.isIdentifier(node)) {
+      // A loader under another name: `createRequire(import.meta.url)('./x')`, `const load = require`, `module.require` (codex-2, gemini-4).
+      const aliased = node.text === 'require' && !(ts.isCallExpression(node.parent) && node.parent.expression === node);
+      if (LOADERS.has(node.text) || aliased) {
+        refuse('unresolvable-config', `${where(node)} uses ${node.text} other than as a call naming its module, which loads a module or runs text this reader cannot follow; what the framework's own process runs is read, never guessed`);
+      }
+    }
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword) {
       refuseSpecifier(node.moduleSpecifier.text, node);
     }
@@ -127,15 +156,22 @@ function assertImportsNoRepositoryCode(sf: ts.SourceFile, label: string): void {
       const first = node.arguments[0];
       if (first !== undefined && ts.isStringLiteral(first)) refuseSpecifier(first.text, node);
       // A specifier only running the config gives can name a module of the repository as well as a package (A-R50-01, I5).
-      else {
-        const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
-        refuse('unresolvable-config', `${label} line ${String(line + 1)} loads a module whose name only running the config gives; what the framework's own process runs is read, never guessed`);
-      }
+      else refuse('unresolvable-config', `${where(node)} loads a module whose name only running the config gives; what the framework's own process runs is read, never guessed`);
     }
     node.forEachChild(visit);
   };
   visit(sf);
+  return [...packages];
 }
+
+/** A package's bare name, with any subpath: `name`, `@scope/name`, `name/sub`. Never a path, a URL, or a `#` import. */
+const BARE_PACKAGE = /^(?:@[A-Za-z0-9][\w.~-]*\/)?[A-Za-z0-9][\w.~-]*(?:\/[^\\]*)?$/u;
+
+/** Node's modules that load or run code by a name or text given at run time. */
+const LOADING_BUILTINS: ReadonlySet<string> = new Set(['module', 'vm', 'worker_threads', 'child_process', 'cluster']);
+
+/** Names through which code loads a module, or runs text, past an import this reader sees. */
+const LOADERS: ReadonlySet<string> = new Set(['createRequire', 'getBuiltinModule', 'eval', 'Function', 'dlopen']);
 
 async function readConfigModule(path: string, known: ModuleScope['known']): Promise<ModuleScope> {
   const sf = parseModule(await readRegularFile(path, SOURCE_FILE_CAP), path);
@@ -143,6 +179,11 @@ async function readConfigModule(path: string, known: ModuleScope['known']): Prom
   if (errors.length > 0) refuse('unparseable', `${path} does not parse: ${errors.join('; ')}`);
   assertImportsNoRepositoryCode(sf, path);
   return scopeOf(sf, known);
+}
+
+/** The packages a config module imports, each of which runs in the framework's own process when it loads the config (gemini-4). */
+async function configModulePackages(path: string): Promise<string[]> {
+  return assertImportsNoRepositoryCode(parseModule(await readRegularFile(path, SOURCE_FILE_CAP), path), path);
 }
 
 // ---------------------------------------------------------------------------
@@ -603,6 +644,7 @@ export async function vitestOwnProcess(root: string): Promise<OwnProcessInputs> 
   if (discovery.configFile === null) return found.result();
   const configFile = discovery.configFile;
   const scope = await readConfigModule(join(root, configFile), vitestKnown(discovery.rules));
+  for (const name of await configModulePackages(join(root, configFile))) found.packages.add(name);
   const config = resolved(StaticSettings.of(resolved(vitestConfigObject(scope, configFile)), scope, configFile));
   const test = resolved(config.object('test'));
   if (test === undefined) return found.result();
@@ -669,6 +711,12 @@ export async function jestOwnProcess(root: string): Promise<OwnProcessInputs> {
   const rootDir = resolve(root, resolved(settings.string('rootDir')) ?? '.');
   const withRootDir = (value: string): string => value.replaceAll('<rootDir>', toPosix(rootDir));
   const found = new OwnProcess(root);
+  // A config module's imports, and a preset, which jest's own process loads from its package (gemini-4).
+  if (source !== 'defaults' && source !== 'package.json#jest' && !source.endsWith('.json')) {
+    for (const name of await configModulePackages(join(root, source))) found.packages.add(name);
+  }
+  const preset = resolved(settings.string('preset'));
+  if (preset !== undefined) found.packages.add(packageOfSpecifier(preset));
   for (const key of JEST_OWN_PROCESS) {
     const value = resolved(settings.specifier(key));
     if (value === undefined) continue;

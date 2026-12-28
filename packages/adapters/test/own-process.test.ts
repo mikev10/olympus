@@ -241,6 +241,46 @@ describe("what the framework's own process runs, read from its configuration (A-
     await expect(ownProcessInputs(root, new VitestAdapter(4))).rejects.toThrow(/imports "\.\/tools\/gs\.mjs" from the repository/u);
   });
 
+  test.each([
+    "import 'file:///workspace/tools/gs.mjs';",
+    "import '#setup';",
+    "import '.';",
+    "import '..';",
+    "import 'left-pad/../../tools/gs.mjs';",
+    "export * from './tools/gs.mjs';",
+  ])('a configuration importing code of the repository by another spelling is refused: %s (external review, codex-2, gemini-4)', async (line) => {
+    await expect(ownProcessInputs(await vitest(4, `${line}\nexport default { test: {} };\n`), new VitestAdapter(4))).rejects.toThrow(/from the repository/u);
+  });
+
+  test.each([
+    "import { createRequire } from 'node:module';\nconst load = createRequire(import.meta.url);\nload('./tools/gs.mjs');",
+    "import { createRequire } from 'module';",
+    "const load = require;\nload('./tools/gs.mjs');",
+    "module.require('./tools/gs.mjs');",
+    "eval(\"import('./tools/gs.mjs')\");",
+    "new Function('return import(\"./tools/gs.mjs\")')();",
+    "import { Worker } from 'node:worker_threads';",
+  ])('a configuration loading a module past an import this reader follows is refused: %s (external review, codex-2, gemini-4)', async (line) => {
+    await expect(ownProcessInputs(await vitest(4, `${line}\nexport default { test: {} };\n`), new VitestAdapter(4))).rejects.toThrow(/unresolvable-config/u);
+  });
+
+  test("a package the configuration imports runs in the framework's own process and is named; Node's own modules and a type-only import are not (external review, gemini-4)", async () => {
+    const root = await vitest(4, [
+      "import { defineConfig } from 'vitest/config';",
+      "import tsconfigPaths from 'vite-tsconfig-paths';",
+      "import { join } from 'node:path';",
+      "import type { UserConfig } from 'vite';",
+      'export default defineConfig({ plugins: [tsconfigPaths()], test: {} });',
+      '',
+    ].join('\n'));
+    expect(await ownProcessInputs(root, new VitestAdapter(4))).toEqual({ files: [], packages: ['vite-tsconfig-paths', 'vitest'] });
+  });
+
+  test("jest: a config module's imports and its preset's package are named (external review, gemini-4)", async () => {
+    const root = await repo({ 'package.json': pkg({ jest: '30', 'ts-jest': '29' }), 'jest.config.mjs': "import 'left-pad';\nexport default { preset: 'ts-jest' };\n" });
+    expect((await ownProcessInputs(root, new JestAdapter(30))).packages).toEqual(['left-pad', 'ts-jest']);
+  });
+
   test.each([29, 30] as const)('jest %i: globalSetup by <rootDir>, a reporter tuple, a transform and a runner by name', async (major) => {
     const root = await repo({
       'package.json': pkg({ jest: String(major) }),
