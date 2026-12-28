@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, test } from 'vitest';
 import {
-  AdapterRefusal, frameworkPackagesDiffer, JestAdapter, lockedPackages, NPM_INSTALLER, ownProcessInputs, PIP_INSTALLER, PNPM_INSTALLER, UV_INSTALLER, VitestAdapter,
+  AdapterRefusal, frameworkPackagesDiffer, isOwnProcessFile, JestAdapter, lockedPackages, NPM_INSTALLER, ownProcessInputs, PIP_INSTALLER, PNPM_INSTALLER, UV_INSTALLER, VitestAdapter,
   type LockedPackage,
 } from '../src/index.js';
 import { GO_INSTALLER } from '../src/go/install.js';
@@ -210,6 +210,17 @@ describe("what the framework's own process runs, read from its configuration (A-
   test.each([3, 4] as const)('vitest %i: globalSetup and a reporter named by path are files, a reporter by name a package, a built-in nothing', async (major) => {
     const root = await vitest(major, "export default { test: { globalSetup: ['./tools/gs.mjs'], reporters: ['default', './tools/rep.mjs', ['vitest-sonar-reporter', {}]] } };\n");
     expect(await ownProcessInputs(root, new VitestAdapter(major))).toEqual({ files: ['tools/gs.mjs', 'tools/rep.mjs'], packages: ['vitest-sonar-reporter'] });
+  });
+
+  test('a file named without its extension, or as a directory, is the file a resolver finds for it (external review, gemini-3)', async () => {
+    const named = await repo({ 'package.json': pkg({ vitest: '4' }), 'vitest.config.ts': "export default { test: { globalSetup: ['./tools/gs', 'tools/bare'] } };\n", 'tools/gs.ts': '', 'tools/bare/index.ts': '' });
+    const inputs = await ownProcessInputs(named, new VitestAdapter(4));
+    // A bare name is a package, and the file of the tree a resolver could find for it too.
+    expect(inputs).toEqual({ files: ['tools/bare', 'tools/gs'], packages: ['tools'] });
+    for (const path of ['tools/gs.ts', 'tools/gs.mjs', 'tools/gs/index.js', 'tools/bare/index.ts', 'tools/gs']) expect(isOwnProcessFile(inputs.files, path), path).toBe(true);
+    for (const path of ['tools/gs.md', 'tools/gsx.ts', 'tools/other.ts', 'product.ts']) expect(isOwnProcessFile(inputs.files, path), path).toBe(false);
+    // A file named with its extension is matched by the files a resolver would try in its place.
+    expect(isOwnProcessFile(['tools/gs.mjs'], 'tools/gs.mts')).toBe(true);
   });
 
   test('vitest 4: coverage enabled names its provider package; vitest 3: a pool named by path is a file', async () => {

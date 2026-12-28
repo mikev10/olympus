@@ -583,6 +583,26 @@ function packageOfSpecifier(specifier: string): string {
   return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0] ?? specifier;
 }
 
+/** The extensions vite's resolver and jest's try after a name, so a module named without one is any of these files. */
+const RESOLVED_EXTENSIONS: readonly string[] = ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx', '.json', '.node'];
+
+function withoutExtension(path: string): string {
+  const ext = RESOLVED_EXTENSIONS.find((e) => path.endsWith(e));
+  return ext === undefined ? path : path.slice(0, -ext.length);
+}
+
+/**
+ * Whether `path`, a file of the tree, is one a resolver could load for a
+ * file the configuration names in `files`: the name itself, the name with an
+ * extension, another extension in place of the one it was named with, or the
+ * name as a directory's `index` (external review, gemini-3). More than the
+ * framework loads may be matched; a match only escalates.
+ */
+export function isOwnProcessFile(files: readonly string[], path: string): boolean {
+  const stem = withoutExtension(path);
+  return files.some((file) => path === file || stem === file || stem === withoutExtension(file) || stem === `${file}/index` || stem === `${withoutExtension(file)}/index`);
+}
+
 /** Collects what one setting names: a file it resolves to inside the repository, or a package. */
 class OwnProcess {
   readonly files = new Set<string>();
@@ -608,7 +628,14 @@ class OwnProcess {
     this.packages.add(packageOfSpecifier(value));
     const local = resolve(base, value);
     const offset = relative(resolve(this.repository), local);
-    if (!offset.startsWith('..') && !isAbsolute(offset) && (await exists(local))) this.files.add(this.relative(local));
+    if (offset.startsWith('..') || isAbsolute(offset)) return;
+    // As written, with an extension, or as a directory's index: whichever a resolver finds (external review, gemini-3).
+    for (const candidate of [local, ...RESOLVED_EXTENSIONS.flatMap((ext) => [`${local}${ext}`, join(local, `index${ext}`)])]) {
+      if (await exists(candidate)) {
+        this.files.add(this.relative(local));
+        return;
+      }
+    }
   }
 
   async addAll(values: readonly string[] | undefined, base: string, label: string, builtins?: ReadonlySet<string>): Promise<void> {

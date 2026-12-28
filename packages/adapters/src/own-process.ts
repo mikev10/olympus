@@ -12,7 +12,7 @@ import { frameworkDifference, frameworkSet, type FrameworkSetRule } from './lock
 import { PytestAdapter } from './python/framework.js';
 import type { DependencyInstaller, LockedPackage, TestFrameworkAdapter } from './types.js';
 
-export type { OwnProcessInputs } from './discovery.js';
+export { isOwnProcessFile, type OwnProcessInputs } from './discovery.js';
 
 /**
  * What `adapter`'s own process runs that the configuration in `root` names.

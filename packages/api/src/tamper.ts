@@ -15,7 +15,7 @@
 import { lstat, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import picomatch from 'picomatch';
-import { buildAdapterSet, coverageFraction, diffTrees, isAgentFile, isDependencyTree, markersIn, ownProcessInputs, VCS_DIRECTORIES, type Assertion, type TestFrameworkAdapter } from '@olympus-ai/adapters';
+import { buildAdapterSet, coverageFraction, diffTrees, isAgentFile, isDependencyTree, isOwnProcessFile, markersIn, ownProcessInputs, VCS_DIRECTORIES, type Assertion, type TestFrameworkAdapter } from '@olympus-ai/adapters';
 import type { RunState, TaskId, VaultRef } from '@olympus-ai/core';
 import type { SecurityCheckKind, TamperReport } from '@olympus-ai/integrity';
 import type { EvidenceBundle } from '@olympus-ai/vault';
@@ -182,8 +182,8 @@ export async function analyzeTamper(base: string, head: string, options: TamperO
   // itself: a globalSetup that ends that process ends the run that judges every suite (A-R50-01). Read from
   // `base`, which the task did not write; one that cannot be read refuses (I5).
   if (set.test !== null) {
-    const own = new Set((await ownProcessInputs(base, set.test)).files);
-    for (const path of changed) if (own.has(path)) touched.add(path);
+    const own = (await ownProcessInputs(base, set.test)).files;
+    for (const path of changed) if (isOwnProcessFile(own, path)) touched.add(path);
   }
 
   const tests = set.test === null
