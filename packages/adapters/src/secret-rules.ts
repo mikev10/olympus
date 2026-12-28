@@ -61,8 +61,10 @@ export interface SecretRule {
  * `service_token = "…"` shows. The runtime writes this rule into the
  * configuration of every secret scan, beside the default set. The id holds
  * `generic`: gitleaks drops a finding of such a rule where a rule whose id
- * does not hold it reports the same line, as it does for the default rule,
- * so a GitHub token stays one finding under `github-pat` (D-R118-01). A
+ * does not hold it reports, on the same line, a secret that contains the
+ * finding's, as it does for the default rule. So a GitHub token stays one
+ * finding under `github-pat`, and another value beside it is still reported
+ * (D-R118-01, D-R118-05). A
  * conformance assertion reads the default rule out of the pinned image and
  * fails when a field here differs, so this moves with `SECRET_SCAN_IMAGE`.
  * The stopwords leave out the two of the image's that are Greek names,

@@ -31,7 +31,7 @@ const EXTENDED = `${DEFAULT}\n[[rules]]\nid = "myco-token"\nregex = '''MYCO-[0-9
 const REPORTED_UNDER_ANY_NAME = runtime({
   id: 'I5.secret-scan-reports-a-generic-secret-under-any-name',
   title:
-    "the pinned gitleaks, run by the runtime under the shipped configuration and under an admitted rule set that extends it, reports one value under service_token, author_token and public_key once each, under generic-api-key where that rule reports it and under the runtime's own rule where its allowlist hid it, and a GitHub token under each of the three names once, under github-pat; a secret-scan configuration that holds a rule under the runtime's rule's id, under a key in either case, is refused naming the rule at each point rules are admitted: a manifest's check at admission, a policy file's nightly scanner at load, and a nightly scanner of a policy that came by another way before its sandbox is provisioned (needs Docker)",
+    "the pinned gitleaks, run by the runtime under the shipped configuration and under an admitted rule set that extends it, reports one value under service_token, author_token and public_key once each, under generic-api-key where that rule reports it and under the runtime's own rule where its allowlist hid it, and a GitHub token under each of the three names once, under github-pat; the value is reported as well where a GitHub token stands before it on its line, and at both places where one line gives it two names, and the rule set's own rule still reports; a secret-scan configuration that holds a rule under the runtime's rule's id, under a key in either case, is refused naming the rule at each point rules are admitted: a manifest's check at admission, a policy file's nightly scanner at load, and a nightly scanner of a policy that came by another way before its sandbox is provisioned (needs Docker)",
   timeoutMs: 900_000,
   run: async () => {
     const { securityProblems, SCANNERS, parsePolicyYaml } = await api();
@@ -76,15 +76,23 @@ const REPORTED_UNDER_ANY_NAME = runtime({
       const files = Object.fromEntries(NAMES.flatMap((name, index) => [
         [`value-${String(index)}.txt`, `${name} = "${VALUE}"\n`],
         [`token-${String(index)}.txt`, `${name} = "${PAT}"\n`],
+        // Beside another rule's secret on its line: the scanner drops a generic match only where that secret holds it (R118 review, codex-1, gemini-1).
+        [`beside-${String(index)}.txt`, `x = "${PAT}"; ${name} = "${VALUE}"\n`],
       ]));
+      // One value under two names on one line is two places, and the operator's own rule still runs (gemini-6).
+      files['pair.txt'] = `service_token = "${VALUE}"; public_key = "${VALUE}"\n`;
+      files['myco.txt'] = 'MYCO-123456789012\n';
       const tree = await lay(join(base, 'tree'), files);
-      const expected = JSON.stringify([
+      const always = [
+        'beside-0.txt:generic-api-key', 'beside-0.txt:github-pat', `beside-1.txt:${own}`, 'beside-1.txt:github-pat', `beside-2.txt:${own}`, 'beside-2.txt:github-pat',
+        'pair.txt:generic-api-key', `pair.txt:${own}`,
         'token-0.txt:github-pat', 'token-1.txt:github-pat', 'token-2.txt:github-pat',
         'value-0.txt:generic-api-key', `value-1.txt:${own}`, `value-2.txt:${own}`,
-      ]);
+      ];
       for (const [label, config] of [['the shipped configuration', null], ['a rule set that extends it', EXTENDED]] as const) {
         const scanned = await scan(provider, join(base, `scratch-${config === null ? 'shipped' : 'extended'}`), tree, 'secret-scan', config);
         if (!scanned.ok) throw new Error(`I5: the secret scan under ${label} was refused: ${scanned.reason}`);
+        const expected = JSON.stringify((config === null ? always : [...always, 'myco.txt:myco-token']).sort());
         if (JSON.stringify(scanned.by) !== expected) {
           throw new Error(`I5: under ${label} the pinned gitleaks reported ${JSON.stringify(scanned.by)}, not each line once under the rule that reports it: ${expected}`);
         }
@@ -94,17 +102,28 @@ const REPORTED_UNDER_ANY_NAME = runtime({
   },
 });
 
+/** Every key and table `generic-api-key` holds in the pinned image, in its order. */
+const FIELDS = ['id', 'description', 'regex', 'entropy', 'keywords', 'rules.allowlist', 'regexTarget', 'regexes', 'stopwords'];
+
 /** The fields of the rule `id` in the default configuration `text` holds, read as gitleaks writes them there. */
 function defaultRule(text: string, id: string): { regex: string; entropy: number; keywords: string[]; stopwords: string[]; targets: string[] } | undefined {
   const start = text.indexOf(`\nid = "${id}"\n`);
   if (start === -1) return undefined;
   const end = text.indexOf('\n[[rules]]\n', start);
   const block = text.slice(start, end === -1 ? undefined : end);
+  // What the rule holds, so a field this does not compare is a failure here and not a difference nobody sees (R118 review, gemini-3).
+  const held = [...block.matchAll(/^\s*(?:\[+\s*([^\]'"]+?)\s*\]+|["']?(\w+)["']?\s*=.*)$/gmu)].map((m) => m[1] ?? m[2] ?? '');
+  if (JSON.stringify(held) !== JSON.stringify(FIELDS)) throw new Error(`R118: the pinned image's ${id} holds ${JSON.stringify(held)}, not ${JSON.stringify(FIELDS)}, so the copy is not compared with all of it`);
   const list = (name: string): string[] => {
-    const at = block.indexOf(`\n${name} = [\n`);
-    if (at === -1) return [];
-    const body = block.slice(at, block.indexOf('\n]', at));
-    return body.split('\n').map((line) => /^\s+"(.*)",$/u.exec(line)?.[1]).filter((word): word is string => word !== undefined);
+    const open = `\n${name} = [\n`;
+    const at = block.indexOf(open);
+    const close = block.indexOf('\n]', at);
+    if (at === -1 || close === -1) throw new Error(`R118: the pinned image's ${id} holds no list ${name} in the form this reads`);
+    return block.slice(at + open.length, close).split('\n').map((line) => {
+      const word = /^\s*"(.*?)",?\s*$/u.exec(line)?.[1];
+      if (word === undefined) throw new Error(`R118: a line of ${name} in the pinned image's ${id} could not be read: ${JSON.stringify(line)}`);
+      return word;
+    });
   };
   const regex = /\nregex = '''(.*)'''\n/u.exec(block)?.[1];
   const entropy = /\nentropy = ([0-9.]+)\n/u.exec(block)?.[1];
@@ -118,7 +137,7 @@ const RULE_IS_THE_IMAGES = runtime({
     "the runtime's copy of generic-api-key holds the regex, entropy, keywords and stopwords of the rule in the pinned gitleaks image, read out of its embedded default configuration, leaving out the stopwords that are Greek names, which no code may hold, and no other; that rule's one allowlist target is match, and no other rule of the default set has an allowlist with a target (needs Docker)",
   timeoutMs: 300_000,
   run: async () => {
-    const { SECRET_SCAN_IMAGE, GENERIC_SECRET_RULE } = await adapters();
+    const { SECRET_SCAN_IMAGE, SECRET_SCAN_DEFAULT_RULES, GENERIC_SECRET_RULE } = await adapters();
     await withProvider('conformance-r118-rule-', async (provider, dirs) => {
       // The embedded default configuration, from its title on, as `strings` prints it out of the binary. It is under 3,000
       // lines at 8.21.2; what follows it in the cut is the binary's other text, which holds no line a rule starts with.
@@ -126,6 +145,10 @@ const RULE_IS_THE_IMAGES = runtime({
       const listed = await withSandbox(provider, specFor(dirs, 'ro', { image: SECRET_SCAN_IMAGE }), (handle) => provider.exec(handle, ['sh', '-c', cut]));
       if (listed.exitCode !== 0) throw new Error(`R118: the pinned image did not print its default configuration (exit ${String(listed.exitCode)}): ${listed.stderr}`);
       const text = `\n${listed.stdout.replace(/\r/gu, '')}`;
+      // Every default rule is in the cut, so none, and no allowlist of one, lies past its end (gemini-3).
+      const ids = new Set([...text.matchAll(/\n\[\[rules\]\]\nid = "([^"]+)"\n/gu)].map((m) => m[1] ?? ''));
+      const absent = SECRET_SCAN_DEFAULT_RULES.filter((id) => !ids.has(id));
+      if (absent.length > 0) throw new Error(`R118: the default configuration was not read whole: ${absent.join(', ')} not found in it`);
       const rule = defaultRule(text, 'generic-api-key');
       if (rule === undefined) throw new Error('R118: the pinned image holds no generic-api-key rule with a regex and an entropy');
       const held = { regex: GENERIC_SECRET_RULE.regex, entropy: GENERIC_SECRET_RULE.entropy, keywords: [...GENERIC_SECRET_RULE.keywords], stopwords: [...GENERIC_SECRET_RULE.stopwords] };
@@ -139,7 +162,8 @@ const RULE_IS_THE_IMAGES = runtime({
       }
       if (rule.stopwords.length === 0 || rule.keywords.length === 0) throw new Error('R118: the pinned image\'s generic-api-key was read with no keywords or no stopwords');
       // The copy exists because this one allowlist reads the match; another target in the set is a hole the unit did not close.
-      const targets = [...text.matchAll(/\nregexTarget = "([^"]*)"/gu)].map((m) => m[1] ?? '');
+      // Read in any case, quoting and spacing, as gitleaks reads a key.
+      const targets = [...text.matchAll(/^\s*["']?regexTarget["']?\s*=\s*(.*)$/gimu)].map((m) => m[1] ?? '');
       if (JSON.stringify(rule.targets) !== JSON.stringify(['match']) || targets.length !== 1) {
         throw new Error(`R118: the pinned image's default set has allowlist targets ${JSON.stringify(targets)}, not generic-api-key's match alone`);
       }
