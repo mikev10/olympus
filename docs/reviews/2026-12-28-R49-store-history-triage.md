@@ -268,5 +268,8 @@ directory, which the test removes.
 
 ## After the fixes
 
-`node scripts/local-check.ts full` ran once, after the last fix. Its result
-is in the unit's pull request and in the report at the merge gate.
+`node scripts/local-check.ts full` ran once after the last fix, with three workers.
+
+- Every step passed except two.
+- **The api package:** one test failed, `cost-bound.test.ts`, at its 5 s limit. This is the known local timeout under load; it fails on `v2` too, and CI passes it. The api package then ran alone and passed (690 passed, 13 skipped).
+- **The conformance package:** it failed only on the entries that need CI's paid suites (29), and on the three aggregate tests that fail for them alone. The check prints those as "NOT RUN HERE, and not passed".
