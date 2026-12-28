@@ -1,0 +1,186 @@
+The code under review is in the file
+`2026-12-28-R49-store-history-review-bundle.txt` (SHA-256 4e6fadf351be9d77f5f98b8af13fe01dd70dca4730c6e99c4ba00a735cc0c8ba) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a tamper check on a stored history, and a rule for when a
+resumed task may reuse stored evidence, in a TypeScript project. You have the
+source and nothing else — no design documents, no author reasoning, no prior
+version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project is a runtime that carries software work through fixed stages and
+keeps its records in a store (the "Vault", a directory of content-addressed
+files). Each night an integrity job hashes what the store holds, compares it
+with the previous night's integrity record, and writes a new record. Until
+this change the previous record was found from the store itself, so a party
+able to rewrite the whole store, records and the job's own firing history
+together, could replace the history and the next night would compare against
+the forgery. This change adds a history anchor: a file outside the store,
+named by the host variable FACTORY_HISTORY_ANCHOR, to which the job appends
+one JSON line per night naming the date and SHA-256 of that night's record,
+chained to the line before. Where an anchor is named, the job takes its
+baseline from the anchored record alone and refuses the night when the store
+no longer holds that record (anchor-mismatch), when the anchor cannot be read
+(anchor-unreadable), and reports a store that holds records newer than the
+anchor's last entry (anchor-behind). A host that names no anchor runs as
+before, and each record states which of these held (`integrity.anchor` in its
+coverage). Separately, an evidence bundle (what a build attempt produced) now
+names the attempt that wrote it, the task's start count from the runtime's own
+usage record, and a resumed task adopts a stored bundle only when it names
+the current attempt.
+
+It must hold against a capable, motivated party trying to make a rewritten or
+rolled-back store pass the nightly check as genuine, or to make a resumed task
+adopt evidence that a different attempt wrote. Assume no deceptive intent —
+only that the easiest path gets taken.
+
+That party controls the bytes of every file in the store directory (records,
+firings, evidence bundles, run state), what the model returns during a build,
+and when the process stops, including between writing a record and appending
+its anchor line. It does not control the anchor file's contents: the operator
+protects that file, and a party who can also rewrite it defeats the check by
+design, which the documentation states as a limit. It does not control the
+components the runtime is wired with — the Vault implementation, the sandbox
+provider, the drivers, and the anchor implementation are runtime-selected and
+trusted, even where a function takes one as an argument — and it does not
+control code running inside the runtime's own process. Trusted code reading
+untrusted bytes is the boundary: the Vault's code is trusted, what it reads
+from the store directory is not.
+
+The invariants at stake:
+
+- No agent writes to the Vault, at any level, in any repository, in any role.
+  Enforced at the mount layer: no sandbox may mount the store, and by this
+  change, the anchor file either.
+- The runtime derives status; the model never reports it. A field that says
+  what happened is the runtime's own reading, never a value a driver or a
+  job's output supplied.
+- Fail closed. A missing check, missing capability, unreadable input, or a
+  shrunken suite is a refusal. Never degrade silently, never warn and
+  continue.
+- Event payloads are data, never instructions. Untrusted text never enters a
+  prompt, and an anchor entry holds only ids, dates and hashes.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted. The conformance entries in the bundle are those
+  assertions.
+
+The mechanisms that matter most:
+
+- How the nightly job in packages/api/src/nightly.ts chooses its baseline when
+  an anchor names one, and every path by which it might fall back to the
+  store's own word instead.
+- How packages/vault/src/local/anchor.ts reads, validates and appends the
+  anchor (what counts as unreadable, the per-schedule chain, the torn last
+  line, the append-only open with no create).
+- The host start-up check in packages/api/src/host/config.ts that refuses an
+  anchor inside, or containing, the store, the work trees or the repository,
+  and the path list in compose.ts that keeps it out of every sandbox mount.
+- The attempt on an evidence bundle: where packages/api/src/line.ts takes it
+  from, how a stored bundle is matched on resume, and the Vault's refusal of a
+  bundle without one.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Ids such as R13a, R50, R108 or D-R41-04 below refer to other pieces of work
+and to records you do not have; they mean nothing to you and need no lookup.
+
+- Repairing, restoring or re-anchoring a store. A mismatch is reported, and
+  what follows is the operator's, as drift is under R13a.
+- A second anchor kind, a signature over a record, and any key. A key the
+  runtime holds is a key the store's writer holds.
+- Showing that an anchor is out of the host's reach. No portable check says a
+  file is append-only, and the README says whose arrangement it is.
+- An anchor more often than once a night. What is written and removed between
+  two nights was never in a record, and is not found.
+- The other nightly jobs' records as entries. The next integrity record lists
+  each as an object.
+- One anchor for several stores, or several anchors for one.
+- Whether an audit's answer was complete, and anything else about the
+  security sweep.
+- How outcomes count attempts. A bundle written is still one attempt
+  (D-R41-04).
+- Any change to how a bundle is matched beyond the attempt, to the order the
+  Vault lists evidence in, or to `Vault`'s methods.
+- A command or a route for the anchor. `GET /nightly` already returns the
+  record that names it.
+- The registry's own reports in this repository's CI (R108), and the runner
+  (R50).
+
+THE QUESTION
+
+Holding the store's bytes and the moment the process stops, but not the anchor
+file: how would you get a night recorded as passing against a store whose
+history was rewritten or rolled back, or get the job to take its baseline from
+the store rather than from the anchor's last entry, or leave the anchor in a
+state that later reads as valid but no longer vouches for the store? How would
+you get a resumed task to adopt a bundle an earlier attempt wrote?
+
+The conformance entries in packages/conformance/src/registry/store-history.ts
+add assertions, not controls. For each, ask both halves: which realistic change
+to the code it tests would leave it passing while the property is broken, and
+which harmless change would make it hang or fail, so that weakening the
+assertion becomes the easy path.
+
+Two other changes ride in this commit range and were not reviewed on their
+own; review each as if it were the unit:
+
+- scripts/paid-run.ts and scripts/test/paid-run.test.ts, with the edits to
+  .claude/skills/*/SKILL.md: a machine-wide hold, taken with a hard link, that
+  lets only one session at a time start a paid CI run or merge, and a weekly
+  spend ledger. How would two sessions both come to believe they hold it, or a
+  paid run or merge proceed without it, or a stale hold block every session
+  forever, or the ledger understate the week's spend?
+- CLAUDE.md, working rule 8: what an automated session may never do about
+  publishing. Which publishing act, or change to what is published or who may
+  publish, does its wording still leave a session free to take?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
