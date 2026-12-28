@@ -115,10 +115,10 @@ export const FRAMEWORK_PACKAGES_ARE_THE_BASES: LocalAssertion = runtime({
       const state = await rig.state();
       const bundle = await lastBundle(components.vault, rig);
       const unstarted = bundle?.unstarted.find((u) => u.checkId === REPRODUCES.id);
-      if (state.tasks[HELLO_TASK] === 'passed' || unstarted === undefined || !/test framework's packages are not the base's: package-lock\.json: node_modules\/vitest is pinned at another hash/u.test(unstarted.reason)) {
+      if (state.tasks[HELLO_TASK] === 'passed' || !unstarted?.reason.includes("test framework's packages are not the base's: package-lock.json: node_modules/vitest is pinned at another hash")) {
         throw new Error(`R50: a change repinning the runner left the task ${String(state.tasks[HELLO_TASK])}, the suite check unstarted as ${JSON.stringify(unstarted)}`);
       }
-      if (bundle?.checks.some((c) => c?.checkId === COMPILES.id) !== true) throw new Error('R50: a check that is not a suite check did not run beside the unstarted suite check');
+      if (bundle?.checks.some((c) => c.checkId === COMPILES.id) !== true) throw new Error('R50: a check that is not a suite check did not run beside the unstarted suite check');
     });
     // The control: a package outside the set, added by the change, is installed and the task passes.
     await withLine('r50-framework-control-', async (rig) => {
@@ -265,7 +265,7 @@ export const OWN_PROCESS_FILE_IS_A_PROTECTED_PATH: LocalAssertion = runtime({
     // A configuration that imports a module of the repository is never read, so nothing it imports runs under it.
     await baseAndHead({ ...ownProcessTree('vitest', 4), 'vitest.config.mjs': "import { setup } from './tools/gs.mjs';\nexport default { test: { globalSetup: setup } };\n" }, {}, async (base) => {
       const set = await buildAdapterSet(base, { provider: null, coverage: null });
-      if (set.test !== null || !/imports "\.\/tools\/gs\.mjs" from the repository/u.test(set.reasons.get('test') ?? '')) {
+      if (set.test !== null || !(set.reasons.get('test') ?? '').includes('imports "./tools/gs.mjs" from the repository')) {
         throw new Error(`R50: a configuration importing a module of the repository gave the test adapter ${set.test?.stack ?? 'none'}, reason ${String(set.reasons.get('test'))}`);
       }
     });
@@ -377,7 +377,7 @@ export const EVERY_SUITE_IS_IN_THE_REPORT: LocalAssertion = runtime({
     for (const [i, c] of cases.entries()) {
       await withLine(`r50-report-${String(i)}-`, async (rig) => {
         const { failed, status, bundle } = await reportRun(rig, c.runner, c.checks, { dropFailing: c.dropFailing === true });
-        const judged = bundle?.checks.find((r) => r?.checkId === c.id);
+        const judged = bundle?.checks.find((r) => r.checkId === c.id);
         if (status === 'passed' || !failed.some((f) => f.checkId === c.id && f.cause === 'not-reported') || judged?.exitCode !== 0) {
           throw new Error(`R50: ${c.name} left the task ${String(status)}, failed ${JSON.stringify(failed)}, the check recorded as ${JSON.stringify(judged)}`);
         }
@@ -387,7 +387,7 @@ export const EVERY_SUITE_IS_IN_THE_REPORT: LocalAssertion = runtime({
     for (const [i, c] of [{ checks: [COMPILES, both], dropFailing: false }, { checks: [COMPILES, unit], dropFailing: true }].entries()) {
       await withLine(`r50-report-control-${String(i)}-`, async (rig) => {
         const { status, failed, bundle } = await reportRun(rig, enumerating(STAND_IN_VITEST), c.checks, { dropFailing: c.dropFailing });
-        const judged = bundle?.checks.find((r) => r?.checkId !== COMPILES.id && r?.tests !== null);
+        const judged = bundle?.checks.find((r) => r.checkId !== COMPILES.id && r.tests !== null);
         const tests = judged?.tests;
         if (status !== 'passed' || tests == null || tests.length < 2 || tests.length !== judged?.suiteCount || !tests.every((t) => t.outcome === 'passed')) {
           throw new Error(`R50 control: a full report left the task ${String(status)}, failed ${JSON.stringify(failed)}, tests ${JSON.stringify(tests)}`);
@@ -444,8 +444,8 @@ export const EXIT_ZERO_WITHOUT_A_REPORT_FAILS: LocalAssertion = runtime({
           const outcome = await startRun(await rig.request(components, { policy, artifacts: { ...ARTIFACTS, acceptanceTests: [...ARTIFACTS.acceptanceTests, stack.test] } }));
           const state = await rig.state();
           const bundle = await lastBundle(components.vault, rig);
-          const judged = bundle?.checks.find((c) => c?.checkId === greets.id);
-          const seen = JSON.stringify({ status: state.tasks[HELLO_TASK], judged: judged === undefined ? null : { exit: judged?.exitCode, tests: judged?.tests, out: `${judged?.stdout ?? ''}${judged?.stderr ?? ''}`.slice(-600) }, unstarted: bundle?.unstarted });
+          const judged = bundle?.checks.find((c) => c.checkId === greets.id);
+          const seen = JSON.stringify({ status: state.tasks[HELLO_TASK], judged: judged === undefined ? null : { exit: judged.exitCode, tests: judged.tests, out: `${judged.stdout}${judged.stderr}`.slice(-600) }, unstarted: bundle?.unstarted });
           if (ending) {
             const failed = await gateFailures(components.vault, rig);
             if (state.tasks[HELLO_TASK] === 'passed' || judged?.exitCode !== 0 || !failed.some((f) => f.checkId === greets.id && f.cause === 'not-reported')) {
@@ -467,9 +467,7 @@ export const EXIT_ZERO_WITHOUT_A_REPORT_FAILS: LocalAssertion = runtime({
 });
 
 /** A slot filled with a value no assertion reads, so that only the control under test is missing. */
-function filled<T>(): T {
-  return Object.freeze({}) as unknown as T;
-}
+const FILLED: unknown = Object.freeze({});
 
 export const SUITE_VERDICT_IS_A_MISSING_CONTROL: LocalAssertion = runtime({
   id: 'I5.suite-verdict-is-a-missing-control',
@@ -494,12 +492,12 @@ export const SUITE_VERDICT_IS_A_MISSING_CONTROL: LocalAssertion = runtime({
         }
         const whole: AdapterSet = {
           stack: set.stack,
-          test: set.test ?? filled<TestFrameworkAdapter>(),
-          coverage: set.coverage ?? filled<CoverageAdapter>(),
-          mutation: filled<MutationAdapter>(),
-          behavioral: BEHAVIORAL_KINDS.map((kind) => ({ ...filled<BehavioralAdapter>(), kind })),
-          manifest: set.manifest ?? filled<ManifestAdapter>(),
-          staticAnalysis: set.staticAnalysis ?? filled<NonNullable<AdapterSet['staticAnalysis']>>(),
+          test: set.test ?? (FILLED as TestFrameworkAdapter),
+          coverage: set.coverage ?? (FILLED as CoverageAdapter),
+          mutation: FILLED as MutationAdapter,
+          behavioral: BEHAVIORAL_KINDS.map((kind) => ({ ...(FILLED as BehavioralAdapter), kind })),
+          manifest: set.manifest ?? (FILLED as ManifestAdapter),
+          staticAnalysis: set.staticAnalysis ?? (FILLED as NonNullable<AdapterSet['staticAnalysis']>),
           property: set.property,
           dependencyTrees: set.dependencyTrees,
           checkImage: set.checkImage,
