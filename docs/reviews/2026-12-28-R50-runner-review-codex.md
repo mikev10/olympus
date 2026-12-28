@@ -1,3 +1,19 @@
+# External review of R50, codex, 2026-12-28
+
+The OpenAI family's review of R50, a runner the change cannot reach: the report gate, the framework's packages held to the base's lockfile, the own-process files read from the base's configuration and protected, the `suite-verdict` control, and the paid-run hold that rode in the range. Its triage, with Gemini's, is in `2026-12-28-R50-runner-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-sol. Family: codex. A headless `codex exec` run (Codex CLI 0.155.1) under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** codex-2 (aliased loaders past the import guard) was raised by gemini as gemini-4.2; codex-3 (a configured package behind a pnpm alias) as gemini-1; codex-4 (the paid-run hold released or rerun by a non-holder) as gemini-5; codex-5 (entries narrower than their titles) as gemini-7. codex-1 (a forged valid report) gemini gave as its answer to item 7, not as a numbered finding.
+- **Date:** 2026-12-28
+- **Bundle:** `2026-12-28-R50-runner-review-bundle.txt`, SHA-256 `79569bb7a974403a64a40506051efc3b7d9703bec0b4559b0ca2ff6ff4bf7506` (the manifest's `bundleSha256`), base `reviewed/R134`, head `4a6b96bc` (the unit branch after the full local check passed and R50 was marked done). It held every changed file but `docs/decisions/`, `docs/reviews/`, `docs/plan/`, the lockfile and changelogs: R50's code, tests, fixtures and changeset, and two changes merged into `v2` since the base, the paid-run hold (`scripts/paid-run.ts`, its test and the skill files that call it) and the publishing amendment's edit to `CLAUDE.md`. Prompt: `2026-12-28-R50-runner-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer says it had none and made none, and that an attempted local file read was blocked; a self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 (codex-1 to codex-3), 2 ("none of the six entries is wholly tautological"), 3 (no path found that yields a pass), 4 (the aliased loader), 5 (the registry sensitivity table), 6 and 7 answered.
+- **Citations:** line numbers are positions on the new side of the bundle's diffs, not repository lines; each was located by construct before it was checked.
+
+---
+
 BASE: reviewed/R134  
 HEAD: 4a6b96bc  
 scripts/test/paid-run.test.ts  

@@ -1,3 +1,19 @@
+# External review of R50, gemini, 2026-12-28
+
+The Google family's review of R50, a runner the change cannot reach: the report gate, the framework's packages held to the base's lockfile, the own-process files read from the base's configuration and protected, the `suite-verdict` control, and the paid-run hold that rode in the range. Its triage, with Codex's, is in `2026-12-28-R50-runner-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to `gemini-4-neon`, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration. Three flex-tier requests were refused with HTTP 503 and the fourth, at the standard tier, answered (the manifest's `invocation.attempts`).
+- **Cross-family agreement:** gemini-1 (a pnpm importer alias) was raised by codex as codex-3; gemini-4.2 (the import guard's gaps) as codex-2; gemini-5 (paid-run races) as codex-4; gemini-7 (missing registry cases) as codex-5. gemini-2, gemini-3, gemini-4.1, gemini-6, gemini-8 and gemini-9 were raised by gemini alone. Its answer to item 7, that product code can forge a report today, codex raised as codex-1.
+- **Date:** 2026-12-28
+- **Bundle:** `2026-12-28-R50-runner-review-bundle.txt`, SHA-256 `79569bb7a974403a64a40506051efc3b7d9703bec0b4559b0ca2ff6ff4bf7506` (the manifest's `bundleSha256`), base `reviewed/R134`, head `4a6b96bc` (the unit branch after the full local check passed and R50 was marked done). It held every changed file but `docs/decisions/`, `docs/reviews/`, `docs/plan/`, the lockfile and changelogs: R50's code, tests, fixtures and changeset, and two changes merged into `v2` since the base, the paid-run hold (`scripts/paid-run.ts`, its test and the skill files that call it) and the publishing amendment's edit to `CLAUDE.md`. Prompt: `2026-12-28-R50-runner-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer says it had none and made none; a self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 (gemini-1 to gemini-4), 3 (gemini-6, as a crash and not a pass), 5 (gemini-7), 6 and 7 answered. Items 2 and 4 got no answer by name.
+- **Citations:** line numbers are positions on the new side of the bundle's diffs, not repository lines; each was located by construct before it was checked.
+
+---
+
 reviewed/R134
 4a6b96bc
 scripts/test/paid-run.test.ts
