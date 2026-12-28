@@ -80,6 +80,37 @@ const REWRITTEN_STORE_IS_REFUSED = runtime({
   },
 });
 
+const REWRITTEN_IN_PLACE_IS_REFUSED = runtime({
+  id: 'I5.nightly-anchored-record-rewritten-in-place-is-refused',
+  title:
+    "an anchored record whose file keeps its name and holds other bytes, a snapshot of a rewritten store, is not the record the anchor names: the next night is `anchor-mismatch`, the record is a `missing` finding, and nothing is compared against the forged snapshot",
+  run: async () => {
+    await withNightly('r49-in-place-', AUDIT, async (rig) => {
+      await refusedRun(rig.vault);
+      await rig.intake.fire(rig.policy, INTEGRITY, '2026-11-02');
+      const first = await entryOn(rig, '2026-11-02');
+      // The store rewritten, and the anchored record's file given a snapshot of the rewritten store under its old name.
+      await rm(join(rig.store, 'runs', RUN), { recursive: true, force: true });
+      const forged = { ...first.record, integrity: { ...first.record.integrity, hashes: Object.fromEntries(Object.entries(first.record.integrity?.hashes ?? {}).filter(([path]) => !path.startsWith(`runs/${RUN}/`))) } };
+      await writeFile(join(rig.store, 'nightly', `${first.sha256}.json`), JSON.stringify(forged));
+      await rig.intake.fire(rig.policy, INTEGRITY, '2026-11-03');
+      const next = await recordOn(rig.vault, INTEGRITY.id, '2026-11-03');
+      if (!refusalCauses(next).includes('anchor-mismatch')) throw new Error(`I5: an anchored record rewritten in place was taken as the baseline: ${JSON.stringify({ outcome: next.outcome, comparedWith: next.integrity?.comparedWith })}`);
+      if (!next.findings.some((f) => f.kind === 'record-drift' && f.problem === 'missing' && f.record === `nightly/${first.sha256}.json`)) throw new Error(`I5: the record the anchor names is not a missing finding: ${JSON.stringify(next.findings)}`);
+      if (next.integrity?.comparedWith !== 'none') throw new Error(`I5: the night compared with ${JSON.stringify(next.integrity?.comparedWith)}`);
+    }, { anchor: 'file' });
+    // The control: the same night over the record left alone finds the removed run against it.
+    await withNightly('r49-in-place-control-', AUDIT, async (rig) => {
+      await refusedRun(rig.vault);
+      await rig.intake.fire(rig.policy, INTEGRITY, '2026-11-02');
+      await rm(join(rig.store, 'runs', RUN), { recursive: true, force: true });
+      await rig.intake.fire(rig.policy, INTEGRITY, '2026-11-03');
+      const next = await recordOn(rig.vault, INTEGRITY.id, '2026-11-03');
+      if (refusalCauses(next).includes('anchor-mismatch') || !next.findings.some((f) => f.kind === 'record-drift' && f.problem === 'missing')) throw new Error(`I5 control: the removed run was not found against the anchored record: ${JSON.stringify({ outcome: next.outcome, findings: next.findings })}`);
+    }, { anchor: 'file' });
+  },
+});
+
 /** Two anchored nights, the store taken back to a copy made between them, and a third night. Returns the third night's record. */
 async function rolledBack(rig: Rig): Promise<{ next: NightlyRecord; anchored: string }> {
   await refusedRun(rig.vault);
@@ -564,6 +595,6 @@ export const R49_I1: readonly LocalAssertion[] = [HISTORY_ANCHOR_IS_NOT_MOUNTABL
 export const R49_I2: readonly LocalAssertion[] = [BUNDLE_NAMES_ITS_ATTEMPT, BUNDLE_OF_ANOTHER_ATTEMPT_IS_NOT_ADOPTED, BUNDLE_WITH_NO_ATTEMPT_IS_NOT_ADOPTED];
 export const R49_I8: readonly LocalAssertion[] = [STORE_IS_CHECKED_BY_HAND];
 export const R49_I5: readonly LocalAssertion[] = [
-  REWRITTEN_STORE_IS_REFUSED, ROLLED_BACK_STORE_IS_REFUSED, UNREADABLE_ANCHOR_IS_REFUSED, STORE_AHEAD_IS_REPORTED,
+  REWRITTEN_STORE_IS_REFUSED, REWRITTEN_IN_PLACE_IS_REFUSED, ROLLED_BACK_STORE_IS_REFUSED, UNREADABLE_ANCHOR_IS_REFUSED, STORE_AHEAD_IS_REPORTED,
   BASELINE_IS_THE_ANCHORED_RECORD, RECORD_SAYS_WHAT_ITS_BASELINE_RESTED_ON, HOST_REFUSES_AN_ANCHOR_INSIDE_WHAT_IT_GUARDS,
 ];

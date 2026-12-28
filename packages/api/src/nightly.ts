@@ -323,6 +323,16 @@ export class NightlyJobs {
       refusals.push({ part: 'store', cause: 'store-unreadable', detail: describe(error) });
     }
 
+    // The store holds the anchored record under its name only where the bytes under that name hash to it: a file
+    // kept under the name and given other bytes is not that record, and its snapshot is no baseline (A-R49-02).
+    if (entry !== null && prior !== undefined && hashes[`nightly/${prior.sha256}.json`] !== prior.sha256) {
+      if (storeRead) {
+        findings.push(drift(null, `nightly/${prior.sha256}.json`, 'missing', prior.sha256, `missing (named by the history anchor for ${entry.date}; the file under that name holds other bytes)`));
+        refusals.push({ part: 'anchor', cause: 'anchor-mismatch', detail: `the history anchor names ${prior.sha256} as the record for ${entry.date}, and the file the store holds under that name is not it, so nothing is compared` });
+      }
+      prior = undefined;
+    }
+
     // Every record a firing names is still held.
     if (storeRead) {
       for (const [day, hash] of named) {
