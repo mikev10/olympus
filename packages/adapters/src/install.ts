@@ -200,6 +200,17 @@ function withoutPeers(value: string): string {
 }
 
 /**
+ * The `packages` key a dependency named `dep` resolves to: an alias gives
+ * another package's `name@version`, a plain entry a version of `dep`. A
+ * version never holds `@`, so a value that does once its peer suffix is
+ * removed is an alias, whatever its name starts with (external review, gemini-9).
+ */
+function boundTo(dep: string, resolved: string): string {
+  const plain = withoutPeers(resolved);
+  return plain.includes('@') ? plain : `${dep}@${plain}`;
+}
+
+/**
  * `pnpm-lock.yaml`, lockfile version 9: `packages` keyed by `name@version`,
  * each with its `resolution`. A registry package's resolution is its
  * integrity alone; a tarball, git, or directory resolution is not a
@@ -224,6 +235,7 @@ function pnpmProject(document: unknown): ReturnType<DependencyInstaller['package
   if (configured.length > 0) return { ok: false, reason: `pnpm-lock.yaml declares config dependencies (${configured.join(', ')}), packages that configure the install itself` };
   const packages: Unlinked[] = [];
   const edges = new Map<string, Set<string>>();
+  const bindings: Array<{ key: string; to: string }> = [];
   // What hashed code loads by name: each registry package's peers, and what each installed copy resolved.
   const depended = new Map<string, string>();
   for (const [section, name] of [[document.packages, 'packages'], [document.snapshots, 'snapshots']] as const) {
@@ -239,9 +251,7 @@ function pnpmProject(document: unknown): ReturnType<DependencyInstaller['package
           if (!isRecord(listed)) continue;
           for (const [dep, resolved] of Object.entries(listed)) {
             if (typeof resolved !== 'string' || resolved.startsWith('link:') || resolved.startsWith('file:')) continue;
-            // An alias resolves to another package's `name@version`; a plain entry to a version of `dep`.
-            const target = /^@?[^@(]+@/u.test(resolved) && !/^\d/u.test(resolved) ? withoutPeers(resolved) : `${dep}@${withoutPeers(resolved)}`;
-            addEdge(edges, withoutPeers(key), target);
+            addEdge(edges, withoutPeers(key), boundTo(dep, resolved));
           }
         }
       }
@@ -284,11 +294,21 @@ function pnpmProject(document: unknown): ReturnType<DependencyInstaller['package
             else if (!members.has(target) || target === from) unverifiable = `it is ${version}, a directory of the tree the lockfile does not declare as a workspace member`;
             else unverifiable = shadows(depended, name, target);
             packages.push({ key, integrity: null, unverifiable, link: unverifiable === null && target !== null ? { path: `${from === '' ? '' : `${from}/`}node_modules/${name}`, target } : null });
+          } else {
+            // What the name installs: a registry entry is its own package by name, or another by an alias, which a
+            // lockfile entry's name alone does not show (external review, gemini-1, codex-3).
+            const to = boundTo(name, version);
+            bindings.push({ key, to });
+            addEdge(edges, key, to);
           }
         }
       }
     }
   }
+  // An importer's binding carries the hash of the package it installs, so a change that binds the name elsewhere changes it.
+  const hashes = new Map(Object.entries(isRecord(document.packages) ? document.packages : {})
+    .map(([key, entry]) => [key, isRecord(entry) && isRecord(entry.resolution) ? integrityOf(entry.resolution.integrity) : null]));
+  for (const { key, to } of bindings) packages.push({ key, integrity: hashes.get(to) ?? null, unverifiable: null, link: null });
   if (document.packages === undefined || document.packages === null) return { ok: true, packages: withEdges(packages, edges).sort((a, b) => a.key.localeCompare(b.key)) };
   for (const [key, entry] of Object.entries(document.packages as Record<string, unknown>)) {
     if (!isRecord(entry) || !isRecord(entry.resolution)) return { ok: false, reason: `pnpm-lock.yaml's entry ${key} has no resolution` };

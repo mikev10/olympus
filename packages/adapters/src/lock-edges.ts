@@ -25,10 +25,13 @@ export function addEdge(edges: Map<string, Set<string>>, from: string, to: strin
 
 /**
  * A package's name from its lockfile key: the last `node_modules/` segment
- * of npm's install path, or what precedes the version in `name@version`,
+ * of npm's install path, the name an importer depends on in pnpm's
+ * `<importer> > <name>`, or what precedes the version in `name@version`,
  * as pnpm, uv and pip key theirs.
  */
 export function packageName(key: string): string {
+  const arrow = key.lastIndexOf(' > ');
+  if (arrow >= 0) return key.slice(arrow + ' > '.length);
   const at = key.lastIndexOf('node_modules/');
   if (at >= 0) return key.slice(at + 'node_modules/'.length);
   const version = key.indexOf('@', 1);
@@ -83,7 +86,9 @@ export function frameworkSet(packages: readonly LockedPackage[], roots: readonly
 export function frameworkDifference(rule: FrameworkSetRule, head: ReadonlyMap<string, string | null>, base: ReadonlyMap<string, string | null>): string | null {
   if (rule === 'none') return null;
   const keys = rule === 'base-pins' ? [...base.keys()] : [...new Set([...head.keys(), ...base.keys()])];
-  for (const key of keys.sort()) {
+  // A package entry is named before an importer's binding of a name to one, which says less of what changed.
+  const binding = (key: string): number => (key.includes(' > ') ? 1 : 0);
+  for (const key of keys.sort((a, b) => binding(a) - binding(b) || (a < b ? -1 : a > b ? 1 : 0))) {
     if (!head.has(key)) return `${key} is the base's and not the change's`;
     if (!base.has(key)) return `${key} is the change's and not the base's`;
     if (head.get(key) !== base.get(key)) return `${key} is pinned at another hash than the base's`;

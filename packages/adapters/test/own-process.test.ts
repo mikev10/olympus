@@ -71,6 +71,43 @@ describe('a lockfile records what each entry depends on (A-R50-03)', () => {
     expect(packages.find((p) => p.key === 'vitest@4.1.11')?.dependencies).toEqual(['string-width@4.2.3', 'vite@7.0.0']);
   });
 
+  test('pnpm: an alias to a package whose name starts with a digit resolves to that package (external review, gemini-9)', () => {
+    const text = [
+      "lockfileVersion: '9.0'",
+      'packages:',
+      `  vitest@4.1.11: {resolution: {integrity: ${HASH(1)}}}`,
+      `  7zip-bin@5.2.0: {resolution: {integrity: ${HASH(2)}}}`,
+      'snapshots:',
+      '  vitest@4.1.11:',
+      '    dependencies:',
+      '      zip: 7zip-bin@5.2.0',
+      '  7zip-bin@5.2.0: {}',
+      '',
+    ].join('\n');
+    expect(read(PNPM_INSTALLER, text).find((p) => p.key === 'vitest@4.1.11')?.dependencies).toEqual(['7zip-bin@5.2.0']);
+  });
+
+  test("pnpm: an importer's dependency is an entry of its own, bound to the package the name installs (external review, gemini-1, codex-3)", () => {
+    const text = [
+      "lockfileVersion: '9.0'",
+      'importers:',
+      "  '.':",
+      '    devDependencies:',
+      '      vitest: {specifier: npm:evil-runner@1.0.0, version: evil-runner@1.0.0}',
+      '      decoy: {specifier: npm:vitest@4.1.11, version: vitest@4.1.11(@types/node@22.0.0)}',
+      'packages:',
+      `  vitest@4.1.11: {resolution: {integrity: ${HASH(1)}}}`,
+      `  evil-runner@1.0.0: {resolution: {integrity: ${HASH(2)}}}`,
+      'snapshots:',
+      '  vitest@4.1.11(@types/node@22.0.0): {}',
+      '  evil-runner@1.0.0: {}',
+      '',
+    ].join('\n');
+    const packages = read(PNPM_INSTALLER, text);
+    expect(packages.find((p) => p.key === '. > vitest')).toEqual({ key: '. > vitest', integrity: HASH(2), unverifiable: null, link: null, dependencies: ['evil-runner@1.0.0'] });
+    expect(packages.find((p) => p.key === '. > decoy')?.dependencies).toEqual(['vitest@4.1.11']);
+  });
+
   test('uv: a dependency names a package, and its version where the lockfile gives one', () => {
     const wheel = (n: number): string => `wheels = [{ url = "https://files.pythonhosted.org/w${String(n)}.whl", hash = "sha256:${String(n).repeat(64)}" }]`;
     const text = [
@@ -122,6 +159,35 @@ describe("the framework's packages are held to the base's (A-R50-01)", () => {
 
   test('a package the configuration loads in the framework\'s process is held too', () => {
     expect(differs({ ...BASE, 'node_modules/left-pad': REG(9) }, ['vitest', 'left-pad'])).toMatch(/left-pad/u);
+  });
+
+  test("pnpm: a change that binds the framework's name to another package differs, though the base's copy stays in the lockfile (external review, gemini-1)", () => {
+    const lock = (binding: string, extra: readonly string[] = []): readonly LockedPackage[] => read(PNPM_INSTALLER, [
+      "lockfileVersion: '9.0'",
+      'importers:',
+      "  '.':",
+      '    devDependencies:',
+      `      vitest: {specifier: 4.1.11, version: ${binding}}`,
+      ...extra,
+      'packages:',
+      `  vitest@4.1.11: {resolution: {integrity: ${HASH(1)}}}`,
+      `  evil-runner@1.0.0: {resolution: {integrity: ${HASH(2)}}}`,
+      `  my-reporter-impl@1.0.0: {resolution: {integrity: ${HASH(3)}}}`,
+      `  my-reporter-impl@2.0.0: {resolution: {integrity: ${HASH(4)}}}`,
+      'snapshots:',
+      '  vitest@4.1.11: {}',
+      '  evil-runner@1.0.0: {}',
+      '  my-reporter-impl@1.0.0: {}',
+      '  my-reporter-impl@2.0.0: {}',
+      '',
+    ].join('\n'));
+    const reporter = (version: string): string => `      my-reporter: {specifier: npm:my-reporter-impl@${version}, version: my-reporter-impl@${version}}`;
+    const base = lock('4.1.11', [reporter('1.0.0')]);
+    expect(frameworkPackagesDiffer(PNPM_INSTALLER, base, base, ['vitest', 'my-reporter'])).toBeNull();
+    expect(frameworkPackagesDiffer(PNPM_INSTALLER, lock('evil-runner@1.0.0', ['      decoy: {specifier: npm:vitest@4.1.11, version: vitest@4.1.11}', reporter('1.0.0')]), base, ['vitest']))
+      .toMatch(/pnpm-lock\.yaml: \. > vitest is pinned at another hash|evil-runner@1\.0\.0 is the change's/u);
+    // A reporter the configuration names by an alias is held as the framework is (codex-3).
+    expect(frameworkPackagesDiffer(PNPM_INSTALLER, lock('4.1.11', [reporter('2.0.0')]), base, ['vitest', 'my-reporter'])).toMatch(/my-reporter/u);
   });
 
   test("requirements.txt: every entry the base pinned must be unchanged; the change may add", () => {

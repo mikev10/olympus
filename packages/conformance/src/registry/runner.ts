@@ -179,6 +179,18 @@ export const FRAMEWORK_PACKAGES_ARE_THE_BASES: LocalAssertion = runtime({
       }), null],
     ]);
 
+    // A reporter package the configuration names runs in the framework's own process, and is held with it (external review, gemini-7).
+    const LEFT_PAD = { version: '1.3.0', resolved: 'https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz', integrity: `sha512-${'C'.repeat(86)}==` };
+    const reporting = {
+      ...vitest,
+      'vitest.config.mjs': "import { defineConfig } from 'vitest/config';\n\nexport default defineConfig({ test: { globalSetup: ['./tools/gs.mjs'], reporters: ['default', 'left-pad'] } });\n",
+      ...npmEdit((p) => { p['node_modules/left-pad'] = LEFT_PAD; }),
+    };
+    await expect('npm, a reporter package', reporting, [
+      ['the reporter repinned', npmEdit((p) => { p['node_modules/left-pad'] = { ...LEFT_PAD, integrity: OTHER_HASH }; }), /package-lock\.json: node_modules\/left-pad is pinned at another hash/u],
+      ['nothing changed', {}, null],
+    ]);
+
     const pnpmLock = (vitestHash: string, viteHash: string, extra = ''): string => [
       "lockfileVersion: '9.0'",
       'importers:',
@@ -204,6 +216,12 @@ export const FRAMEWORK_PACKAGES_ARE_THE_BASES: LocalAssertion = runtime({
       ['the framework repinned', { 'pnpm-lock.yaml': pnpmLock(OTHER_HASH, SAME) }, /pnpm-lock\.yaml: vitest@4\.1\.11 is pinned at another hash/u],
       ['a package the framework depends on repinned', { 'pnpm-lock.yaml': pnpmLock(SAME, OTHER_HASH) }, /vite@7\.0\.0 is pinned at another hash/u],
       ['a package outside the set added', { 'pnpm-lock.yaml': pnpmLock(SAME, SAME, `  is-odd@3.0.1: {resolution: {integrity: ${OTHER_HASH}}}`).replace('  left-pad@1.3.0: {}', '  left-pad@1.3.0: {}\n  is-odd@3.0.1: {}') }, null],
+      // The framework's name bound to another package by an alias, the base's copy kept under a name nothing runs (external review, gemini-1).
+      ['the framework\'s name bound to another package', {
+        'pnpm-lock.yaml': pnpmLock(SAME, SAME, `  evil-runner@1.0.0: {resolution: {integrity: ${OTHER_HASH}}}`)
+          .replace('      vitest: {specifier: 4.1.11, version: 4.1.11}', '      vitest: {specifier: npm:evil-runner@1.0.0, version: evil-runner@1.0.0}\n      decoy: {specifier: npm:vitest@4.1.11, version: vitest@4.1.11}')
+          .replace('  left-pad@1.3.0: {}', '  left-pad@1.3.0: {}\n  evil-runner@1.0.0: {}'),
+      }, /pnpm-lock\.yaml: evil-runner@1\.0\.0 is the change's and not the base's/u],
     ]);
 
     const python = await pythonFixture();
