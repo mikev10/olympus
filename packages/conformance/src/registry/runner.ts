@@ -399,16 +399,19 @@ async function reportRun(rig: LineRig, runner: string, checks: readonly unknown[
 export const EVERY_SUITE_IS_IN_THE_REPORT: LocalAssertion = runtime({
   id: 'I5.every-suite-is-in-the-report',
   title:
-    "a suite check passes only on its runner's report showing every suite it was made to run as passed and nothing else: an acceptance check whose report holds one named test of two, a unit check whose report holds fewer suites than the adapter enumerates, a report that names a file the check did not, and a report that cannot be parsed each fail the gate as not-reported, with the runner's exit of 0 recorded; the same checks over the runner's full report pass (R50, A-R50-02)",
+    "a suite check passes only on its runner's report showing every suite it was made to run as passed and nothing else: an acceptance check whose report holds one named test of two, a unit check whose report holds fewer suites than the adapter enumerates, a report that names a file the check did not, a report that cannot be parsed, and a report naming a test that did not pass from a runner that exited 0 each fail the gate as not-reported, with the runner's exit of 0 recorded, and a property check is held to its report as an acceptance check is; the same checks over the runner's full report pass (R50, A-R50-02)",
   run: async () => {
     const both = { ...REPRODUCES, tests: [HELLO_TEST, AGAIN_TEST] };
     const unit = { id: 'unit', kind: 'unit', required: true, timeoutMs: 10_000 };
     const extra = "testResults.push({ name: resolve('other.test.mjs'), status: 'passed', message: '', assertionResults: [{ status: 'passed', title: 'other', failureMessages: [] }] });";
+    const failedExitZero = "for (const e of testResults) { e.status = 'failed'; for (const a of e.assertionResults) a.status = 'failed'; } if (out !== undefined) writeFileSync(out, JSON.stringify({ testResults })); process.exit(0);";
     const cases: ReadonlyArray<{ name: string; runner: string; checks: readonly unknown[]; id: string; dropFailing?: boolean }> = [
       { name: 'one named test of two', runner: alteredRunner('testResults.pop();'), checks: [COMPILES, both], id: both.id },
       { name: 'fewer suites than enumerated', runner: enumerating(alteredRunner('testResults.pop();')), checks: [COMPILES, unit], id: unit.id, dropFailing: true },
       { name: 'a file the check did not name', runner: alteredRunner(extra), checks: [COMPILES, REPRODUCES], id: REPRODUCES.id },
       { name: 'a report that does not parse', runner: alteredRunner('', 'not a report'), checks: [COMPILES, REPRODUCES], id: REPRODUCES.id },
+      // The report names the test as failed, and the runner exits 0 regardless (external review, gemini-7).
+      { name: 'a failed test from a runner that exited 0', runner: alteredRunner(failedExitZero), checks: [COMPILES, REPRODUCES], id: REPRODUCES.id },
     ];
     for (const [i, c] of cases.entries()) {
       await withLine(`r50-report-${String(i)}-`, async (rig) => {
@@ -418,6 +421,15 @@ export const EVERY_SUITE_IS_IN_THE_REPORT: LocalAssertion = runtime({
           throw new Error(`R50: ${c.name} left the task ${String(status)}, failed ${JSON.stringify(failed)}, the check recorded as ${JSON.stringify(judged)}`);
         }
       });
+    }
+    // A property check is held to its report as an acceptance check is: its exit of 0 and its count pass nothing
+    // the report does not show as passed (external review, codex-5, gemini-7).
+    const { requiredShortfall } = await api();
+    const property = { id: 'holds', kind: 'property' as const, onBase: 'passes' as const, tests: ['p.test.ts'] as const, seed: 1, numRuns: 10, required: true, timeoutMs: 1000 };
+    const result = { checkId: 'holds', exitCode: 0, stdout: '', stderr: '', suiteCount: 1, findings: null, property: null, expectation: null, durationMs: 1, startedAt: new Date(0).toISOString() };
+    const judged = (outcome: 'passed' | 'assertion-failed'): string | undefined => requiredShortfall(property, { ...result, tests: [{ path: 'p.test.ts', outcome }] })?.cause;
+    if (judged('assertion-failed') !== 'not-reported' || requiredShortfall(property, { ...result, tests: null })?.cause !== 'not-reported' || judged('passed') !== undefined) {
+      throw new Error(`R50: a property check was judged ${JSON.stringify({ failed: judged('assertion-failed'), passed: judged('passed') })} on its report`);
     }
     // The controls: the same checks over the runner's full report pass, with every suite recorded.
     for (const [i, c] of [{ checks: [COMPILES, both], dropFailing: false }, { checks: [COMPILES, unit], dropFailing: true }].entries()) {
