@@ -2,7 +2,7 @@
 
 **Unit:** R76 (M3, maintainer; opens with a contract amendment)
 **Depends on:** P6 Verification + evidence, P11 Sandbox network probe + HTTP behavioral, R3 Behavioral breadth (browser), R15 Acceptance checks run on the base before build, R134 What a browser observation's `visible` promises
-**Blocks:** R114 (a preview deploy as evidence) by the dependency table. The half of R50 that reaches the product only across a boundary the runtime owns is placed by an amendment once this unit has merged (`R50-runner.md:190-199`).
+**Blocks:** R114 (a preview deploy as evidence) by the dependency table. R136 too: the half of R50 that reaches the product only across a boundary the runtime owns (D-A-BL-42).
 
 P8, P11 and R3 each ship a behavioral adapter: a scenario is run against
 the product in a sandbox, a client the product cannot reach observes it,
@@ -362,8 +362,7 @@ could have been read from the tree at its locked path; and a scenario's
 - A builder running a scenario in its own sandbox before `verify`, as it
   runs the locked tests (R57).
 - The half of R50 that judges an acceptance test across a boundary the
-  runtime owns, #216, and the coverage report's writability. Placed by an
-  amendment after this unit merges.
+  runtime owns, #216, and the coverage report's writability. That is R136.
 - A view that serves what a locked scenario serves (R32's later step).
 - Screenshots, visual comparison, a second browser engine, and any change
   to a step: what `click`, `fill` and `press` require of an element stays.

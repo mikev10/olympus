@@ -27,8 +27,9 @@ of its own.
 
 Beside whatever rules a gitleaks config holds, the runtime runs one of its
 own: `generic-api-key-any-name`. It is a copy of gitleaks'
-`generic-api-key`, with the same regex, entropy, keywords and stopwords,
-and without the allowlist that reads the rule's whole match. That
+`generic-api-key`, with the same regex, entropy, keywords and stopwords
+(all but two, so it skips slightly less), and without the allowlist that
+reads the rule's whole match. That
 allowlist reads the name written before a value, so under gitleaks alone
 `public_key = "…"` or `author_token = "…"` hid a value that
 `service_token = "…"` showed. Now a value is reported whatever its key is

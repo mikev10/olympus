@@ -684,7 +684,7 @@ order between them is settled before any of them is picked up.
 | R83 | A security scan that read part of the tree is refused ([#321](https://github.com/mikev10/olympus/issues/321)) | M2 | R80 | — |
 | R84 | The install runs pnpm 12, and the line runs on this repository ([#337](https://github.com/mikev10/olympus/issues/337)) | M2 | R45 | — |
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path ([#345](https://github.com/mikev10/olympus/issues/345), [#350](https://github.com/mikev10/olympus/issues/350), [#351](https://github.com/mikev10/olympus/issues/351), [#352](https://github.com/mikev10/olympus/issues/352)) | M2 | R83 | — |
-| R86 | The paid benchmark run takes its harness and its cap from the base branch ([#353](https://github.com/mikev10/olympus/issues/353)) | M2 | R78 | — |
+| R86 | The paid benchmark run takes its harness and its cap from the base branch ([#353](https://github.com/mikev10/olympus/issues/353)) | M2 | R78, R54 | `docs/plan/R86-benchmark-base.md` |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else ([#355](https://github.com/mikev10/olympus/issues/355)) | M2 | R84 | — |
 | R88 | Hosts a build or a generation step may reach, granted by policy ([#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R43, R34 | — |
 | R89 | The install refuses a file where a dependency tree belongs ([#365](https://github.com/mikev10/olympus/issues/365)) | M2 | R43 | — |
@@ -706,7 +706,7 @@ order between them is settled before any of them is picked up.
 | R105 | Readiness reports a dependency tree in the commit that `create` will refuse ([#401](https://github.com/mikev10/olympus/issues/401)) | M2 | R67 | — |
 | R106 | A task's id and role are held to an alphabet at admission ([#410](https://github.com/mikev10/olympus/issues/410)) | M2 | R5a | — |
 | R107 | The nightly audit's request check sees every request a tool makes, by path, before and after its answer ([#412](https://github.com/mikev10/olympus/issues/412)) | M2 | R87 | — |
-| R108 | A registry report is evidence that the change it judges did not write ([#413](https://github.com/mikev10/olympus/issues/413)) | M3 | R81 | — |
+| R108 | A registry report is evidence that the change it judges did not write | M3 | R81 | — |
 | R109 | An error late in admission leaves no base behind, and a removal that fails is not silent ([#431](https://github.com/mikev10/olympus/issues/431)) | M2 | R104 | — |
 | R110 | A plan's reading, its count and its window's close are made at one cutoff ([#435](https://github.com/mikev10/olympus/issues/435)) | M3 | R8b, R30 | — |
 | R111 | A deploy signal names who posted it, and a subscription lists the producers it lets through ([#436](https://github.com/mikev10/olympus/issues/436)) (opens with a contract amendment) | M3 | R30 | — |
@@ -733,6 +733,9 @@ order between them is settled before any of them is picked up.
 | R132 | An invariant's registry entries run from more than one file, so no share is held to the longest ([#491](https://github.com/mikev10/olympus/issues/491)) | M2 | R78, R108 | — |
 | R133 | Skills a person's own assistant session drives the CLI with | M2 | R23, R26, R35, R46a, R128 | — |
 | R134 | What a browser observation's `visible` promises ([#252](https://github.com/mikev10/olympus/issues/252)) (opens with a contract amendment) | M3 | R3 | `docs/plan/R134-browser-visible.md` |
+| R135 | A network the daemon refuses over its addresses is asked for again, and a sandbox is refused only after a bound ([#529](https://github.com/mikev10/olympus/issues/529)) | M2 | P10, P12, R21 | — |
+| R136 | A verdict the code under test cannot write ([#216](https://github.com/mikev10/olympus/issues/216), [#413](https://github.com/mikev10/olympus/issues/413)) | M3 | R50, R76 | — |
+| R137 | A nightly review seat's record names the image it ran in ([#218](https://github.com/mikev10/olympus/issues/218)) | M2 | R13b, R53 | — |
 
 ### R1 — Readiness
 
@@ -2838,6 +2841,10 @@ without a token the policy names. Which platform, which event, where an
 author's trust comes from and what is posted are questions the amendment
 puts to the maintainer.
 
+R33's merge closes #110. Microsoft Teams, which the issue names too, is
+not scheduled: it is a watch item under "The backlog after R121 and R134"
+(D-A-BL-42).
+
 - A second source in the trigger framework: a signed chat event (a message in
   a subscribed channel, or an explicit command) becomes an envelope selecting
   a pre-declared template, as every R22 trigger does.
@@ -3212,7 +3219,9 @@ record says so.
   passes the line) joins R25: a property check is the check that runs inputs
   the builder never saw.
 - [#51](https://github.com/mikev10/olympus/issues/51) (webhook and chat
-  intake evidence) is input to R33's spec.
+  intake evidence) was input to R33's spec, which is written. Its one note
+  no unit has used, an event stream in place of a webhook, is the watch
+  item under "The backlog after R121 and R134" (D-A-BL-42).
 - [#94](https://github.com/mikev10/olympus/issues/94) (ship-unit's paid-suite
   exemption omits driver-codex) is maintainer tooling, fixed in the amendment
   that automates the merge gate.
@@ -3891,8 +3900,8 @@ stays refused for it. What is not specified is a verdict carried out of
 the process the change's code runs in ([#216](https://github.com/mikev10/olympus/issues/216), and the third point of #160
 for the scan): in every supported framework the process that runs the
 product's code is the one that reports each test, and nothing run for the
-spec found a way round that. That half is left to a unit an amendment
-places once R76 has merged.
+spec found a way round that. That half is R136, which starts once this
+unit and R76 have merged (D-A-BL-42).
 
 Issue [#42](https://github.com/mikev10/olympus/issues/42), with its pending
 registry entry `I3.runner-process-loads-only-base-code` (D-R15-08, D-R29-15).
@@ -4184,8 +4193,9 @@ so.
 - [#216](https://github.com/mikev10/olympus/issues/216) (suite and property checks read evidence from the process the
   change runs in) joins R50. Both are the same gap: the process that
   produces a verdict also runs code the change wrote, so a change can forge
-  the result it is judged by. R50's runner must also carry the verdict and
-  the property reports out of that process.
+  the result it is judged by. R50's spec then left out carrying the verdict
+  and the property reports out of that process, so #216 is R136's
+  (D-A-BL-42).
 - [#238](https://github.com/mikev10/olympus/issues/238) (what a sandboxed browser cannot reach) is input to R3's spec.
 - [#232](https://github.com/mikev10/olympus/issues/232) (a finding outcome that proves the problem fixed) joins R11, the
   first reader that needs "fixed" rather than "addressed". It opens with a
@@ -4195,8 +4205,9 @@ so.
   amendment A-R28-02, which landed as #233.
 - [#218](https://github.com/mikev10/olympus/issues/218) (the nightly review seat's record names no harness image) is an
   **amendment**: a field on a Vault type, which R53's decision record
-  recorded as contract work rather than unit work. It lands before the next
-  unit that changes `packages/api/src/nightly-review.ts`.
+  recorded as contract work rather than unit work. It was to land before the
+  next unit that changed `packages/api/src/nightly-review.ts`. Four units
+  changed that file without it, so it is R137 (D-A-BL-42).
 
 **Watch item:** [#197](https://github.com/mikev10/olympus/issues/197) (spend tokens on judgment, do in code what code can
 do) is the tracker for R58 to R61 and stays open until they ship.
@@ -5430,15 +5441,18 @@ R133 (skills a person's own assistant session drives the CLI with, and the
 command that installs them) is built next: it changes nothing a run does,
 and it is what lets a person use the published package from the session
 they work in; added on 2026-12-24 (D-A-BL-39).
-Two open bugs that are not units come after the publish too: #424 (the
-weekly cap on paid runs is held by `/merge-unit`'s text alone, a tooling
-change) and #218 (the nightly review seat's record names no harness image,
-an amendment to a Vault type). The first is not in the published package:
-it is this repository's maintainer tooling. The second is, and changes
-nothing a run does: a nightly review job, which intake starts and `create`
-never does, writes its record without one field that names the image its
-reviewer ran in. Each publish's release notes name both; added on
-2026-12-19 (D-A-BL-33).
+R137 (the nightly review seat's record names no harness image) joins the M2
+units after the publish. It owns #218, which was to be an amendment. The
+fault is in the published package and changes nothing a run does: a nightly
+review job, which intake starts and `create` never does, writes its record
+without one field that names the image its reviewer ran in. Each publish's
+release notes name #218 until the unit merges; placed on 2026-12-19
+(D-A-BL-33) and made a unit on 2026-12-27 (D-A-BL-42). #424, placed with it,
+is closed (D-TOOLING-47).
+R136 (a verdict the code under test cannot write) is an M3 unit after R50
+and R76, and does not start before an amendment gives it a spec. Its bug,
+#216, is in the published package, and each publish's release notes name it
+until the unit merges; added on 2026-12-27 (D-A-BL-42).
 
 Two open bugs whose units come after the publish are named in each
 publish's release notes with them, until their units merge: #484 (R131)
@@ -5446,6 +5460,14 @@ and #491 (R132). Neither is in the published package. The benchmark's
 deterministic job is not one the required check waits for, and the
 registry's shares have run under a 25-minute limit since D-A-CI-12; added
 on 2026-12-22 (D-A-BL-36).
+
+R135 (a sandbox refused because the daemon gave its new network addresses
+that overlap another's) joins the M2 units after the publish: provisioning
+refuses, which is the safe way to fail, and a run that is started again
+gets its network. Its bug, #529, is named in each publish's release notes
+until the unit merges, with the two above. Unlike them it is in the
+published package: an operator whose host provisions several sandboxes at
+once can meet the same refusal; added on 2026-12-27 (D-A-BL-41).
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
@@ -5684,6 +5706,22 @@ no agent can reach three of the four. The fourth it can: a change may add a
 file in a language the base names no manifest for.
 
 ### R86 — The paid benchmark run takes its harness and its cap from the base branch
+
+**Spec:** `docs/plan/R86-benchmark-base.md` (A-R86-01, drafted on 2026-12-27),
+which holds what the code and GitHub's records hold, the deliverables, the
+tests that prove them, the out-of-scope list and the done-when. Read
+against the code as it stood on that date, the spec has a paid run started
+from `v2` by a dispatch that names the pull request and the commit, and run
+by `v2`'s copy of the workflow, the harness and the cap. The pull request's
+request is read through GitHub's API as data, at the named commit, and
+nothing of the pull request is checked out. The key is the benchmark's own,
+kept in an environment GitHub opens to a run of `v2` alone. GitHub's record
+of R54's run shows why the label cannot stay: a labelled pull request runs
+its own copy of the workflow file, so nothing written on `v2` holds it. The
+spec adds R54, which built the workflow, to this unit's dependencies. Three
+choices are the maintainer's, and the spec lists them with a recommendation
+each: how a paid run is started, where the key is kept, and how a unit
+whose change is the harness itself gets its paid run.
 
 Issue [#353](https://github.com/mikev10/olympus/issues/353), raised by both families' reviews of R83 (codex-1, gemini-1,
 gemini-2, gemini-7), in whose range the `model-part` job rode
@@ -6736,6 +6774,10 @@ What the unit delivers:
   with its reason, and the registry's summary says what each counted entry
   rests on.
 
+R108 merged as #453 (`reviewed/R108`). It binds a report to the job and the
+step that produced it, and not to the tests that step ran (D-R108-05). What
+is left of #413 is R136's (D-A-BL-42).
+
 **Out of scope:** what the registry asserts; the shard layout, which R78
 set; R81's hand-over and its merge artifacts; the benchmark's results
 (R71) and its workflow (R86); the product's runner (R50).
@@ -7401,7 +7443,9 @@ What the unit delivers:
 - What the runtime holds of the rule is held to the image: an assertion
   fails when the regex, entropy, keywords or stopwords differ from
   `generic-api-key`'s in the pinned image, so a new pin cannot leave the
-  runtime's copy behind unseen.
+  runtime's copy behind unseen. The one difference allowed is that the copy
+  leaves out the image's stopwords that are Greek names, which no code may
+  hold (I10); it then reports more, never less (D-R118-04).
 - A value the default rule and the runtime's both report is one finding,
   under the default rule's id.
 - An operator's rule set cannot take the rule away or weaken it. A rule
@@ -8482,6 +8526,8 @@ says how the files are shared out, and `CONTRIBUTING.md`'s count of the
 runners is true; every package change has a changeset; and `pnpm typecheck`, `pnpm lint`, `pnpm test`,
 `pnpm conformance` and `pnpm test:tooling` pass.
 
+### R133 — Skills a person's own assistant session drives the CLI with
+
 Placed on 2026-12-24 by an amendment the maintainer asked for (D-A-BL-39).
 A person using the published package keeps one terminal on the host and a
 second for `olympus-ai`, beside the coding assistant they work in. The
@@ -8489,8 +8535,6 @@ commands stay as they are. This unit lets the person drive them from that
 assistant's session.
 
 **New unit:** R133.
-
-### R133 — Skills a person's own assistant session drives the CLI with
 
 Olympus 5 is used through two executables: `factory-host`, which a person
 starts and which holds the model key and the git token, and `olympus-ai`,
@@ -8627,9 +8671,9 @@ command and the four skills; every package change has a changeset; and
 the maintainer on 2026-12-24 (A-R76-04, `docs/decisions/R76.md`), so R76
 is one change and not two.
 
-Today `visible` means "rendered, with an area", and is true for an element
-that is clipped away, covered by another, or off screen, so a page can
-serve the expected text where nobody can see it
+Before this unit, `visible` meant "rendered, with an area", and was true for an element
+that was clipped away, covered by another, or off screen, so a page can
+have served the expected text where nobody could see it
 ([#252](https://github.com/mikev10/olympus/issues/252), D-R3-16).
 
 - **Contract amendment first** (A-R134-01): `BrowseObservation`'s observed
@@ -8685,3 +8729,261 @@ delivers.
 **Not placed, with the reason in the decision record:** the message #515
 asks for, which would have the entry name the commit it had stopped after
 and the call it was waiting on, and a longer limit for that one entry.
+
+### The backlog after ten days of CI on `v2`: a sandbox refused over another network's addresses
+
+Placed on 2026-12-27 by an amendment the nightly agent drafted (D-A-BL-41).
+One open issue named no unit. [#529](https://github.com/mikev10/olympus/issues/529) was filed on 2026-12-27, after a
+registry share failed on a push to `v2` that changed two documents: the
+daemon refused a new network because its addresses overlapped another
+network's, so the egress allowlist could not be stood up and the sandbox
+was refused.
+
+**New unit:** R135 ([#529](https://github.com/mikev10/olympus/issues/529)).
+
+**Corrected from the issue:** it says this failed `v2`'s CI once. The logs
+of the jobs that failed in the 300 most recent CI runs hold the same
+refusal three times, in two entries, and R135's section names each.
+
+### R135 — A network the daemon refuses over its addresses is asked for again, and a sandbox is refused only after a bound
+
+Issue [#529](https://github.com/mikev10/olympus/issues/529). The sandbox package asks the daemon for a network in
+three places and names no addresses, so the daemon picks them: the
+internal network of a proxy or a relay (`createSandboxNetwork`), a proxy's
+outbound network, and a relay's outbound network. Each asks once. A daemon
+that answers `networks have overlapping IPv4` has refused the network, the
+proxy or the relay is not started, and provisioning refuses the sandbox,
+as it should for an allowlist it cannot enforce (I5). What that refusal
+becomes depends on who asked: an install that did not run, a check that
+never started, a nightly audit recorded as failed, a readiness probe that
+stopped.
+
+The refusal was seen three times in the 300 most recent runs of the CI
+workflow, from 2026-12-17 to 2026-12-27, every attempt read. In them 1,038
+jobs of the registry's shares ran to an end and 13 failed, three of the 13
+on this refusal, each on a Docker engine at 29.4.2:
+
+- 2026-12-24, a push to `v2` at f9a9c60a, in
+  `I5.nightly-audit-after-an-error-asks-only-its-expected-requests`. The
+  run was not run again, so that commit's check is still red.
+- 2026-12-25, pull request #506, in the same entry.
+- 2026-12-26, a push to `v2` at e076fb3d, in
+  `I5.nightly-audit-asks-only-its-advisory-requests-by-path`. This is the
+  one #529 reports.
+
+Both entries run several audits side by side, each with a sandbox, a proxy
+and two networks of its own, made and removed while the others' are. In
+the third job the three other auditors' audits, which ran beside the one
+refused, were not refused. No job outside the two entries failed this way.
+
+**The cause is not known.** It was not reproduced when this was drafted:
+about 2,500 networks made and removed side by side, with and without
+containers on them, on engines at 29.4.2 and at 29.10.2, and the third
+job's entry run thirteen times on 29.4.2, gave no refusal. A daemon that
+hands a new network a range still held by one it is removing fits what was
+seen, and so does an allocator that gives one range twice. An engine fault
+of the second kind was fixed in the engine's 27.0 releases, and these jobs
+ran 29.4.2. Neither is shown.
+
+What the unit delivers:
+
+- **The cause, sought first.** The unit tries to make the refusal on
+  purpose, on the engine version CI runs, and records what did it, or how
+  many attempts of which kind did not, against a number written before
+  the first.
+- **A bounded second asking.** Each of the three places asks again when
+  the daemon refuses with this one error, after a short pause, a small
+  fixed number of times. Nothing else is asked again: any other answer
+  from the daemon is the refusal it is today, at once.
+- **The same refusal after the bound.** A daemon that refuses every time
+  refuses the sandbox as it does now, through the same layer, and the
+  message says how many times the network was asked for and gives the
+  daemon's last answer.
+- **Nothing left behind.** A network counts as made only when the daemon
+  made it. What a refused asking left, if it left anything, is removed
+  before the next, and the read-back that refuses a network with the host
+  on it runs on the network that was made, as today.
+- **One function for the three.** The two outbound networks are made
+  through the same function the internal ones are, so the rule has one
+  place and one test.
+
+**Out of scope:** asking again for any other error, or for any other step
+of provisioning; running an entry or a test again when it fails, which
+would hide from CI the refusal an operator still meets; lowering how many
+audits the two entries run at once, or any other change under
+`packages/conformance/`; addresses the runtime names itself; one network
+made at a time across providers; the sweep and what it removes (R79); the
+engine version a host or a runner has.
+
+**Depends on:** P10, whose proxy makes two of the networks; P12, whose
+relay makes the others; and R21, which gave the internal networks their
+one function and its read-back (D-R21-09).
+
+**Why M2, and after the publish:** provisioning fails closed. No sandbox
+runs without its allowlist, and nothing is reported done that was not. A
+run refused this way is started again and gets its network. It is in the
+published package, so each publish's release notes name #529 until this
+merges.
+
+**Checked first, before anything is built:** whether a second asking is
+answered differently. If the refusal can be made on purpose and asking
+again is refused every time, the rule above does not fix it, and the unit
+stops for the maintainer with what it found: the other remedies (addresses
+the runtime names, or one network made at a time) change more than this
+entry declares. And whether a refused asking leaves a network behind, by
+listing the daemon's networks after one.
+
+**Gate paths:** none. `packages/sandbox/src/local/docker.ts`, `proxy.ts`
+and `relay.ts` are not protected, and the tests are the sandbox package's
+own. A need for a protected path stops the unit. The merge needs a
+`run-driver` run all the same: a change under `packages/sandbox` moves the
+report key of each paid suite.
+
+**Done when:** a test under `packages/sandbox/test/`, with a stand-in for
+the daemon's answers as `relay.test.ts` already gives
+`createSandboxNetwork`, shows each of these, and each is seen failing on
+the old code first: a network refused once with the overlap error and
+made on the second asking is made, and is listed as made once; one refused
+every time is refused after the bound, with the number of askings and the
+daemon's last answer in the message; any other error is refused on the
+first asking, with one asking made; the read-back still refuses a network
+with a gateway, with IPv6, or without the isolated mode; and both outbound
+networks follow the same rule. `packages/sandbox/test/relay.test.ts`'s
+existing cases pass unedited. The unit's decision record names the cause
+with what showed it, or says how many attempts were made without one, on
+which engine, against a number written before the first.
+`@olympus-ai/sandbox` has a changeset; `pnpm typecheck`, `pnpm lint`,
+`pnpm test` and `pnpm conformance` pass; and #529 is closed by the unit's
+pull request.
+
+### The backlog after R121 and R134: five issues whose owner was wrong or missing
+
+Placed on 2026-12-27 by an amendment the maintainer asked a session to draft
+(D-A-BL-42), after a reading of every open issue against the plan. Five
+issues were named in this file and still had no unit that would finish them.
+
+**New units:** R136 ([#216](https://github.com/mikev10/olympus/issues/216), [#413](https://github.com/mikev10/olympus/issues/413)) and R137 ([#218](https://github.com/mikev10/olympus/issues/218)).
+
+**Watch items,** each with what starts it:
+
+- **An event stream in place of a webhook**, from [#51](https://github.com/mikev10/olympus/issues/51). A
+  host opens a connection to GitHub and reads events from it, so it needs no
+  address GitHub can reach. That fits a host on a person's own machine, which
+  today needs a tunnel. The issue records it as a preview, read on
+  2026-11-24. It gets a unit when GitHub says it is generally available, or
+  when an operator cannot give the host an address. What D-A-DD-02 says of a
+  webhook holds for it: the payload is untrusted, a subscription is granted
+  in policy, and the credential never enters a sandbox. #51 closes with this
+  amendment.
+- **Microsoft Teams as a chat source**, from [#110](https://github.com/mikev10/olympus/issues/110). R33 is
+  written for Slack. It gets a unit when an operator asks for it, after R33
+  has merged. R33's spec says what carries over: the kind, the schema, the
+  grant's shape and the order of the checks stand, and the verifier, the
+  extractor and the address a post goes to are written again.
+
+### R136 — A verdict the code under test cannot write
+
+Issues [#216](https://github.com/mikev10/olympus/issues/216) and [#413](https://github.com/mikev10/olympus/issues/413). A check's verdict is written by
+the process that runs the change's code. In vitest and jest that is the
+worker, and in pytest the one process. Code of the change that is imported by
+a locked test can print a property check's report, write the runner's report,
+or end the process with the exit code it likes. It takes deliberate forgery,
+and the lock on the test files does not stop it.
+
+R50 holds the test framework to the base and requires the runner's report. It
+does not move the verdict out of that process, and its runs found no way to
+inside the frameworks. The direction it left open is an acceptance test that
+reaches the product only across a boundary the runtime owns, which is what
+R76 wires for a behavioral scenario.
+
+What the unit delivers:
+
+- **An acceptance check whose verdict is written outside the process the
+  change's code runs in.** A product that forges a report, prints a property
+  check's lines or ends its own process early does not pass a check it
+  fails.
+- **Property reports by the same route,** or the reason they cannot take it,
+  recorded.
+- **The coverage report,** which the suite can write today
+  (`I3.coverage-report-is-not-writable-by-the-suite`), and **the readiness
+  scan's test probes,** which carry the same limit (the third point of #160).
+  Each is closed or stated as a limit with its reason.
+- **The two limits R50 passes on:** a verdict written where the change runs,
+  and a file an installed package loads by its own convention.
+- **An answer for this repository's own CI (#413).** R108 binds a registry
+  report to its job and step and not to the tests that step ran. The unit
+  either applies its route to the registry's jobs, or records that it cannot
+  and why. #413 closes on either.
+- **`suite-verdict` made available** on an adapter set only where an assertion
+  shows a forged verdict failing on that set. It stays unavailable on every
+  other, and L3 stays refused there.
+
+**Out of scope:** what R50 builds; mutation testing; a unit check of code
+that has no boundary to reach it across, which stays a stated limit unless
+the spec finds a route; what the registry asserts, and its shard layout.
+
+**Depends on:** R50, whose control and limits it takes over, and R76, whose
+scenario is the one boundary that has been specified.
+
+**It does not start before an amendment gives it a spec,** written once R50
+and R76 have merged and read against what they built. The spec names its gate
+paths and its contract amendments.
+
+**Why M3:** R50 and R76 are M3 units, and what it closes is what L3 waits on.
+Below L3
+it is a limit: the guide states it for Go, and R50 has the README state it
+for every stack.
+
+**Done when:** for each supported framework, a change that forges its verdict
+fails the check on the real path, and the test that shows it fails when the
+route is removed; every limit above is closed, or stated with its reason
+where an operator reads what a check is judged by; `pnpm typecheck`,
+`pnpm lint`, `pnpm test` and `pnpm conformance` pass; and #216 and #413 are
+closed by the unit's pull request.
+
+### R137 — A nightly review seat's record names the image it ran in
+
+Issue [#218](https://github.com/mikev10/olympus/issues/218). Each driver call on the line records the content ID
+of the image it ran in (R53). The nightly review seat calls its driver itself
+and keeps its reading in the night's record, which has no such field. So the
+record says what the call cost and not which bytes made it.
+
+The fix was placed as an amendment that would land before the next unit to
+change `packages/api/src/nightly-review.ts`. R5a, R41, R32 and R73 each
+changed that file, and it did not land. It is a unit so that something in the
+order carries it.
+
+What the unit delivers:
+
+- **The field.** `NightlyReview` in `packages/vault/src/types.ts` gains
+  `harnessImage: HarnessImage | null`, null where no call was made, as `usage`
+  and `egress` are. This is the unit's contract amendment.
+- **Filled by the runtime,** from the image the seat's sandbox was started
+  from, for every call that was made: one that failed, and one whose sandbox
+  could not be read at teardown, included. A sandbox that runs no image is
+  `no-sandbox`. Nothing a driver says is read.
+- **Held as R53's field is.** The Vault refuses to write a nightly record
+  whose image is `not-recorded` or is not a content ID.
+- **Older records still read.** A review stored without the field reads as
+  `not-recorded`. Its bytes and its hash are not touched.
+
+**Out of scope:** any other field of a nightly record; recording the call as a
+`UsageRecord`; the seat's grade; the learner's use of nightly records.
+
+**Depends on:** R13b, which built the seat, and R53, which built the field.
+
+**Why M2, and after the publish:** no run is judged by it. The record is
+missing one fact.
+
+**Gate paths:** `packages/vault/src/types.ts` and `packages/conformance/`. The
+pull request carries `gate-change`. `packages/api` depends on the Vault, so
+the composed line's paid report is stale and the merge needs a `run-driver`
+run.
+
+**Done when:** a registry entry shows a nightly seat's record naming the
+image its sandbox was started from, for a call that returned and one that
+failed, and fails when the field is not filled; a test shows a stored review
+without the field reading as `not-recorded`, and a write of `not-recorded` or
+of a tag refused; R53's and R13b's entries pass unloosened; every package
+change has a changeset; `pnpm typecheck`, `pnpm lint`, `pnpm test` and
+`pnpm conformance` pass; and #218 is closed by the unit's pull request.

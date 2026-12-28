@@ -121,7 +121,9 @@ the open pull requests and the remote branches. Any hit means it is taken.
 Then push a first commit that creates the decision record, and open the
 draft. Look once more after opening it: where two pull requests claim the
 same unit, the lower-numbered one keeps it and the other closes. A small fix
-is claimed by a comment on its issue instead.
+is claimed by a comment on its issue instead, so the comments on the issues a
+unit owns are read before the unit is claimed. A draft on any branch is a
+claim.
 
 **Ids are claimed the same way.** A new unit or decision id is read past
 every open pull request's branch, not only past `v2`, and is pushed in the
@@ -135,7 +137,9 @@ checkout it did not create. It stages paths by name.
 **One merge at a time.** Nothing merges into `v2` while another pull
 request's paid run is in progress, because the merge makes that run test a
 `v2` that is gone. No paid run starts while another is in progress, and the
-pull request whose run ended green merges before the next one starts.
+pull request whose run ended green merges before the next one starts. One
+person's sessions take a hold before either (`scripts/paid-run.ts`,
+D-TOOLING-47), which only one of them can have at a time.
 
 **Say what is happening.** Before a step that touches somebody else's work (a
 merge to `v2`, a paid run, an edit to a file their pull request changes), tell
@@ -151,6 +155,10 @@ branch, comments that they have it, and only then edits. Someone who cannot
 push to the branch opens a new pull request that links the old one, which is
 then closed. Rule 1 still holds: a session takes a unit only when it has none
 in progress.
+
+**Stopping before it ships.** Work that stops to wait for something says so
+in its draft's description: what is built, what it waits on and from whom,
+and why any check is red. "Work has started" is true only while it is.
 
 **Dropping work.** Closing the draft gives up the claim. A draft with no push
 for seven days, whose holder does not answer, is the maintainer's to release.
@@ -181,6 +189,15 @@ another (D-A-PB-01, D-A-PB-02).
 
 A release candidate needs steps 1, 3 and 4. It is how step 2 can be done, so
 it does not wait for it.
+
+**A change to what is already published is the maintainer's too**, and so is
+one to who may publish (`CLAUDE.md`, working rule 8; D-A-PB-04). That is
+moving a dist-tag, deprecating or withdrawing a version, `npm access` and
+`npm owner`, a GitHub release, the publisher npm trusts, the reviewers of the
+`npm` environment and the ruleset over `v*` tags, by any command, tool or
+settings page. A session asks, in a question that covers nothing else, and
+prints the steps. What goes into the tarball is changed by a pull request like
+any other code, and is held by its review and its merge.
 
 ## Issues: what stays open
 
@@ -232,11 +249,20 @@ any work type, leaves the documents true in the same pull request:
   in `DECOMPOSITION.md` and its own done rows, and a tooling test fails in CI
   when the committed file is not what that derives. A unit's pull request
   runs `write --done <id>`, which changes that unit's row and no other line,
-  so the merge is what makes the row true and two open units do not meet in
-  the file. An amendment that adds, splits, or renames a unit changes its
+  so the merge is what makes the row true. Under each unit's row is a row
+  that never changes, so two open units' rows never touch and they merge in
+  either order (R121). An amendment that adds, splits, or renames a unit changes its
   row in a table in `DECOMPOSITION.md` and runs `write`. The counts and the
   units ready to start are printed by `node scripts/unit-status.ts` and are
   not committed.
+- **The two other places every unit adds a line** are laid out the same way
+  (R121). In `docs/decisions/README.md` each unit has a comment of its own,
+  `<!-- <id> -->`, and its record's line goes directly above it; `write`
+  puts each line in its place and adds the comment of a unit an amendment
+  adds, and `check` fails when a file in `docs/decisions/` has no line. A
+  unit's registry entries go in `packages/conformance/src/registry/units/<id>.ts`,
+  which every invariant's file gathers without naming it (`CONTRIBUTING.md`,
+  "Where a unit's entries go").
 - **`README.md`, the guides under `docs/guide/`, and `CONTRIBUTING.md`**
   state what the runtime does and how to work on it. The README is the
   short introduction npm shows; how to install, configure, and run Olympus

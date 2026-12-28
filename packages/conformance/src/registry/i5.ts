@@ -1,3 +1,4 @@
+import { UNIT_ENTRIES } from './units.js';
 import { R73_ASSERTIONS } from './review-depth.js';
 import { R31_ASSERTIONS } from './panel.js';
 import type { AutonomyLevel, RunId, StationId } from '@olympus-ai/core';
@@ -40,7 +41,6 @@ import { INDETERMINATE_PROBE_LOWERS, UNSUPPORTED_STACK_REFUSES, REFUSAL_NAMES_TH
 import { R20_I5 } from './roles.js';
 import { R13A_I5, R84_NIGHTLY_I5 } from './nightly.js';
 import { R87_I5 } from './audit-egress.js';
-import { R120_I5 } from './audit-errors.js';
 import { R107_I5 } from './audit-requests.js';
 import { R34_I5 } from './install.js';
 import { R62_I5 } from './install-reuse.js';
@@ -85,7 +85,6 @@ import { R83_I5 } from './scan-coverage.js';
 import { R85_I5 } from './scan-held.js';
 import { R93_I5 } from './scan-named.js';
 import { R113_I5, R94_I5 } from './scan-bytes.js';
-import { R118_I5 } from './scan-generic.js';
 import { R112_I5 } from './scan-overlap.js';
 import { R119_I5 } from './scan-position.js';
 import { R80_I5 } from './scan-reach.js';
@@ -109,6 +108,8 @@ const CONTENDERS = 8;
 export const I5: InvariantEntry = {
   title: INVARIANTS.I5,
   assertions: [
+    // R121: the entries of every unit file under units/, gathered without naming one.
+    ...UNIT_ENTRIES.I5,
     // R31: the review panel.
     ...R31_ASSERTIONS.I5,
     ...R73_ASSERTIONS.I5,
@@ -192,7 +193,6 @@ export const I5: InvariantEntry = {
     ...R87_I5,
     // R107: and by path, before its answer and after it, against a stand-in under the host's own name.
     ...R107_I5,
-    ...R120_I5,
     ...R40_I5,
     ...R8A_I5,
     ...R11_I5,
@@ -221,8 +221,6 @@ export const I5: InvariantEntry = {
     ...R112_I5,
     ...R119_I5,
     ...R113_I5,
-    // R118: the shipped rules report a generic secret whatever name a change gives its key.
-    ...R118_I5,
     // R2: a rate over nothing, a run refused at admission, and an estimate with no history each refuse to guess.
     OUTCOMES_REFUSE_WITHOUT_A_SAMPLE,
     // R12: an unfinished run, an unrecorded time, and a lost reading are refused or marked, never guessed.
