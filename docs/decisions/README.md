@@ -269,6 +269,7 @@ Units, in the decomposition's order:
 <!-- R86 -->
 - [R87.md](R87.md): D-R87-01: what R87 builds, and what proves it done<br>D-R87-02: pnpm is present because the image holds it<br>D-R87-03: how a run finds a request that is not the advisory request<br>D-R87-04: what the external review changed, and the limit it named
 <!-- R87 -->
+- [R88.md](R88.md): A-R88-01: what R88 builds, and what proves it done
 <!-- R88 -->
 - [R89.md](R89.md): D-R89-01: what R89 builds, and what proves it done<br>D-R89-02: assumptions, each verified<br>D-R89-03: the choices the entry left open<br>D-R89-04: what was shown failing, and the rig's one installer<br>D-R89-05: review fixes, and what the review left with an issue
 <!-- R89 -->

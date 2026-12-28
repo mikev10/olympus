@@ -686,7 +686,7 @@ order between them is settled before any of them is picked up.
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path ([#345](https://github.com/mikev10/olympus/issues/345), [#350](https://github.com/mikev10/olympus/issues/350), [#351](https://github.com/mikev10/olympus/issues/351), [#352](https://github.com/mikev10/olympus/issues/352)) | M2 | R83 | — |
 | R86 | The paid benchmark run takes its harness and its cap from the base branch ([#353](https://github.com/mikev10/olympus/issues/353)) | M2 | R78, R54 | `docs/plan/R86-benchmark-base.md` |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else ([#355](https://github.com/mikev10/olympus/issues/355)) | M2 | R84 | — |
-| R88 | Hosts a build or a generation step may reach, granted by policy ([#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R43, R34 | — |
+| R88 | Hosts a build or a generation step may reach, granted by policy ([#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R43, R34 | `docs/plan/R88-build-hosts.md` |
 | R89 | The install refuses a file where a dependency tree belongs ([#365](https://github.com/mikev10/olympus/issues/365)) | M2 | R43 | — |
 | R90 | The example run grants planning, so `--draft-plan` works on a first run ([#256](https://github.com/mikev10/olympus/issues/256)) | M2 | R5a, R64 | — |
 | R91 | What the test drafter is told about the repository's checks ([#378](https://github.com/mikev10/olympus/issues/378)) | M3 | R44b | — |
@@ -5817,6 +5817,27 @@ owns ([#365](https://github.com/mikev10/olympus/issues/365)). Each is placed her
 when the units start and verified against the code then.
 
 ### R88 — Hosts a build or a generation step may reach, granted by policy
+
+**Spec:** `docs/plan/R88-build-hosts.md` (A-R88-01, drafted on 2026-12-28),
+which holds what the code holds, what was run, the deliverables, the tests
+that prove them, the out-of-scope list and the done-when. Read against the
+code as it stood on that date, the spec has one policy grant, `generation`,
+absent by default: the steps the runtime runs after each of its installs,
+the hosts those steps may reach, and the directories they may leave in the
+tree. The runtime runs them in a sandbox of its own, on the line and in the
+scan alike, and every check and every other probe keeps no network. Only
+the named directories are kept, never anything under a dependency tree, so
+what a check's runner loads is still the install's (I3). It answers what
+this entry leaves to the start: the grant is one object and not a list of
+hosts, since the line has no build step for a list to apply to, and a
+generation step is declared in policy and never read from the repository's
+build script. Run on a Prisma 7 fixture and a `next/font` fixture, outside
+the product's sandbox: the client and the build cache can each be left
+outside the dependency tree by a step that runs once, and Prisma's own
+engine cannot. Five choices are the maintainer's, and the spec lists them
+with a recommendation each: the gate paths, which step the grant reaches,
+the field, what is kept of what a step wrote, and where the two real
+fixtures run.
 
 Issue [#141](https://github.com/mikev10/olympus/issues/141). R43 lets the scan's install reach the hosts in the
 policy's `installRegistries` and names a host the proxy refused. Every
