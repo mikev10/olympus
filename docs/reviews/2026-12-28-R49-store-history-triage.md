@@ -273,3 +273,5 @@ directory, which the test removes.
 - Every step passed except two.
 - **The api package:** one test failed, `cost-bound.test.ts`, at its 5 s limit. This is the known local timeout under load; it fails on `v2` too, and CI passes it. The api package then ran alone and passed (690 passed, 13 skipped).
 - **The conformance package:** it failed only on the entries that need CI's paid suites (29), and on the three aggregate tests that fail for them alone. The check prints those as "NOT RUN HERE, and not passed".
+
+- **CI's package tests** ran on `7de1176e` and failed one test: the new composition test in `packages/api/test/history-anchor.test.ts`. On Linux, the workspace store refused the container user the test named, because the host has uids of its own. `d560e547` names one only where the host has no uids, as `host-compose.test.ts` already does in CI. Its preflight passed.
