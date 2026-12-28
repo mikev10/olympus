@@ -556,8 +556,10 @@
           "causes": [
             "egress-closed",
             "egress-opened",
-            "escalation:skip marker added in test/math.test.ts: describe.skip: add",
-            "station-refused:approval-required",
+            "gate-failed:unit:not-reported",
+            "station-refused:gate-failed",
+            "station-refused:parked:iterations-exhausted",
+            "stop:parked",
             "violation:skip-marker"
           ]
         },
@@ -1178,8 +1180,10 @@
           "causes": [
             "egress-closed",
             "egress-opened",
-            "escalation:skip marker added in test/math.test.ts: describe.skip: add",
-            "station-refused:approval-required",
+            "gate-failed:unit:not-reported",
+            "station-refused:gate-failed",
+            "station-refused:parked:iterations-exhausted",
+            "stop:parked",
             "violation:skip-marker"
           ]
         },
