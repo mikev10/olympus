@@ -165,6 +165,11 @@ describe("what the framework's own process runs, read from its configuration (A-
     }
   });
 
+  test('a configuration that loads a module by a name only running it gives refuses with unresolvable-config', async () => {
+    const root = await vitest(4, "await import(process.env.SETUP ?? 'x');\nexport default { test: {} };\n");
+    await expect(ownProcessInputs(root, new VitestAdapter(4))).rejects.toThrow(/unresolvable-config.*loads a module whose name only running the config gives/u);
+  });
+
   test('a configuration that imports a module of the repository is refused before it is read', async () => {
     const root = await vitest(4, "import { setup } from './tools/gs.mjs';\nexport default { test: { globalSetup: setup } };\n");
     await expect(ownProcessInputs(root, new VitestAdapter(4))).rejects.toThrow(/imports "\.\/tools\/gs\.mjs" from the repository/u);

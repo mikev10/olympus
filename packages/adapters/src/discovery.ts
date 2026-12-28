@@ -126,6 +126,11 @@ function assertImportsNoRepositoryCode(sf: ts.SourceFile, label: string): void {
       || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {
       const first = node.arguments[0];
       if (first !== undefined && ts.isStringLiteral(first)) refuseSpecifier(first.text, node);
+      // A specifier only running the config gives can name a module of the repository as well as a package (A-R50-01, I5).
+      else {
+        const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+        refuse('unresolvable-config', `${label} line ${String(line + 1)} loads a module whose name only running the config gives; what the framework's own process runs is read, never guessed`);
+      }
     }
     node.forEachChild(visit);
   };
