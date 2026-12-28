@@ -338,5 +338,5 @@ node scripts/unit-status.ts
 | <!-- R135 --> | | | | |
 | R136 | A verdict the code under test cannot write | M3 | R50, R76 | **open** |
 | <!-- R136 --> | | | | |
-| R137 | A nightly review seat's record names the image it ran in | M2 | R13b, R53 | **open** |
+| R137 | A nightly review seat's record names the image it ran in | M2 | R13b, R53 | done |
 | <!-- R137 --> | | | | |
