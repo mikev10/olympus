@@ -5469,6 +5469,14 @@ until the unit merges, with the two above. Unlike them it is in the
 published package: an operator whose host provisions several sandboxes at
 once can meet the same refusal; added on 2026-12-27 (D-A-BL-41).
 
+#540 (a paid run's hold is known by its pull request alone, so two sessions
+on one pull request can pass the weekly cap or release each other's hold)
+has no unit and comes after the publish, as #424 did (D-A-BL-33). It is
+`scripts/paid-run.ts`, this repository's session tooling, and nothing of it
+is in the published package, which ships `dist` and nothing else. Each
+publish's release notes name it until its tooling change merges; placed on
+2026-12-28 (D-A-BL-43).
+
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
 
@@ -8985,3 +8993,40 @@ without the field reading as `not-recorded`, and a write of `not-recorded` or
 of a tag refused; R53's and R13b's entries pass unloosened; every package
 change has a changeset; `pnpm typecheck`, `pnpm lint`, `pnpm test` and
 `pnpm conformance` pass; and #218 is closed by the unit's pull request.
+
+### The backlog after R118's reviews: a hold that does not know which session took it
+
+Placed on 2026-12-28 by an amendment the nightly agent drafted (D-A-BL-43).
+One open issue named no unit. [#540](https://github.com/mikev10/olympus/issues/540) was filed on 2026-12-28 by R118's
+review triage (#525), not merged when this was written: both families read
+`scripts/paid-run.ts`, which D-TOOLING-47 (#537) had put in the range they
+were given. It is about the tooling a session runs and not about the
+runtime. It needs no unit, so no row is added to the tables.
+
+**Already placed outside these tables:** [#540](https://github.com/mikev10/olympus/issues/540) (a hold names a pull request
+and no session, so a rerun for the pull request that has the hold sums the
+week and writes its line with nothing held between the two, a rerun
+continues under a hold taken for a merge, and any session that gives the
+pull request's number releases the hold) is maintainer tooling in
+`scripts/paid-run.ts`, as #424 was. The fix the issue proposes has
+`release` and a rerun give a token the hold printed, which changes the
+commands `/merge-unit` and `/open-prs` spell and what D-TOOLING-47 chose.
+The skills are files under `.claude/`, which are the maintainer's. It goes
+through a tooling change with its own `D-TOOLING` decision, as #424 did
+(D-TOOLING-47), and no unit owns it.
+
+**Run before placing it,** with the script as `v2` has it, in scratch
+repositories: a rerun under a hold taken for a merge exits 0 and writes a
+ledger line; a second process given only the number releases a hold the
+first took; and with 19 runs counted, six reruns for the holding pull
+request started at one instant left 21 or 22 counted lines in 2 rounds of
+20, past the cap of 20. The decision record holds the commands and what was
+read and not run.
+
+**After the publish:** #540 carries `bug`, and "The order to daily use" now
+places it after the publish with the bugs named in each publish's release
+notes. Nothing of it is in the published package.
+
+**Not placed, with the reason in the decision record:** the half of the fix
+that needs no skill to change, as an issue of its own a small fix could
+close.
