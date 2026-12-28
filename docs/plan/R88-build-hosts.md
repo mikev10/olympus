@@ -24,9 +24,12 @@ nightly agent and checked against the code on `v2` at fcf2f27b. The
 `DECOMPOSITION.md` entry is binding where this spec is silent. Five choices
 are the maintainer's, each with a recommendation ("Decisions the maintainer
 confirms"); the deliverables and the done-when are written for the
-recommended answers. They answer the five questions R88's first start left
-on #141 on 2026-12-26, and they differ from that comment's recommendations
-in two places, each named below.
+recommended answers. R88's first start left five questions on #141 on
+2026-12-26. The first three decisions here are its first three, and differ
+from that comment's recommendations in two places, each named below. Its
+fourth, the done-when, is this spec's last section, and its fifth, the
+order, stands as D-A-BL-38 set it. The fourth and fifth decisions here are
+ones the reading added.
 
 ---
 
