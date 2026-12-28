@@ -222,8 +222,8 @@ describe('a suite check runs the base framework, over what it names (D-R15-04)',
   test('a pinned command is run as pinned; a suite check runs the runner over its tests, or over every suite', async () => {
     const runner = await suiteRunner(await tree('vitest', { 'package.json': VITEST }));
     expect(commandOf(lint, runner)).toEqual(['x']);
-    expect(commandOf(acceptance(['src/a.test.ts']), runner)).toEqual(['node', RUNNER, 'run', './src/a.test.ts']);
-    expect(commandOf(unit, runner)).toEqual(['node', RUNNER, 'run']);
+    expect(commandOf(acceptance(['src/a.test.ts']), runner)).toEqual(['node', RUNNER, 'run', '--configLoader', 'runner', './src/a.test.ts']);
+    expect(commandOf(unit, runner)).toEqual(['node', RUNNER, 'run', '--configLoader', 'runner']);
     expect(() => commandOf(unit, null)).toThrow(/no supported test framework/);
   });
 
