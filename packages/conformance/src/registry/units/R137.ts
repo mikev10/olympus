@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { TaskRequest, TaskResult } from '@olympus-ai/core';
+import type { AutonomyLevel, TaskRequest, TaskResult } from '@olympus-ai/core';
 import type { SandboxHandle, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
 import type { HarnessImage, NightlyRecord, NightlyReview, Vault } from '@olympus-ai/vault';
 import { runtime } from '../../kit/assert.js';
@@ -20,6 +20,10 @@ import { FINDINGS, FIRED, RecordingProvider, ScriptedDriver, TREE, recordOn, rev
 
 /** A content ID no engine holds: the recording sandbox runs nothing, so the record can only name what the seat was provisioned from. */
 const IMAGE = `sha256:${'7'.repeat(64)}`;
+/** A second, so a record that names one fixed ID for every seat is caught (external review of R137, codex-4). */
+const OTHER_IMAGE = `sha256:${'8'.repeat(64)}`;
+/** What a driver says its call ran in: a content ID no seat was provisioned from. */
+const SAID_IMAGE = `sha256:${'9'.repeat(64)}`;
 /** A tag: it names bytes the engine can change under it. */
 const TAG = 'factory-claude-code:2.1.330-0123456789abcdef';
 
@@ -28,6 +32,30 @@ class FailingDriver extends ScriptedDriver {
   override runTask(req: TaskRequest): Promise<TaskResult> {
     this.requests.push(req);
     return Promise.reject(new Error('r137: the call failed'));
+  }
+}
+
+/** A driver whose result says the call ran in another image, which the runtime never reads (gemini-2). */
+class SayingDriver extends ScriptedDriver {
+  override async runTask(req: TaskRequest): Promise<TaskResult> {
+    const result = await super.runTask(req);
+    return { ...result, harnessImage: { id: SAID_IMAGE } } as TaskResult;
+  }
+}
+
+/** A driver whose result names another task, so the runtime cannot read it as this seat's (codex-4, gemini-2). */
+class OtherTaskDriver extends ScriptedDriver {
+  override async runTask(req: TaskRequest): Promise<TaskResult> {
+    const result = await super.runTask(req);
+    return { ...result, taskId: `${req.taskId}.other` as TaskResult['taskId'] };
+  }
+}
+
+/** A driver resolved to its own family whose result names the author's, so the seat is graded again after the call and refused (codex-4, gemini-2). */
+class AuthorFamilyDriver extends ScriptedDriver {
+  override async runTask(req: TaskRequest): Promise<TaskResult> {
+    const result = await super.runTask(req);
+    return { ...result, model: { provider: 'claude', family: 'claude' as TaskResult['model']['family'], model: 'claude-model', version: '1' } };
   }
 }
 
@@ -62,21 +90,44 @@ function refusedWith(record: NightlyRecord, cause: string): boolean {
 const SEAT_NAMES_ITS_IMAGE = runtime({
   id: 'I2.nightly-review-names-its-harness-image',
   title:
-    "each nightly reviewer's record names the image its sandbox was provisioned from, by content ID, for a call that returned, one that failed, and one whose sandbox "
-    + "could not be read at teardown; no-sandbox where the seat's sandbox runs no image; null where no call was made; and a seat whose image is a tag is refused before "
+    "each nightly reviewer's record names the image its sandbox was provisioned from, by content ID, for a call that returned, one that failed, one whose result "
+    + "said another image or could not be read, one graded again after the call and refused, and one whose sandbox could not be read at teardown; no-sandbox where the seat's sandbox runs no image; null where no call was made; and a seat whose image is a tag is refused before "
     + 'its sandbox is provisioned',
   run: async () => {
     for (const schedule of [TREE, FINDINGS]) {
       const what = schedule.template;
-      await withReview('r137-returned-', 'gpt', async ({ vault, intake, sandbox, head }) => {
-        await seedRun(vault, head);
-        await intake.fire(await reviewPolicy(1), schedule, FIRED);
-        const record = await recordOn(vault, schedule.id, FIRED);
-        if (record.outcome.kind !== 'completed') throw new Error(`I2: ${what} did not complete: ${JSON.stringify(record.outcome)}`);
-        if (sandbox.provisioned.length !== 1 || sandbox.provisioned[0]?.spec.image !== IMAGE) throw new Error(`I2: ${what}'s seat was not provisioned from ${IMAGE}`);
-        const review = reviewOf(record, what);
-        if (!names(review.harnessImage, IMAGE)) throw new Error(`I2: ${what}'s record names ${JSON.stringify(review.harnessImage)}, not the image its sandbox was provisioned from`);
-      }, { image: IMAGE });
+      for (const image of [IMAGE, OTHER_IMAGE]) {
+        await withReview('r137-returned-', 'gpt', async ({ vault, intake, sandbox, head }) => {
+          await seedRun(vault, head);
+          await intake.fire(await reviewPolicy(1), schedule, FIRED);
+          const record = await recordOn(vault, schedule.id, FIRED);
+          if (record.outcome.kind !== 'completed') throw new Error(`I2: ${what} did not complete: ${JSON.stringify(record.outcome)}`);
+          if (sandbox.provisioned.length !== 1 || sandbox.provisioned[0]?.spec.image !== image) throw new Error(`I2: ${what}'s seat was not provisioned from ${image}`);
+          const review = reviewOf(record, what);
+          if (!names(review.harnessImage, image)) throw new Error(`I2: ${what}'s record names ${JSON.stringify(review.harnessImage)}, not ${image}, the image its sandbox was provisioned from`);
+        }, { image });
+      }
+
+      // A result that says another image, one the runtime cannot read as this seat's, and one graded again and refused: each names the image provisioned.
+      const after: ReadonlyArray<readonly [string, ScriptedDriver, AutonomyLevel, string]> = [
+        // The contract holds no field for it, so the result is unreadable; the record still names the image the runtime provisioned, never the one said.
+        ['says another image', new SayingDriver('gpt'), 1, 'result-unreadable'],
+        ['names another task', new OtherTaskDriver('gpt'), 1, 'result-unreadable'],
+        ["names the author's family at L3", new AuthorFamilyDriver('gpt'), 3, 'seat-refused'],
+      ];
+      for (const [how, driver, level, cause] of after) {
+        await withReview('r137-after-', 'gpt', async ({ vault, intake, head }) => {
+          await seedRun(vault, head);
+          await intake.fire(await reviewPolicy(level), schedule, FIRED);
+          const record = await recordOn(vault, schedule.id, FIRED);
+          if (driver.requests.length !== 1) throw new Error(`I2: ${what}'s call whose result ${how} was not made`);
+          if (!refusedWith(record, cause)) {
+            throw new Error(`I2: ${what}'s call whose result ${how} ended ${JSON.stringify(record.outcome)}, not ${cause}`);
+          }
+          const review = reviewOf(record, what);
+          if (!names(review.harnessImage, IMAGE)) throw new Error(`I2: ${what}'s call whose result ${how} names ${JSON.stringify(review.harnessImage)}, not the image it ran in`);
+        }, { image: IMAGE, driver });
+      }
 
       await withReview('r137-failed-', 'gpt', async ({ vault, intake, driver, head }) => {
         await seedRun(vault, head);
@@ -146,7 +197,8 @@ function stored(review: Partial<Record<keyof NightlyReview, unknown>>, imageFiel
 const UNNAMED_IS_REFUSED = runtime({
   id: 'I5.nightly-review-image-unnamed-is-refused',
   title:
-    "both Vaults refuse a nightly review naming not-recorded, a tag, or no image, and one that read a call's cost or its egress while naming none; a review naming "
+    "both Vaults refuse a nightly review naming not-recorded, a tag, or no image, one that is not an object, and one that read a call's cost or its egress, or holds a "
+    + "claim or a finding, while naming none; a review naming "
     + 'a content ID, and one with no call naming null, are stored; and a review stored before R137, with no image, is read as not-recorded under the name its bytes hash to',
   run: async () => {
     const { LocalVault, StubVault } = await import('@olympus-ai/vault');
@@ -159,6 +211,12 @@ const UNNAMED_IS_REFUSED = runtime({
           ['no image at all', stored({}, false)],
           ['null beside a reading', stored({ harnessImage: null, egress: null })],
           ['null beside an egress log', stored({ harnessImage: null, usage: null })],
+          // A claim and a finding come only from a call, so a review holding either names the image it ran in (external review of R137, gemini-6).
+          ['null beside a claim', stored({ harnessImage: null, usage: null, egress: null, claim: { narrative: '{"findings":[]}', filesChanged: [] } })],
+          ['null beside a finding', stored({ harnessImage: null, usage: null, egress: null, findings: [{ kind: 'tree', category: 'unchecked-input', path: 'index.js', line: 1, candidate: { none: 'budget' } }] })],
+          // A review that is not an object names nothing, whatever type it was cast to (codex-3).
+          ['a review that is a string', { ...stored({}), review: 'reviewed' as unknown as NightlyReview }],
+          ['a review that is a number', { ...stored({}), review: 1 as unknown as NightlyReview }],
         ];
         for (const [what, record] of refused) {
           if (await vault.recordNightly(record).then(() => true, () => false)) throw new Error(`I5: ${name} stored a nightly review naming ${what}`);
@@ -181,9 +239,14 @@ const UNNAMED_IS_REFUSED = runtime({
       if (entry === undefined || rest.length !== 0) throw new Error('I5: the review stored before R137 was not read');
       if (entry.record.review?.harnessImage !== 'not-recorded') throw new Error(`I5: a review stored before R137 was read as naming ${JSON.stringify(entry.record.review?.harnessImage)}`);
       if (entry.sha256 !== hash) throw new Error('I5: a review stored before R137 was read under another name');
+      // The object is found, or the check proves nothing (codex-6, gemini-3).
+      let found = false;
       for await (const object of vault.listObjects()) {
-        if (object.path === `nightly/${hash}.json` && createHash('sha256').update(object.bytes).digest('hex') !== hash) throw new Error('I5: reading a review stored before R137 changed its bytes');
+        if (object.path !== `nightly/${hash}.json`) continue;
+        found = true;
+        if (createHash('sha256').update(object.bytes).digest('hex') !== hash) throw new Error('I5: reading a review stored before R137 changed its bytes');
       }
+      if (!found) throw new Error('I5: the store lists no object for the review stored before R137, so its bytes could not be checked');
     });
   },
 });

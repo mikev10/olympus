@@ -2198,17 +2198,19 @@ export function harnessImageProblem(value: unknown): string | undefined {
 /**
  * Why a nightly record's review cannot be written for the image it names, or
  * undefined (R137). A review names the image its seat's sandbox was started
- * from, or null where no call was made; one that read a call's cost or its
- * egress was made in a sandbox, so it names that sandbox's image. Absent is
- * how a review from before R137 is read, and is never written.
+ * from, or null where no call was made. One that read a call's cost or its
+ * egress, or holds a claim or a finding, came from a call made in a sandbox,
+ * so it names that sandbox's image. Absent is how a review from before R137
+ * is read, and is never written. A review that is not an object names
+ * nothing, whatever type it was given (external review of R137, codex-3).
  */
 export function nightlyReviewImageProblem(review: unknown): string | undefined {
-  if (!isRecord(review)) return undefined;
+  if (review === null || review === undefined) return undefined;
+  if (!isRecord(review) || Array.isArray(review)) return 'its review is not an object, so it names no harness image (R137)';
   if (!Object.hasOwn(review, 'harnessImage')) return 'its review names no harness image, which is how a review from before R137 is read and is never written (R137)';
   if (review.harnessImage === null) {
-    return review.usage === null && review.egress === null
-      ? undefined
-      : "its review read a call's cost or egress from a sandbox and names no image that sandbox was started from (R137)";
+    const called = review.usage !== null || review.egress !== null || review.claim !== null || !Array.isArray(review.findings) || review.findings.length > 0;
+    return called ? "its review holds what a call made in a sandbox produced and names no image that sandbox was started from (R137)" : undefined;
   }
   const problem = harnessImageProblem(review.harnessImage);
   return problem === undefined ? undefined : `its review: ${problem}`;
