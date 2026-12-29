@@ -1926,8 +1926,8 @@ function recordArtifacts(artifacts: unknown): AdmissionRecord['artifacts'] | und
   const carried = ((value: unknown): AdmittedSpec | undefined => {
     if (!isRecordLike(value) || value.source !== 'carried') return undefined;
     const { from, lockSha256, draft, files } = value;
-    if (typeof from !== 'string' || from === '' || typeof lockSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(lockSha256)) return undefined;
-    if (!isRecordLike(draft) || typeof draft.sha256 !== 'string' || typeof draft.attempt !== 'number' || !Number.isSafeInteger(draft.attempt) || draft.attempt < 1) return undefined;
+    if (typeof from !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(from) || typeof lockSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(lockSha256)) return undefined;
+    if (!isRecordLike(draft) || typeof draft.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(draft.sha256) || typeof draft.attempt !== 'number' || !Number.isSafeInteger(draft.attempt) || draft.attempt < 1) return undefined;
     if (!Array.isArray(files) || files.length === 0 || !files.every(isAdmittedArtifact)) return undefined;
     return { source: 'carried', from: from as RunId, lockSha256, draft: { sha256: draft.sha256, attempt: draft.attempt }, files };
   })(artifacts.spec);

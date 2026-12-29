@@ -124,7 +124,7 @@ export async function readCarriedSpec(vault: Vault, runId: RunId, from: RunId): 
   }
   const lockRead = await hashed(vault, lockRef);
   const lock = lockRead?.value as Partial<DraftLockRecord> | undefined;
-  if (lockRead === undefined || !isRecord(lock) || lock.runId !== from || lock.station !== 'spec' || !isRecord(lock.draft) || typeof lock.draft.sha256 !== 'string' || !Number.isInteger(lock.draft.attempt) || !Array.isArray(lock.files) || !isRecord(lock.approval)) {
+  if (lockRead === undefined || !isRecord(lock) || lock.runId !== from || lock.station !== 'spec' || !isRecord(lock.draft) || typeof lock.draft.sha256 !== 'string' || !Number.isSafeInteger(lock.draft.attempt) || lock.draft.attempt < 1 || !Array.isArray(lock.files) || !isRecord(lock.approval)) {
     return refused('not-the-lock', `${named}'s spec lock record does not hash to the hash its run state names, or is not a lock at spec`);
   }
   // 5. A person approved it: the lock record says so, and nothing in the request can (I2).
@@ -148,9 +148,11 @@ export async function readCarriedSpec(vault: Vault, runId: RunId, from: RunId): 
     bytesOf.set(file.path, bytes);
   }
   if (draftDigest(files) !== draftRef.sha256) return notTheLock("the draft's files do not hash to the draft's hash");
-  const locked = lock.files as readonly unknown[];
-  const sameFiles = locked.length === files.length && bytesOf.size === files.length
-    && locked.every((l) => isRecord(l) && typeof l.path === 'string' && files.some((f) => f.path === l.path && f.sha256 === l.sha256));
+  // The lock's files, by path: a path named twice names one file, so it cannot stand in for another.
+  const lockedOf = new Map<string, unknown>();
+  for (const l of lock.files as readonly unknown[]) if (isRecord(l) && typeof l.path === 'string') lockedOf.set(l.path, l.sha256);
+  const sameFiles = lockedOf.size === (lock.files as readonly unknown[]).length && lockedOf.size === files.length && bytesOf.size === files.length
+    && files.every((f) => lockedOf.get(f.path) === f.sha256);
   if (!sameFiles) return notTheLock('the draft record lists other files than the lock');
   // 7. A spec's four files and no other, each part as a supplied part parses. A file a person approved with the spec is not left behind without a word.
   const theirs = specDraftPaths(from);

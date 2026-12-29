@@ -39,6 +39,10 @@ interface Shape {
   readonly forged?: string;
   /** Rewrites the lock record's stored bytes after its ref was taken. */
   readonly forgeLock?: true;
+  /** A draft hash the record, its attempt and the lock all name, which is not the hash of the record's files. */
+  readonly digest?: string;
+  /** The files the lock names, by name, in place of the draft's. */
+  readonly lockNames?: readonly string[];
 }
 
 /** A store holding one run, A, whose spec was drafted and locked as `shape` says, read through the two calls the check makes. */
@@ -55,13 +59,14 @@ function storeOf(shape: Shape = {}): Vault {
     const path = `.drafts/${A}/${name}`;
     return { path, sha256: sha256(bytes), base64: (path === shape.forged ? Buffer.from('# not what a person approved\n') : bytes).toString('base64') };
   });
-  const digest = draftDigest(files);
+  const digest = shape.digest ?? draftDigest(files);
   const record = { runId: A, station: 'spec', attempt: 1, sha256: digest, files, discarded: [], problems: [], collectedBy: 'runtime' } as unknown as DraftRecord;
   const draftRef = put('draft', record);
   const omitted = new Set((shape.lockOmits ?? []).map((name) => `.drafts/${A}/${name}`));
   const lock: DraftLockRecord = {
     runId: A, station: 'spec', draft: { sha256: digest, attempt: 1 },
-    files: files.filter((f) => !omitted.has(f.path)).map(({ path, sha256: hash }) => ({ path, sha256: hash })),
+    files: (shape.lockNames === undefined ? files.filter((f) => !omitted.has(f.path)) : shape.lockNames.map((name) => files.find((f) => f.path === `.drafts/${A}/${name}`) ?? files[0]))
+      .map((f) => ({ path: f?.path ?? '', sha256: f?.sha256 ?? '' })),
     approval: shape.approval ?? { by: 'principal', principal: 'a-person' }, baseTreeSha256: 'b'.repeat(64), collectedBy: 'runtime',
   };
   const lockRef = shape.unlocked === true ? null : put('draft-lock', lock, shape.forgeLock === true ? { ...lock, approval: { by: 'principal', principal: 'someone-else' } } : undefined);
@@ -81,8 +86,8 @@ function storeOf(shape: Shape = {}): Vault {
   return vault as unknown as Vault;
 }
 
-function refusal(outcome: CarriedOutcome): { code: string; message: string } {
-  if (outcome.ok) throw new Error('the carried spec was read, not refused');
+function refusal(outcome: CarriedOutcome, what = ''): { code: string; message: string } {
+  if (outcome.ok) throw new Error(`the carried spec was read, not refused: ${what}`);
   expect(outcome.problems.every((p) => p.path === 'artifacts.spec.from')).toBe(true);
   const [first] = outcome.problems;
   if (first === undefined) throw new Error('a refusal with no problem');
@@ -119,6 +124,8 @@ describe('a carried spec, read from the earlier run (R74)', () => {
       ['a lock record rewritten in the store', storeOf({ forgeLock: true }), A, 'not-the-lock', /lock record does not hash to the hash its run state names/],
       ['a file whose bytes were changed', storeOf({ forged: `.drafts/${A}/spec.md` }), A, 'not-the-lock', /the bytes of ".drafts\/run-a\/spec.md" do not hash to its entry/],
       ['a draft listing a file the lock does not', storeOf({ lockOmits: ['questions.json'] }), A, 'not-the-lock', /the draft record lists other files than the lock/],
+      ['a lock naming one file twice in place of another', storeOf({ lockNames: ['spec.md', 'security.json', 'run-requirements.json', 'run-requirements.json'] }), A, 'not-the-lock', /the draft record lists other files than the lock/],
+      ['files that do not hash to the draft\'s hash', storeOf({ digest: 'd'.repeat(64) }), A, 'not-the-lock', /the draft's files do not hash to the draft's hash/],
       ['a fifth file', storeOf({ files: { ...PARTS, 'mockup.html': '<p>x</p>' } }), A, 'not-a-spec-draft', /holds ".drafts\/run-a\/mockup.html", which a carried spec has no place for/],
       ['a missing part', storeOf({ files: { 'spec.md': PARTS['spec.md'] ?? '' } }), A, 'not-a-spec-draft', /holds no ".drafts\/run-a\/security.json"/],
       ['an empty spec', storeOf({ files: { ...PARTS, 'spec.md': ' \n' } }), A, 'not-a-spec-draft', /approved spec is empty/],
@@ -126,7 +133,7 @@ describe('a carried spec, read from the earlier run (R74)', () => {
     ];
     for (const [what, vault, from, code, message] of cases) {
       const runId = what === 'this run' ? A : B;
-      const got = refusal(await readCarriedSpec(vault, runId, from));
+      const got = refusal(await readCarriedSpec(vault, runId, from), what);
       expect(got.code, what).toBe(code);
       expect(got.message, what).toMatch(message);
     }
