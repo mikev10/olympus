@@ -311,22 +311,43 @@ describe('the verdict follows the checks and nothing else (I2)', () => {
     expect(outcome).toMatchObject({ ok: false, reason: 'invalid-request', problems: [{ path: 'manifest.checks[0]', code: 'unbound' }] });
   });
 
-  test('a unit check runs the base framework\'s installed runner over every suite, passes, and records the count', async () => {
+  /** Writes vitest's JSON report of `a.test.ts` passing where it is given one, and exits 0 (A-R50-02). */
+  const REPORTING_RUNNER = [
+    "const flag = '--outputFile.json=';",
+    'const out = process.argv.find((arg) => arg.startsWith(flag))?.slice(flag.length);',
+    "const name = (await import('node:path')).resolve('a.test.ts');",
+    "if (out !== undefined) (await import('node:fs')).writeFileSync(out, JSON.stringify({ testResults: [{ name, status: 'passed', assertionResults: [{ status: 'passed' }] }] }));",
+    '',
+  ].join('\n');
+
+  async function unitRun(runner: string): Promise<{ state: RunState; bundle: EvidenceBundle }> {
     await writeFile(join(workspace, 'package.json'), JSON.stringify({ name: 'p6', devDependencies: { vitest: '4.1.11' } }));
     await writeFile(join(workspace, 'a.test.ts'), "test('a', () => {})\n");
     await mkdir(join(workspace, 'node_modules', 'vitest'), { recursive: true });
-    await writeFile(join(workspace, 'node_modules', 'vitest', 'vitest.mjs'), 'process.exit(0)\n');
+    await writeFile(join(workspace, 'node_modules', 'vitest', 'vitest.mjs'), runner);
     await writeFile(join(workspace, 'package-lock.json'), hashedLockfile('p6', ['node_modules/vitest']));
     // A package.json gives the stack its static-analysis slot, so the manifest pins its check (R17).
     await writeChecks(workspace, [UNIT_CHECK, STATIC_ANALYSIS_CHECK]);
     // The runner is the runtime's install of the lockfile, which the stand-in makes from the fixture's tree (R34).
     const installing = { ...components, installers: [standInNpmInstaller(workspace)] };
     const state = refusedState(await startRun(runRequest(runId, workspace, installing, { policy: policy({ installRegistries: ['registry.npmjs.org'] }) })));
-    expect(state.tasks[hello]).toBe('passed');
     const ref = first(state.evidenceRefs, 'evidence reference');
-    const bundle = await read<EvidenceBundle>(components.vault, ref);
+    return { state, bundle: await read<EvidenceBundle>(components.vault, ref) };
+  }
+
+  test('a unit check runs the base framework\'s installed runner over every suite, passes on its report, and records the count', async () => {
+    const { state, bundle } = await unitRun(REPORTING_RUNNER);
+    expect(state.tasks[hello]).toBe('passed');
     expect(bundle.checks[0]?.suiteCount).toBe(1);
+    expect(bundle.checks[0]?.tests).toEqual([{ path: 'a.test.ts', outcome: 'passed' }]);
     expect(bundle.install).toMatchObject({ stack: 'npm', lockfile: 'package-lock.json', baseLockfileSha256: bundle.install?.lockfileSha256, lockfileDiff: { added: [], removed: [], changed: [] } });
+  });
+
+  // A-R50-02: an exit of 0 with nothing run leaves no report, and is not a pass.
+  test('a unit check whose runner exits 0 and writes no report fails the gate as not-reported', async () => {
+    const { state, bundle } = await unitRun('process.exit(0)\n');
+    expect(state.tasks[hello]).not.toBe('passed');
+    expect(bundle.checks[0]).toMatchObject({ exitCode: 0, suiteCount: 1, tests: null });
   });
 
   // D-P7-05: a check over a read-only tree has nowhere to write a report the host can read.

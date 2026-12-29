@@ -231,6 +231,46 @@ export function stringsOf(node: ts.Expression, scope: ModuleScope, label: string
 }
 
 /**
+ * A module a framework loads by name (A-R50-01): a string, or a tuple whose
+ * first element is that string and whose rest are options this package does
+ * not read. Anything else, a class or an instance included, is unresolvable.
+ */
+export function specifierOf(node: ts.Expression, scope: ModuleScope, label: string): string | Unresolvable {
+  const value = unwrap(node);
+  if (ts.isIdentifier(value)) {
+    const followed = followBinding(value, scope);
+    return followed instanceof Unresolvable ? followed : specifierOf(followed, scope, label);
+  }
+  if (ts.isArrayLiteralExpression(value)) {
+    const [first] = value.elements;
+    if (first === undefined || ts.isSpreadElement(first)) return new Unresolvable(`${label} at ${where(scope, value)} names no module first`);
+    return stringOf(first, scope, label);
+  }
+  return stringOf(value, scope, label);
+}
+
+/** One specifier, or an array of them, as `specifierOf` reads each. */
+export function specifiersOf(node: ts.Expression, scope: ModuleScope, label: string): string[] | Unresolvable {
+  const value = unwrap(node);
+  if (ts.isIdentifier(value)) {
+    const followed = followBinding(value, scope);
+    return followed instanceof Unresolvable ? followed : specifiersOf(followed, scope, label);
+  }
+  if (!ts.isArrayLiteralExpression(value)) {
+    const one = stringOf(value, scope, label);
+    return one instanceof Unresolvable ? one : [one];
+  }
+  const out: string[] = [];
+  for (const element of value.elements) {
+    if (ts.isSpreadElement(element)) return new Unresolvable(`${label} at ${where(scope, element)} spreads a list this package does not read`);
+    const one = specifierOf(element, scope, `${label}[${String(out.length)}]`);
+    if (one instanceof Unresolvable) return one;
+    out.push(one);
+  }
+  return out;
+}
+
+/**
  * A property access on an imported binding whose value this package knows
  * for the framework version in use, e.g. `configDefaults.exclude`.
  *

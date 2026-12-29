@@ -33,7 +33,8 @@ export function declaredChecks(checks: readonly CheckSpec[]): DeclaredCheckSpec[
  * failure (R44a, I5). One that carries none is judged on its exit code
  * alone, as a manifest written before the field was.
  *
- * An acceptance check is held to more than its exit code (A-R60-01): by the
+ * An acceptance check, and a property check declared to pass (A-R50-02), is
+ * held to more than its exit code (A-R60-01): by the
  * runner's own report, every test it names must have loaded, and failed a
  * case where the check is declared to fail or passed where it is declared
  * to pass. One that did not load is `did-not-load`: declared to fail, it
@@ -76,7 +77,10 @@ export function baseMismatches(checks: readonly CheckSpec[], record: BaseRunReco
       mismatched.push({ checkId: check.id, declared: check.onBase, exitCode: result.exitCode, cause: 'suite-count' });
       continue;
     }
-    const unloaded = check.kind === 'acceptance' ? loadCause(check.tests, (result as Partial<typeof result>).tests, check.onBase) : undefined;
+    // A property check declared to pass is held to the same report at the base as at the gate (A-R50-02); one declared
+    // to fail is judged by its runs above, since a failed run ends the suite whatever the report says of it (R25).
+    const reported = check.kind === 'acceptance' || (check.kind === 'property' && check.onBase === 'passes');
+    const unloaded = reported ? loadCause(check.tests, (result as Partial<typeof result>).tests, check.onBase) : undefined;
     if (unloaded !== undefined) mismatched.push({ checkId: check.id, declared: check.onBase, exitCode: result.exitCode, cause: unloaded });
   }
   // A security check declares nothing; it runs over the base for its findings, and one with none

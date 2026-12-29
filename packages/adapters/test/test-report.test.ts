@@ -97,16 +97,16 @@ describe('a JUnit report from pytest', () => {
 describe('each shipped runner writes its own report where the runtime names', () => {
   test('vitest keeps its console output and writes JSON beside it; the tests stay last', () => {
     const reporter = testReporter(new VitestAdapter(4));
-    expect(reporter?.invocation(['a.test.ts'], '/tmp/r.json')).toEqual(['node', 'node_modules/vitest/vitest.mjs', 'run', '--reporter=default', '--reporter=json', '--outputFile.json=/tmp/r.json', './a.test.ts']);
+    expect(reporter?.invocation(['a.test.ts'], '/tmp/r.json', ['a.test.ts'])).toEqual(['node', 'node_modules/vitest/vitest.mjs', 'run', '--configLoader', 'runner', '--reporter=default', '--reporter=json', '--outputFile.json=/tmp/r.json', './a.test.ts']);
     expect(reporter?.reportName('ab')).toBe('check-report-ab.json');
   });
 
   test('jest writes JSON to the named file', () => {
-    expect(testReporter(new JestAdapter(30))?.invocation(['a.test.js'], '/tmp/r.json')).toEqual(['node', 'node_modules/jest/bin/jest.js', '--ci', '--runTestsByPath', '--json', '--outputFile=/tmp/r.json', './a.test.js']);
+    expect(testReporter(new JestAdapter(30))?.invocation(['a.test.js'], '/tmp/r.json', ['a.test.js'])).toEqual(['node', 'node_modules/jest/bin/jest.js', '--ci', '--runTestsByPath', '--json', '--outputFile=/tmp/r.json', './a.test.js']);
   });
 
   test('pytest writes JUnit XML with each case\'s file, and runs past a file it cannot collect', () => {
-    const argv = testReporter(new PytestAdapter({ ...PYTEST_DEFAULTS, major: 8 } as never))?.invocation(['tests/test_a.py'], '/tmp/r.xml') ?? [];
+    const argv = testReporter(new PytestAdapter({ ...PYTEST_DEFAULTS, major: 8 } as never))?.invocation(['tests/test_a.py'], '/tmp/r.xml', ['tests/test_a.py']) ?? [];
     expect(argv.slice(-5)).toEqual(['--junitxml=/tmp/r.xml', '-o', 'junit_family=xunit1', '--continue-on-collection-errors', './tests/test_a.py']);
   });
 

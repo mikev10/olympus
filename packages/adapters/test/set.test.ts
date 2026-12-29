@@ -21,7 +21,7 @@ describe('buildAdapterSet', () => {
 
   test('a set on a provider with no probe names mutation, behavioral:http, and behavioral:browser, so it does not clear L3', async () => {
     const set = await buildAdapterSet(await repo({ 'package.json': pkg({ vitest: '4' }) }), withEverything);
-    expect(set.unavailableControls()).toEqual(['mutation', 'behavioral:http', 'behavioral:browser']);
+    expect(set.unavailableControls()).toEqual(['mutation', 'suite-verdict', 'behavioral:http', 'behavioral:browser']);
     expect(set.reasons.get('behavioral:http')).toMatch(/has no probe/);
   });
 
@@ -29,7 +29,7 @@ describe('buildAdapterSet', () => {
     const probing = Object.assign(new StubSandboxProvider(), { probe: (): Promise<never> => Promise.reject(new Error('not called')) });
     const set = await buildAdapterSet(await repo({ 'package.json': pkg({ vitest: '4' }) }), { ...withEverything, provider: probing });
     expect(set.behavioral.map((adapter) => adapter.kind)).toEqual(['cli', 'http']);
-    expect(set.unavailableControls()).toEqual(['mutation', 'behavioral:browser']);
+    expect(set.unavailableControls()).toEqual(['mutation', 'suite-verdict', 'behavioral:browser']);
     expect(adapterAdmission(set, 3).ok).toBe(false);
   });
 
@@ -52,7 +52,7 @@ describe('buildAdapterSet', () => {
 
   test('a set built with no provider and no coverage report names those two as well', async () => {
     const set = await buildAdapterSet(await repo({ 'package.json': pkg({ jest: '30' }) }), { provider: null, coverage: null });
-    expect(set.unavailableControls()).toEqual(['coverage', 'mutation', 'behavioral:cli', 'behavioral:http', 'behavioral:browser']);
+    expect(set.unavailableControls()).toEqual(['coverage', 'mutation', 'suite-verdict', 'behavioral:cli', 'behavioral:http', 'behavioral:browser']);
   });
 });
 
@@ -61,7 +61,7 @@ describe('adapterAdmission', () => {
     const set = await buildAdapterSet(await repo({ 'package.json': pkg({ vitest: '4' }) }), withEverything);
     const admission = adapterAdmission(set, 3);
     expect(admission).toMatchObject({ ok: false, reason: 'controls-unavailable', requested: 3 });
-    expect(admission.ok ? [] : admission.unavailable).toEqual(['behavioral:browser', 'behavioral:http', 'mutation']);
+    expect(admission.ok ? [] : admission.unavailable).toEqual(['behavioral:browser', 'behavioral:http', 'mutation', 'suite-verdict']);
   });
 
   test.each([0, 1, 2] as const)('L%i is not refused, and comes back as asked for', async (level) => {

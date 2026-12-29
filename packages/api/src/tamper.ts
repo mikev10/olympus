@@ -15,7 +15,7 @@
 import { lstat, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import picomatch from 'picomatch';
-import { buildAdapterSet, coverageFraction, diffTrees, isAgentFile, isDependencyTree, markersIn, VCS_DIRECTORIES, type Assertion, type TestFrameworkAdapter } from '@olympus-ai/adapters';
+import { AdapterRefusal, buildAdapterSet, coverageFraction, diffTrees, isAgentFile, isDependencyTree, isOwnProcessFile, markersIn, ownProcessInputs, VCS_DIRECTORIES, type Assertion, type TestFrameworkAdapter } from '@olympus-ai/adapters';
 import type { RunState, TaskId, VaultRef } from '@olympus-ai/core';
 import type { SecurityCheckKind, TamperReport } from '@olympus-ai/integrity';
 import type { EvidenceBundle } from '@olympus-ai/vault';
@@ -29,6 +29,16 @@ export interface TamperOptions {
   readonly commands: ReadonlyArray<readonly string[]>;
   /** The suppression markers of each scanner the manifest pins a check of, by kind (R17). */
   readonly markers: ReadonlyArray<{ readonly kind: SecurityCheckKind; readonly markers: readonly string[] }>;
+  /**
+   * Where what the framework's own process runs is read from (A-R50-01): the
+   * run's base and its runner, which admission read before any suite check
+   * was admitted, and whether a suite check runs. Where none does, a
+   * configuration that cannot be read protects nothing, since nothing that
+   * process loads judges anything; where one does, admission read it, and a
+   * refusal stands (external review, gemini-6). Null where the base has no
+   * test framework; absent, `base` and its test adapter, with suite checks.
+   */
+  readonly ownProcess?: { readonly root: string; readonly runner: TestFrameworkAdapter; readonly suiteChecks: boolean } | null;
 }
 
 const SNAPSHOT = /(?:^|\/)__snapshots__\/|\.snap$/;
@@ -178,6 +188,19 @@ export async function analyzeTamper(base: string, head: string, options: TamperO
   // So does a file the pinned command names: `node scripts/check.mjs` runs whatever that file says.
   const named = commandPaths(options.commands);
   for (const path of changed) if (named.has(path)) touched.add(path);
+  // And a file the framework's own process runs because the configuration names it, as the configuration is
+  // itself: a globalSetup that ends that process ends the run that judges every suite (A-R50-01). Read from
+  // the run's base, which no task wrote and admission read; one that cannot be read refuses (I5).
+  const ownFrom = options.ownProcess === undefined ? (set.test === null ? null : { root: base, runner: set.test, suiteChecks: true }) : options.ownProcess;
+  if (ownFrom !== null) {
+    let own: readonly string[] = [];
+    try {
+      own = (await ownProcessInputs(ownFrom.root, ownFrom.runner)).files;
+    } catch (error) {
+      if (ownFrom.suiteChecks || !(error instanceof AdapterRefusal)) throw error;
+    }
+    for (const path of changed) if (isOwnProcessFile(own, path)) touched.add(path);
+  }
 
   const tests = set.test === null
     ? { assertionsWeakened: [], skipMarkersAdded: [], testsDeleted: [] }

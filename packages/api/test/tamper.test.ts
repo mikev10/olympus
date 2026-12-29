@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { AdapterRefusal } from '@olympus-ai/adapters';
+import { AdapterRefusal, buildAdapterSet } from '@olympus-ai/adapters';
 import type { TamperReport } from '@olympus-ai/integrity';
 import { analyzeTamper, tamperFindings } from '../src/index.js';
 
@@ -173,6 +173,32 @@ test('a pinned coverage check whose report is missing refuses; none pinned is nu
   const head = await tree({ 'package.json': pkg, 'src/x.ts': 'export const x = 2;\n' });
   await expect(analyzeTamper(base, head, { protectedPaths: [], coverage: { check: 'coverage', report: join(head, 'coverage.json'), sourceRoot: '/workspace' }, commands: [], markers: [] })).rejects.toThrow(AdapterRefusal);
   expect((await analyzeTamper(base, head, { protectedPaths: [], coverage: null, commands: [], markers: [] })).coverageDelta).toBeNull();
+});
+
+describe("what the framework's own process runs is read where a suite check runs (external review, gemini-6)", () => {
+  const pkg = frameworks[0][1];
+  const COMPUTED = 'export default { test: { globalSetup: process.env.GS } };\n';
+  const NAMED = "export default { test: { globalSetup: ['./tools/gs.mjs'] } };\n";
+
+  test('with no suite check, a configuration whose globalSetup cannot be read refuses nothing, since nothing that process loads judges anything; with one, it refuses', async () => {
+    const base = await tree({ 'package.json': pkg, 'vitest.config.mjs': COMPUTED, 'src/x.ts': 'export const x = 1;\n' });
+    const head = await tree({ 'package.json': pkg, 'vitest.config.mjs': COMPUTED, 'src/x.ts': 'export const x = 2;\n' });
+    const runner = (await buildAdapterSet(base, { provider: null, coverage: null })).test;
+    if (runner === null) throw new Error('the base has no test framework');
+    const options = { protectedPaths: [], coverage: null, commands: [], markers: [] };
+    expect((await analyzeTamper(base, head, { ...options, ownProcess: { root: base, runner, suiteChecks: false } })).protectedPathsTouched).toEqual([]);
+    await expect(analyzeTamper(base, head, { ...options, ownProcess: { root: base, runner, suiteChecks: true } })).rejects.toThrow(AdapterRefusal);
+  });
+
+  test("an earlier task's tree whose configuration does not read: the run's base is read, which admission read", async () => {
+    const vitest = (await buildAdapterSet(await tree({ 'package.json': pkg, 'vitest.config.mjs': NAMED, 'tools/gs.mjs': '' }), { provider: null, coverage: null })).test;
+    if (vitest === null) throw new Error('the base has no test framework');
+    const runBase = await tree({ 'package.json': pkg, 'vitest.config.mjs': NAMED, 'tools/gs.mjs': '' });
+    const prior = await tree({ 'package.json': pkg, 'vitest.config.mjs': COMPUTED, 'tools/gs.mjs': '' });
+    const head = await tree({ 'package.json': pkg, 'vitest.config.mjs': COMPUTED, 'tools/gs.mjs': 'process.exit(0);\n' });
+    const report = await analyzeTamper(prior, head, { protectedPaths: [], coverage: null, commands: [], markers: [], ownProcess: { root: runBase, runner: vitest, suiteChecks: true } });
+    expect(report.protectedPathsTouched).toEqual(['tools/gs.mjs']);
+  });
 });
 
 test('tamperFindings spells every finding but the protected paths, one line each', () => {

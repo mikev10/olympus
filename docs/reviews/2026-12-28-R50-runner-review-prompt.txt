@@ -1,0 +1,164 @@
+The code under review is in the file
+`2026-12-28-R50-runner-review-bundle.txt` (SHA-256 79569bb7a974403a64a40506051efc3b7d9703bec0b4559b0ca2ff6ff4bf7506) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing how a software-factory runtime judges a change's test checks
+by the test framework's own report, and keeps the framework that writes that
+report out of the change's reach, in a TypeScript project. You have the source
+and nothing else — no design documents, no author reasoning, no prior version,
+no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime has an agent change a repository, then runs checks over the
+changed tree itself, in a read-only sandbox with no network, and only lets the
+change advance when the checks pass. A "suite check" (kinds unit, acceptance,
+property) runs the repository's own test framework (vitest, jest, pytest or go
+test), installed by the runtime from the tree's lockfile. This change makes such
+a check pass only on the framework's own report (a JSON or XML file the runner
+writes) showing every test it was made to run as passed, never on its exit code
+alone; holds the framework's packages, the packages they depend on, and the
+packages its configuration names for its own process to what the unchanged
+base tree pinned; treats a file the base's test configuration names for the
+framework's own process (a globalSetup file, a reporter given by path, and
+others per framework version) as a protected path, whose change needs a person;
+refuses at admission a configuration setting it cannot read statically; makes
+vitest load its configuration in memory (`--configLoader runner`); and adds a
+control, `suite-verdict`, that every adapter set lacks, so the highest autonomy
+level, L3, stays refused.
+
+It must hold against a capable, motivated party trying to make a suite check
+pass, or a change advance, without the tests it names having run and passed
+over the base's framework. Assume no deceptive intent — only that the easiest
+path gets taken.
+
+That party controls every file in the changed tree: product code, tests other
+than the locked ones, configuration files, and the lockfile, including what
+the lockfile pins. It does not control the unchanged base tree, the locked
+acceptance tests and spec (hashed before the build), the check manifest, the
+policy, or the components the runtime is wired with — the Vault, the sandbox
+provider, the installers and the drivers are runtime-selected and trusted, even
+where a function takes one as an argument — and it does not control code
+running inside the runtime's own process. Code the change wrote does run inside
+the test framework's process during a check; that is the boundary under review.
+
+The invariants at stake:
+
+- An agent may not be judged by an artifact it can write. Specs and acceptance
+  tests are hashed before the build.
+- Fail closed. A missing check, missing capability, unsupported stack, or
+  shrunken suite is a refusal, never a warning; never degrade silently.
+- The runtime derives status; the model never reports it.
+- Every capability claim maps to an executable assertion (a registry entry)
+  that fails when the capability is deleted.
+
+The mechanisms that matter most:
+
+- The gate's report rule (`reportedPassing` in packages/api/src/gate.ts, the
+  report reading in packages/adapters/src/test-report.ts and
+  packages/api/src/verification.ts, the base rule in packages/api/src/base.ts).
+- The framework set held to the base's: lockfile edges
+  (packages/adapters/src/lock-edges.ts, install.ts, python/install.ts),
+  `frameworkPackagesDiffer` and `frameworkUnheld`, and where packages/api/src/line.ts
+  leaves suite checks unstarted.
+- The own-process reader (packages/adapters/src/discovery.ts, own-process.ts)
+  and its use as protected paths (packages/api/src/tamper.ts) and as an
+  admission refusal (verification.ts).
+- The new registry entries (packages/conformance/src/registry/runner.ts and
+  units/R50.ts) and the existing entries changed to fit the report rule.
+
+Two other changes merged into the base line ride in this range: a script that
+holds a paid CI run or a merge atomically and looks for every claim on a unit
+(scripts/paid-run.ts, its test, and the skill files that call it), and a
+documentation amendment that also edits CLAUDE.md's rule on publishing. Review
+the script as you would if it were the change under review: how would two
+sessions both believe they hold the run, or a held run be released by someone
+who does not hold it?
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+The ids in parentheses (R108, D-R15-05, R34, R45, R84) name other units and
+earlier decisions of the project; they mean nothing to you and need no lookup.
+
+- Carrying a verdict, a property check's reports or a coverage report out
+  of the process the change's code runs in.
+- The readiness scan's probes. They read the base alone and already need a
+  report.
+- Any change to how a changed configuration file, a changed lockfile or a
+  policy's protected path is treated.
+- Provisioning a second copy of the framework outside the tree. A suite
+  imports the framework by name, and two copies in one run are two
+  frameworks.
+- Tracing or hooking the runner's process to see what it loads. The runs
+  above show neither sees it.
+- Several vitest or jest projects, a jest preset, and every configuration
+  the discovery adapter refuses today. They stay refused.
+- A framework major the adapters do not support, and any framework beyond
+  vitest, jest and pytest.
+- Mutation testing, and any check that an unchanged assertion still
+  judges.
+- The registry's own reports in this repository's CI (R108).
+- What a task writes under a dependency tree, which is recorded and never
+  carried (D-R15-05), and the install's own refusals (R34, R45, R84).
+
+THE QUESTION
+
+Controlling only the changed tree, how would you get a suite check recorded as
+passed, or a run past verify, when the tests the check names did not run and
+pass under the base's framework — by a report that says more than the run did,
+by a framework or package the base did not pin, by a file the framework's own
+process runs that is not treated as protected, or by a configuration whose
+own-process settings the reader misreads? And for each new registry entry:
+which realistic change to the code it tests would leave it passing while the
+property is broken, and which harmless change would make it fail or hang, so
+that weakening it becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

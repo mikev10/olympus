@@ -6,7 +6,7 @@
  * not be read — never a default.
  */
 import type ts from 'typescript';
-import { booleanOf, objectOf, stringOf, stringsOf, Unresolvable, type ModuleScope, type ObjectView } from './static.js';
+import { booleanOf, objectOf, specifierOf, specifiersOf, stringOf, stringsOf, Unresolvable, type ModuleScope, type ObjectView } from './static.js';
 
 export interface Settings {
   readonly label: string;
@@ -16,6 +16,17 @@ export interface Settings {
   strings(key: string, allowSingle?: boolean): string[] | Unresolvable | undefined;
   boolean(key: string): boolean | Unresolvable | undefined;
   object(key: string): Settings | Unresolvable | undefined;
+  /** A module named by a string, or by a tuple whose first element is that string (A-R50-01). */
+  specifier(key: string): string | Unresolvable | undefined;
+  /** A string, or an array of strings and such tuples. */
+  specifiers(key: string): string[] | Unresolvable | undefined;
+}
+
+/** A JSON specifier: a string, or an array whose first element is one. */
+function jsonSpecifier(value: unknown, label: string): string | Unresolvable {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value) && typeof value[0] === 'string') return value[0];
+  return new Unresolvable(`${label} names no module`);
 }
 
 export class JsonSettings implements Settings {
@@ -55,6 +66,26 @@ export class JsonSettings implements Settings {
       return new JsonSettings(`${this.label}.${key}`, value as Record<string, unknown>);
     }
     return new Unresolvable(`${this.label}: ${key} is not an object`);
+  }
+
+  specifier(key: string): string | Unresolvable | undefined {
+    return key in this.value ? jsonSpecifier(this.value[key], `${this.label}: ${key}`) : undefined;
+  }
+
+  specifiers(key: string): string[] | Unresolvable | undefined {
+    if (!(key in this.value)) return undefined;
+    const value = this.value[key];
+    if (!Array.isArray(value)) {
+      const one = jsonSpecifier(value, `${this.label}: ${key}`);
+      return one instanceof Unresolvable ? one : [one];
+    }
+    const out: string[] = [];
+    for (const [i, item] of value.entries()) {
+      const one = jsonSpecifier(item, `${this.label}: ${key}[${String(i)}]`);
+      if (one instanceof Unresolvable) return one;
+      out.push(one);
+    }
+    return out;
   }
 }
 
@@ -101,5 +132,15 @@ export class StaticSettings implements Settings {
   object(key: string): Settings | Unresolvable | undefined {
     const node = this.at(key);
     return node === undefined ? undefined : StaticSettings.of(node, this.scope, `${this.label}.${key}`);
+  }
+
+  specifier(key: string): string | Unresolvable | undefined {
+    const node = this.at(key);
+    return node === undefined ? undefined : specifierOf(node, this.scope, `${this.label}.${key}`);
+  }
+
+  specifiers(key: string): string[] | Unresolvable | undefined {
+    const node = this.at(key);
+    return node === undefined ? undefined : specifiersOf(node, this.scope, `${this.label}.${key}`);
   }
 }

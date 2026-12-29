@@ -395,7 +395,7 @@ export const PYTHON_INSTALL_RUNS_NO_PACKAGE_CODE: LocalAssertion = runtime({
 });
 
 /** The rig's stub builder, writing `files` through the sandbox it was handed with the image's own Python, and claiming them. */
-async function writingPython(files: Readonly<Record<string, string>>, sandbox: SandboxProvider): Promise<Driver> {
+export async function writingPython(files: Readonly<Record<string, string>>, sandbox: SandboxProvider): Promise<Driver> {
   const driver = await stubDriver();
   return new Proxy(driver, {
     get(target, key, receiver) {

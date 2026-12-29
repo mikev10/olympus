@@ -95,7 +95,15 @@ so it stays current:
   lets the runtime install a repository's dependencies: before any check
   runs, it installs the lockfile (`package-lock.json` or `pnpm-lock.yaml`,
   every package pinned by hash) in a sandbox of its own with no lifecycle
-  scripts, and the checks run over that install with no network. An install
+  scripts, and the checks run over that install with no network. The test
+  framework's own packages, the packages they depend on, and any its
+  configuration loads into its own process must be pinned as the base pins
+  them: a change that pins one differently has its test checks left
+  unstarted, and a file that configuration names for that process, such as
+  a `globalSetup` file, needs a person's approval when a change edits it. The
+  configuration itself may import only packages and Node's `node:` modules:
+  one that imports a file of the repository by any spelling, or loads a module
+  some other way (`createRequire`, `eval`), refuses every test check. An install
   is made once: a later run whose lockfile, manifests, installer image,
   install steps and granted registries are all the same takes a copy of it, checked against the
   hash it was recorded with, and its evidence names the run that made it.

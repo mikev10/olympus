@@ -62,9 +62,12 @@ export interface FailedCheck {
    * comparison found did not hold, whatever the exit code (A-P8-01). A
    * security check fails on a finding the base did not have, `new-finding`,
    * or on a suppression marker the diff added, `suppression-added`, whatever
-   * its scanner's exit code (D-A-SC-02, D-R17-04).
+   * its scanner's exit code (D-A-SC-02, D-R17-04). A suite check that
+   * exited 0, or met its expectation, and whose runner's own report does not
+   * show every suite it was made to run as passed is `not-reported`: an exit
+   * of 0 with nothing run leaves no report (A-R50-02).
    */
-  cause: 'exit-code' | 'no-result' | 'suite-count' | 'expectation' | 'new-finding' | 'suppression-added';
+  cause: 'exit-code' | 'no-result' | 'suite-count' | 'expectation' | 'new-finding' | 'suppression-added' | 'not-reported';
 }
 
 /**

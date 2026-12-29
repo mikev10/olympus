@@ -1,6 +1,7 @@
 /**
- * What a test runner reported of each test an acceptance check names
- * (A-R60-01). A check's exit code says that something failed and not what: a
+ * What a test runner reported of each suite a suite check ran: the tests an
+ * acceptance or a property check names (A-R60-01), and every suite of a unit
+ * check (A-R50-02). A check's exit code says that something failed and not what: a
  * test whose import does not resolve and a test whose assertion fails both
  * exit non-zero, and only the second reproduces anything. The runner knows
  * which happened, and says so in a report of its own.
@@ -38,8 +39,15 @@ export interface TestReporter {
   readonly temporaryDirectory: Argv;
   /** The report's file name for a token the runtime chose. */
   reportName(token: string): string;
-  /** The adapter's invocation over exactly `tests`, with the runner's report written to `reportPath`. */
-  invocation(tests: readonly string[], reportPath: string): Argv;
+  /**
+   * The adapter's invocation over exactly `tests`, or over every suite it is
+   * configured to run where `tests` is null, with the runner's report written
+   * to `reportPath`. `suites` are the suites the adapter enumerated in the
+   * tree, which the report is read against for a null `tests`; a runner that
+   * cannot be started over every suite without reporting what is not one is
+   * given them in its place (Go, A-R50-02).
+   */
+  invocation(tests: readonly string[] | null, reportPath: string, suites: readonly string[]): Argv;
   /** Prints the report at `reportPath` to standard output. */
   read(reportPath: string): Argv;
   /**
@@ -87,8 +95,8 @@ class NodeReporter implements TestReporter {
     return `check-report-${token}.json`;
   }
 
-  invocation(tests: readonly string[], reportPath: string): Argv {
-    return withFlags(this.#adapter.invocation(tests), tests, this.#flags(reportPath));
+  invocation(tests: readonly string[] | null, reportPath: string): Argv {
+    return withFlags(this.#adapter.invocation(tests), tests ?? [], this.#flags(reportPath));
   }
 
   read(reportPath: string): Argv {
@@ -118,8 +126,8 @@ class PytestReporter implements TestReporter {
    * error would otherwise stop the session before any other named file ran,
    * and each file is judged on its own.
    */
-  invocation(tests: readonly string[], reportPath: string): Argv {
-    return withFlags(this.#adapter.invocation(tests), tests, [`--junitxml=${reportPath}`, '-o', 'junit_family=xunit1', '--continue-on-collection-errors']);
+  invocation(tests: readonly string[] | null, reportPath: string): Argv {
+    return withFlags(this.#adapter.invocation(tests), tests ?? [], [`--junitxml=${reportPath}`, '-o', 'junit_family=xunit1', '--continue-on-collection-errors']);
   }
 
   read(reportPath: string): Argv {
@@ -150,8 +158,13 @@ class GoReporter implements TestReporter {
     return `check-report-${token}.jsonl`;
   }
 
-  invocation(tests: readonly string[], reportPath: string): Argv {
-    return ['sh', '-c', 'set -o pipefail; report="$1"; shift; "$@" | tee "$report"', 'sh', reportPath, ...this.#adapter.invocation(tests)];
+  /**
+   * `./...` also reports each package that holds no test file, which no
+   * suite names and the reader refuses, so every suite is run as the
+   * packages that hold the enumerated files (A-R50-02).
+   */
+  invocation(tests: readonly string[] | null, reportPath: string, suites: readonly string[]): Argv {
+    return ['sh', '-c', 'set -o pipefail; report="$1"; shift; "$@" | tee "$report"', 'sh', reportPath, ...this.#adapter.invocation(tests ?? suites)];
   }
 
   read(reportPath: string): Argv {

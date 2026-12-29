@@ -271,7 +271,7 @@ describe('BrowserBehavioralAdapter, against a real page in a real container', ()
   test('a set built on this provider carries the browser adapter', async () => {
     const set = await buildAdapterSet(await repo({ 'package.json': pkg({ vitest: '4' }) }), { provider, coverage: null });
     expect(set.behavioral.map((adapter) => adapter.kind)).toEqual(['cli', 'http', 'browser']);
-    expect(set.unavailableControls()).toEqual(['coverage', 'mutation']);
+    expect(set.unavailableControls()).toEqual(['coverage', 'mutation', 'suite-verdict']);
   });
 
   test('a page that shows what the scenario expects holds, and the result names the browser that saw it', async () => {
