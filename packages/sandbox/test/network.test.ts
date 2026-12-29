@@ -109,7 +109,7 @@ function pauses(): { readonly waited: number[]; readonly pause: (ms: number) => 
   };
 }
 
-const OPTIONS = { executable: 'docker', image: 'egress-proxy:test', timeoutMs: 1000, labels: ['--label', 'olympus.test=network'] } as const;
+const OPTIONS = { executable: 'docker', image: 'egress-proxy:test', timeoutMs: 1000, labels: ['--label', 'sandbox.test=network'] } as const;
 
 beforeEach(() => {
   daemon = new StandInDaemon();
