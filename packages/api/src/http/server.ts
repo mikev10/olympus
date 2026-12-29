@@ -231,8 +231,10 @@ function createBody(value: unknown): CreateRunBody {
   exactKeys(listed, ['spec', 'acceptanceTests', 'verificationManifest', 'taskGraph'], 'artifacts.');
   const { spec, acceptanceTests, verificationManifest, taskGraph } = listed;
   const listOrDraft = (v: unknown): v is string[] | 'draft' => v === 'draft' || isStringArray(v);
-  if (!listOrDraft(spec) || !listOrDraft(acceptanceTests) || typeof verificationManifest !== 'string' || typeof taskGraph !== 'string') {
-    throw new HttpError(400, 'bad-request', "artifacts: spec and acceptanceTests are string arrays or 'draft'; verificationManifest and taskGraph are strings");
+  // The spec may name an earlier run whose spec a person approved, and nothing beside it (R74).
+  const carried = (v: unknown): v is { from: RunId } => isRecord(v) && Object.keys(v).length === 1 && typeof v.from === 'string';
+  if (!(listOrDraft(spec) || carried(spec)) || !listOrDraft(acceptanceTests) || typeof verificationManifest !== 'string' || typeof taskGraph !== 'string') {
+    throw new HttpError(400, 'bad-request', "artifacts: spec is a string array, 'draft', or { from: <run id> }; acceptanceTests is a string array or 'draft'; verificationManifest and taskGraph are strings");
   }
   if (acceptanceManifest !== undefined && typeof acceptanceManifest !== 'string') throw new HttpError(400, 'bad-request', 'artifacts.acceptanceManifest is a string');
   let parts: { security?: string; runRequirements?: string; questions?: string } | undefined;

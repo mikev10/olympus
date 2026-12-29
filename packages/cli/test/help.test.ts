@@ -28,7 +28,7 @@ describe('<command> --help', () => {
       expect(out.calls).toEqual([]);
       expect(out.lines[0]).toMatch(new RegExp(`^usage: ${CLI} ${command.name}\\b`, 'u'));
       for (const [name, flag] of Object.entries({ ...command.flags, ...GLOBAL_FLAGS })) {
-        const matching = out.lines.filter((l) => new RegExp(`^  --${name}\\b`, 'u').test(l));
+        const matching = out.lines.filter((l) => new RegExp(`^  --${name}(?![\\w-])`, 'u').test(l));
         expect(matching, `--${name}`).toHaveLength(1);
         expect(matching[0]).toContain(flag.help);
       }
@@ -211,6 +211,19 @@ describe('what the table makes the parser send (review: codex-6)', () => {
     expect(sent[1]).toEqual({ url: 'http://127.0.0.1:1/runs/run-1/approve', body: { key: 'spec:1', draft: 'h' } });
     expect(sent[2]).toEqual({ url: 'http://127.0.0.1:1/runs/run-1/reject', body: { key: 'test-design:1', draft: 'h', notes: 'n', reason: 'not-runnable' } });
     expect(sent[3]?.url).toBe('http://127.0.0.1:1/outcomes?from=2026-01-01&to=2026-02-01');
+  });
+
+  test('--spec-from sends the earlier run as { from }, and beside --spec or --draft-spec is refused before any request (R74)', async () => {
+    const sent: unknown[] = [];
+    const out = io();
+    const capture = { ...out, fetch: ((_: URL | string, init?: RequestInit) => { sent.push(init?.body === undefined ? null : JSON.parse(init.body as string)); return Promise.resolve(new Response('{}', { status: 200 })); }) as typeof fetch };
+    const create = ['create', '--workspace', '/w', '--base-commit', 'c', '--level', '1', '--draft-tests', '--manifest', 'm', '--graph', 'g', '--url', 'http://127.0.0.1:1', '--token', 't'];
+    expect(await runCli([...create, '--spec-from', 'run-1'], capture)).toBe(0);
+    expect(sent[0]).toMatchObject({ artifacts: { spec: { from: 'run-1' }, acceptanceTests: 'draft' } });
+    expect(await runCli([...create, '--spec-from', 'run-1', '--spec', 's.md'], capture)).not.toBe(0);
+    expect(await runCli([...create, '--spec-from', 'run-1', '--draft-spec'], capture)).not.toBe(0);
+    expect(sent).toHaveLength(1);
+    expect(out.errors.join('\n')).toContain('--spec-from and --draft-spec name the spec twice');
   });
 
   test('--draft-plan sends draft for the task graph and needs no --graph; naming both is refused before any request (R5a)', async () => {

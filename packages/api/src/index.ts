@@ -14,6 +14,7 @@ export * from './graph.js';
 export * from './integrate.js';
 export * from './safety.js';
 export * from './run.js';
+export type { CarriedFrom } from './carried-spec.js';
 export * from './tamper.js';
 export * from './validate.js';
 export * from './panel.js';
