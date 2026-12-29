@@ -149,7 +149,8 @@ Then carry out exactly what was chosen, nothing inferred:
   gh run list --branch <that branch> --workflow CI --limit 1 --json status,databaseId
   ```
 
-  Exit 3 from the first means another session holds a paid run or a merge,
+  The first prints a token, once; the release asks for it (`merge-unit`,
+  "One paid run at a time"). Exit 3 from it means another session holds a paid run or a merge,
   and the message names it: merge nothing until it is released. A labelled
   pull request whose newest run is `queued` or `in_progress`: release the
   hold, wait for that run to end and, where it ended green, for its pull
@@ -159,7 +160,8 @@ Then carry out exactly what was chosen, nothing inferred:
   With the hold taken and nothing running:
   `gh pr merge <n> --squash --delete-branch`, with
   `--body "Gate-Change: acknowledged"` when it is labelled `gate-change`,
-  then `node scripts/paid-run.ts release --pr <n>`, whether it merged or not.
+  then `node scripts/paid-run.ts release --pr <n> --token <token>`, whether it
+  merged or not.
   After each, `git fetch` and apply the tree rule to the next.
 
   **Two or more picked: stack them first** (D-TOOLING-40), so their checks

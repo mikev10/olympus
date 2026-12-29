@@ -108,9 +108,11 @@ git merge-base --is-ancestor origin/v2 origin/<branch>
 Where that fails, merge `origin/v2` into the branch and push it with the
 label off, as "A later id that `v2` has moved under" does, and wait for
 the free jobs on that push. Then add the label. Where the label is already
-on the pull request and the trees differ, remove it, bring the branch up
-to date the same way, release the hold, reserve again (below), add the
-label again, and read that run. Never merge on a run whose tested tree is not the tree the
+on the pull request and the trees differ, remove it. Where this session has
+the hold's token, release the hold then, before the wait for the free jobs;
+where it has none, it took no hold and releases nothing. Bring the branch up
+to date the same way, reserve again (below), add the label again, and read
+that run. Never merge on a run whose tested tree is not the tree the
 merge lands.
 
 **One paid run at a time** (D-TOOLING-43). Before adding `run-driver` or
@@ -135,8 +137,14 @@ for a label added by hand or from another machine. Take the hold with
 release it then:
 
 ```
-node scripts/paid-run.ts release --pr <n>
+node scripts/paid-run.ts release --pr <n> --token <token>
 ```
+
+Taking the hold prints a line `token: <token>`, once. Keep it for the rest of
+this run: a rerun, the check before the merge, and the release each ask for
+it, and nothing else shows that this session is the one that took the hold
+(D-TOOLING-48). Never write it into a file, a comment or a message to another
+session, except where the work itself is handed over.
 
 **Release it wherever this skill stops**, once the run it was taken for has
 ended: a failed check, a refused comparison, a condition that is false. A
@@ -149,8 +157,9 @@ Exit 3 means another pull request holds it, and the message names it. Wait
 for it, and never release another's hold to get past it. One that looks left
 behind (its pull request is merged or closed, or its run ended and no live
 session is on it) is reported to the maintainer with those facts, and
-released on their word. Where the hold names this same pull request and this
-session did not take it, another session may be merging it: stop and say so.
+released on their word, with `--approved "<their words>"` in place of the
+token. A session that has lost its own token asks in the same way. Where the hold names this same pull request and this
+session has no token for it, another session may be merging it: stop and say so.
 
 **The free jobs.** A push with no `run-driver` label runs every job that
 spends nothing, on the head merged into the current `v2`, in about 13
@@ -205,7 +214,8 @@ never by hand:
 Before adding the label or rerunning, reserve the run:
 
 ```
-node scripts/paid-run.ts reserve --pr <n> --unit <id> --kind label    # or rerun
+node scripts/paid-run.ts reserve --pr <n> --unit <id> --kind label
+node scripts/paid-run.ts reserve --pr <n> --unit <id> --kind rerun --token <token>    # under the hold the label's reserve took
 ```
 
 It takes the hold, sums `usd` over the lines from the last 7 days whose
@@ -234,7 +244,7 @@ gh run watch <run id> --exit-status
 - **A known-intermittent paid assertion, alone:** every failing test is on
   the intermittent list below, and nothing else failed. Rerun the failed
   jobs once (`gh run rerun <run id> --failed`), reserving it first with
-  `--kind rerun`, and
+  `--kind rerun` and the hold's token, and
   comment the run id on that issue, so its frequency is on record. A second
   failure stops the skill.
 - **Anything else:** stop and report the failing check with its first error
@@ -267,10 +277,11 @@ git show origin/unit/<id lowercase>:docs/plan/STATUS.md | grep -F "| <ID> |"    
 A row that ends `**open**`, or no row: stop and name it. `ship-unit` step 2a
 writes it; the merge is what makes it true, so it is never added after.
 
-Then the hold: `node scripts/paid-run.ts status` names this pull request.
-Where the paid suites were already green and this session reserved no run,
-take it for the merge with
-`node scripts/paid-run.ts hold --pr <n> --unit <id>`.
+Then the hold: `node scripts/paid-run.ts check --pr <n> --token <token>`
+exits 0. That `status` names this pull request is not enough: another session
+may be the one holding it. Where the paid suites were already green and this
+session reserved no run, take it for the merge with
+`node scripts/paid-run.ts hold --pr <n> --unit <id>`, and keep its token.
 
 ```
 gh pr merge <n> --squash --body "Gate-Change: acknowledged"   # the PR carries gate-change
@@ -292,7 +303,7 @@ If `origin/v2`'s tip is not this PR's squash commit, find the squash commit
 with `gh pr view <n> --json mergeCommit` and tag that. The tag is the diff
 base for the next review bundle, so it never goes on a branch tip.
 
-Release the hold: `node scripts/paid-run.ts release --pr <n>`.
+Release the hold: `node scripts/paid-run.ts release --pr <n> --token <token>`.
 
 ## 5. Close what the unit delivered
 
