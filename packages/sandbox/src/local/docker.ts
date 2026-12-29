@@ -331,8 +331,15 @@ export const NETWORK_ASKING_PAUSE_MS = 1000;
 /** The one daemon answer a network is asked for again after: a range it handed out overlaps another network's (#529). */
 const OVERLAPPING_ADDRESSES = 'networks have overlapping IPv4';
 
-/** An answer meaning a network of that name is not there to remove. */
-const NO_SUCH_NETWORK = /No such network|not found/u;
+/**
+ * Whether an answer to `network rm <name>` says that network is not there to
+ * remove: the daemon's own words for that name, or the older CLI's. Any other
+ * "not found", of an endpoint or another network, says nothing about this one
+ * (codex-4).
+ */
+function noSuchNetwork(answer: string, name: string): boolean {
+  return answer.includes(`network ${name} not found`) || answer.includes(`No such network: ${name}`);
+}
 
 /** Which of a sandbox's networks is made: the internal one it joins, or the outbound bridge only its proxy or relay joins. */
 export type SandboxNetworkKind = 'internal' | 'outbound';
@@ -343,9 +350,10 @@ export interface SandboxNetworkOptions {
   readonly pause?: (ms: number) => Promise<void>;
 }
 
+/** A pause the caller waits on, so its timer holds the process open: an unref'd one would let a one-shot caller end mid-provision (gemini-2). */
 function pauseFor(ms: number): Promise<void> {
   return new Promise((done) => {
-    setTimeout(done, ms).unref();
+    setTimeout(done, ms);
   });
 }
 
@@ -416,7 +424,10 @@ export async function createSandboxNetwork(
   const [config = '', ipv6 = '', mode = ''] = shown.split('|');
   let gateways: string[];
   try {
-    gateways = (JSON.parse(config) as Array<{ Gateway?: unknown }>).map((c) => (typeof c.Gateway === 'string' ? c.Gateway : ''));
+    // A gateway in any shape but absent or empty is a gateway; one that is not a string is never read as none (gemini-7).
+    gateways = (JSON.parse(config) as Array<{ Gateway?: unknown }>).map((c) =>
+      c.Gateway === undefined || c.Gateway === '' ? '' : typeof c.Gateway === 'string' ? c.Gateway : JSON.stringify(c.Gateway),
+    );
   } catch {
     gateways = ['unreadable'];
   }
@@ -440,7 +451,7 @@ async function removeRefused(run: (args: string[]) => Promise<string>, name: str
     await run(['network', 'rm', name]);
   } catch (error) {
     const answer = error instanceof Error ? error.message : String(error);
-    if (NO_SUCH_NETWORK.test(answer)) return;
+    if (noSuchNetwork(answer, name)) return;
     throw new Error(`the daemon refused the network ${name} (${refusal}), and what it left could not be removed: ${answer}`, { cause: error });
   }
 }

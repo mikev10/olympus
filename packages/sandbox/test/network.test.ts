@@ -48,7 +48,16 @@ class StandInDaemon {
       this.networks.add(name);
       return ok('');
     }
-    if (args[0] === 'network' && args[1] === 'inspect') return ok(this.shown);
+    // A read-back of a network the daemon does not hold is refused as the daemon refuses it, so a read-back
+    // of the wrong name, or one made before the network, cannot pass on what `shown` says (gemini-4).
+    if (args[0] === 'network' && args[1] === 'inspect') {
+      if (!this.networks.has(name)) return failed(`Error response from daemon: network ${name} not found`);
+      const format = args[args.indexOf('--format') + 1] ?? '';
+      for (const field of ['.IPAM.Config', '.EnableIPv6', 'gateway_mode_ipv4']) {
+        if (!format.includes(field)) return failed(`the stand-in reads back no ${field} from the format ${format}`);
+      }
+      return ok(this.shown);
+    }
     if (args[0] === 'network' && args[1] === 'rm') {
       if (this.removal !== undefined) return failed(this.removal);
       if (!this.networks.delete(name)) return failed(`Error response from daemon: network ${name} not found`);
@@ -128,6 +137,54 @@ describe('a network the daemon refuses over its addresses is asked for again (#5
       expect(waited, kind).toStrictEqual([NETWORK_ASKING_PAUSE_MS]);
       expect([...daemon.networks], kind).toStrictEqual(['n']);
     }
+    // The bound and the pause are numbers the unit chose, checked as numbers, so neither can drop to nothing unseen (codex-5).
+    expect(NETWORK_ASKINGS).toBe(3);
+    expect(NETWORK_ASKING_PAUSE_MS).toBe(1000);
+  });
+
+  test('the pause between askings holds the process open, so a one-shot caller is not ended mid-pause (gemini-2)', async () => {
+    daemon.refusals.set('n', [OVERLAP('n')]);
+    const timers = (): number => process.getActiveResourcesInfo().filter((kind) => kind === 'Timeout').length;
+    const before = timers();
+    const seen = { removed: false };
+    const run = runOn(daemon);
+    const watched = (args: string[]): Promise<string> => {
+      if (args[1] === 'rm') seen.removed = true;
+      return run(args);
+    };
+    const started = performance.now();
+    const made = createSandboxNetwork(watched, 'n', [], []);
+    while (!seen.removed) await new Promise((resolve) => setImmediate(resolve));
+    for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    const during = timers();
+    await made;
+    // The real pause: a timer that keeps the event loop alive, for about the second it says.
+    expect(during).toBe(before + 1);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(NETWORK_ASKING_PAUSE_MS - 50);
+  }, 10_000);
+
+  test('only an answer that the named network is not there counts as nothing left; another "not found" refuses at once (codex-4)', async () => {
+    for (const answer of [
+      'Error response from daemon: error while removing network: n: endpoint 4c1e not found',
+      'Error response from daemon: network other-network not found',
+    ]) {
+      daemon = new StandInDaemon();
+      daemon.refusals.set('n', [OVERLAP('n')]);
+      daemon.removal = answer;
+      const refused = createSandboxNetwork(runOn(daemon), 'n', [], [], pauses());
+      await expect(refused, answer).rejects.toThrow('could not be removed');
+      expect(daemon.askings('n'), answer).toBe(1);
+    }
+    // The daemon's own answer for a name it does not hold, and the older wording, are nothing left.
+    for (const answer of ['Error response from daemon: network n not found', 'Error: No such network: n']) {
+      daemon = new StandInDaemon();
+      daemon.refusals.set('n', [OVERLAP('n')]);
+      daemon.removal = answer;
+      const created: string[] = [];
+      await createSandboxNetwork(runOn(daemon), 'n', created, [], pauses());
+      expect(daemon.askings('n'), answer).toBe(2);
+      expect(created, answer).toStrictEqual(['n']);
+    }
   });
 
   test('what a refused asking left under the name is removed before the next asking', async () => {
@@ -192,6 +249,10 @@ describe('a network the daemon refuses over its addresses is asked for again (#5
       '[{"Subnet":"192.168.0.0/20","Gateway":"192.168.0.1"}]|false|isolated',
       '[{"Subnet":"192.168.0.0/20"}]|false|<no value>',
       '[{"Subnet":"192.168.0.0/20"}]|true|isolated',
+      // A gateway in any shape is a gateway: one that is not a string is not read as none (gemini-7).
+      '[{"Subnet":"192.168.0.0/20","Gateway":3232235521}]|false|isolated',
+      '[{"Subnet":"192.168.0.0/20","Gateway":{"ip":"192.168.0.1"}}]|false|isolated',
+      '[{"Subnet":"192.168.0.0/20","Gateway":null}]|false|isolated',
     ]) {
       daemon = new StandInDaemon();
       daemon.shown = shown;
@@ -244,6 +305,16 @@ describe("the proxy's and the relay's outbound networks follow the same rule", (
     expect(daemon.removals(names.outbound)).toBe(2);
     expect([...daemon.networks]).toStrictEqual([]);
   });
+
+  test('the proxy asks again for an internal network refused over its addresses, and reads back the one that was made (gemini-4)', async () => {
+    const names = proxyNames('i');
+    daemon.refusals.set(names.internal, [OVERLAP(names.internal)]);
+    await expect(startProxy('i', ['example.com'], OPTIONS)).rejects.toThrow('the stand-in starts no container');
+    expect(daemon.askings(names.internal)).toBe(2);
+    expect(daemon.askings(names.outbound)).toBe(1);
+    expect(daemon.calls.filter((c) => c[1] === 'inspect' && c[c.length - 1] === names.internal)).toHaveLength(1);
+    expect([...daemon.networks]).toStrictEqual([]);
+  }, 10_000);
 
   test('an outbound network refused every time refuses the proxy after the bound, naming the count and the last answer', async () => {
     const names = proxyNames('q');
