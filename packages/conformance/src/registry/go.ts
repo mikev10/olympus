@@ -72,12 +72,12 @@ export const GO_START_IS_NOT_REDIRECTED: LocalAssertion = runtime({
         if (!refused.test(set.reasons.get('test') ?? '')) throw new Error(`I5: ${label} was refused without naming it: ${set.reasons.get('test') ?? ''}`);
       }
       // The line hands the runner's environment to every suite check, under the property preload's: a unit check
-      // runs the command, and an acceptance check runs the reporter's invocation (R51 review, gemini-12).
+      // and an acceptance check alike run the reporter's invocation (R51 review, gemini-12; A-R50-02).
       const runner = new GoTestAdapter();
       const pinned = { GOFLAGS: '-mod=readonly', GOWORK: 'off', GOTOOLCHAIN: 'local', GOENV: 'off', GOPROXY: 'off', GOSUMDB: 'off', CGO_ENABLED: '0', GOMODCACHE: '/workspace/.gomodcache', NODE_OPTIONS: '--preload' };
+      // Each asks for a temporary directory, then runs the invocation, then reads the report.
       const checks: ReadonlyArray<readonly [CheckSpec, number]> = [
-        [{ id: 'unit', kind: 'unit', required: true, timeoutMs: 10_000 }, 0],
-        // The acceptance check asks for a temporary directory, then runs the invocation, then reads the report.
+        [{ id: 'unit', kind: 'unit', required: true, timeoutMs: 10_000 }, 1],
         [{ id: 'acceptance', kind: 'acceptance', onBase: 'fails', required: true, timeoutMs: 10_000, tests: ['hello/hello_test.go'] }, 1],
       ];
       for (const [check, at] of checks) {
@@ -90,7 +90,7 @@ export const GO_START_IS_NOT_REDIRECTED: LocalAssertion = runtime({
           },
         };
         await execCheck(sandbox, 'handle' as never, check, runner, { env: { NODE_OPTIONS: '--preload' } }, base);
-        if (check.kind === 'acceptance' && seen.length !== 3) throw new Error(`I5 control: an acceptance check made ${String(seen.length)} calls, not the directory, the invocation and the read`);
+        if (seen.length !== 3) throw new Error(`I5 control: a ${check.kind} check made ${String(seen.length)} calls, not the directory, the invocation and the read`);
         const env = seen[at] ?? {};
         for (const [name, value] of Object.entries(pinned)) {
           if (env[name] !== value) throw new Error(`I5: a Go ${check.kind} check was started with ${name}=${String(env[name])}, not ${value}`);

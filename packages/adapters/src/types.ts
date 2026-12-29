@@ -251,6 +251,13 @@ export interface LockedPackage {
   readonly integrity: string | null;
   readonly unverifiable: string | null;
   readonly link: LockedLink | null;
+  /**
+   * The keys of the entries this one depends on, as its installer resolves
+   * them, sorted: what a framework's own packages are followed through to
+   * be held to the base's (A-R50-03). Empty for a lockfile that records no
+   * edges, a hashed `requirements.txt` or a `go.sum`, and for a link.
+   */
+  readonly dependencies: readonly string[];
 }
 
 /** A link an install writes into a dependency tree, to a workspace member of the same tree (A-R45-01). */

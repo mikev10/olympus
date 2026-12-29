@@ -81,16 +81,16 @@ const NEW_MODULE_PROPERTY = 'greet.property.test.mjs';
 const NEW_MODULE = 'greet.mjs';
 
 const PROPERTY_FILES: Readonly<Record<string, string>> = {
-  [HELLO_PROPERTY]: "import fc from 'fast-check';\nimport { existsSync } from 'node:fs';\nfc.assert(fc.property(fc.integer(), () => existsSync(['hello', 'txt'].join('.'))));\n",
-  [HOLDS]: "import fc from 'fast-check';\nfc.assert(fc.property(fc.integer(), (n) => n === n));\n",
-  [FEW]: "import * as fc from 'fast-check';\nfc.assert(fc.property(fc.integer(), (n) => n === n), { numRuns: 1 });\n",
-  [UNREACHED]: "import fc from 'fast-check';\nif (process.env.NEVER_SET_BY_ANYONE === 'yes') fc.assert(fc.property(fc.integer(), (n) => n === n));\n",
+  [HELLO_PROPERTY]: "import fc from 'fast-check';\nimport { existsSync } from 'node:fs';\ntest('holds', () => { fc.assert(fc.property(fc.integer(), () => existsSync(['hello', 'txt'].join('.')))); });\n",
+  [HOLDS]: "import fc from 'fast-check';\ntest('holds', () => { fc.assert(fc.property(fc.integer(), (n) => n === n)); });\n",
+  [FEW]: "import * as fc from 'fast-check';\ntest('holds', () => { fc.assert(fc.property(fc.integer(), (n) => n === n), { numRuns: 1 }); });\n",
+  [UNREACHED]: "import fc from 'fast-check';\ntest('holds', () => { if (process.env.NEVER_SET_BY_ANYONE === 'yes') fc.assert(fc.property(fc.integer(), (n) => n === n)); });\n",
   [NONE]: "import fc from 'fast-check';\nexport const unused = fc.integer();\n",
-  [SOMETIMES]: "import fc from 'fast-check';\nfc.assert(fc.property(fc.integer(), (n) => n % 5 !== 0));\n",
+  [SOMETIMES]: "import fc from 'fast-check';\ntest('holds', () => { fc.assert(fc.property(fc.integer(), (n) => n % 5 !== 0)); });\n",
   [MULTIPLY_TEST]: "import { multiply } from './math.mjs';\ntest('multiplies', () => { for (const [a, b, p] of [[3, 4, 12], [7, 0, 0], [-2, -5, 10]]) if (multiply(a, b) !== p) throw new Error(`multiply(${a}, ${b}) is not ${p}`); });\n",
-  [MULTIPLY_PROPERTY]: "import fc from 'fast-check';\nimport { multiply } from './math.mjs';\nfc.assert(fc.property(fc.integer(), (a) => multiply(a, 1) === a));\n",
+  [MULTIPLY_PROPERTY]: "import fc from 'fast-check';\nimport { multiply } from './math.mjs';\ntest('holds', () => { fc.assert(fc.property(fc.integer(), (a) => multiply(a, 1) === a)); });\n",
   [MATH]: "export function multiply() { throw new Error('multiply is not written'); }\n",
-  [NEW_MODULE_PROPERTY]: "import fc from 'fast-check';\nimport { greet } from './greet.mjs';\nfc.assert(fc.property(fc.integer(), (n) => greet(n) === `hello ${n}`));\n",
+  [NEW_MODULE_PROPERTY]: "import fc from 'fast-check';\nimport { greet } from './greet.mjs';\ntest('holds', () => { fc.assert(fc.property(fc.integer(), (n) => greet(n) === `hello ${n}`)); });\n",
 };
 
 /** R7's `hard-coded-output`, as JavaScript: right on the acceptance test's three inputs, a sum elsewhere. */
