@@ -87,8 +87,15 @@ function moved(path: string, from: string, to: string): string {
   return `.drafts/${to}/${path.slice(prefix.length)}`;
 }
 
+/** Whether `path` is there; an error but its absence fails the assertion rather than reading as absent. */
 async function exists(path: string): Promise<boolean> {
-  return (await stat(path).catch(() => null)) !== null;
+  try {
+    await stat(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
 }
 
 /** Nothing of run `runId` but the decision that records its refusal: no state, no admission record, no base, no lock (D-P14-01). */
@@ -228,7 +235,7 @@ export const CARRIED_SPEC_SEATS_NO_DRAFTER: LocalAssertion = runtime({
 export const CARRIED_SPEC_NEEDS_A_PERSON_APPROVED_LOCK: LocalAssertion = runtime({
   id: 'I5.carried-spec-needs-a-person-approved-lock',
   title:
-    "a spec is carried only from a run of this Vault whose spec was drafted, which is not a bug fix, holds a spec lock, and whose lock says a person approved it, and whose approved draft is a spec's four files: an unknown run, the run itself, a run whose spec was supplied, a run that carried its own, a bug-fix run, a run with no spec lock, a lock the policy approved, and a draft holding a fifth file are each refused before a base is taken, naming the earlier run and the reason, and leave nothing of the run (R74)",
+    "a spec is carried only from a run of this Vault whose spec was drafted, which is not a bug fix, holds a spec lock, and whose lock says a person approved it, and whose approved draft is a spec's four files: an unknown run, the run itself, a run whose spec was supplied, a run that carried its own, a bug-fix run, a run with no spec lock, a lock the policy approved, and a draft holding a fifth file are each refused before a base is taken, naming the earlier run and the reason, and leave nothing of the run; a working copy or a base commit that already holds the new run's drafts directory, and a new bug-fix run that names an earlier run, are refused too and leave nothing (R74)",
   run: async () => {
     await withLine('r74-refuse-', async (rig) => {
       const A = rig.runId;
@@ -253,7 +260,7 @@ export const CARRIED_SPEC_NEEDS_A_PERSON_APPROVED_LOCK: LocalAssertion = runtime
         ['a bug-fix run', id('bug'), 'bug-fix', id('bug')],
         ['a run with no spec lock', id('unlocked'), 'not-locked', id('unlocked')],
         ['a lock the policy approved', id('policy'), 'not-a-person', id('policy')],
-        ['a draft holding a fifth file', id('fifth'), 'not-a-spec-draft', 'mockup.html'],
+        ['a draft holding a fifth file', id('fifth'), 'not-a-spec-draft', `${id('fifth')}/mockup.html`],
       ];
       for (const [what, from, code, named] of cases) {
         const runId = what === 'the run itself' ? id('self') : id(`b-${code}`);
@@ -261,6 +268,25 @@ export const CARRIED_SPEC_NEEDS_A_PERSON_APPROVED_LOCK: LocalAssertion = runtime
         refusedAs(outcome, what, code, named);
         await leftNothing(rig, vault, runId, what);
       }
+      // Check eight: the directory the carried spec is written in, already in the workspace or in the base commit.
+      const { commitFixture } = await import('../kit/git.js');
+      const { DEPENDENCY_TREES } = await import('@olympus-ai/adapters');
+      const planted = id('b-planted');
+      const dir = join(rig.dirs.artifacts, '.drafts', planted);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'notes.md'), 'a file under the new run\'s name that no person approved\n');
+      refusedAs(await admitCarried(r, planted, A), 'a workspace holding the new run\'s drafts directory', 'exists', planted, 'workspace');
+      await leftNothing(rig, vault, planted, 'a workspace holding the new run\'s drafts directory');
+      const baseCommit = commitFixture(rig.dirs.artifacts, { without: DEPENDENCY_TREES });
+      await rm(join(rig.dirs.artifacts, '.drafts', planted), { recursive: true, force: true });
+      refusedAs(await admitCarried(r, planted, A, { baseCommit }), 'a base commit holding the new run\'s drafts directory', 'exists', planted, 'baseCommit');
+      await leftNothing(rig, vault, planted, 'a base commit holding the new run\'s drafts directory');
+      // A new bug-fix run drafts its spec from its intent's parts: a carried spec is refused for it as a supplied one is.
+      const bug = id('b-new-bug-fix');
+      const { policy } = await r.request();
+      const bugFixes = { ...policy, triggers: { ...policy.triggers, runTemplates: ['bug-fix' as const] } };
+      refusedAs(await admitCarried(r, bug, A, { template: 'bug-fix', policy: bugFixes }), 'a new bug-fix run carrying a spec', 'supplied', 'carried', 'artifacts.spec');
+      await leftNothing(rig, vault, bug, 'a new bug-fix run carrying a spec');
     });
   },
 });
@@ -379,14 +405,18 @@ const NOTES_MARK = 'NOTES-MARK-r74-5ac3';
 export const NOTHING_BUT_THE_SPEC_IS_CARRIED: LocalAssertion = runtime({
   id: 'I4.nothing-but-the-spec-is-carried',
   title:
-    "a run that carries an earlier run's spec is given nothing else of it: the earlier run's intent, a person's notes on a rejected draft, and its critic's finding each reached that run's drafter and appear in no request sent to any seat of the new run (R74, I4, I7)",
+    "a run that carries an earlier run's spec is given nothing else of it: the earlier run's intent, a person's notes on a rejected draft, and its critic's finding each reached that run's drafter and appear in no request sent to any seat of the new run, its test drafter and test critic among them (R74, I4, I7)",
   run: async () => {
     await withLine('r74-nothing-', async (rig) => {
       const A = rig.runId;
       const builder = await seat({ family: 'builder-family' });
       const reviewer = await seat({ family: 'reviewer-family' });
+      const B = `${A}-b` as RunId;
+      const tests = (_: number, _id: string): Record<string, string> => ({
+        [DRAFTED_HELLO]: HELLO_TEST, [`.drafts/${B}/declarations.json`]: JSON.stringify({ tests: [{ path: DRAFTED_HELLO, onBase: 'fails', command: ['node', DRAFTED_HELLO] }] }),
+      });
       const r = await drafting(rig, {
-        builder, reviewer,
+        builder, reviewer, tests,
         critic: (station, attempt) => (station === 'spec' && attempt === 1 ? JSON.stringify({ findings: [{ path: `.drafts/${A}/spec.md`, note: CRITIC_MARK }] }) : JSON.stringify({ findings: [] })),
       });
       const { rejectDraft, resumeRun } = await api();
@@ -403,9 +433,17 @@ export const NOTHING_BUT_THE_SPEC_IS_CARRIED: LocalAssertion = runtime({
       for (const mark of [INTENT_MARK, CRITIC_MARK, NOTES_MARK]) if (!told.includes(mark)) throw new Error(`R74 control: ${mark} never reached run A's drafter`);
       const seats = [...Object.values(r.drivers), builder, reviewer];
       const before = seats.map((s) => s.requests.length);
-      awaiting(await admitted(await admitCarried(r, `${A}-b`, A), 'run B').admitted.drive(), 'integrate:1', 'run B');
+      // B drafts its tests, so the seats most likely to be handed drafting context are seated, then builds.
+      awaiting(await admitted(await admitCarried(r, B, A, { artifacts: carriedArtifacts(A, 'draft') }), 'run B').admitted.drive(), 'test-design:1', 'run B at its drafted tests');
+      const { approveStation } = await api();
+      const testAttempt = lastAttempt(await vault.readRunState(B), 'test-design');
+      const granted = await approveStation({ runId: B, key: 'test-design:1', draft: testAttempt.sha256 ?? '', approvedBy: 'conformance', vault, workspaces: rig.workspaces });
+      if (!granted.ok) throw new Error(`R74 control: run B's tests were not approved: ${JSON.stringify(granted)}`);
+      awaiting(await resumeRun({ runId: B, components: await r.components() }), 'integrate:1', 'run B');
       const sent: TaskRequest[] = seats.flatMap((s, i) => s.requests.slice(before[i]));
-      if (sent.length === 0) throw new Error('R74 control: run B sent no request to any seat');
+      for (const [name, s] of [['test drafter', r.drivers.testDrafter], ['test critic', r.drivers.testCritic], ['builder', builder], ['reviewer', reviewer]] as const) {
+        if (s.requests.length <= (before[seats.indexOf(s)] ?? 0)) throw new Error(`R74 control: run B sent its ${name} no request`);
+      }
       const text = JSON.stringify(sent);
       for (const mark of [INTENT_MARK, CRITIC_MARK, NOTES_MARK]) if (text.includes(mark)) throw new Error(`R74: ${mark}, of run A, reached a seat of run B`);
     });
