@@ -18,16 +18,18 @@ import { CURRENT_CORPUS, loadCorpus, type Corpus } from '../../src/corpus.js';
 import { baseRecordOf, openBench, refusedBeforeBuild, runItem, type Bench } from '../../src/line.js';
 
 const RUNS = Number(process.env.RUNS ?? '40');
+if (!Number.isInteger(RUNS) || RUNS < 1) throw new Error(`benchmark: RUNS is '${String(process.env.RUNS)}', not a whole number of runs`);
+
+const corpus: Corpus = await loadCorpus(CURRENT_CORPUS);
+/** Ten minutes a base run, generous rather than absent, so a hung daemon still ends the tier (I5); the config's one hour holds 40 runs of one arm, not of two. */
+const TIMEOUT_MS = RUNS * Object.keys(corpus.arms).length * 600_000;
 
 let base: string;
 let bench: Bench;
-let corpus: Corpus;
 
 beforeAll(async () => {
-  if (!Number.isInteger(RUNS) || RUNS < 1) throw new Error(`benchmark: RUNS is '${String(process.env.RUNS)}', not a whole number of runs`);
   base = await mkdtemp(join(tmpdir(), 'benchmark-base-'));
   bench = await openBench(base);
-  corpus = await loadCorpus(CURRENT_CORPUS);
 });
 
 afterAll(async () => {
@@ -59,4 +61,4 @@ test('the base of each line arm, run again and again, does on every run what its
     }
   }
   expect(faults).toEqual([]);
-});
+}, TIMEOUT_MS);
