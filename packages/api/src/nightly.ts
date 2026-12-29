@@ -294,7 +294,17 @@ export class NightlyJobs {
         refusals.push({ part: 'anchor', cause: 'anchor-behind', detail: `the store holds an integrity record for ${day}, after the history anchor's last entry for ${anchored.date}, which the anchor never took, so it is no baseline` });
       }
     } else {
-      prior = held?.filter((e) => e.record.date < date).at(-1);
+      let earlier = held?.filter((e) => e.record.date < date) ?? [];
+      if (reading === 'no-entry') {
+        // A record written under an anchor that holds none of the schedule's entries was never taken by it: the anchor's
+        // word is that no such night is known. One written before any anchor rests on the store, as it did (A-R49-04).
+        const untaken = earlier.filter((e) => e.record.integrity?.anchor !== 'not-named');
+        for (const day of new Set(untaken.map((e) => e.record.date))) {
+          refusals.push({ part: 'anchor', cause: 'anchor-behind', detail: `the store holds an integrity record for ${day} written under a history anchor, and the anchor holds no entry, so it is no baseline` });
+        }
+        earlier = earlier.filter((e) => !untaken.includes(e));
+      }
+      prior = earlier.at(-1);
       if (prior !== undefined && named.get(prior.record.date) !== prior.sha256) {
         findings.push(drift(null, `nightly/${prior.sha256}.json`, 'changed-since-snapshot', named.get(prior.record.date) ?? 'unnamed', prior.sha256));
         refusals.push({ part: 'store', cause: 'baseline-unrecorded', detail: `the record for ${prior.record.date} is not the one that night's firing names, so nothing is compared against it` });
@@ -429,7 +439,9 @@ export class NightlyJobs {
     };
     // Tonight's record is appended once written, naming as its previous the record the anchor named when it was read.
     // An anchor that could not be read takes nothing: an entry added to a log that could not be read may fork it.
-    const append = anchor === null || reading === 'unreadable' ? null : { anchor, previous: entry?.record ?? null };
+    // Nor is a night that could not read the store: what its snapshot leaves out, the next night would not miss (A-R49-04).
+    const whole = !refusals.some((r) => r.cause === 'store-unreadable');
+    const append = anchor === null || reading === 'unreadable' || !whole ? null : { anchor, previous: entry?.record ?? null };
     return { findings, refusals, integrity, security: null, append };
   }
 

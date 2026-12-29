@@ -231,6 +231,86 @@ const STORE_AHEAD_IS_REPORTED = runtime({
   },
 });
 
+/** The dates a night's record names `anchor-behind`, in the order it names them. */
+function behindDates(record: NightlyRecord): string[] {
+  if (record.outcome.kind !== 'refused') return [];
+  return record.outcome.refusals.filter((r) => r.cause === 'anchor-behind').map((r) => /\d{4}-\d{2}-\d{2}/u.exec(r.detail)?.[0] ?? r.detail);
+}
+
+/** The dates the anchor's file holds an entry for. */
+async function anchoredDates(rig: Rig): Promise<string[]> {
+  return String(await anchorBytes(rig.anchor)).split('\n').filter((l) => l !== '').map((l) => (JSON.parse(l) as { date: string }).date);
+}
+
+const UNREADABLE_STORE_IS_NOT_APPENDED = runtime({
+  id: 'I5.nightly-unreadable-store-is-not-appended',
+  title:
+    "a night refused `store-unreadable`, whose snapshot may be partial, is not appended to the anchor: the next night names its date `anchor-behind`, compares against the last record the anchor holds, and finds what was removed from the store in between",
+  run: async () => {
+    await withNightly('r49-unread-', AUDIT, async (rig) => {
+      await refusedRun(rig.vault);
+      await rig.intake.fire(rig.policy, INTEGRITY, '2026-11-02');
+      const first = await entryOn(rig, '2026-11-02');
+      // A link the walk refuses, first in its order, so the night's snapshot holds nothing.
+      const elsewhere = await mkdtemp(join(tmpdir(), 'r49-elsewhere-'));
+      const link = join(rig.store, '!x');
+      try {
+        await symlink(elsewhere, link, 'junction');
+        await rig.intake.fire(rig.policy, INTEGRITY, '2026-11-03');
+      } finally {
+        await rm(link, { force: true });
+        await rm(elsewhere, { recursive: true, force: true });
+      }
+      const unread = await recordOn(rig.vault, INTEGRITY.id, '2026-11-03');
+      if (!refusalCauses(unread).includes('store-unreadable')) throw new Error(`I5 control: the store was read: ${JSON.stringify(unread.outcome)}`);
+      if (JSON.stringify(await anchoredDates(rig)) !== '["2026-11-02"]') throw new Error(`I5: a night whose store could not be read was appended: ${JSON.stringify(await anchoredDates(rig))}`);
+      // What the partial snapshot would have hidden: a run removed after it.
+      await rm(join(rig.store, 'runs', RUN), { recursive: true, force: true });
+      await rig.intake.fire(rig.policy, INTEGRITY, '2026-11-04');
+      const next = await recordOn(rig.vault, INTEGRITY.id, '2026-11-04');
+      if (JSON.stringify(behindDates(next)) !== '["2026-11-03"]') throw new Error(`I5: the night that was not appended is not the one named anchor-behind: ${JSON.stringify(next.outcome)}`);
+      const compared = next.integrity?.comparedWith;
+      if (compared === undefined || compared === 'none' || compared.record !== first.sha256) throw new Error(`I5: the baseline is ${JSON.stringify(compared)}, not the last whole snapshot`);
+      if (!next.findings.some((f) => f.kind === 'record-drift' && f.problem === 'missing' && f.record.startsWith(`runs/${RUN}/`))) throw new Error(`I5: the removed run is not reported: ${JSON.stringify(next.findings)}`);
+      if (JSON.stringify(await anchoredDates(rig)) !== '["2026-11-02","2026-11-04"]') throw new Error(`I5: a night whose store was read was not appended: ${JSON.stringify(await anchoredDates(rig))}`);
+    }, { anchor: 'file' });
+  },
+});
+
+const FIRST_APPEND_FAILED_IS_REPORTED = runtime({
+  id: 'I5.nightly-empty-anchor-vouches-for-no-anchored-record',
+  title:
+    "where the anchor holds no entry, a record written under an anchor is named `anchor-behind` and is no baseline, and a record written before any anchor is still the baseline: after a first night whose append failed, the next night compares against the record from before the anchor, or against nothing where there is none, and appends its own",
+  run: async () => {
+    const { FileHistoryAnchor } = await import('@olympus-ai/vault');
+    // The first anchored night's append fails; every other one stands.
+    const failsFirst = {
+      anchor: (path: string) => {
+        const file = new FileHistoryAnchor(path);
+        return { latest: (schedule: string) => file.latest(schedule), append: (entry: Parameters<typeof file.append>[0]) => (entry.date === '2026-11-03' ? Promise.reject(new Error('R49: the volume is gone')) : file.append(entry)) };
+      },
+    };
+    for (const before of [false, true]) {
+      await withNightly('r49-first-', AUDIT, async (rig) => {
+        await refusedRun(rig.vault);
+        if (before) await rig.unanchored.fire(rig.policy, INTEGRITY, '2026-11-02');
+        await rig.intake.fire(rig.policy, INTEGRITY, '2026-11-03');
+        const first = await recordOn(rig.vault, INTEGRITY.id, '2026-11-03');
+        const old = before ? (await entryOn(rig, '2026-11-02')).sha256 : null;
+        const against = (record: NightlyRecord): string | null | undefined => (record.integrity?.comparedWith === 'none' ? null : record.integrity?.comparedWith.record);
+        // The first anchored night of a host that already has records: nothing is refused, and its baseline is as it was.
+        if (first.outcome.kind !== 'completed' || first.integrity?.anchor !== 'no-entry' || against(first) !== old) throw new Error(`I5: the first anchored night: ${JSON.stringify({ outcome: first.outcome, anchor: first.integrity?.anchor, against: against(first), old })}`);
+        await rig.intake.fire(rig.policy, INTEGRITY, '2026-11-04');
+        const next = await recordOn(rig.vault, INTEGRITY.id, '2026-11-04');
+        if (next.integrity?.anchor !== 'no-entry') throw new Error(`I5 control: the failed append left ${JSON.stringify(next.integrity?.anchor)}`);
+        if (JSON.stringify(behindDates(next)) !== '["2026-11-03"]') throw new Error(`I5: the record the empty anchor never took is not named anchor-behind: ${JSON.stringify(next.outcome)}`);
+        if (against(next) !== old) throw new Error(`I5: the baseline is ${JSON.stringify(against(next))}, not ${JSON.stringify(old)}`);
+        if (JSON.stringify(await anchoredDates(rig)) !== '["2026-11-04"]') throw new Error(`I5: the next night did not append its own entry: ${JSON.stringify(await anchoredDates(rig))}`);
+      }, failsFirst);
+    }
+  },
+});
+
 const BASELINE_IS_THE_ANCHORED_RECORD = runtime({
   id: 'I5.nightly-baseline-is-the-anchored-record',
   title:
@@ -611,6 +691,6 @@ export const R49_I1: readonly LocalAssertion[] = [HISTORY_ANCHOR_IS_NOT_MOUNTABL
 export const R49_I2: readonly LocalAssertion[] = [BUNDLE_NAMES_ITS_ATTEMPT, BUNDLE_OF_ANOTHER_ATTEMPT_IS_NOT_ADOPTED, BUNDLE_WITH_NO_ATTEMPT_IS_NOT_ADOPTED];
 export const R49_I8: readonly LocalAssertion[] = [STORE_IS_CHECKED_BY_HAND];
 export const R49_I5: readonly LocalAssertion[] = [
-  REWRITTEN_STORE_IS_REFUSED, REWRITTEN_IN_PLACE_IS_REFUSED, ROLLED_BACK_STORE_IS_REFUSED, UNREADABLE_ANCHOR_IS_REFUSED, STORE_AHEAD_IS_REPORTED,
+  REWRITTEN_STORE_IS_REFUSED, REWRITTEN_IN_PLACE_IS_REFUSED, ROLLED_BACK_STORE_IS_REFUSED, UNREADABLE_ANCHOR_IS_REFUSED, STORE_AHEAD_IS_REPORTED, UNREADABLE_STORE_IS_NOT_APPENDED, FIRST_APPEND_FAILED_IS_REPORTED,
   BASELINE_IS_THE_ANCHORED_RECORD, RECORD_SAYS_WHAT_ITS_BASELINE_RESTED_ON, HOST_REFUSES_AN_ANCHOR_INSIDE_WHAT_IT_GUARDS,
 ];

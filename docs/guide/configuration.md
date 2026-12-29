@@ -94,7 +94,12 @@ older copy, is refused as `anchor-mismatch`. A file that is gone, holds a line
 that is not an entry, or whose chain of records is broken, is refused as
 `anchor-unreadable`, and nothing is compared or appended. A record in the
 store that the file never took, because an append failed or the host stopped
-between the two, is named `anchor-behind`. Each night's record says which of
+between the two, is named `anchor-behind`. That holds for an empty file too:
+a record written under an anchor that the file does not name is no baseline,
+and one from before you set an anchor still is. A night that could not read
+the store adds no line, since its record may leave something out; the next
+night names its date `anchor-behind` and compares against the last line's
+record. Each night's record says which of
 these its baseline rested on, under `integrity.anchor`, and `GET /nightly`
 returns it.
 

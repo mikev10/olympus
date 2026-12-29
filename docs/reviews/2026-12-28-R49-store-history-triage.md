@@ -31,9 +31,9 @@ cites. Four were also run as tests, before and after any change.
 
 | Finding | Restated | Raised by | Verdict | Outcome |
 |---|---|---|---|---|
-| codex-1, gemini-1 | A refused night is still appended, so the next night trusts the record that holds the refusal | both | Holds. For `anchor-mismatch` and `anchor-behind`, the spec asks for exactly this. For a `store-unreadable` night it does not say | Mismatch: known limit the spec states. Store-unreadable: held for the maintainer |
+| codex-1, gemini-1 | A refused night is still appended, so the next night trusts the record that holds the refusal | both | Holds. For `anchor-mismatch` and `anchor-behind`, the spec asks for exactly this. For a `store-unreadable` night it does not say | Mismatch: known limit the spec states. Store-unreadable: held for the maintainer, answered 2026-12-29 and fixed (A-R49-04) |
 | codex-2, gemini-2 | The anchored record is matched by its file name; its bytes are never checked against it | both | Holds | Fixed, `bb814543` |
-| codex-3, gemini-3 | An anchor with no entry takes its baseline from the store, and reports no `anchor-behind` after a failed first append | both | Holds. The spec asks for the store baseline, and the spec also says a failed append reads as `anchor-behind` next night | Held for the maintainer: the spec contradicts itself |
+| codex-3, gemini-3 | An anchor with no entry takes its baseline from the store, and reports no `anchor-behind` after a failed first append | both | Holds. The spec asks for the store baseline, and the spec also says a failed append reads as `anchor-behind` next night | Held for the maintainer, answered 2026-12-29 and fixed (A-R49-04) |
 | codex-4 | The attempt check compares two values a store writer can set | codex | Holds as a limit; not a defect of this unit | Known limit, recorded |
 | codex-5, codex-6, gemini-5 | The paid-run hold: release race, rerun by PR alone, rerun under a merge hold, ledger race, `ENOENT` | both | Holds | Owned by #540; comment added |
 | codex-7 | The paid-run cap is advisory | codex | Holds in part, by design | Added to #540 |
@@ -275,3 +275,9 @@ directory, which the test removes.
 - **The conformance package:** it failed only on the entries that need CI's paid suites (29), and on the three aggregate tests that fail for them alone. The check prints those as "NOT RUN HERE, and not passed".
 
 - **CI's package tests** ran on `7de1176e` and failed one test: the new composition test in `packages/api/test/history-anchor.test.ts`. On Linux, the workspace store refused the container user the test named, because the host has uids of its own. `d560e547` names one only where the host has no uids, as `host-compose.test.ts` already does in CI. Its preflight passed.
+
+## After the triage
+
+The maintainer answered both held points on 2026-12-29, yes to each
+recommendation. A-R49-04 in `docs/decisions/R49.md` is the change, with the
+two registry entries that hold it.
