@@ -80,6 +80,8 @@ export const STAND_IN_SECRET_SCANNER: SecurityScanner = {
   inTreeConfig: SECRET_SCANNER.inTreeConfig,
   defaultConfig: SECRET_SCANNER.defaultConfig,
   rulesProblem: gitleaksRulesProblem,
+  // The stand-in reads no rules, and is given the same ones the real scanner is, so the line writes what it writes for the real one.
+  ownRules: SECRET_SCANNER.ownRules,
   ownInTree: [],
   // The shape this stand-in finds, seeded as the real scanner's is, so a run on it is held to the same proof (D-R80-05).
   proof: Object.freeze({ files: SCAN_PROOF_FILES, text: `${STAND_IN_PROOF}\n`, fingerprint: secretFingerprint('seeded-secret', STAND_IN_PROOF), read: READ }),
@@ -101,6 +103,7 @@ export const STAND_IN_STATIC_ANALYSIS_SCANNER: SecurityScanner = {
   inTreeConfig: ['.semgrepignore'],
   defaultConfig: null,
   rulesProblem: semgrepRulesProblem,
+  ownRules: null,
   ownInTree: [],
   proof: null,
   // It lists every file it read, as Semgrep's report does, so a run on it is held to the same account (D-R80-05).
