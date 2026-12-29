@@ -274,6 +274,7 @@ Units, in the decomposition's order:
 <!-- R89 -->
 - [R90.md](R90.md): R90: The example run grants planning, so `--draft-plan` works on a first run
 <!-- R90 -->
+- [R91.md](R91.md): R91: What the test drafter is told about the repository's checks<br>D-R91-01: what R91 builds, and what proves it done<br>D-R91-02: the route needs an amendment, so the unit stops<br>A-R91-01: the plan's checks are chosen at `spec`, and what R91 builds
 <!-- R91 -->
 - [R92.md](R92.md): D-R92-01: what R92 builds, and what proves it done<br>D-R92-02 to D-R92-07: the choices the entry left open<br>D-R92-08: what was shown failing
 <!-- R92 -->
