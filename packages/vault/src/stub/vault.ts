@@ -6,7 +6,7 @@
  * says so. The store is a Map that dies with the process. P1 replaces this
  * file.
  */
-import { findingKeyOf, findingOutcomeProblem, harnessImageProblem, learningProblem, proposalDismissalProblem, repoInstructionsProblem, reviewFindingsProblem, reviewPanelProblem, seatBeforeR9 } from '../local/vault.js';
+import { findingKeyOf, findingOutcomeProblem, harnessImageProblem, learningProblem, nightlyAsRead, nightlyReviewImageProblem, proposalDismissalProblem, repoInstructionsProblem, reviewFindingsProblem, reviewPanelProblem, seatBeforeR9 } from '../local/vault.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -387,6 +387,8 @@ export class StubVault implements Vault {
     if ((r.collectedBy as string) !== 'runtime') return Promise.reject(new Error('StubVault: a nightly record is collected by the runtime'));
     const learning = learningProblem((r as { learning?: unknown }).learning);
     if (learning !== undefined) return Promise.reject(new Error(`StubVault: refusing a nightly record: ${learning}`));
+    const image = nightlyReviewImageProblem((r as { review?: unknown }).review);
+    if (image !== undefined) return Promise.reject(new Error(`StubVault: refusing a nightly record: ${image}`));
     const bytes = new TextEncoder().encode(JSON.stringify(r));
     const hash = sha256(bytes);
     if (!this.nightly.has(hash)) this.nightly.set(hash, bytes);
@@ -438,7 +440,7 @@ export class StubVault implements Vault {
   }
 
   readNightly(): Promise<readonly NightlyEntry[]> {
-    const out = [...this.nightly.entries()].map(([hash, bytes]) => ({ record: { review: null, observation: null, learning: null, ...(JSON.parse(new TextDecoder().decode(bytes)) as object) } as NightlyRecord, sha256: hash }));
+    const out = [...this.nightly.entries()].map(([hash, bytes]) => ({ record: nightlyAsRead(JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>), sha256: hash }));
     return Promise.resolve(out.sort((a, b) => a.record.date.localeCompare(b.record.date) || a.record.schedule.localeCompare(b.record.schedule) || a.sha256.localeCompare(b.sha256)));
   }
 

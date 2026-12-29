@@ -104,7 +104,7 @@ function nightly(date: string): NightlyRecord {
     outcome: { kind: 'completed' }, findings: [], integrity: null, security: null, observation: null, collectedBy: 'runtime',
     review: {
       subject: { kind: 'tree', branch: 'main', commit: 'a'.repeat(40), files: 1, merged: [], since: 'none', unattributed: false },
-      role: null, seat: { reviewer: { role: null, driver: 'conformance@1', model }, authors: [], independence: 'no-author', level: 'L1' }, usage: null, egress: null, claim: null,
+      role: null, seat: { reviewer: { role: null, driver: 'conformance@1', model }, authors: [], independence: 'no-author', level: 'L1' }, usage: null, egress: null, harnessImage: 'no-sandbox', claim: null,
       findings: [
         { kind: 'tree', category: 'unchecked-input', path: 'index.js', line: 2, candidate: { none: 'budget' } },
         { kind: 'record', category: 'violation', record: `decision:${'0'.repeat(64)}`, candidate: { none: 'budget' } },
