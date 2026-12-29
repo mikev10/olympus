@@ -290,6 +290,7 @@ Units, in the decomposition's order:
 - [R97.md](R97.md): D-R97-01: what R97 builds, and what proves it done<br>D-R97-02: how far an admitted file's bytes travel<br>D-R97-03 to D-R97-07: the choices the entry left open<br>D-R97-08: what was shown failing, and the one read no assertion reaches<br>D-R97-09: review fixes, and what the review left with an issue
 <!-- R97 -->
 <!-- R98 -->
+- [R99.md](R99.md): A-R99-01: what R99 builds, and what proves it done
 <!-- R99 -->
 <!-- R100 -->
 <!-- R101 -->

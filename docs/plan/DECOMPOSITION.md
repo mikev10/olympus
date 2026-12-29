@@ -697,7 +697,7 @@ order between them is settled before any of them is picked up.
 | R96 | A delivery refused before it is parsed is answered every time ([#366](https://github.com/mikev10/olympus/issues/366)) | M2 | — | — |
 | R97 | Admission reads a run's artifacts only from inside the workspace ([#369](https://github.com/mikev10/olympus/issues/369)) | M2 | R64 | — |
 | R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | — |
-| R99 | What a second model family adds to review is measured against a same-family reviewer ([#387](https://github.com/mikev10/olympus/issues/387)) | M2 | — | — |
+| R99 | What a second model family adds to review is measured against a same-family reviewer ([#387](https://github.com/mikev10/olympus/issues/387)) | M2 | — | `docs/plan/R99-review-families.md` |
 | R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P13, R6 | — |
 | R101 | The policy names the family that reviews ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | R9, R14 | — |
 | R102 | Driver: a Google model ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P5, P10, P12, P13, R23 | — |
@@ -6348,6 +6348,31 @@ store costs disk, slowly, and deleting `.installs` by hand is safe: the
 next run installs again.
 
 ### R99 — What a second model family adds to review is measured against a same-family reviewer
+
+**Spec:** `docs/plan/R99-review-families.md` (A-R99-01, drafted on 2026-12-29),
+which holds what the code and the review records hold, what was run, the
+deliverables, the tests that prove them, the out-of-scope list and the
+done-when. Read against the runner and the records as they stood on that
+date, the spec has a sender of its own under `scripts/review-comparison/`
+that imports the review runner's modules and changes none of them, since
+the runner has no third reviewer, takes no pair by name, and refuses a
+second counted run. The sender holds each payload to the hash both
+existing manifests record, so the bundle goes unchanged, and it writes
+under `docs/proof/r99/` and never beside the two reviews a merge reads.
+The method is written and pushed before anything is sent: the sample, the
+reviewer's model, the rule for when two findings are one, the figures and
+what each result would recommend. The sample is drawn from the units one
+pair of models reviewed, because in the records a family's share of what
+only it found moves nearly three times with its model. Each figure carries
+its counts and an interval made by resampling units. It answers what this
+entry leaves to the start only as far as a recommendation: five choices
+are the maintainer's, and the spec lists them with a recommendation each:
+where the sender lives, how the reviewer is reached and who pays, the
+reviewer's model, the sample, and the runs for each bundle. The author's
+model is in no record for the units that would be sampled, so the
+maintainer states it. The second choice is answered: on 2026-12-29 the
+maintainer chose the vendor's command-line tool under the subscription,
+which bills nothing, and the spec is written for it.
 
 Owns [#387](https://github.com/mikev10/olympus/issues/387) (D-A-BL-20). A
 reviewer never shares the author's model family: at L3 a same-family
