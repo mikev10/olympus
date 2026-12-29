@@ -1,3 +1,19 @@
+# External review of R74, gemini, 2026-12-29
+
+The Google family's review of R74 (a run can start from a spec a person already approved) and of the D-TOOLING-48 paid-run hold change that rode in the range. Triage: `2026-12-29-R74-carried-spec-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to `gemini-4-neon`, offering no tools; three flex-tier requests were refused with HTTP 503 and the fourth, at the standard tier, answered (the manifest's `invocation.attempts`). `cleanRoom` is `null` because an API call loads no local configuration.
+- **Cross-family agreement:** raised by both: the held-to-the-lock entry not reaching the inner hash checks (gemini-1, codex-7), the unauthenticated `release --approved` (gemini-5, codex-1), the admission record read without a local hash check (gemini-6, codex-8), the moved-stack check over facts a base no longer derives (gemini-8, codex-2). Gemini alone: check eight untested (gemini-2), the nothing-carried entry seating no drafter (gemini-3), `reserve --kind rerun` without a token (gemini-4), duplicate lock entries (gemini-7), the registry's coupling to prose (gemini-9), resume-parse strictness (gemini-10).
+- **Date:** 2026-12-29
+- **Bundle:** `2026-12-29-R74-carried-spec-review-bundle.txt`, SHA-256 `261f64cb0165498949594dad67646813c470d781e744b657684e48887950a4c6` (the manifest's `bundleSha256`), base `reviewed/R50`, head `be01a2d4` (the unit branch after its lint fix, with v2's D-TOOLING-48 merged in). It held every new file whole and every modified file as a function-context diff, R74's code and tests and the tooling change `scripts/paid-run.ts` with its test and two skill documents; `docs/decisions/` and `docs/plan/STATUS.md` were left out by construction. Prompt: `2026-12-29-R74-carried-spec-review-prompt.txt`.
+- **Citations:** line numbers are positions in the bundle, not the repository; each was located by its construct during triage.
+- **Prior context and lookups:** the reviewer said it had no prior context and performed no lookups. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3, 6 and 7 answered; item 4 (language escape hatches) and item 5 (configuration) not addressed as such.
+
+---
+
 reviewed/R50
 be01a2d4
 scripts/test/paid-run.test.ts

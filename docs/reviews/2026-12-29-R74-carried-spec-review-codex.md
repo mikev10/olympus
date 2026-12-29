@@ -1,3 +1,19 @@
+# External review of R74, codex, 2026-12-29
+
+The OpenAI family's review of R74 (a run can start from a spec a person already approved) and of the D-TOOLING-48 paid-run hold change that rode in the range. Triage: `2026-12-29-R74-carried-spec-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-sol. Family: codex. A headless `codex exec` run (CLI 0.155.1) under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** raised by both: the unauthenticated `release --approved` (codex-1, gemini-5), the moved-stack check passing over facts a base no longer derives (codex-2, gemini-8), the held-to-the-lock entry not reaching the inner hash checks (codex-7, gemini-1), the admission record read without a local hash check (codex-8, gemini-6). Codex alone: the byte test refusing equal values (codex-3), the registry's `exists` helper (codex-4), the stale `paid-run-lock` (codex-5), the framing (codex-6).
+- **Date:** 2026-12-29
+- **Bundle:** `2026-12-29-R74-carried-spec-review-bundle.txt`, SHA-256 `261f64cb0165498949594dad67646813c470d781e744b657684e48887950a4c6` (the manifest's `bundleSha256`), base `reviewed/R50`, head `be01a2d4` (the unit branch after its lint fix, with v2's D-TOOLING-48 merged in). It held every new file whole and every modified file as a function-context diff, R74's code and tests and the tooling change `scripts/paid-run.ts` with its test and two skill documents; `docs/decisions/` and `docs/plan/STATUS.md` were left out by construction. Prompt: `2026-12-29-R74-carried-spec-review-prompt.txt`.
+- **Citations:** line numbers are positions in the bundle, not the repository; each was located by its construct during triage.
+- **Prior context and lookups:** the reviewer said it used no prior context, that an attempted local file check was blocked by its environment, and that it made no project, author or external lookup. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2 (a tautological subcheck), 3, 6 and 7 answered; item 4 answered briefly (the casts give no request-side escape); item 5 not addressed separately. Its findings are unnumbered; the triage numbers them codex-1 to codex-8 in the order written, the registry-coverage subcheck as codex-7 and the closing admission-record note as codex-8.
+
+---
+
 BASE: reviewed/R50  
 HEAD: be01a2d4  
 scripts/test/paid-run.test.ts  
