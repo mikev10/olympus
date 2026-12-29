@@ -227,6 +227,17 @@ export function artifactsOf(arm: Arm): RunRequest['artifacts'] {
 
 /** One item through the line: a fresh copy of its installed repository, a fresh store, a fresh run. */
 export async function throughTheLine(bench: Bench, corpus: Corpus, item: Item, arm: Arm = DEFAULT_LINE_ARM): Promise<LineOutcome> {
+  const { outcome, vault, runId } = await runItem(bench, corpus, item, arm);
+  return classify(outcome, await recorded(vault, runId), await baseRecordOf(vault, outcome));
+}
+
+/**
+ * One item's run, unclassified, under the bench's policy or `adjust` of it.
+ * `adjust` is for a diagnostic tier that stops the run where it looks (R131).
+ */
+export async function runItem(
+  bench: Bench, corpus: Corpus, item: Item, arm: Arm = DEFAULT_LINE_ARM, adjust: (document: PolicyDocument) => PolicyDocument = (document) => document,
+): Promise<{ outcome: RunOutcome; vault: Vault; runId: RunId }> {
   if (item.seat !== 'build') throw new Error(`benchmark: item '${item.id}' is a ${item.seat}'s draft, which the line arm of the deterministic tier does not run`);
   const policyOf = corpus.repos[item.repo];
   if (policyOf === undefined) throw new Error(`benchmark: item '${item.id}' names repository '${item.repo}', which the corpus does not hold`);
@@ -251,7 +262,7 @@ export async function throughTheLine(bench: Bench, corpus: Corpus, item: Item, a
     // The scripted seat runs in the base, named by its content ID as every driver call's image is (A-R53-01).
     profile: { buildImage: await imageId(BASE_IMAGE, { pull: true }), checkImage: BASE_IMAGE, limits: DEFAULT_LIMITS },
   });
-  const policy = benchPolicy(policyOf);
+  const policy = new StrictPolicyEngine().resolvePolicy(adjust(benchPolicyDocument(policyOf)));
   const runId = name as RunId;
   // Bound as admission binds it, so the security seat it derives is in the figure (R9).
   const graph = boundGraph(JSON.parse(await readFile(join(repository, ARTIFACTS.taskGraph), 'utf8')), { runId, baseCommit: source.commit, workspace: repository, reviewSeats: reviewSeatsOf(policy) });
@@ -267,15 +278,15 @@ export async function throughTheLine(bench: Bench, corpus: Corpus, item: Item, a
     approvedCostUsd: worstCaseCost(graph, policy).usd,
     readiness: BENCH_READINESS,
   });
-  return classify(outcome, await recorded(vault, runId), await baseRecordOf(vault, outcome));
+  return { outcome, vault, runId };
 }
 
 /**
- * The base record a run refused for `base-mismatch` points at, or null for any
- * other stop and for a record the bench could not read: the tier removes
- * every run's store when it ends, so what it held is read now or never (R131).
+ * The base record a run refused for `base-mismatch` points at, why it could
+ * not be read, or null for any other stop: the tier removes every run's store
+ * when it ends, so what it held is read now or never (R131).
  */
-async function baseRecordOf(vault: Vault, outcome: RunOutcome): Promise<BaseRead> {
+export async function baseRecordOf(vault: Vault, outcome: RunOutcome): Promise<BaseRead> {
   if (outcome.ok || outcome.reason !== 'refused' || outcome.transition.reason !== 'base-mismatch') return null;
   try {
     return JSON.parse(new TextDecoder().decode(await vault.read(outcome.transition.baseRun))) as BaseRunRecord;
