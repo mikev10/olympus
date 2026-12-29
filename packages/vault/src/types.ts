@@ -1776,6 +1776,12 @@ export interface FindingOutcomeEntry {
  * finding, and no prompt is ever given it (I2, I7). `usage` and `egress` are
  * read from the sandbox at teardown, since the job has no run whose records
  * could hold them (D-R13b-02). Each is null where no call was made.
+ * `harnessImage` is the image the seat's sandbox was started from, as the
+ * runtime provisioned it and never as a driver says (I2, R137): null where
+ * no call was made, and named for every call that was, one that failed or
+ * whose sandbox could not be read at teardown included. A review stored
+ * before R137 has none and is read as `not-recorded`, which the Vault refuses
+ * to write.
  */
 export interface NightlyReview {
   readonly subject: ReviewSubject | null;
@@ -1783,6 +1789,7 @@ export interface NightlyReview {
   readonly seat: NightlySeat | null;
   readonly usage: MeterReading | null;
   readonly egress: EgressLog | null;
+  readonly harnessImage: HarnessImage | null;
   readonly claim: AgentClaim | null;
   readonly findings: readonly ReviewFinding[];
 }

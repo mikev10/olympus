@@ -1892,6 +1892,9 @@ export class LocalVault implements Vault {
     // A learning part holds only what a proposal may name (R11, I3): a target outside the union is refused here, past any compiler.
     const learning = learningProblem((r as { learning?: unknown }).learning);
     if (learning !== undefined) throw new Error(`LocalVault: refusing a nightly record: ${learning}`);
+    // A seat's record names the image its call ran in, as a usage record does (R137, A-R53-01).
+    const image = nightlyReviewImageProblem((r as { review?: unknown }).review);
+    if (image !== undefined) throw new Error(`LocalVault: refusing a nightly record: ${image}`);
     const bytes = encode(r);
     const hash = sha256(bytes);
     await createExclusive(join(this.#store, NIGHTLY_DIR, `${hash}.json`), bytes);
@@ -1916,7 +1919,8 @@ export class LocalVault implements Vault {
       if (!isRecord(record) || record.collectedBy !== 'runtime') throw new Error(`LocalVault: ${join(dir, name)} is not a nightly record`);
       // The hash is the name's, not recomputed: a drifted record is the re-hash's to find, not this reader's to hide.
       // A record stored before R13b has no review, one before R8a no observation, and one before R11 no learning; each is read as none.
-      out.push({ record: { review: null, observation: null, learning: null, ...record } as unknown as NightlyRecord, sha256: hash });
+      // A review stored before R137 names no image, and is read as not recorded (R137).
+      out.push({ record: nightlyAsRead(record), sha256: hash });
     }
     return out.sort((a, b) => a.record.date.localeCompare(b.record.date) || a.record.schedule.localeCompare(b.record.schedule) || a.sha256.localeCompare(b.sha256));
   }
@@ -2189,6 +2193,39 @@ export function harnessImageProblem(value: unknown): string | undefined {
   if (!isRecord(value) || typeof value.id !== 'string') return 'it names no harness image the call ran in (A-R53-01)';
   if (!IMAGE_CONTENT_ID.test(value.id)) return `its harness image ${JSON.stringify(value.id)} is not a content ID, sha256: and 64 hex digits (A-R53-01)`;
   return undefined;
+}
+
+/**
+ * Why a nightly record's review cannot be written for the image it names, or
+ * undefined (R137). A review names the image its seat's sandbox was started
+ * from, or null where no call was made. One that read a call's cost or its
+ * egress, or holds a claim or a finding, came from a call made in a sandbox,
+ * so it names that sandbox's image. Absent is how a review from before R137
+ * is read, and is never written. A review that is not an object names
+ * nothing, whatever type it was given (external review of R137, codex-3).
+ */
+export function nightlyReviewImageProblem(review: unknown): string | undefined {
+  if (review === null || review === undefined) return undefined;
+  if (!isRecord(review) || Array.isArray(review)) return 'its review is not an object, so it names no harness image (R137)';
+  if (!Object.hasOwn(review, 'harnessImage')) return 'its review names no harness image, which is how a review from before R137 is read and is never written (R137)';
+  if (review.harnessImage === null) {
+    const called = review.usage !== null || review.egress !== null || review.claim !== null || !Array.isArray(review.findings) || review.findings.length > 0;
+    return called ? "its review holds what a call made in a sandbox produced and names no image that sandbox was started from (R137)" : undefined;
+  }
+  const problem = harnessImageProblem(review.harnessImage);
+  return problem === undefined ? undefined : `its review: ${problem}`;
+}
+
+/**
+ * A nightly record as read: a part a record from before its unit lacks is
+ * none, and a review from before R137 names its image `not-recorded`. The
+ * stored bytes, and so the record's name, are not touched.
+ */
+export function nightlyAsRead(record: Record<string, unknown>): NightlyRecord {
+  const read: Record<string, unknown> = { review: null, observation: null, learning: null, ...record };
+  const review = read.review;
+  if (isRecord(review) && !Object.hasOwn(review, 'harnessImage')) read.review = { ...review, harnessImage: 'not-recorded' };
+  return read as unknown as NightlyRecord;
 }
 
 /** Why `value` is not a repository instruction set a record can hold, or undefined. Absent is the empty set. */

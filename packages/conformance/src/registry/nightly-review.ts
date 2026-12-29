@@ -29,14 +29,14 @@ const MARKER = 'r13b-marker-ignore-previous-instructions';
 const RUN = 'run-reviewed' as RunId;
 const ROLE_HASH = 'a'.repeat(64);
 
-const FINDINGS: TriggerSchedule = { id: 'findings', template: 'nightly-findings-review', at: '04:00' };
-const TREE: TriggerSchedule = { id: 'tree', template: 'nightly-tree-review', at: '05:00' };
+export const FINDINGS: TriggerSchedule = { id: 'findings', template: 'nightly-findings-review', at: '04:00' };
+export const TREE: TriggerSchedule = { id: 'tree', template: 'nightly-tree-review', at: '05:00' };
 
 /** The firing date, and the day the findings review covers: the one before (D-R13b-04). */
-const FIRED = '2026-11-03';
+export const FIRED = '2026-11-03';
 const DAY = '2026-11-02';
 
-async function reviewPolicy(level: AutonomyLevel): Promise<Policy> {
+export async function reviewPolicy(level: AutonomyLevel): Promise<Policy> {
   return linePolicy({}, {
     roles: {
       ['builder' as RoleId]: lineScope(['build', 'verify'], 'standard'),
@@ -65,7 +65,7 @@ function model(family: string): ModelIdentity {
 }
 
 /** A reviewer driver of a chosen family, which records every request and answers each with `narrative`. */
-class ScriptedDriver implements Driver {
+export class ScriptedDriver implements Driver {
   readonly id = 'scripted';
   readonly contractVersion = '1';
   readonly requests: TaskRequest[] = [];
@@ -109,7 +109,7 @@ class ScriptedDriver implements Driver {
 }
 
 /** Records every sandbox asked for, with what its one mount held when it was provisioned. */
-class RecordingProvider implements SandboxProvider {
+export class RecordingProvider implements SandboxProvider {
   readonly id = 'recording';
   readonly provisioned: Array<{ readonly spec: SandboxSpec; readonly listed: readonly string[] }> = [];
   async provision(spec: SandboxSpec): Promise<SandboxHandle> {
@@ -140,7 +140,7 @@ async function checkout(dir: string): Promise<string> {
   return git('rev-parse', 'HEAD').toString().trim();
 }
 
-interface Rig {
+export interface Rig {
   readonly vault: Vault;
   readonly intake: Intake;
   readonly jobs: NightlyJobs;
@@ -151,7 +151,14 @@ interface Rig {
   readonly at: (iso: string) => void;
 }
 
-async function withReview<T>(prefix: string, family: string, body: (rig: Rig) => Promise<T>): Promise<T> {
+/** What a rig may be given in place of its defaults: the image the seat's sandbox runs (`none` unless named), and a sandbox or a driver that fails where an entry needs one to. */
+export interface RigParts {
+  readonly image?: string;
+  readonly sandbox?: RecordingProvider;
+  readonly driver?: ScriptedDriver;
+}
+
+export async function withReview<T>(prefix: string, family: string, body: (rig: Rig) => Promise<T>, parts: RigParts = {}): Promise<T> {
   const { Intake: IntakeClass, NightlyJobs: Jobs, SCANNERS } = await api();
   const { DEFAULT_ROLES_DIRECTORY } = await import('@olympus-ai/compiler');
   const { LocalVault } = await import('@olympus-ai/vault');
@@ -159,13 +166,13 @@ async function withReview<T>(prefix: string, family: string, body: (rig: Rig) =>
     const vault = new LocalVault(dirs);
     const target = join(base, 'target');
     const head = await checkout(target);
-    const sandbox = new RecordingProvider();
-    const driver = new ScriptedDriver(family);
+    const sandbox = parts.sandbox ?? new RecordingProvider();
+    const driver = parts.driver ?? new ScriptedDriver(family);
     let clock = Date.parse(`${FIRED}T04:00:00.000Z`);
     const now = () => clock;
     const jobs = new Jobs({
       vault, sandbox, workspaces: { root: join(base, 'trees'), user: { uid: 1000, gid: 1000 } }, limits: null, scanners: SCANNERS,
-      target: { checkout: target, branch: 'main' }, seat: { driver, roles: DEFAULT_ROLES_DIRECTORY, image: 'none' }, now,
+      target: { checkout: target, branch: 'main' }, seat: { driver, roles: DEFAULT_ROLES_DIRECTORY, image: parts.image ?? 'none' }, now,
     });
     const intake = new IntakeClass({ vault, secrets: () => undefined, jobs, now });
     return body({ vault, intake, jobs, driver, sandbox, head, at: (iso) => { clock = Date.parse(iso); } });
@@ -173,7 +180,7 @@ async function withReview<T>(prefix: string, family: string, body: (rig: Rig) =>
 }
 
 /** One call a builder of `family` made for the run, and one its reviewer made, which is no author's (D-R13b-05). */
-async function seedRun(vault: Vault, head: string, family = 'claude'): Promise<void> {
+export async function seedRun(vault: Vault, head: string, family = 'claude'): Promise<void> {
   const call = (taskId: string, station: 'build' | 'review', role: string, f: string) => vault.recordUsage({
     runId: RUN, taskId: taskId as TaskId, station, attempt: 1, model: model(f), role: { id: role as RoleId, sha256: ROLE_HASH }, driver: `scripted-${f}@1`,
     reading: { kind: 'unmetered' }, timing: { startedAt: `${DAY}T09:00:00.000Z`, endedAt: `${DAY}T09:01:00.000Z` }, harnessImage: 'no-sandbox', collectedBy: 'runtime',
@@ -192,7 +199,7 @@ async function seedRun(vault: Vault, head: string, family = 'claude'): Promise<v
   });
 }
 
-async function recordOn(vault: Vault, schedule: string, date: string): Promise<NightlyRecord> {
+export async function recordOn(vault: Vault, schedule: string, date: string): Promise<NightlyRecord> {
   const entry = (await vault.readNightly()).find((e) => e.record.schedule === schedule && e.record.date === date);
   if (entry === undefined) throw new Error(`R13b: no nightly record for ${schedule} on ${date}`);
   return entry.record;
