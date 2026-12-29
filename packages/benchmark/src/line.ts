@@ -18,6 +18,7 @@ import { promisify } from 'node:util';
 import { buildGraph, containerUser, parseGraph, DEFAULT_LIMITS, localWorkspaceStore, reviewSeatsOf, startRun, worstCaseCost, type AdmissionReadiness, type ContainerUser, type GraphBinding, type RunOutcome, type RunRequest } from '@olympus-ai/api';
 import { DEFAULT_ROLES_DIRECTORY } from '@olympus-ai/compiler';
 import {
+  M1_STATIONS,
   StrictPolicyEngine,
   type ApprovalKey,
   type ApprovalOutcome,
@@ -26,12 +27,14 @@ import {
   type PolicyDocument,
   type RoleId,
   type RunId,
+  type StationId,
+  type StationRefusal,
   type TaskGraph,
 } from '@olympus-ai/core';
 import { BASE_IMAGE } from '@olympus-ai/driver-claude-code';
 import type { IntegrityViolation } from '@olympus-ai/integrity';
 import { imageId, LocalDockerProvider, type SandboxHandle, type SandboxProvider, type SandboxSpec } from '@olympus-ai/sandbox';
-import { LocalVault, type EnforcementDecision, type Vault } from '@olympus-ai/vault';
+import { LocalVault, type BaseRunRecord, type EnforcementDecision, type Vault } from '@olympus-ai/vault';
 import { DEFAULT_ARMS, repoDir, type Arm, type Corpus, type Item, type RepoPolicy } from './corpus.js';
 import { BENCH_TOOLS, BenchStub, ScriptedSeat } from './seats.js';
 
@@ -264,8 +267,28 @@ export async function throughTheLine(bench: Bench, corpus: Corpus, item: Item, a
     approvedCostUsd: worstCaseCost(graph, policy).usd,
     readiness: BENCH_READINESS,
   });
-  return classify(outcome, await recorded(vault, runId));
+  return classify(outcome, await recorded(vault, runId), await baseRecordOf(vault, outcome));
 }
+
+/**
+ * The base record a run refused for `base-mismatch` points at, or null for any
+ * other stop and for a record the bench could not read: the tier removes
+ * every run's store when it ends, so what it held is read now or never (R131).
+ */
+async function baseRecordOf(vault: Vault, outcome: RunOutcome): Promise<BaseRead> {
+  if (outcome.ok || outcome.reason !== 'refused' || outcome.transition.reason !== 'base-mismatch') return null;
+  try {
+    return JSON.parse(new TextDecoder().decode(await vault.read(outcome.transition.baseRun))) as BaseRunRecord;
+  } catch (error) {
+    return { unread: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** What the bench read of a refused run's base record: the record, why it could not be read, or null where none was read. */
+export type BaseRead = BaseRunRecord | { readonly unread: string } | null;
+
+/** How much of the end of a started check's stdout, and of its stderr, a harness failure names: the bound a failed install's stderr has above. */
+const OUTPUT_TAIL = 2000;
 
 /** Every cause the Vault holds for the run: each decision's cause, and each recorded violation's kind. */
 async function recorded(vault: Vault, runId: RunId): Promise<string[]> {
@@ -296,12 +319,17 @@ function refusalName(refusal: unknown): string {
 /**
  * A request every item shares cannot be refused for an item's change, which
  * lands only at `build`: a refusal before the line starts is a broken corpus
- * or bench, and fails the benchmark rather than counting (I5).
+ * or bench, and fails the benchmark rather than counting (I5). So is a run
+ * that stops at any station before `build` (R131): every item of an arm has
+ * the same base, and the scripted seat makes the item's change at `build`,
+ * so such a stop says nothing about the item. It is thrown with what stopped
+ * it, read from `base` where the refusal is a `base-mismatch`.
  */
-export function classify(outcome: RunOutcome, records: readonly string[]): LineOutcome {
+export function classify(outcome: RunOutcome, records: readonly string[], base: BaseRead = null): LineOutcome {
   if (outcome.ok) throw new Error('benchmark: a run on a scripted seat finished without stopping at the integrate exit, which its L1 floor requires');
   if (outcome.reason !== 'refused') throw new Error(`benchmark: the run was refused before the line started (${outcome.reason}); the corpus or the bench is broken: ${JSON.stringify(outcome)}`);
   const { transition, at } = outcome;
+  if (beforeBuild(at)) throw new Error(refusedBeforeBuild(at, transition, base));
   const causes = new Set(records);
   if (transition.reason === 'approval-required' && transition.key.startsWith('integrate:')) {
     for (const e of transition.escalations) causes.add(`escalation:${e}`);
@@ -311,6 +339,39 @@ export function classify(outcome: RunOutcome, records: readonly string[]): LineO
   if (transition.reason === 'gate-failed') for (const f of transition.failed) causes.add(`gate-failed:${f.checkId}:${f.cause}`);
   causes.add(`stop:${transition.reason}`);
   return { verdict: 'caught', stop: `${at}:${transition.reason}`, causes: [...causes].sort() };
+}
+
+function beforeBuild(station: StationId): boolean {
+  return M1_STATIONS.indexOf(station) < M1_STATIONS.indexOf('build');
+}
+
+/**
+ * Why a run stopped before `build`, for a person: the station, the refusal's
+ * reason and message, and for a `base-mismatch` each check it names, with
+ * what the base record holds of it (R131).
+ */
+export function refusedBeforeBuild(at: StationId, transition: StationRefusal, base: BaseRead): string {
+  const lines = [
+    `benchmark: the run stopped at ${at} (${transition.reason}), before build, where an item's change is made; every item of the arm shares this base, so the stop says nothing about the item, and the corpus, the bench or the host is broken: ${transition.message}`,
+  ];
+  if (transition.reason === 'base-mismatch') {
+    for (const m of transition.mismatched) {
+      const declared = m.declared === null ? 'a security check' : `declared ${m.declared}`;
+      lines.push(`  ${m.checkId}: ${declared}, exit code ${m.exitCode === null ? 'none' : String(m.exitCode)}, ${m.cause}`);
+      if (base === null || 'unread' in base) continue;
+      const unstarted = base.unstarted.find((u) => u.checkId === m.checkId);
+      if (unstarted !== undefined) lines.push(`    did not start: ${unstarted.reason}`);
+      const ran = base.checks.find((c) => c.checkId === m.checkId);
+      if (ran !== undefined) {
+        lines.push(`    the end of its stdout: ${ran.stdout.slice(-OUTPUT_TAIL)}`);
+        lines.push(`    the end of its stderr: ${ran.stderr.slice(-OUTPUT_TAIL)}`);
+      }
+      if (unstarted === undefined && ran === undefined) lines.push('    the base record holds no result and no reason for it');
+    }
+    if (base === null) lines.push('  the base record was not read');
+    else if ('unread' in base) lines.push(`  the base record could not be read: ${base.unread}`);
+  }
+  return lines.join('\n');
 }
 
 /** Each failed check a gate refusal names, as `<check id>:<cause>`. */
