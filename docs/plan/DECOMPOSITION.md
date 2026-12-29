@@ -5469,6 +5469,14 @@ until the unit merges, with the two above. Unlike them it is in the
 published package: an operator whose host provisions several sandboxes at
 once can meet the same refusal; added on 2026-12-27 (D-A-BL-41).
 
+#540 (a paid run's hold is known by its pull request alone, so two sessions
+on one pull request can pass the weekly cap or release each other's hold)
+has no unit and comes after the publish, as #424 did (D-A-BL-33). It is
+`scripts/paid-run.ts`, this repository's session tooling, and nothing of it
+is in the published package, which ships `dist` and nothing else. Each
+publish's release notes name it until its tooling change merges; placed on
+2026-12-28 (D-A-BL-43).
+
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
 
@@ -6077,34 +6085,88 @@ Issue [#378](https://github.com/mikev10/olympus/issues/378). Since R44b the test
 the checks reported on the base commit, so its observation plan names real
 ones. The names are text the repository's CI chose, up to 255 bytes each
 and 500 of them. Above L2 the run is narrowed before the drafter sees
-them. At L2 and below it is not. The test drafter is meant to work from
+them. At L2 and below it is not, and at L2 a policy can let the test
+draft lock with no person reading it. The test drafter is meant to work from
 the spec alone, and this is a small channel around that. It cannot carry
 the run's own implementation, because the names are read on the base
 commit and no build has run; it can carry text about the repository as it
 stood, written by whoever controls its CI.
 
+**The route, decided** (A-R91-01, `docs/decisions/R91.md`; the maintainer's
+answer on #530, 2026-12-27): the plan's checks are chosen at `spec`. The
+spec drafter already reads the repository, so it is handed the reported
+names and names the plan's checks in a part of the spec. The test drafter
+is handed the checks that part names, and never the list.
+
 What the unit delivers:
 
-- A decision, made at start against the code and recorded: the limit is
-  accepted and stated where the black-box rule is stated, or the drafter
-  stops receiving raw names. The options to verify are at least opaque
-  identifiers the runtime maps back to checks, a separate constrained step
-  that chooses the checks, and narrowing at every autonomy level.
-- If the names stay: the rule and its limit are stated in the spine's
-  terms, and an assertion holds the size and the form of what is handed.
-- If they go: the plan is still held to checks reported on the base
-  commit, by the gate R44b built, and an assertion on the real path shows
-  no check name reaches the drafter's prompt; it fails when the change is
-  deleted.
-- The handed list's cut at 500 in sorted order is settled by the same
-  decision: what a repository with more checks is told, and in what order.
+- **A spec part, `plan-checks.json`**, beside the spec's other parts:
+  `{ "checks": [{ "app", "name" }, ...] }`, each entry in the shape a plan
+  holds a check to, each once, at most 100, which is the most two lists of
+  a plan hold. A run owes it when it drafts its observation plan, and a run
+  that does not may not carry it. The list is empty only where an enabled
+  subscription lists an environment the plan can name instead (R30).
+- **At `spec`.** The check runs of the base commit are read before the spec
+  drafter is called, and a reader that cannot be read whole stops the run
+  there. The drafter is handed the reported names in its suffix, as the
+  test drafter is today: the first 500 in the same order, told as "N of M".
+  A part that is missing, does not parse, or names a check no run reported
+  goes back by path and code.
+- **A supplied spec** whose tests are drafted names its part as a file,
+  `--plan-checks <path>`. Admission refuses the run without it, and refuses
+  a part that names a check never reported.
+- **At `test-design`.** The runtime renders the locked part's checks into
+  the suffix of the drafter's request and of its critic's. A plan that
+  names a check outside the part goes back. R44b's gate still holds the
+  plan to every reported run, unchanged.
+- **Who else reads the part.** It is locked with the spec and checked at
+  every transition as the other parts are, and it is not in the spec text
+  the planner, the builder, the reviewers or their critics are handed. A
+  reported name is text the repository's CI wrote, and stays out of every
+  prefix (I7).
+- **Above L2** the run is narrowed before the spec drafter is handed the
+  names, so the narrowed level applies from the `spec` exit on. A supplied
+  part narrows nothing.
+- The shipped `spec-drafter`, `spec-critic` and `test-drafter` roles say so,
+  in each place they ship, and the guides name the new file and flag.
+
+**Contract changes** (A-R91-01): `SpecPart` gains `plan-checks`
+(`packages/core/src/station/types.ts`); `AdmissionRecord.artifacts.specParts`
+gains an optional `planChecks` (`packages/vault/src/types.ts`), absent on a
+record written before. `InputSource` keeps `reported-checks`, whose comment
+says which seat it is now released to (`packages/core/src/run/types.ts`).
+
+**Gate paths:** the three files above and `packages/conformance/`.
+
+**Done when:**
+
+- With a base that reports a chosen and an unchosen check, the unchosen
+  name is in the spec drafter's suffix and in no request to any later seat,
+  nor in the test drafter's workspace; the chosen one is in the
+  `test-design` seats' suffixes and in no prefix. The assertion fails when
+  the test drafter is handed the list again.
+- Through the real line: a part naming an unreported check goes back at
+  `spec`; a plan naming a reported check outside the part goes back at
+  `test-design`; a reader that cannot be read stops the run before the spec
+  drafter is called; the locked part changed in the base is a tamper.
+- A supplied spec with drafted tests, under a policy that observes, is
+  refused at admission without the part, and with one that names an
+  unreported check.
+- R44b's two entries, `I5.drafted-plan-names-only-reported-checks` and
+  `I7.above-l2-reported-checks-narrow-the-run-and-ride-the-suffix`, still
+  hold what they claim, with the seat the names are released to changed
+  from the test drafter to the spec drafter and nothing else loosened.
+- A run that does not observe drafts the files it drafts today, and its
+  requests do not change.
 
 **Out of scope:** which checks count as reported (a skipped or neutral run
 on the base still counts, R44b's triage, gemini-3a); the gate that holds a
-plan to reported checks; the critic's reader.
+plan to reported checks; what the critics are granted beyond the part;
+environments a plan names (R30), which the policy lists and no CI writes.
 
-**May need a contract change:** what a drafter's request carries. If the
-decision takes that route it is an amendment, declared before building.
+**Beside open units:** a goal's child spec is four files (A-R5b-09) and a
+carried spec brings three parts (R74). Whichever of R91 and that unit
+merges second adds this part to it.
 
 **Depends on:** R44b.
 
@@ -9006,3 +9068,40 @@ without the field reading as `not-recorded`, and a write of `not-recorded` or
 of a tag refused; R53's and R13b's entries pass unloosened; every package
 change has a changeset; `pnpm typecheck`, `pnpm lint`, `pnpm test` and
 `pnpm conformance` pass; and #218 is closed by the unit's pull request.
+
+### The backlog after R118's reviews: a hold that does not know which session took it
+
+Placed on 2026-12-28 by an amendment the nightly agent drafted (D-A-BL-43).
+One open issue named no unit. [#540](https://github.com/mikev10/olympus/issues/540) was filed on 2026-12-28 by R118's
+review triage (#525), not merged when this was written: both families read
+`scripts/paid-run.ts`, which D-TOOLING-47 (#537) had put in the range they
+were given. It is about the tooling a session runs and not about the
+runtime. It needs no unit, so no row is added to the tables.
+
+**Already placed outside these tables:** [#540](https://github.com/mikev10/olympus/issues/540) (a hold names a pull request
+and no session, so a rerun for the pull request that has the hold sums the
+week and writes its line with nothing held between the two, a rerun
+continues under a hold taken for a merge, and any session that gives the
+pull request's number releases the hold) is maintainer tooling in
+`scripts/paid-run.ts`, as #424 was. The fix the issue proposes has
+`release` and a rerun give a token the hold printed, which changes the
+commands `/merge-unit` and `/open-prs` spell and what D-TOOLING-47 chose.
+The skills are files under `.claude/`, which are the maintainer's. It goes
+through a tooling change with its own `D-TOOLING` decision, as #424 did
+(D-TOOLING-47), and no unit owns it.
+
+**Run before placing it,** with the script as `v2` has it, in scratch
+repositories: a rerun under a hold taken for a merge exits 0 and writes a
+ledger line; a second process given only the number releases a hold the
+first took; and with 19 runs counted, six reruns for the holding pull
+request started at one instant left 21 or 22 counted lines in 2 rounds of
+20, past the cap of 20. The decision record holds the commands and what was
+read and not run.
+
+**After the publish:** #540 carries `bug`, and "The order to daily use" now
+places it after the publish with the bugs named in each publish's release
+notes. Nothing of it is in the published package.
+
+**Not placed, with the reason in the decision record:** the half of the fix
+that needs no skill to change, as an issue of its own a small fix could
+close.
