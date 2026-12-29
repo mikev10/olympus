@@ -6370,7 +6370,9 @@ are the maintainer's, and the spec lists them with a recommendation each:
 where the sender lives, how the reviewer is reached and who pays, the
 reviewer's model, the sample, and the runs for each bundle. The author's
 model is in no record for the units that would be sampled, so the
-maintainer states it.
+maintainer states it. The second choice is answered: on 2026-12-29 the
+maintainer chose the vendor's command-line tool under the subscription,
+which bills nothing, and the spec is written for it.
 
 Owns [#387](https://github.com/mikev10/olympus/issues/387) (D-A-BL-20). A
 reviewer never shares the author's model family: at L3 a same-family
