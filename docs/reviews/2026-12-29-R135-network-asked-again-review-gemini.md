@@ -1,3 +1,19 @@
+# External review of R135, gemini, 2026-12-29
+
+The external review of R135 (a sandbox network the Docker daemon refuses over its addresses is asked for again, a bounded number of times) and of the tooling change that rode in its range. The reply below is unedited; its findings are cited as gemini-1 to gemini-8 by the reply's own numbers. Triage: `2026-12-29-R135-network-asked-again-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. Google's Antigravity CLI, signed in to the maintainer's subscription, running `gemini-4-neon-medium` as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition; the pre-run listing is the manifest's `cleanRoom`. `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. The model name is the one the CLI's own stream gave, checked against the model asked for, not a name Google's API service reported. Input tokens: 25,087 against a floor of 15,417. Nothing billed.
+- **Cross-family agreement:** gemini-1 (the paid-run script's `--approved` override) was raised by codex too, as codex-1 and codex-2; gemini-5 (`release` with no hold) as codex-6. gemini-2, gemini-3, gemini-4, gemini-6, gemini-7 and gemini-8 were raised by gemini alone.
+- **Date:** 2026-12-29
+- **Bundle:** `2026-12-29-R135-network-asked-again-review-bundle.txt`, SHA-256 `3e22209910bd3a4518932538e9724f268a37ae5658fb4bbad0ddcfce82329a11` (the manifest's `bundleSha256`), base `9a0e97e1` (`reviewed/R50`), head `5748a1ed` (the R135 branch tip after ship). It held every changed file of the range as a function-context diff or whole: the R135 change to `packages/sandbox` (docker.ts, proxy.ts, relay.ts, the new test/network.test.ts), its changeset, and the tooling change D-TOOLING-48 that rode in the range (`scripts/paid-run.ts`, its test, and two skills). `docs/decisions/`, `docs/plan/` and `docs/reviews/` were excluded and named in its header. Prompt: `2026-12-29-R135-network-asked-again-review-prompt.txt`.
+- **Citations:** line numbers are positions in the bundle's new-side diffs, not located repository lines; each was found again in the repository before a verdict.
+- **Prior context and lookups:** the reviewer stated none of either. A self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1 (gemini-1, gemini-2), 2 and 3 (gemini-4, gemini-5), 4 (gemini-7), 6 and 7 answered. Item 5 (configuration satisfied without effect) came back with nothing named.
+
+---
+
 reviewed/R50
 5748a1ed
 scripts/test/paid-run.test.ts
