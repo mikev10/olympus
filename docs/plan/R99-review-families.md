@@ -24,7 +24,8 @@ nightly agent and checked against the code and the review records on `v2`
 at fcf2f27b on 2026-12-29. The `DECOMPOSITION.md` entry is binding where
 this spec is silent. Five choices are the maintainer's, each with a
 recommendation ("Decisions the maintainer confirms"); the deliverables and
-the done-when are written for the recommended answers.
+the done-when are written for the recommended answers, and for the
+maintainer's own answer to the second.
 
 ---
 
@@ -191,25 +192,26 @@ change the line here before merging.
    family to the runner. That is a gate change to the code that decides
    whether a review counts, and it would let a same-family reply sit
    beside the two a merge is held to.
-2. **How the reviewer is reached, and who pays.** **Recommended: one
-   request to the vendor's API for each run, with a key of the
-   maintainer's, as Gemini's fallback is reached.** The model is given
-   the payload and nothing else, the vendor's service counts the tokens
-   and its answer carries a model's name, and there is no local
-   configuration to prove empty. "Fresh context" is then a fact about the
-   transport. It bills: 60 requests and one more for each that does not
-   count, and at most 7,012,566 bytes of payload for the 60, which is
-   the 20 largest of the 26 sent three times each. The unit prints the
-   estimate in dollars from the price list of the day and asks before
-   the first one.
-   The other answer is the vendor's command-line tool under the
+2. **How the reviewer is reached, and who pays.** **Decided by the
+   maintainer on 2026-12-29: the vendor's command-line tool under the
    maintainer's subscription, with no tools, as D-TOOLING-35 reaches
-   Gemini. It bills nothing. It is weaker in the four ways D-TOOLING-35
-   states: the model's name is the tool's word, the tool's own framing
-   precedes the payload, the counts are the tool's, and that the model
-   has no tools rests on flags and a check of its steps. It is also the
-   harness the author ran in. Either way the manifest says which, and a
-   run is held to `outcomeOf`.
+   Gemini.** It bills nothing. It draws on the subscription's allowance:
+   60 runs and one more for each that does not count, and at most
+   7,012,566 bytes of payload for the 60, which is the 20 largest of the
+   26 sent three times each. Where the allowance runs out the unit waits
+   for it to return. It never goes on by the API.
+   It is weaker than the API in the four ways D-TOOLING-35 states: the
+   model's name is the tool's word, the tool's own framing precedes the
+   payload, the counts are the tool's, and that the model has no tools
+   rests on flags and a check of its steps. It is also the harness the
+   author ran in. The manifest's `invocation.kind` is `agent`, so
+   `outcomeOf` fails a run with a tool step, a stream it could not read,
+   or a model other than the one asked for, and the record states all five
+   beside its figures.
+   The other answer, which the draft recommended, is one request to the
+   vendor's API for each run with a key of the maintainer's. The model is
+   then given the payload and nothing else, and the vendor's service
+   counts the tokens. It bills every request.
 3. **The reviewer's model.** **Recommended: the maintainer names it at
    the unit's start, under one rule: a model of the author's family that
    wrote none of the sampled units.** The maintainer states which models
@@ -276,10 +278,22 @@ change the line here before merging.
   what the runner's `outcomeOf` gives for it. A run that does not count
   is run once more under the same number, as WORKFLOW's step 5 reruns a
   family, and both are kept and named. `--dry-run` prints the pair, the
-  hashes, the size and the estimate, and sends nothing.
-- **The key never reaches a file.** It travels in a header, the manifest
-  records header names alone, and the reply is searched with the runner's
-  `findLeakedSecrets` before it is written.
+  hashes, the size, the command and how many runs are left under the
+  bound, and sends nothing.
+- **No run can bill.** The tool is started with an environment the sender
+  writes out name by name, which holds no variable that carries a key or
+  chooses another provider: the tool may take a key it finds there ahead
+  of the subscription, and that run would be billed. It is not started
+  with `--bare`, which reads no subscription sign-in. A run whose own
+  output does not show the subscription was used stops the unit.
+- **The tool is given nothing but the payload, as far as it can be told.**
+  No tools, no tool servers, no skills, no settings, a system prompt of
+  one line, an empty scratch work folder outside any checkout, and no
+  session saved. No fallback model is named. The manifest holds the
+  command, the names of the environment's variables, a listing of the
+  scratch folder before the run, `toolSteps` and `streamFaults`.
+- **No credential reaches a file.** The reply and the session record are
+  searched with the runner's `findLeakedSecrets` before they are written.
 - **Each reply is triaged the way a unit's reviews are, and nothing is
   fixed.** Every finding goes to a verifier with fresh context, with the
   finding's text and the files as they stood at the bundle's `HEAD:`. The
@@ -332,14 +346,17 @@ change the line here before merging.
 
 - **Before the method is written:** the models that wrote the sampled
   units, and the reviewer's model, are the maintainer's to state.
-- **Before the first request.** The method is pushed, the dry runs have
-  printed the whole estimate, and the route's first checks are done on a
-  payload that is no bundle. The unit asks once, for the method and the
+- **Before the first bundle is sent.** The method is pushed, the dry runs
+  have printed the number of runs and their size, and the route's first
+  checks are done on a payload that is no bundle: which sign-in was used,
+  what was loaded besides the message, the model named, the input count,
+  and what one run took of the allowance where the tool says. The unit asks once, for the method and the
   total together. An approval of a merge, or of a unit's paid CI run, is
   not this approval.
-- **Where the route does not hold.** The service or the tool does not
+- **Where the route does not hold.** The tool runs under a key, does not
   name the model that answered, reports no input count, will not take the
-  largest sampled payload, or cannot be run with no tools. The unit says
+  largest sampled payload, or cannot be run with no tools and none of the
+  operator's instruction files. The unit says
   what it saw. It does not send by another route unasked.
 - **Where fewer than 15 units are left** after the population's rules, or
   fewer than 15 have two counted runs when the bound is reached.
@@ -393,11 +410,16 @@ what the runtime does.
   a payload whose hash is not the existing manifests'; a run past the
   method's count; a request past the bound; a pair and run already
   counted.
+- **What the tool is started with.** With a key and a provider's switch
+  set in the sender's own environment, neither is in the environment the
+  transport is given; the arguments give no tools and name one model and
+  no fallback; and no path to an API is in the sender.
 - **What a run writes.** Through the injected transport: a counted run
   writes three files under `docs/proof/r99/runs/` and none elsewhere; an
-  answer from another model, a short input count, a missing echo and a
-  timeout are each not counted, by the runner's `outcomeOf`; and a reply
-  that holds the key's value is not written.
+  answer from another model, a tool step, a stream event it does not
+  know, a short input count, a missing echo and a timeout are each not
+  counted, by the runner's `outcomeOf`; and a reply
+  that holds a secret variable's value is not written.
 - **The runner is as it was.** A test reads the sender's imports and
   fails on a relative import that leaves `scripts/review-comparison/` for
   anything but the runner's modules, and the done-when holds the runner's
@@ -475,8 +497,9 @@ field. I1, I3, I4 and I9 are untouched.
   and every pairing is in the triage files for a reader to redo.
 - A model may have been trained on these bundles, their reviews or their
   fixes: the repository is public. Nothing here can show it was not.
-- By the subscription route the model is given more than the payload,
-  and the counts are the tool's own. By the API route the reviewer is
-  not in the harness an operator's same-family reviewer would be in.
-- Nothing was sent for this spec. What the service or the tool reports
+- The model is given more than the payload, since the tool's own framing
+  comes first, and the model's name and the counts are the tool's own.
+  The reviewer runs in the harness the author ran in. The record says so
+  beside its figures.
+- Nothing was sent for this spec. What the tool reports
   for a run is first seen at the unit's first checks.
