@@ -1,0 +1,93 @@
+The code under review is in the file
+`2026-12-28-R137-nightly-review-image-review-bundle.txt` (SHA-256 a450ef7e90c6032fc0a4ac8beaabc660482e64de4be036c0adeb5ec6fd28b2d2) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a change to the evidence record of a scheduled code-review job, in a TypeScript project that runs AI coding agents in sandboxed containers and keeps tamper-resistant records of what they did. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime runs nightly jobs. Two of them seat an AI reviewer: a driver (a wrapper around a model's command-line tool) is called once inside a sandbox container, and the job writes one content-addressed "nightly record" to the store (the Vault) holding the seat, what the call cost (`usage`), what the network proxy saw (`egress`), the reviewer's claim, and its findings. Every other model call the runtime makes already records the image its container was started from, by its content ID (`sha256:` and 64 hex digits), as `harnessImage`; a tag such as `name:version` is refused because the engine can change the bytes a tag names. This change gives the nightly review record the same field: `NightlyReview.harnessImage` is the image the seat's sandbox was started from, `no-sandbox` where the sandbox runs no image (the service passes the image string `none` in that case), or null where no call was made. The runtime fills it in `seatOnce` (packages/api/src/nightly-review.ts) from the image it provisioned. Both Vault implementations (packages/vault/src/local/vault.ts and packages/vault/src/stub/vault.ts) refuse to write a review that names `not-recorded`, a tag, or no field at all, or that names null beside a `usage` or `egress` read from a sandbox; and they read a review stored before this change, which has no field, as `not-recorded`, without changing its bytes or the hash that names it. Two new conformance assertions (packages/conformance/src/registry/units/R137.ts) drive the real nightly jobs and filesystem Vault with a scripted driver and a recording sandbox to hold this.
+
+It must hold against a capable, motivated party trying to leave a nightly review record that names an image other than the one the call actually ran in, or that names none while still recording what the call cost, so the record cannot tie a review to the bytes that produced it. Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls what the reviewer model returns (the driver's TaskResult, including any field it chooses to add), whether the model call succeeds, fails, or hangs, and the contents of the tree under review. It does not control the components the runtime is wired with — the Vault, the sandbox provider, and the drivers are runtime-selected and trusted, even where a function takes one as an argument — and it does not control code running inside the runtime's own process. The image string the service passes in comes from a host profile that is checked to be a content ID when the component graph is built; `NightlyJobs` is exported and can be constructed with any string.
+
+The invariants at stake:
+
+- The runtime derives status and evidence; the model never reports it. A record's facts about a call come from what the runtime did and read, never from anything the driver or model returned.
+- Fail closed. A missing check, a missing capability, or a record that cannot say what it must is a refusal — never a silent degrade, never a warning that lets the job continue.
+- Every capability claim maps to an executable assertion that fails when the capability is deleted.
+- No agent writes to the Vault. The seat's sandbox mounts the tree read-only and nothing else.
+
+The mechanisms that matter most:
+
+- `seatOnce`: where the image value is computed, the check that refuses a non-content-ID image before provisioning, and every return path after the sandbox starts (returned call, failed call, unreadable result, regraded seat, teardown that could not be read).
+- `nightlyReviewImageProblem`: the Vault's write-side check, including the pairing of a null image with `usage` and `egress`.
+- `nightlyAsRead`: the read-side default for a review stored without the field, in both Vaults.
+- The two conformance assertions in units/R137.ts, and the R13b test rig they reuse (nightly-review.ts in the registry, whose helpers are now exported and whose `withReview` now takes an optional image, sandbox and driver).
+
+Two changes merged since the last review also ride in this range, and each should be reviewed as if it were the unit:
+
+- `scripts/paid-run.ts` and its test: a lock that one local session holds at a time before it starts a paid CI run or merges, made by creating a hard link that fails when the name is taken, with a weekly cost ledger and a cap. Ask of it: how would two sessions both come to believe they hold it, how would a run pass the cap, and how would a crashed holder or an unreadable ledger leave everyone else either blocked forever or unblocked when they should not be?
+- The edits to `.claude/skills/*/SKILL.md` and the one-line `CLAUDE.md` change: instructions to the agent sessions that build this project (claiming work, merging, and a rule that publishing, and any change to what is published or who may publish it, is the maintainer's own act). Ask of them: what wording leaves a session able to start a paid run, merge, or change what is published without the maintainer's own word, or contradicts another instruction in the bundle?
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Any other field of a nightly record; recording the call as a `UsageRecord`; the seat's grade; the learner's use of nightly records.
+
+These are the unit's words. "The learner" is a separate job that reads nightly records; "the seat's grade" is how independent the reviewer's model family is from the code's authors. Absent work listed here is not a defect.
+
+THE QUESTION
+
+How would a nightly review record come to name an image the call did not run in, or name none for a call that was made, or how would a record the Vault should refuse get written anyway? And for the two assertions, which add no runtime control of their own: which realistic change to `seatOnce` or to the Vault would leave them passing while the property is broken, and which harmless change would make them fail or hang, so that weakening them becomes the easy path?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

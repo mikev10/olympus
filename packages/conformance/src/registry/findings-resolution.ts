@@ -194,7 +194,7 @@ export const RECORD_FINDING_NEVER_RESOLVED = runtime({
         outcome: { kind: 'completed' }, findings: [], integrity: null, security: null, observation: null, collectedBy: 'runtime',
         learning: null,
         review: {
-          subject: null, role: null, usage: null, egress: null, claim: null,
+          subject: null, role: null, usage: null, egress: null, harnessImage: 'no-sandbox', claim: null,
           seat: { reviewer: { role: null, driver: null, model: REVIEWER }, authors: [], independence: 'no-author', level: 0 },
           findings: [{ kind: 'record', category: 'violation', record: `${RUN_S}/violation`, candidate: { none: 'budget' } }],
         },

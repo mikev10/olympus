@@ -1,0 +1,71 @@
+{
+  "unit": "R137",
+  "family": "gemini",
+  "artifacts": {
+    "promptFile": "2026-12-28-R137-nightly-review-image-review-prompt.txt",
+    "bundleFile": "2026-12-28-R137-nightly-review-image-review-bundle.txt",
+    "matchingPairs": 1
+  },
+  "invocation": {
+    "kind": "agent",
+    "command": "C:\\Users\\Mike\\AppData\\Local\\agy\\bin\\agy.exe",
+    "argv": [
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      "--model",
+      "gemini-4-neon-medium",
+      "--agent",
+      "reviewer",
+      "--settings",
+      "{\"toolPermission\":\"strict\",\"permissions\":{\"deny\":[\"command(*)\",\"read_file(*)\",\"write_file(*)\",\"read_url(*)\",\"execute_url(*)\",\"download_url(*)\",\"mcp(*)\"]}}",
+      "--print-timeout",
+      "15m"
+    ],
+    "envOverrides": {
+      "USERPROFILE": "C:\\Users\\Mike\\AppData\\Local\\Temp\\factory-agy-scratch-JQTBT0\\home",
+      "HOME": "C:\\Users\\Mike\\AppData\\Local\\Temp\\factory-agy-scratch-JQTBT0\\home",
+      "SYSTEMROOT": "<redacted>"
+    },
+    "modelRequested": "gemini-4-neon-medium",
+    "agentSha256": "6db54fa35ef43980750ef0369983c6d6335f7230ac7db26ce890403cd982f926",
+    "toolSteps": 0,
+    "streamFaults": []
+  },
+  "cleanRoom": {
+    "configHome": [],
+    "workDir": [
+      ".agents/agents/reviewer.md"
+    ]
+  },
+  "exitCode": 0,
+  "timedOut": false,
+  "startedAt": "2026-12-28T08:01:22.521Z",
+  "endedAt": "2026-12-28T08:04:04.870Z",
+  "durationMs": 162349,
+  "cliVersion": "agy 1.6.4",
+  "modelReported": "gemini-4-neon-medium",
+  "tokenUsage": {
+    "input_tokens": 53614,
+    "output_tokens": 24964,
+    "thinking_tokens": 21738,
+    "cache_read_tokens": 0,
+    "total_tokens": 78578
+  },
+  "payloadSha256": "005212c3bc0340f78109b8992ae4d819feeaedeeb0d96593d0d1dc614abc97b8",
+  "payloadBytes": 177508,
+  "ingestion": {
+    "kind": "complete",
+    "inputTokens": 53614,
+    "floor": 35501
+  },
+  "postRunFileCount": 81,
+  "recordedApprovalPolicy": null,
+  "bundleSha256": "a450ef7e90c6032fc0a4ac8beaabc660482e64de4be036c0adeb5ec6fd28b2d2",
+  "integrity": {
+    "kind": "verified"
+  },
+  "replySha256": "1602f670956fa2deaf71ac9763ced7a0833ce58cce29c844c7567fe2687093d4",
+  "outcome": "counted"
+}
