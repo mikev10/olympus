@@ -137,14 +137,14 @@ import type { LockedTest } from './integrate.js';
 import { seatedRolesOf } from './planning.js';
 import type { RunRequirements } from './spec-parts.js';
 import { imageFor, type BuiltGraph } from './graph.js';
-import { installInto } from './install.js';
+import { frameworkUnheld, installInto } from './install.js';
 import type { RunOutcome } from './run.js';
 import { acceptedEscalations, analyzeTamper, notCarriedFindings, tamperFindings } from './tamper.js';
 import { prepareProperty, propertyResult, type PreparedProperty } from './property.js';
 import { readSeatFindings } from './findings.js';
 import { combinePanel, panelledReviews, reviewDriverOf, seatFamilyOf } from './panel.js';
 import { classifyReview, type ReviewDepth } from './review-depth.js';
-import { checkImageOf, claimEvidenceDiff, commandOf, execCheck, runnerMissing, suiteRunner, suitesRun, taskResultProblems, writesOutsideGrant } from './verification.js';
+import { checkImageOf, claimEvidenceDiff, commandOf, execCheck, isSuiteCheck, runnerMissing, suiteRunner, suitesRun, taskResultProblems, writesOutsideGrant } from './verification.js';
 import {
   attemptPaths,
   propertyPaths,
@@ -1983,6 +1983,8 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
   const installed = await installInto(ctx, tree, basePath(workspaces, ctx.run.id), task.id, ctx.state.station);
   if (!installed.ok && installed.at === 'provision') return spendRetry(ctx, task, installed.reason);
   const runner = await suiteRunner(basePath(workspaces, ctx.run.id));
+  // A-R50-01: a suite check is judged by the base's framework, so where the change pins its packages otherwise none starts.
+  const unheld = installed.ok ? await frameworkUnheld(ctx.components.installers, tree, basePath(workspaces, ctx.run.id), runner, ctx.policy.installRegistries) : null;
   const stackImage = await checkImageOf(basePath(workspaces, ctx.run.id));
   const security = ctx.checks.filter(isSecurityCheck);
   const tamper = await analyzeTamper(prior.tree, tree, {
@@ -1991,6 +1993,8 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
     // A security check pins no command: its scanner's arguments are the runtime's, and name no file in the tree.
     commands: ctx.checks.filter((c) => !isSecurityCheck(c)).map((c) => commandOf(c, runner)),
     markers: [...new Set(security.map((c) => c.kind))].map((kind) => ({ kind, markers: scannerFor(kind, ctx.components.scanners).markers })),
+    // Read from the run's base, as admission read it where a suite check runs (external review, gemini-6).
+    ownProcess: runner === null ? null : { root: basePath(workspaces, ctx.run.id), runner, suiteChecks: ctx.checks.some(isSuiteCheck) },
   });
 
   const results: Array<CheckResult | undefined> = [];
@@ -2014,6 +2018,11 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
     if (!installed.ok) {
       results.push(undefined);
       unstarted.push({ checkId: check.id, reason: installed.reason });
+      continue;
+    }
+    if (unheld !== null && isSuiteCheck(check)) {
+      results.push(undefined);
+      unstarted.push({ checkId: check.id, reason: unheld });
       continue;
     }
     const missing = await runnerMissing(check, runner, tree);

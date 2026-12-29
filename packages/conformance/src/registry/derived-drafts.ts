@@ -127,7 +127,8 @@ export async function asVitestRepository(rig: LineRig, options: { tests?: boolea
   await writeFile(join(root, 'tests', 'existing.test.mjs'), "test('holds already', () => {});\n");
 }
 
-const VITEST_COMMAND = ['node', 'node_modules/vitest/vitest.mjs', 'run'];
+// vitest's own invocation, its configuration loaded in memory so a read-only tree can run it (R50).
+const VITEST_COMMAND = ['node', 'node_modules/vitest/vitest.mjs', 'run', '--configLoader', 'runner'];
 export const INTERFACE = 'the file hello.txt at the repository root';
 
 export const STACK_FACTS_ARE_READ_FROM_THE_BASE: LocalAssertion = runtime({

@@ -164,7 +164,7 @@ node scripts/unit-status.ts
 | <!-- R48 --> | | | | |
 | R49 | The store authenticates its own history | M3 | R13a, R41 | **open** |
 | <!-- R49 --> | | | | |
-| R50 | A runner the change cannot reach | M3 | R15, R29 | **open** |
+| R50 | A runner the change cannot reach | M3 | R15, R29 | done |
 | <!-- R50 --> | | | | |
 | R51 | Adapter sets after Python | M3 | R29, R47 | done |
 | <!-- R51 --> | | | | |
@@ -300,7 +300,7 @@ node scripts/unit-status.ts
 | <!-- R116 --> | | | | |
 | R117 | A review seat reads a change against the rules its locked spec states | M3 | R9, R17, R31 | **open** |
 | <!-- R117 --> | | | | |
-| R118 | The shipped rules report a generic secret whatever name a change gives its key | M2 | R113 | **open** |
+| R118 | The shipped rules report a generic secret whatever name a change gives its key | M2 | R113 | done |
 | <!-- R118 --> | | | | |
 | R119 | A finding says where on its line it starts, so two occurrences of one secret are two findings | M2 | R112 | done |
 | <!-- R119 --> | | | | |
@@ -338,5 +338,5 @@ node scripts/unit-status.ts
 | <!-- R135 --> | | | | |
 | R136 | A verdict the code under test cannot write | M3 | R50, R76 | **open** |
 | <!-- R136 --> | | | | |
-| R137 | A nightly review seat's record names the image it ran in | M2 | R13b, R53 | **open** |
+| R137 | A nightly review seat's record names the image it ran in | M2 | R13b, R53 | done |
 | <!-- R137 --> | | | | |

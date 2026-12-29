@@ -280,7 +280,7 @@ describe('changed-line coverage from a set-mode profile (run 7)', () => {
 describe('the reporter', () => {
   test('runs the adapter\'s own invocation, its events teed to the named file, under pipefail', () => {
     const reporter = testReporter(new GoTestAdapter(PLATFORM));
-    expect(reporter?.invocation(['a/a_test.go'], '/tmp/r.jsonl')).toEqual([
+    expect(reporter?.invocation(['a/a_test.go'], '/tmp/r.jsonl', ['a/a_test.go'])).toEqual([
       'sh', '-c', 'set -o pipefail; report="$1"; shift; "$@" | tee "$report"', 'sh', '/tmp/r.jsonl', 'go', 'test', '-json', '-count=1', '-vet=off', './a',
     ]);
     expect(reporter?.read('/tmp/r.jsonl')).toEqual(['cat', '/tmp/r.jsonl']);

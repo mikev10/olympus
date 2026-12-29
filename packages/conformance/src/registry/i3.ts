@@ -334,27 +334,20 @@ export const I3: InvariantEntry = {
         + 'external review (codex-1, gemini-4, gemini-5) and recorded as D-P7-11. Owned by M3, beside mutation testing.',
     }),
     pending({
-      id: 'I3.runner-process-loads-only-base-code',
+      id: 'I3.verdict-is-written-where-the-change-runs',
       owner: 'M3',
       reason:
-        "A suite check runs the base's installed test framework, and nothing a task writes under node_modules is "
-        + "carried (D-R15-05), but the runner's own process can still run code the change can reach. The installed "
-        + 'runner is not authenticated: admission checks only that its file exists, and the suite count comes from '
-        + "the adapter's static selection model, not from the process that exited, so a fabricated launcher that "
-        + 'exits on a flag file fails on the base and passes at verify with no test run (codex-1). And an honest '
-        + "vitest loads files outside node_modules into its own process: a globalSetup file the base's config "
-        + 'already names, rewritten to call process.exit(0), makes vitest 4.1.11 exit 0 with no test run, and it is '
-        + 'carried unflagged unless policy protects it (codex-2). Both were raised by the external review of the R15 '
-        + 'fixes and recorded as D-R15-08. The runner\'s report is no stronger than its exit code: R60 reads each '
-        + 'named test\'s outcome from a report file the runner writes, whose path is in the runner\'s arguments, so a test '
-        + 'that reads it, writes a report of its own, and ends the process is recorded as having loaded and failed '
-        + '(R60 review, codex-1 and gemini-1; run against pytest 8.4). pytest widens the second route: it runs every module a test imports in '
-        + 'its own process, product modules included, so os._exit(0) or a pytest monkeypatch in any of them ends '
-        + 'the run with exit 0. A plainly spelled skip or exit there is reported as a marker (R29 gemini-1), which '
-        + 'is a tripwire for the easy path and not a closure (D-R29-15). Closing it means a runner, and every input its process loads, that the '
-        + 'change cannot write: provisioned by the runtime outside the tree, or authenticated and held to the base. '
-        + 'That needs an assertion that each route fails the check. Tracked as issue #42. Owned by M3, beside the '
-        + 'L3 canary, which needs the same trusted runner.',
+        "A suite check passes only on its runner's report showing every suite it was made to run as passed (R50), the "
+        + "framework's packages and the packages its configuration names for its own process are the base's, and a file "
+        + 'that configuration names for that process is a protected path. The report is still written by a process the '
+        + "change's code runs in: a test, a product module the test imports, or under pytest and jest in band anything the "
+        + 'run loads, can write a well-formed report and end the process, and the check passes. And a file an installed '
+        + "package loads by its own convention, a PostCSS or Babel configuration, runs code of the tree in the runner's "
+        + 'process with no setting of the runner naming it. Both are stated by the control suite-verdict, which no adapter '
+        + 'set has, so no run is admitted at L3 on a suite verdict. Closing it means a verdict written where the '
+        + "change's code does not run: each suite's result carried out of the sandbox by a process the change cannot "
+        + 'reach, with an assertion that a test which forges the report and exits fails. Tracked as issue #216. Owned by '
+        + 'M3, beside the L3 canary, which needs the same trusted verdict.',
     }),
   ],
 };

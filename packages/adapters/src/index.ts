@@ -27,12 +27,15 @@ export {
   BEHAVIORAL_KINDS,
   buildAdapterSet,
   missingControls,
+  SUITE_VERDICT_REASON,
   StackAdapterSet,
   type AdapterSetOptions,
   type Control,
 } from './detect.js';
 export { JestAdapter, VitestAdapter } from './framework.js';
 export { goOutcomes, jsonOutcomes, junitOutcomes, testReporter, type TestReporter } from './test-report.js';
+export { frameworkPackage, frameworkPackagesDiffer, frameworkSetRule, isOwnProcessFile, ownProcessInputs, type OwnProcessInputs } from './own-process.js';
+export { frameworkDifference, frameworkSet, type FrameworkSetRule } from './lock-edges.js';
 export { ConfigManifestAdapter } from './manifest.js';
 export { FastCheckAdapter, readReports, reportTag, type FastCheckMajor } from './property.js';
 export { changedLines } from './line-diff.js';
@@ -58,6 +61,7 @@ export {
   GO_SOURCE,
   gitleaksMatches,
   gitleaksSecrets,
+  gitleaksWithOwnRules,
   parseSemgrepReport,
   SCAN_PROOF_DIR,
   SCAN_PROOF_FILE,
@@ -105,7 +109,7 @@ export { checkPlatform, GoTestAdapter } from './go/framework.js';
 export { GoCoverageAdapter, type GoCoverageOptions } from './go/coverage.js';
 export { parseGoMod, readGoMod, type GoModule } from './go/module.js';
 export { PYTEST_DEFAULTS, pytestMajor, type PytestMajor, type PytestRules } from './python/config.js';
-export { SECRET_SCAN_DEFAULT_RULES } from './secret-rules.js';
+export { GENERIC_SECRET_RULE, SECRET_SCAN_DEFAULT_RULES, type SecretRule } from './secret-rules.js';
 export {
   dependencyTrees, inputFiles, installInput, linksOf, lockedPackages, placeDependencyTrees, planInstall, refusedHosts, removeDependencyTrees, runInstall, treeNamer,
   type InstallPlan, type InstallRun, type InstallRunOutcome, type InstallStep,

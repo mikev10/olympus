@@ -70,6 +70,8 @@ function goPackages(document: unknown): ReturnType<DependencyInstaller['packages
     integrity: l.hash,
     unverifiable: H1.test(l.hash) ? null : 'its hash is not an h1: hash the runtime can compute',
     link: null,
+    // go.sum records no edges between modules (A-R50-03).
+    dependencies: [],
   }));
   return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
 }

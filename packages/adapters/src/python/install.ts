@@ -8,6 +8,7 @@
  * refused, naming it.
  */
 import { parse as parseToml } from 'smol-toml';
+import { addEdge, normalisedName, withEdges, type Unlinked } from '../lock-edges.js';
 import type { DependencyInstaller, LockedPackage } from '../types.js';
 import { PYTHON_DEPENDENCY_TREES } from '../trees.js';
 import { requirementLines, requirementName } from './config.js';
@@ -44,13 +45,32 @@ function uvPackages(document: unknown): ReturnType<DependencyInstaller['packages
   const manifest = isRecord(lock.manifest) ? lock.manifest : {};
   const members = new Set(Array.isArray(manifest.members) ? manifest.members.filter((m): m is string => typeof m === 'string').map((m) => requirementName(m) ?? m) : []);
   if (!Array.isArray(lock.package)) return { ok: true, packages: [] };
-  const packages: LockedPackage[] = [];
+  const packages: Unlinked[] = [];
+  // Each entry's key, by its normalised name, for an edge that names a dependency by name and perhaps version (A-R50-03).
+  const keysByName = new Map<string, string[]>();
+  for (const entry of lock.package) {
+    if (!isRecord(entry) || typeof entry.name !== 'string') continue;
+    const key = `${entry.name}@${typeof entry.version === 'string' ? entry.version : '(no version)'}`;
+    keysByName.set(normalisedName(entry.name), [...(keysByName.get(normalisedName(entry.name)) ?? []), key]);
+  }
+  const edges = new Map<string, Set<string>>();
   for (const entry of lock.package) {
     if (!isRecord(entry) || typeof entry.name !== 'string' || typeof entry.version !== 'string' && entry.version !== undefined) return { ok: false, reason: 'uv.lock has a package with no name' };
     const key = `${entry.name}@${typeof entry.version === 'string' ? entry.version : '(no version)'}`;
     const source = isRecord(entry.source) ? entry.source : {};
     const local = source.virtual ?? source.editable;
     if (members.has(requirementName(entry.name) ?? entry.name) || local === '.') continue;
+    // What it depends on, its extras' and its groups' included: uv installs those under the same name (A-R50-03).
+    const optional = isRecord(entry['optional-dependencies']) ? Object.values(entry['optional-dependencies']) : [];
+    const groups = isRecord(entry['dev-dependencies']) ? Object.values(entry['dev-dependencies']) : [];
+    for (const list of [entry.dependencies, ...optional, ...groups]) {
+      if (!Array.isArray(list)) continue;
+      for (const dep of list) {
+        if (!isRecord(dep) || typeof dep.name !== 'string') continue;
+        const candidates = keysByName.get(normalisedName(dep.name)) ?? [];
+        for (const target of candidates) if (typeof dep.version !== 'string' || target.endsWith(`@${dep.version}`)) addEdge(edges, key, target);
+      }
+    }
     let unverifiable: string | null = null;
     const wheels = Array.isArray(entry.wheels) ? entry.wheels : [];
     const hashes = wheels.map((w) => (isRecord(w) && typeof w.hash === 'string' ? w.hash : null));
@@ -61,7 +81,7 @@ function uvPackages(document: unknown): ReturnType<DependencyInstaller['packages
     const integrity = hashes.every((h): h is string => h !== null) && hashes.length > 0 ? [...hashes].sort().join(' ') : null;
     packages.push({ key, integrity, unverifiable, link: null });
   }
-  return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
+  return { ok: true, packages: withEdges(packages, edges).sort((a, b) => a.key.localeCompare(b.key)) };
 }
 
 /**
@@ -88,7 +108,8 @@ function pipPackages(document: unknown): ReturnType<DependencyInstaller['package
     else if (pin?.[1] === undefined) unverifiable = 'it is not pinned to one version with ==';
     else if (hashes.length === 0) unverifiable = 'it records no hash';
     else if (hashes.some((h) => !SHA256.test(h))) unverifiable = 'a hash of it is not sha256';
-    packages.push({ key: `${name}@${pin?.[1] ?? '(unpinned)'}`, integrity: hashes.length === 0 ? null : [...hashes].sort().join(' '), unverifiable, link: null });
+    // The file records no edges between its entries (A-R50-03).
+    packages.push({ key: `${name}@${pin?.[1] ?? '(unpinned)'}`, integrity: hashes.length === 0 ? null : [...hashes].sort().join(' '), unverifiable, link: null, dependencies: [] });
   }
   return { ok: true, packages: packages.sort((a, b) => a.key.localeCompare(b.key)) };
 }

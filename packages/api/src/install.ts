@@ -26,8 +26,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  dependencyTrees, inputFiles, isDependencyTree, linksOf, lockedPackages, placeDependencyTrees, planInstall, removeDependencyTrees, runInstall, treeNamer,
-  type DependencyInstaller, type InstallPlan, type LockedPackage,
+  dependencyTrees, frameworkPackage, frameworkPackagesDiffer, inputFiles, isDependencyTree, linksOf, lockedPackages, ownProcessInputs, placeDependencyTrees, planInstall,
+  removeDependencyTrees, runInstall, treeNamer, type DependencyInstaller, type InstallPlan, type LockedPackage, type TestFrameworkAdapter,
 } from '@olympus-ai/adapters';
 import type { Policy, Run, StationId, TaskId } from '@olympus-ai/core';
 import type { InstallRecord } from '@olympus-ai/vault';
@@ -64,6 +64,40 @@ async function linksTheBaseLacks(installer: DependencyInstaller, packages: reado
   const baseRead = baseText === null ? null : lockedPackages(installer, baseText);
   const held = new Set((baseRead?.ok === true ? linksOf(baseRead.packages) : []).map((l) => `${l.path}\0${l.target}`));
   return links.filter((l) => !held.has(`${l.path}\0${l.target}`)).map((l) => `${l.path} -> ${l.target}`);
+}
+
+/**
+ * Why no suite check may start over `tree`, or null where one may (A-R50-01):
+ * the lockfile entries the base's test framework installs from, with all
+ * they depend on and every package its own process is configured to load,
+ * are not the same in `tree`'s lockfile as in the base's, by key and hash.
+ * A suite check judged by packages the change pinned is judged by an
+ * artifact it can write (I3), and no diff shows what another hash installs,
+ * so this refuses where a changed own-process file escalates. A base whose
+ * lockfile is missing or does not read, and a configuration that cannot be
+ * read, hold nothing, and refuse too (I5). A tree that installs nothing, and
+ * a framework no lockfile installs (Go's), hold nothing to compare.
+ */
+export async function frameworkUnheld(
+  installers: readonly DependencyInstaller[], tree: string, base: string, runner: TestFrameworkAdapter | null, registries: readonly string[],
+): Promise<string | null> {
+  const framework = runner === null ? null : frameworkPackage(runner);
+  if (runner === null || framework === null) return null;
+  const plan = await planInstall(tree, installers, registries);
+  if (plan.kind !== 'install') return null;
+  const lockfile = plan.installer.lockfile;
+  const why = (reason: string): string => `the test framework's packages cannot be held to the base's: ${reason}; a suite check runs the base's framework or nothing`;
+  if (!(await isFile(join(base, lockfile)))) return why(`the base has no ${lockfile}`);
+  const read = lockedPackages(plan.installer, await readFile(join(base, lockfile), 'utf8'));
+  if (!read.ok) return why(`the base's ${lockfile} does not read (${read.reason})`);
+  let loaded: readonly string[];
+  try {
+    loaded = (await ownProcessInputs(base, runner)).packages;
+  } catch (error) {
+    return why(error instanceof Error ? error.message : String(error));
+  }
+  const differs = frameworkPackagesDiffer(plan.installer, plan.packages, read.packages, [framework, ...loaded]);
+  return differs === null ? null : `the test framework's packages are not the base's: ${differs}; a suite check runs the base's framework or nothing`;
 }
 
 /** The lockfile's diff against the base's, by package key. A base lockfile that does not read is diffed as empty. */

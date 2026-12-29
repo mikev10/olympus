@@ -1,0 +1,8 @@
+{
+  "name": "vitest-hello",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "vitest": "4.1.11"
+  }
+}

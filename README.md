@@ -26,6 +26,11 @@ npm as `olympus-ai`. `main` is the frozen v1 line.
   are locked before the build, and the runtime runs the pinned checks itself,
   in a fresh sandbox. A reviewer of another model family judges the change
   once you give the host a second family, and the record says when none did.
+  A test check passes on the test framework's own report that every test it
+  was made to run passed, never on its exit code alone, and the framework's
+  packages are the base's. What that does not yet stop: the report is written
+  by the process the change's code runs in, so no run is admitted at L3 on a
+  test verdict ([#216](https://github.com/mikev10/olympus/issues/216)).
 - **Keeps a person in charge.** A policy file you write caps how far a run may
   go without you. The example caps every run at L1: you approve the spec, the
   tests, and the merge.

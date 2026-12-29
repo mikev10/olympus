@@ -2,7 +2,7 @@
  * The nightly jobs that seat a reviewer (R13b, A-R13b-01). Each seats the
  * service's reviewer driver, read-only, under `deny-all` with the model relay
  * alone, over one tree and nothing else, and records the seat, its grade,
- * what it cost, and what it found in the job's nightly record.
+ * what it cost, the image it ran in, and what it found in the job's nightly record.
  *
  * - `nightly-findings-review` gives the seat one UTC day of the runtime's
  *   records as typed fields, never their text (D-R13b-04, I7).
@@ -31,7 +31,7 @@ import type { IntegrityViolation } from '@olympus-ai/integrity';
 import { materialize, resolveCommit } from '@olympus-ai/readiness';
 import type { SandboxHandle, SandboxProvider, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
 import {
-  type DayItem, type EnforcementDecision, type NightlyRefusal, type NightlyReview, type NightlySeat, type ReviewFinding,
+  IMAGE_CONTENT_ID, type DayItem, type EnforcementDecision, type HarnessImage, type NightlyRefusal, type NightlyReview, type NightlySeat, type ReviewFinding,
   type ReviewSubject, type UsageRecord, type Vault,
 } from '@olympus-ai/vault';
 import type { Intake } from './intake.js';
@@ -95,7 +95,7 @@ export function seatLevel(policy: Policy): AutonomyLevel {
   return policy.triggers.maxAutonomy.scheduled ?? 0;
 }
 
-const empty = (subject: ReviewSubject | null): NightlyReview => ({ subject, role: null, seat: null, usage: null, egress: null, claim: null, findings: [] });
+const empty = (subject: ReviewSubject | null): NightlyReview => ({ subject, role: null, seat: null, usage: null, egress: null, harnessImage: null, claim: null, findings: [] });
 
 // ---------------------------------------------------------------------------
 // The day's records, as typed fields
@@ -287,7 +287,7 @@ type SeatOutcome =
   | { readonly ok: true; readonly review: Omit<NightlyReview, 'subject' | 'findings'>; readonly result: TaskResult }
   | { readonly ok: false; readonly refusal: NightlyRefusal; readonly review: Omit<NightlyReview, 'subject' | 'findings'> };
 
-const UNSEATED: Omit<NightlyReview, 'subject' | 'findings'> = { role: null, seat: null, usage: null, egress: null, claim: null };
+const UNSEATED: Omit<NightlyReview, 'subject' | 'findings'> = { role: null, seat: null, usage: null, egress: null, harnessImage: null, claim: null };
 
 /** The seat graded against every author; `no-author` where there is none, since `seatReviewer` seats only a review of someone (I6). */
 function grade(task: TaskId, kind: 'review' | 'security', authors: readonly SeatIdentity[], reviewer: SeatIdentity, level: AutonomyLevel): { ok: true; seat: NightlySeat } | { ok: false; detail: string } {
@@ -349,6 +349,17 @@ async function seatOnce(options: ReviewJobOptions, request: SeatRequest): Promis
   const identity = (m: ModelIdentity): SeatIdentity => ({ role: roleVersion, driver: driver.provenanceId(), model: m });
   const planned = grade(task, request.kind, request.authors, identity(model), level);
   if (!planned.ok) return { ok: false, refusal: { part: 'seat', cause: 'seat-refused', detail: planned.detail }, review: { ...UNSEATED, role: roleVersion } };
+  // The image the seat's sandbox is started from, as the runtime provisions it and never as the driver says: `none` is a
+  // sandbox that runs no image, and any other is a content ID, so the record names the bytes the call ran in. One that is
+  // not is refused before the sandbox starts, so no call is made that its record could not name (I2, I5, R137, A-R53-01).
+  const image: HarnessImage = seatOptions.image === 'none' ? 'no-sandbox' : { id: seatOptions.image };
+  if (image !== 'no-sandbox' && !IMAGE_CONTENT_ID.test(image.id)) {
+    return {
+      ok: false,
+      refusal: { part: 'seat', cause: 'seat-refused', detail: `the seat's image ${JSON.stringify(seatOptions.image)} is not a content ID, so its record could not name what the call ran in` },
+      review: { ...UNSEATED, role: roleVersion, seat: planned.seat },
+    };
+  }
 
   const wallClockMs = scope.budget.maxWallClockMs;
   const spec: SandboxSpec = {
@@ -386,10 +397,11 @@ async function seatOnce(options: ReviewJobOptions, request: SeatRequest): Promis
     return {
       ok: false,
       refusal: { part: 'seat', cause: 'seat-failed', detail: `the seat's sandbox could not be destroyed and read, so what the call cost is unknown: ${describe(error)}` },
-      review: { ...UNSEATED, role: roleVersion, seat: planned.seat },
+      // The call was made in this image whether or not its sandbox could be read (R137).
+      review: { ...UNSEATED, role: roleVersion, seat: planned.seat, harnessImage: image },
     };
   }
-  const read = { role: roleVersion, usage: teardown.meter, egress: teardown.egress };
+  const read = { role: roleVersion, usage: teardown.meter, egress: teardown.egress, harnessImage: image };
   if (!called.ok) {
     return { ok: false, refusal: { part: 'seat', cause: 'seat-failed', detail: `the reviewer's call did not return: ${describe(called.error)}` }, review: { ...UNSEATED, ...read, seat: planned.seat } };
   }

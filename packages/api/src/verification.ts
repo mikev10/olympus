@@ -7,7 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import { relative } from 'node:path';
 import picomatch from 'picomatch';
-import { buildAdapterSet, testReporter, type TestFrameworkAdapter } from '@olympus-ai/adapters';
+import { buildAdapterSet, ownProcessInputs, testReporter, type TestFrameworkAdapter } from '@olympus-ai/adapters';
 import type { AgentClaim } from '@olympus-ai/core';
 import type { CheckSpec, SuiteCheckSpec, TestOutcome } from '@olympus-ai/integrity';
 import type { ExecOptions, ExecResult, SandboxHandle, SandboxProvider } from '@olympus-ai/sandbox';
@@ -85,6 +85,15 @@ export async function suiteRunner(base: string): Promise<TestFrameworkAdapter | 
   }
 }
 
+/** Why the base's adapter set has no test framework, as the set records it, or undefined where it records nothing. */
+async function noRunnerReason(base: string): Promise<string | undefined> {
+  try {
+    return (await buildAdapterSet(base, { provider: null, coverage: null })).reasons.get('test');
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
 /**
  * The image every check over the base's stack runs in, or null for the host
  * profile's: Python's checks run in the image its install ran in, since the
@@ -115,30 +124,44 @@ export function commandOf(check: CheckSpec, runner: TestFrameworkAdapter | null)
 }
 
 /**
- * Runs a check's command in its sandbox. An acceptance check runs with its
+ * Runs a check's command in its sandbox. A suite check runs with its
  * runner's own report written to a file the runtime names, in the sandbox's
- * temporary directory, and read back by a second command: each named test's
- * outcome is the runner's, never what the test printed (A-R60-01, I2). A
- * runner with no reporter, a directory that could not be found, and a
- * report that could not be read each leave `tests` null, which a caller
- * that needs an outcome refuses on (I5). The exit code and the output are
- * the runner's either way. `tree` is the host's copy of the tree the check
- * runs over, which a reporter reads the named tests from (R51).
+ * temporary directory, and read back by a second command: each suite's
+ * outcome is the runner's, never what the test printed (A-R60-01, I2). The
+ * suites are the tests an acceptance or a property check names, and for a
+ * unit check every suite the adapter enumerates in `tree`, which the runner
+ * runs by its own configuration and the report must hold exactly
+ * (A-R50-02). A runner with no reporter, suites that could not be
+ * enumerated, a directory that could not be found, and a report that could
+ * not be read each leave `tests` null, which the gate refuses (I5). The
+ * exit code and the output are the runner's either way. `tree` is the
+ * host's copy of the tree the check runs over, which a reporter reads the
+ * named tests from (R51).
  */
 export async function execCheck(
   sandbox: Pick<SandboxProvider, 'exec'>, handle: SandboxHandle, check: CheckSpec, runner: TestFrameworkAdapter | null, given: ExecOptions | undefined, tree: string,
 ): Promise<{ exec: ExecResult; tests: TestOutcome[] | null }> {
   const options = suiteOptions(check, runner, given);
-  const reporter = check.kind === 'acceptance' && runner !== null ? testReporter(runner) : null;
-  if (check.kind !== 'acceptance' || reporter === null) return { exec: await sandbox.exec(handle, [...commandOf(check, runner)], options), tests: null };
+  const reporter = isSuiteCheck(check) && runner !== null ? testReporter(runner) : null;
+  const suites = reporter === null || runner === null || !isSuiteCheck(check) ? null : check.kind === 'unit' ? await enumerated(runner, tree) : check.tests;
+  if (!isSuiteCheck(check) || reporter === null || suites === null) return { exec: await sandbox.exec(handle, [...commandOf(check, runner)], options), tests: null };
   const found = await sandbox.exec(handle, [...reporter.temporaryDirectory]);
   const directory = found.exitCode === 0 ? found.stdout.trim() : '';
   if (directory === '') return { exec: await sandbox.exec(handle, [...commandOf(check, runner)], options), tests: null };
   // A name no test can know before it starts, so a file left there earlier is never read as this run's report.
   const report = `${directory.replace(/[\\/]+$/u, '')}/${reporter.reportName(randomBytes(16).toString('hex'))}`;
-  const exec = await sandbox.exec(handle, [...reporter.invocation(check.tests, report)], options);
+  const exec = await sandbox.exec(handle, [...reporter.invocation(check.kind === 'unit' ? null : check.tests, report, suites)], options);
   const read = await sandbox.exec(handle, [...reporter.read(report)]);
-  return { exec, tests: read.exitCode === 0 ? await reporter.outcomes(read.stdout, check.tests, tree) : null };
+  return { exec, tests: read.exitCode === 0 ? await reporter.outcomes(read.stdout, suites, tree) : null };
+}
+
+/** Every suite `runner` runs in `tree`, tree-relative and sorted, or null where they cannot be enumerated (I5). */
+async function enumerated(runner: TestFrameworkAdapter, tree: string): Promise<string[] | null> {
+  try {
+    return (await runner.enumerateSuites(tree)).map((abs) => relative(tree, abs).replaceAll('\\', '/')).sort();
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -192,8 +215,19 @@ export async function suiteBindingProblems(checks: readonly CheckSpec[], base: s
     const at = `manifest.checks[${String(i)}]`;
     const missing = installed && runner !== null ? undefined : await runnerMissing(check, runner, base);
     if (missing !== undefined) {
-      problems.push({ path: at, code: 'unbound', message: `${at}: ${missing}; a suite check runs the base's own test framework or nothing` });
+      // Why the base has no framework, as its adapter set says: a configuration it refused to read is named, not hidden (I5).
+      const why = runner === null ? await noRunnerReason(base) : undefined;
+      problems.push({ path: at, code: 'unbound', message: `${at}: ${missing}${why === undefined ? '' : ` (${why})`}; a suite check runs the base's own test framework or nothing` });
       continue;
+    }
+    // What the framework's own process runs is read from the configuration before any check is admitted on it:
+    // a setting the adapter cannot read is refused here, not guessed at verify (A-R50-01, I5).
+    if (runner !== null) {
+      const unread = await ownProcessUnread(base, runner);
+      if (unread !== undefined) {
+        problems.push({ path: at, code: 'unbound', message: `${at}: ${unread}; what the framework's own process runs is read from its configuration, or no suite check runs` });
+        continue;
+      }
     }
     if (check.kind === 'unit' || runner === null) continue;
     check.tests.forEach((test, j) => {
@@ -220,6 +254,16 @@ export async function suiteBindingProblems(checks: readonly CheckSpec[], base: s
     }
   }
   return problems;
+}
+
+/** Why what `runner`'s own process runs cannot be read from the configuration in `base`, or undefined where it can (A-R50-01). */
+async function ownProcessUnread(base: string, runner: TestFrameworkAdapter): Promise<string | undefined> {
+  try {
+    await ownProcessInputs(base, runner);
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
 }
 
 /**

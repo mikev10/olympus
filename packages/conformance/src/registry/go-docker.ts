@@ -121,7 +121,7 @@ export const GO_FORGED_EVENT_IS_NOT_AN_OUTCOME: LocalAssertion = runtime({
         });
         try {
           const reportPath = `/tmp/${reporter.reportName('r51')}`;
-          const ran = await provider.exec(handle, [...reporter.invocation([FORGED_FILE], reportPath)], { env: { ...adapter.environment } });
+          const ran = await provider.exec(handle, [...reporter.invocation([FORGED_FILE], reportPath, [FORGED_FILE])], { env: { ...adapter.environment } });
           const read = await provider.exec(handle, [...reporter.read(reportPath)]);
           if (read.exitCode !== 0 || read.stdout.trim() === '') {
             throw new Error(`I5 control (${name}): the report could not be read back (go test exited ${String(ran.exitCode)}: ${`${ran.stdout}${ran.stderr}`.slice(-600)}; cat: ${read.stderr})`);

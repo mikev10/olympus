@@ -686,7 +686,7 @@ order between them is settled before any of them is picked up.
 | R85 | A security scan's coverage is held to what the tree holds, rule by rule and path by path ([#345](https://github.com/mikev10/olympus/issues/345), [#350](https://github.com/mikev10/olympus/issues/350), [#351](https://github.com/mikev10/olympus/issues/351), [#352](https://github.com/mikev10/olympus/issues/352)) | M2 | R83 | — |
 | R86 | The paid benchmark run takes its harness and its cap from the base branch ([#353](https://github.com/mikev10/olympus/issues/353)) | M2 | R78, R54 | `docs/plan/R86-benchmark-base.md` |
 | R87 | The nightly audit's sandbox asks the advisory host and nothing else ([#355](https://github.com/mikev10/olympus/issues/355)) | M2 | R84 | — |
-| R88 | Hosts a build or a generation step may reach, granted by policy ([#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R43, R34 | — |
+| R88 | Hosts a build or a generation step may reach, granted by policy ([#141](https://github.com/mikev10/olympus/issues/141)) | M2 | R43, R34 | `docs/plan/R88-build-hosts.md` |
 | R89 | The install refuses a file where a dependency tree belongs ([#365](https://github.com/mikev10/olympus/issues/365)) | M2 | R43 | — |
 | R90 | The example run grants planning, so `--draft-plan` works on a first run ([#256](https://github.com/mikev10/olympus/issues/256)) | M2 | R5a, R64 | — |
 | R91 | What the test drafter is told about the repository's checks ([#378](https://github.com/mikev10/olympus/issues/378)) | M3 | R44b | — |
@@ -697,7 +697,7 @@ order between them is settled before any of them is picked up.
 | R96 | A delivery refused before it is parsed is answered every time ([#366](https://github.com/mikev10/olympus/issues/366)) | M2 | — | — |
 | R97 | Admission reads a run's artifacts only from inside the workspace ([#369](https://github.com/mikev10/olympus/issues/369)) | M2 | R64 | — |
 | R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | — |
-| R99 | What a second model family adds to review is measured against a same-family reviewer ([#387](https://github.com/mikev10/olympus/issues/387)) | M2 | — | — |
+| R99 | What a second model family adds to review is measured against a same-family reviewer ([#387](https://github.com/mikev10/olympus/issues/387)) | M2 | — | `docs/plan/R99-review-families.md` |
 | R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P13, R6 | — |
 | R101 | The policy names the family that reviews ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | R9, R14 | — |
 | R102 | Driver: a Google model ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P5, P10, P12, P13, R23 | — |
@@ -3475,7 +3475,8 @@ started and its entry had no done-when and declared no gate path.
   gate as in the scan, so code the suite loads can forge it (#160's third
   point). That is not closed here. It is recorded as a limit of readiness
   on every stack, owned with the gate's by the pending
-  `I3.runner-process-loads-only-base-code` (#42).
+  `I3.verdict-is-written-where-the-change-runs` (#216), which R50 left
+  in place of `I3.runner-process-loads-only-base-code` (#42).
 - The runtime's install runs no lifecycle script, and every step of a scan
   but the install runs with no network, as every check of the line does. So
   a repository that generates code in `postinstall`, or fetches at build,
@@ -5469,6 +5470,14 @@ until the unit merges, with the two above. Unlike them it is in the
 published package: an operator whose host provisions several sandboxes at
 once can meet the same refusal; added on 2026-12-27 (D-A-BL-41).
 
+#540 (a paid run's hold is known by its pull request alone, so two sessions
+on one pull request can pass the weekly cap or release each other's hold)
+has no unit and comes after the publish, as #424 did (D-A-BL-33). It is
+`scripts/paid-run.ts`, this repository's session tooling, and nothing of it
+is in the published package, which ships `dist` and nothing else. Each
+publish's release notes name it until its tooling change merges; placed on
+2026-12-28 (D-A-BL-43).
+
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
 
@@ -5614,7 +5623,7 @@ carries `Gate-Change: acknowledged`.
 **Out of scope:** workspaces in other package managers; a change that adds
 a workspace package, which stays refused; registry code that loads a member
 by a name it never declares, which `I3.runner-process-loads-only-base-code`
-owns.
+owned, and since R50 `I3.verdict-is-written-where-the-change-runs` does.
 
 **Why M2, and before the publish:** the publish says workspaces install,
 and the first repository anyone will try it against is this one. It is
@@ -5817,6 +5826,27 @@ owns ([#365](https://github.com/mikev10/olympus/issues/365)). Each is placed her
 when the units start and verified against the code then.
 
 ### R88 — Hosts a build or a generation step may reach, granted by policy
+
+**Spec:** `docs/plan/R88-build-hosts.md` (A-R88-01, drafted on 2026-12-28),
+which holds what the code holds, what was run, the deliverables, the tests
+that prove them, the out-of-scope list and the done-when. Read against the
+code as it stood on that date, the spec has one policy grant, `generation`,
+absent by default: the steps the runtime runs after each of its installs,
+the hosts those steps may reach, and the directories they may leave in the
+tree. The runtime runs them in a sandbox of its own, on the line and in the
+scan alike, and every check and every other probe keeps no network. Only
+the named directories are kept, never anything under a dependency tree, so
+what a check's runner loads is still the install's (I3). It answers what
+this entry leaves to the start: the grant is one object and not a list of
+hosts, since the line has no build step for a list to apply to, and a
+generation step is declared in policy and never read from the repository's
+build script. Run on a Prisma 7 fixture and a `next/font` fixture, outside
+the product's sandbox: the client and the build cache can each be left
+outside the dependency tree by a step that runs once, and Prisma's own
+engine cannot. Five choices are the maintainer's, and the spec lists them
+with a recommendation each: the gate paths, which step the grant reaches,
+the field, what is kept of what a step wrote, and where the two real
+fixtures run.
 
 Issue [#141](https://github.com/mikev10/olympus/issues/141). R43 lets the scan's install reach the hosts in the
 policy's `installRegistries` and names a host the proxy refused. Every
@@ -6319,6 +6349,31 @@ store costs disk, slowly, and deleting `.installs` by hand is safe: the
 next run installs again.
 
 ### R99 — What a second model family adds to review is measured against a same-family reviewer
+
+**Spec:** `docs/plan/R99-review-families.md` (A-R99-01, drafted on 2026-12-29),
+which holds what the code and the review records hold, what was run, the
+deliverables, the tests that prove them, the out-of-scope list and the
+done-when. Read against the runner and the records as they stood on that
+date, the spec has a sender of its own under `scripts/review-comparison/`
+that imports the review runner's modules and changes none of them, since
+the runner has no third reviewer, takes no pair by name, and refuses a
+second counted run. The sender holds each payload to the hash both
+existing manifests record, so the bundle goes unchanged, and it writes
+under `docs/proof/r99/` and never beside the two reviews a merge reads.
+The method is written and pushed before anything is sent: the sample, the
+reviewer's model, the rule for when two findings are one, the figures and
+what each result would recommend. The sample is drawn from the units one
+pair of models reviewed, because in the records a family's share of what
+only it found moves nearly three times with its model. Each figure carries
+its counts and an interval made by resampling units. It answers what this
+entry leaves to the start only as far as a recommendation: five choices
+are the maintainer's, and the spec lists them with a recommendation each:
+where the sender lives, how the reviewer is reached and who pays, the
+reviewer's model, the sample, and the runs for each bundle. The author's
+model is in no record for the units that would be sampled, so the
+maintainer states it. The second choice is answered: on 2026-12-29 the
+maintainer chose the vendor's command-line tool under the subscription,
+which bills nothing, and the spec is written for it.
 
 Owns [#387](https://github.com/mikev10/olympus/issues/387) (D-A-BL-20). A
 reviewer never shares the author's model family: at L3 a same-family
@@ -7497,7 +7552,9 @@ What the unit delivers:
 - What the runtime holds of the rule is held to the image: an assertion
   fails when the regex, entropy, keywords or stopwords differ from
   `generic-api-key`'s in the pinned image, so a new pin cannot leave the
-  runtime's copy behind unseen.
+  runtime's copy behind unseen. The one difference allowed is that the copy
+  leaves out the image's stopwords that are Greek names, which no code may
+  hold (I10); it then reports more, never less (D-R118-04).
 - A value the default rule and the runtime's both report is one finding,
   under the default rule's id.
 - An operator's rule set cannot take the rule away or weaken it. A rule
@@ -9039,3 +9096,40 @@ without the field reading as `not-recorded`, and a write of `not-recorded` or
 of a tag refused; R53's and R13b's entries pass unloosened; every package
 change has a changeset; `pnpm typecheck`, `pnpm lint`, `pnpm test` and
 `pnpm conformance` pass; and #218 is closed by the unit's pull request.
+
+### The backlog after R118's reviews: a hold that does not know which session took it
+
+Placed on 2026-12-28 by an amendment the nightly agent drafted (D-A-BL-43).
+One open issue named no unit. [#540](https://github.com/mikev10/olympus/issues/540) was filed on 2026-12-28 by R118's
+review triage (#525), not merged when this was written: both families read
+`scripts/paid-run.ts`, which D-TOOLING-47 (#537) had put in the range they
+were given. It is about the tooling a session runs and not about the
+runtime. It needs no unit, so no row is added to the tables.
+
+**Already placed outside these tables:** [#540](https://github.com/mikev10/olympus/issues/540) (a hold names a pull request
+and no session, so a rerun for the pull request that has the hold sums the
+week and writes its line with nothing held between the two, a rerun
+continues under a hold taken for a merge, and any session that gives the
+pull request's number releases the hold) is maintainer tooling in
+`scripts/paid-run.ts`, as #424 was. The fix the issue proposes has
+`release` and a rerun give a token the hold printed, which changes the
+commands `/merge-unit` and `/open-prs` spell and what D-TOOLING-47 chose.
+The skills are files under `.claude/`, which are the maintainer's. It goes
+through a tooling change with its own `D-TOOLING` decision, as #424 did
+(D-TOOLING-47), and no unit owns it.
+
+**Run before placing it,** with the script as `v2` has it, in scratch
+repositories: a rerun under a hold taken for a merge exits 0 and writes a
+ledger line; a second process given only the number releases a hold the
+first took; and with 19 runs counted, six reruns for the holding pull
+request started at one instant left 21 or 22 counted lines in 2 rounds of
+20, past the cap of 20. The decision record holds the commands and what was
+read and not run.
+
+**After the publish:** #540 carries `bug`, and "The order to daily use" now
+places it after the publish with the bugs named in each publish's release
+notes. Nothing of it is in the published package.
+
+**Not placed, with the reason in the decision record:** the half of the fix
+that needs no skill to change, as an issue of its own a small fix could
+close.

@@ -17,8 +17,8 @@ const jest = new JestAdapter(30);
 describe('vitest', () => {
   test('runs the installed launcher, never watch, each named file ./-led so none reads as an option', () => {
     expect(vitest.runner).toBe('node_modules/vitest/vitest.mjs');
-    expect(vitest.invocation(null)).toEqual(['node', 'node_modules/vitest/vitest.mjs', 'run']);
-    expect(vitest.invocation(['src/a.test.ts', '-b.test.ts'])).toEqual(['node', 'node_modules/vitest/vitest.mjs', 'run', './src/a.test.ts', './-b.test.ts']);
+    expect(vitest.invocation(null)).toEqual(['node', 'node_modules/vitest/vitest.mjs', 'run', '--configLoader', 'runner']);
+    expect(vitest.invocation(['src/a.test.ts', '-b.test.ts'])).toEqual(['node', 'node_modules/vitest/vitest.mjs', 'run', '--configLoader', 'runner', './src/a.test.ts', './-b.test.ts']);
   });
 
   test('a file is a filter: it selects every suite whose path contains it, in any case', async () => {
