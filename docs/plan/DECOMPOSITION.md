@@ -7551,7 +7551,9 @@ What the unit delivers:
 - What the runtime holds of the rule is held to the image: an assertion
   fails when the regex, entropy, keywords or stopwords differ from
   `generic-api-key`'s in the pinned image, so a new pin cannot leave the
-  runtime's copy behind unseen.
+  runtime's copy behind unseen. The one difference allowed is that the copy
+  leaves out the image's stopwords that are Greek names, which no code may
+  hold (I10); it then reports more, never less (D-R118-04).
 - A value the default rule and the runtime's both report is one finding,
   under the default rule's id.
 - An operator's rule set cannot take the rule away or weaken it. A rule

@@ -300,7 +300,7 @@ node scripts/unit-status.ts
 | <!-- R116 --> | | | | |
 | R117 | A review seat reads a change against the rules its locked spec states | M3 | R9, R17, R31 | **open** |
 | <!-- R117 --> | | | | |
-| R118 | The shipped rules report a generic secret whatever name a change gives its key | M2 | R113 | **open** |
+| R118 | The shipped rules report a generic secret whatever name a change gives its key | M2 | R113 | done |
 | <!-- R118 --> | | | | |
 | R119 | A finding says where on its line it starts, so two occurrences of one secret are two findings | M2 | R112 | done |
 | <!-- R119 --> | | | | |
