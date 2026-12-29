@@ -281,7 +281,7 @@ export const CARRIED_SPEC_IS_HELD_TO_THE_LOCK: LocalAssertion = runtime({
       // A's own draft record, changed in the store: one file's bytes no longer hash to its entry.
       const state = await vault.readRunState(A);
       const lock = await readRecord<DraftLockRecord>(vault, state.drafts.spec?.locked ?? (() => { throw new Error('R74 control: A has no lock'); })());
-      const attempt = state.drafts.spec?.attempts.find((a) => a.sha256 === lock.draft.sha256);
+      const attempt = state.drafts.spec.attempts.find((a) => a.sha256 === lock.draft.sha256);
       if (attempt?.draft == null) throw new Error('R74 control: A has no approved attempt');
       const object = join(rig.dirs.store, 'runs', A, 'objects', 'draft', `${attempt.draft.hash}.json`);
       const stored = JSON.parse(await readFile(object, 'utf8')) as DraftRecord;
