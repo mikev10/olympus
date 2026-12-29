@@ -269,11 +269,13 @@ Units, in the decomposition's order:
 <!-- R86 -->
 - [R87.md](R87.md): D-R87-01: what R87 builds, and what proves it done<br>D-R87-02: pnpm is present because the image holds it<br>D-R87-03: how a run finds a request that is not the advisory request<br>D-R87-04: what the external review changed, and the limit it named
 <!-- R87 -->
+- [R88.md](R88.md): A-R88-01: what R88 builds, and what proves it done
 <!-- R88 -->
 - [R89.md](R89.md): D-R89-01: what R89 builds, and what proves it done<br>D-R89-02: assumptions, each verified<br>D-R89-03: the choices the entry left open<br>D-R89-04: what was shown failing, and the rig's one installer<br>D-R89-05: review fixes, and what the review left with an issue
 <!-- R89 -->
 - [R90.md](R90.md): R90: The example run grants planning, so `--draft-plan` works on a first run
 <!-- R90 -->
+- [R91.md](R91.md): R91: What the test drafter is told about the repository's checks<br>D-R91-01: what R91 builds, and what proves it done<br>D-R91-02: the route needs an amendment, so the unit stops<br>A-R91-01: the plan's checks are chosen at `spec`, and what R91 builds
 <!-- R91 -->
 - [R92.md](R92.md): D-R92-01: what R92 builds, and what proves it done<br>D-R92-02 to D-R92-07: the choices the entry left open<br>D-R92-08: what was shown failing
 <!-- R92 -->
@@ -383,6 +385,7 @@ Every other record:
 - [amendment-nightly-placement-2026-12-22.md](amendment-nightly-placement-2026-12-22.md): Amendment: the backlog after two days of CI on `v2`
 - [amendment-nightly-placement-2026-12-25.md](amendment-nightly-placement-2026-12-25.md): Amendment: the backlog after a week of CI on `v2`
 - [amendment-nightly-placement-2026-12-27.md](amendment-nightly-placement-2026-12-27.md): Amendment: the backlog after ten days of CI on `v2`
+- [amendment-nightly-placement-2026-12-28.md](amendment-nightly-placement-2026-12-28.md): Amendment: the backlog after R118's reviews
 - [amendment-operator-skills.md](amendment-operator-skills.md): Amendment: skills a person's own assistant session drives the CLI with
 - [amendment-place-387.md](amendment-place-387.md): Amendment: the family comparison gets a unit
 - [amendment-place-389.md](amendment-place-389.md): Amendment: cost options for operators get units
