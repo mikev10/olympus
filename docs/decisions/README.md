@@ -341,7 +341,7 @@ Units, in the decomposition's order:
 <!-- R128 -->
 <!-- R129 -->
 <!-- R130 -->
-- [R131.md](R131.md): D-R131-01: what R131 builds, and what proves it done
+- [R131.md](R131.md): D-R131-01: what R131 builds, and what proves it done<br>D-R131-02: #484's cause was not shown in 89 base runs
 <!-- R131 -->
 - [R132.md](R132.md): D-R132-01: what R132 builds, and what proves it done<br>D-R132-02: how the registry says which file runs an entry<br>D-R132-03: an entry two files report is refused as run twice<br>D-R132-04: what was shown failing, the count, and each share's time<br>D-R132-05: each share's time in the pull request's run, and the limit<br>D-R132-06: the limit stays at 15 minutes, weighed against a slow runner<br>D-R132-07: what the external reviews changed
 <!-- R132 -->
