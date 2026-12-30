@@ -292,6 +292,7 @@ Units, in the decomposition's order:
 <!-- R98 -->
 - [R99.md](R99.md): A-R99-01: what R99 builds, and what proves it done
 <!-- R99 -->
+- [R100.md](R100.md): A-R100-01: what R100 builds, and what proves it done
 <!-- R100 -->
 <!-- R101 -->
 <!-- R102 -->

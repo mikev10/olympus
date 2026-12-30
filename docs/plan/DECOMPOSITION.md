@@ -698,7 +698,7 @@ order between them is settled before any of them is picked up.
 | R97 | Admission reads a run's artifacts only from inside the workspace ([#369](https://github.com/mikev10/olympus/issues/369)) | M2 | R64 | — |
 | R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | — |
 | R99 | What a second model family adds to review is measured against a same-family reviewer ([#387](https://github.com/mikev10/olympus/issues/387)) | M2 | — | `docs/plan/R99-review-families.md` |
-| R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P13, R6 | — |
+| R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P13, R6 | `docs/plan/R100-service-tier.md` |
 | R101 | The policy names the family that reviews ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | R9, R14 | — |
 | R102 | Driver: a Google model ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P5, P10, P12, P13, R23 | — |
 | R103 | Admission bounds how many artifacts a request names and how many bytes it reads ([#395](https://github.com/mikev10/olympus/issues/395)) | M2 | R97 | — |
@@ -6413,6 +6413,23 @@ reviews are paid for is settled at start, and the maintainer is asked
 before any run that bills.
 
 ### R100 — A driver asks for a cheaper service tier or a second route, and every attempt is recorded
+
+**Spec:** `docs/plan/R100-service-tier.md` (A-R100-01, drafted on 2026-12-30),
+which holds what the code holds, what was read of five published pages and
+of this repository's own review runner, the deliverables, the tests that prove them, the out-of-scope list
+and the done-when. Read against the code as it stood on that date, the spec
+is written for the first of the two halves below: one cheaper service tier
+that an operator names in the file declaring an OpenAI-compatible endpoint,
+which that driver asks for on each model call and, where the endpoint
+refuses it for want of capacity, follows with the request it sends today.
+The relay refuses a request naming any tier but the default today, so it
+gains the tiers a meter grants, prices each answer at the tier the answer
+reports, and keeps every request it forwarded in the call's usage record.
+Those are changes to the sandbox's types and to how the Vault reads a
+stored reading, which the spec names as gate paths. The second route is not
+specified: a relay has one upstream and one credential, and the spec's
+first decision is whether the route becomes a unit of its own. Six choices
+are the maintainer's, and the spec lists them with a recommendation each.
 
 Owns the first two parts of [#389](https://github.com/mikev10/olympus/issues/389)
 (D-A-BL-21). Some providers bill less for a request that may be answered
