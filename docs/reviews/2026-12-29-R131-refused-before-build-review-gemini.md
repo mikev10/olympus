@@ -1,3 +1,19 @@
+# External review of R131, gemini, 2026-12-29
+
+The external review of R131 (a run refused before build fails the deterministic tier) and of D-TOOLING-48, which rode in its range. Triaged in `2026-12-29-R131-refused-before-build-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini (the manifest's `family`). `invocation.toolSteps` 0, `invocation.streamFaults` empty. Google's Antigravity CLI, signed in to the maintainer's subscription, running the requested model as an agent with no tools and every action denied, in a scratch home that was empty and a scratch work folder holding only the agent definition; the pre-run listing is the manifest's `cleanRoom`. `modelReported` is the name the CLI's own stream gave, checked against the model asked for, not a name Google's API service reported. 22,920 input tokens ingested against a floor of 13,763. Nothing billed.
+- **Cross-family agreement:** gemini-1 (= codex-1), gemini-2 (= codex-5), gemini-4 (= codex-2) and gemini-5 (with codex-4, in part) were raised by both; gemini-3, gemini-6, gemini-7 and gemini-8 by this family alone.
+- **Date:** 2026-12-29
+- **Bundle:** `2026-12-29-R131-refused-before-build-review-bundle.txt`, SHA-256 `f8ed4931c14f782b5c819dc9f6f24d36054484214e6e011a72241515576e96e5`, base `9a0e97e1` (`reviewed/R50`), head `276ce764` (the unit's tip as shipped). It held `packages/benchmark/src/line.ts` as a diff, `test/classify.test.ts` and `test/tiers/base.tier.ts` in full, the changeset, and D-TOOLING-48's change to `scripts/paid-run.ts`, its test and two skills, which rode in the range. Left out: `docs/decisions/` and `docs/plan/STATUS.md`. Prompt: `2026-12-29-R131-refused-before-build-review-prompt.txt`.
+- **Citations:** line numbers are positions in the bundle's new side, not located in the repository; each was found again by its construct.
+- **Prior context and lookups:** it said none and none; a self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 2, 3, 4, 6 and 7 answered; item 5 not addressed on its own.
+
+---
+
 reviewed/R50
 276ce764
 scripts/test/paid-run.test.ts

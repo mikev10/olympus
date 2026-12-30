@@ -1,3 +1,19 @@
+# External review of R131, codex, 2026-12-29
+
+The external review of R131 (a run refused before build fails the deterministic tier) and of D-TOOLING-48, which rode in its range. Triaged in `2026-12-29-R131-refused-before-build-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-sol. Family: codex (the manifest's `family`). A headless `codex exec` run under a read-only sandbox, recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone; the pre-run listing is the manifest's `cleanRoom`. 33,274 input tokens ingested against a floor of 13,763.
+- **Cross-family agreement:** codex-1 (= gemini-1), codex-2 (= gemini-4), codex-4 (with gemini-5, in part) and codex-5 (= gemini-2) were raised by both; codex-3 by this family alone.
+- **Date:** 2026-12-29
+- **Bundle:** `2026-12-29-R131-refused-before-build-review-bundle.txt`, SHA-256 `f8ed4931c14f782b5c819dc9f6f24d36054484214e6e011a72241515576e96e5`, base `9a0e97e1` (`reviewed/R50`), head `276ce764` (the unit's tip as shipped). It held `packages/benchmark/src/line.ts` as a diff, `test/classify.test.ts` and `test/tiers/base.tier.ts` in full, the changeset, and D-TOOLING-48's change to `scripts/paid-run.ts`, its test and two skills, which rode in the range. Left out: `docs/decisions/` and `docs/plan/STATUS.md`. Prompt: `2026-12-29-R131-refused-before-build-review-prompt.txt`.
+- **Citations:** line numbers are positions in the bundle's new side, not located in the repository; each was found again by its construct.
+- **Prior context and lookups:** it said it had none and made none; a self-report, not independently verifiable.
+- **Coverage, and any gap:** items 1, 3, 4 (briefly: the casts in the base-record read), 6 and 7 answered; item 2 answered in the summary (the tests are not tautological); item 5 (configuration satisfied without doing what it appears to) not addressed.
+
+---
+
 BASE: reviewed/R50  
 HEAD: 276ce764  
 scripts/test/paid-run.test.ts  
