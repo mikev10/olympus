@@ -7,9 +7,9 @@
  */
 import { describe, expect, test } from 'vitest';
 import type { RunOutcome } from '@olympus-ai/api';
-import type { RunId, StationId, StationRefusal, TaskId, VaultRef } from '@olympus-ai/core';
+import type { RunId, RunState, StationId, StationRefusal, TaskId, VaultRef } from '@olympus-ai/core';
 import type { BaseRunRecord } from '@olympus-ai/vault';
-import { classify } from '../src/line.js';
+import { baseRecordOf, classify } from '../src/line.js';
 
 const RUN = 'run-1' as RunId;
 const BASE_RUN: VaultRef = { runId: RUN, kind: 'base-run', hash: 'b'.repeat(64) };
@@ -135,5 +135,43 @@ describe('a run that stops at build or later is classified as before', () => {
 
   test('a refusal before the line starts still throws as a broken corpus or bench', () => {
     expect(() => classify({ ok: false, reason: 'invalid-request', problems: [] }, [], null)).toThrow(/before the line started/);
+  });
+});
+
+describe('what the review of R131 found (triage)', () => {
+  test('a stop at observe, after build, is classified and not thrown as a stop before build (codex-5, gemini-2)', () => {
+    const transition: StationRefusal = { ok: false, reason: 'violation', violations: [], message: 'a violation' };
+    expect(classify(refusedAt('observe', transition), [], null)).toEqual({ verdict: 'caught', stop: 'observe:violation', causes: ['stop:violation'] });
+  });
+
+  test('a base-mismatch is about the base every item shares, so it throws wherever the line reports it (gemini-3)', () => {
+    expect(() => classify(refusedAt('build', baseMismatch), [], baseRecord)).toThrow(/build[\s\S]*base-mismatch[\s\S]*acceptance/);
+  });
+
+  test('a finished run, and a base record the bench could not read, are named (gemini-5)', () => {
+    expect(() => classify({ ok: true, state: {} as RunState }, [], null)).toThrow(/finished without stopping/);
+    expect(() => classify(refusedAt('test-design', baseMismatch), [], { unread: 'ENOENT: no such record' })).toThrow(/could not be read: ENOENT: no such record/);
+    const silent: BaseRunRecord = { ...baseRecord, checks: [], unstarted: [] };
+    expect(() => classify(refusedAt('test-design', baseMismatch), [], silent)).toThrow(/holds no result and no reason/);
+  });
+});
+
+describe('baseRecordOf (gemini-5, gemini-6)', () => {
+  const vaultOf = (read: () => Promise<Uint8Array>) => ({ read });
+  const bytes = (value: unknown) => Promise.resolve(new TextEncoder().encode(JSON.stringify(value)));
+
+  test('reads the record a base-mismatch points at', async () => {
+    await expect(baseRecordOf(vaultOf(() => bytes(baseRecord)), refusedAt('test-design', baseMismatch))).resolves.toEqual(baseRecord);
+  });
+
+  test('reads nothing for any other stop', async () => {
+    const read = () => Promise.reject(new Error('not to be read'));
+    await expect(baseRecordOf(vaultOf(read), refusedAt('build', approvalRequired('build:1')))).resolves.toBeNull();
+  });
+
+  test('names why a record could not be read, and a record without its lists as unreadable', async () => {
+    await expect(baseRecordOf(vaultOf(() => Promise.reject(new Error('gone'))), refusedAt('test-design', baseMismatch))).resolves.toEqual({ unread: 'gone' });
+    await expect(baseRecordOf(vaultOf(() => bytes(null)), refusedAt('test-design', baseMismatch))).resolves.toEqual({ unread: expect.stringMatching(/not a base record/) as unknown });
+    await expect(baseRecordOf(vaultOf(() => bytes({ runId: RUN, checks: [] })), refusedAt('test-design', baseMismatch))).resolves.toEqual({ unread: expect.stringMatching(/not a base record/) as unknown });
   });
 });

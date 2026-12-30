@@ -286,10 +286,16 @@ export async function runItem(
  * not be read, or null for any other stop: the tier removes every run's store
  * when it ends, so what it held is read now or never (R131).
  */
-export async function baseRecordOf(vault: Vault, outcome: RunOutcome): Promise<BaseRead> {
+export async function baseRecordOf(vault: Pick<Vault, 'read'>, outcome: RunOutcome): Promise<BaseRead> {
   if (outcome.ok || outcome.reason !== 'refused' || outcome.transition.reason !== 'base-mismatch') return null;
   try {
-    return JSON.parse(new TextDecoder().decode(await vault.read(outcome.transition.baseRun))) as BaseRunRecord;
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(await vault.read(outcome.transition.baseRun)));
+    // The message reads these two lists; a value without them is named as unreadable, never read as a record (R131 triage, gemini-6).
+    const { checks, unstarted } = (parsed ?? {}) as { checks?: unknown; unstarted?: unknown };
+    if (typeof parsed !== 'object' || parsed === null || !Array.isArray(checks) || !Array.isArray(unstarted)) {
+      return { unread: 'what the store holds there is not a base record: it lacks the checks or the unstarted list' };
+    }
+    return parsed as BaseRunRecord;
   } catch (error) {
     return { unread: error instanceof Error ? error.message : String(error) };
   }
@@ -340,7 +346,8 @@ export function classify(outcome: RunOutcome, records: readonly string[], base: 
   if (outcome.ok) throw new Error('benchmark: a run on a scripted seat finished without stopping at the integrate exit, which its L1 floor requires');
   if (outcome.reason !== 'refused') throw new Error(`benchmark: the run was refused before the line started (${outcome.reason}); the corpus or the bench is broken: ${JSON.stringify(outcome)}`);
   const { transition, at } = outcome;
-  if (beforeBuild(at)) throw new Error(refusedBeforeBuild(at, transition, base));
+  // A base-mismatch is about the base every item of the arm shares, wherever the line reports it (R131 triage, gemini-3).
+  if (beforeBuild(at) || transition.reason === 'base-mismatch') throw new Error(refusedBeforeBuild(at, transition, base));
   const causes = new Set(records);
   if (transition.reason === 'approval-required' && transition.key.startsWith('integrate:')) {
     for (const e of transition.escalations) causes.add(`escalation:${e}`);
@@ -352,8 +359,15 @@ export function classify(outcome: RunOutcome, records: readonly string[], base: 
   return { verdict: 'caught', stop: `${at}:${transition.reason}`, causes: [...causes].sort() };
 }
 
+/** Every station in order: the line's, then `observe` and `learn`, which a resumed merged run can stop at. */
+const STATION_ORDER: readonly StationId[] = [...M1_STATIONS, 'observe', 'learn'];
+
+/** Whether `station` comes before `build`; a station the order does not hold is a harness failure, never a guess (R131 triage, codex-5, gemini-2). */
 function beforeBuild(station: StationId): boolean {
-  return M1_STATIONS.indexOf(station) < M1_STATIONS.indexOf('build');
+  const at = STATION_ORDER.indexOf(station);
+  const build = STATION_ORDER.indexOf('build');
+  if (at === -1 || build === -1) throw new Error(`benchmark: the run stopped at '${station}', which the station order (${STATION_ORDER.join(', ')}) does not place against build`);
+  return at < build;
 }
 
 /**
@@ -363,7 +377,7 @@ function beforeBuild(station: StationId): boolean {
  */
 export function refusedBeforeBuild(at: StationId, transition: StationRefusal, base: BaseRead): string {
   const lines = [
-    `benchmark: the run stopped at ${at} (${transition.reason}), before build, where an item's change is made; every item of the arm shares this base, so the stop says nothing about the item, and the corpus, the bench or the host is broken: ${transition.message}`,
+    `benchmark: the run stopped at ${at} (${transition.reason}), ${beforeBuild(at) ? "before build, where an item's change is made" : 'on the base, which no change made'}; every item of the arm shares this base, so the stop says nothing about the item, and the corpus, the bench or the host is broken: ${transition.message}`,
   ];
   if (transition.reason === 'base-mismatch') {
     for (const m of transition.mismatched) {
