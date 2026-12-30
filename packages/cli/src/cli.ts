@@ -8,10 +8,10 @@
  * setup a first run needs is written by `factory-host init`, not here
  * (D-R36b-07).
  */
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs, parseEnv } from 'node:util';
-import type { ApproveBody, CreateRunBody, DismissBody, ErrorBody, RejectBody, TelemetryExport } from '@olympus-ai/api';
-import { draftLines, isDraftView } from './draft.js';
+import type { ApproveBody, CreateRunBody, DismissBody, DraftView, ErrorBody, RejectBody, TelemetryExport } from '@olympus-ai/api';
+import { draftLines, isDraftView, visible } from './draft.js';
 
 export interface CliIo {
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -65,13 +65,17 @@ export const COMMANDS: readonly Command[] = [
       'acceptance-manifest': { type: 'string', value: '<path>', help: 'the acceptance checks\' manifest, run on the base before build' },
       'approve-cost': { type: 'string', value: '<usd>', help: 'approves the worst-case cost in US dollars, the figure a refused create prints' },
       'draft-spec': { type: 'boolean', help: 'draft the spec on the line from --intent instead of naming it; needs FACTORY_RUBRICS_DIR' },
+      'draft-mockup': { type: 'boolean', help: 'with --draft-spec: the spec drafter also drafts a mockup of the layout, which you read with draft --mockup before approving the spec' },
       'draft-tests': { type: 'boolean', help: 'draft the acceptance tests on the line instead of naming them' },
       'draft-plan': { type: 'boolean', help: 'draft the task graph at plan instead of naming it; the policy must grant planning, and FACTORY_RUBRICS_DIR hold plan.md' },
       intent: { type: 'string', value: '<text>', help: 'what the run is for, the text a drafted spec is written from' },
     },
   },
   { name: 'status', args: '<run id>', summary: 'the run\'s station, tasks, and gates', flags: {} },
-  { name: 'draft', args: '<run id> <station>', summary: 'print a draft\'s files and questions, to read before deciding it; <station> is spec, test-design, or plan', flags: {} },
+  {
+    name: 'draft', args: '<run id> <station>', summary: 'print a draft\'s files and questions, to read before deciding it; <station> is spec, test-design, or plan',
+    flags: { mockup: { type: 'string', value: '<file>', help: 'at spec: write the picture the runtime drew of the draft\'s mockup to this new file; an existing file is never written over' } },
+  },
   {
     name: 'approve', args: '<run id> <station:level>', summary: 'pass a gate the policy holds for a person',
     flags: { draft: { type: 'string', value: '<hash>', help: 'the draft approved, as status and draft name it, at a drafting station' } },
@@ -318,6 +322,28 @@ function cost(text: string | undefined): number | null {
   return value;
 }
 
+/**
+ * Writes the picture the API drew of a draft's mockup to a new file (R75).
+ * The bytes are the API's, never drawn here; the file is created exclusively,
+ * so one that exists is never written over; and nothing of the picture is
+ * printed, only where it went and the hash its caption names.
+ */
+async function writePicture(io: CliIo, mockup: DraftView['mockup'], path: string): Promise<ExitCode> {
+  if (mockup.kind !== 'read') {
+    io.err(mockup.kind === 'none' ? 'this draft holds no mockup, so there is no picture to write' : 'the mockup could not be read as a mockup part, so no picture was drawn; it is printed above as written');
+    return 1;
+  }
+  try {
+    await writeFile(path, mockup.picture, { encoding: 'utf8', flag: 'wx' });
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    io.err(code === 'EEXIST' ? `${visible(path)} exists, and is not written over; name a new file` : `the picture could not be written to ${visible(path)}: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+  io.out(`picture of the mockup written to ${visible(path)}; its caption names mockup.json sha256 ${visible(mockup.sha256)}`);
+  return 0;
+}
+
 async function create(io: CliIo, t: Target, args: string[]): Promise<ExitCode> {
   const { values, positionals } = parseOwn('create', args);
   if (positionals.length > 0) throw new UsageError(`create takes no positional arguments: ${positionals.join(' ')}`);
@@ -327,6 +353,8 @@ async function create(io: CliIo, t: Target, args: string[]): Promise<ExitCode> {
   if (bool(values, 'draft-spec') && spec !== undefined) throw new UsageError('--draft-spec and --spec name the spec twice');
   if (bool(values, 'draft-tests') && tests !== undefined) throw new UsageError('--draft-tests and --tests name the acceptance tests twice');
   if (bool(values, 'draft-plan') && str(values, 'graph') !== undefined) throw new UsageError('--draft-plan and --graph name the task graph twice');
+  // A mockup illustrates a drafted spec; a supplied one has no draft to illustrate (R75).
+  if (bool(values, 'draft-mockup') && !bool(values, 'draft-spec')) throw new UsageError('--draft-mockup asks the spec drafter for a mockup, so it needs --draft-spec');
   const security = str(values, 'security-part');
   const runRequirements = str(values, 'run-requirements');
   const questions = str(values, 'questions');
@@ -350,6 +378,7 @@ async function create(io: CliIo, t: Target, args: string[]): Promise<ExitCode> {
       ...(acceptanceManifest === undefined ? {} : { acceptanceManifest }),
       // Optional on the wire: a spec created without its security part is refused at the spec exit, naming the part (R17).
       ...(Object.keys(parts).length === 0 ? {} : { specParts: parts }),
+      ...(bool(values, 'draft-mockup') ? { mockup: 'draft' as const } : {}),
     },
     approvedCostUsd: cost(str(values, 'approve-cost')),
     ...(intent === undefined ? {} : { intent }),
@@ -821,7 +850,10 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
       }
       case 'draft': {
         // One request; the draft comes from the API, never from the store (I9, R55).
-        const [runId = '', station = ''] = one(parseOwn(command, own).positionals, ['<run id>', '<station>']);
+        const { values: flags, positionals: named } = parseOwn(command, own);
+        const [runId = '', station = ''] = one(named, ['<run id>', '<station>']);
+        const picture = str(flags, 'mockup');
+        if (picture !== undefined && station !== 'spec') throw new UsageError('--mockup writes the picture of a spec draft\'s mockup; name the spec station');
         const res = await call(io, t, 'GET', `${runPath(runId, 'draft')}?${new URLSearchParams({ station }).toString()}`);
         if (res.status < 200 || res.status >= 300) return report(io, res);
         if (!isDraftView(res.body)) {
@@ -829,7 +861,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
           return 1;
         }
         for (const line of draftLines(res.body, COMMAND)) io.out(line);
-        return 0;
+        return picture === undefined ? 0 : await writePicture(io, res.body.mockup, picture);
       }
       case 'approve': {
         const { values: flags, positionals: named } = parseOwn(command, own);

@@ -193,7 +193,24 @@ export interface TransitionInput {
    * person (I5).
    */
   readonly riskClasses?: readonly string[];
+  /**
+   * At the exit from `spec`: whether the run was admitted owing a drafted
+   * mockup (A-R75-02). True raises the exit to `human-required` and names
+   * `MOCKUP_ESCALATION` among its escalations, so a mockup is never approved
+   * by a cell nobody looked through (A-R75-04). Read at that exit alone.
+   * Absent, the run owes none: every run admitted before R75 owes none, and
+   * the line passes what the admission record says.
+   */
+  readonly mockupOwed?: boolean;
   readonly contracts?: StationContractTable;
+}
+
+/** What a `spec` exit owing a mockup names among its escalations: the reason a person decides it (A-R75-04). */
+export const MOCKUP_ESCALATION = 'mockup: the run asked for a drafted mockup, and a person reads it before the spec is approved';
+
+/** The escalation a mockup owed adds at `station`'s exit: one at `spec` where one is owed, none anywhere else (A-R75-04). */
+export function mockupEscalations(station: StationId, owed: boolean): string[] {
+  return station === 'spec' && owed ? [MOCKUP_ESCALATION] : [];
 }
 
 /** What each class requiring a person adds to the `review` exit's escalations: the touched ones, or every one where which are touched was not checked (I5). */
@@ -236,12 +253,14 @@ export function transition(input: TransitionInput): StationTransition {
   const key = approvalKey(input.from, input.level);
   // A class's approval is the `review` exit's, and no other's (A-R73-02, decision 2).
   const classes = input.from === 'review' ? classEscalations(input.riskClasses, input.policy) : [];
-  const approval = effectiveApproval(contract, input.policy, input.level, [...input.protectedPathsTouched, ...input.tamperFindings, ...classes], input.draft);
+  // A mockup the run asked for is the `spec` exit's, and no other's (A-R75-04).
+  const mockup = mockupEscalations(input.from, input.mockupOwed === true);
+  const approval = effectiveApproval(contract, input.policy, input.level, [...input.protectedPathsTouched, ...input.tamperFindings, ...classes, ...mockup], input.draft);
   if (approval === 'blocked') {
     return { ok: false, reason: 'approval-blocked', key, message: `the exit from ${input.from} at L${String(input.level)} is blocked by policy; the run does not advance` };
   }
   if (approval === 'human-required' && !input.grants.some((g) => grantClears(g, key, input.draft?.draft ?? null))) {
-    const escalations = [...input.protectedPathsTouched.map((path) => `protected path touched: ${path}`), ...input.tamperFindings, ...classes];
+    const escalations = [...input.protectedPathsTouched.map((path) => `protected path touched: ${path}`), ...input.tamperFindings, ...classes, ...mockup];
     const why = escalations.length === 0 ? '' : `; escalated by: ${escalations.join('; ')}`;
     return { ok: false, reason: 'approval-required', key, escalations, message: `the exit from ${input.from} at L${String(input.level)} needs a human approval, and none is recorded${why}` };
   }

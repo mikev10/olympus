@@ -664,6 +664,9 @@ export type AdmittedSet =
   | { readonly source: 'supplied'; readonly files: readonly AdmittedArtifact[] }
   | { readonly source: 'drafted' };
 
+/** Whether a drafted spec owes a mockup, as admission recorded it (A-R75-02). */
+export type AdmittedMockup = { readonly source: 'drafted' } | { readonly source: 'none' };
+
 /**
  * The acceptance manifest: the checks of the acceptance tests, beside the
  * rest of the verification manifest (R19). Supplied as a file, drafted with
@@ -916,6 +919,14 @@ export interface AdmissionRecord {
       readonly runRequirements: AdmittedArtifact | null;
       readonly questions: AdmittedArtifact | null;
     };
+    /**
+     * Whether the run owes a drafted mockup beside its drafted spec (A-R75-02):
+     * `drafted` where the person asked for one at admission, `none` where not.
+     * Absent on a record written before R75, and on a run that did not ask,
+     * whose record is then the bytes it was before; either is read as `none`.
+     * A resume reads it from here and never from a caller.
+     */
+    readonly mockup?: AdmittedMockup;
   };
   /** The intent a drafted spec is drafted from, or null for a run admitted with its spec (R19). */
   readonly intent: VaultRef | null;

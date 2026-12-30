@@ -233,7 +233,7 @@ function createBody(value: unknown): CreateRunBody {
   if (!isRecord(artifacts)) throw new HttpError(400, 'bad-request', 'artifacts must be an object');
   // `specParts` and `acceptanceManifest` are optional: a spec admitted without its security part is refused at the
   // `spec` exit, naming the part (R17), and an acceptance manifest sits beside supplied tests or not at all (R19).
-  const { specParts, acceptanceManifest, ...listed } = artifacts;
+  const { specParts, acceptanceManifest, mockup, ...listed } = artifacts;
   exactKeys(listed, ['spec', 'acceptanceTests', 'verificationManifest', 'taskGraph'], 'artifacts.');
   const { spec, acceptanceTests, verificationManifest, taskGraph } = listed;
   const listOrDraft = (v: unknown): v is string[] | 'draft' => v === 'draft' || isStringArray(v);
@@ -241,6 +241,9 @@ function createBody(value: unknown): CreateRunBody {
     throw new HttpError(400, 'bad-request', "artifacts: spec and acceptanceTests are string arrays or 'draft'; verificationManifest and taskGraph are strings");
   }
   if (acceptanceManifest !== undefined && typeof acceptanceManifest !== 'string') throw new HttpError(400, 'bad-request', 'artifacts.acceptanceManifest is a string');
+  // Asked for with a drafted spec alone: a supplied spec has no draft to illustrate (R75).
+  if (mockup !== undefined && mockup !== 'draft') throw new HttpError(400, 'bad-request', "artifacts.mockup is 'draft', or is left out");
+  if (mockup === 'draft' && spec !== 'draft') throw new HttpError(400, 'bad-request', "artifacts.mockup is drafted with a drafted spec; spec is not 'draft'");
   let parts: { security?: string; runRequirements?: string; questions?: string } | undefined;
   if (specParts !== undefined) {
     if (!isRecord(specParts)) throw new HttpError(400, 'bad-request', 'artifacts.specParts must be an object');
@@ -266,6 +269,7 @@ function createBody(value: unknown): CreateRunBody {
       taskGraph,
       ...(typeof acceptanceManifest === 'string' ? { acceptanceManifest } : {}),
       ...(parts === undefined ? {} : { specParts: parts }),
+      ...(mockup === 'draft' ? { mockup } : {}),
     },
     approvedCostUsd,
     ...(bugFix !== undefined ? { intent: bugFix } : typeof intent === 'string' ? { intent } : {}),
@@ -612,7 +616,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     const now = await view(runId);
     const read = await readDraft(components.vault, now.state, drafting);
     if (!read.ok) throw new HttpError(read.reason === 'no-draft' ? 404 : 500, read.reason === 'no-draft' ? 'not-found' : 'internal', read.message);
-    return { runId, station: drafting, draft: read.draft, awaiting: awaitingKey(now.standing, drafting, read.draft), files: read.files, questions: read.questions };
+    return { runId, station: drafting, draft: read.draft, awaiting: awaitingKey(now.standing, drafting, read.draft), files: read.files, questions: read.questions, mockup: read.mockup };
   };
 
   const create = async (body: CreateRunBody): Promise<CreatedRun> => {

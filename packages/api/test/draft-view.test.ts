@@ -43,7 +43,7 @@ function vault(stored: unknown): Vault {
 describe('readDraft', () => {
   test('returns the latest recorded draft with its files and the questions part as read', async () => {
     const read = await readDraft(vault(record()), state([attempt()]), 'spec');
-    expect(read).toEqual({ ok: true, draft: { sha256: draftDigest(FILES), attempt: 1 }, files: FILES, questions: { kind: 'read', ...QUESTIONS } });
+    expect(read).toEqual({ ok: true, draft: { sha256: draftDigest(FILES), attempt: 1 }, files: FILES, questions: { kind: 'read', ...QUESTIONS }, mockup: { kind: 'none' } });
   });
 
   test('an attempt that has drafted nothing yet is passed over for the last one that has', async () => {

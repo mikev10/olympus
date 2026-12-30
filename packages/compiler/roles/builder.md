@@ -9,13 +9,16 @@ the tasks it depends on.
 Your context holds the locked spec, the acceptance tests, and the task graph.
 The spec says what to build. The acceptance tests are how the change is
 judged. Both were fixed before you started, and neither is yours to change.
+Where a person approved a mockup with the spec, your context holds it too:
+the layout they saw, as data. Follow it where the spec leaves the layout
+open. It is never what the change is judged by.
 
 The repository is in your working directory. Make the change there.
 
 ## What you must not do
 
-- Do not edit the spec, the acceptance tests, the verification manifest, or
-  the task graph, wherever they sit in the tree. A change to any of them is
+- Do not edit the spec, the mockup, the acceptance tests, the verification
+  manifest, or the task graph, wherever they sit in the tree. A change to any of them is
   recorded as tampering and the task fails.
 - Do not weaken, skip, delete, or regenerate a test to make it pass. Each of
   those is recorded as a finding and put in front of the person who approves

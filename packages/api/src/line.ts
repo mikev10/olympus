@@ -188,6 +188,12 @@ export interface LineArtifacts {
     readonly defect?: AdmittedArtifact | null;
     readonly reproduction?: AdmittedArtifact | null;
   };
+  /**
+   * The drafted mockup, locked at `spec` with the spec once approved; absent or
+   * null where the run owes none or it is not yet locked (R75). Not a spec part:
+   * a `locked-spec` grant does not read it, and only the builder is given it.
+   */
+  readonly mockup?: AdmittedArtifact | null;
 }
 
 export interface LineContext {
@@ -346,6 +352,8 @@ export async function runLine(ctx: LineContext, changed: readonly TamperedPath[]
           panelsMissing,
           // A touched class that requires a person raises the `review` exit, naming the class (R73).
           riskClasses: depth?.approvalClasses ?? [],
+          // A mockup the run asked for holds the `spec` exit for a person (A-R75-04).
+          mockupOwed: ctx.drafting.mockup,
           ...(floor === undefined ? {} : { draft: floor }),
         });
         if (floor !== undefined && isDraftStation(step.from)) await recordFloor(ctx, step.from, floor);
@@ -1409,10 +1417,12 @@ export function joinParts(parts: ReadonlyArray<{ grant: ContextGrant; text: stri
 
 /** Every artifact the run was admitted with. Each is locked by its station, and none may appear in a task's diff. */
 function admittedArtifacts(ctx: LineContext): AdmittedArtifact[] {
-  const { acceptanceTests, acceptanceManifest, observationPlan, verificationManifest, taskGraph } = ctx.artifacts;
+  const { acceptanceTests, acceptanceManifest, observationPlan, verificationManifest, taskGraph, mockup = null } = ctx.artifacts;
   return [
     ...specArtifacts(ctx), ...acceptanceTests, ...(acceptanceManifest === null ? [] : [acceptanceManifest]),
     ...(observationPlan === null ? [] : [observationPlan]), verificationManifest, ...(taskGraph === null ? [] : [taskGraph]),
+    // Locked like the spec, so a change to it in the base or a builder's diff that writes it is a tamper (R75).
+    ...(mockup === null ? [] : [mockup]),
   ];
 }
 
@@ -1758,7 +1768,10 @@ async function build(ctx: LineContext, task: Task): Promise<StationRefusal | und
 
   const spec = await readText(ctx, specArtifacts(ctx));
   const tests = await readText(ctx, ctx.artifacts.acceptanceTests);
-  const drifted = [...spec.tampered, ...tests.tampered];
+  // The approved mockup, read as the locked spec is, so the bytes handed over are the bytes hashed (R75).
+  const lockedMockup = ctx.artifacts.mockup ?? null;
+  const mockup = lockedMockup === null ? null : await readText(ctx, [lockedMockup]);
+  const drifted = [...spec.tampered, ...tests.tampered, ...(mockup?.tampered ?? [])];
   // Read before the iteration is spent: context that changed under the check costs no budget.
   if (drifted.length > 0) return recordTamper(ctx, 'build', task, drifted, { phase: 'context' }, null);
 
@@ -1792,6 +1805,8 @@ async function build(ctx: LineContext, task: Task): Promise<StationRefusal | und
     'locked-spec': spec.text,
     'acceptance-tests': tests.text,
     'task-graph': taskGraphGrant(graphOf(ctx), task),
+    // Offered only where a mockup was approved and locked; a run with none offers nothing, and the context is as before (R75).
+    ...(mockup === null ? {} : { mockup: mockup.text }),
   };
   // The checks a failed gate named, by id and cause, in the suffix and never the prefix or the role; never their output (I7, R37).
   const suffix = gatedBefore ? await gateRetry(ctx, task) : undefined;

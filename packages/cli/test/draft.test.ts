@@ -15,6 +15,7 @@ const VIEW = {
   runId: 'run-1', station: 'spec', draft: { sha256: 'abc123', attempt: 2 }, awaiting: 'spec:1',
   files: [{ path: '.drafts/run-1/spec.md', sha256: 'f1', base64: b64('# spec\n\nSay hello.\n') }],
   questions: { kind: 'read', assumptions: [{ point: 'the greeting', chose: 'hello' }], openQuestions: ['which file?'] },
+  mockup: { kind: 'none' },
 } as unknown as DraftView;
 
 interface Asked { url: string; method: string | undefined }

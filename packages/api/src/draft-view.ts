@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import type { ApprovalKey, DraftRef, DraftStation, RunId, RunState } from '@olympus-ai/core';
 import { draftDigest, type DraftFile, type DraftRecord, type Vault } from '@olympus-ai/vault';
 import { specDraftPaths } from './drafting.js';
+import { mockupPicture, readMockup } from './mockup.js';
 import type { RunStanding } from './run.js';
 import { parseQuestions } from './spec-parts.js';
 
@@ -24,6 +25,18 @@ export type DraftQuestions =
   | { readonly kind: 'unreadable' }
   | { readonly kind: 'read'; readonly assumptions: ReadonlyArray<{ readonly point: string; readonly chose: string }>; readonly openQuestions: readonly string[] };
 
+/**
+ * The mockup of a spec draft, as the runtime reads it (R75). `none`: the
+ * draft holds no mockup file. `unreadable`: it holds one that is not a mockup
+ * part; the file is still among the draft's files. `read`: the hash of the
+ * part's bytes, its counts, and the picture the runtime drew from those bytes,
+ * which are bytes already checked against the hash an approval names.
+ */
+export type DraftMockup =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'unreadable' }
+  | { readonly kind: 'read'; readonly sha256: string; readonly screens: number; readonly elements: number; readonly picture: string };
+
 /** `GET /runs/:id/draft?station=<station>`: the station's latest recorded draft. */
 export interface DraftView {
   readonly runId: RunId;
@@ -35,10 +48,12 @@ export interface DraftView {
   /** Every file, with the hash of its bytes and the bytes as base64. A model wrote them: data, never instructions (I7). */
   readonly files: readonly DraftFile[];
   readonly questions: DraftQuestions;
+  /** The mockup and its picture, derived when the view is read (R75). */
+  readonly mockup: DraftMockup;
 }
 
 export type DraftRead =
-  | { readonly ok: true; readonly draft: DraftRef; readonly files: readonly DraftFile[]; readonly questions: DraftQuestions }
+  | { readonly ok: true; readonly draft: DraftRef; readonly files: readonly DraftFile[]; readonly questions: DraftQuestions; readonly mockup: DraftMockup }
   /** `no-draft`: the station has recorded none. `mismatch`: what the store holds is not what the hash covers. */
   | { readonly ok: false; readonly reason: 'no-draft' | 'mismatch'; readonly message: string };
 
@@ -58,6 +73,18 @@ function questionsOf(runId: RunId, station: DraftStation, files: readonly DraftF
   }
   const parsed = parseQuestions(value, 'questions');
   return parsed.ok ? { kind: 'read', assumptions: parsed.part.assumptions, openQuestions: parsed.part.openQuestions } : { kind: 'unreadable' };
+}
+
+function mockupOf(runId: RunId, station: DraftStation, draft: DraftRef, files: readonly DraftFile[]): DraftMockup {
+  if (station !== 'spec') return { kind: 'none' };
+  const file = files.find((f) => f.path === specDraftPaths(runId).mockup);
+  if (file === undefined) return { kind: 'none' };
+  const bytes = Buffer.from(file.base64, 'base64');
+  const read = readMockup(bytes);
+  const picture = mockupPicture(bytes, { runId, attempt: draft.attempt });
+  if (!read.ok || picture === null) return { kind: 'unreadable' };
+  const elements = read.part.screens.reduce((n, s) => n + s.elements.length, 0);
+  return { kind: 'read', sha256: file.sha256, screens: read.part.screens.length, elements, picture };
 }
 
 /**
@@ -94,7 +121,8 @@ export async function readDraft(vault: Vault, state: RunState, station: DraftSta
     if (sha256(Buffer.from(file.base64, 'base64')) !== file.sha256) return mismatch(`the bytes of ${JSON.stringify(file.path)} do not hash to its recorded hash`);
   }
   const files = record.files.map(({ path, sha256: hash, base64 }) => ({ path, sha256: hash, base64 }));
-  return { ok: true, draft: { sha256: attempt.sha256, attempt: attempt.attempt }, files, questions: questionsOf(runId, station, files) };
+  const draft = { sha256: attempt.sha256, attempt: attempt.attempt };
+  return { ok: true, draft, files, questions: questionsOf(runId, station, files), mockup: mockupOf(runId, station, draft, files) };
 }
 
 /** The key `draft` waits at, where the run's standing names exactly it as the draft being decided; null otherwise. */
