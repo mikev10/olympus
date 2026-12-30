@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CliResult, RunCliOptions } from '../../review-runner/codex.ts';
-import { claudeArgv, claudeEnv } from '../claude-cli.ts';
+import { claudeArgv, claudeEnv, parseClaudeStream } from '../claude-cli.ts';
 import { methodSha256, parseMethod } from '../method.ts';
 import { buildSample, listPopulation, sampleJson } from '../population.ts';
 import { prepare, RUNS_DIR, send, type SenderDeps } from '../sender.ts';
@@ -265,5 +265,16 @@ describe('what a run writes', () => {
     const method = readFileSync(join(root, 'docs/proof/r99/method.md'), 'utf8');
     expect(manifest().methodSha256).toBe(methodSha256(method));
     expect(prepare({ pair, run: 2, dryRun: false }, deps()).entry.payloadSha256).toBe(manifest().payloadSha256);
+  });
+});
+
+describe('the stream reader', () => {
+  it('names a fault for a second model anywhere in the run, though the reply names the one asked for', () => {
+    const lines = streamOf().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
+    const result = lines[lines.length - 1];
+    if (result === undefined) throw new Error('the stream has a result');
+    result.modelUsage = { [MODEL]: {}, 'claude-side': {} };
+    const run = parseClaudeStream(lines.map((line) => JSON.stringify(line)).join('\n'), MODEL);
+    expect(run.faults).toContain(`the run names a model other than ${MODEL} (claude-side)`);
   });
 });
