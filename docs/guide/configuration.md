@@ -35,6 +35,7 @@ every problem in one list.
 | `FACTORY_CODEX_SEATS` | no | no | The seats the Codex driver fills, comma-separated. Both or neither with its key. |
 | `FACTORY_CODEX_KEY` | no | yes | The OpenAI key the Codex relay is given. It needs permission to write responses and no other. |
 | `FACTORY_CHECKS_TOKEN` | no | yes | Reads check runs, for runs with an observation window. Unset, such a run is refused when its window closes, and a run that drafts its observation plan is refused at admission: a drafted plan may name only checks reported on the run's base commit. |
+| `FACTORY_HISTORY_ANCHOR` | no | no | A file outside the store, the trees and the repository, which you make, empty. The nightly integrity check appends one line to it each night, naming that night's record, and takes the next night's baseline from it. Unset, the baseline rests on the store alone. See [The history anchor](#the-history-anchor). |
 | `FACTORY_WEBHOOK_*` | no | yes | Each webhook subscription's secret, by the full name the policy gives it. Unset, that subscription verifies no delivery. |
 
 For GitHub, use a fine-grained token restricted to `FACTORY_GIT_REPOSITORY` with
@@ -72,6 +73,69 @@ workflow files: a token that holds it can rewrite the repository's CI.
 These answers were measured against GitHub with repository rulesets, on a
 repository owned by a user account; `docs/proof/r42/github-answers.md` holds
 each one and lists what was not measured.
+
+### The history anchor
+
+The nightly integrity check re-hashes every object the store holds and
+compares it with what the last night hashed. Without an anchor, which record
+was the last night's is read from the store itself, together with the firing
+that names it. The check then finds a partly rewritten store, and not a wholly
+rewritten one: a party who can write every file in the store can replace a
+run, the record that hashed it and the firing that names that record, and the
+next night finds nothing.
+
+`FACTORY_HISTORY_ANCHOR` names a file outside the store that holds one line
+per night: the schedule, the date, the SHA-256 of that night's integrity
+record, the record of the line before it, and the runtime's clock. Where it is
+set, the check reads the file before it compares anything and takes its
+baseline from the record the last line names, never from the store's own
+word. A store that no longer holds that record, rewritten or rolled back to an
+older copy, is refused as `anchor-mismatch`. A file that is gone, holds a line
+that is not an entry, or whose chain of records is broken, is refused as
+`anchor-unreadable`, and nothing is compared or appended. A record in the
+store that the file never took, because an append failed or the host stopped
+between the two, is named `anchor-behind`. That holds for an empty file too:
+a record written under an anchor that the file does not name is no baseline,
+and one from before you set an anchor still is. A night that could not read
+the store adds no line, since its record may leave something out; the next
+night names its date `anchor-behind` and compares against the last line's
+record. Each night's record says which of
+these its baseline rested on, under `integrity.anchor`, and `GET /nightly`
+returns it.
+
+The file is as far out of reach as you put it: on a volume the runtime's user
+can append to and not rewrite, or under an append-only attribute
+(`chattr +a` on Linux): the runtime opens it to append only. A party who
+holds the host and whatever protects the file can rewrite both. The runtime
+never creates, truncates, rewrites or removes the file: make it yourself,
+empty, before the host starts. The host refuses to start where the file does
+not exist, or is not a file, or where it is inside the store, the trees or
+the repository, or holds one of them, whether by the path you give or by the
+file that path resolves to. It opens the file the path resolved to at
+start-up, so a link changed later does not move it, and no sandbox can mount
+it or a directory that holds it.
+An anchor belongs to one store: give each store its own file.
+
+The anchor covers the store's history. A dependency audit's report is still
+trusted as the pinned audit image's process printed it.
+
+**Checking a store against its anchor by hand.** On a host that may no longer
+be yours, the check that counts is the one you make yourself. It needs
+`sha256sum` and a JSON reader, and nothing of the runtime:
+
+1. Take the anchor's last line. Its `record` names a file,
+   `nightly/<record>.json`, under the store.
+2. Hash that file: `sha256sum` prints its name, `<record>`.
+3. For each path and value under `integrity.hashes` in that file, hash the
+   file at that path under the store; it prints the value listed. A path
+   under `intake/counts/<hour>/` whose hour is the hour of the record's
+   `startedAt`, or later, is left out: that count was still open.
+4. Where the line's `previous` is not null, `nightly/<previous>.json` is
+   among those paths with `<previous>` as its value, unless the record's
+   `findings` report it `missing`, which is the record saying the store did
+   not hold it.
+
+A path that fails a step is the one that changed since that night.
 
 The command line needs only the API's address and token: `--url` and
 `--token`, `FACTORY_API_URL` and `FACTORY_API_TOKEN`, or `--env-file`

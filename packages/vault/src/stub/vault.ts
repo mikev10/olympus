@@ -6,7 +6,7 @@
  * says so. The store is a Map that dies with the process. P1 replaces this
  * file.
  */
-import { findingKeyOf, findingOutcomeProblem, harnessImageProblem, learningProblem, nightlyAsRead, nightlyReviewImageProblem, proposalDismissalProblem, repoInstructionsProblem, reviewFindingsProblem, reviewPanelProblem, seatBeforeR9 } from '../local/vault.js';
+import { findingKeyOf, findingOutcomeProblem, bundleAttemptProblem, harnessImageProblem, learningProblem, nightlyAsRead, nightlyReviewImageProblem, proposalDismissalProblem, repoInstructionsProblem, reviewFindingsProblem, reviewPanelProblem, seatBeforeR9 } from '../local/vault.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -129,8 +129,8 @@ export class StubVault implements Vault {
   }
 
   writeEvidence(b: EvidenceBundle): Promise<VaultRef> {
-    // As the filesystem Vault refuses it: a bundle names the image its build call ran in (A-R53-01).
-    const image = harnessImageProblem((b as { harnessImage?: unknown }).harnessImage);
+    // As the filesystem Vault refuses it: a bundle names the image its build call ran in and the attempt it verifies (A-R53-01, A-R49-03).
+    const image = harnessImageProblem((b as { harnessImage?: unknown }).harnessImage) ?? bundleAttemptProblem((b as { attempt?: unknown }).attempt);
     if (image !== undefined) return Promise.reject(new Error(`StubVault: refusing an evidence bundle: ${image}`));
     const ref = this.store(b.runId, 'evidence', b);
     // Every write is listed, a repeat of the same bytes included: each is an attempt (R41 review, gemini-2).

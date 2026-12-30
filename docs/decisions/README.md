@@ -192,7 +192,7 @@ Units, in the decomposition's order:
 <!-- R47 -->
 - [R48.md](R48.md): A-R48-01: what R48 builds, and what proves it done
 <!-- R48 -->
-- [R49.md](R49.md): A-R49-01: what R49 builds, and what proves it done
+- [R49.md](R49.md): A-R49-01: what R49 builds, and what proves it done<br>Unit: boundary, assumptions, and where it stops<br>A-R49-04: what an unreadable store and an empty anchor may vouch for
 <!-- R49 -->
 - [R50.md](R50.md): A-R50-01: what R50 builds, and what proves it done
 <!-- R50 -->
