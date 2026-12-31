@@ -162,7 +162,7 @@ node scripts/unit-status.ts
 | <!-- R47 --> | | | | |
 | R48 | Code-scanning alerts as a bug-fix intake source | M3 | R16, R22 | **open** |
 | <!-- R48 --> | | | | |
-| R49 | The store authenticates its own history | M3 | R13a, R41 | **open** |
+| R49 | The store authenticates its own history | M3 | R13a, R41 | done |
 | <!-- R49 --> | | | | |
 | R50 | A runner the change cannot reach | M3 | R15, R29 | done |
 | <!-- R50 --> | | | | |
@@ -342,3 +342,5 @@ node scripts/unit-status.ts
 | <!-- R137 --> | | | | |
 | R138 | A carried spec is refused where its new base derives no fact the earlier base derived | M3 | R74 | **open** |
 | <!-- R138 --> | | | | |
+| R139 | A run carries on only from what the runtime wrote | M3 | R41, R49 | **open** |
+| <!-- R139 --> | | | | |

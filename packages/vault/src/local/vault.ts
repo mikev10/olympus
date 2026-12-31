@@ -1376,9 +1376,9 @@ export class LocalVault implements Vault {
     return tampered.length === 0 ? { ok: true } : { ok: false, tampered };
   }
 
-  /** A bundle names the image its build call ran in, or it is not stored (A-R53-01). */
+  /** A bundle names the image its build call ran in and the attempt it verifies, or it is not stored (A-R53-01, A-R49-03). */
   writeEvidence(b: EvidenceBundle): Promise<VaultRef> {
-    const image = harnessImageProblem((b as { harnessImage?: unknown }).harnessImage);
+    const image = harnessImageProblem((b as { harnessImage?: unknown }).harnessImage) ?? bundleAttemptProblem((b as { attempt?: unknown }).attempt);
     if (image !== undefined) return Promise.reject(new Error(`LocalVault: refusing an evidence bundle for task ${String(b.taskId)}: ${image}`));
     // Placed as a decision is, so a run's bundles are listed in the order they were written (A-R41-01).
     return this.#storeInOrder(b.runId, 'evidence', b);
@@ -1919,7 +1919,7 @@ export class LocalVault implements Vault {
       if (!isRecord(record) || record.collectedBy !== 'runtime') throw new Error(`LocalVault: ${join(dir, name)} is not a nightly record`);
       // The hash is the name's, not recomputed: a drifted record is the re-hash's to find, not this reader's to hide.
       // A record stored before R13b has no review, one before R8a no observation, and one before R11 no learning; each is read as none.
-      // A review stored before R137 names no image, and is read as not recorded (R137).
+      // A review stored before R137 names no image, and an integrity record stored before R49 no anchor: each reads as what it had.
       out.push({ record: nightlyAsRead(record), sha256: hash });
     }
     return out.sort((a, b) => a.record.date.localeCompare(b.record.date) || a.record.schedule.localeCompare(b.record.schedule) || a.sha256.localeCompare(b.sha256));
@@ -2196,6 +2196,17 @@ export function harnessImageProblem(value: unknown): string | undefined {
 }
 
 /**
+ * Why `value` is not the attempt a bundle can be written with, or undefined
+ * (A-R49-03): the task's `starts` count, a whole number from 1. `not-recorded`
+ * is only ever read, for a bundle stored before R49, so writing it is refused.
+ */
+export function bundleAttemptProblem(value: unknown): string | undefined {
+  if (value === 'not-recorded') return "its attempt is 'not-recorded', which is how a bundle from before R49 is read and is never written (A-R49-03)";
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) return 'it names no attempt, the starts count of the build call it verifies (A-R49-03)';
+  return undefined;
+}
+
+/**
  * Why a nightly record's review cannot be written for the image it names, or
  * undefined (R137). A review names the image its seat's sandbox was started
  * from, or null where no call was made. One that read a call's cost or its
@@ -2218,13 +2229,15 @@ export function nightlyReviewImageProblem(review: unknown): string | undefined {
 
 /**
  * A nightly record as read: a part a record from before its unit lacks is
- * none, and a review from before R137 names its image `not-recorded`. The
+ * none, a review from before R137 names its image `not-recorded`, and an
+ * integrity record from before R49 rests on the store alone, `not-named`. The
  * stored bytes, and so the record's name, are not touched.
  */
 export function nightlyAsRead(record: Record<string, unknown>): NightlyRecord {
   const read: Record<string, unknown> = { review: null, observation: null, learning: null, ...record };
   const review = read.review;
   if (isRecord(review) && !Object.hasOwn(review, 'harnessImage')) read.review = { ...review, harnessImage: 'not-recorded' };
+  if (isRecord(read.integrity)) read.integrity = { anchor: 'not-named', ...read.integrity };
   return read as unknown as NightlyRecord;
 }
 

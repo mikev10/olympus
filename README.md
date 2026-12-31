@@ -71,7 +71,7 @@ walks through each one, with what it costs and what to check first.
 |---|---|
 | [Getting started](docs/guide/getting-started.md) | Supported hosts, the install, and a first run from `init` to a merged pull request |
 | [Running and following runs](docs/guide/runs.md) | Every command, where runs spend their time, and what a run reads from your repository |
-| [Configuration](docs/guide/configuration.md) | The host's variables, the GitHub token, and the policy, roles, tiers, and budgets |
+| [Configuration](docs/guide/configuration.md) | The host's variables, the GitHub token, the history anchor (`FACTORY_HISTORY_ANCHOR`) the nightly integrity check takes its baseline from, and the policy, roles, tiers, and budgets |
 | [Security checks](docs/guide/security-checks.md) | The secret scan and static analysis every run pins, and what they do not show |
 | [Readiness](docs/guide/readiness.md) | The autonomy level a repository supports, and what holds it there |
 | [Viewing a change before you approve it](docs/guide/previews.md) | A view at a gate, and hosted previews |

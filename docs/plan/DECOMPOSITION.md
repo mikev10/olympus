@@ -737,6 +737,7 @@ order between them is settled before any of them is picked up.
 | R136 | A verdict the code under test cannot write ([#216](https://github.com/mikev10/olympus/issues/216), [#413](https://github.com/mikev10/olympus/issues/413)) | M3 | R50, R76 | — |
 | R137 | A nightly review seat's record names the image it ran in ([#218](https://github.com/mikev10/olympus/issues/218)) | M2 | R13b, R53 | — |
 | R138 | A carried spec is refused where its new base derives no fact the earlier base derived ([#551](https://github.com/mikev10/olympus/issues/551)) (opens with a contract amendment) | M3 | R74 | — |
+| R139 | A run carries on only from what the runtime wrote | M3 | R41, R49 | — |
 
 ### R1 — Readiness
 
@@ -5455,6 +5456,11 @@ R136 (a verdict the code under test cannot write) is an M3 unit after R50
 and R76, and does not start before an amendment gives it a spec. Its bug,
 #216, is in the published package, and each publish's release notes name it
 until the unit merges; added on 2026-12-27 (D-A-BL-42).
+R139 (a run carries on only from what the runtime wrote) is an M3 unit after
+R49, and does not start before an amendment gives it a spec. It guards against
+a process on the host that can write the store's files, and no agent can: the
+store is mounted into no sandbox. It holds no publish; added on 2026-12-30
+(D-A-BL-45).
 
 Two open bugs whose units come after the publish are named in each
 publish's release notes with them, until their units merge: #484 (R131)
@@ -9111,6 +9117,87 @@ without the field reading as `not-recorded`, and a write of `not-recorded` or
 of a tag refused; R53's and R13b's entries pass unloosened; every package
 change has a changeset; `pnpm typecheck`, `pnpm lint`, `pnpm test` and
 `pnpm conformance` pass; and #218 is closed by the unit's pull request.
+
+### R139 — A run carries on only from what the runtime wrote
+
+No issue: a finding joins a unit ("Issues: what stays open", rule 4). It
+comes from R49's external review, codex-4.
+
+R49 has an evidence bundle name the attempt that wrote it, and a resume
+adopts a bundle only for the attempt run state is on. That stops an honest
+replay from taking an older attempt's bundle. It does not say who wrote the
+bundle: both numbers are in the store. R49's anchor is outside the store, and
+it holds one hash a night, so it finds a rewrite the next night at the
+earliest and never while a run is going on.
+
+The review named the bundle. The code shows the same of what the bundle is
+compared with. Run with the Vault as `v2` has it at c924e752, in a store made
+for it:
+
+| What was changed in the store's files | What the Vault answered |
+|---|---|
+| The latest run state, in place: a task from `failed` to `passed`, and a grant added that nobody gave | Read back as the run's state |
+| A stored bundle's bytes, under the name of the old hash | The new bytes, under the old reference |
+| A new bundle, named by its own hash | Listed with the run's evidence |
+
+So a party who can write the store's files can carry a run past a check or an
+approval without forging a bundle at all, and a unit that authenticated the
+bundle alone would leave that open.
+
+**Who this is about.** A process on the host that can write the store's
+directory. It is not an agent: the store is mounted into no sandbox, at any
+level (I1), and this unit changes nothing there.
+
+What the unit delivers:
+
+- **Run state, a bundle, and every record a transition or a merge is decided
+  from, are checked against something the store's writer cannot also write,**
+  before the run acts on them. The spec lists the records by reading what each
+  decision reads.
+- **A record that fails the check stops the run,** with the record named, and
+  is recorded as a refusal. It is never skipped, and the run never falls back
+  to an older record (I5).
+- **A record read by its hash holds the bytes of that hash.** `read` checks
+  this today for `admission` and `base-run` alone. This half needs nothing
+  outside the store. It finds damage and a careless edit, and it does not find
+  a forger, who names a new file by its true hash.
+- **A host that names nothing outside the store runs as it does today, and its
+  records say so,** as a host with no anchor does under R49.
+- **The guide says what is and is not covered,** beside the history anchor.
+
+**What the spec settles, and does not take as given:**
+
+- **What stands outside the store.** R49's anchor written at each commit, a
+  signature by a key, and a log on another machine are the three to weigh. A
+  file or a key the runtime's own user holds is one that anything running as
+  that user holds too (R49, "Out of scope"), so the spec says for each what
+  separates the runtime from the party it guards against. If nothing on one
+  host does, the unit says so and names the arrangement that does.
+- **A stop between the record and its entry outside.** An honest crash there
+  must resume, and must not read the same as a forgery, or the operator learns
+  to wave refusals through.
+- **What it costs a run,** since it is asked at each commit and not nightly.
+- **Whether L3 waits on it.** R49 left the same question open for the rates.
+
+**Out of scope:** R49's nightly check and its anchor's format, unless the spec
+reuses it by an amendment; a party who controls the runtime's own process;
+repairing a store; a verdict forged inside the sandbox, which is R136's; that
+an audit's report is trusted as its pinned image printed it.
+
+**Depends on:** R41, whose order says which bundle a resume may take, and R49.
+
+**It does not start before an amendment gives it a spec,** read against the
+code at that time. The spec names its gate paths and its contract amendments.
+
+**Why M3:** it guards against the host and not against the builder, as R49
+does.
+
+**Done when:** each of the three changes in the table above, made between two
+steps of a run, stops that run with the record named, and the test that shows
+it fails when the check is removed; a run stopped at each point between a
+record and its entry outside resumes; a host with nothing named runs, and its
+records say so; the limits left are in the guide; and `pnpm typecheck`,
+`pnpm lint`, `pnpm test` and `pnpm conformance` pass.
 
 ### The backlog after R118's reviews: a hold that does not know which session took it
 

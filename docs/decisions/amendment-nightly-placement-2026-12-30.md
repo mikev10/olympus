@@ -193,3 +193,12 @@ the unit is R138.
   different places, and this one changes `docs/plan/STATUS.md`. Whichever
   merges later needs `v2` merged in and `node scripts/unit-status.ts
   write` run again.
+- **Merged with `v2` on 2026-12-31.** `v2` at feeaa699 had gained R139
+  and D-A-BL-45 (#557), which leave R138 and D-A-BL-44 to this amendment,
+  and R49's merge (#545). The two touched the same lines of the unit
+  table, `docs/plan/STATUS.md` and the decisions index, where each adds a
+  row after R137's. Both rows are kept, R138 first, and
+  `node scripts/unit-status.ts write` was run again. Nothing this
+  amendment says changed: R74 has not merged, and neither #557 nor R49
+  names a carried spec. R49's record names the hold once, to say its
+  reviews' findings on it were #540's, which is closed.

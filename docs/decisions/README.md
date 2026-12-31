@@ -192,7 +192,7 @@ Units, in the decomposition's order:
 <!-- R47 -->
 - [R48.md](R48.md): A-R48-01: what R48 builds, and what proves it done
 <!-- R48 -->
-- [R49.md](R49.md): A-R49-01: what R49 builds, and what proves it done
+- [R49.md](R49.md): A-R49-01: what R49 builds, and what proves it done<br>Unit: boundary, assumptions, and where it stops<br>A-R49-04: what an unreadable store and an empty anchor may vouch for
 <!-- R49 -->
 - [R50.md](R50.md): A-R50-01: what R50 builds, and what proves it done
 <!-- R50 -->
@@ -352,6 +352,7 @@ Units, in the decomposition's order:
 - [R137.md](R137.md): D-R137-01: what R137 builds, and what proves it done<br>D-R137-02: the choices the entry left open<br>D-R137-03: what was shown failing, and the preflight<br>D-R137-04: what the external reviews changed
 <!-- R137 -->
 <!-- R138 -->
+<!-- R139 -->
 <!-- end of units -->
 
 Every other record:
@@ -370,6 +371,7 @@ Every other record:
 - [amendment-backlog-after-r84.md](amendment-backlog-after-r84.md): Amendment: the backlog after R84
 - [amendment-backlog-after-r85.md](amendment-backlog-after-r85.md): Amendment: the backlog after R85
 - [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md): Amendment: the base before build, and bug-fix intake
+- [amendment-bundle-provenance.md](amendment-bundle-provenance.md): Amendment: who wrote what a run carries on from
 - [amendment-ci.md](amendment-ci.md): Amendment: CI gets a credential, and the order the gate needs
 - [amendment-config-files-and-cost.md](amendment-config-files-and-cost.md): Amendment: files an agent obeys, and what parallel work and a migration cost
 - [amendment-daily-use-order.md](amendment-daily-use-order.md): Amendment: the order to daily use
