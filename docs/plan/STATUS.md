@@ -266,7 +266,7 @@ node scripts/unit-status.ts
 | <!-- R99 --> | | | | |
 | R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded | M2 | P13, R6 | **open** |
 | <!-- R100 --> | | | | |
-| R101 | The policy names the family that reviews | M2 | R9, R14 | **open** |
+| R101 | The policy names the family that reviews | M2 | R9, R14, R31, R73 | **open** |
 | <!-- R101 --> | | | | |
 | R102 | Driver: a Google model | M2 | P5, P10, P12, P13, R23 | **open** |
 | <!-- R102 --> | | | | |

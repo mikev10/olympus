@@ -699,7 +699,7 @@ order between them is settled before any of them is picked up.
 | R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | — |
 | R99 | What a second model family adds to review is measured against a same-family reviewer ([#387](https://github.com/mikev10/olympus/issues/387)) | M2 | — | `docs/plan/R99-review-families.md` |
 | R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P13, R6 | — |
-| R101 | The policy names the family that reviews ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | R9, R14 | — |
+| R101 | The policy names the family that reviews ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | R9, R14, R31, R73 | `docs/plan/R101-reviewing-family.md` |
 | R102 | Driver: a Google model ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P5, P10, P12, P13, R23 | — |
 | R103 | Admission bounds how many artifacts a request names and how many bytes it reads ([#395](https://github.com/mikev10/olympus/issues/395)) | M2 | R97 | — |
 | R104 | An error while admission reads the base is a refusal that leaves nothing behind ([#400](https://github.com/mikev10/olympus/issues/400)) | M2 | R67 | — |
@@ -6447,6 +6447,27 @@ costs more.
 
 ### R101 — The policy names the family that reviews
 
+**Spec:** `docs/plan/R101-reviewing-family.md` (A-R101-01, drafted on 2026-12-31),
+which holds what the code holds, what was run, the deliverables, the
+contract amendments, the tests that prove them, the out-of-scope list and
+the done-when. Read against the code as it stood on that date, the spec
+starts from what R31 built after this entry was written: a policy that
+names a review panel already names a family for each of its seats, held
+at admission and where each seat runs. What is left is a policy with one
+reviewer, which is what the shipped policy is, and the security seat under
+any policy. The spec adds one list, `reviewFamilies`, of the families that
+may fill a seat at `review`. It only refuses: a run whose reviewer would
+be of another family is refused at `create` and at `resume`, a seat that
+resolves or reports another family where it runs is refused there, and a
+panel that names a family outside the list is refused when the policy
+loads. It selects no driver and changes no grade and nothing L3 refuses.
+The refusal where a seat runs is a second contract file, which the spec
+names, and the spec adds R31 and R73 to this unit's dependencies. Four
+choices are the maintainer's, and the spec lists them with a
+recommendation each: which seats at `review` the list binds, whether the
+nightly reviewers are bound, how the shipped policy and `init` state the
+field, and the gate paths.
+
 Owns the third part of [#389](https://github.com/mikev10/olympus/issues/389)
 (D-A-BL-21). Which driver fills a seat is set in the host's environment,
 and the reviewer's family follows from the driver. The policy, where an
@@ -6470,8 +6491,10 @@ What the unit delivers:
 naming a model or a driver in the policy; a warning below L3 for a
 same-family review, which waits on R99's result.
 
-**Depends on:** R9, R14. It changes the policy contract; that change is in
-this unit's scope.
+**Depends on:** R9, R14, R31, R73. It changes the policy contract, and the
+station's refusal type for a seat refused where it runs
+(`packages/core/src/policy/types.ts`, `packages/core/src/station/types.ts`);
+both changes are in this unit's scope (A-R101-01).
 
 **Why M2, and after the publish:** the grade a run records already says
 what family reviewed. This puts the choice where it can be read first.
