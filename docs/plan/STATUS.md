@@ -340,3 +340,5 @@ node scripts/unit-status.ts
 | <!-- R136 --> | | | | |
 | R137 | A nightly review seat's record names the image it ran in | M2 | R13b, R53 | done |
 | <!-- R137 --> | | | | |
+| R139 | A run carries on only from what the runtime wrote | M3 | R41, R49 | **open** |
+| <!-- R139 --> | | | | |
