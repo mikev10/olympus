@@ -361,3 +361,15 @@ describe('GET /outcomes', () => {
     expect((await call('GET', '/outcomes?from=2026-10-11T00:00:00Z&to=2026-10-12T00:00:00%2B02:00')).status).toBe(200);
   });
 });
+
+describe('a mockup asked for over HTTP (R75)', () => {
+  test("artifacts.mockup is 'draft' with a drafted spec, or absent: any other value, or one beside a supplied spec, is a bad request", async () => {
+    await serve();
+    const base = createBody();
+    const artifacts = base.artifacts as Record<string, unknown>;
+    for (const mockup of ['draft', 'yes', true]) {
+      const res = await call('POST', '/runs', { ...base, artifacts: { ...artifacts, mockup } });
+      expect(res).toMatchObject({ status: 400, body: { error: 'bad-request' } });
+    }
+  });
+});

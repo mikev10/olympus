@@ -214,7 +214,7 @@ node scripts/unit-status.ts
 | <!-- R73 --> | | | | |
 | R74 | A run can start from a spec a person already approved | M3 | R11, R19, R60, R63 | **open** |
 | <!-- R74 --> | | | | |
-| R75 | A spec for a UI change carries a mockup | M3 | R3, R19, R55 | **open** |
+| R75 | A spec for a UI change carries a mockup | M3 | R3, R19, R55 | done |
 | <!-- R75 --> | | | | |
 | R76 | The line runs behavioral scenarios from the locked manifest | M3 | P6, P11, R3, R15, R134 | **open** |
 | <!-- R76 --> | | | | |

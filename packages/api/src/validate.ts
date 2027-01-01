@@ -331,6 +331,12 @@ function artifactProblems(artifacts: unknown, report: Report): void {
       }
     }
   }
+  // A mockup illustrates a drafted spec, and a person who supplies their own spec has no draft to illustrate (R75).
+  const mockup = a.mockup;
+  if (mockup !== undefined) {
+    if (mockup !== 'draft') report('artifacts.mockup', 'not-applicable', "artifacts.mockup is 'draft', which asks the spec drafter for a mockup, or is left out");
+    else if (a.spec !== 'draft') report('artifacts.mockup', 'not-applicable', 'a mockup is drafted with a drafted spec; a supplied spec has no draft to illustrate');
+  }
   if (testsDrafted && a.spec !== 'draft' && !named.has('runRequirements')) {
     report('artifacts.specParts.runRequirements', 'missing', 'drafted acceptance tests need the spec\'s run-requirements part: it is the test drafter\'s only view of the repository');
   }

@@ -24,6 +24,7 @@ import {
   SECURITY_REVIEWER_ROLE,
   DRAFT_STATIONS,
   effectiveApproval,
+  mockupEscalations,
   grantClears,
   isDraftStation,
   formatDefects,
@@ -192,6 +193,12 @@ export interface RequestedArtifacts {
    * optional, except that drafted tests need the run requirements.
    */
   readonly specParts?: { readonly security?: string; readonly runRequirements?: string; readonly questions?: string };
+  /**
+   * `'draft'`: the spec drafter owes a mockup beside the drafted spec, the
+   * layout as data, which the runtime draws for the person who approves the
+   * spec (R75). Only with a drafted spec. Left out, none is owed.
+   */
+  readonly mockup?: 'draft';
 }
 
 /**
@@ -735,6 +742,8 @@ async function admitArtifacts(req: RunRequest, planning: Policy['planning'], rev
         taskGraph,
         observationPlan,
         specParts: { security: securityFile?.admitted ?? null, runRequirements: requirementsFile?.admitted ?? null, questions: questionsFile?.admitted ?? null },
+        // Recorded only where asked: a run that did not ask writes the record a run before R75 wrote, read as `none` (A-R75-02).
+        ...(req.artifacts.mockup === 'draft' && spec === 'drafted' ? { mockup: { source: 'drafted' as const } } : {}),
       },
       graph: graph === null ? null : graph.graph,
       bound: graphBound,
@@ -1826,7 +1835,7 @@ async function admitting(req: RunRequest, custody: Custody): Promise<AdmissionOu
         checks: admitted.admitted.checks,
         securityPart: admitted.admitted.securityPart,
         requirements: admitted.admitted.requirements,
-        drafting: { drafted: admitted.admitted.drafted, ...draftingIntent, template, rubrics, graphBound: admitted.admitted.bound },
+        drafting: { drafted: admitted.admitted.drafted, ...draftingIntent, template, rubrics, graphBound: admitted.admitted.bound, mockup: mockupOwed(record.artifacts) },
         // The line writes through a Vault that keeps a secret a path names out of its records (R41).
         components: { ...req.components, vault: redactingVault(req.components.vault) },
         baseTreeSha256,
@@ -1898,6 +1907,9 @@ function recordArtifacts(artifacts: unknown): AdmissionRecord['artifacts'] | und
     return { source: 'drafted', bound: { maxBuildTasks, roles: roles as RoleId[] } };
   })(artifacts.taskGraph);
   if (!isAdmittedArtifact(artifacts.verificationManifest) || taskGraph === undefined || security === undefined || runRequirements === undefined || questions === undefined) return undefined;
+  // Absent on a record written before R75 and on a run that did not ask, both read as `none`; any other value is no record admission wrote (A-R75-02).
+  const mockup = artifacts.mockup;
+  if (mockup !== undefined && !(isRecordLike(mockup) && (mockup.source === 'drafted' || mockup.source === 'none') && Object.keys(mockup).length === 1)) return undefined;
   return {
     spec,
     acceptanceTests: tests,
@@ -1906,6 +1918,7 @@ function recordArtifacts(artifacts: unknown): AdmissionRecord['artifacts'] | und
     taskGraph,
     observationPlan,
     specParts: { security, runRequirements, questions },
+    ...(mockup === undefined ? {} : { mockup: { source: mockup.source as 'drafted' | 'none' } }),
   };
 }
 
@@ -1987,7 +2000,12 @@ async function draftingOf(vault: Vault, record: AdmissionRecord): Promise<Drafti
     rubrics[version.station] = { text: rubric.text, sha256: rubric.sha256 };
   }
   const graph = record.artifacts.taskGraph;
-  return { drafted, ...intent, template: record.template ?? null, rubrics, graphBound: graph.source === 'drafted' ? graph.bound : null };
+  return { drafted, ...intent, template: record.template ?? null, rubrics, graphBound: graph.source === 'drafted' ? graph.bound : null, mockup: mockupOwed(record.artifacts) };
+}
+
+/** Whether the run owes a drafted mockup, from its admission record alone; absent is `none` (A-R75-02). */
+export function mockupOwed(artifacts: AdmissionRecord['artifacts']): boolean {
+  return artifacts.spec.source === 'drafted' && artifacts.mockup?.source === 'drafted';
 }
 
 /** Which artifacts a run drafts, read from its admission record (R19, R5a). */
@@ -2243,7 +2261,8 @@ export async function approveStation(req: ApprovalRequest): Promise<ApprovalOutc
   const classes = step.kind === 'exit' && step.from === 'review' ? (await reviewDepthOf(req.vault, state, policy)).depth.approvalClasses : [];
   const awaiting =
     step.kind === 'exit' && !passed && !isBackward(step.from, step.to) && key === expected &&
-    effectiveApproval(STATION_CONTRACTS[state.station], policy, level, classes.map((name) => `risk class: ${name}`), floor) === 'human-required' &&
+    // A mockup the run asked for raises the `spec` exit, as the line raises it (A-R75-04).
+    effectiveApproval(STATION_CONTRACTS[state.station], policy, level, [...classes.map((name) => `risk class: ${name}`), ...mockupEscalations(state.station, drafting.mockup)], floor) === 'human-required' &&
     !state.approvals.some((grant) => grantClears(grant, expected, draft));
   if (!awaiting) {
     return refuse('not-awaiting', `run ${req.runId} is not waiting for an approval of ${key}; it is ${state.phase} at ${state.station} at L${String(level)}`, state.station);
@@ -2296,7 +2315,7 @@ export async function rejectDraft(req: RejectionRequest): Promise<RejectionOutco
   if (changed.length > 0 || !isDraftStation(station)) return { ok: false, reason: 'not-awaiting', message: `run ${req.runId} is not waiting at a drafted exit` };
   const step = nextStep(state, stepGraph(state, graph), policy.concurrency);
   const floor = step.kind === 'exit' ? floorAt(state, drafting) : undefined;
-  if (floor === undefined || key !== approvalKey(station, level) || effectiveApproval(STATION_CONTRACTS[station], policy, level, [], floor) !== 'human-required') {
+  if (floor === undefined || key !== approvalKey(station, level) || effectiveApproval(STATION_CONTRACTS[station], policy, level, mockupEscalations(station, drafting.mockup), floor) !== 'human-required') {
     return { ok: false, reason: 'not-awaiting', message: `run ${req.runId} is not waiting for a person to decide a draft at ${key}` };
   }
   if (floor.draft.sha256 !== req.draft) return { ok: false, reason: 'draft-mismatch', message: `the draft waiting at ${station} is ${floor.draft.sha256}, not ${req.draft}` };
@@ -2529,6 +2548,8 @@ async function standingOf(vault: Vault, workspaces: WorkspaceStore, runId: RunId
     tamperFindings: escalations.tamperFindings,
     panelsMissing: depth === null ? [] : await panelsUncombined(vault, runId, policy, graph?.tasks ?? [], state.results, depth.seats),
     riskClasses: depth?.approvalClasses ?? [],
+    // The same raise the line applies at the `spec` exit, so the standing and a drive agree (A-R75-04).
+    mockupOwed: drafting.mockup,
     ...(floor === undefined ? {} : { draft: floor }),
   });
   if (!next.ok) {

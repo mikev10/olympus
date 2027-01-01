@@ -66,6 +66,13 @@ function isQuestions(value: unknown): boolean {
     && Array.isArray(value.assumptions) && value.assumptions.every((a) => isRecord(a) && typeof a.point === 'string' && typeof a.chose === 'string');
 }
 
+function isMockup(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (value.kind === 'none' || value.kind === 'unreadable') return true;
+  return value.kind === 'read' && typeof value.sha256 === 'string' && typeof value.picture === 'string'
+    && Number.isSafeInteger(value.screens) && Number.isSafeInteger(value.elements);
+}
+
 /** Whether a response body has a draft's shape, every field `draftLines` reads included; anything else is reported, not printed as one. */
 export function isDraftView(value: unknown): value is DraftView {
   if (!isRecord(value)) return false;
@@ -74,7 +81,7 @@ export function isDraftView(value: unknown): value is DraftView {
     && isRecord(draft) && typeof draft.sha256 === 'string' && typeof draft.attempt === 'number'
     && (value.awaiting === null || typeof value.awaiting === 'string')
     && Array.isArray(files) && files.every((f) => isRecord(f) && typeof f.path === 'string' && typeof f.sha256 === 'string' && typeof f.base64 === 'string')
-    && isQuestions(value.questions);
+    && isQuestions(value.questions) && isMockup(value.mockup);
 }
 
 /** One file's lines: each line of content behind the margin, and the command's own notes about it without one. */
@@ -125,6 +132,13 @@ export function draftLines(view: DraftView, command: string): string[] {
     questions.openQuestions.forEach((question, i) => lines.push(`  ${String(i + 1)}. ${visible(question)}`));
     lines.push(`assumptions: ${questions.assumptions.length === 0 ? 'none' : String(questions.assumptions.length)}`);
     questions.assumptions.forEach((a, i) => lines.push(`  ${String(i + 1)}. ${visible(a.point)}`, `     chose: ${visible(a.chose)}`));
+  }
+  // The picture is never printed: it is written to a file a person names, and opened there (R75).
+  const { mockup } = view;
+  if (mockup.kind === 'read') {
+    lines.push(`mockup: ${String(mockup.screens)} screen(s), ${String(mockup.elements)} element(s), sha256 ${visible(mockup.sha256)}; to see the picture the runtime drew: ${command} draft ${run} spec --mockup <new file>.svg`);
+  } else if (mockup.kind === 'unreadable') {
+    lines.push('mockup: the mockup file could not be read as a mockup part, so no picture was drawn; it is printed above as written');
   }
   return lines;
 }

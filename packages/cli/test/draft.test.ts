@@ -4,8 +4,11 @@
  * character here; the command against a real server is the conformance
  * registry's `I9.draft-is-read-through-the-api`.
  */
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import type { DraftView } from '@olympus-ai/api';
+import { visibleText, type DraftView } from '@olympus-ai/api';
 import { runCli, type CliIo } from '../src/cli.js';
 import { draftLines, visible } from '../src/draft.js';
 
@@ -15,6 +18,7 @@ const VIEW = {
   runId: 'run-1', station: 'spec', draft: { sha256: 'abc123', attempt: 2 }, awaiting: 'spec:1',
   files: [{ path: '.drafts/run-1/spec.md', sha256: 'f1', base64: b64('# spec\n\nSay hello.\n') }],
   questions: { kind: 'read', assumptions: [{ point: 'the greeting', chose: 'hello' }], openQuestions: ['which file?'] },
+  mockup: { kind: 'none' },
 } as unknown as DraftView;
 
 interface Asked { url: string; method: string | undefined }
@@ -179,5 +183,66 @@ describe('what is printed stands for exactly one sequence of bytes (review: code
       expect(odd.err).toEqual(['the API answered something that is not a draft']);
       expect(odd.out).toEqual([]);
     }
+  });
+});
+
+describe('a spec draft with a mockup (R75)', () => {
+  const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg"><text>the picture</text></svg>';
+  const READ = { ...VIEW, mockup: { kind: 'read', sha256: 'm1', screens: 1, elements: 3, picture: PICTURE } } as unknown as DraftView;
+
+  test('the draft names the mockup and how to see the picture, and prints none of the picture', () => {
+    const lines = draftLines(READ, NAME);
+    expect(lines).toContain(`mockup: 1 screen(s), 3 element(s), sha256 m1; to see the picture the runtime drew: ${NAME} draft run-1 spec --mockup <new file>.svg`);
+    expect(lines.join('\n')).not.toContain('the picture</text>');
+    expect(draftLines({ ...VIEW, mockup: { kind: 'unreadable' } } as unknown as DraftView, NAME)).toContain('mockup: the mockup file could not be read as a mockup part, so no picture was drawn; it is printed above as written');
+    expect(draftLines(VIEW, NAME).some((line) => line.startsWith('mockup'))).toBe(false);
+  });
+
+  test('--mockup writes the API\'s picture, byte for byte, to a new file, and never over one that exists', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'draft-mockup-'));
+    const path = join(dir, 'picture.svg');
+    const api = answering(200, READ);
+    expect(await runCli(['draft', 'run-1', 'spec', '--mockup', path, ...TARGET], api.io)).toBe(0);
+    expect(readFileSync(path, 'utf8')).toBe(PICTURE);
+    expect(api.out.at(-1)).toBe(`picture of the mockup written to ${visible(path)}; its caption names mockup.json sha256 m1`);
+    expect(api.out.join('\n')).not.toContain('the picture</text>');
+
+    writeFileSync(path, 'mine');
+    const again = answering(200, READ);
+    expect(await runCli(['draft', 'run-1', 'spec', '--mockup', path, ...TARGET], again.io)).toBe(1);
+    expect(readFileSync(path, 'utf8')).toBe('mine');
+    expect(again.err).toEqual([`${visible(path)} exists, and is not written over; name a new file`]);
+  });
+
+  test('--mockup writes nothing for a draft with no mockup or one that could not be read', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'draft-mockup-'));
+    for (const mockup of [{ kind: 'none' }, { kind: 'unreadable' }]) {
+      const path = join(dir, `${mockup.kind}.svg`);
+      const api = answering(200, { ...VIEW, mockup });
+      expect(await runCli(['draft', 'run-1', 'spec', '--mockup', path, ...TARGET], api.io)).toBe(1);
+      expect(existsSync(path)).toBe(false);
+      expect(api.err).toHaveLength(1);
+    }
+  });
+
+  test('--mockup at a station other than spec is refused before any request', async () => {
+    const api = answering(200, READ);
+    expect(await runCli(['draft', 'run-1', 'plan', '--mockup', 'x.svg', ...TARGET], api.io)).toBe(2);
+    expect(api.asked).toEqual([]);
+  });
+
+  test('a body whose mockup part is missing or odd is not a draft', async () => {
+    const { mockup: _dropped, ...without } = VIEW as unknown as Record<string, unknown>;
+    for (const body of [without, { ...VIEW, mockup: { kind: 'read', sha256: 'm1', screens: 1, elements: 3 } }, { ...VIEW, mockup: { kind: 'drawn' } }]) {
+      const odd = answering(200, body);
+      expect(await runCli(['draft', 'run-1', 'spec', ...TARGET], odd.io)).toBe(1);
+      expect(odd.err).toEqual(['the API answered something that is not a draft']);
+    }
+  });
+
+  test('the escape the picture\'s text takes is the one this command prints with', () => {
+    const samples = ['plain', 'tab\there', 'line\nbreak', '\u0000\u001b[31m\u007f\u0085', 'a\u200bb\u202ec\u2066d', 'a\u2028b\u2029c\u061cd', 'a\u00adb\u{e0001}c\u{e000}d', 'back\\slash \\u{41}', '\u{1f600} \ud800 lone'];
+    for (let code = 0; code < 0x3000; code += 7) samples.push(String.fromCodePoint(code, code + 1, code + 3));
+    for (const text of samples) expect(visibleText(text)).toBe(visible(text));
   });
 });

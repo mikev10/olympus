@@ -14,13 +14,18 @@ import type { ModelTier, RoleId, StationId, TaskId, VaultRef } from '../run/type
  * `repo-instructions` is the target repository's own instruction files, read
  * from the base at admission and pinned in its record, never from a
  * workspace. It is never allowed at `test-design` (A-R24-01).
+ *
+ * `mockup` is the layout a person approved with a drafted spec, as the locked
+ * part's bytes: an illustration, never what a build is judged by. Allowed at
+ * `build` and nowhere else (A-R75-03).
  */
 export type ContextGrant =
   | 'locked-spec' | 'acceptance-tests' | 'task-graph' | 'plan'
   | 'base-repo-readonly' | 'diff' | 'evidence-bundle'
   | 'author-narrative' | 'conversation'
   | 'intent' | 'draft' | 'rubric'
-  | 'repo-instructions';
+  | 'repo-instructions'
+  | 'mockup';
 
 export interface WriteBoundary {
   workspaceGlobs: string[];
@@ -273,8 +278,10 @@ export type StationRefusal =
   | { ok: false; reason: 'approval-blocked'; key: ApprovalKey; message: string }
   /**
    * `escalations`: what raised the exit to a human beyond its own floor and
-   * the policy cell — each protected path touched and each tamper finding —
-   * so the person approving is told why (A-I1a-07). Empty when nothing did.
+   * the policy cell — each protected path touched and each tamper finding,
+   * and at `spec` a mockup the run asked for, which a person reads before
+   * approving (A-R75-04) — so the person approving is told why (A-I1a-07).
+   * Empty when nothing did.
    */
   | { ok: false; reason: 'approval-required'; key: ApprovalKey; escalations: string[]; message: string }
   | { ok: false; reason: 'same-family-reviewer'; task: TaskId; family: ModelFamily; message: string }

@@ -21,3 +21,5 @@ finding.
 6. The run requirements name a test command, a framework, a test directory
    the framework reads, and a public interface precise enough to call from a
    test without reading the code.
+7. Where the draft holds a mockup, everything it shows is stated in the spec,
+   and it marks as new, changed or removed nothing the spec does not ask for.

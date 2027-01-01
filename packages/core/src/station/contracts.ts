@@ -235,7 +235,8 @@ export const STATION_CONTRACTS: StationContractTable = {
   build: {
     id: 'build',
     requires: ['parallelism'],
-    allowedContext: ['repo-instructions', 'locked-spec', 'acceptance-tests', 'task-graph', 'base-repo-readonly'],
+    // The approved mockup follows the spec it illustrates, under a grant of its own (A-R75-03).
+    allowedContext: ['repo-instructions', 'locked-spec', 'mockup', 'acceptance-tests', 'task-graph', 'base-repo-readonly'],
     tier: 'standard',
     writeBoundary: boundary(['**']),
     maxIterations: 3,
@@ -370,6 +371,8 @@ export function contractTableProblems(table: StationContractTable): ContractProb
     if (station === 'test-design' && !(context.length === 1 && context[0] === 'locked-spec')) {
       report(station, `test-design may be granted the locked spec alone; it is granted [${context.map(String).join(', ')}]`);
     }
+    // The approved mockup reaches the builder and no other seat (A-R75-03).
+    if (station !== 'build' && context.includes('mockup')) report(station, "the mockup is granted at build and nowhere else");
     if (station === 'review') {
       for (const grant of context) {
         if (REVIEW_FORBIDDEN_GRANTS.includes(grant as ReviewForbiddenGrant)) {

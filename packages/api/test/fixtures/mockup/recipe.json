@@ -1,0 +1,16 @@
+{
+  "screens": [
+    {
+      "name": "Recipe page",
+      "width": 800,
+      "height": 480,
+      "elements": [
+        { "kind": "region", "x": 0, "y": 0, "width": 800, "height": 56, "text": "Header", "change": "existing" },
+        { "kind": "button", "x": 24, "y": 120, "width": 56, "height": 32, "text": "x2", "change": "existing" },
+        { "kind": "input", "x": 176, "y": 120, "width": 120, "height": 32, "text": "Servings", "change": "new" },
+        { "kind": "text", "x": 24, "y": 200, "width": 300, "height": 24, "text": "Serves <4> & \"more\"", "change": "changed" },
+        { "kind": "image", "x": 400, "y": 120, "width": 200, "height": 160, "text": "Old photo", "change": "removed" }
+      ]
+    }
+  ]
+}

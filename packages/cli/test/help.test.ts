@@ -224,4 +224,19 @@ describe('what the table makes the parser send (review: codex-6)', () => {
     expect(await runCli(create, capture)).not.toBe(0);
     expect(sent).toHaveLength(1);
   });
+
+  test('--draft-mockup sends draft for the mockup beside a drafted spec, and is refused before any request without --draft-spec (R75)', async () => {
+    const sent: unknown[] = [];
+    const out = io();
+    const capture = { ...out, fetch: ((_: URL | string, init?: RequestInit) => { sent.push(init?.body === undefined ? null : JSON.parse(init.body as string)); return Promise.resolve(new Response('{}', { status: 200 })); }) as typeof fetch };
+    const target = ['--url', 'http://127.0.0.1:1', '--token', 't'];
+    const drafted = ['create', '--workspace', '/w', '--base-commit', 'c', '--level', '1', '--draft-spec', '--intent', 'i', '--tests', 't.md', '--manifest', 'm', '--graph', 'g', '--run-requirements', 'r', ...target];
+    expect(await runCli([...drafted, '--draft-mockup'], capture)).toBe(0);
+    expect(sent[0]).toMatchObject({ artifacts: { spec: 'draft', mockup: 'draft' } });
+    expect(await runCli(drafted, capture)).toBe(0);
+    expect(sent[1]).not.toHaveProperty('artifacts.mockup');
+    const supplied = ['create', '--workspace', '/w', '--base-commit', 'c', '--level', '1', '--spec', 's.md', '--tests', 't.md', '--manifest', 'm', '--graph', 'g', '--draft-mockup', ...target];
+    expect(await runCli(supplied, capture)).toBe(2);
+    expect(sent).toHaveLength(2);
+  });
 });

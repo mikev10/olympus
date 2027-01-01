@@ -6,6 +6,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   approvalKey,
+  MOCKUP_ESCALATION,
   DRAFT_ROLES,
   DRAFT_STATIONS,
   isAgentStation,
@@ -191,6 +192,16 @@ describe('the drafted floor (R19)', () => {
     // The floor never loosens a cell: human-required and blocked stand.
     expect(effectiveApproval(STATION_CONTRACTS.spec, policyWith({ 'spec:2': 'blocked' }), 2, [], { draft, failed: [] })).toBe('blocked');
     expect(effectiveApproval(STATION_CONTRACTS.spec, policyWith(), 2, [], { draft, failed: [] })).toBe('human-required');
+  });
+
+  test('a drafted spec whose mockup was not asked about is raised as though one were owed; told none is, it advances (R75 review, gemini-3)', () => {
+    const input = { ...base, level: 2 as const, from: 'spec' as const, to: 'test-design' as const, policy: autoEverywhere, draft: { draft, failed: [] } };
+    expect(transition(input)).toMatchObject({ reason: 'approval-required', key: 'spec:2', escalations: [MOCKUP_ESCALATION] });
+    expect(transition({ ...input, mockupOwed: true })).toMatchObject({ reason: 'approval-required', escalations: [MOCKUP_ESCALATION] });
+    expect(transition({ ...input, mockupOwed: false })).toEqual({ ok: true, next: 'test-design', spends: null });
+    // A supplied spec owes none, and no other exit reads the field.
+    const { draft: _, ...supplied } = input;
+    expect(transition(supplied)).toEqual({ ok: true, next: 'test-design', spends: null });
   });
 
   test('a grant clears only the draft and attempt it names, and an undrafted grant no draft', () => {

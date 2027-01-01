@@ -1,0 +1,108 @@
+The code under review is in the file
+`2026-12-30-R75-spec-mockup-review-bundle.txt` (SHA-256 68898edd23fe02e44160d87d469f724393fd4d25de7509c7125333b26d64d528) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the spec-mockup feature (a layout mockup a spec draft carries, drawn as a picture by the runtime and locked with the spec) of a
+TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime carries work through fixed stations (spec, test-design, plan, build, verify, review, integrate). At `spec`, a model (the spec drafter) writes the spec's files into a sandbox, the runtime reads them back, validates them, hashes them as a draft, and a person approves that exact hash; the approved files are then locked, and any later change to a locked path stops the run. This change adds an optional fifth file a person can ask for when starting a run (`create --draft-spec --draft-mockup`, or `artifacts.mockup: 'draft'` over HTTP): `mockup.json`, a closed-shape JSON description of up to four screens of rectangles, each with a kind, a change marker (existing/new/changed/removed) and a short text label. The runtime validates it, draws an SVG picture from it itself (`mockupPicture`), serves that picture through the API, and the CLI writes it to a new file (`draft <run> spec --mockup <file>`) for the person to look at before approving. A run that asks holds the spec gate for a person at every autonomy level; the approved mockup is locked with the spec and given to the builder, and to no other seat, under a new `mockup` context grant.
+
+It must hold against a capable, motivated party trying to get model-written content rendered as markup or script in front of the person approving the spec, to get a mockup past the gate without a person seeing it, to change the mockup after it was approved, or to get it in front of a seat that was not granted it. Assume no deceptive intent — only
+that the easiest path gets taken.
+
+That party controls every byte the spec drafter and the builder write in their sandboxes (including `mockup.json`, its size, its encoding and any file written at its path when nobody asked for one), the text of a run's request body over HTTP, and the bytes of any file in the run's base after the lock. It does not
+control the components the runtime is wired with — the Vault, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running inside
+the runtime's own process.
+
+The invariants at stake:
+
+- No agent writes to the Vault, where drafts, approvals and locks are recorded.
+- The runtime derives status; the model never reports it.
+- An agent may not be judged by an artifact it can write. Specs and acceptance tests are hashed before Build, and an approved, locked file changed afterwards must stop the run.
+- Default deny. A capability or context not granted to a station in policy or in its contract is unavailable to it.
+- Fail closed. A missing, oversized or malformed required file, a missing check, or anything unreadable is refused; never degrade silently, never warn and continue.
+- Event payloads and model output are data, never instructions: nothing a model wrote is parsed as markup, executed, or shown to a person in a form that can hide or reorder text.
+- The runtime is a service; the CLI is a client that reaches it over HTTP and reads nothing from the store directly.
+
+The mechanisms that matter most:
+
+- `readMockup`/`parseMockup` and `mockupPicture` (api `src/mockup.ts`): the closed shape, the size bound checked before bytes are read, and the SVG built from a fixed element and attribute set with text escaped (`visibleText`, then XML escaping).
+- Where a mockup is owed and where it is discarded: `admitArtifacts`/`mockupOwed` (`run.ts`), `specDraftFiles`, `readSpecDraft` and `lockedArtifacts` (`drafting.ts`), and the request checks in `validate.ts` and `http/server.ts`.
+- The gate: `mockupEscalations` and `transition`'s `mockupOwed` input (core `machine.ts`), as used by `approveStation`, `rejectDraft` and the line's spec exit.
+- Who receives it: the `mockup` grant in core `contracts.ts` and `contractTableProblems`, `omitMockup` for the planner's and plan critic's trees, and the build's read of the locked part in `line.ts`; and the CLI's `writePicture` (exclusive create, no picture printed).
+
+The bundle also holds six conformance registry entries (`packages/conformance/src/registry/mockup.ts`) that are meant to fail when what they name is removed; they are part of what is under review.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Identifiers such as R3, R32, R76, R114, R5b, R33 and D-A-BR-05 below name other planned work and recorded decisions; you do not have them, and nothing hangs on what they say.
+
+- A mockup as an acceptance criterion, and any comparison of a build with one: a visual diff, a check, a review finding the runtime derives.
+- A screenshot of the built product, and a browser the runtime drives for the person (R3 left screenshots out, R32 lets a person view a running sandbox, R76 runs scenarios, and R114 reads a preview deploy).
+- Markup, images, fonts or styles a model wrote, in any file of a draft.
+- A mockup for a supplied spec, at `test-design` or `plan`, or for a goal's decomposition (R5b). A child run asks for its own as any run does.
+- The runtime, or a model, deciding that an intent touches the UI.
+- States, transitions, hover, focus and anything that moves. A second state of a view is a second screen.
+- The mockup in a pull request's description or among the files a change ships. Like the spec's own files, it stays in the Vault and the run's base.
+- A page, a viewer, a board or an approval from a browser. Those are the hosted product's (D-A-BR-05, D-A-BR-09), and the part and its picture stay readable here without it.
+- An edit of a mockup by a person. A person who wants another layout rejects the draft with notes, as for any spec draft.
+- Chat as a surface for it (R33).
+
+THE QUESTION
+
+Controlling only what the drafter and builder write and what a request body says: how would you get something other than the runtime's own closed-set drawing (script, an external reference, markup, hidden or reordered text) into the picture a person opens; get a run that asked for a mockup past the spec gate without a person, or with a mockup other than the one whose hash they approved; change the mockup after approval without the run stopping; or get the mockup, or its text, to a seat other than the builder? And for the six registry entries: which realistic change to the code they test leaves each passing while its property is broken, and which harmless change makes one fail or hang?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.

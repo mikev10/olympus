@@ -308,6 +308,14 @@ hash, and the `approve` command for it, which adds `--draft <hash>`. To send
 it back instead, `olympus-ai reject` takes the same hash. A draft is kept in
 the Vault and, once approved, in the run's own base under `FACTORY_TREES`;
 nothing is written into your working copy, so `draft` is where you read it.
+When the change touches a user interface, add `--draft-mockup` beside
+`--draft-spec`: the spec drafter then also drafts a wireframe of the screens
+the change touches, marking each element as existing, new, changed or
+removed. The spec gate then waits for you whatever the level, and
+`olympus-ai draft <run id> spec --mockup <new file>.svg` writes the picture
+the runtime drew from it to a file that does not exist yet. The picture is
+an illustration nothing checks; once you approve the spec, the mockup is
+locked with it and the builder reads it.
 The acceptance tests a run drafted reach its pull request as a commit of
 their own beneath the change, and the description names that commit and
 each file's locked hash.

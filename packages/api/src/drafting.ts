@@ -15,7 +15,7 @@
  * runtime checks itself, never sufficient (D-A-DS-07).
  */
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   capabilityRefusal,
@@ -96,12 +96,13 @@ import { denialRefusal, parseSecurityPart, type SecurityPart } from './security.
 import { parsePlan, planDraftPath, renderReportedChecks, reportedChecks, ungrantedEnvironments, unreportedChecks, type CheckRun } from './observation-plan.js';
 import { worstCaseCost } from './cost.js';
 import { boundGraph, graphDraftPath, parseDraftedGraph, type GraphBound } from './planning.js';
+import { MOCKUP_CHANGES, MOCKUP_KINDS, MOCKUP_MAX_BYTES, MOCKUP_MAX_ELEMENTS, MOCKUP_MAX_NAME, MOCKUP_MAX_SCREENS, MOCKUP_MAX_TEXT, MOCKUP_SCREEN_HEIGHT, MOCKUP_SCREEN_WIDTH, parseMockup } from './mockup.js';
 import { DRAFT_DIR, defectBytes, parseQuestions, parseReproduction, parseRunRequirements, type DefectPart, type RunRequirements } from './spec-parts.js';
 import { mergedCheckProblems, parseManifest, reproductionProblems, reviewSeatsOf, type GraphBinding } from './validate.js';
 import { frameworkSuitesAmong, suiteBindingProblems, taskResultProblems, writesOutsideGrant } from './verification.js';
 import { propertyAdmissionProblems } from './property.js';
 import { planInstall } from './install.js';
-import { basePath, copyOnly, copyTree, draftBaseRunPath, draftPaths, existsIn, ownDiff, regularFileIn, scratchPath, treeDigest, writeFiles } from './workspace.js';
+import { basePath, copyOnly, copyTree, draftBaseRunPath, draftPaths, existsIn, omitPaths, ownDiff, regularFileIn, scratchPath, treeDigest, writeFiles } from './workspace.js';
 
 /** The drivers that seat each drafter and each critic (R19), the planner and the plan critic among them (A-R5a-05). A run that drafts is refused without them. */
 export interface DraftingDrivers {
@@ -124,25 +125,41 @@ export interface DraftingContext {
   readonly rubrics: Readonly<Partial<Record<DraftStation, { readonly text: string; readonly sha256: string }>>>;
   /** What a drafted graph is held to, from the admission record; null for a run admitted with its graph (R5a). */
   readonly graphBound: GraphBound | null;
+  /** Whether the drafted spec owes a mockup, from the admission record alone (A-R75-02); false for a run that drafts no spec. */
+  readonly mockup: boolean;
 }
 
 export const NOT_DRAFTING: DraftingContext = Object.freeze({
-  drafted: Object.freeze({ spec: false, 'test-design': false, plan: false }), intent: null, template: null, defect: null, rubrics: Object.freeze({}), graphBound: null,
+  drafted: Object.freeze({ spec: false, 'test-design': false, plan: false }), intent: null, template: null, defect: null, rubrics: Object.freeze({}), graphBound: null, mockup: false,
 });
 
 /**
  * Where a drafted spec's files are written, in the drafter's tree and in the
  * artifact root alike. `defect` and `reproduction` are a bug-fix spec's alone
- * (A-R16-03).
+ * (A-R16-03); `mockup` is owed only by a run that asked for one (R75).
  */
 export function specDraftPaths(runId: string): {
   readonly spec: string; readonly security: string; readonly runRequirements: string; readonly questions: string; readonly defect: string; readonly reproduction: string;
+  readonly mockup: string;
 } {
   const dir = `${DRAFT_DIR}/${runId}`;
   return {
     spec: `${dir}/spec.md`, security: `${dir}/security.json`, runRequirements: `${dir}/run-requirements.json`, questions: `${dir}/questions.json`,
-    defect: `${dir}/defect.json`, reproduction: `${dir}/reproduction.json`,
+    defect: `${dir}/defect.json`, reproduction: `${dir}/reproduction.json`, mockup: `${dir}/mockup.json`,
   };
+}
+
+/**
+ * What the spec drafter's request says of the mockup it owes: the part's
+ * shape and bounds, in runtime text. The shipped role may still say four
+ * files, so this line is enough on its own (R75).
+ */
+export function mockupNote(): string {
+  return `[drafts] mockup.json is the layout this spec changes, as data and never markup; the runtime draws it for the person who approves the spec: `
+    + `{"screens": [{"name", "width", "height", "elements": [{"kind", "x", "y", "width", "height", "text", "change"}]}]}. `
+    + `kind is one of ${MOCKUP_KINDS.join(', ')}; change is one of ${MOCKUP_CHANGES.join(', ')}, and at least one element is not existing. `
+    + `${String(MOCKUP_MAX_SCREENS)} screens at most, each ${String(MOCKUP_SCREEN_WIDTH.min)} to ${String(MOCKUP_SCREEN_WIDTH.max)} wide and ${String(MOCKUP_SCREEN_HEIGHT.min)} to ${String(MOCKUP_SCREEN_HEIGHT.max)} high with 1 to ${String(MOCKUP_MAX_ELEMENTS)} elements; `
+    + `x, y, width and height are whole numbers and each element lies inside its screen; a name is at most ${String(MOCKUP_MAX_NAME)} characters and a text 1 to ${String(MOCKUP_MAX_TEXT)}; the file is at most ${String(MOCKUP_MAX_BYTES)} bytes, and holds no other key`;
 }
 
 /**
@@ -155,7 +172,8 @@ export function specDraftPaths(runId: string): {
 export function draftDestination(ctx: Pick<LineContext, 'run' | 'drafting' | 'requirements'>, station: DraftStation, facts: StackFacts | null = null): string {
   if (station === 'spec') {
     const files = `[drafts] write the draft under ${DRAFT_DIR}/${ctx.run.id}/: ${specDraftFiles(ctx).join(', ')}`;
-    return facts === null ? files : `${files}\n${runRequirementsNote(facts)}`;
+    const lines = [files, ...(ctx.drafting.mockup ? [mockupNote()] : []), ...(facts === null ? [] : [runRequirementsNote(facts)])];
+    return lines.join('\n');
   }
   if (station === 'plan') {
     // The bound is policy's, so the runtime says it: a planner told neither would learn both from being sent back (R5a).
@@ -170,11 +188,12 @@ export function draftDestination(ctx: Pick<LineContext, 'run' | 'drafting' | 're
   return `[drafts] write each test file under ${tests}, a path from the root of your working directory, not under ${DRAFT_DIR}/; write the declarations at ${declarationsDraftPath(ctx.run.id)}, one entry per test file: {"tests": [{"path", "onBase"}]}. The runtime builds the manifest from them, and one you write is not read`;
 }
 
-/** The files a spec draft holds: four, and a bug fix's two more (A-R16-03). */
+/** The files a spec draft holds: four, a bug fix's two more (A-R16-03), and the mockup a run asked for (R75). */
 function specDraftFiles(ctx: Pick<LineContext, 'run' | 'drafting'>): string[] {
   const paths = specDraftPaths(ctx.run.id);
   const all = [paths.spec, paths.security, paths.runRequirements, paths.questions];
-  return ctx.drafting.defect === null ? all : [...all, paths.defect, paths.reproduction];
+  const bugFix = ctx.drafting.defect === null ? [] : [paths.defect, paths.reproduction];
+  return [...all, ...bugFix, ...(ctx.drafting.mockup ? [paths.mockup] : [])];
 }
 
 /** Where a test draft's acceptance manifest is recorded and locked. The runtime builds it; the drafter writes declarations (R60). */
@@ -509,6 +528,7 @@ async function draft(ctx: LineContext, station: DraftStation, current: DraftAtte
   else await copyTree(base, start);
   // What the drafter is not given is left out of the tree it is handed (D-A-TR-04).
   await omitWithheld(ctx, DRAFT_ROLES[station].drafter, start);
+  await omitMockup(ctx, start);
   // A bug fix's defect part is the runtime's, written from the intent record before the drafter runs; the
   // draft must hold these bytes, so the steps the test drafter follows are the person's (A-R16-03, I3).
   if (station === 'spec' && ctx.drafting.defect !== null) {
@@ -579,6 +599,37 @@ async function fileAt(root: string, path: string): Promise<DraftFile | undefined
   }
 }
 
+/**
+ * A file a drafter wrote, from the workspace its sandbox mounted. The drafter
+ * controls what each entry is, so only a regular file reached through no link
+ * is read: a link names whatever it points at on this host, and a pipe or a
+ * device reports no size and never ends. Anything else is no file, and the
+ * part is missing (R75 review, gemini-1; I5).
+ */
+async function draftFileAt(work: string, path: string): Promise<DraftFile | undefined> {
+  return (await regularFileIn(work, path)) ? fileAt(work, path) : undefined;
+}
+
+/** The size of the file at `path`, read without its bytes; undefined where there is none. */
+async function sizeAt(root: string, path: string): Promise<number | undefined> {
+  try {
+    return (await stat(join(root, ...path.split('/')))).size;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Leaves the locked mockup out of a tree handed to a seat without the grant,
+ * as a builder's tree leaves out the drafted graph (R75, A-R5a-04). Only the
+ * builder is granted it; after the spec critic, which reads the draft, no other
+ * seat holds the file or its text.
+ */
+export async function omitMockup(ctx: Pick<LineContext, 'artifacts'>, tree: string): Promise<void> {
+  const mockup = ctx.artifacts.mockup ?? null;
+  if (mockup !== null) await omitPaths(tree, (path) => path === mockup.path);
+}
+
 /** What the drafter wrote outside the paths it drafts, which its workspace takes with it. */
 async function discardedOf(start: string, work: string, kept: (path: string) => boolean): Promise<string[]> {
   return (await ownDiff(start, work)).map((entry) => entry.path).filter((path) => !kept(path)).sort();
@@ -593,7 +644,12 @@ async function readSpecDraft(ctx: LineContext, start: string, work: string): Pro
   // Read again from the base, which is as it was when the drafter was told what the runtime derives.
   const facts = await stackFacts(basePath(ctx.components.workspaces, ctx.run.id));
   for (const path of all) {
-    const file = await fileAt(work, path);
+    // The mockup brings its own bound, read before its bytes are: a part over it is refused and never recorded (R75).
+    if (path === paths.mockup && (await sizeAt(work, path) ?? 0) > MOCKUP_MAX_BYTES) {
+      problems.push({ path, code: 'too-large', message: `the mockup part is at most ${String(MOCKUP_MAX_BYTES)} bytes` });
+      continue;
+    }
+    const file = await draftFileAt(work, path);
     if (file === undefined) problems.push({ path, code: 'missing' });
     else files.push(path === paths.runRequirements ? withStackFacts(file, facts) : file);
   }
@@ -621,6 +677,8 @@ async function readSpecDraft(ctx: LineContext, start: string, work: string): Pro
   parse(paths.security, (v) => parseSecurityPart(v));
   parse(paths.runRequirements, (v) => parseRunRequirements(v, 'runRequirements'));
   parse(paths.questions, (v) => parseQuestions(v, 'questions'));
+  // Owed only where the run asked; otherwise a mockup the drafter wrote is a stray file, discarded unread (R75).
+  if (ctx.drafting.mockup) parse(paths.mockup, (v) => parseMockup(v, 'mockup'));
   if (ctx.drafting.defect !== null) {
     // The defect part is held to the runtime's bytes, never parsed for meaning: a reworded part is not the person's (A-R16-03).
     const defect = files.find((f) => f.path === paths.defect);
@@ -655,7 +713,7 @@ function withStackFacts(file: DraftFile, facts: StackFacts): DraftFile {
  */
 async function readGraphDraft(ctx: LineContext, start: string, work: string): Promise<ReadDraft> {
   const path = graphDraftPath(ctx.run.id);
-  const file = await fileAt(work, path);
+  const file = await draftFileAt(work, path);
   const problems: DraftProblem[] = [];
   if (file === undefined) problems.push({ path, code: 'missing' });
   else {
@@ -719,11 +777,12 @@ async function readTestDraft(ctx: LineContext, start: string, work: string, repo
   const drafted = (path: string): boolean => path === planPath || (under(testDir, path) && !specPaths.has(path));
   const changed = (await ownDiff(start, work)).filter((e) => e.sha256 !== null).map((e) => e.path);
   const files: DraftFile[] = [];
-  for (const path of changed.filter(drafted).sort()) {
-    const file = await fileAt(work, path);
-    if (file !== undefined) files.push(file);
-  }
   const problems: DraftProblem[] = [];
+  for (const path of changed.filter(drafted).sort()) {
+    const file = await draftFileAt(work, path);
+    if (file !== undefined) files.push(file);
+    else problems.push({ path, code: 'missing' });
+  }
   const tests = files.filter((f) => f.path !== planPath).map((f) => f.path);
   if (planPath !== null) {
     // A drafted plan is held to the shape a supplied one is held to at admission (D-A-OB-11).
@@ -810,7 +869,7 @@ async function readTestDraft(ctx: LineContext, start: string, work: string, repo
 
 /** The drafter's declarations, read from its workspace and held to their shape; undefined where they are missing or wrong, the problem added. */
 async function readDeclarations(work: string, path: string, problems: DraftProblem[]): Promise<TestDeclaration[] | undefined> {
-  const file = await fileAt(work, path);
+  const file = await draftFileAt(work, path);
   if (file === undefined) {
     problems.push({ path, code: 'missing' });
     return undefined;
@@ -1101,6 +1160,7 @@ async function critique(ctx: LineContext, station: DraftStation, current: DraftA
   if (station === 'test-design') await copyOnly(base, work, specArtifacts(ctx).map((a) => a.path));
   else await copyTree(base, work);
   await omitWithheld(ctx, DRAFT_ROLES[station].critic, work);
+  await omitMockup(ctx, work);
   await writeFiles(work, record.files.map((f) => ({ path: f.path, bytes: bytesOf(f) })));
 
   const role = pinnedRole(ctx, DRAFT_ROLES[station].critic);
@@ -1159,6 +1219,8 @@ export function lockedArtifacts(artifacts: LineArtifacts, runId: string, station
         security: at(paths.security), runRequirements: at(paths.runRequirements), questions: at(paths.questions),
         defect: at(paths.defect), reproduction: at(paths.reproduction),
       },
+      // Locked with the spec, and no part of what `locked-spec` reads; the builder is given it under its own grant (R75).
+      mockup: at(paths.mockup),
     };
   }
   if (station === 'plan') return { ...artifacts, taskGraph: at(graphDraftPath(runId)) };

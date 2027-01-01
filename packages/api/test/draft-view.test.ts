@@ -43,7 +43,7 @@ function vault(stored: unknown): Vault {
 describe('readDraft', () => {
   test('returns the latest recorded draft with its files and the questions part as read', async () => {
     const read = await readDraft(vault(record()), state([attempt()]), 'spec');
-    expect(read).toEqual({ ok: true, draft: { sha256: draftDigest(FILES), attempt: 1 }, files: FILES, questions: { kind: 'read', ...QUESTIONS } });
+    expect(read).toEqual({ ok: true, draft: { sha256: draftDigest(FILES), attempt: 1 }, files: FILES, questions: { kind: 'read', ...QUESTIONS }, mockup: { kind: 'none' } });
   });
 
   test('an attempt that has drafted nothing yet is passed over for the last one that has', async () => {
@@ -109,5 +109,24 @@ describe('awaitingKey', () => {
     expect(awaitingKey(waiting, 'test-design', draft)).toBeNull();
     expect(awaitingKey({ standing: 'open' }, 'spec', draft)).toBeNull();
     expect(awaitingKey({ standing: 'awaiting-approval', key: 'integrate:1', escalations: [], draft: null }, 'spec', draft)).toBeNull();
+  });
+});
+
+describe('the mockup a draft view carries (R75)', () => {
+  const MOCKUP = JSON.stringify({ screens: [{ name: 'Home', width: 100, height: 100, elements: [{ kind: 'button', x: 0, y: 0, width: 10, height: 10, text: 'Go', change: 'new' }] }] });
+
+  async function viewOf(files: DraftFile[]): Promise<Awaited<ReturnType<typeof readDraft>>> {
+    const sha256 = draftDigest(files);
+    return readDraft(vault(record({ files, sha256 })), state([attempt({ sha256 })]), 'spec');
+  }
+
+  test('none where the draft holds no mockup, unreadable where it holds one that is not a part, and read with its hash, counts and picture otherwise', async () => {
+    expect((await viewOf(FILES)).ok && (await viewOf(FILES) as { mockup: unknown }).mockup).toEqual({ kind: 'none' });
+    const bad = await viewOf([...FILES, file(specDraftPaths(RUN).mockup, '<svg/>')]);
+    expect(bad.ok && bad.mockup).toEqual({ kind: 'unreadable' });
+    const good = file(specDraftPaths(RUN).mockup, MOCKUP);
+    const read = await viewOf([...FILES, good]);
+    expect(read.ok && read.mockup).toMatchObject({ kind: 'read', sha256: good.sha256, screens: 1, elements: 1 });
+    expect(read.ok && read.mockup.kind === 'read' && read.mockup.picture).toContain(`sha256 ${good.sha256}`);
   });
 });
