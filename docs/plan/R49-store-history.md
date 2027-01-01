@@ -123,8 +123,11 @@ the same diff.
 - **The job reads the anchor before it compares anything.** Where the host
   gave it one:
   - The anchor has no entry for the schedule: the night is the first
-    anchored one. The baseline is found as it is today, and the record
-    says the anchor held none.
+    anchored one. The baseline is found as it is today among the records
+    written before any anchor, and the record says the anchor held none.
+    A record of the schedule written under an anchor, which is one whose
+    coverage reads anything but no anchor, is one this anchor never took:
+    its date is named `anchor-behind` and it is no baseline (A-R49-04).
   - The anchor names a record: that record is the baseline, and no other.
     The store must hold it under its name, and it must be an integrity
     record of this schedule for the entry's date. Where it does not, the
@@ -149,7 +152,10 @@ the same diff.
   named when the job read it. A night that found a mismatch or a store
   ahead of the anchor is appended like any other, so the record that holds
   the refusal is the one the anchor names next, and the break stays in the
-  log. An append that fails is caught: the record stands, its firing is
+  log. A night refused `store-unreadable` is not appended (A-R49-04): its
+  snapshot may be partial, and as the next baseline it would hide whatever
+  it left out. The next night names its date `anchor-behind` and compares
+  against the last record the anchor holds. An append that fails is caught: the record stands, its firing is
   written, and the next night reports the date as `anchor-behind`.
 - **A record says what its baseline rested on.** The integrity coverage
   gains one field with four values: no anchor was named; the anchor could
@@ -293,6 +299,15 @@ without one.
 - `I5.nightly-store-ahead-of-its-anchor-is-reported`: after a night whose
   append failed, the next night names that date as `anchor-behind`, takes
   its baseline from the record the anchor names, and appends its own.
+- `I5.nightly-unreadable-store-is-not-appended`: a night whose store holds
+  something the walk refuses appends nothing. After a run is removed, the
+  next night names that date `anchor-behind`, compares against the last
+  record the anchor holds, and reports the run as missing.
+- `I5.nightly-empty-anchor-vouches-for-no-anchored-record`: after a first
+  night whose append failed, the next night names it `anchor-behind` and
+  compares against the record written before the anchor, or against nothing
+  where there is none. The first anchored night of a host that has older
+  records is not refused.
 - `I5.nightly-baseline-is-the-anchored-record`: with two integrity records
   in the store for the schedule and the anchor naming the older, the
   comparison is made against the older.
@@ -376,7 +391,12 @@ the trust from the store's directory to wherever the operator keeps the
 file, and no further. The job that reads the anchor runs on that host too,
 so on a host that is no longer the operator's the check that counts is the
 auditor's, by hand. What is written and removed between two nights is in
-no record. A failed append is reported a night late. A record that reports
+no record. A failed append is reported a night late. A store that cannot be
+read appends nothing for as long as it cannot be read, so what is written
+in that time is held against no snapshot, and every such night is refused. A
+party who holds the store and finds the anchor empty can mark a record as
+written with no anchor; an empty anchor trusts the store that far, as its
+first night does. A record that reports
 a mismatch becomes the next baseline, so a mismatch is reported once, in a
 record the anchor names, as drift is reported once today. A stop between a
 record and its append leaves the store a night ahead, which reads as

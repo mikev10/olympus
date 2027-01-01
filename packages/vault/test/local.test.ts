@@ -66,6 +66,7 @@ function bundle(): EvidenceBundle {
     collectedBy: 'runtime',
     driverProvenanceId: 'local-vault-test@1.0.0',
     harnessImage: { id: IMAGE },
+    attempt: 1,
     contractVersion: '1.0.0',
   };
 }
@@ -207,6 +208,14 @@ describe('evidence and violations', () => {
     await expect(vault.writeEvidence(imageless as never)).rejects.toThrow(/harness image/);
     await expect(vault.writeEvidence({ ...bundle(), harnessImage: 'not-recorded' })).rejects.toThrow(/not-recorded/);
     await expect(vault.writeEvidence({ ...bundle(), harnessImage: { id: 'factory-codex:0.166.0-abc' } })).rejects.toThrow(/content ID/);
+  });
+
+  test('refuses a bundle that names no attempt, one read as not-recorded, and one whose attempt is not a whole count from one (A-R49-03)', async () => {
+    const { attempt: _omitted, ...attemptless } = bundle();
+    await expect(vault.writeEvidence(attemptless as never)).rejects.toThrow(/names no attempt/);
+    await expect(vault.writeEvidence({ ...bundle(), attempt: 'not-recorded' })).rejects.toThrow(/not-recorded/);
+    for (const attempt of [0, -1, 1.5, Number.NaN, '1']) await expect(vault.writeEvidence({ ...bundle(), attempt } as never)).rejects.toThrow(/names no attempt/);
+    await expect(vault.writeEvidence({ ...bundle(), attempt: 2 })).resolves.toMatchObject({ kind: 'evidence' });
   });
 
   test('a violation is stored under its own kind', async () => {

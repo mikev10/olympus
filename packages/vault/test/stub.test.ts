@@ -40,6 +40,7 @@ function bundle(): EvidenceBundle {
     collectedBy: 'runtime',
     driverProvenanceId: 'stub-driver@1.0.0',
     harnessImage: { id: `sha256:${'e'.repeat(64)}` },
+    attempt: 1,
     contractVersion: '1.0.0',
   };
 }
@@ -264,6 +265,14 @@ describe('the R12 fields, as the filesystem Vault takes them (codex-7)', () => {
       await expect(vault.writeEvidence({ ...bundle(), harnessImage } as never)).rejects.toThrow(/harness image/);
     }
     await expect(vault.recordUsage({ ...usage, timing: TIMING, harnessImage: { id: `sha256:${'e'.repeat(64)}` } } as never)).resolves.toMatchObject({ kind: 'usage' });
+  });
+
+  test('refuses a bundle that names no attempt, one read as not-recorded, and one whose attempt is not a whole count from one (A-R49-03)', async () => {
+    const { attempt: _omitted, ...attemptless } = bundle();
+    await expect(vault.writeEvidence(attemptless as never)).rejects.toThrow(/names no attempt/);
+    await expect(vault.writeEvidence({ ...bundle(), attempt: 'not-recorded' })).rejects.toThrow(/not-recorded/);
+    for (const attempt of [0, -1, 1.5, Number.NaN, '1']) await expect(vault.writeEvidence({ ...bundle(), attempt } as never)).rejects.toThrow(/names no attempt/);
+    await expect(vault.writeEvidence({ ...bundle(), attempt: 2 })).resolves.toMatchObject({ kind: 'evidence' });
   });
 
   test('refuses a usage record whose timing is not a start and an end', async () => {

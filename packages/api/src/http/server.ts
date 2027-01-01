@@ -17,7 +17,7 @@ import type { Socket } from 'node:net';
 import { isAbsolute } from 'node:path';
 import { DRAFT_STATIONS, isApprovalKey, isRunTemplate, type CandidateId, type DraftStation, type RunCancellation, type RunId, type RunState, type TaskId } from '@olympus-ai/core';
 import { MAX_DELIVERY_BYTES } from '@olympus-ai/triggers';
-import { DISMISSAL_CAUSES, PROPOSAL_DISMISSAL_CAUSES, UNSUBSCRIBED_BUCKET, isNoRunState, type AttemptFailure, type CandidateRecord, type DismissalCause, type IntakeEntry, type ProposalDismissalCause } from '@olympus-ai/vault';
+import { DISMISSAL_CAUSES, PROPOSAL_DISMISSAL_CAUSES, UNSUBSCRIBED_BUCKET, isNoRunState, type AttemptFailure, type CandidateRecord, type DismissalCause, type HistoryAnchor, type IntakeEntry, type ProposalDismissalCause } from '@olympus-ai/vault';
 import { Intake, type DeliveryOutcome, type SecretSource } from '../intake.js';
 import { startSchedules, type Scheduler } from '../schedule.js';
 import { NightlyJobs, type NightlyTarget } from '../nightly.js';
@@ -60,6 +60,12 @@ export interface ApiServerOptions {
    * `no-target`, never run over something else.
    */
   readonly nightlyTarget?: NightlyTarget | null;
+  /**
+   * The log outside the store the integrity job takes its baseline from and
+   * appends each night's record to (R49, A-R49-02). Absent or null, the
+   * baseline rests on the store alone, and each record says so.
+   */
+  readonly historyAnchor?: HistoryAnchor | null;
   /**
    * The readiness scan `GET /readiness` runs (R35, #125). Absent or null, the
    * route is refused: a server over stub components has no repository to scan.
@@ -482,6 +488,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
     vault: components.vault, sandbox: components.sandbox, workspaces: components.workspaces,
     limits: components.profile === null ? null : components.profile.limits, scanners: components.scanners,
     target: options.nightlyTarget ?? null,
+    anchor: options.historyAnchor ?? null,
     seat: {
       driver: components.reviewer, roles: options.rolesDirectory,
       image: components.profile === null ? 'none' : imageFor(components.profile, components.reviewer),

@@ -192,7 +192,7 @@ Units, in the decomposition's order:
 <!-- R47 -->
 - [R48.md](R48.md): A-R48-01: what R48 builds, and what proves it done
 <!-- R48 -->
-- [R49.md](R49.md): A-R49-01: what R49 builds, and what proves it done
+- [R49.md](R49.md): A-R49-01: what R49 builds, and what proves it done<br>Unit: boundary, assumptions, and where it stops<br>A-R49-04: what an unreadable store and an empty anchor may vouch for
 <!-- R49 -->
 - [R50.md](R50.md): A-R50-01: what R50 builds, and what proves it done
 <!-- R50 -->
@@ -292,7 +292,9 @@ Units, in the decomposition's order:
 <!-- R98 -->
 - [R99.md](R99.md): A-R99-01: what R99 builds, and what proves it done
 <!-- R99 -->
+- [R100.md](R100.md): A-R100-01: what R100 builds, and what proves it done
 <!-- R100 -->
+- [R101.md](R101.md): A-R101-01: what R101 builds, and what proves it done
 <!-- R101 -->
 <!-- R102 -->
 - [R103.md](R103.md): D-R103-01: what R103 builds, and what proves it done<br>D-R103-02 to D-R103-06: the choices the entry left open<br>D-R103-07: R97's control names two files, not one<br>D-R103-08: what was shown failing, and what no assertion reaches<br>D-R103-09: review fixes, and what the review left with an owner
@@ -351,6 +353,8 @@ Units, in the decomposition's order:
 <!-- R136 -->
 - [R137.md](R137.md): D-R137-01: what R137 builds, and what proves it done<br>D-R137-02: the choices the entry left open<br>D-R137-03: what was shown failing, and the preflight<br>D-R137-04: what the external reviews changed
 <!-- R137 -->
+<!-- R138 -->
+<!-- R139 -->
 <!-- end of units -->
 
 Every other record:
@@ -369,6 +373,7 @@ Every other record:
 - [amendment-backlog-after-r84.md](amendment-backlog-after-r84.md): Amendment: the backlog after R84
 - [amendment-backlog-after-r85.md](amendment-backlog-after-r85.md): Amendment: the backlog after R85
 - [amendment-base-and-bug-intake.md](amendment-base-and-bug-intake.md): Amendment: the base before build, and bug-fix intake
+- [amendment-bundle-provenance.md](amendment-bundle-provenance.md): Amendment: who wrote what a run carries on from
 - [amendment-ci.md](amendment-ci.md): Amendment: CI gets a credential, and the order the gate needs
 - [amendment-config-files-and-cost.md](amendment-config-files-and-cost.md): Amendment: files an agent obeys, and what parallel work and a migration cost
 - [amendment-daily-use-order.md](amendment-daily-use-order.md): Amendment: the order to daily use
@@ -388,6 +393,7 @@ Every other record:
 - [amendment-nightly-placement-2026-12-25.md](amendment-nightly-placement-2026-12-25.md): Amendment: the backlog after a week of CI on `v2`
 - [amendment-nightly-placement-2026-12-27.md](amendment-nightly-placement-2026-12-27.md): Amendment: the backlog after ten days of CI on `v2`
 - [amendment-nightly-placement-2026-12-28.md](amendment-nightly-placement-2026-12-28.md): Amendment: the backlog after R118's reviews
+- [amendment-nightly-placement-2026-12-30.md](amendment-nightly-placement-2026-12-30.md): Amendment: the backlog after R74's reviews
 - [amendment-operator-skills.md](amendment-operator-skills.md): Amendment: skills a person's own assistant session drives the CLI with
 - [amendment-place-387.md](amendment-place-387.md): Amendment: the family comparison gets a unit
 - [amendment-place-389.md](amendment-place-389.md): Amendment: cost options for operators get units

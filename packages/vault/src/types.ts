@@ -165,6 +165,14 @@ export interface EvidenceBundle {
    * and not to the version `driverProvenanceId` names (A-R53-01).
    */
   harnessImage: HarnessImage;
+  /**
+   * The task's `starts` count for the build call this bundle verifies: the
+   * `attempt` that call's usage record holds, read by the runtime from run
+   * state (A-R49-03). A resume adopts a stored bundle only for the attempt
+   * run state is on. `not-recorded` is how a bundle stored before R49 is
+   * read; the Vault refuses to write one.
+   */
+  attempt: number | 'not-recorded';
   contractVersion: string;
 }
 
@@ -1170,7 +1178,7 @@ export type NightlyFinding =
 export interface NightlyRefusal {
   /** `job` is a failure no part caught: the record is still written, refused, with what was found before it (codex-5). */
   /** `subject` is what a reviewer is given, and `seat` the reviewer itself (R13b). */
-  readonly part: 'policy' | 'store' | 'rates' | 'locks' | 'target' | 'secret-scan' | 'static-analysis' | 'dependency-audit' | 'job' | 'subject' | 'seat' | 'history' | 'plan' | 'provider';
+  readonly part: 'policy' | 'store' | 'rates' | 'locks' | 'target' | 'secret-scan' | 'static-analysis' | 'dependency-audit' | 'job' | 'subject' | 'seat' | 'history' | 'plan' | 'provider' | 'anchor';
   /**
    * R13b's: `no-reviewer` a service with no reviewer driver or roles
    * directory; `role-unavailable` a role that did not compile or that policy
@@ -1198,7 +1206,16 @@ export interface NightlyRefusal {
      * Each leaves the run's window open, never read as a missing check (I5,
      * D-A-OB-14).
      */
-    | 'plan-unreadable' | 'provider-unreadable';
+    | 'plan-unreadable' | 'provider-unreadable'
+    /**
+     * R49's, of the part `anchor`: `anchor-unreadable` an anchor that could
+     * not be read, so nothing is compared and nothing appended;
+     * `anchor-mismatch` a record the anchor names that the store does not
+     * hold as this schedule's for that date; `anchor-behind` an integrity
+     * record of the schedule dated after the anchor's entry, which the
+     * anchor never took. None is ever read as a match (I5).
+     */
+    | 'anchor-unreadable' | 'anchor-mismatch' | 'anchor-behind';
   readonly detail: string;
 }
 
@@ -1226,6 +1243,55 @@ export interface IntegrityCoverage {
   readonly comparedWith: { readonly record: string } | 'none';
   /** Tonight's snapshot; null where the rates could not be derived, which is a refusal. */
   readonly rates: RateSnapshot | null;
+  /**
+   * What the baseline rested on (A-R49-02): `not-named` a host that names no
+   * anchor, so the store's own word; `unreadable` an anchor that could not be
+   * read, so nothing was compared; `no-entry` an anchor holding none for the
+   * schedule, the first anchored night; or the entry the anchor held, by its
+   * date and record. Never absent and never inferred from `comparedWith`. A
+   * record stored before R49 is read as `not-named`, which is what it had.
+   */
+  readonly anchor: IntegrityAnchorReading;
+}
+
+/** What `IntegrityCoverage.anchor` holds (A-R49-02). */
+export type IntegrityAnchorReading = 'not-named' | 'unreadable' | 'no-entry' | { readonly date: string; readonly record: string };
+
+/**
+ * One line of a history anchor: one night's integrity record, by its
+ * SHA-256, and the record of the entry before it for the same schedule
+ * (A-R49-02). Ids, a date, hashes and the runtime's clock; no path, no
+ * finding and no text (I7).
+ */
+export interface HistoryAnchorEntry {
+  readonly schedule: string;
+  /** The UTC date the night covers, `YYYY-MM-DD`. */
+  readonly date: string;
+  /** The SHA-256 of that night's integrity record: its name in the store. */
+  readonly record: string;
+  /** The `record` of the schedule's entry before this one, or null for its first. */
+  readonly previous: string | null;
+  /** The runtime's clock when the entry was appended. */
+  readonly at: string;
+  readonly collectedBy: 'runtime';
+}
+
+/**
+ * A log outside the store that holds what the last accepted state was
+ * (A-R49-02). Not a method of `Vault`: what it is for is being somewhere the
+ * store is not. The runtime reads it and appends to it; it never creates,
+ * truncates, rewrites or removes one.
+ */
+export interface HistoryAnchor {
+  /**
+   * The schedule's last entry, or null where the anchor holds none. Throws
+   * where the anchor cannot be read: gone, a line that is not an entry, or a
+   * chain in which an entry's `previous` is not the record of the entry
+   * before it for the same schedule.
+   */
+  latest(schedule: string): Promise<HistoryAnchorEntry | null>;
+  /** Appends one entry. Throws where it could not. */
+  append(entry: HistoryAnchorEntry): Promise<void>;
 }
 
 /** What `nightly-security` covered. */
