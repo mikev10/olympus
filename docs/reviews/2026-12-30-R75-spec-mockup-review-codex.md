@@ -1,3 +1,19 @@
+# External review of R75, codex, 2026-12-30
+
+The Codex family's review of R75, a drafted mockup the runtime draws. The triage of both reviews is `2026-12-30-R75-spec-mockup-triage.md`.
+
+## Source
+
+- **Reviewer:** gpt-6-sol. Family: codex. A headless `codex exec` run under a read-only sandbox, with recorded approval policy `never`, in an empty scratch working directory and a scratch config home holding only `auth.json`, with an environment of `CODEX_HOME` alone. The pre-run listing of both is the manifest's `cleanRoom`.
+- **Cross-family agreement:** the width half of codex-2 is gemini-4; part of codex-5 is gemini-2; the newline half of codex-6 is in gemini-5. codex-1, codex-3, codex-4 and codex-7 are this family's alone. Its findings carry no numbers; the triage numbers them in the order they appear.
+- **Date:** 2026-12-30
+- **Bundle:** `2026-12-30-R75-spec-mockup-review-bundle.txt`, SHA-256 `68898edd23fe02e44160d87d469f724393fd4d25de7509c7125333b26d64d528` (the manifest's `bundleSha256`), base `c924e752` (`reviewed/R49`), head `87e6f191` (the unit on `unit/r75` after its second full run). It held every new file in full and every modified file as a diff showing each changed function whole. Prompt: `2026-12-30-R75-spec-mockup-review-prompt.txt`.
+- **Prior context and lookups:** it said it had none, made no external lookup, and that a local filename lookup was blocked. This is the reviewer's own report and cannot be checked independently.
+- **Coverage, and any gap:** every numbered item has some answer. Item 7 is the closing paragraph (codex-7).
+- **Citations:** line numbers refer to positions in the bundle, not the repository. They are hints; each finding was located in the code at triage.
+
+---
+
 BASE: reviewed/R49  
 HEAD: 87e6f191  
 packages/vault/src/types.ts  

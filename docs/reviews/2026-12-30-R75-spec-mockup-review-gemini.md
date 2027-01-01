@@ -1,3 +1,19 @@
+# External review of R75, gemini, 2027-01-01
+
+The Gemini family's review of R75, a drafted mockup the runtime draws. The triage of both reviews is `2026-12-30-R75-spec-mockup-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API call to `gemini-4-neon`, offering no tools. `cleanRoom` is `null` because an API call loads no local configuration. It took in 94,277 input tokens against a floor of 64,947.
+- **Cross-family agreement:** gemini-4 is half of codex-2; gemini-2 overlaps codex-5; gemini-5 overlaps codex-6. gemini-1, gemini-3, gemini-6 and gemini-7 are this family's alone. Its "Additional Requested Assessments" are triaged as gemini-8 (registry gaps) and gemini-9 (framing).
+- **Date:** 2027-01-01, the third run against this bundle. The first two, on 2026-12-30 and 2027-01-01, ended `FAILED` with HTTP 402, an empty prepaid balance, before any model ran (`.attempt-1`, `.attempt-2`).
+- **Bundle:** `2026-12-30-R75-spec-mockup-review-bundle.txt`, SHA-256 `68898edd23fe02e44160d87d469f724393fd4d25de7509c7125333b26d64d528` (the manifest's `bundleSha256`), base `c924e752` (`reviewed/R49`), head `87e6f191` (the unit on `unit/r75` after its second full run). It held every new file in full and every modified file as a diff showing each changed function whole. Prompt: `2026-12-30-R75-spec-mockup-review-prompt.txt`.
+- **Prior context and lookups:** it said it had none and performed no lookups. This is the reviewer's own report and cannot be checked independently.
+- **Coverage, and any gap:** all seven items answered: items 2 and 4 to 7 under "Additional Requested Assessments", the rest through the findings.
+- **Citations:** line numbers refer to positions in the bundle, not the repository. They are hints; each finding was located in the code at triage.
+
+---
+
 reviewed/R49
 87e6f191
 packages/vault/src/types.ts
