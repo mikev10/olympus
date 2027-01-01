@@ -70,6 +70,13 @@ describe('parseMockup', () => {
     if (!parsed.ok) expect(parsed.problems[0]?.message.length).toBeLessThan(200);
   });
 
+  test('a problem\'s path holds no undeclared key whole that is long or not a plain name (gemini-7)', () => {
+    const [long] = refusals(part([screen()], { ['k'.repeat(5_000)]: 1 }));
+    expect(long?.path.length).toBeLessThan(200);
+    const [forged] = refusals(part([screen()], { 'a\nb': 1 }));
+    expect(forged?.path).toBe('mockup."a\\nb"');
+  });
+
   test('a part over its bound is refused before it is parsed, and bytes that are not UTF-8 JSON are refused', () => {
     const over = new Uint8Array(MOCKUP_MAX_BYTES + 1).fill(0x20);
     expect(readMockup(over)).toEqual({ ok: false, problems: [expect.objectContaining({ code: 'too-large' })] });
@@ -99,6 +106,19 @@ describe('mockupPicture', () => {
     expect(svg.match(/<line /gu)?.length).toBe(2);
     for (const word of ['region, existing: Header', 'input, new: Servings', 'text, changed: Serves &lt;4&gt; &amp; &quot;more&quot;', 'image, removed: Old photo']) expect(svg).toContain(word);
     expect(svg).not.toMatch(/fill="(?!none|white|black)/u);
+  });
+
+  test('a line of characters whose width only the viewer knows is fitted inside the document (gemini-4)', () => {
+    for (const char of ['漢', '\u{1f600}', '\ufdfd', 'é']) {
+      const svg = mockupPicture(new TextEncoder().encode(JSON.stringify(part([screen({ elements: [element({ text: char.repeat(200) })] })]))), ABOUT) ?? '';
+      const width = Number(/^<svg [^>]*width="(\d+)"/u.exec(svg)?.[1]);
+      const line = svg.split('<text').find((t) => t.includes(char.repeat(200))) ?? '';
+      const x = Number(/ x="(\d+)"/u.exec(line)?.[1]);
+      const length = Number(/textLength="([\d.]+)" lengthAdjust="spacingAndGlyphs"/u.exec(line)?.[1]);
+      expect(length).toBeGreaterThanOrEqual(200 * 7.5);
+      expect(x + length).toBeLessThanOrEqual(width);
+    }
+    expect(mockupPicture(RECIPE, ABOUT)).not.toContain('textLength');
   });
 
   test('bytes that are not a part give no picture', () => {

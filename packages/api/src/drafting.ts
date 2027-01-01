@@ -599,6 +599,17 @@ async function fileAt(root: string, path: string): Promise<DraftFile | undefined
   }
 }
 
+/**
+ * A file a drafter wrote, from the workspace its sandbox mounted. The drafter
+ * controls what each entry is, so only a regular file reached through no link
+ * is read: a link names whatever it points at on this host, and a pipe or a
+ * device reports no size and never ends. Anything else is no file, and the
+ * part is missing (R75 review, gemini-1; I5).
+ */
+async function draftFileAt(work: string, path: string): Promise<DraftFile | undefined> {
+  return (await regularFileIn(work, path)) ? fileAt(work, path) : undefined;
+}
+
 /** The size of the file at `path`, read without its bytes; undefined where there is none. */
 async function sizeAt(root: string, path: string): Promise<number | undefined> {
   try {
@@ -611,7 +622,8 @@ async function sizeAt(root: string, path: string): Promise<number | undefined> {
 /**
  * Leaves the locked mockup out of a tree handed to a seat without the grant,
  * as a builder's tree leaves out the drafted graph (R75, A-R5a-04). Only the
- * builder is granted it; no other seat holds the file or its text.
+ * builder is granted it; after the spec critic, which reads the draft, no other
+ * seat holds the file or its text.
  */
 export async function omitMockup(ctx: Pick<LineContext, 'artifacts'>, tree: string): Promise<void> {
   const mockup = ctx.artifacts.mockup ?? null;
@@ -637,7 +649,7 @@ async function readSpecDraft(ctx: LineContext, start: string, work: string): Pro
       problems.push({ path, code: 'too-large', message: `the mockup part is at most ${String(MOCKUP_MAX_BYTES)} bytes` });
       continue;
     }
-    const file = await fileAt(work, path);
+    const file = await draftFileAt(work, path);
     if (file === undefined) problems.push({ path, code: 'missing' });
     else files.push(path === paths.runRequirements ? withStackFacts(file, facts) : file);
   }
@@ -701,7 +713,7 @@ function withStackFacts(file: DraftFile, facts: StackFacts): DraftFile {
  */
 async function readGraphDraft(ctx: LineContext, start: string, work: string): Promise<ReadDraft> {
   const path = graphDraftPath(ctx.run.id);
-  const file = await fileAt(work, path);
+  const file = await draftFileAt(work, path);
   const problems: DraftProblem[] = [];
   if (file === undefined) problems.push({ path, code: 'missing' });
   else {
@@ -765,11 +777,12 @@ async function readTestDraft(ctx: LineContext, start: string, work: string, repo
   const drafted = (path: string): boolean => path === planPath || (under(testDir, path) && !specPaths.has(path));
   const changed = (await ownDiff(start, work)).filter((e) => e.sha256 !== null).map((e) => e.path);
   const files: DraftFile[] = [];
-  for (const path of changed.filter(drafted).sort()) {
-    const file = await fileAt(work, path);
-    if (file !== undefined) files.push(file);
-  }
   const problems: DraftProblem[] = [];
+  for (const path of changed.filter(drafted).sort()) {
+    const file = await draftFileAt(work, path);
+    if (file !== undefined) files.push(file);
+    else problems.push({ path, code: 'missing' });
+  }
   const tests = files.filter((f) => f.path !== planPath).map((f) => f.path);
   if (planPath !== null) {
     // A drafted plan is held to the shape a supplied one is held to at admission (D-A-OB-11).
@@ -856,7 +869,7 @@ async function readTestDraft(ctx: LineContext, start: string, work: string, repo
 
 /** The drafter's declarations, read from its workspace and held to their shape; undefined where they are missing or wrong, the problem added. */
 async function readDeclarations(work: string, path: string, problems: DraftProblem[]): Promise<TestDeclaration[] | undefined> {
-  const file = await fileAt(work, path);
+  const file = await draftFileAt(work, path);
   if (file === undefined) {
     problems.push({ path, code: 'missing' });
     return undefined;

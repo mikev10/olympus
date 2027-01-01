@@ -67,6 +67,11 @@ function keyName(key: string): string {
   return chars(quoted) > 82 ? `${Array.from(quoted).slice(0, 80).join('')}…` : quoted;
 }
 
+/** The same key in a problem's path: as it is where it is a plain short name, and as `keyName` gives it otherwise (R75 review, gemini-7). */
+function keyPath(key: string): string {
+  return /^[A-Za-z0-9_-]{1,80}$/u.test(key) ? key : keyName(key);
+}
+
 /**
  * The part, held to its closed shape from a value already read as JSON.
  * Every refusal is a problem by path and code with the validator's message,
@@ -78,7 +83,7 @@ export function parseMockup(value: unknown, at: string): MockupParse {
     problems.push({ path, code: 'not-a-spec-part', message });
   };
   const extra = (record: Readonly<Record<string, unknown>>, allowed: readonly string[], path: string, what: string): void => {
-    for (const key of Object.keys(record)) if (!allowed.includes(key)) report(`${path}.${key}`, `${keyName(key)} is not a field of ${what}`);
+    for (const key of Object.keys(record)) if (!allowed.includes(key)) report(`${path}.${keyPath(key)}`, `${keyName(key)} is not a field of ${what}`);
   };
   if (!isRecord(value)) {
     report(at, 'the mockup part is an object with screens');
@@ -202,7 +207,7 @@ export const MOCKUP_PICTURE_ELEMENTS: Readonly<Record<string, readonly string[]>
   g: [],
   rect: ['x', 'y', 'width', 'height', 'fill', 'stroke', 'stroke-width', 'stroke-dasharray'],
   line: ['x1', 'y1', 'x2', 'y2', 'stroke', 'stroke-width'],
-  text: ['x', 'y', 'font-family', 'font-size', 'fill', 'xml:space'],
+  text: ['x', 'y', 'font-family', 'font-size', 'fill', 'xml:space', 'textLength', 'lengthAdjust'],
 };
 
 /** The one namespace the document names: what makes it SVG. It is a name, and nothing fetches it. */
@@ -213,6 +218,17 @@ const FONT = 12;
 const LINE = 18;
 /** The advance of one character of the generic monospace face at `FONT`, rounded up, so a legend line is never wider than the document. */
 const ADVANCE = 7.5;
+/** What a viewer's monospace face is known to draw at `ADVANCE`. Any other character comes from a face nobody here chose. */
+const KNOWN_WIDTH = /^[\u0020-\u007e]*$/u;
+/** Characters most faces draw at a full em or wider. */
+const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\u3000-\u303f\uff00-\uffef]/u;
+
+/** The room a line of text is given, from its characters as drawn. */
+function roomFor(shown: string): number {
+  let room = 0;
+  for (const char of shown) room += WIDE.test(char) ? FONT * 1.5 : ADVANCE;
+  return room;
+}
 
 /** How each change is drawn: by line weight and pattern, which a greyscale print keeps. The legend says the word. */
 const MARKS: Readonly<Record<MockupChange, { readonly width: number; readonly dash: string | null }>> = {
@@ -226,8 +242,15 @@ function attrs(values: ReadonlyArray<readonly [string, string | number]>): strin
   return values.map(([k, v]) => ` ${k}="${typeof v === 'number' ? String(v) : xmlText(v)}"`).join('');
 }
 
+/**
+ * One line of text. Where it holds a character whose width only the viewer
+ * knows, the line is fitted to the room it was given, so its end is never
+ * past the edge of the document, whatever face draws it (R75 review, gemini-4).
+ */
 function textLine(x: number, y: number, text: string): string {
-  return `<text${attrs([['x', x], ['y', y], ['font-family', 'monospace'], ['font-size', FONT], ['fill', 'black'], ['xml:space', 'preserve']])}>${xmlText(text)}</text>`;
+  const shown = visibleText(text);
+  const fitted: Array<readonly [string, string | number]> = KNOWN_WIDTH.test(shown) ? [] : [['textLength', roomFor(shown)], ['lengthAdjust', 'spacingAndGlyphs']];
+  return `<text${attrs([['x', x], ['y', y], ['font-family', 'monospace'], ['font-size', FONT], ['fill', 'black'], ['xml:space', 'preserve'], ...fitted])}>${xmlText(text)}</text>`;
 }
 
 /** What a run's caption says the picture is, beside the run, the attempt and the part's hash. */
@@ -257,7 +280,7 @@ export function mockupPicture(bytes: Uint8Array, about: MockupAbout): string | n
   const line = (text: string, indent = 0): void => {
     y += LINE;
     body.push(textLine(MARGIN + indent, y, text));
-    widest = Math.max(widest, indent + chars(visibleText(text)) * ADVANCE);
+    widest = Math.max(widest, indent + roomFor(visibleText(text)));
   };
   line(`Drafted mockup of run ${about.runId}, spec attempt ${String(about.attempt)}: mockup.json sha256 ${sha256}`);
   line('A wireframe the spec drafter described as data and the runtime drew. It is not a screenshot, and nothing checks the build against it.');

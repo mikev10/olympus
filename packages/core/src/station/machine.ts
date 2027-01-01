@@ -198,8 +198,9 @@ export interface TransitionInput {
    * mockup (A-R75-02). True raises the exit to `human-required` and names
    * `MOCKUP_ESCALATION` among its escalations, so a mockup is never approved
    * by a cell nobody looked through (A-R75-04). Read at that exit alone.
-   * Absent, the run owes none: every run admitted before R75 owes none, and
-   * the line passes what the admission record says.
+   * False, the run owes none, which is what an admission record written before
+   * R75 reads as. Absent over a drafted spec, whether one is owed was not
+   * checked, and the exit is raised as though it were (I5; R75 review, gemini-3).
    */
   readonly mockupOwed?: boolean;
   readonly contracts?: StationContractTable;
@@ -254,7 +255,7 @@ export function transition(input: TransitionInput): StationTransition {
   // A class's approval is the `review` exit's, and no other's (A-R73-02, decision 2).
   const classes = input.from === 'review' ? classEscalations(input.riskClasses, input.policy) : [];
   // A mockup the run asked for is the `spec` exit's, and no other's (A-R75-04).
-  const mockup = mockupEscalations(input.from, input.mockupOwed === true);
+  const mockup = mockupEscalations(input.from, input.mockupOwed ?? input.draft !== undefined);
   const approval = effectiveApproval(contract, input.policy, input.level, [...input.protectedPathsTouched, ...input.tamperFindings, ...classes, ...mockup], input.draft);
   if (approval === 'blocked') {
     return { ok: false, reason: 'approval-blocked', key, message: `the exit from ${input.from} at L${String(input.level)} is blocked by policy; the run does not advance` };

@@ -3,7 +3,7 @@
  * when a run drafts its spec; the spec drafter then owes the layout as data,
  * held to a closed shape; the runtime draws the picture itself; the part is a
  * file of the draft, approved by its hash and locked with the spec; the
- * builder alone is given it, under a grant of its own; and a run that asked
+ * builder alone is given it after the spec, under a grant of its own; and a run that asked
  * holds its `spec` exit for a person.
  *
  * Each assertion drives the real admission and line over the filesystem
@@ -15,10 +15,10 @@ import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RunRequest } from '@olympus-ai/api';
-import type { ApprovalKey, ContextGrant, Policy, StationContract, TaskRequest } from '@olympus-ai/core';
+import type { ApprovalKey, ContextGrant, Policy, StationContract, TaskRequest, VaultRef } from '@olympus-ai/core';
 import type { SandboxProvider } from '@olympus-ai/sandbox';
 import type { IntegrityViolation } from '@olympus-ai/integrity';
-import type { DraftRecord } from '@olympus-ai/vault';
+import type { DraftRecord, Vault } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { admitAndDrive, approveAndResume, artifactsFor, awaiting, draftingPolicy, drafting, helloSpec, lastAttempt, seat, writeIn, type DraftingRig, type Seats } from './drafting.js';
@@ -96,7 +96,7 @@ const CLOSED: Readonly<Record<string, readonly string[]>> = {
   g: [],
   rect: ['x', 'y', 'width', 'height', 'fill', 'stroke', 'stroke-width', 'stroke-dasharray'],
   line: ['x1', 'y1', 'x2', 'y2', 'stroke', 'stroke-width'],
-  text: ['x', 'y', 'font-family', 'font-size', 'fill', 'xml:space'],
+  text: ['x', 'y', 'font-family', 'font-size', 'fill', 'xml:space', 'textLength', 'lengthAdjust'],
 };
 
 /** What `draft` prints for a string, then XML's five escapes: how every string of the part must appear in the picture. */
@@ -116,7 +116,8 @@ function expectedText(text: string): string {
  * closed lists, and text between them. A `<` that opens anything else (a
  * doctype, a comment, a processing instruction, CDATA, another element)
  * fails, as does an `&` that is not one of the five entities XML defines, an
- * unseen character, and any reference outside the document.
+ * unseen character, a second root, an attribute given twice, text outside the
+ * root, and any reference outside the document.
  */
 function closedSetProblems(svg: string): string[] {
   const problems: string[] = [];
@@ -125,13 +126,14 @@ function closedSetProblems(svg: string): string[] {
   const entity = /&(?!(?:amp|lt|gt|quot|apos);)/u;
   const parts = svg.replace(/\n$/u, '').split(/(<[^>]*>)/u);
   const open: string[] = [];
+  let roots = 0;
   for (const part of parts) {
     if (part === '') continue;
     if (!part.startsWith('<')) {
-      if (part.includes('>') || entity.test(part)) problems.push(`text outside a tag holds markup: ${part.slice(0, 80)}`);
+      if (/[<>]/u.test(part) || entity.test(part) || open.at(-1) !== 'text') problems.push(`text outside a tag holds markup: ${part.slice(0, 80)}`);
       continue;
     }
-    const tag = /^<(\/?)([a-z]+)((?:\s[A-Za-z:-]+="[^"<>]*")*)\s*(\/?)>$/u.exec(part);
+    const tag = /^<(\/?)([a-z]+)((?:\s[A-Za-z0-9:-]+="[^"<>]*")*)\s*(\/?)>$/u.exec(part);
     if (tag === null) {
       problems.push(`a tag outside the grammar: ${part.slice(0, 80)}`);
       continue;
@@ -142,15 +144,20 @@ function closedSetProblems(svg: string): string[] {
       problems.push(`an element outside the closed set: ${name}`);
       continue;
     }
-    for (const [, key = '', value = ''] of attributes.matchAll(/\s([A-Za-z:-]+)="([^"]*)"/gu)) {
+    const given = new Set<string>();
+    for (const [, key = '', value = ''] of attributes.matchAll(/\s([A-Za-z0-9:-]+)="([^"]*)"/gu)) {
+      if (given.has(key)) problems.push(`an attribute given twice: ${name} ${key}`);
+      given.add(key);
       if (!allowed.includes(key)) problems.push(`an attribute outside the closed set: ${name} ${key}`);
       if (entity.test(value)) problems.push(`an attribute value holds an & that is not an entity: ${name} ${key}`);
       if (key === 'xmlns' ? value !== 'http://www.w3.org/2000/svg' : /url\(|:\/\/|^#|javascript/iu.test(value)) problems.push(`an attribute refers outside the document: ${name} ${key}`);
     }
+    if (closing !== '/' && open.length === 0) roots += 1;
     if (closing === '/') {
       if (open.pop() !== name) problems.push(`a closing tag that closes nothing open: ${name}`);
     } else if (selfClosing !== '/') open.push(name);
   }
+  if (roots !== 1) problems.push(`the document has ${String(roots)} roots`);
   if (open.length > 0) problems.push(`elements left open: ${open.join(', ')}`);
   return problems;
 }
@@ -187,7 +194,7 @@ function hostilePart(next: () => number): { bytes: Uint8Array; strings: string[]
     const elements = Array.from({ length: 1 + Math.floor(next() * 4) }, (_, e) => {
       const text = hostile(next);
       strings.push(text);
-      return { kind: (['region', 'text', 'button', 'input', 'choice', 'image'] as const)[e % 6], x: 4 * e, y: 8 * e, width: 40, height: 20, text, change: e === 0 ? 'new' : 'existing' };
+      return { kind: (['region', 'text', 'button', 'input', 'choice', 'image'] as const)[e % 6], x: 4 * e, y: 8 * e, width: 40, height: 20, text, change: (['new', 'removed', 'changed', 'existing'] as const)[e % 4] };
     });
     return { name, width: 320, height: 240, elements };
   });
@@ -199,7 +206,7 @@ export const MOCKUP_PICTURE_IS_THE_RUNTIMES: LocalAssertion = runtime({
   id: 'I7.mockup-picture-is-the-runtimes',
   title:
     'for generated mockup parts whose strings hold markup, entity text, quotes, control characters and direction marks, the picture the runtime draws holds only the elements and attributes of its closed set and no reference outside itself, ' +
-    'and every string of the part is in it in full, as draft prints it; the same bytes give the same picture; bytes that are not the part\'s shape give no picture (R75)',
+    'and every string of the part is in it in full and in its order, as draft prints it; the same bytes give the same picture; bytes that are not the part\'s shape give no picture (R75)',
   run: async () => {
     const { mockupPicture } = await api();
     const next = generator(75);
@@ -209,11 +216,23 @@ export const MOCKUP_PICTURE_IS_THE_RUNTIMES: LocalAssertion = runtime({
       if (svg === null) throw new Error(`R75 control: generated part ${String(i)} gave no picture: ${new TextDecoder().decode(bytes).slice(0, 200)}`);
       const problems = closedSetProblems(svg);
       if (problems.length > 0) throw new Error(`I7: the picture of generated part ${String(i)} leaves the closed set:\n  ${problems.join('\n  ')}`);
+      // Each string is looked for after the one before it, so strings drawn in another order are not taken for the part's.
+      let from = 0;
       for (const text of strings) {
-        if (!svg.includes(expectedText(text))) throw new Error(`I7: a string of generated part ${String(i)} is not in its picture in full: ${JSON.stringify(text)}`);
+        const at = svg.indexOf(`: ${expectedText(text)}`, from);
+        if (at === -1) throw new Error(`I7: a string of generated part ${String(i)} is not in its picture in full and in its place: ${JSON.stringify(text)}`);
+        from = at + 1;
       }
       if (mockupPicture(bytes, { runId: 'r75run', attempt: 1 }) !== svg) throw new Error('I7: the same bytes gave two pictures');
     }
+    // The scanner itself, over what it must refuse: a check that passes everything proves nothing.
+    const plain = mockupPicture(new TextEncoder().encode(helloMockup()), { runId: 'r75run', attempt: 1 }) ?? '';
+    if (closedSetProblems(plain).length > 0) throw new Error(`R75 control: a plain picture is refused: ${closedSetProblems(plain).join('; ')}`);
+    const spoiled: Array<[string, string]> = [
+      ['a second root', `${plain.trimEnd()}${plain}`], ['text after the root', `${plain.trimEnd()}x<`], ['an attribute given twice', plain.replace('<text ', '<text x="1" ')],
+      ['an element outside the set', plain.replace('<g>', '<g><script></script>')], ['an open bracket in text', plain.replace('Header', 'Header<')],
+    ];
+    for (const [what, svg] of spoiled) if (closedSetProblems(svg).length === 0) throw new Error(`R75 control: the scanner accepts ${what}`);
     const refused: Array<[string, Uint8Array]> = [
       ['markup', new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>')],
       ['not UTF-8', Uint8Array.from([0x7b, 0xff, 0x7d])],
@@ -233,6 +252,8 @@ export const MOCKUP_PICTURE_IS_THE_RUNTIMES: LocalAssertion = runtime({
 interface OwedCase {
   readonly what: string;
   readonly files: (runId: string) => Record<string, string>;
+  /** Whether the drafter then puts a link where the mockup was, to the file it wrote. */
+  readonly linked?: true;
   /** Spaces the sandbox appends to the mockup after writing it: a file past the bound is too long for a command line. */
   readonly pad?: number;
   /** The problem the attempt's record must hold, by path and code. */
@@ -247,6 +268,12 @@ const OWED_CASES: Readonly<Record<string, OwedCase>> = {
     files: (id) => withMockup(id, helloMockup({ elements: [{ kind: 'text', x: 0, y: 0, width: 10, height: 10, text: 'a', change: 'new', colour: 'red' }] })),
     problem: (id) => ({ path: `${mockupPath(id)}#mockup.screens[0].elements[0].colour`, code: 'not-a-spec-part' }),
   },
+  kind: {
+    what: 'a kind outside the set',
+    files: (id) => withMockup(id, helloMockup({ elements: [{ kind: 'iframe', x: 0, y: 0, width: 10, height: 10, text: 'a', change: 'new' }] })),
+    problem: (id) => ({ path: `${mockupPath(id)}#mockup.screens[0].elements[0].kind`, code: 'not-a-spec-part' }),
+  },
+  linked: { what: 'a part reached through a link', files: (id) => withMockup(id), linked: true, problem: (id) => ({ path: mockupPath(id), code: 'missing' }) },
   outside: {
     what: 'an element outside its screen',
     files: (id) => withMockup(id, helloMockup({ elements: [{ kind: 'button', x: 390, y: 0, width: 40, height: 10, text: 'Go', change: 'new' }] })),
@@ -262,12 +289,12 @@ const OWED_CASES: Readonly<Record<string, OwedCase>> = {
 export const MOCKUP_ASKED_FOR_IS_OWED: LocalAssertion = runtime({
   id: 'I5.mockup-asked-for-is-owed',
   title:
-    'in a run that asked for a mockup, a draft with no part, a part over its bound, an undeclared key, an element outside its screen, and a part that shows no change each record a problem by path and code and go back; ' +
+    'in a run that asked for a mockup, a draft with no part, a part over its bound, an undeclared key, a kind outside the set, a part reached through a link, an element outside its screen, and a part that shows no change each record a problem by path and code and go back; ' +
     'the last attempt reaches the gate with shape failed and its approval is refused; nothing is locked (R75)',
   run: async () => {
     const { STATION_CONTRACTS } = await core();
     const max = STATION_CONTRACTS.spec.maxIterations;
-    for (const order of [['missing', 'large', 'key'], ['outside', 'unchanged', 'outside']]) {
+    for (const order of [['missing', 'large', 'key'], ['outside', 'unchanged', 'kind'], ['linked', 'missing', 'linked']]) {
       await withLine('r75-owed-', async (rig) => {
         const { approveStation } = await api();
         const caseAt = (attempt: number): OwedCase => {
@@ -289,6 +316,10 @@ export const MOCKUP_ASKED_FOR_IS_OWED: LocalAssertion = runtime({
               const padded = await sandbox.exec(req.sandbox, ['node', '-e', `require('node:fs').appendFileSync(${JSON.stringify(mockupPath(rig.runId))}, ' '.repeat(${String(c.pad)}))`]);
               if (padded.exitCode !== 0) throw new Error(`R75 control: the mockup was not padded: ${padded.stderr}`);
             }
+            if (c.linked === true) {
+              const linked = await sandbox.exec(req.sandbox, ['node', '-e', `const fs=require('node:fs');const p=${JSON.stringify(mockupPath(rig.runId))};const real=require('node:path').resolve(p+'.real');fs.renameSync(p,real);fs.symlinkSync(real,p,'file')`]);
+              if (linked.exitCode !== 0) throw new Error(`R75 control: the mockup was not put behind a link: ${linked.stderr}`);
+            }
             return undefined;
           },
         });
@@ -306,6 +337,7 @@ export const MOCKUP_ASKED_FOR_IS_OWED: LocalAssertion = runtime({
             throw new Error(`I5: ${c.what} was recorded with ${JSON.stringify(record.problems)}, not ${JSON.stringify(expected)}`);
           }
           if (c === OWED_CASES.large && record.files.some((f) => f.path === mockupPath(rig.runId))) throw new Error('I5: a part over its bound was recorded');
+          if (c === OWED_CASES.linked && record.files.some((f) => f.path === mockupPath(rig.runId))) throw new Error('I5: a file reached through a link was recorded');
           const last = attempt.attempt === max;
           if (!last && attempt.sentBack?.by !== 'runtime') throw new Error(`I5: ${c.what} did not go back: ${JSON.stringify(attempt.sentBack)}`);
           if (last && attempt.failed?.includes('shape') !== true) throw new Error(`I5: the last attempt reached the gate with ${JSON.stringify(attempt.failed)}, not shape failed`);
@@ -325,13 +357,13 @@ export const MOCKUP_ASKED_FOR_IS_OWED: LocalAssertion = runtime({
 export const MOCKUP_NOT_ASKED_FOR_IS_DISCARDED: LocalAssertion = runtime({
   id: 'I4.mockup-not-asked-for-is-discarded',
   title:
-    'in a run that did not ask for a mockup, a mockup.json the spec drafter wrote is recorded as discarded and is in no file of the draft, no tree, no context and no lock; ' +
+    'in a run that did not ask for a mockup, a mockup.json the spec drafter wrote, which is not even a part, is recorded as discarded and is in no file of the draft, no tree, no context and no lock; ' +
     'the admission record holds no mockup member, the drafter is not told of one, and the spec exit is decided with no mockup named, as for a run before R75',
   run: async () => {
     await withLine('r75-unasked-', async (rig) => {
       const sandbox = await stubSandbox();
       const builder = await stubDriver();
-      const r = await drafting(rig, { sandbox, builder, spec: (_, id) => withMockup(id) });
+      const r = await drafting(rig, { sandbox, builder, spec: (_, id) => withMockup(id, `{ not a part: ${MARKER}`) });
       const outcome = await admitAndDrive(r);
       awaiting(outcome, 'spec:1', 'a drafted spec that did not ask for a mockup');
       const { MOCKUP_ESCALATION } = await core();
@@ -475,7 +507,7 @@ export const MOCKUP_REACHES_THE_BUILDER_ALONE: LocalAssertion = runtime({
         if ((driver.workspaces ?? []).some((w) => Object.hasOwn(w, path))) throw new Error(`I4: ${who}'s tree holds the mockup`);
       }
     });
-    const { grantedContext, STATION_CONTRACTS, contractTableProblems } = await core();
+    const { grantedContext, STATION_CONTRACTS, STATION_IDS, contractTableProblems } = await core();
     const widened: StationContract = { ...STATION_CONTRACTS['test-design'], allowedContext: ['locked-spec', 'mockup'] as ContextGrant[] };
     let threw = false;
     try {
@@ -484,7 +516,8 @@ export const MOCKUP_REACHES_THE_BUILDER_ALONE: LocalAssertion = runtime({
       threw = true;
     }
     if (!threw) throw new Error('I4: a test-design contract allowed the mockup built a context');
-    for (const station of ['review', 'plan', 'spec'] as const) {
+    for (const station of STATION_IDS) {
+      if (station === 'build') continue;
       const table = { ...STATION_CONTRACTS, [station]: { ...STATION_CONTRACTS[station], allowedContext: [...STATION_CONTRACTS[station].allowedContext, 'mockup'] } };
       if (contractTableProblems(table).length === 0) throw new Error(`I4: a contract table granting the mockup at ${station} was not refused`);
     }
@@ -495,18 +528,46 @@ export const MOCKUP_REACHES_THE_BUILDER_ALONE: LocalAssertion = runtime({
 // ---------------------------------------------------------------------------
 // I5: asking holds the `spec` exit for a person.
 
+/** `vault` with some of its methods replaced; every other call is the Vault's own. */
+function vaultWith(vault: Vault, replaced: Partial<Vault>): Vault {
+  return new Proxy(vault, {
+    get: (target, name) => {
+      const own: unknown = Reflect.get(replaced, name) ?? Reflect.get(target, name, target);
+      return typeof own === 'function' ? (own as (...args: unknown[]) => unknown).bind(target) : own;
+    },
+  });
+}
+
+/** The run's records with the admission's requested level read as L2. */
+function atLevelTwo(vault: Vault, admission: VaultRef): Vault {
+  return vaultWith(vault, {
+    read: async (ref) => {
+      const bytes = await vault.read(ref);
+      if (ref.hash !== admission.hash) return bytes;
+      const record = JSON.parse(new TextDecoder().decode(bytes)) as { run: Record<string, unknown> };
+      return new TextEncoder().encode(JSON.stringify({ ...record, run: { ...record.run, requestedLevel: 2 } }));
+    },
+  });
+}
+
+/** A Vault that answers a commit and keeps none. */
+function withoutCommits(vault: Vault): Vault {
+  return vaultWith(vault, { commitRunState: (state) => Promise.resolve(state) });
+}
+
 export const MOCKUP_HOLDS_THE_SPEC_EXIT_FOR_A_PERSON: LocalAssertion = runtime({
   id: 'I5.mockup-holds-the-spec-exit-for-a-person',
   title:
     'on the transition the line\'s exit calls, over the conditions the line recorded for a clean draft: at L2 under an auto cell a run that asked for a mockup is approval-required with the mockup named, a person\'s grant clears it, and one that did not ask advances; ' +
-    'the line names the mockup among the spec exit\'s escalations of a run that asked and of no other (R75)',
+    'the line names the mockup among the spec exit\'s escalations of a run that asked and of no other; over its records read at L2 the run\'s standing awaits that approval, and a person can reject and approve it (R75)',
   run: async () => {
     const { transition, MOCKUP_ESCALATION } = await core();
+    const { approveStation, rejectDraft, runStanding } = await api();
     const recorded: Array<{ asked: boolean; floor: { draft: { sha256: string; attempt: number }; failed: string[] } }> = [];
     for (const asked of [true, false]) {
       await withLine(`r75-exit-${asked ? 'asked' : 'not'}-`, async (rig) => {
         const r = await drafting(rig, { spec: (_, id) => (asked ? withMockup(id) : helloSpec(id)) });
-        const outcome = await admitAndDrive(r, asked ? { artifacts: asking() } : {});
+        const outcome = await admitAndDrive(r, { ...(asked ? { artifacts: asking() } : {}), policy: await autoPolicy() });
         awaiting(outcome, 'spec:1', 'a clean drafted spec');
         const refusal = refusalOf(outcome, 'the spec exit');
         const named = refusal.transition.reason === 'approval-required' && refusal.transition.escalations.includes(MOCKUP_ESCALATION);
@@ -514,6 +575,23 @@ export const MOCKUP_HOLDS_THE_SPEC_EXIT_FOR_A_PERSON: LocalAssertion = runtime({
         const attempt = lastAttempt(await rig.state(), 'spec');
         if (attempt.sha256 === null || attempt.failed === null) throw new Error('R75 control: the spec draft reached no gate');
         if (attempt.failed.length > 0) throw new Error(`R75 control: the clean draft failed ${JSON.stringify(attempt.failed)}`);
+        // No stub run is admitted above L1 (D-R19-11), so the run's own records are read as an L2 run's: the admission's level, and nothing else.
+        const components = await r.components();
+        const vault = atLevelTwo(components.vault, (await rig.state()).admission);
+        const at = { runId: rig.runId, key: 'spec:2' as const, draft: attempt.sha256, vault, workspaces: rig.workspaces };
+        const { standing } = await runStanding(vault, rig.workspaces, rig.runId);
+        if (!asked) {
+          if (standing.standing !== 'open') throw new Error(`I5: at L2 a clean draft that asked for no mockup stands as ${JSON.stringify(standing)}`);
+          const early = await approveStation({ ...at, approvedBy: 'conformance' });
+          if (early.ok || early.reason !== 'not-awaiting') throw new Error(`I5: at L2 an exit nobody holds took an approval: ${JSON.stringify(early)}`);
+        } else {
+          if (standing.standing !== 'awaiting-approval' || standing.key !== 'spec:2' || !standing.escalations.includes(MOCKUP_ESCALATION)) throw new Error(`I5: at L2 a run that asked for a mockup stands as ${JSON.stringify(standing)}`);
+          // The rejection's commit is dropped, so the same draft is then approved.
+          const rejected = await rejectDraft({ ...at, rejectedBy: 'conformance', vault: withoutCommits(vault) });
+          if (!rejected.ok) throw new Error(`I5: at L2 a person could not reject the draft of a run that asked: ${rejected.reason}: ${rejected.message}`);
+          const approved = await approveStation({ ...at, approvedBy: 'conformance' });
+          if (!approved.ok) throw new Error(`I5: at L2 a person could not approve the draft of a run that asked: ${approved.reason}: ${approved.message}`);
+        }
         recorded.push({ asked, floor: { draft: { sha256: attempt.sha256, attempt: attempt.attempt }, failed: [...attempt.failed] } });
       });
     }
