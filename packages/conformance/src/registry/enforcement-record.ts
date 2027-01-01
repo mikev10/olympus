@@ -468,7 +468,7 @@ export const VAULT_LISTS_A_RUNS_RECORDS_UNREFERENCED: LocalAssertion = runtime({
       const written: string[] = [];
       // Enough bundles that the order written and the order of their hashes differ, which six alike do not in one case of 720.
       for (let n = 0; written.length < 6; n += 1) {
-        const ref = await vault.writeEvidence({ runId, taskId: 't' as TaskId, n, harnessImage: IMAGE } as unknown as EvidenceBundle);
+        const ref = await vault.writeEvidence({ runId, taskId: 't' as TaskId, n, harnessImage: IMAGE, attempt: 1 } as unknown as EvidenceBundle);
         written.push(ref.hash);
       }
       if (JSON.stringify([...written].sort()) === JSON.stringify(written)) throw new Error('R41 control: the bundles were written in the order of their hashes, so the listing proves nothing');
@@ -542,7 +542,7 @@ export const EVIDENCE_STORED_AND_NOT_PLACED_IS_LISTED: LocalAssertion = runtime(
       const { LocalVault } = await import('@olympus-ai/vault');
       const vault = new LocalVault({ store: dirs.store, artifacts: dirs.artifacts });
       const runId = 'r41unplacedrun' as RunId;
-      const bundle = (n: number): EvidenceBundle => ({ runId, taskId: 't' as TaskId, n, harnessImage: IMAGE }) as unknown as EvidenceBundle;
+      const bundle = (n: number): EvidenceBundle => ({ runId, taskId: 't' as TaskId, n, harnessImage: IMAGE, attempt: 1 }) as unknown as EvidenceBundle;
       const first = await vault.writeEvidence(bundle(1));
       // As `writeEvidence` leaves the store when its process stops between the stored record and its place.
       const bytes = Buffer.from(JSON.stringify(bundle(2)));
