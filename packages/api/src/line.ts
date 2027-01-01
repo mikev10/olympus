@@ -1372,20 +1372,21 @@ function usageRecord(ctx: LineContext, task: Task, reading: UsageReading, model:
 }
 
 /**
- * The image the build call behind `task`'s current result ran in, from that
- * call's own usage record: the task, the attempt run state is on, and a
+ * The image the build call behind `task`'s current result ran in, and that
+ * call's attempt, from its own usage record: the task, the attempt run state is on, and a
  * reading that is not pending. Taken from the record rather than the profile,
  * which a resume onto a rebuilt image would have changed (D-R53-03, C5). A
  * call with no record, or one whose record names no image, is not one a
  * bundle can be tied to, so the run stops (I5).
  */
-async function buildCallImage(ctx: LineContext, task: Task): Promise<HarnessImage> {
+async function buildCall(ctx: LineContext, task: Task): Promise<{ image: HarnessImage; attempt: number }> {
   const attempt = attemptsOf(ctx.state, task).starts;
   for (const ref of [...ctx.state.usage].reverse()) {
     const record = JSON.parse(decode(await ctx.components.vault.read(ref))) as Partial<UsageRecord>;
     if (record.taskId !== task.id || record.attempt !== attempt || record.reading?.kind === 'pending') continue;
     const image = record.harnessImage;
-    if (image === 'no-sandbox' || (typeof image === 'object' && typeof image.id === 'string')) return image;
+    // The attempt is the number this record holds, which is the count run state is on: the bundle names the call it verifies (A-R49-03).
+    if (image === 'no-sandbox' || (typeof image === 'object' && typeof image.id === 'string')) return { image, attempt: record.attempt };
     break;
   }
   throw new Error(`line: the build call behind task ${task.id}'s result has no usage record naming the image it ran in, so no bundle is written and the run stops (A-R53-01)`);
@@ -1539,7 +1540,8 @@ async function bundleAt(vault: Vault, runId: RunId, ref: VaultRef): Promise<Evid
   if (typeof bundle.taskId !== 'string' || !Array.isArray(bundle.diff) || typeof bundle.diffSha256 !== 'string') {
     throw new Error(`line: an evidence bundle in run ${runId} does not hold a task and a diff`);
   }
-  return bundle as EvidenceBundle;
+  // A bundle stored before R49 names no attempt, and is read as `not-recorded`: no attempt adopts it (A-R49-03).
+  return { ...bundle, attempt: typeof bundle.attempt === 'number' ? bundle.attempt : 'not-recorded' } as EvidenceBundle;
 }
 
 interface Accepted {
@@ -2094,6 +2096,7 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
     });
   }
   await recordFindings(ctx, task, tamper);
+  const call = await buildCall(ctx, task);
   const evidence: EvidenceBundle = {
     runId: ctx.run.id,
     taskId: task.id,
@@ -2111,8 +2114,9 @@ async function verify(ctx: LineContext, task: Task): Promise<StationRefusal | un
     install: installed.ok ? installed.install : null,
     collectedBy: 'runtime',
     driverProvenanceId: driver.provenanceId(),
-    // Beside the provenance, which names a version, the bytes the build ran in (A-R53-01).
-    harnessImage: await buildCallImage(ctx, task),
+    // Beside the provenance, which names a version, the bytes the build ran in (A-R53-01), and which attempt's call it was (A-R49-03).
+    harnessImage: call.image,
+    attempt: call.attempt,
     contractVersion: driver.contractVersion,
   };
   const ref = await vault.writeEvidence(evidence);
@@ -2219,7 +2223,8 @@ function withNamed(result: CheckResult, named: readonly Finding[] | undefined): 
 
 /**
  * The bundle a stopped verify wrote for this task over this diff, this base,
- * and this base record, or null (A-R41-01). Only a bundle the resume found
+ * and this base record, by the attempt run state is on, or null (A-R41-01,
+ * A-R49-03). Only a bundle the resume found
  * unreferenced is looked at, and every such bundle of the task is spent by
  * this call whatever it holds, so a later iteration of this drive never
  * adopts one. That is held in memory only. What holds across resumes is the
@@ -2255,7 +2260,9 @@ async function storedBundle(ctx: LineContext, task: Task, diffSha256: string, ba
     // Written before a bundle of this task that was committed: it is an older attempt's, whatever it matches. The
     // verify being replayed wrote after everything committed for its task (R41 review, codex-3).
     if (at < lastCommitted) continue;
-    const same = bundle.diffSha256 === diffSha256 && bundle.baseTreeSha256 === ctx.baseTreeSha256 && bundle.baseRun.hash === baseRun.hash;
+    // And written by the attempt run state is on: a later attempt over the same diff runs its own checks (A-R49-03).
+    const same = bundle.diffSha256 === diffSha256 && bundle.baseTreeSha256 === ctx.baseTreeSha256 && bundle.baseRun.hash === baseRun.hash
+      && bundle.attempt === attemptsOf(ctx.state, task).starts;
     if (same && (bundle.collectedBy as string) === 'runtime') found = { ref, bundle };
   }
   return found;

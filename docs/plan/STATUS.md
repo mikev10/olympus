@@ -162,7 +162,7 @@ node scripts/unit-status.ts
 | <!-- R47 --> | | | | |
 | R48 | Code-scanning alerts as a bug-fix intake source | M3 | R16, R22 | **open** |
 | <!-- R48 --> | | | | |
-| R49 | The store authenticates its own history | M3 | R13a, R41 | **open** |
+| R49 | The store authenticates its own history | M3 | R13a, R41 | done |
 | <!-- R49 --> | | | | |
 | R50 | A runner the change cannot reach | M3 | R15, R29 | done |
 | <!-- R50 --> | | | | |
@@ -266,7 +266,7 @@ node scripts/unit-status.ts
 | <!-- R99 --> | | | | |
 | R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded | M2 | P13, R6 | **open** |
 | <!-- R100 --> | | | | |
-| R101 | The policy names the family that reviews | M2 | R9, R14 | **open** |
+| R101 | The policy names the family that reviews | M2 | R9, R14, R31, R73 | **open** |
 | <!-- R101 --> | | | | |
 | R102 | Driver: a Google model | M2 | P5, P10, P12, P13, R23 | **open** |
 | <!-- R102 --> | | | | |
@@ -340,3 +340,7 @@ node scripts/unit-status.ts
 | <!-- R136 --> | | | | |
 | R137 | A nightly review seat's record names the image it ran in | M2 | R13b, R53 | done |
 | <!-- R137 --> | | | | |
+| R138 | A carried spec is refused where its new base derives no fact the earlier base derived | M3 | R74 | **open** |
+| <!-- R138 --> | | | | |
+| R139 | A run carries on only from what the runtime wrote | M3 | R41, R49 | **open** |
+| <!-- R139 --> | | | | |
