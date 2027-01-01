@@ -296,6 +296,7 @@ Units, in the decomposition's order:
 <!-- R100 -->
 - [R101.md](R101.md): A-R101-01: what R101 builds, and what proves it done
 <!-- R101 -->
+- [R102.md](R102.md): A-R102-01: what R102 builds, and what proves it done
 <!-- R102 -->
 - [R103.md](R103.md): D-R103-01: what R103 builds, and what proves it done<br>D-R103-02 to D-R103-06: the choices the entry left open<br>D-R103-07: R97's control names two files, not one<br>D-R103-08: what was shown failing, and what no assertion reaches<br>D-R103-09: review fixes, and what the review left with an owner
 <!-- R103 -->
