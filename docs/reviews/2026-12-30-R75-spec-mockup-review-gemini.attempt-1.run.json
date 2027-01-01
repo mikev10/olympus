@@ -1,0 +1,55 @@
+{
+  "unit": "R75",
+  "family": "gemini",
+  "artifacts": {
+    "promptFile": "2026-12-30-R75-spec-mockup-review-prompt.txt",
+    "bundleFile": "2026-12-30-R75-spec-mockup-review-bundle.txt",
+    "matchingPairs": 1
+  },
+  "invocation": {
+    "kind": "api",
+    "method": "POST",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent",
+    "modelRequested": "gemini-4-neon",
+    "headerNames": [
+      "x-goog-api-key",
+      "content-type"
+    ],
+    "attempts": [
+      {
+        "serviceTier": "flex",
+        "httpStatus": 402,
+        "timedOut": false
+      }
+    ]
+  },
+  "cleanRoom": null,
+  "exitCode": 1,
+  "timedOut": false,
+  "startedAt": "2026-12-30T19:04:21.764Z",
+  "endedAt": "2026-12-30T19:04:21.996Z",
+  "durationMs": 232,
+  "cliVersion": "api:generativelanguage/v1beta",
+  "modelReported": null,
+  "tokenUsage": null,
+  "payloadSha256": "18bf104a115eef2b36fc84eff340cc23b9d6d4301579e5862506888e63173092",
+  "payloadBytes": 324739,
+  "ingestion": {
+    "kind": "unreported",
+    "floor": 64947
+  },
+  "postRunFileCount": null,
+  "recordedApprovalPolicy": null,
+  "bundleSha256": "68898edd23fe02e44160d87d469f724393fd4d25de7509c7125333b26d64d528",
+  "integrity": {
+    "kind": "failed",
+    "absent": [
+      "base",
+      "head",
+      "finalSection",
+      "endNonce"
+    ]
+  },
+  "replySha256": null,
+  "outcome": "FAILED"
+}
