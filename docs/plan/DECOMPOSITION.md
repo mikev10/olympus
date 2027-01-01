@@ -700,7 +700,7 @@ order between them is settled before any of them is picked up.
 | R99 | What a second model family adds to review is measured against a same-family reviewer ([#387](https://github.com/mikev10/olympus/issues/387)) | M2 | — | `docs/plan/R99-review-families.md` |
 | R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P13, R6 | — |
 | R101 | The policy names the family that reviews ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | R9, R14 | — |
-| R102 | Driver: a Google model ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P5, P10, P12, P13, R23 | — |
+| R102 | Driver: a Google model ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P5, P10, P12, P13, R23 | `docs/plan/R102-google-driver.md` |
 | R103 | Admission bounds how many artifacts a request names and how many bytes it reads ([#395](https://github.com/mikev10/olympus/issues/395)) | M2 | R97 | — |
 | R104 | An error while admission reads the base is a refusal that leaves nothing behind ([#400](https://github.com/mikev10/olympus/issues/400)) | M2 | R67 | — |
 | R105 | Readiness reports a dependency tree in the commit that `create` will refuse ([#401](https://github.com/mikev10/olympus/issues/401)) | M2 | R67 | — |
@@ -6483,6 +6483,29 @@ this unit's scope.
 what family reviewed. This puts the choice where it can be read first.
 
 ### R102 — Driver: a Google model
+
+**Spec:** `docs/plan/R102-google-driver.md` (A-R102-01, drafted on 2027-01-01),
+which holds what the code holds, what was run, the deliverables, the
+contract amendments, the tests that prove them, the out-of-scope list and
+the done-when. It did the reading this entry leaves to the start. Google's
+command-line agent, run at the version npm served that day against a
+stand-in endpoint, puts the workspace's `GEMINI.md` into its request
+whatever it is told, and loads a nested one when a tool reads beside it,
+so a driver of it cannot run a seat under its role alone (R23). The spec
+therefore takes the other thing this entry allows: Google's own API, with
+the loop in the runtime's process as R6's driver has it. The relay cannot
+reach that API today, since its model is named in the path and its usage
+is in fields no dialect reads, so the unit opens with a contract
+amendment, a fourth relay dialect that counts thinking tokens as output,
+as R26 opened with one. The spine's package list gains the driver and the
+graph attests it. The host seats it by `FACTORY_GOOGLE_SEATS` and
+`FACTORY_GOOGLE_KEY`, and the key check reads Google's reason and not its
+status, since Google answers 400 to a key it rejects. Four choices are the
+maintainer's, and the spec lists them with a recommendation each: what
+the unit drives, the contract amendments and gate paths, the names, and
+how `init` states the driver. The model each tier names, and what the paid
+suite may spend, are confirmed at the unit's start. The rest of this
+entry stands as written.
 
 Owns the last part of [#389](https://github.com/mikev10/olympus/issues/389)
 (D-A-BL-21). The drivers are Claude Code, Codex, and an OpenAI-compatible
