@@ -698,8 +698,8 @@ order between them is settled before any of them is picked up.
 | R97 | Admission reads a run's artifacts only from inside the workspace ([#369](https://github.com/mikev10/olympus/issues/369)) | M2 | R64 | — |
 | R98 | The install store is pruned, and what a stopped publish left is removed | M2 | R62 | — |
 | R99 | What a second model family adds to review is measured against a same-family reviewer ([#387](https://github.com/mikev10/olympus/issues/387)) | M2 | — | `docs/plan/R99-review-families.md` |
-| R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P13, R6 | — |
-| R101 | The policy names the family that reviews ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | R9, R14 | — |
+| R100 | A driver asks for a cheaper service tier or a second route, and every attempt is recorded ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P13, R6 | `docs/plan/R100-service-tier.md` |
+| R101 | The policy names the family that reviews ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | R9, R14, R31, R73 | `docs/plan/R101-reviewing-family.md` |
 | R102 | Driver: a Google model ([#389](https://github.com/mikev10/olympus/issues/389)) | M2 | P5, P10, P12, P13, R23 | `docs/plan/R102-google-driver.md` |
 | R103 | Admission bounds how many artifacts a request names and how many bytes it reads ([#395](https://github.com/mikev10/olympus/issues/395)) | M2 | R97 | — |
 | R104 | An error while admission reads the base is a refusal that leaves nothing behind ([#400](https://github.com/mikev10/olympus/issues/400)) | M2 | R67 | — |
@@ -736,6 +736,7 @@ order between them is settled before any of them is picked up.
 | R135 | A network the daemon refuses over its addresses is asked for again, and a sandbox is refused only after a bound ([#529](https://github.com/mikev10/olympus/issues/529)) | M2 | P10, P12, R21 | — |
 | R136 | A verdict the code under test cannot write ([#216](https://github.com/mikev10/olympus/issues/216), [#413](https://github.com/mikev10/olympus/issues/413)) | M3 | R50, R76 | — |
 | R137 | A nightly review seat's record names the image it ran in ([#218](https://github.com/mikev10/olympus/issues/218)) | M2 | R13b, R53 | — |
+| R138 | A carried spec is refused where its new base derives no fact the earlier base derived ([#551](https://github.com/mikev10/olympus/issues/551)) (opens with a contract amendment) | M3 | R74 | — |
 | R139 | A run carries on only from what the runtime wrote | M3 | R41, R49 | — |
 
 ### R1 — Readiness
@@ -5484,6 +5485,20 @@ is in the published package, which ships `dist` and nothing else. Each
 publish's release notes name it until its tooling change merges; placed on
 2026-12-28 (D-A-BL-43).
 
+#550 (a hold released on a person's words leaves no record, two flag
+combinations are taken that the script's own header rules out, and a lost
+ledger reads as an empty week) has no unit and comes after the publish, as
+#540 did. It is `scripts/paid-run.ts` and the `merge-unit` skill, this
+repository's session tooling, and nothing of it is in the published
+package. Each publish's release notes name it until its tooling change
+merges. #540, placed the same way, is closed (D-TOOLING-48); placed on
+2026-12-30 (D-A-BL-44).
+
+R138 (a carried spec admitted over a base that no longer derives what its
+run requirements state) is an M3 unit after R74. It opens with a contract
+amendment, and it changes what R74's ninth check refuses and nothing a run
+does after admission; added on 2026-12-30 (D-A-BL-44).
+
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
 
@@ -6420,6 +6435,23 @@ before any run that bills.
 
 ### R100 — A driver asks for a cheaper service tier or a second route, and every attempt is recorded
 
+**Spec:** `docs/plan/R100-service-tier.md` (A-R100-01, drafted on 2026-12-30),
+which holds what the code holds, what was read of five published pages and
+of this repository's own review runner, the deliverables, the tests that prove them, the out-of-scope list
+and the done-when. Read against the code as it stood on that date, the spec
+is written for the first of the two halves below: one cheaper service tier
+that an operator names in the file declaring an OpenAI-compatible endpoint,
+which that driver asks for on each model call and, where the endpoint
+refuses it for want of capacity, follows with the request it sends today.
+The relay refuses a request naming any tier but the default today, so it
+gains the tiers a meter grants, prices each answer at the tier the answer
+reports, and keeps every request it forwarded in the call's usage record.
+Those are changes to the sandbox's types and to how the Vault reads a
+stored reading, which the spec names as gate paths. The second route is not
+specified: a relay has one upstream and one credential, and the spec's
+first decision is whether the route becomes a unit of its own. Six choices
+are the maintainer's, and the spec lists them with a recommendation each.
+
 Owns the first two parts of [#389](https://github.com/mikev10/olympus/issues/389)
 (D-A-BL-21). Some providers bill less for a request that may be answered
 later or refused when busy, and one model can often be reached more than
@@ -6453,6 +6485,27 @@ costs more.
 
 ### R101 — The policy names the family that reviews
 
+**Spec:** `docs/plan/R101-reviewing-family.md` (A-R101-01, drafted on 2026-12-31),
+which holds what the code holds, what was run, the deliverables, the
+contract amendments, the tests that prove them, the out-of-scope list and
+the done-when. Read against the code as it stood on that date, the spec
+starts from what R31 built after this entry was written: a policy that
+names a review panel already names a family for each of its seats, held
+at admission and where each seat runs. What is left is a policy with one
+reviewer, which is what the shipped policy is, and the security seat under
+any policy. The spec adds one list, `reviewFamilies`, of the families that
+may fill a seat at `review`. It only refuses: a run whose reviewer would
+be of another family is refused at `create` and at `resume`, a seat that
+resolves or reports another family where it runs is refused there, and a
+panel that names a family outside the list is refused when the policy
+loads. It selects no driver and changes no grade and nothing L3 refuses.
+The refusal where a seat runs is a second contract file, which the spec
+names, and the spec adds R31 and R73 to this unit's dependencies. Four
+choices are the maintainer's, and the spec lists them with a
+recommendation each: which seats at `review` the list binds, whether the
+nightly reviewers are bound, how the shipped policy and `init` state the
+field, and the gate paths.
+
 Owns the third part of [#389](https://github.com/mikev10/olympus/issues/389)
 (D-A-BL-21). Which driver fills a seat is set in the host's environment,
 and the reviewer's family follows from the driver. The policy, where an
@@ -6476,8 +6529,10 @@ What the unit delivers:
 naming a model or a driver in the policy; a warning below L3 for a
 same-family review, which waits on R99's result.
 
-**Depends on:** R9, R14. It changes the policy contract; that change is in
-this unit's scope.
+**Depends on:** R9, R14, R31, R73. It changes the policy contract, and the
+station's refusal type for a seat refused where it runs
+(`packages/core/src/policy/types.ts`, `packages/core/src/station/types.ts`);
+both changes are in this unit's scope (A-R101-01).
 
 **Why M2, and after the publish:** the grade a run records already says
 what family reviewed. This puts the choice where it can be read first.
@@ -9243,3 +9298,121 @@ notes. Nothing of it is in the published package.
 **Not placed, with the reason in the decision record:** the half of the fix
 that needs no skill to change, as an issue of its own a small fix could
 close.
+
+### The backlog after R74's reviews: a carried spec over a base that derives nothing, and three more points in the hold
+
+Placed on 2026-12-30 by an amendment the nightly agent drafted (D-A-BL-44).
+Two open issues named no unit. Both were filed on 2026-12-29 by R74's review
+triage (#549), not merged when this was written.
+
+**New unit:** R138 ([#551](https://github.com/mikev10/olympus/issues/551)).
+
+**Already placed outside these tables:** [#550](https://github.com/mikev10/olympus/issues/550) is maintainer tooling in
+`scripts/paid-run.ts` and `.claude/skills/merge-unit/SKILL.md`, as #424 and
+#540 were. The reviews of R74, R135 and R131 each read the D-TOOLING-48
+change, which rode in their range, and the issue and its two comments hold
+six points: `release --approved` writes the person's words nowhere, where
+`reserve --approved` writes them to the ledger; `release` with neither
+`--token` nor `--approved` exits 0 where nothing is held, before it looks
+at the flags; `reserve --kind rerun` with no token takes a new hold where
+none is held, and `--kind label` ignores a token; a lock that cannot be
+written for a permission error is reported as a lock that is held; a ledger
+that is missing reads as an empty week; and `merge-unit` removes the
+`run-driver` label before it looks at the hold. It goes through a tooling
+change with its own `D-TOOLING` decision, as #540 did (D-TOOLING-48), and
+no unit owns it.
+
+**Run before placing it,** with the script as `v2` has it, in a scratch
+repository: `release --pr 6` with nothing held exits 0; `reserve --kind
+rerun` with no token and nothing held exits 0, prints a token and writes a
+`rerun` line; `release --approved` leaves the ledger as it was; `reserve
+--kind label --token` with a token no hold gave exits 0; and `status` after
+the ledger is removed prints no runs in the week. The decision record holds
+the lines and what was read and not run.
+
+**After the publish:** #550 carries `bug`, and "The order to daily use" now
+places it after the publish with the bugs named in each publish's release
+notes. Nothing of it is in the published package.
+
+**Not placed, with the reason in the decision record:** the three points
+that are the script and its test alone and leave no choice open, as an
+issue of its own a small fix could close.
+
+### R138 — A carried spec is refused where its new base derives no fact the earlier base derived
+
+Issue [#551](https://github.com/mikev10/olympus/issues/551). R74 admits a spec a person approved in an earlier run
+of the same Vault. Its ninth check holds the carried run requirements to
+the new base: the facts the runtime derives from that base, written over
+the part as drafting writes them, must leave its bytes as they are
+(`R74-approved-spec.md`, "What admission checks"). A fact the new base does
+not derive is not written, so the check does not see it. Over a base whose
+test framework the runtime does not support, or that has none, nothing is
+written, and the part's framework and test command are admitted as the
+earlier base had them. Over a base that keeps its framework and has lost
+every suite, the earlier test directory is admitted, and that is the field
+the test drafter writes its files under.
+
+Both families raised it in R74's reviews (codex-2, gemini-8). The code does
+what R74's spec says, so this changes that rule and is not a fix to R74.
+
+What limits it today: a suite check over a base with no supported runner is
+refused at admission whatever the part holds, so the earlier command is
+never run as a suite. A run whose manifest holds only behavioral or command
+checks is admitted with a framework and a command that no longer describe
+the repository.
+
+**The route, proposed** (D-A-BL-44; merging the amendment confirms it, and
+the unit's contract amendment states the field): the runtime records what
+it derived when the spec was drafted, and the check reads that record. The
+part's bytes cannot say which fields the runtime wrote, since a drafter
+over a base with no framework owes all three itself, and no record holds it
+today.
+
+What the unit delivers:
+
+- **The record.** A spec draft's record names the three facts the runtime
+  derived from the base and wrote over the run-requirements part, each the
+  derived value or null. `DraftRecord` in `packages/vault/src/types.ts`
+  gains the field. This is the unit's contract amendment. The runtime
+  writes it where it writes the facts over the part, and nothing a drafter
+  says is read (I2).
+- **The check.** For each of the three facts, a carried spec is refused
+  where the earlier base derived it and the new base derives none, as
+  `stack-moved`, naming the field and what the earlier base derived. Where
+  both derive it, R74's rule holds as it is. Where neither does, nothing
+  moved and the field is admitted.
+- **A record without the field,** written before this unit. Where the new
+  base derives all three facts, R74's check already reads every field, and
+  the carry is admitted as today. Where it derives fewer, the carry is
+  refused, and the refusal says the earlier run's record does not hold what
+  its base derived (I5).
+- **The guide** that states R74's refusals states these two.
+
+**Out of scope:** writing a new base's facts over a carried part, which
+R74's second decision rejected; anything carried besides the spec; the run
+requirements of a spec a person supplies; what a drafter is told on a stack
+the runtime does not support; the parts R91 and R75 add to a spec.
+
+**Depends on:** R74, whose check it changes.
+
+**Gate paths:** `packages/vault/src/types.ts` and `packages/conformance/`.
+The pull request carries `gate-change`. `packages/api` depends on the Vault,
+so the composed line's paid report is stale and the merge needs a
+`run-driver` run.
+
+**Why M3:** R74 is an M3 unit, and nothing reaches the check before R74
+merges.
+
+**Done when:** a registry entry carries a spec approved over a base with a
+supported framework to a base with none, under a manifest of behavioral
+checks, and the run is refused as `stack-moved` naming `framework` and
+`testCommand`, and leaves nothing; the same entry carries it to a base that
+keeps the framework and has no suite, and the refusal names
+`testDirectory`; a spec drafted over a base that derived nothing is carried
+over a base that derives nothing and is admitted; each refusal is gone when
+the new comparison is deleted; a stored draft record without the field is
+carried over a base that derives all three facts and admitted, and over one
+that derives fewer and refused with its own reason; R74's entry
+`I5.carried-spec-refused-over-a-moved-stack` passes unloosened; every
+package change has a changeset; `pnpm typecheck`, `pnpm lint`, `pnpm test`
+and `pnpm conformance` pass; and #551 is closed by the unit's pull request.
