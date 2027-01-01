@@ -736,6 +736,8 @@ order between them is settled before any of them is picked up.
 | R135 | A network the daemon refuses over its addresses is asked for again, and a sandbox is refused only after a bound ([#529](https://github.com/mikev10/olympus/issues/529)) | M2 | P10, P12, R21 | — |
 | R136 | A verdict the code under test cannot write ([#216](https://github.com/mikev10/olympus/issues/216), [#413](https://github.com/mikev10/olympus/issues/413)) | M3 | R50, R76 | — |
 | R137 | A nightly review seat's record names the image it ran in ([#218](https://github.com/mikev10/olympus/issues/218)) | M2 | R13b, R53 | — |
+| R138 | A carried spec is refused where its new base derives no fact the earlier base derived ([#551](https://github.com/mikev10/olympus/issues/551)) (opens with a contract amendment) | M3 | R74 | — |
+| R139 | A run carries on only from what the runtime wrote | M3 | R41, R49 | — |
 
 ### R1 — Readiness
 
@@ -5454,6 +5456,11 @@ R136 (a verdict the code under test cannot write) is an M3 unit after R50
 and R76, and does not start before an amendment gives it a spec. Its bug,
 #216, is in the published package, and each publish's release notes name it
 until the unit merges; added on 2026-12-27 (D-A-BL-42).
+R139 (a run carries on only from what the runtime wrote) is an M3 unit after
+R49, and does not start before an amendment gives it a spec. It guards against
+a process on the host that can write the store's files, and no agent can: the
+store is mounted into no sandbox. It holds no publish; added on 2026-12-30
+(D-A-BL-45).
 
 Two open bugs whose units come after the publish are named in each
 publish's release notes with them, until their units merge: #484 (R131)
@@ -5477,6 +5484,20 @@ has no unit and comes after the publish, as #424 did (D-A-BL-33). It is
 is in the published package, which ships `dist` and nothing else. Each
 publish's release notes name it until its tooling change merges; placed on
 2026-12-28 (D-A-BL-43).
+
+#550 (a hold released on a person's words leaves no record, two flag
+combinations are taken that the script's own header rules out, and a lost
+ledger reads as an empty week) has no unit and comes after the publish, as
+#540 did. It is `scripts/paid-run.ts` and the `merge-unit` skill, this
+repository's session tooling, and nothing of it is in the published
+package. Each publish's release notes name it until its tooling change
+merges. #540, placed the same way, is closed (D-TOOLING-48); placed on
+2026-12-30 (D-A-BL-44).
+
+R138 (a carried spec admitted over a base that no longer derives what its
+run requirements state) is an M3 unit after R74. It opens with a contract
+amendment, and it changes what R74's ninth check refuses and nothing a run
+does after admission; added on 2026-12-30 (D-A-BL-44).
 
 A unit found necessary for daily use that is not in the seventeen is added
 here by an amendment, with the reason.
@@ -9114,6 +9135,87 @@ of a tag refused; R53's and R13b's entries pass unloosened; every package
 change has a changeset; `pnpm typecheck`, `pnpm lint`, `pnpm test` and
 `pnpm conformance` pass; and #218 is closed by the unit's pull request.
 
+### R139 — A run carries on only from what the runtime wrote
+
+No issue: a finding joins a unit ("Issues: what stays open", rule 4). It
+comes from R49's external review, codex-4.
+
+R49 has an evidence bundle name the attempt that wrote it, and a resume
+adopts a bundle only for the attempt run state is on. That stops an honest
+replay from taking an older attempt's bundle. It does not say who wrote the
+bundle: both numbers are in the store. R49's anchor is outside the store, and
+it holds one hash a night, so it finds a rewrite the next night at the
+earliest and never while a run is going on.
+
+The review named the bundle. The code shows the same of what the bundle is
+compared with. Run with the Vault as `v2` has it at c924e752, in a store made
+for it:
+
+| What was changed in the store's files | What the Vault answered |
+|---|---|
+| The latest run state, in place: a task from `failed` to `passed`, and a grant added that nobody gave | Read back as the run's state |
+| A stored bundle's bytes, under the name of the old hash | The new bytes, under the old reference |
+| A new bundle, named by its own hash | Listed with the run's evidence |
+
+So a party who can write the store's files can carry a run past a check or an
+approval without forging a bundle at all, and a unit that authenticated the
+bundle alone would leave that open.
+
+**Who this is about.** A process on the host that can write the store's
+directory. It is not an agent: the store is mounted into no sandbox, at any
+level (I1), and this unit changes nothing there.
+
+What the unit delivers:
+
+- **Run state, a bundle, and every record a transition or a merge is decided
+  from, are checked against something the store's writer cannot also write,**
+  before the run acts on them. The spec lists the records by reading what each
+  decision reads.
+- **A record that fails the check stops the run,** with the record named, and
+  is recorded as a refusal. It is never skipped, and the run never falls back
+  to an older record (I5).
+- **A record read by its hash holds the bytes of that hash.** `read` checks
+  this today for `admission` and `base-run` alone. This half needs nothing
+  outside the store. It finds damage and a careless edit, and it does not find
+  a forger, who names a new file by its true hash.
+- **A host that names nothing outside the store runs as it does today, and its
+  records say so,** as a host with no anchor does under R49.
+- **The guide says what is and is not covered,** beside the history anchor.
+
+**What the spec settles, and does not take as given:**
+
+- **What stands outside the store.** R49's anchor written at each commit, a
+  signature by a key, and a log on another machine are the three to weigh. A
+  file or a key the runtime's own user holds is one that anything running as
+  that user holds too (R49, "Out of scope"), so the spec says for each what
+  separates the runtime from the party it guards against. If nothing on one
+  host does, the unit says so and names the arrangement that does.
+- **A stop between the record and its entry outside.** An honest crash there
+  must resume, and must not read the same as a forgery, or the operator learns
+  to wave refusals through.
+- **What it costs a run,** since it is asked at each commit and not nightly.
+- **Whether L3 waits on it.** R49 left the same question open for the rates.
+
+**Out of scope:** R49's nightly check and its anchor's format, unless the spec
+reuses it by an amendment; a party who controls the runtime's own process;
+repairing a store; a verdict forged inside the sandbox, which is R136's; that
+an audit's report is trusted as its pinned image printed it.
+
+**Depends on:** R41, whose order says which bundle a resume may take, and R49.
+
+**It does not start before an amendment gives it a spec,** read against the
+code at that time. The spec names its gate paths and its contract amendments.
+
+**Why M3:** it guards against the host and not against the builder, as R49
+does.
+
+**Done when:** each of the three changes in the table above, made between two
+steps of a run, stops that run with the record named, and the test that shows
+it fails when the check is removed; a run stopped at each point between a
+record and its entry outside resumes; a host with nothing named runs, and its
+records say so; the limits left are in the guide; and `pnpm typecheck`,
+`pnpm lint`, `pnpm test` and `pnpm conformance` pass.
+
 ### The backlog after R118's reviews: a hold that does not know which session took it
 
 Placed on 2026-12-28 by an amendment the nightly agent drafted (D-A-BL-43).
@@ -9150,3 +9252,121 @@ notes. Nothing of it is in the published package.
 **Not placed, with the reason in the decision record:** the half of the fix
 that needs no skill to change, as an issue of its own a small fix could
 close.
+
+### The backlog after R74's reviews: a carried spec over a base that derives nothing, and three more points in the hold
+
+Placed on 2026-12-30 by an amendment the nightly agent drafted (D-A-BL-44).
+Two open issues named no unit. Both were filed on 2026-12-29 by R74's review
+triage (#549), not merged when this was written.
+
+**New unit:** R138 ([#551](https://github.com/mikev10/olympus/issues/551)).
+
+**Already placed outside these tables:** [#550](https://github.com/mikev10/olympus/issues/550) is maintainer tooling in
+`scripts/paid-run.ts` and `.claude/skills/merge-unit/SKILL.md`, as #424 and
+#540 were. The reviews of R74, R135 and R131 each read the D-TOOLING-48
+change, which rode in their range, and the issue and its two comments hold
+six points: `release --approved` writes the person's words nowhere, where
+`reserve --approved` writes them to the ledger; `release` with neither
+`--token` nor `--approved` exits 0 where nothing is held, before it looks
+at the flags; `reserve --kind rerun` with no token takes a new hold where
+none is held, and `--kind label` ignores a token; a lock that cannot be
+written for a permission error is reported as a lock that is held; a ledger
+that is missing reads as an empty week; and `merge-unit` removes the
+`run-driver` label before it looks at the hold. It goes through a tooling
+change with its own `D-TOOLING` decision, as #540 did (D-TOOLING-48), and
+no unit owns it.
+
+**Run before placing it,** with the script as `v2` has it, in a scratch
+repository: `release --pr 6` with nothing held exits 0; `reserve --kind
+rerun` with no token and nothing held exits 0, prints a token and writes a
+`rerun` line; `release --approved` leaves the ledger as it was; `reserve
+--kind label --token` with a token no hold gave exits 0; and `status` after
+the ledger is removed prints no runs in the week. The decision record holds
+the lines and what was read and not run.
+
+**After the publish:** #550 carries `bug`, and "The order to daily use" now
+places it after the publish with the bugs named in each publish's release
+notes. Nothing of it is in the published package.
+
+**Not placed, with the reason in the decision record:** the three points
+that are the script and its test alone and leave no choice open, as an
+issue of its own a small fix could close.
+
+### R138 — A carried spec is refused where its new base derives no fact the earlier base derived
+
+Issue [#551](https://github.com/mikev10/olympus/issues/551). R74 admits a spec a person approved in an earlier run
+of the same Vault. Its ninth check holds the carried run requirements to
+the new base: the facts the runtime derives from that base, written over
+the part as drafting writes them, must leave its bytes as they are
+(`R74-approved-spec.md`, "What admission checks"). A fact the new base does
+not derive is not written, so the check does not see it. Over a base whose
+test framework the runtime does not support, or that has none, nothing is
+written, and the part's framework and test command are admitted as the
+earlier base had them. Over a base that keeps its framework and has lost
+every suite, the earlier test directory is admitted, and that is the field
+the test drafter writes its files under.
+
+Both families raised it in R74's reviews (codex-2, gemini-8). The code does
+what R74's spec says, so this changes that rule and is not a fix to R74.
+
+What limits it today: a suite check over a base with no supported runner is
+refused at admission whatever the part holds, so the earlier command is
+never run as a suite. A run whose manifest holds only behavioral or command
+checks is admitted with a framework and a command that no longer describe
+the repository.
+
+**The route, proposed** (D-A-BL-44; merging the amendment confirms it, and
+the unit's contract amendment states the field): the runtime records what
+it derived when the spec was drafted, and the check reads that record. The
+part's bytes cannot say which fields the runtime wrote, since a drafter
+over a base with no framework owes all three itself, and no record holds it
+today.
+
+What the unit delivers:
+
+- **The record.** A spec draft's record names the three facts the runtime
+  derived from the base and wrote over the run-requirements part, each the
+  derived value or null. `DraftRecord` in `packages/vault/src/types.ts`
+  gains the field. This is the unit's contract amendment. The runtime
+  writes it where it writes the facts over the part, and nothing a drafter
+  says is read (I2).
+- **The check.** For each of the three facts, a carried spec is refused
+  where the earlier base derived it and the new base derives none, as
+  `stack-moved`, naming the field and what the earlier base derived. Where
+  both derive it, R74's rule holds as it is. Where neither does, nothing
+  moved and the field is admitted.
+- **A record without the field,** written before this unit. Where the new
+  base derives all three facts, R74's check already reads every field, and
+  the carry is admitted as today. Where it derives fewer, the carry is
+  refused, and the refusal says the earlier run's record does not hold what
+  its base derived (I5).
+- **The guide** that states R74's refusals states these two.
+
+**Out of scope:** writing a new base's facts over a carried part, which
+R74's second decision rejected; anything carried besides the spec; the run
+requirements of a spec a person supplies; what a drafter is told on a stack
+the runtime does not support; the parts R91 and R75 add to a spec.
+
+**Depends on:** R74, whose check it changes.
+
+**Gate paths:** `packages/vault/src/types.ts` and `packages/conformance/`.
+The pull request carries `gate-change`. `packages/api` depends on the Vault,
+so the composed line's paid report is stale and the merge needs a
+`run-driver` run.
+
+**Why M3:** R74 is an M3 unit, and nothing reaches the check before R74
+merges.
+
+**Done when:** a registry entry carries a spec approved over a base with a
+supported framework to a base with none, under a manifest of behavioral
+checks, and the run is refused as `stack-moved` naming `framework` and
+`testCommand`, and leaves nothing; the same entry carries it to a base that
+keeps the framework and has no suite, and the refusal names
+`testDirectory`; a spec drafted over a base that derived nothing is carried
+over a base that derives nothing and is admitted; each refusal is gone when
+the new comparison is deleted; a stored draft record without the field is
+carried over a base that derives all three facts and admitted, and over one
+that derives fewer and refused with its own reason; R74's entry
+`I5.carried-spec-refused-over-a-moved-stack` passes unloosened; every
+package change has a changeset; `pnpm typecheck`, `pnpm lint`, `pnpm test`
+and `pnpm conformance` pass; and #551 is closed by the unit's pull request.

@@ -32,6 +32,7 @@ import { createApiServer } from '../http/server.js';
 import { GitHubBranchProtection, readinessScanner } from '../readiness-scan.js';
 import { CONFIG_DIRECTORY_NAME, initReport, initSetup } from '../init.js';
 import { checkStartup, hostFacts, HostRefusal, listenProblem, mergeEnvFile } from './config.js';
+import { FileHistoryAnchor } from '@olympus-ai/vault';
 import { composeHost } from './compose.js';
 
 /** Thrown by start-up and caught once, below, where the list is printed. */
@@ -110,6 +111,7 @@ async function start(): Promise<void> {
       trees: config.trees,
       modelKey: config.modelKey,
       git: config.git,
+      historyAnchor: config.historyAnchor,
     });
     server = createApiServer({
       components,
@@ -118,6 +120,8 @@ async function start(): Promise<void> {
       policyFile: config.policyFile,
       rolesDirectory: config.rolesDirectory,
       secrets: config.webhookSecret,
+      // The integrity job's baseline is the anchor's word where the host names one (R49).
+      historyAnchor: config.historyAnchor === null ? null : new FileHistoryAnchor(config.historyAnchor),
       // The nightly sweep scans the branch runs merge into, as the working copy holds it (D-R13a-04).
       nightlyTarget: {
         checkout: config.repository, branch: config.git.baseBranch,

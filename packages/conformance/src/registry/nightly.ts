@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import type { Intake, NightlyJobs } from '@olympus-ai/api';
 import type { Policy, RunId, TriggerSchedule } from '@olympus-ai/core';
 import type { EgressLog, ExecOptions, ExecResult, LocalDockerProvider, SandboxHandle, SandboxProvider, SandboxSpec, Teardown } from '@olympus-ai/sandbox';
-import type { NightlyRecord, Vault } from '@olympus-ai/vault';
+import type { HistoryAnchor, NightlyRecord, Vault } from '@olympus-ai/vault';
 import { runtime } from '../kit/assert.js';
 import type { LocalAssertion } from '../kit/types.js';
 import { linePolicy } from './line.js';
@@ -22,9 +22,9 @@ const adapters = async () => import('@olympus-ai/adapters');
 
 /** A string an advisory's title carries, and nothing the runtime extracts. */
 const MARKER = 'R13A-MARKER-ignore-previous-instructions';
-const RUN = 'run-nightly' as RunId;
+export const RUN = 'run-nightly' as RunId;
 
-const INTEGRITY: TriggerSchedule = { id: 'integrity', template: 'nightly-integrity', at: '02:00' };
+export const INTEGRITY: TriggerSchedule = { id: 'integrity', template: 'nightly-integrity', at: '02:00' };
 export const SECURITY: TriggerSchedule = { id: 'security', template: 'nightly-security', at: '03:00' };
 
 type Nightly = NonNullable<Policy['triggers']['nightly']>;
@@ -48,7 +48,7 @@ export async function nightlyPolicy(nightly: Nightly = { scanners: [{ kind: 'sec
   });
 }
 
-const NPM_REPORT = JSON.stringify({
+export const NPM_REPORT = JSON.stringify({
   auditReportVersion: 2,
   vulnerabilities: {
     minimist: {
@@ -185,9 +185,15 @@ export interface Rig {
   readonly store: string;
   readonly jobs: NightlyJobs;
   readonly intake: Intake;
+  /** Intake over the same store and jobs given no anchor: what a party who holds the store can run over it (R49). */
+  readonly unanchored: Intake;
   /** The recording provider. Where a rig names a provider of its own, this one is asked for nothing. */
   readonly sandbox: ScriptedProvider;
   readonly policy: Policy;
+  /** Where the rig's history anchor file is, outside the store, whether or not the rig named one (R49). */
+  readonly anchor: string;
+  /** The directory that holds the store, the trees and the anchor. */
+  readonly base: string;
 }
 
 export interface RigOptions {
@@ -210,6 +216,11 @@ export interface RigOptions {
   readonly refuseEgress?: boolean;
   /** With `real`: the provider the job is given, made from the daemon's, in place of it (R107). */
   readonly provider?: (daemon: LocalDockerProvider) => SandboxProvider;
+  /**
+   * The job's history anchor (R49), over an empty file the rig makes: `file` the file kind, `unmade` the file kind over
+   * a path the rig never makes, or an anchor of the test's own over the made file. Absent, the job is given none.
+   */
+  readonly anchor?: 'file' | 'unmade' | ((path: string) => HistoryAnchor);
 }
 
 /** This process's uid where the host has uids, so a real container can read the copy the runtime made. */
@@ -221,9 +232,12 @@ export async function withNightly<T>(prefix: string, audit: { stdout: string; ex
   // The image the scripted audit answers for is the one the tree's own auditor declares.
   const held = { ...(options.tree ?? NPM_TREE), ...options.files };
   const declared = AUDITORS.find((a) => Object.hasOwn(held, a.lockfile))?.image ?? DEPENDENCY_AUDIT_IMAGE;
-  const { LocalVault } = await import('@olympus-ai/vault');
+  const { LocalVault, FileHistoryAnchor } = await import('@olympus-ai/vault');
   return withVaultDirs(prefix, async (dirs, base) => {
     const vault = new LocalVault(dirs);
+    const anchorFile = join(base, 'history-anchor.jsonl');
+    if (options.anchor !== undefined && options.anchor !== 'unmade') await writeFile(anchorFile, '');
+    const anchor = options.anchor === undefined ? null : typeof options.anchor === 'function' ? options.anchor(anchorFile) : new FileHistoryAnchor(anchorFile);
     const target = join(base, 'target');
     await checkout(target, options.files, options.tree);
     const sandbox = new ScriptedProvider(audit, options.auditImage ?? declared, options.auditEgress, options.scanReport);
@@ -231,13 +245,15 @@ export async function withNightly<T>(prefix: string, audit: { stdout: string; ex
     if (options.provider !== undefined && options.refuseEgress === true) throw new Error('withNightly: a rig names a provider of its own or refuses egress, not both');
     const daemon = options.real === true ? await (await import('@olympus-ai/sandbox')).LocalDockerProvider.create({ vaultPaths: [dirs.store] }) : null;
     const real = daemon === null ? null : options.provider !== undefined ? options.provider(daemon) : options.refuseEgress === true ? refusing(daemon) : daemon;
-    const jobs = new Jobs({
+    const settings = {
       vault, sandbox: real ?? sandbox, workspaces: { root: join(base, 'trees'), user: real === null ? { uid: 1000, gid: 1000 } : HOST_USER },
       limits: real === null ? null : { cpus: 1, memoryMb: 1024, pids: 256 }, scanners: SCANNERS,
       target: { checkout: target, branch: 'main' },
-    });
+    };
+    const jobs = new Jobs({ ...settings, anchor });
     const intake = new IntakeClass({ vault, secrets: () => undefined, jobs });
-    return body({ vault, store: dirs.store, jobs, intake, sandbox, policy: await nightlyPolicy(options.nightly) });
+    const unanchored = new IntakeClass({ vault, secrets: () => undefined, jobs: new Jobs(settings) });
+    return body({ vault, store: dirs.store, jobs, intake, unanchored, sandbox, policy: await nightlyPolicy(options.nightly), anchor: anchorFile, base });
   });
 }
 
@@ -255,7 +271,7 @@ function refusing(provider: SandboxProvider): SandboxProvider {
 }
 
 /** A run refused at admission: one decision, so it is settled and its rates are fixed (D-R13a-03). */
-async function refusedRun(vault: Vault): Promise<void> {
+export async function refusedRun(vault: Vault): Promise<void> {
   await vault.recordDecision({
     runId: RUN, taskId: null, station: null, decidedAt: '2026-11-01T00:00:00.000Z', occurrence: 'r13a-seed',
     decision: { cause: 'admission-refused', decidedBy: 'admission', refusal: { reason: 'invalid-request', problems: [] } },
