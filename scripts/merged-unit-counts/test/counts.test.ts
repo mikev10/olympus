@@ -3,12 +3,12 @@
  * class is listed and in no figure.
  */
 import { expect, test } from 'vitest';
-import { picked } from '../sample.ts';
+import { picked, RATES, SALT } from '../sample.ts';
 import { readTriage, outcomeClass } from '../triage-table.ts';
 import { namesUnit, lineCites, citeRef, escapesOf, runClass, revertsOf, unplacedReverts, statusIds, closingNamed } from '../escapes.ts';
 import { reversalCandidates, decisionEntries } from '../asked.ts';
 import { count } from '../count.ts';
-import { render } from '../render.ts';
+import { render, wilson } from '../render.ts';
 import type { Inputs, IssueRecord } from '../records.ts';
 import { emptyJudgments, parseJudgments } from '../judgments.ts';
 import { issueFromNode, runFromLine, startsOvernight } from '../collect.ts';
@@ -167,8 +167,6 @@ test('a judgment the script has no record for is listed and counted nowhere', ()
   expect(result.asked.comments.unjudged).toEqual([8]);
   expect(result.asked.comments.asRecommended).toBe(1);
   expect(result.orphans).toEqual(['rereads: gone.md#codex-9']);
-  const reread = result.rejected.rereads.find((r) => r.key === '2026-10-01-R1-one-triage.md#codex-1');
-  expect(reread === undefined ? 'not picked' : reread.holds).toBe(result.rejected.sample.includes('2026-10-01-R1-one-triage.md#codex-1') ? 'holds' : 'not picked');
   expect(result.asked.reversals.unjudged).toHaveLength(1);
   const key = base.reversals[0]?.key ?? '';
   const gate = { ...emptyJudgments(), reversals: { [key]: { by: 'maintainer-at-gate' as const, evidence: 'R2.md:3' } } };
@@ -191,11 +189,42 @@ test('reversal candidates skip the Reverse line every entry carries, and entries
   expect(decisionEntries('R2', text)).toBe(3);
 });
 
-test('the rendering is the same bytes for the same records', () => {
+test('the rendering is the same bytes for the same records, and says what was worked out by hand (codex-11)', () => {
   const result = count(inputs([A, B, C]));
-  expect(render(result)).toBe(render(count(inputs([A, B, C]))));
-  expect(render(result)).toContain('| R3 |');
-  expect(render(result)).not.toMatch(/github\.com/);
+  const text = render(result);
+  expect(text).toBe(render(count(inputs([A, B, C]))));
+  expect(text).not.toMatch(/github\.com/);
+  // Issue 11 names R1 and was opened after it; issue 15 names R3 and was opened after it. Wilson, 2 of 3: 20.8% to 93.9%.
+  expect(text).toContain('| Merged units read | 3 |');
+  expect(text).toContain('| Units with an escape | 2 of 3 (95% interval 21% to 94%) |');
+  expect(text).toContain('| Escapes | 2 in 2 issues (0 tied by a cited line alone) |');
+  expect(text).toContain('| R1 | 2026-10-01 | aaaaaaaa | #11 | — | passed | — |');
+  expect(text).toContain('| R2 | 2026-11-01 | bbbbbbbb | — | — | passed | — |');
+  expect(text).toContain('| R3 | 2026-12-01 | cccccccc | #15 | — | passed | — |');
+});
+
+test('a re-read of a pick counts, and one of a finding not picked is listed and counts nowhere (gemini-12)', () => {
+  const table = bigTriage('2026-10-01-R1-one-triage.md', 40);
+  const keys = table.rows.map((r) => `${table.file}#${r.finding}`);
+  // Found with the sampling rule itself, not with count(), so the test does not take count()'s word for which are picked.
+  const inKey = keys.find((k) => picked(SALT, `rejected:${A.commit}:${k}`, RATES.rejected));
+  const outKey = keys.find((k) => !picked(SALT, `rejected:${A.commit}:${k}`, RATES.rejected));
+  if (inKey === undefined || outKey === undefined) throw new Error('the fixture drew no pick, or every row');
+  const read = { holds: 'holds' as const, reader: 'fresh', commit: A.commit, reason: 'r' };
+  const result = count({ ...inputs([A, B]), triage: [table], judgments: { ...emptyJudgments(), rereads: { [inKey]: read, [outKey]: read } } });
+  expect(result.rejected.sample).toContain(inKey);
+  expect(result.rejected.sample).not.toContain(outKey);
+  expect(result.rejected.rereads.map((r) => r.key)).toEqual([inKey]);
+  expect(result.rejected.offSample).toEqual([outKey]);
+});
+
+test('the interval is Wilson\'s, worked out by hand', () => {
+  expect(wilson(0, 0)).toBeNull();
+  const [low, high] = wilson(2, 3) ?? [NaN, NaN];
+  expect(low).toBeCloseTo(20.77, 1);
+  expect(high).toBeCloseTo(93.85, 1);
+  expect(wilson(0, 10)?.[0]).toBe(0);
+  expect(wilson(10, 10)?.[1]).toBe(100);
 });
 
 test('a tag names a unit only when the status file lists the id', () => {
