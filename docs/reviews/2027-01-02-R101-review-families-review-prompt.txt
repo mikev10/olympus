@@ -1,0 +1,167 @@
+The code under review is in the file
+`2027-01-02-R101-review-families-review-bundle.txt` (SHA-256 2a232886be8754cb61cb77040ad3302c91ff4d52acdc8bd712a9059cee2ae30c) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing a policy constraint on which model families may review a change, in a TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime carries a change through a fixed line of stations (build, verify,
+review, and so on). Model-backed drivers do the work, and the runtime, not the
+model, decides what passed. Which driver fills each review seat is set in the
+host's environment, and a seat's model family is the one its driver declares.
+At the review station there is a reviewer seat, an optional panel of later
+seats (each already bound to a family the policy names), and a security
+reviewer seat that runs on the reviewer's driver. Two nightly jobs also seat a
+reviewer.
+
+This change adds an optional policy field, `reviewFamilies`: the families that
+may fill any seat at review, and the nightly reviewers. It only refuses. Run
+admission (`create`) and `resume` refuse a run whose reviewer or panel seat
+driver would resolve, at the role's starting tier or at a tier a risk class
+raises it to, a model of a family outside the list, before anything is taken or
+paid for. On the line, each review seat is held to the list before its call
+(the model its driver resolves at the tier the seat actually runs at) and after
+it (the model its result reports); a seat outside the list is refused with a
+new station refusal, `review-family-not-allowed`, and is not counted. The
+nightly seats are refused the same way. Validation refuses an empty list, a
+repeated family, a family outside the allowed alphabet, and a panel that names
+a family the list excludes. With the field absent, nothing is meant to change.
+The field never selects a driver and is not meant to change an independence
+grade or anything the highest autonomy level refuses.
+
+The design must hold against a capable, motivated party trying to have a change
+reviewed, and counted as reviewed, by a model of a family the operator's list
+excludes. Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls:
+- everything a model returns through a driver: the result text, and the model
+  and family a result reports;
+- the files a task writes in its workspace;
+- the task graph a run is created with, including its task ids;
+- when the process stops, so a run may be resumed at any point.
+
+It does not control:
+- the components the runtime is wired with. The Vault, the sandbox provider,
+  and the drivers the host names for each seat are runtime-selected and
+  trusted, even where a function takes one as an argument, though which
+  family a trusted driver resolves may differ by tier and over time;
+- the policy document. It is operator configuration, validated when it is
+  resolved;
+- code running inside the runtime's own process.
+
+The invariants at stake:
+
+- Default deny. A capability not granted in policy is unavailable; a policy
+  that does not set the new field must behave exactly as before.
+- Fail closed. A missing check, a missing capability, or an unsupported input
+  is a refusal. Never degrade silently, never warn and continue.
+- Reviewers never share the author's model family; where only one family is
+  available the system reports reduced independence rather than claiming the
+  guarantee. A model family is what a driver declares, compared as written,
+  and never inferred from a driver's id or a model's name.
+- The runtime derives status; the model never reports it. A task's result
+  carries no status field.
+- Every capability claim maps to an executable assertion that fails when the
+  capability is deleted.
+
+The mechanisms that matter most:
+
+- `reviewFamiliesRefusal` in the API's panel module, and its two call sites in
+  the run module (at create, and at resume under the same condition as the
+  panel's check).
+- The two list checks in the line's review seat, before the call and after the
+  result, and their place relative to the panel's family check and the
+  independence grading.
+- The nightly seat's two list checks.
+- `validateReviewFamilies` and the resolution of the field to a list or null.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Unit ids (R99, R100, and so on) name other planned pieces of work and mean
+nothing you need to resolve.
+
+- Moving seat assignment out of the host's environment, by the entry.
+- Naming a model, a driver or a provider in the policy, by the entry.
+- A warning below L3 for a same-family review, by the entry. It waits on
+  R99's result.
+- Changing I6, the grades, or what L3 refuses. A list is not a way to
+  meet I6 and not a way around it.
+- A list for each seat, or for each role. A panel already names a family
+  for each of its seats.
+- A list of families a reviewer must not be of. It would have to name
+  every family a host might seat to do what one allowed family does.
+- Holding the list against the builder's family at admission, so that a
+  list which makes an independent review impossible is refused. It would
+  change what a level below L3 does.
+- The critics at `spec`, `test-design` and `plan`, and the test drafter
+  (R19, R5a). None is a seat at `review`.
+- A new driver (R102), service tiers and routes (R100), and which model a
+  tier resolves to (R54, R72).
+- Review depth by class (R73) and the rules seat (R117). Each reads the
+  seats this unit constrains, and neither changes.
+
+(I6 above is the rule that reviewers never share the author's model family; L3
+is the highest autonomy level.)
+
+THE QUESTION
+
+How would a review by a model of an excluded family be recorded and counted as
+a review of the change, on a run or a nightly job whose policy sets
+`reviewFamilies`? Look for a seat the checks do not reach, a tier or a moment
+at which a seat is not held, a path through resume, and any place the absent
+field does not behave exactly as before. For the conformance assertions the
+change adds, ask both halves: which realistic change to the code they test
+leaves them passing while the property is broken, and which harmless change
+makes them fail or hang, so that weakening them becomes the easy path.
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
