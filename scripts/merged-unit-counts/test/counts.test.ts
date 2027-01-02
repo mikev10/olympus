@@ -422,3 +422,8 @@ test('what GitHub returns is checked, and a closing comment is found under a lat
   expect(runFromLine('{"name":"CI","conclusion":null}')).toEqual({ name: 'CI', conclusion: null });
   expect(() => runFromLine('{"name":"CI"}')).toThrow(/conclusion/);
 });
+
+test('an amendment\'s entry id is read as an entry, beside a word or as the heading over one (gemini-5)', () => {
+  const text = '### A-HS-03: the host prints each attempt\n\nThe maintainer overruled it; superseded at the gate.\n\nA-R28-02 replaces A-R28-01.\n';
+  expect(reversalCandidates('docs/decisions/amendment-x.md', text).map((c) => c.line)).toEqual([3, 5]);
+});

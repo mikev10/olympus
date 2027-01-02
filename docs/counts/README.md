@@ -103,7 +103,8 @@ count are those of units merged after 2026-10-26, when units began to record
 their choices and go on without asking (D-TOOLING-09). A reversal candidate is
 a paragraph in `docs/decisions/` or a triage record: a run of lines between
 blank lines, headings and list items, with each heading and each table row a
-paragraph of its own. It is a candidate when it names an entry id beside a
+paragraph of its own. It is a candidate when it names an entry id, a unit's
+(`D-R20-14`) or an amendment's (`A-HS-03`), beside a
 word that says an entry was reversed ("reverses", "supersedes", "overruled",
 "withdrawn", "replaced by", "overrides" and the like), or when it sits under
 an entry's heading and says so in one of the stronger words ("reversed",

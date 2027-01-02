@@ -16,7 +16,8 @@ export interface ReversalCandidate {
   readonly text: string;
 }
 
-const ENTRY_ID = /\bD-[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-\d{2,}\b/;
+/** A unit's entry (`D-R20-14`, `D-A-CI-11`) or an amendment's (`A-HS-03`), with two digits or more (gemini-5). */
+const ENTRY_ID = /\b(?:D|A)-[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-\d{2,}\b/;
 /** Words that say a reversal happened, enough on their own under an entry's heading. */
 const STRONG = /\b(?:revers(?:es|ed|ing)|supersed(?:es|ed|ing)|overrul(?:es|ed|ing)|overturn(?:s|ed|ing)|withdr(?:aws|awn|ew)|changed at the (?:merge )?gate)\b/i;
 /** Words that say so only when an entry id stands beside them. */
