@@ -113,6 +113,120 @@
       "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
       "commit": "2f730992a2adcfa0e98934d1d9a13219fa71f280",
       "reason": "At 2f730992 CLAUDE.md:61, 'never does the same' refers back to the listed acts, so trusted-publisher, environment-reviewer and npm token changes are not in the explicit ban. The rule's lead sentence does claim every such change for the maintainer, and docs/plan/WORKFLOW.md 'Publishing' names the trusted publisher, the reviewers and the tag ruleset."
+    },
+    "2026-10-11-R2-outcome-measurement-triage.md#gemini-3": {
+      "holds": "does-not-hold",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "2dc1f11b38ea6b8d3c8921b6d640e2f4d8f11bf3",
+      "reason": "The vault's readUsage does sort by hash (packages/vault/src/local/vault.ts, #objects), but outcomes.ts reads through packages/api/src/cost.ts:126-139, which takes state.usage refs first in commit order (line.ts:642, 1204) and only then orphans, which are normally the pending records of the same attempt and model. Each call also gets its own attempt number from starts (line.ts:412-414, 660), so one attempt does not hold several escalating calls."
+    },
+    "2026-10-28-R12-telemetry-triage.md#gemini-8": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "f99ea35a5a024ff5256e03f601ab5cf186a74a0f",
+      "reason": "The unvalidated cast is there: packages/api/src/telemetry.ts:319 does decode(await vault.read(ref)) as EvidenceBundle, and cost.ts:137 casts usage records as UsageRecord. The example failure does not hold, because CheckResult.startedAt (packages/integrity/src/types.ts:197) is required and has been since the F2 contracts, so no legacy bundle written to that type lacks it."
+    },
+    "2026-11-02-R9-separation-of-duties-triage.md#gemini-2": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "eb15d116669a99591660f4974624829862a844d0",
+      "reason": "Through the line the check at packages/core/src/station/machine.ts:263 cannot fire: identityKey includes the role id (237-239), the reviewer runs as reviewer or security-reviewer (line.ts:1533), authors come only from build tasks' calls, and validate.ts:535 forbids build tasks those roles. It is not tautological in the sense of the core function itself, since seatReviewer is exported and does throw when handed an identical identity."
+    },
+    "2026-11-14-R36a-first-run-triage.md#gemini-1": {
+      "holds": "does-not-hold",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "172c3cda057145ad2795ef4acfc5789d61f70e60",
+      "reason": "admittedEntries (packages/api/src/run.ts:886-897) does stop recursing at an object with path and sha256, but it is never given req.artifacts: its callers (run.ts:1137, 1225) pass admitted.admitted.artifacts, which admitArtifacts builds itself with fixed keys (around run.ts:536-550). A caller cannot add path or sha256 to that root, so the described bypass cannot be made."
+    },
+    "2026-11-23-R54-deep-tier-benchmark-triage.md#gemini-5": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "74e672203f71bac0bfd69fec9aa31d4ba77b6be8",
+      "reason": "RIG_READINESS and RIG_SCANNER (packages/api/test/harness.ts:43-52) and BENCH_READINESS (packages/benchmark/src/line.ts:43-44) do return level 2 for any commit without scanning. The harness ones are used by test rigs, including the headless-host test fixture, and BENCH_READINESS by the benchmark package; none of this shows that production admission (run.ts:1065, real scanner in api/src/readiness-scan.ts) skips the scan."
+    },
+    "2026-11-29-R80-scan-could-find-nothing-triage.md#gemini-3 (`disabledRules`)": {
+      "holds": "does-not-hold",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "d1db91bddea002c4cc75c3a0e4893f4a084c4650",
+      "reason": "gitleaksRulesProblem (packages/adapters/src/security.ts:117-128) does not look at [extend] disabledRules, but running the locally held pinned image (gitleaks v8.21.2, no network) with disabledRules = [\"github-pat\"] still reported github-pat, so the key disables nothing there. The proof-only custom rule variant would also fail, since unableToFind requires the seeded github-pat fingerprint and not just the file path."
+    },
+    "2026-12-06-R84-pnpm-12-install-triage.md#gemini-6": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "2c2b4c20327b852fb7efe34cdc321bf14d046dcd",
+      "reason": "Holds: PNPM_AUDIT_IS_READ (registry/nightly.ts:506-540) uses canned output and never runs real pnpm, PNPM_DOCUMENTS_ARE_ACCOUNTED_FOR depends on this repo's two-document lockfile (pnpm-install.ts:400-402), and the Docker probes fetch pnpm live. Does not hold: pnpm-install.ts:320-335 asserts the exact kept and stripped lists and probes devEngines in Docker, THIS_REPOSITORY_INSTALLS writes files from git show HEAD rather than cp (443-448), and the registry wait is a polling loop, not sleep 1 (line 94)."
+    },
+    "2026-12-08-R67-committed-dependency-trees-triage.md#codex-1, gemini-4": {
+      "holds": "holds",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "04bc38c9c21e1e74f306431ad4f574053e49a358",
+      "reason": "dependencyTrees skips VCS_DIRECTORIES (.git, .hg, .sl, .svn; packages/adapters/src/dependency-install.ts:185-193, files.ts:26), and admission uses it (api/src/run.ts:1388), so a committed .hg/node_modules is admitted although README.md:605 says at any depth. Install-time removal uses the same walk (dependency-install.ts:386-388), so those files are not deleted before checks, but several walkers (coverage, manifest, tamper) also skip VCS directories."
+    },
+    "2026-12-08-R69-python-builder-tests-triage.md#codex-4": {
+      "holds": "holds",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "0bfec26fd3ac8073256610debbc3c5e04ee1b3c3",
+      "reason": "packages/conformance/src/registry/stacks.ts:448-459 reads each driver Dockerfile and requires exact whole lines, including each COPY and one combined ENV, via split('\\n').includes(line). Splitting the ENV or reformatting a COPY would fail the check with the same image behaviour."
+    },
+    "2026-12-17-R116-station-flow-triage.md#gemini-5": {
+      "holds": "does-not-hold",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "7ae930cf7c011d879887699e408e3e7b6d5bcbac",
+      "reason": "endOf does use find (packages/api/src/outcomes.ts:550), but a second spent integrate grant cannot arise: spending it (line.ts:365-377) is the run's final exit, committed only after a successful merge or with none to make, and approve refuses a run that already holds a spent grant for that key (run.ts:2241). A conflict that sends the run back leaves the grant unspent."
+    },
+    "2026-12-17-R119-finding-position-triage.md#gemini-3": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "cc8ce8826a98166f2283be5cd7d3b2cc1aab77b0",
+      "reason": "The loop at packages/api/src/positions.ts:93 (`from === 0 || from < last`) runs no iteration for an empty line where start === last === k*read (k>=1), so placesOf returns [] and scan.ts ownFindings would refuse. The trigger needs the scanner to report that empty line, but the column model at packages/adapters/src/security.ts:341-356 suggests a match starting on the newline is reported on the following line, which the loop handles; I did not run gitleaks, so the false refusal is not shown."
+    },
+    "2026-12-22-R11-learning-loop-triage.md#gemini-3": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "0ce28755d23b2a7e246e134e37886a0499d3581a",
+      "reason": "At packages/vault/src/local/vault.ts:997 window has exactKeys, :999 enforces the leastSample floor of 5, proposal sample and side runs must be at least that, and :1014 validates rate with isProportion, so those parts do not hold. Only the role part holds: isNamed (:924) still accepts any non-empty string, including whitespace or prose."
+    },
+    "2026-12-22-R11-learning-loop-triage.md#gemini-11": {
+      "holds": "holds",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "0ce28755d23b2a7e246e134e37886a0499d3581a",
+      "reason": "packages/api/src/outcomes.ts:1075-1078 uses required.every and reduce(..., 1) with no length guard, so an empty ROLLED_YIELD_STATIONS would give rolledYield 1. As the finding itself says, it cannot happen now because the list is frozen ['build'] (:361)."
+    },
+    "2026-12-24-R46b-first-v2-publish-triage.md#gemini-4": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "b73f58bd20744943872f4be02d8b55a7caf92f7e",
+      "reason": "packages/conformance/test/registry-install.test.ts:120-121 sets no upper bound on the total wait and no floor on the pause, fails a 4 x 180 s schedule that still spans past 300 s, and its uniform-array assertion would reject backoff. The negative-input example does not pass, because the loop always asks the registry at least once so asks() cannot equal 0 (:119), and the 300,004 x 1 ms example would run that many npm installs and exceed the test timeout."
+    },
+    "2026-12-27-R118-generic-secret-any-name-triage.md#codex-9 / gemini-8": {
+      "holds": "holds",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "0101426cc59517c4a7e528bc9a2a6c4677aba66d",
+      "reason": "CLAUDE.md:61 names no trusted-publisher or OIDC settings, publish credentials or tokens, environment approvers, npm org/team/token, pnpm or changeset publish, or tag deletion. Only the bold lead and the catch-all 'never does the same by any other command, tool, setting or workflow' reach them, and 'the same' refers back to the listed acts."
+    },
+    "2026-12-28-R137-nightly-review-image-triage.md#codex-6 / gemini-3": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "2f730992a2adcfa0e98934d1d9a13219fa71f280",
+      "reason": "The vacuous byte check does not hold here: packages/conformance/src/registry/units/R137.ts:243-249 tracks `found` and throws if the object is never yielded. The other part holds: the legacy read is exercised only through LocalVault (:233), so removing normalization from StubVault.readNightly (packages/vault/src/stub/vault.ts:443) would leave this entry passing."
+    },
+    "2026-12-28-R137-nightly-review-image-triage.md#gemini-6": {
+      "holds": "holds-in-part",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "2f730992a2adcfa0e98934d1d9a13219fa71f280",
+      "reason": "The main claim does not hold: nightlyReviewImageProblem (packages/vault/src/local/vault.ts:2211-2213) also refuses a null image beside a claim or non-empty findings. The low edge cases do hold: Object.hasOwn at :2210 accepts a non-enumerable harnessImage that JSON.stringify drops, and harnessImageProblem (:2190-2195) does not reject extra keys on {id}."
+    },
+    "2026-12-28-R137-nightly-review-image-triage.md#codex-5": {
+      "holds": "holds",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "2f730992a2adcfa0e98934d1d9a13219fa71f280",
+      "reason": "packages/conformance/src/registry/units/R137.ts:77-78 `names()` requires Object.keys(image).length === 1. An added harmless field beside the correct id would fail the assertion."
+    },
+    "2026-12-29-R74-carried-spec-triage.md#codex-3": {
+      "holds": "holds",
+      "reader": "a fresh Claude session (sonnet) with no part in the triage, told not to read the triage or the decision record",
+      "commit": "3b7d7f70dd339d5f50dea0b741caa5297357c9da",
+      "reason": "packages/api/src/carried-spec.ts:212-217 compares the SHA-256 of the reserialized part, and where no value differs it still reports every derived field as stack-moved. packages/api/test/carried-spec.test.ts expects exactly that for a differently laid out part holding the same three values."
     }
   },
   "comments": {
@@ -212,7 +326,8 @@
     },
     "docs/decisions/F2.md#eb2282592374": {
       "by": "maintainer-at-gate",
-      "evidence": "docs/decisions/F2.md:173 says the pin was decided at the F2 review gate."
+      "evidence": "docs/decisions/F2.md:173 says the pin was decided at the F2 review gate.",
+      "sameAs": "docs/decisions/F2.md#5b8b323b0ad5"
     },
     "docs/decisions/F3.md#62b1910250c0": {
       "by": "maintainer-at-gate",
@@ -220,7 +335,8 @@
     },
     "docs/decisions/F3.md#9d1d91c528ec": {
       "by": "maintainer-at-gate",
-      "evidence": "The maintainer reviewed F3 and asked for the changes that include D-F3-14 (docs/decisions/F3.md:81-83)."
+      "evidence": "The maintainer reviewed F3 and asked for the changes that include D-F3-14 (docs/decisions/F3.md:81-83).",
+      "sameAs": "docs/decisions/F3.md#62b1910250c0"
     },
     "docs/decisions/F3.md#2da6f9e527ad": {
       "by": "session",
@@ -280,7 +396,8 @@
     },
     "docs/decisions/R20.md#46795ed6dfda": {
       "by": "maintainer-at-gate",
-      "evidence": "The maintainer confirmed option A on 2026-10-23 after the paid run on #61 (docs/decisions/R20.md:145-148)."
+      "evidence": "The maintainer confirmed option A on 2026-10-23 after the paid run on #61 (docs/decisions/R20.md:145-148).",
+      "sameAs": "docs/decisions/R20.md#cb3b49cf5cad"
     },
     "docs/decisions/R34.md#0d6dbec225e0": {
       "by": "not-a-reversal",
@@ -349,6 +466,209 @@
     "docs/reviews/2026-12-17-R116-station-flow-triage.md#992f5f506ad3": {
       "by": "session",
       "evidence": "Triage reversed it on codex-6 and gemini-9 (docs/reviews/2026-12-17-R116-station-flow-triage.md:117-118)."
+    },
+    "docs/decisions/amendment-learning-path.md#24465dfc1569": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/amendment-learning-path.md:26 is a rejected option that was only recommended in conversation and then withdrawn, not a recorded entry."
+    },
+    "docs/decisions/amendment-publish-approval.md#bcf1dbb21156": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/amendment-publish-approval.md:42 says 5.0.0 stays and is not withdrawn."
+    },
+    "docs/decisions/P4.md#a6d4e88888de": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/P4.md:168 describes a stub defect that keeps replace semantics P1 had already fixed (D-P1-05), so D-P4-05 aligns with that entry rather than reversing it."
+    },
+    "docs/decisions/P8.md#cf2668d01d14": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/P8.md:99 'replaces' refers to the RegExp engine used as a test oracle."
+    },
+    "docs/decisions/P8.md#bfbe181a4061": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/P8.md:100 states a cost and how the choice could be reversed."
+    },
+    "docs/decisions/R10.md#ef8291d1da31": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/R10.md:73 is a rejected option, and 'replaces' refers to the next sandbox."
+    },
+    "docs/decisions/R109.md#56d8cbbe8d9d": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/R109.md:18 is a deliverable saying a failed removal never replaces the admission outcome."
+    },
+    "docs/decisions/R11.md#4a58dd109a0f": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/R11.md:536 uses 'overrides' for direction-override characters."
+    },
+    "docs/decisions/R113.md#7349bd2a1e74": {
+      "by": "session",
+      "evidence": "docs/decisions/R113.md:189-193 is a review fix superseding the last choice in D-R113-02, first noted at R113.md:118.",
+      "sameAs": "docs/decisions/R113.md#3bc766c2413e"
+    },
+    "docs/decisions/R116.md#2298450a3c3c": {
+      "by": "session",
+      "evidence": "docs/decisions/R116.md:208 is a triage review fix reversing D-R116-05, already marked superseded at R116.md:149.",
+      "sameAs": "docs/decisions/R116.md#1934bb709995"
+    },
+    "docs/decisions/R128.md#205680a8065e": {
+      "by": "session",
+      "evidence": "docs/decisions/R128.md:218-219 is a review fix replacing a sentence of D-R128-02 choice 3."
+    },
+    "docs/decisions/R128.md#f5a2c8c9eb67": {
+      "by": "session",
+      "evidence": "docs/decisions/R128.md:243-244 is a review fix replacing D-R128-02 choice 5."
+    },
+    "docs/decisions/R20.md#6320b2c2a8ba": {
+      "by": "maintainer-at-gate",
+      "evidence": "docs/reviews/2026-10-22-R20-role-compiler-triage.md:222 says the maintainer chose to drop the agent definition (D-R20-14, superseding D-R20-08), confirmed at docs/decisions/R20.md:148.",
+      "sameAs": "docs/decisions/R20.md#cb3b49cf5cad"
+    },
+    "docs/decisions/R24.md#c164c88a1bfc": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/R24.md:26 is a rejected option."
+    },
+    "docs/decisions/R25.md#32a733aff6e5": {
+      "by": "session",
+      "evidence": "docs/decisions/R25.md:262 is a review fix (2cfa4ba) replacing D-R25-02's rule."
+    },
+    "docs/decisions/R26.md#e4c75422c59e": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/R26.md:263 describes catalog overrides and how to reverse them."
+    },
+    "docs/decisions/R32.md#714c3f2ae14b": {
+      "by": "session",
+      "evidence": "docs/decisions/R32.md:413-414 is a review fix (codex-4) replacing a rule in D-R32-03."
+    },
+    "docs/decisions/R34.md#85c0b2d60314": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/R34.md:196 describes a stand-in installer that replaces npm's invocation in code."
+    },
+    "docs/decisions/R41.md#0636e83176b8": {
+      "by": "session",
+      "evidence": "docs/decisions/R41.md:404-409 is a review fix replacing D-R41-03 choice 5."
+    },
+    "docs/decisions/R48.md#33585d758389": {
+      "by": "session",
+      "evidence": "docs/decisions/R48.md:127-131 has the session's amendment A-R48-05 widening A-R16-01's deliberate 'issue alone' choice."
+    },
+    "docs/decisions/R54.md#ff3b8b2b19ac": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/R54.md:102 'replaces' is the benchmark rule for a candidate replacing the baseline."
+    },
+    "docs/decisions/R57.md#0ba866f1d8d3": {
+      "by": "session",
+      "evidence": "docs/decisions/R57.md:185-191 is a review fix (3a8e3e8) replacing D-R57-03's install rule."
+    },
+    "docs/decisions/R57.md#8b4bbd5aa467": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/R57.md:195 records a known limit, and 'replaces' refers to dependency trees."
+    },
+    "docs/decisions/R63.md#650f41751d7a": {
+      "by": "session",
+      "evidence": "docs/decisions/R63.md:140 says the record's own first choice was reversed by the session before any code."
+    },
+    "docs/decisions/R65.md#d3954b3c7d8d": {
+      "by": "session",
+      "evidence": "docs/decisions/R65.md:261 is a review fix (codex-2, gemini-2) reversing C9."
+    },
+    "docs/decisions/R69.md#b6c0536558ee": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/R69.md:142 states a chosen setting, and 'overrides' refers to a builder overriding environment variables."
+    },
+    "docs/decisions/R7.md#b9001c9c6412": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/R7.md:209 says a rerun's result replaces the earlier result file, not a decision."
+    },
+    "docs/decisions/R82.md#81e22764d28f": {
+      "by": "session",
+      "evidence": "docs/decisions/R82.md:207 is a review fix (5120fc8) replacing the candidate list in D-R82-03."
+    },
+    "docs/decisions/R85.md#e2e4b3e7c687": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/R85.md:264 describes tests and fixtures being rewritten, with no earlier entry reversed."
+    },
+    "docs/decisions/R85.md#ffd5d5be0907": {
+      "by": "session",
+      "evidence": "docs/decisions/R85.md:364-365 is the session's review-time correction of D-R85-06."
+    },
+    "docs/decisions/R8a.md#e010b1e3f59b": {
+      "by": "session",
+      "evidence": "docs/decisions/R8a.md:315 is a review fix replacing the ancestry check D-R8a-10 relied on."
+    },
+    "docs/decisions/tooling.md#8b3d8ede866d": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/tooling.md:79 is a rejected option mentioning a superseded review pair."
+    },
+    "docs/reviews/2026-09-09-S1-walking-skeleton-adversarial-triage.md#8da1ef7991dc": {
+      "by": "not-a-reversal",
+      "evidence": "docs/reviews/2026-09-09-S1-walking-skeleton-adversarial-triage.md:36 is a finding that re-locking replaces the manifest, with no decision reversed."
+    },
+    "docs/reviews/2026-10-08-R1-readiness-triage.md#e63e547295bf": {
+      "by": "session",
+      "evidence": "docs/reviews/2026-10-08-R1-readiness-triage.md:100-106 has the session replacing its own proposed per-reader lstat as a choice inside the confirmed fix."
+    },
+    "docs/reviews/2026-10-11-R2-outcome-measurement-triage.md#bac6ddbff2a6": {
+      "by": "not-a-reversal",
+      "evidence": "docs/reviews/2026-10-11-R2-outcome-measurement-triage.md:224 says D-R1-24's claim stands."
+    },
+    "docs/reviews/2026-10-24-R6-openai-compatible-triage.md#e94820a4bd4a": {
+      "by": "maintainer-at-gate",
+      "evidence": "docs/reviews/2026-10-24-R6-openai-compatible-triage.md:86-88 says amendment A-R6-05, which amends D-R6-01, was chosen by the maintainer at triage from the options put to them."
+    },
+    "docs/reviews/2026-11-25-R57-builder-runs-tests-triage.md#b85ee7b8996e": {
+      "by": "not-a-reversal",
+      "evidence": "docs/reviews/2026-11-25-R57-builder-runs-tests-triage.md:27 records a known limit."
+    },
+    "docs/reviews/2026-11-28-R41-enforcement-record-triage.md#f3c2fcd5ad5d": {
+      "by": "session",
+      "evidence": "docs/reviews/2026-11-28-R41-enforcement-record-triage.md:160 is a review fix reversing D-R41-03 choice 2, also noted at docs/decisions/R41.md:366.",
+      "sameAs": "docs/decisions/R41.md#bc3a291b1556"
+    },
+    "docs/reviews/2026-12-07-R85-scan-coverage-held-triage.md#950f6722d5e9": {
+      "by": "not-a-reversal",
+      "evidence": "docs/reviews/2026-12-07-R85-scan-coverage-held-triage.md:77 describes a gitleaks table replacing a default rule."
+    },
+    "docs/reviews/2026-12-07-R90-example-grants-planning-triage.md#a9396cfa44d2": {
+      "by": "session",
+      "evidence": "docs/reviews/2026-12-07-R90-example-grants-planning-triage.md:87 is a session review fix reversing part of D-R90-05, only named to the maintainer at the gate (docs/decisions/R90.md:188).",
+      "sameAs": "docs/decisions/R90.md#e516c29d3ad9"
+    },
+    "docs/reviews/2026-12-08-R42-getting-started-readable-readiness-triage.md#ee64a9a8a408": {
+      "by": "not-a-reversal",
+      "evidence": "docs/reviews/2026-12-08-R42-getting-started-readable-readiness-triage.md:66 'replaces' refers to the on-screen summary replacing the report."
+    },
+    "docs/reviews/2026-12-08-R69-python-builder-tests-triage.md#9ae8dbd88007": {
+      "by": "not-a-reversal",
+      "evidence": "docs/reviews/2026-12-08-R69-python-builder-tests-triage.md:101 quotes D-R69-05 as existing design."
+    },
+    "docs/decisions/R29.md#164877291bcf": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/R29.md:53 is a planned contract change replacing the code field invocation with steps, not reversing a decision entry."
+    },
+    "docs/decisions/R29.md#614f3e572c0a": {
+      "by": "not-a-reversal",
+      "evidence": "docs/decisions/R29.md:79 lists the same contract change as a deliverable, where 'replaces' refers to code fields."
+    },
+    "docs/decisions/R77.md#7fa126eeb710": {
+      "by": "session",
+      "evidence": "docs/decisions/R77.md:273-275 is a review fix (codex-1) replacing the LocalVault bullets of A-R77-01."
+    },
+    "docs/reviews/2026-10-24-R6-openai-compatible-triage.md#c06f1b3daaea": {
+      "by": "maintainer-at-gate",
+      "evidence": "docs/reviews/2026-10-24-R6-openai-compatible-triage.md:38 records amendment A-R6-05, which the maintainer chose at triage (line 86).",
+      "sameAs": "docs/reviews/2026-10-24-R6-openai-compatible-triage.md#e94820a4bd4a"
+    },
+    "docs/reviews/2026-10-24-R6-openai-compatible-triage.md#8e3ed2d83c64": {
+      "by": "maintainer-at-gate",
+      "evidence": "docs/reviews/2026-10-24-R6-openai-compatible-triage.md:90 is the option A the maintainer chose at triage (line 86).",
+      "sameAs": "docs/reviews/2026-10-24-R6-openai-compatible-triage.md#e94820a4bd4a"
+    },
+    "docs/reviews/2026-12-06-R83-partial-scan-refused-triage.md#11da1065aa4c": {
+      "by": "not-a-reversal",
+      "evidence": "docs/reviews/2026-12-06-R83-partial-scan-refused-triage.md:65 names a stronger design that would replace A-R83-01's choice but only files it as #351."
+    },
+    "docs/reviews/2026-12-07-R96-refusal-answered-triage.md#053e67c41452": {
+      "by": "not-a-reversal",
+      "evidence": "docs/reviews/2026-12-07-R96-refusal-answered-triage.md:22 describes a test mutation that replaced discard, not a decision."
     }
   },
   "escapeChecks": {}
