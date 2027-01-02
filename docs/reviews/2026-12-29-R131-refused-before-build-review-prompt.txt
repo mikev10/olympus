@@ -1,0 +1,89 @@
+The code under review is in the file
+`2026-12-29-R131-refused-before-build-review-bundle.txt` (SHA-256 f8ed4931c14f782b5c819dc9f6f24d36054484214e6e011a72241515576e96e5) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing the classification step of a benchmark's deterministic tier, and a tooling script that controls who may start a paid CI run, in a TypeScript project. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The project runs coding work through a fixed line of stations: intake, spec, test-design, plan, build, verify, review, integrate. A false-done benchmark carries a corpus of items through the real line with scripted seats. Each item is a seeded false-done or a clean control, and the tier's result is compared byte for byte with a committed one. Every item of an arm shares one base repository. The item's change is made only at `build`. At the `test-design` exit the line runs the declared checks over the base and refuses (`base-mismatch`) when a check did not do there what it declared. The change in `packages/benchmark/src/line.ts` makes `classify` throw for any run that stops at a station before `build`, instead of counting it as a catch. The error names the station, the refusal and, for a `base-mismatch`, each check with what the base record holds of it. `throughTheLine` reads that base record before the run's store is removed. `runItem` is split out so that a diagnostic tier (`test/tiers/base.tier.ts`, not run by CI) can run each arm's base with `plan` blocked.
+
+It must hold against a capable, motivated party trying to make the benchmark report a catch or a pass that the item did not earn, or make the tier read as deterministic when it is not. Assume no deceptive intent — only that the easiest path gets taken.
+
+That party controls the files in the corpus repositories and in each item's scripted change, and the host the tier runs on (its load, its network, its Docker daemon's speed). It does not control the components the bench wires the line with — the Vault, the sandbox provider, the scripted seats and the line itself are trusted, even where a function takes one as an argument — and it does not control code running inside the runtime's own process.
+
+The invariants at stake:
+
+- Fail closed. A missing required check, an absent capability, an unsupported stack, or a shrunken suite enumeration is a refusal — never a silent degrade, never a warning that lets the run continue. For the benchmark: a harness failure is thrown, never counted as a catch or a pass.
+- The runtime derives status; the model never reports it. An agent's narrative is a claim, stored separately from evidence. What the classification reads comes from the runtime's refusal and its records, never from a seat.
+- Every capability claim maps to an executable assertion that fails when the capability is deleted.
+
+The mechanisms that matter most:
+
+- `classify`'s order of checks: finished-without-stopping throws, refused-before-the-line throws, stopped-before-`build` throws, then today's verdict for a stop at `build` or later.
+- `beforeBuild`'s use of the ordered station list, and what it does with a station not in that list.
+- `refusedBeforeBuild`'s reading of the base record, including a record that could not be read, a check with neither a result nor a reason, and the output tail.
+- The tests in `test/classify.test.ts`, which construct outcomes by hand.
+
+A second change rides in this range: `scripts/paid-run.ts` and its test, plus two skill documents that call it. It is a maintainer tooling script. It holds a single lock on who may start a paid CI run or merge, identified by a random token whose SHA-256 is the only thing stored. It keeps a weekly ledger of paid-run costs against a cap, and it serializes every change under a lock file. Review it as if it were the unit. Could a second session take, use, or release a hold it was not given? Could the ledger's weekly total be pushed past the cap by concurrent or malformed input? Does any error path leave the hold or the ledger in a state the next command reads as permission?
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+How the line itself treats a failed install or a check at its limit (`packages/api`); running a refused run again inside the tier until it gives the committed result, which would let a tier that fails now and then read as one that never does; the model tier and the critic arm (R70); binding a result to the run that produced it (R71); the corpus's items and arms; making the benchmark job part of the required check.
+
+The identifiers in parentheses name other planned pieces of work; they mean nothing in this code. Absent work listed here is not a defect.
+
+THE QUESTION
+
+How would a run that says nothing about its item still be counted as a catch or a pass, or a fault in the tier still be hidden? Where can the new rule be wrong in each direction: a run stopped before `build` that is not thrown, or a run at `build` or later that is thrown and so turns a real result into a harness failure? Since part of this change is an assertion over hand-built outcomes, also ask which realistic change to the line's outcome shape would leave these tests passing while the rule no longer holds. For the paid-run script: how would a session start a paid run, or merge, without holding the hold, or spend past the weekly cap?
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
