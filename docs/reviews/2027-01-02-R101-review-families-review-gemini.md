@@ -1,3 +1,41 @@
+# External review of R101, gemini, 2027-01-02
+
+The review of R101, the policy names the family that reviews: the
+`reviewFamilies` policy field, its admission, resume, line and nightly checks,
+and their conformance assertions. The triage is
+`2027-01-02-R101-review-families-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon. Family: gemini. A direct `generateContent` API
+  call to `gemini-4-neon`, offering no tools. `cleanRoom` is `null` because an
+  API call loads no local configuration. Three requests at the flex tier
+  ended with HTTP 503, and the standard request answered. Outcome `counted`:
+  55,559 input tokens against a floor of 39,779, and all four bundle markers
+  echoed.
+- **Cross-family agreement:** gemini-1 and the first half of gemini-2 were
+  raised by Codex too (codex-2). The second half of gemini-2, and gemini-3,
+  gemini-4 and gemini-5, were raised by Gemini alone.
+- **Date:** 2027-01-02
+- **Bundle:** `2027-01-02-R101-review-families-review-bundle.txt`, SHA-256
+  `2a232886be8754cb61cb77040ad3302c91ff4d52acdc8bd712a9059cee2ae30c`, base
+  `aea4a619` (`reviewed/R135`), head `a1d9e7cc` (the unit's built tip). It
+  held every changed file of the three unit commits, new files whole and
+  modified files as function-context diffs. `docs/decisions/R101.md`,
+  `docs/decisions/README.md` and `docs/plan/STATUS.md` were left out and named.
+  Prompt: `2027-01-02-R101-review-families-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context
+  and performed no lookups. This is its own report and cannot be checked
+  independently.
+- **Coverage, and any gap:** every numbered item was answered. Items 1 and 2
+  came back as findings, 3 to 5 in a section of their own, 6 with four
+  mechanisms called sound, and 7 with a section on the framing.
+- **Citations:** line numbers are positions in the bundle's new side, not in
+  the repository, and were treated as hints. Each finding was located by the
+  construct it names.
+
+---
+
 reviewed/R135
 a1d9e7cc
 packages/core/test/review-families.test.ts
