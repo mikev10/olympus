@@ -1,0 +1,1230 @@
+BASE: reviewed/R135
+HEAD: 281649d2
+
+=== COMMITS ===
+281649d2 R138: A carried spec is refused where its new base derives no fact the earlier base derived
+3dc9fd8a R138: record the full check (D-R138-02)
+0a53e2e8 R138: a carried spec is refused where its new base derives no fact the earlier base derived (#551)
+2f37476f R138: record the boundary, the assumptions and the choices (D-R138-01)
+69bbc5ce R138: claim the unit, open its decision record
+
+=== CHANGED ===
+ .changeset/r138-carried-spec-derived-facts.md     |   8 ++
+ docs/decisions/R138.md                            | 148 ++++++++++++++++++++
+ docs/decisions/README.md                          |   1 +
+ docs/guide/runs.md                                |  12 +-
+ docs/plan/R74-approved-spec.md                    |   7 +-
+ docs/plan/STATUS.md                               |   2 +-
+ packages/api/src/carried-spec.ts                  |  61 +++++++-
+ packages/api/src/drafting.ts                      |   6 +-
+ packages/api/src/validate.ts                      |   7 +-
+ packages/api/test/carried-spec.test.ts            |  67 ++++++++-
+ packages/conformance/src/registry/carried-spec.ts |  12 +-
+ packages/conformance/src/registry/units/R138.ts   | 163 ++++++++++++++++++++++
+ packages/vault/src/local/vault.ts                 |  15 ++
+ packages/vault/src/types.ts                       |  21 +++
+ 14 files changed, 511 insertions(+), 19 deletions(-)
+
+=== EXCLUDED ===
+A docs/decisions/R138.md
+M docs/decisions/README.md
+M docs/plan/R74-approved-spec.md
+M docs/plan/STATUS.md
+
+
+===== .changeset/r138-carried-spec-derived-facts.md =====
+---
+"olympus-ai": minor
+"@olympus-ai/vault": minor
+"@olympus-ai/api": minor
+"@olympus-ai/conformance": patch
+---
+
+A carried spec is refused where its new base derives no fact the earlier base derived (R138, #551). A spec draft's record now holds `stackFacts`: the test framework, test command and test directory the runtime derived from the base and wrote over the run-requirements part, each null where the base gave none. `create --spec-from <run id>` refuses, as `stack-moved`, a new base that derives none of a fact the earlier base derived, such as a base with no supported test framework or one that keeps its framework and has no test left, naming the field and what the earlier base derived. A draft record stored before this release, which holds no such facts, is carried only over a base that derives all three, and is otherwise refused as the new `stack-unrecorded`. The filesystem Vault refuses a draft record whose stack facts are not three derived-or-null values, or that holds them at a station other than `spec`.
+
+===== docs/guide/runs.md =====
+diff --git a/docs/guide/runs.md b/docs/guide/runs.md
+index bc548a79..10eefeff 100644
+--- a/docs/guide/runs.md
++++ b/docs/guide/runs.md
+@@ -139,18 +139,28 @@ refuses it, naming the earlier run and the reason, unless every one of
+ these holds:
+ 
+ - the earlier run is in this Vault and is not the new run;
+ - its spec was drafted, not supplied by a person and not itself carried;
+ - it is not a bug-fix run;
+ - its run state holds a lock for `spec`, and the lock says a person
+   approved it, not the policy;
+ - the bytes the Vault holds are the ones the lock names, file by file, and
+   the draft holds the spec and its three parts and nothing else;
+ - neither the working copy nor the base commit holds `.drafts/<run id>` for
+   the new run;
+ - the test framework, test command and test directory the runtime derives
+   from the new base are the ones the carried run requirements name. Where
+   one has moved, the refusal names it; draft the spec again with
+-  `--draft-spec`.
++  `--draft-spec`;
++- each of those facts the earlier run's base gave, the new base gives too.
++  A new base with no supported test framework, or one that keeps its
++  framework and has no test left, is refused as `stack-moved`, naming the
++  field and what the earlier base gave, since the carried run requirements
++  still describe the earlier repository. Where neither base gives a fact,
++  the earlier run's drafter wrote it and nothing has moved;
++- for an earlier run drafted before Olympus recorded what its base gave,
++  the new base gives all three facts. Otherwise the run is refused as
++  `stack-unrecorded`: the earlier record cannot say whether the repository
++  has moved, so draft the spec again.
+ 
+ Nothing else of the earlier run is carried: not its intent, its critic's
+ findings, notes on a rejected draft, its tests, its plan or its approvals.
+
+===== packages/api/src/carried-spec.ts =====
+diff --git a/packages/api/src/carried-spec.ts b/packages/api/src/carried-spec.ts
+index 821310b3..b95b5ab2 100644
+--- a/packages/api/src/carried-spec.ts
++++ b/packages/api/src/carried-spec.ts
+@@ -32,14 +32,20 @@ export interface CarriedFile {
+ /** What admission read of the earlier run, every check passed: the bytes to admit, at the new run's own draft paths, and the parts parsed. */
+ export interface CarriedRead {
+   readonly from: RunId;
+   readonly lockSha256: string;
+   readonly draft: DraftRef;
+   readonly spec: CarriedFile;
+   readonly security: CarriedFile;
+   readonly runRequirements: CarriedFile;
+   readonly questions: CarriedFile;
+   readonly securityPart: SecurityPart;
+   readonly requirements: RunRequirements;
++  /**
++   * What the runtime derived from the earlier run's base and wrote over the
++   * part, as its draft record holds it (R138); null for a record stored
++   * before the runtime recorded it, which cannot say.
++   */
++  readonly derived: StackFacts | null;
+ }
+ 
+ export type CarriedOutcome = { readonly ok: true; readonly carried: CarriedRead } | { readonly ok: false; readonly problems: RequestProblem[] };
+@@ -81,143 +87,194 @@ async function hashed(vault: Vault, ref: VaultRef): Promise<{ value: unknown; ha
+ /**
+  * Checks one to seven of the spec's "What admission checks", in its order,
+  * each read from the Vault alone and before a base is taken: the earlier
+  * run exists and is not this one; its spec was drafted, not supplied or
+  * itself carried; it is not a bug fix; it holds a lock at `spec`; the lock
+  * says a person approved it; the draft the lock names is among its attempts
+  * and the store holds exactly the bytes the lock names; and the draft is a
+  * spec's four files, each part of which parses.
+  */
+ export async function readCarriedSpec(vault: Vault, runId: RunId, from: RunId): Promise<CarriedOutcome> {
+   const named = `run ${from}`;
+   // 1. Exists in this Vault, and is not this run.
+   if (from === runId) return refused('same-run', `${named} is this run; a run carries the spec of an earlier one`);
+   let state: RunState;
+   try {
+     state = await vault.readRunState(from);
+   } catch {
+     return refused('unknown-run', `${named} is not a run this Vault holds`);
+   }
+   if (state.runId !== from) return refused('unknown-run', `${named} is not a run this Vault holds`);
+   // 2. Its spec was drafted. The admission record is named by its run and its hash is checked by `read`.
+   let admission: unknown;
+   try {
+     admission = json(await vault.read(state.admission));
+   } catch {
+     return refused('unreadable', `${named}'s admission record cannot be read from the store`);
+   }
+   const artifacts = isRecord(admission) ? admission.artifacts : undefined;
+   const spec = isRecord(artifacts) ? artifacts.spec : undefined;
+   const run = isRecord(admission) ? admission.run : undefined;
+   if (!isRecord(run) || run.id !== from || !isRecord(spec)) return refused('unreadable', `${named}'s admission record holds no run and spec this check can read`);
+   if (spec.source === 'carried') {
+     const earlier = typeof spec.from === 'string' ? spec.from : 'an earlier run';
+     return refused('carried', `${named} carried its spec from run ${earlier}; name run ${earlier}, the run that drafted it`);
+   }
+   if (spec.source !== 'drafted') return refused('not-drafted', `${named} was admitted with its spec supplied, not drafted: name those files with --spec`);
+   // 3. Not a bug fix: its spec is held to its intent's parts.
+   if (isRecord(admission) && admission.template === 'bug-fix') return refused('bug-fix', `${named} is a bug-fix run, whose spec is held to its intent's parts and is not carried`);
+   // 4. A lock at `spec`.
+   const drafts = state.drafts.spec;
+   const lockRef = drafts?.locked ?? null;
+   if (drafts === undefined || lockRef === null) {
+     return refused('not-locked', `${named} holds no approved spec: its draft is still at the gate, was rejected, or was never approved`);
+   }
+   const lockRead = await hashed(vault, lockRef);
+   const lock = lockRead?.value as Partial<DraftLockRecord> | undefined;
+   if (lockRead === undefined || !isRecord(lock) || lock.runId !== from || lock.station !== 'spec' || !isRecord(lock.draft) || typeof lock.draft.sha256 !== 'string' || !Number.isSafeInteger(lock.draft.attempt) || lock.draft.attempt < 1 || !Array.isArray(lock.files) || !isRecord(lock.approval)) {
+     return refused('not-the-lock', `${named}'s spec lock record does not hash to the hash its run state names, or is not a lock at spec`);
+   }
+   // 5. A person approved it: the lock record says so, and nothing in the request can (I2).
+   if (lock.approval.by !== 'principal') return refused('not-a-person', `${named}'s spec was approved by the policy, not by a person; only a spec a person approved is carried`);
+   // 6. The draft the lock names is among the attempts, and the store holds exactly the bytes the lock names (I5).
+   const draftRef: DraftRef = { sha256: lock.draft.sha256, attempt: lock.draft.attempt };
+   const notTheLock = (what: string): CarriedOutcome => refused('not-the-lock', `${named}: the store does not hold what its spec lock names: ${what}`);
+   const attempt = drafts.attempts.find((a) => a.attempt === draftRef.attempt && a.sha256 === draftRef.sha256);
+   if (attempt?.draft == null) return notTheLock(`no attempt drafted ${draftRef.sha256} as attempt ${String(draftRef.attempt)}`);
+   const recordRead = await hashed(vault, attempt.draft);
+   const record = recordRead?.value as Partial<DraftRecord> | undefined;
+   if (recordRead === undefined || !isRecord(record) || !Array.isArray(record.files)) return notTheLock('the draft record does not hash to the hash its attempt names');
+   if (record.runId !== from || record.station !== 'spec' || record.attempt !== draftRef.attempt || record.sha256 !== draftRef.sha256) return notTheLock("the draft record is not that attempt's");
+   const files = record.files as readonly unknown[];
+   const isFile = (f: unknown): f is DraftFile => isRecord(f) && typeof f.path === 'string' && typeof f.sha256 === 'string' && typeof f.base64 === 'string';
+   if (!files.every(isFile)) return notTheLock('the draft record does not hold a list of files');
+   const bytesOf = new Map<string, Uint8Array>();
+   for (const file of files) {
+     const bytes = Buffer.from(file.base64, 'base64');
+     if (sha256(bytes) !== file.sha256) return notTheLock(`the bytes of ${JSON.stringify(file.path)} do not hash to its entry`);
+     bytesOf.set(file.path, bytes);
+   }
+   if (draftDigest(files) !== draftRef.sha256) return notTheLock("the draft's files do not hash to the draft's hash");
+   // The lock's files, by path: a path named twice names one file, so it cannot stand in for another.
+   const lockedOf = new Map<string, unknown>();
+   for (const l of lock.files as readonly unknown[]) if (isRecord(l) && typeof l.path === 'string') lockedOf.set(l.path, l.sha256);
+   const sameFiles = lockedOf.size === (lock.files as readonly unknown[]).length && lockedOf.size === files.length && bytesOf.size === files.length
+     && files.every((f) => lockedOf.get(f.path) === f.sha256);
+   if (!sameFiles) return notTheLock('the draft record lists other files than the lock');
++  // What the earlier base gave, as the runtime recorded it (R138). A record that holds the field and cannot be read is refused, never read as silent (I5).
++  const derived = record.stackFacts === undefined ? null : stackFactsOf(record.stackFacts);
++  if (derived === undefined) return notTheLock("the draft record's stack facts are not a framework, a test command and a test directory, each derived or null");
+   // 7. A spec's four files and no other, each part as a supplied part parses. A file a person approved with the spec is not left behind without a word.
+   const theirs = specDraftPaths(from);
+   const ours = specDraftPaths(runId);
+   const expected = [theirs.spec, theirs.security, theirs.runRequirements, theirs.questions];
+   const other = files.map((f) => f.path).filter((p) => !expected.includes(p)).sort();
+   if (other.length > 0) return refused('not-a-spec-draft', `${named}'s approved draft holds ${other.map((p) => JSON.stringify(p)).join(', ')}, which a carried spec has no place for; only a spec, its security part, its run requirements and its questions are carried`);
+   const missing = expected.filter((p) => !bytesOf.has(p));
+   if (missing.length > 0) return refused('not-a-spec-draft', `${named}'s approved draft holds no ${missing.map((p) => JSON.stringify(p)).join(', ')}`);
+   const at = (theirsPath: string, oursPath: string): CarriedFile => {
+     const bytes = bytesOf.get(theirsPath) ?? new Uint8Array();
+     return { admitted: { path: oursPath, sha256: sha256(bytes) }, bytes };
+   };
+   const carried = {
+     spec: at(theirs.spec, ours.spec),
+     security: at(theirs.security, ours.security),
+     runRequirements: at(theirs.runRequirements, ours.runRequirements),
+     questions: at(theirs.questions, ours.questions),
+   };
+   let text: string;
+   try {
+     text = new TextDecoder('utf-8', { fatal: true }).decode(carried.spec.bytes);
+   } catch {
+     return refused('not-a-spec-draft', `${named}'s approved spec is not UTF-8 text`);
+   }
+   if (text.trim() === '') return refused('not-a-spec-draft', `${named}'s approved spec is empty`);
+   const security = parseSecurityPart(json(carried.security.bytes));
+   const requirements = parseRunRequirements(json(carried.runRequirements.bytes), 'runRequirements');
+   const questions = parseQuestions(json(carried.questions.bytes), 'questions');
+   const unparsed = [...(security.ok ? [] : security.problems), ...(requirements.ok ? [] : requirements.problems), ...(questions.ok ? [] : questions.problems)];
+   if (!security.ok || !requirements.ok || !questions.ok) {
+     return { ok: false, problems: unparsed.map((p) => ({ path: AT, code: 'not-a-spec-draft' as const, message: `${named}'s approved draft: ${p.path}: ${p.message}` })) };
+   }
+   return {
+     ok: true,
+-    carried: { from, lockSha256: lockRead.hash, draft: draftRef, ...carried, securityPart: security.part, requirements: requirements.part },
++    carried: { from, lockSha256: lockRead.hash, draft: draftRef, ...carried, securityPart: security.part, requirements: requirements.part, derived },
+   };
+ }
+ 
+ const FACTS = ['testCommand', 'framework', 'testDirectory'] as const;
+ 
++/** A stored record's stack facts, each a value of its kind or null and nothing else; undefined where they are not. */
++function stackFactsOf(value: unknown): StackFacts | undefined {
++  if (!isRecord(value) || Object.keys(value).length !== FACTS.length || !FACTS.every((fact) => Object.hasOwn(value, fact))) return undefined;
++  const text = (v: unknown): v is string | null => v === null || (typeof v === 'string' && v !== '');
++  const { framework, testCommand, testDirectory } = value;
++  if (!text(framework) || !text(testDirectory)) return undefined;
++  if (testCommand === null) return { framework, testCommand: null, testDirectory };
++  if (!Array.isArray(testCommand) || !testCommand.every((part): part is string => typeof part === 'string')) return undefined;
++  const [first, ...rest] = testCommand;
++  return first === undefined ? undefined : { framework, testCommand: [first, ...rest], testDirectory };
++}
++
+ /**
+  * Check nine: the facts the runtime derives from the new base, written over
+  * the carried run-requirements part as drafting writes them, leave its bytes
+  * as they are (decision 2). Otherwise the part describes a repository that
+  * has moved since the spec was approved, and each field that differs is
+  * named; the run is refused and a fresh draft is the way on.
+  */
+ export async function movedStackProblems(base: string, carried: CarriedRead): Promise<RequestProblem[]> {
+   return stackMovedProblems(await stackFacts(base), carried);
+ }
+ 
+-/** Check nine over facts already derived from the new base. */
++/**
++ * Check nine over facts already derived from the new base: the part's bytes
++ * (R74), and the facts the earlier base derived, which the part's bytes
++ * cannot show where the new base derives none (R138). The two name disjoint
++ * fields: the first a fact the new base derives, the second one it does not.
++ */
+ export function stackMovedProblems(facts: StackFacts, carried: CarriedRead): RequestProblem[] {
++  return [...partMoved(facts, carried), ...derivedMoved(facts, carried)];
++}
++
++/**
++ * R138: a fact the earlier base derived and the new base does not is a fact
++ * the runtime would have written and now cannot, so the part still holds the
++ * earlier base's value and nothing holds it to this one. Where neither base
++ * derives it, nothing moved. A record stored before the runtime recorded what
++ * its base derived is admitted only where the new base derives all three, so
++ * that the part's bytes alone decide; otherwise it cannot be told (I5).
++ */
++function derivedMoved(facts: StackFacts, carried: CarriedRead): RequestProblem[] {
++  const earlier = carried.derived;
++  if (earlier === null) {
++    const underived = FACTS.filter((fact) => facts[fact] === null);
++    if (underived.length === 0) return [];
++    return [{
++      path: AT,
++      code: 'stack-unrecorded',
++      message: `run ${carried.from}'s draft record does not hold what its base derived, as a record stored before the runtime recorded it, and the new base derives no ${underived.join(', ')}: whether the repository has moved since the spec was approved cannot be told, so draft it again`,
++    }];
++  }
++  return FACTS.filter((fact) => earlier[fact] !== null && facts[fact] === null).map((fact) => ({
++    path: AT,
++    code: 'stack-moved' as const,
++    message: `run ${carried.from}'s base derived ${fact} ${JSON.stringify(earlier[fact])}, and the new base derives none: the repository has moved since the spec was approved, so draft it again`,
++  }));
++}
++
++/** R74: the facts the new base derives, written over the carried part, leave its bytes as they are. */
++function partMoved(facts: StackFacts, carried: CarriedRead): RequestProblem[] {
+   const part = carried.runRequirements;
+   const file: DraftFile = { path: part.admitted.path, sha256: part.admitted.sha256, base64: Buffer.from(part.bytes).toString('base64') };
+   if (withStackFacts(file, facts).sha256 === part.admitted.sha256) return [];
+   const held = json(part.bytes);
+   const own = isRecord(held) ? held : {};
+   const differing = FACTS.filter((fact) => facts[fact] !== null && JSON.stringify(facts[fact]) !== JSON.stringify(own[fact]));
+   // Values that agree in bytes the runtime would lay out otherwise: every field it writes is named.
+   const fields = differing.length > 0 ? differing : FACTS.filter((fact) => facts[fact] !== null);
+   return fields.map((fact) => ({
+     path: AT,
+     code: 'stack-moved' as const,
+     message: `run ${carried.from}'s approved run requirements hold ${fact} ${JSON.stringify(own[fact] ?? null)}, and the new base derives ${JSON.stringify(facts[fact])}: the repository has moved since the spec was approved, so draft it again`,
+   }));
+ }
+
+===== packages/api/src/drafting.ts =====
+diff --git a/packages/api/src/drafting.ts b/packages/api/src/drafting.ts
+index 5412dd85..2f6d5264 100644
+--- a/packages/api/src/drafting.ts
++++ b/packages/api/src/drafting.ts
+@@ -451,114 +451,116 @@ async function reportedOnBase(ctx: LineContext): Promise<readonly CheckRun[] | n
+ /**
+  * Runs the drafter for the station's current attempt and records what it
+  * drafted. The spec drafter works over a fresh copy of the base; the test
+  * drafter over a tree holding the locked spec and nothing else, so it is
+  * black-box by what it can reach, not by its instructions (I3). The planner
+  * works over a fresh copy of the base, granted the locked spec and never the
+  * intent (R5a, I7).
+  */
+ async function draft(ctx: LineContext, station: DraftStation, current: DraftAttempt, previous: DraftAttempt | null): Promise<StationRefusal | undefined> {
+   const drivers = draftingDrivers(ctx);
+   const driver = seatDriver(drivers, station, 'drafter');
+   const seat = seatTask(ctx.state, station, 'drafter', ctx.run.baseCommit);
+   const capability = capabilityRefusal(STATION_CONTRACTS[station], driver.capabilities());
+   if (capability !== undefined) return capability;
+   if ((await ctx.components.vault.readLocks(ctx.run.id)) !== null) {
+     const tampered = await tamperedPaths(ctx);
+     if (tampered.length > 0) return recordTamper(ctx, station, null, tampered, { phase: 'before-draft' }, null);
+   }
+   // At L3 a test drafter of the builder's family is refused, as a same-family reviewer is (R9, R19).
+   if (station === 'test-design') {
+     const model = driver.resolveModel(tierFor(scopeFor(ctx, seat), station, attemptsOf(ctx.state, seat)));
+     const seated = seatTestDrafter(model, builderModels(ctx), levelOf(ctx.run.requestedLevel, ctx.state.narrowed));
+     if (!seated.ok) return seated;
+   }
+ 
+   let context: string;
+   // The target's instructions, where the drafter is granted them; never at `test-design`, whose contract does not allow them (R24).
+   const instructions = await repoInstructionsFor(ctx, seat, STATION_CONTRACTS[station], DRAFT_ROLES[station].drafter);
+   if (station === 'spec') {
+     context = joinParts(grantedContext(STATION_CONTRACTS.spec, withInstructions({ intent: ctx.drafting.intent ?? undefined } as Partial<Record<ContextGrant, string>>, instructions)));
+   } else {
+     const spec = await readText(ctx, specArtifacts(ctx));
+     if (spec.tampered.length > 0) return recordTamper(ctx, station, null, spec.tampered, { phase: 'context' }, null);
+     // The planner is offered the locked spec and the target's instructions, and nothing else: its contract holds no `intent` (D-A-GD-06).
+     context = station === 'plan'
+       ? joinParts(grantedContext(STATION_CONTRACTS.plan, withInstructions({ 'locked-spec': spec.text }, instructions)))
+       : joinParts(grantedContext(STATION_CONTRACTS['test-design'], { 'locked-spec': spec.text }));
+   }
+   // Where the draft is written, named by the runtime: a drafter granted no listing tool cannot find it otherwise (#151).
+   // The stack facts the runtime derives from the base, so a spec drafter is told which fields of the part it owes (R60).
+   const facts = station === 'spec' ? await stackFacts(basePath(ctx.components.workspaces, ctx.run.id)) : null;
+   // Read before the drafter is paid: a provider that cannot be read stops the run here, never after the call (R44b, I5).
+   const reported = station === 'test-design' ? await reportedOnBase(ctx) : null;
+   // The names a plan may use, placed as the target's instructions are: in the suffix, and above L2 only as input a
+   // narrowing released. By the admitted level, so where they are placed never moves mid-run (A-R44-02, D-A-RI-04, I7).
+   const names = reported === null ? null : renderReportedChecks(reportedChecks(reported));
+   const released = names === null || ctx.run.requestedLevel <= 2 ? undefined : await narrowRun(ctx, 'reported-checks', names, seat.id);
+   const suffix = [
+     draftDestination(ctx, station, facts), retrySuffix(station, current.attempt, await retryParts(ctx, station, previous)),
+     ...(names === null || released !== undefined ? [] : [names]),
+   ].join('\n');
+ 
+   const started = await startAttempt(ctx, seat);
+   if (started !== undefined) return started;
+   const { workspaces } = ctx.components;
+   const { start, work } = draftPaths(workspaces, ctx.run.id, station, 'drafter', current.attempt);
+   const base = basePath(workspaces, ctx.run.id);
+   if (station === 'test-design') await copyOnly(base, start, specArtifacts(ctx).map((a) => a.path));
+   else await copyTree(base, start);
+   // What the drafter is not given is left out of the tree it is handed (D-A-TR-04).
+   await omitWithheld(ctx, DRAFT_ROLES[station].drafter, start);
+   // A bug fix's defect part is the runtime's, written from the intent record before the drafter runs; the
+   // draft must hold these bytes, so the steps the test drafter follows are the person's (A-R16-03, I3).
+   if (station === 'spec' && ctx.drafting.defect !== null) {
+     await writeFiles(start, [{ path: specDraftPaths(ctx.run.id).defect, bytes: defectBytes(ctx.drafting.defect) }]);
+   }
+   await copyTree(start, work);
+   // The run's drafts directory, so where a drafter writes its draft is in the tree it is handed.
+   await mkdir(join(work, DRAFT_DIR, ctx.run.id), { recursive: true });
+ 
+   const role = pinnedRole(ctx, DRAFT_ROLES[station].drafter);
+   const ran = await runTask(ctx, seat, driver, role, context, work, { suffix, inputs: [instructions.input, released].filter((i): i is WithheldInput => i !== undefined) });
+   if (!ran.ok) return spendRetry(ctx, seat, ran.error, ran.budgetSpent);
+   const problems = taskResultProblems(ran.result);
+   if (problems.length > 0) {
+     throw new Error(`line: the drafter's result at ${station} does not match the TaskResult contract, so it was not recorded: ${problems.join('; ')}`);
+   }
+   const result = await ctx.components.vault.recordTaskResult(ctx.run.id, ran.result);
+   await commit(ctx, { tasks: { [seat.id]: 'verifying' }, results: { [seat.id]: result } });
+ 
+   const read = station === 'spec' ? await readSpecDraft(ctx, start, work) : station === 'plan' ? await readGraphDraft(ctx, start, work) : await readTestDraft(ctx, start, work, reported);
+   // A drafted path the drafter's policy grant does not cover is a problem, as a build's write outside it is an escape (I4, A-R19-11).
+   const entries = read.files.map((f) => ({ path: f.path, change: 'added' as const, sha256: f.sha256 }));
+   for (const path of writesOutsideGrant(entries, scopeFor(ctx, seat).writableGlobs, STATION_CONTRACTS[station].writeBoundary.workspaceGlobs)) {
+     read.problems.push({ path, code: 'outside-grant' });
+   }
+   // A drafted path a sensitive class matches goes back too: once locked, a draft is every later seat's context, and the
+   // critic is handed its files whatever its own tree omits, so no grant can make one safe to carry (D-R10-09).
+   const sensitive = withheldOf(Object.values(ctx.policy.sensitivePaths).flat(), entries.map((e) => e.path));
+   for (const path of sensitive) read.problems.push({ path, code: 'sensitive-path' });
+   const record: DraftRecord = {
+     runId: ctx.run.id,
+     station,
+     attempt: current.attempt,
+     sha256: draftDigest(read.files),
+     files: read.files,
+     discarded: read.discarded,
+     problems: read.problems,
+     // The model the runtime resolved for the call, never the driver's account of itself (I2).
+     model: ran.model,
+     role: { id: role.role, sha256: role.sha256 },
++    // What the runtime wrote over the run-requirements part, so a spec carried to another base is held to it (R138, I2).
++    ...(read.stackFacts === undefined ? {} : { stackFacts: read.stackFacts }),
+     collectedBy: 'runtime',
+   };
+   const ref = await ctx.components.vault.recordDraft(record);
+   await updateAttempt(ctx, station, { draft: ref, sha256: record.sha256 });
+   return undefined;
+ }
+ 
+ /**
+  * A runtime problem with a draft: a path and a code, and the validator's
+  * message where the validator read the draft alone, so it can name only what
+  * the drafter wrote (A-R36b-01). A problem judged against the base or the
+  * verification manifest carries no message (A-R19-11).
+  */
+@@ -567,7 +569,9 @@ type DraftProblem = { path: string; code: string; message?: string };
+ interface ReadDraft {
+   readonly files: DraftFile[];
+   readonly discarded: string[];
+   readonly problems: DraftProblem[];
++  /** A spec draft's: the facts the runtime derived from the base and wrote over its run-requirements part (R138). */
++  readonly stackFacts?: StackFacts;
+ }
+ 
+ async function fileAt(root: string, path: string): Promise<DraftFile | undefined> {
+@@ -587,55 +591,55 @@ async function discardedOf(start: string, work: string, kept: (path: string) =>
+ /** A spec draft's files, each read and parsed from the bytes read; anything wrong is a problem, by path and code. */
+ async function readSpecDraft(ctx: LineContext, start: string, work: string): Promise<ReadDraft> {
+   const paths = specDraftPaths(ctx.run.id);
+   const all = specDraftFiles(ctx);
+   const files: DraftFile[] = [];
+   const problems: DraftProblem[] = [];
+   // Read again from the base, which is as it was when the drafter was told what the runtime derives.
+   const facts = await stackFacts(basePath(ctx.components.workspaces, ctx.run.id));
+   for (const path of all) {
+     const file = await fileAt(work, path);
+     if (file === undefined) problems.push({ path, code: 'missing' });
+     else files.push(path === paths.runRequirements ? withStackFacts(file, facts) : file);
+   }
+   const spec = files.find((f) => f.path === paths.spec);
+   if (spec !== undefined) {
+     let text = '';
+     try {
+       text = new TextDecoder('utf-8', { fatal: true }).decode(bytesOf(spec));
+     } catch {
+       problems.push({ path: paths.spec, code: 'not-utf8' });
+     }
+     if (text.trim() === '' && !problems.some((p) => p.path === paths.spec)) problems.push({ path: paths.spec, code: 'empty' });
+   }
+   const parse = (path: string, parser: (value: unknown) => { ok: boolean; problems?: ReadonlyArray<{ path: string; code: string; message: string }> }): void => {
+     const file = files.find((f) => f.path === path);
+     if (file === undefined) return;
+     const json = jsonOf(file);
+     if (json === undefined) {
+       problems.push({ path, code: 'not-json' });
+       return;
+     }
+     const parsed = parser(json);
+     if (!parsed.ok) for (const p of parsed.problems ?? []) problems.push({ path: `${path}#${p.path}`, code: p.code, message: p.message });
+   };
+   parse(paths.security, (v) => parseSecurityPart(v));
+   parse(paths.runRequirements, (v) => parseRunRequirements(v, 'runRequirements'));
+   parse(paths.questions, (v) => parseQuestions(v, 'questions'));
+   if (ctx.drafting.defect !== null) {
+     // The defect part is held to the runtime's bytes, never parsed for meaning: a reworded part is not the person's (A-R16-03).
+     const defect = files.find((f) => f.path === paths.defect);
+     if (defect !== undefined && defect.sha256 !== sha256(defectBytes(ctx.drafting.defect))) problems.push({ path: paths.defect, code: 'not-the-intent' });
+     parse(paths.reproduction, (v) => parseReproduction(v, 'reproduction'));
+   }
+-  return { files, discarded: await discardedOf(start, work, (p) => all.includes(p)), problems };
++  return { files, discarded: await discardedOf(start, work, (p) => all.includes(p)), problems, stackFacts: facts };
+ }
+ 
+ /**
+  * The run-requirements file as the draft records it: the drafter's, with
+  * the stack facts the runtime derived from the base written over it (R60).
+  * The composed bytes are what the draft's hash covers, the critic reads, and
+  * the lock writes, so the test drafter's view of the repository is code's
+  * wherever code could read it (I3). A file that is not JSON is kept as
+  * written, for the parser to refuse, and so is every file on a base that
+  * gave the runtime no fact.
+  */
+
+===== packages/api/src/validate.ts =====
+diff --git a/packages/api/src/validate.ts b/packages/api/src/validate.ts
+index 30a86ec4..1109ba6c 100644
+--- a/packages/api/src/validate.ts
++++ b/packages/api/src/validate.ts
+@@ -24,151 +24,154 @@ import type { RequestedArtifacts } from './run.js';
+ export type RequestProblemCode =
+   /** A required list has no entries. */
+   | 'missing'
+   /** A property check's file registers no property with the base's property framework (R25). */
+   | 'no-property'
+   /** An admitted artifact's bytes changed between being read and being written into the base (D-R36a-10). */
+   | 'changed'
+   /** An admitted artifact the base commit holds with other bytes than the workspace does (D-R36a-10, #154). */
+   | 'differs-from-commit'
+   /** A string that must have content is blank, or is not a string. */
+   | 'empty'
+   /** A task's objective is blank, is not text, or is over `OBJECTIVE_MAX_BYTES` (A-R5a-04). */
+   | 'objective-empty'
+   | 'objective-too-long'
+   /** A run id that is not one directory name, so neither the Vault nor the workspace store can hold it (D-P14-14). */
+   | 'unusable'
+   /** An id or a path is listed twice, or two artifact paths name one file (R103). */
+   | 'duplicate'
+   /** A request names more artifacts than `ARTIFACTS_MAX_COUNT` (R103). */
+   | 'too-many'
+   /** A request's artifacts hold more bytes together than `ARTIFACTS_MAX_BYTES` (R103). */
+   | 'too-large'
+   /** `workspace` must be an absolute path. */
+   | 'not-absolute'
+   /** An artifact path must be workspace-relative, not absolute. */
+   | 'absolute'
+   /** An artifact path contains a `..` segment and could leave the workspace. */
+   | 'escapes'
+   /** `CheckSpec.required` must be a boolean. */
+   | 'not-boolean'
+   /** `CheckSpec.command` must be an argument vector: an array of strings whose first names a program (A-P6-01). */
+   | 'not-argv'
+   /** `CheckSpec.expectedSuiteCount` must be a non-negative integer when present. */
+   | 'not-integer'
+   /** No check is required, so no check could fail the gate. */
+   | 'none-required'
+   /** An acceptance check does not declare `onBase` as `'fails'` or `'passes'`; there is no default (D-A-BF-01). */
+   | 'undeclared'
+   /** A check of a kind that does not run over the base declares `onBase`, which nothing would act on. */
+   | 'not-declarable'
+   /** No required acceptance or behavioral check is declared `'fails'`, so the run has nothing to show the change did. */
+   | 'none-fails-on-base'
+   /** `CheckSpec.kind` is not one of the kinds a check can be. */
+   | 'not-a-kind'
+   /** A field the check's kind does not take: a command on a suite check, tests on any other, a count an acceptance check's tests already fix (D-R15-04). */
+   /** A plan names an environment no enabled `deploy-status` subscription lists (R30). */
+   | 'not-subscribed'
+   | 'not-applicable'
+   /** A named test the runner would not read as one file: a `:` vitest takes for a line filter. */
+   | 'not-runnable'
+   /** A named test the base's test framework does not run as one exact suite, or a suite check over a base with no test framework (D-R15-04). */
+   | 'unbound'
+   /** The base declares dependencies the runtime cannot install: no registry granted, or a lockfile that is missing, unhashed, unsupported, or one of several (R34). */
+   | 'not-installable'
+   /** The base holds a directory or link named as a dependency tree, which a run's install replaces before any check runs, so its content would never be judged (R67). */
+   | 'dependency-tree'
+   /** `requestedLevel` is not one of 0, 1, 2, 3. */
+   | 'not-a-level'
+   /** `approvedCostUsd` is neither a finite number nor null. */
+   | 'not-a-cost'
+   /** An artifact could not be read from the workspace. */
+   | 'unreadable'
+   /** A commit whose tree holds what a run's base cannot, such as a submodule: the security pre-check refuses it as a run's base would (R64). */
+   | 'not-a-base'
+   /** An artifact that must be JSON is not. */
+   | 'not-json'
+   /** A task names a station no task may be scheduled at. */
+   | 'bad-station'
+   /** A task depends on a task the graph does not hold, or on one it may not depend on. */
+   | 'bad-dependency'
+   /** The graph's dependencies form a cycle, so it cannot finish. */
+   | 'cycle'
+   /** A build task no review task covers, so its work would reach integrate unreviewed. */
+   | 'unreviewed'
+   /** The policy does not validate. */
+   | 'invalid-policy'
+   /** The run drafts its observation plan and the host names no check reader to hold it to (R44b, #103). */
+   | 'no-check-reader'
+   /** No intake candidate has the id a run was asked from (A-R22-04). */
+   | 'unknown-candidate'
+   /** The run already has state: it was admitted once, and is resumed, not started again. A candidate that admitted a run already, too. */
+   | 'already-admitted'
+   /** The workspace store and the workspace lie one inside the other. */
+   | 'overlaps'
+   /** A role's egress allowlist names a host the git remote is reached on (D-I1b-05). */
+   | 'reaches-git-remote'
+   /** An admitted artifact is in a sensitive class: it is every seat's context, so it cannot be withheld (D-R10-09). */
+   | 'sensitive-artifact'
+   /** A security check's image is not pinned by digest, or is not the image declared for its kind (R17). */
+   | 'not-pinned'
+   /** A security check's `config` is neither text nor null, or is null for a scanner with no rules of its own. */
+   | 'not-config'
+   /** A security check, or a check naming a rule it denies, is optional; a check nothing holds the gate to is not a control (I5). */
+   | 'not-required'
+   /** A security part that is not one: neither `none` with its reason nor every field the part requires (R17). */
+   | 'not-a-security-part'
+   /** A run-requirements or questions part that is not one (R19). */
+   | 'not-a-spec-part'
+   /** A test drafter's declarations that are not: one entry per test file, of the fields a drafter judges (R60). */
+   | 'not-a-declaration'
+   /** A graph task named as a drafting seat is, which run state counts the seat under (R19). */
+   | 'reserved'
+   /** A task id, or a dependency naming one, outside the task id rule: `isTaskId` (R106). */
+   | 'not-an-id'
+   /** A task's role a role file could not be named for, so no role it names could be defined (R106). */
+   | 'not-a-role-id'
+   /** A build task named a role a review seat runs under, so its author could be the identity that reviews it (R9). */
+   | 'reviewing-role'
+   /** A path a draft would be written to already exists in the base (R19), or the run already has a base (gemini-3). */
+   | 'exists'
+   /** A test drafter or critic granted egress beyond the model relay, which would let it see the repository (R19, I3). */
+   | 'not-black-box'
+   /** A drafted acceptance manifest names a check of a kind a test drafter does not write: only acceptance and behavioral checks (R19). */
+   | 'not-draftable'
+   /** A drafted test no drafted check runs, or a check naming a test that was not drafted (R19). */
+   | 'unreferenced'
+   /** A drafted path the drafting role's policy grant does not cover (R19, I4, A-R19-11). */
+   | 'outside-grant'
+   /** An authorization rule of the spec's security part that no drafted or admitted check denies (R17, R19). */
+   | 'denial-check-missing'
+   /** An intent that is not a person's text from the principal's channel (R19, I7). */
+   | 'not-an-intent'
+   /** The roles or rubrics the run needs, or the drivers that seat a drafter or a critic, are not given (R19). */
+   | 'unseated'
+   /** An observation plan that does not hold its shape: a check that is not an app slug and an exact name, an empty list, or a rollback condition that indexes nothing (R8b, D-A-OB-11). */
+   | 'invalid-plan'
+   /** A bug-fix run's spec or tests supplied rather than drafted (A-R16-02). */
+   | 'supplied'
+   /** A template that is not a run template, one the policy does not list for a person's run, or not the candidate's (A-R16-02, I4). */
+   | 'not-a-template' | 'not-granted' | 'not-the-candidates'
+   /** A candidate a person dismissed, which admits no run (A-R16-05). */
+   | 'dismissed'
+   /** A `reproduces` declaration that is not `true`, or not beside `onBase: 'fails'` (A-R16-04). */
+   | 'not-true' | 'not-fails'
+   /** A bug-fix test draft with no required check declaring that it reproduces the defect (A-R16-04). */
+   | 'no-reproduction'
+   /**
+    * Why a spec cannot be carried from the earlier run a request names (R74):
+    * `not-a-run` is a name that is not `{ from: <run id> }`; `same-run` names
+    * this run; `unknown-run` one this Vault does not hold; `not-drafted` one
+    * whose spec was supplied; `carried` one that carried its own; `bug-fix` a
+    * bug-fix run; `not-locked` one with no approved spec; `not-a-person` a spec
+    * the policy approved; `not-the-lock` a store that does not hold what the
+    * lock names; `not-a-spec-draft` an approved draft that is not a spec's four
+    * files, each parsing; `stack-moved` a base whose derived facts differ from
+-   * the carried run requirements.
++   * the carried run requirements, or that derives none of a fact the earlier
++   * base derived (R138); `stack-unrecorded` an earlier draft record that does
++   * not hold what its base derived, over a base that derives fewer than all
++   * three facts (R138).
+    */
+-  | 'not-a-run' | 'same-run' | 'unknown-run' | 'not-drafted' | 'carried' | 'bug-fix' | 'not-locked' | 'not-a-person' | 'not-the-lock' | 'not-a-spec-draft' | 'stack-moved';
++  | 'not-a-run' | 'same-run' | 'unknown-run' | 'not-drafted' | 'carried' | 'bug-fix' | 'not-locked' | 'not-a-person' | 'not-the-lock' | 'not-a-spec-draft' | 'stack-moved' | 'stack-unrecorded';
+ 
+ export interface RequestProblem {
+   /** The field, as a path into the request or an artifact: `graph.tasks[1].dependsOn[0]`. */
+
+===== packages/api/test/carried-spec.test.ts =====
+diff --git a/packages/api/test/carried-spec.test.ts b/packages/api/test/carried-spec.test.ts
+index 12eb92ff..53836a74 100644
+--- a/packages/api/test/carried-spec.test.ts
++++ b/packages/api/test/carried-spec.test.ts
+@@ -30,58 +30,64 @@ const PARTS: Record<string, string> = {
+ interface Shape {
+   readonly admission?: unknown;
+   readonly template?: 'bug-fix';
+   readonly unlocked?: true;
+   readonly approval?: DraftLockRecord['approval'];
+   readonly files?: Record<string, string>;
+   /** Paths the lock leaves out of the files it names. */
+   readonly lockOmits?: readonly string[];
+   /** A path whose stored bytes no longer hash to its entry. */
+   readonly forged?: string;
+   /** Rewrites the lock record's stored bytes after its ref was taken. */
+   readonly forgeLock?: true;
+   /** A draft hash the record, its attempt and the lock all name, which is not the hash of the record's files. */
+   readonly digest?: string;
+   /** The files the lock names, by name, in place of the draft's. */
+   readonly lockNames?: readonly string[];
++  /** The draft record's stack facts; `'absent'` for a record stored before R138. Defaults to the facts `REQUIREMENTS` was laid out over. */
++  readonly stackFacts?: unknown;
+ }
+ 
++/** The facts the runtime derived from run A's base, which `REQUIREMENTS` holds. */
++const DERIVED = { framework: REQUIREMENTS.framework, testCommand: REQUIREMENTS.testCommand, testDirectory: REQUIREMENTS.testDirectory };
++
+ /** A store holding one run, A, whose spec was drafted and locked as `shape` says, read through the two calls the check makes. */
+ function storeOf(shape: Shape = {}): Vault {
+   const blobs = new Map<string, Uint8Array>();
+   const put = (kind: string, value: unknown, forge?: unknown): VaultRef => {
+     const bytes = Buffer.from(JSON.stringify(value));
+     const ref = { runId: A, kind, hash: sha256(bytes) } as VaultRef;
+     blobs.set(`${kind}/${ref.hash}`, forge === undefined ? bytes : Buffer.from(JSON.stringify(forge)));
+     return ref;
+   };
+   const files: DraftFile[] = Object.entries(shape.files ?? PARTS).map(([name, text]) => {
+     const bytes = Buffer.from(text);
+     const path = `.drafts/${A}/${name}`;
+     return { path, sha256: sha256(bytes), base64: (path === shape.forged ? Buffer.from('# not what a person approved\n') : bytes).toString('base64') };
+   });
+   const digest = shape.digest ?? draftDigest(files);
+-  const record = { runId: A, station: 'spec', attempt: 1, sha256: digest, files, discarded: [], problems: [], collectedBy: 'runtime' } as unknown as DraftRecord;
++  const facts = shape.stackFacts === undefined ? DERIVED : shape.stackFacts;
++  const record = { runId: A, station: 'spec', attempt: 1, sha256: digest, files, discarded: [], problems: [], ...(facts === 'absent' ? {} : { stackFacts: facts }), collectedBy: 'runtime' } as unknown as DraftRecord;
+   const draftRef = put('draft', record);
+   const omitted = new Set((shape.lockOmits ?? []).map((name) => `.drafts/${A}/${name}`));
+   const lock: DraftLockRecord = {
+     runId: A, station: 'spec', draft: { sha256: digest, attempt: 1 },
+     files: (shape.lockNames === undefined ? files.filter((f) => !omitted.has(f.path)) : shape.lockNames.map((name) => files.find((f) => f.path === `.drafts/${A}/${name}`) ?? files[0]))
+       .map((f) => ({ path: f?.path ?? '', sha256: f?.sha256 ?? '' })),
+     approval: shape.approval ?? { by: 'principal', principal: 'a-person' }, baseTreeSha256: 'b'.repeat(64), collectedBy: 'runtime',
+   };
+   const lockRef = shape.unlocked === true ? null : put('draft-lock', lock, shape.forgeLock === true ? { ...lock, approval: { by: 'principal', principal: 'someone-else' } } : undefined);
+   const admission = shape.admission ?? { run: { id: A }, artifacts: { spec: { source: 'drafted' } }, ...(shape.template === undefined ? {} : { template: shape.template }) };
+   const admissionRef = put('admission', admission);
+   const state = {
+     runId: A, admission: admissionRef,
+     drafts: { spec: { attempts: [{ attempt: 1, sha256: digest, draft: draftRef, critic: null, sentBack: null, baseRun: null }], locked: lockRef, parked: false } },
+   } as unknown as RunState;
+   const vault = {
+     readRunState: (run: RunId) => (run === A ? Promise.resolve(state) : Promise.reject(new Error(`no run ${run}`))),
+     read: (ref: VaultRef) => {
+       const bytes = blobs.get(`${ref.kind}/${ref.hash}`);
+       return bytes === undefined ? Promise.reject(new Error('absent')) : Promise.resolve(bytes);
+     },
+   };
+   return vault as unknown as Vault;
+ }
+@@ -97,91 +103,140 @@ function refusal(outcome: CarriedOutcome, what = ''): { code: string; message: s
+ describe('a carried spec, read from the earlier run (R74)', () => {
+   it('is read with the lock\'s bytes at the new run\'s draft paths, each with its hash, and names the run, the lock record and the draft', async () => {
+     const outcome = await readCarriedSpec(storeOf(), B, A);
+     if (!outcome.ok) throw new Error(JSON.stringify(outcome.problems));
+     const { carried } = outcome;
+     expect(carried.from).toBe(A);
+     expect(carried.draft.attempt).toBe(1);
+     expect(carried.lockSha256).toMatch(/^[0-9a-f]{64}$/);
+     for (const [part, name] of [['spec', 'spec.md'], ['security', 'security.json'], ['runRequirements', 'run-requirements.json'], ['questions', 'questions.json']] as const) {
+       const file = carried[part];
+       expect(file.admitted.path).toBe(`.drafts/${B}/${name}`);
+       expect(Buffer.from(file.bytes).toString()).toBe(PARTS[name]);
+       expect(file.admitted.sha256).toBe(sha256(PARTS[name] ?? ''));
+     }
+     expect(carried.requirements.testDirectory).toBe('tests');
++    expect(carried.derived).toEqual(DERIVED);
++    const legacy = await readCarriedSpec(storeOf({ stackFacts: 'absent' }), B, A);
++    if (!legacy.ok) throw new Error(JSON.stringify(legacy.problems));
++    expect(legacy.carried.derived).toBeNull();
+   });
+ 
+   it('refuses each reason with a message naming the earlier run and the reason', async () => {
+     const cases: ReadonlyArray<readonly [string, Vault, RunId, string, RegExp]> = [
+       ['this run', storeOf(), A, 'same-run', /run run-a is this run/],
+       ['a run the store does not hold', storeOf(), 'run-elsewhere' as RunId, 'unknown-run', /run run-elsewhere is not a run this Vault holds/],
+       ['an admission record with no spec', storeOf({ admission: { run: { id: A } } }), A, 'unreadable', /admission record holds no run and spec/],
+       ['a run that carried its spec', storeOf({ admission: { run: { id: A }, artifacts: { spec: { source: 'carried', from: 'run-z' } } } }), A, 'carried', /carried its spec from run run-z; name run run-z/],
+       ['a supplied spec', storeOf({ admission: { run: { id: A }, artifacts: { spec: { source: 'supplied', files: [] } } } }), A, 'not-drafted', /supplied, not drafted: name those files with --spec/],
+       ['a bug-fix run', storeOf({ template: 'bug-fix' }), A, 'bug-fix', /is a bug-fix run/],
+       ['no lock', storeOf({ unlocked: true }), A, 'not-locked', /holds no approved spec/],
+       ['a lock the policy approved', storeOf({ approval: { by: 'policy' } }), A, 'not-a-person', /approved by the policy, not by a person/],
+       ['a lock record rewritten in the store', storeOf({ forgeLock: true }), A, 'not-the-lock', /lock record does not hash to the hash its run state names/],
+       ['a file whose bytes were changed', storeOf({ forged: `.drafts/${A}/spec.md` }), A, 'not-the-lock', /the bytes of ".drafts\/run-a\/spec.md" do not hash to its entry/],
+       ['a draft listing a file the lock does not', storeOf({ lockOmits: ['questions.json'] }), A, 'not-the-lock', /the draft record lists other files than the lock/],
+       ['a lock naming one file twice in place of another', storeOf({ lockNames: ['spec.md', 'security.json', 'run-requirements.json', 'run-requirements.json'] }), A, 'not-the-lock', /the draft record lists other files than the lock/],
+       ['files that do not hash to the draft\'s hash', storeOf({ digest: 'd'.repeat(64) }), A, 'not-the-lock', /the draft's files do not hash to the draft's hash/],
+       ['a fifth file', storeOf({ files: { ...PARTS, 'mockup.html': '<p>x</p>' } }), A, 'not-a-spec-draft', /holds ".drafts\/run-a\/mockup.html", which a carried spec has no place for/],
+       ['a missing part', storeOf({ files: { 'spec.md': PARTS['spec.md'] ?? '' } }), A, 'not-a-spec-draft', /holds no ".drafts\/run-a\/security.json"/],
+       ['an empty spec', storeOf({ files: { ...PARTS, 'spec.md': ' \n' } }), A, 'not-a-spec-draft', /approved spec is empty/],
+       ['a part that does not parse', storeOf({ files: { ...PARTS, 'run-requirements.json': '{}' } }), A, 'not-a-spec-draft', /approved draft: runRequirements/],
++      ...([
++        ['stack facts that are not an object', 'vitest'],
++        ['stack facts missing a field', { framework: 'vitest', testCommand: null }],
++        ['stack facts with a field of none', { ...DERIVED, extra: 1 }],
++        ['an empty test command', { ...DERIVED, testCommand: [] }],
++        ['a test command that is not text', { ...DERIVED, testCommand: ['npx', 1] }],
++        ['an empty framework', { ...DERIVED, framework: '' }],
++      ] as const).map(([what, facts]) => [what, storeOf({ stackFacts: facts }), A, 'not-the-lock', /stack facts are not a framework, a test command and a test directory/] as const),
+     ];
+     for (const [what, vault, from, code, message] of cases) {
+       const runId = what === 'this run' ? A : B;
+       const got = refusal(await readCarriedSpec(vault, runId, from), what);
+       expect(got.code, what).toBe(code);
+       expect(got.message, what).toMatch(message);
+     }
+   });
+ 
+   it('checks in the spec\'s order: a run that fails several is refused for the first', async () => {
+     // Each store fails every check from the one named on; the refusal is that one.
+     const order: ReadonlyArray<readonly [Vault, RunId, string]> = [
+       [storeOf({ admission: { run: { id: A }, artifacts: { spec: { source: 'carried', from: 'run-z' } } }, template: 'bug-fix', unlocked: true }), A, 'same-run'],
+       [storeOf({ admission: { run: { id: A }, artifacts: { spec: { source: 'carried', from: 'run-z' } } }, template: 'bug-fix', unlocked: true }), A, 'carried'],
+       [storeOf({ admission: { run: { id: A }, artifacts: { spec: { source: 'supplied', files: [] } }, template: 'bug-fix' }, unlocked: true }), A, 'not-drafted'],
+       [storeOf({ template: 'bug-fix', unlocked: true }), A, 'bug-fix'],
+       [storeOf({ unlocked: true }), A, 'not-locked'],
+       [storeOf({ approval: { by: 'policy' }, forged: `.drafts/${A}/spec.md`, files: { ...PARTS, 'mockup.html': 'x' } }), A, 'not-a-person'],
+       [storeOf({ forged: `.drafts/${A}/spec.md`, files: { ...PARTS, 'mockup.html': 'x' } }), A, 'not-the-lock'],
+       [storeOf({ files: { ...PARTS, 'mockup.html': 'x' } }), A, 'not-a-spec-draft'],
+     ];
+     for (const [index, [vault, from, code]] of order.entries()) {
+       const runId = index === 0 ? A : B;
+       expect(refusal(await readCarriedSpec(vault, runId, from)).code, `step ${String(index + 1)}`).toBe(code);
+     }
+   });
+ });
+ 
+ describe('a carried spec over a base whose stack has moved (R74, check nine)', () => {
+-  it('names each derived fact that differs from the carried run requirements, and none where the base derives the same or nothing', async () => {
++  it('names each derived fact that differs from the carried run requirements, and none where the base derives the same', async () => {
+     const outcome = await readCarriedSpec(storeOf(), B, A);
+     if (!outcome.ok) throw new Error(JSON.stringify(outcome.problems));
+-    const same = { framework: REQUIREMENTS.framework, testCommand: REQUIREMENTS.testCommand, testDirectory: REQUIREMENTS.testDirectory };
+-    expect(stackMovedProblems(NO_STACK_FACTS, outcome.carried)).toEqual([]);
++    const same = DERIVED;
+     expect(stackMovedProblems(same, outcome.carried)).toEqual([]);
+-    expect(stackMovedProblems({ ...same, testDirectory: null }, outcome.carried)).toEqual([]);
+     const moved = stackMovedProblems({ ...same, testDirectory: 'spec' }, outcome.carried);
+     expect(moved).toEqual([{
+       path: 'artifacts.spec.from',
+       code: 'stack-moved',
+       message: 'run run-a\'s approved run requirements hold testDirectory "tests", and the new base derives "spec": the repository has moved since the spec was approved, so draft it again',
+     }]);
+     const both = stackMovedProblems({ framework: 'jest', testCommand: ['npx', 'jest'], testDirectory: 'tests' }, outcome.carried);
+     expect(both.map((p) => p.message.split(' ')[6])).toEqual(['testCommand', 'framework']);
+     // A part the drafter laid out itself, over a base that derived nothing, holding the values a new base derives: the runtime would write other bytes, so every field it writes is named.
+-    const own = await readCarriedSpec(storeOf({ files: { ...PARTS, 'run-requirements.json': JSON.stringify(REQUIREMENTS) } }), B, A);
++    const own = await readCarriedSpec(storeOf({ files: { ...PARTS, 'run-requirements.json': JSON.stringify(REQUIREMENTS) }, stackFacts: NO_STACK_FACTS }), B, A);
+     if (!own.ok) throw new Error(JSON.stringify(own.problems));
+     expect(stackMovedProblems(same, own.carried).map((p) => p.message.split(' ')[6])).toEqual(['testCommand', 'framework', 'testDirectory']);
+     expect(stackMovedProblems(NO_STACK_FACTS, own.carried)).toEqual([]);
+   });
+ });
+ 
++describe('a carried spec over a base that derives no fact the earlier base derived (R138, check nine)', () => {
++  const fieldsOf = (problems: ReadonlyArray<{ code: string; message: string }>, code: string): string[] =>
++    problems.filter((p) => p.code === code).map((p) => /derived (\w+) /.exec(p.message)?.[1] ?? p.message);
++
++  it('names each fact the earlier base derived and the new one does not, with what the earlier base derived', async () => {
++    const outcome = await readCarriedSpec(storeOf(), B, A);
++    if (!outcome.ok) throw new Error(JSON.stringify(outcome.problems));
++    const none = stackMovedProblems(NO_STACK_FACTS, outcome.carried);
++    expect(none.every((p) => p.code === 'stack-moved' && p.path === 'artifacts.spec.from')).toBe(true);
++    expect(fieldsOf(none, 'stack-moved')).toEqual(['testCommand', 'framework', 'testDirectory']);
++    const noSuite = stackMovedProblems({ ...DERIVED, testDirectory: null }, outcome.carried);
++    expect(noSuite).toEqual([{
++      path: 'artifacts.spec.from',
++      code: 'stack-moved',
++      message: 'run run-a\'s base derived testDirectory "tests", and the new base derives none: the repository has moved since the spec was approved, so draft it again',
++    }]);
++  });
++
++  it('admits a fact neither base derives, and one only the new base derives that the part already holds', async () => {
++    const some = await readCarriedSpec(storeOf({ stackFacts: { ...DERIVED, testDirectory: null } }), B, A);
++    if (!some.ok) throw new Error(JSON.stringify(some.problems));
++    expect(stackMovedProblems({ ...DERIVED, testDirectory: null }, some.carried)).toEqual([]);
++    expect(stackMovedProblems(DERIVED, some.carried)).toEqual([]);
++  });
++
++  it('admits a record stored before R138 only over a base that derives all three facts, and refuses it otherwise with its own reason', async () => {
++    const legacy = await readCarriedSpec(storeOf({ stackFacts: 'absent' }), B, A);
++    if (!legacy.ok) throw new Error(JSON.stringify(legacy.problems));
++    expect(stackMovedProblems(DERIVED, legacy.carried)).toEqual([]);
++    // R74's comparison still reads every field the new base derives.
++    expect(fieldsOf(stackMovedProblems({ ...DERIVED, testDirectory: 'spec' }, legacy.carried), 'stack-moved')).toHaveLength(1);
++    for (const facts of [NO_STACK_FACTS, { ...DERIVED, testDirectory: null }]) {
++      const got = stackMovedProblems(facts, legacy.carried);
++      expect(got.map((p) => p.code)).toEqual(['stack-unrecorded']);
++      expect(got[0]?.message).toMatch(/^run run-a's draft record does not hold what its base derived, .* the new base derives no .*testDirectory/);
++    }
++  });
++});
++
+ describe('a request naming an earlier run (R74)', () => {
+   it('names it as { from: <run id> } and nothing beside it, and names no spec parts with it', () => {
+     const base = { workspace: '/w', baseCommit: 'a'.repeat(40), level: 1, artifacts: { tests: ['t.test.ts'], manifest: 'verify.json', graph: 'graph.json' } };
+
+===== packages/conformance/src/registry/carried-spec.ts =====
+diff --git a/packages/conformance/src/registry/carried-spec.ts b/packages/conformance/src/registry/carried-spec.ts
+index 7c36f7b9..f0e49f62 100644
+--- a/packages/conformance/src/registry/carried-spec.ts
++++ b/packages/conformance/src/registry/carried-spec.ts
+@@ -71,7 +71,7 @@ export async function admitCarried(r: DraftingRig, runId: string, from: string,
+   return admitRun(await r.request({ runId: runId as RunId, artifacts: carriedArtifacts(from), intent: null, ...overrides }));
+ }
+ 
+-function admitted(outcome: AdmissionOutcome, what: string): Extract<AdmissionOutcome, { ok: true }> {
++export function admitted(outcome: AdmissionOutcome, what: string): Extract<AdmissionOutcome, { ok: true }> {
+   if (!outcome.ok) throw new Error(`R74: ${what} was refused at admission as ${outcome.reason}: ${JSON.stringify(outcome)}`);
+   return outcome;
+ }
+@@ -99,58 +99,60 @@ async function exists(path: string): Promise<boolean> {
+ }
+ 
+ /** Nothing of run `runId` but the decision that records its refusal: no state, no admission record, no base, no lock (D-P14-01). */
+-async function leftNothing(rig: LineRig, vault: Vault, runId: RunId, what: string): Promise<void> {
++export async function leftNothing(rig: LineRig, vault: Vault, runId: RunId, what: string): Promise<void> {
+   const { basePath } = await api();
+   if (await vault.readRunState(runId).then(() => true, () => false)) throw new Error(`R74: ${what} was refused and left run state behind`);
+   if ((await vault.readAdmission(runId)) !== null) throw new Error(`R74: ${what} was refused and left an admission record behind`);
+   if ((await vault.readLocks(runId)) !== null) throw new Error(`R74: ${what} was refused and left a lock behind`);
+   if (await exists(basePath(rig.workspaces, runId))) throw new Error(`R74: ${what} was refused and left a base behind`);
+ }
+ 
+ /** The refusal of `outcome`, which must be a request refused at `path` with `code`, naming `from`. */
+-function refusedAs(outcome: AdmissionOutcome, what: string, code: string, from: string, path = 'artifacts.spec.from'): string {
++export function refusedAs(outcome: AdmissionOutcome, what: string, code: string, from: string, path = 'artifacts.spec.from'): string {
+   if (outcome.ok || outcome.reason !== 'invalid-request') throw new Error(`R74: ${what} was ${outcome.ok ? 'admitted' : `refused as ${outcome.reason}`}, not refused as a request`);
+   const problem = outcome.problems.find((p) => p.path === path && p.code === code);
+   if (problem === undefined) throw new Error(`R74: ${what} was refused with ${JSON.stringify(outcome.problems)}, not ${code} at ${path}`);
+   if (!problem.message.includes(from)) throw new Error(`R74: ${what}'s refusal does not name run ${from}: ${problem.message}`);
+   return problem.message;
+ }
+ 
+ /**
+  * A run `to` whose records are run A's with one thing changed, written
+  * through the Vault's own operations: its admission record, its spec draft
+  * at `to`'s paths, its lock and its state. `change` names what differs.
+  */
+ export async function recordedLike(
+   vault: Vault, from: RunId, to: RunId,
+-  change: { readonly template?: 'bug-fix'; readonly unlocked?: true; readonly approval?: DraftLockRecord['approval']; readonly extraFile?: string; readonly lockOmitsExtra?: true; readonly spec?: AdmissionRecord['artifacts']['spec'] },
++  change: { readonly template?: 'bug-fix'; readonly unlocked?: true; readonly approval?: DraftLockRecord['approval']; readonly extraFile?: string; readonly lockOmitsExtra?: true; readonly spec?: AdmissionRecord['artifacts']['spec']; readonly stackFactsAbsent?: true },
+ ): Promise<void> {
+   const state = await vault.readRunState(from);
+   const admission = await readRecord<AdmissionRecord>(vault, state.admission);
+   const { lock, record } = await lockOf(vault, from);
+   const { draftDigest } = await import('@olympus-ai/vault');
+   const files: DraftFile[] = record.files.map((f) => ({ ...f, path: moved(f.path, from, to) }));
+   if (change.extraFile !== undefined) {
+     const bytes = Buffer.from('<p>a mockup a person approved with the spec</p>\n');
+     files.push({ path: `.drafts/${to}/${change.extraFile}`, sha256: sha256Of(bytes), base64: bytes.toString('base64') });
+   }
+-  const draft: DraftRecord = { ...record, runId: to, files, sha256: draftDigest(files) };
++  // A record as one stored before R138 is written, holding no stack facts.
++  const { stackFacts: _facts, ...unfacted } = record;
++  const draft: DraftRecord = { ...(change.stackFactsAbsent === true ? unfacted : record), runId: to, files, sha256: draftDigest(files) };
+   const draftRef = await vault.recordDraft(draft);
+   const extra = change.extraFile === undefined ? null : `.drafts/${to}/${change.extraFile}`;
+   const locked = change.lockOmitsExtra === true ? files.filter((f) => f.path !== extra) : files;
+   const lockRecord: DraftLockRecord = {
+     ...lock, runId: to, draft: { sha256: draft.sha256, attempt: draft.attempt }, files: locked.map(({ path, sha256 }) => ({ path, sha256 })), approval: change.approval ?? lock.approval,
+   };
+   const lockRef = change.unlocked === true ? null : await vault.recordDraftLock(lockRecord);
+   const admissionRef = await vault.recordAdmission({
+     ...admission, run: { ...admission.run, id: to }, ...(change.template === undefined ? {} : { template: change.template }),
+     artifacts: { ...admission.artifacts, ...(change.spec === undefined ? {} : { spec: change.spec }) },
+   });
+   const attempt = state.drafts.spec?.attempts.find((a) => a.sha256 === lock.draft.sha256);
+   if (attempt === undefined) throw new Error('R74 control: run A has no approved attempt');
+   const next: RunState = {
+     ...state, runId: to, admission: admissionRef, station: 'test-design', tasks: {}, attempts: {}, results: {}, evidenceRefs: [], violations: [], approvals: [], reviews: [], usage: [],
+     drafts: { spec: { attempts: [{ ...attempt, draft: draftRef, sha256: draft.sha256, critic: null, baseRun: null }], locked: lockRef, parked: false } }, version: '0',
+   };
+   await vault.commitRunState(next, '0');
+ }
+
+===== packages/conformance/src/registry/units/R138.ts =====
+/**
+ * R138: a carried spec is refused where its new base derives no fact the
+ * earlier base derived (#551). R74's check nine writes the new base's facts
+ * over the carried run-requirements part and compares bytes, so a fact the
+ * new base does not derive is never written and never compared. The runtime
+ * now records on a spec draft what it derived from the base, and the check
+ * reads that record.
+ *
+ * Each assertion drives the real drafting, approval and admission in
+ * `@olympus-ai/api` over the filesystem Vault, as R74's entries do
+ * (`carried-spec.ts`). The new base is the rig's working copy, changed
+ * between admissions: without its `package.json`, lockfile and stand-in
+ * vitest it declares no framework the runtime supports, and without its
+ * `tests` directory it keeps vitest and has no suite.
+ */
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { RunId } from '@olympus-ai/core';
+import type { DraftRecord, DraftStackFacts } from '@olympus-ai/vault';
+import { runtime } from '../../kit/assert.js';
+import { defineUnitEntries } from '../../kit/units.js';
+import { admitCarried, admitted, approvedRun, leftNothing, recordedLike, refusedAs } from '../carried-spec.js';
+import { asVitestRepository } from '../derived-drafts.js';
+import { readRecord, withLine, type LineRig } from '../line.js';
+import type { Seats } from '../drafting.js';
+
+const FIELDS = ['framework', 'testCommand', 'testDirectory'] as const;
+
+/** A spec drafter that writes no stack fact, so every fact in the part is the runtime's. */
+const FACTLESS: Seats = {
+  spec: (_, id) => ({
+    [`.drafts/${id}/spec.md`]: '# Hello\n\nThe repository root holds hello.txt.\n',
+    [`.drafts/${id}/security.json`]: JSON.stringify({ none: 'the change writes one file in the repository and crosses no boundary' }),
+    [`.drafts/${id}/run-requirements.json`]: JSON.stringify({ publicInterface: 'the file hello.txt at the repository root' }),
+    [`.drafts/${id}/questions.json`]: JSON.stringify({ assumptions: [], openQuestions: [] }),
+  }),
+};
+
+/** The working copy's suites removed: the base keeps vitest and has no suite, so it derives no test directory. */
+async function withoutSuites(rig: LineRig): Promise<void> {
+  await rm(join(rig.dirs.artifacts, 'tests'), { recursive: true, force: true });
+}
+
+/** The working copy's manifest, lockfile and stand-in vitest removed: the base declares no framework the runtime supports. */
+async function withoutFramework(rig: LineRig): Promise<void> {
+  for (const path of ['package.json', 'package-lock.json', 'node_modules']) await rm(join(rig.dirs.artifacts, path), { recursive: true, force: true });
+}
+
+type Outcome = Awaited<ReturnType<typeof admitCarried>>;
+
+/** A request refusal's problems; none for an admission or another refusal. */
+function problemsOf(outcome: Outcome): ReadonlyArray<{ readonly code: string; readonly message: string }> {
+  return !outcome.ok && outcome.reason === 'invalid-request' ? outcome.problems : [];
+}
+
+/** The fields each `code` problem of a refusal names, read from `outcome` after `refusedAs` found one. */
+function fieldsRefused(outcome: Outcome, code: string): string[] {
+  return FIELDS.filter((field) => problemsOf(outcome).some((p) => p.code === code && p.message.includes(` ${field} `)));
+}
+
+/** A's spec draft record must hold what the runtime derived from its base, or the entry proves nothing. */
+function recordedFacts(record: DraftRecord, what: string): DraftStackFacts {
+  if (record.stackFacts === undefined) throw new Error(`R138: ${what}: the spec draft record holds no stack facts`);
+  return record.stackFacts;
+}
+
+const REFUSED_WHERE_THE_NEW_BASE_DERIVES_LESS = runtime({
+  id: 'I5.carried-spec-refused-where-the-new-base-derives-less',
+  title:
+    "a spec draft's record holds the stack facts the runtime derived from its base; a spec approved over a base with vitest and a suite, carried to a base that keeps vitest and has no suite, is refused as stack-moved naming testDirectory, and "
+    + 'carried to a base with no supported framework, under a manifest of behavioral checks, is refused naming framework and testCommand, each leaving nothing; a spec drafted over a base that derived nothing, '
+    + 'carried over a base that derives nothing, is admitted (R138, #551)',
+  run: async () => {
+    await withLine('r138-less-', async (rig) => {
+      await asVitestRepository(rig);
+      const A = rig.runId;
+      const { r, record } = await approvedRun(rig, FACTLESS);
+      const facts = recordedFacts(record, "run A's");
+      if (facts.framework === null || facts.testCommand === null || facts.testDirectory !== 'tests') {
+        throw new Error(`R138 control: run A's record does not hold the three facts its base derived: ${JSON.stringify(facts)}`);
+      }
+      const vault = (await r.components()).vault;
+      // Control: the same base, admitted.
+      admitted(await admitCarried(r, `${A}-same`, A), 'a carried spec over the same stack');
+      // The base keeps vitest and has lost every suite: the part still holds the earlier directory, and nothing holds it to this base.
+      await withoutSuites(rig);
+      const noSuite = await admitCarried(r, `${A}-nosuite`, A);
+      refusedAs(noSuite, 'a carried spec over a base with no suite', 'stack-moved', A);
+      const suiteFields = fieldsRefused(noSuite, 'stack-moved');
+      if (suiteFields.join() !== 'testDirectory') throw new Error(`R138: the refusal over a base with no suite names ${JSON.stringify(suiteFields)}, not testDirectory alone`);
+      if (!problemsOf(noSuite).some((p) => p.message.includes('"tests"'))) throw new Error('R138: the refusal over a base with no suite does not name the directory the earlier base derived');
+      await leftNothing(rig, vault, `${A}-nosuite` as RunId, 'a carried spec over a base with no suite');
+      // The base declares no framework at all.
+      await withoutFramework(rig);
+      const none = await admitCarried(r, `${A}-none`, A);
+      refusedAs(none, 'a carried spec over a base with no framework', 'stack-moved', A);
+      const noneFields = fieldsRefused(none, 'stack-moved');
+      if (!noneFields.includes('framework') || !noneFields.includes('testCommand')) throw new Error(`R138: the refusal over a base with no framework names ${JSON.stringify(noneFields)}, not framework and testCommand`);
+      await leftNothing(rig, vault, `${A}-none` as RunId, 'a carried spec over a base with no framework');
+    });
+
+    // Drafted over a base that derived nothing: the drafter owed every fact, and a base that derives nothing has moved nowhere.
+    await withLine('r138-neither-', async (rig) => {
+      const A = rig.runId;
+      const { r, record } = await approvedRun(rig);
+      const facts = recordedFacts(record, "run A's, drafted over a base that derived nothing");
+      if (facts.framework !== null || facts.testCommand !== null || facts.testDirectory !== null) {
+        throw new Error(`R138 control: run A's base derived nothing, and its record says ${JSON.stringify(facts)}`);
+      }
+      admitted(await admitCarried(r, `${A}-neither`, A), 'a carried spec drafted and carried over bases that derive nothing');
+    });
+  },
+});
+
+const RECORD_WITHOUT_FACTS = runtime({
+  id: 'I5.carried-spec-without-derived-facts-refused-where-the-new-base-derives-less',
+  title:
+    'a spec draft record stored without the stack facts its base gave, as one stored before R138, is carried over a base that derives all three facts and admitted, and over one that derives fewer is refused as stack-unrecorded, '
+    + 'which says the record does not hold what its base derived, and leaves nothing; the same base refuses a record that holds them as stack-moved; the filesystem Vault refuses a draft record whose stack facts are not '
+    + "three derived-or-null values, or that holds them at a station other than spec (R138, I5)",
+  run: async () => {
+    await withLine('r138-unrecorded-', async (rig) => {
+      await asVitestRepository(rig);
+      const A = rig.runId;
+      const { r, record } = await approvedRun(rig, FACTLESS);
+      recordedFacts(record, "run A's");
+      const vault = (await r.components()).vault;
+      const old = `${A}-old` as RunId;
+      await recordedLike(vault, A, old, { stackFactsAbsent: true });
+      const state = await vault.readRunState(old);
+      const stored = state.drafts.spec?.attempts[0]?.draft;
+      if (stored == null) throw new Error('R138 control: the record stored without facts has no draft');
+      if (Object.hasOwn(await readRecord<DraftRecord>(vault, stored), 'stackFacts')) throw new Error('R138 control: the record meant to be stored without facts holds them');
+      // A base that derives all three: R74's comparison reads every field, so the carry is admitted.
+      admitted(await admitCarried(r, `${A}-all`, old), 'a record without facts over a base that derives all three');
+      // A base that derives fewer: the record cannot say whether it moved.
+      await withoutSuites(rig);
+      const fewer = await admitCarried(r, `${A}-fewer`, old);
+      const message = refusedAs(fewer, 'a record without facts over a base that derives fewer', 'stack-unrecorded', old);
+      if (!message.includes('does not hold what its base derived')) throw new Error(`R138: the refusal of a record without facts does not say why: ${message}`);
+      if (problemsOf(fewer).some((p) => p.code === 'stack-moved')) throw new Error('R138: a record without facts was refused as though its base were known to have moved');
+      await leftNothing(rig, vault, `${A}-fewer` as RunId, 'a record without facts over a base that derives fewer');
+      // The same base and A's own record, which holds the facts: refused for the move, not for the record.
+      refusedAs(await admitCarried(r, `${A}-held`, A), 'a record with facts over a base that derives fewer', 'stack-moved', A);
+
+      // Written at all only where the facts can be read (I5).
+      const facts = recordedFacts(record, "run A's");
+      const refusedRecords: ReadonlyArray<readonly [string, unknown]> = [
+        ['stack facts that are not an object', { ...record, stackFacts: 'vitest' }],
+        ['stack facts missing a field', { ...record, stackFacts: { framework: facts.framework, testCommand: facts.testCommand } }],
+        ['stack facts with a field of none', { ...record, stackFacts: { ...facts, extra: 1 } }],
+        ['an empty test command', { ...record, stackFacts: { ...facts, testCommand: [] } }],
+        ['a framework that is not text', { ...record, stackFacts: { ...facts, framework: 4 } }],
+        ['stack facts at test-design', { ...record, station: 'test-design' }],
+      ];
+      for (const [what, bad] of refusedRecords) {
+        if (await vault.recordDraft(bad as DraftRecord).then(() => true, () => false)) throw new Error(`R138: the Vault stored a draft record holding ${what}`);
+      }
+    });
+  },
+});
+
+export const ENTRIES = defineUnitEntries({ I5: [REFUSED_WHERE_THE_NEW_BASE_DERIVES_LESS, RECORD_WITHOUT_FACTS] });
+
+===== packages/vault/src/local/vault.ts =====
+diff --git a/packages/vault/src/local/vault.ts b/packages/vault/src/local/vault.ts
+index 3a8d7763..26e5687b 100644
+--- a/packages/vault/src/local/vault.ts
++++ b/packages/vault/src/local/vault.ts
+@@ -670,26 +670,41 @@ export function draftDigest(files: ReadonlyArray<{ readonly path: string; readon
+ /** R19: a draft as the runtime read it, whole, with its hash the hash of its files and each file's the hash of its bytes. */
+ function draftProblem(r: unknown): string | undefined {
+   if (!isRecord(r) || !hasString(r, 'runId')) return 'it names no run';
+   if (r.collectedBy !== 'runtime') return "collectedBy is not 'runtime'";
+   if (typeof r.station !== 'string' || !DRAFT_STATIONS.has(r.station)) return 'it names no drafting station';
+   if (!Number.isInteger(r.attempt) || (r.attempt as number) < 1) return 'attempt is not a positive whole number';
+   if (!Array.isArray(r.files) || r.files.length === 0) return 'it holds no file';
+   const seen = new Set<string>();
+   for (const file of r.files as unknown[]) {
+     if (!isRecord(file) || !hasString(file, 'path') || !hasString(file, 'sha256') || !hasString(file, 'base64')) return 'a file carries no path, hash, and bytes';
+     const { path, sha256: hash, base64 } = file as { path: string; sha256: string; base64: string };
+     if (seen.has(path)) return `${path} is listed twice`;
+     seen.add(path);
+     if (sha256(Buffer.from(base64, 'base64')) !== hash) return `${path}'s hash is not the hash of its bytes`;
+   }
+   if (r.sha256 !== draftDigest(r.files as Array<{ path: string; sha256: string }>)) return 'its hash is not the hash of its files';
+   if (!Array.isArray(r.discarded) || !r.discarded.every((d) => typeof d === 'string')) return 'its discarded paths are not a list';
+   if (!isPathCodes(r.problems)) return 'its problems are not paths and codes';
+   if (!isModel(r.model)) return 'it names no model the drafter ran on';
+   if (!isRoleVersion(r.role)) return 'it names no role and version the drafter ran under';
++  if (r.stackFacts !== undefined) {
++    if (r.station !== 'spec') return 'it holds stack facts, which only a spec draft derives';
++    if (!isStackFacts(r.stackFacts)) return 'its stack facts are not a framework, a test command and a test directory, each derived or null';
++  }
+   return undefined;
+ }
+ 
++/** R138: the three facts a spec draft's base gave, each a value of its kind or null, and nothing else. */
++function isStackFacts(value: unknown): boolean {
++  if (!isRecord(value)) return false;
++  const keys = Object.keys(value).sort();
++  if (keys.length !== 3 || keys[0] !== 'framework' || keys[1] !== 'testCommand' || keys[2] !== 'testDirectory') return false;
++  const text = (v: unknown): boolean => v === null || (typeof v === 'string' && v !== '');
++  const command = value.testCommand;
++  return text(value.framework) && text(value.testDirectory)
++    && (command === null || (Array.isArray(command) && command.length > 0 && command.every((part) => typeof part === 'string')));
++}
++
+ /** R19: a critic's result, whole: a binding result is of another family, and an unreadable one carries a finding (I5). */
+ function criticProblem(r: unknown): string | undefined {
+   if (!isRecord(r) || !hasString(r, 'runId')) return 'it names no run';
+
+===== packages/vault/src/types.ts =====
+diff --git a/packages/vault/src/types.ts b/packages/vault/src/types.ts
+index 659af59f..98b4d806 100644
+--- a/packages/vault/src/types.ts
++++ b/packages/vault/src/types.ts
+@@ -807,33 +807,54 @@ export interface DraftFile {
+ /**
+  * A draft as the runtime read it from the drafter's workspace (R19). `sha256`
+  * binds everything about it: the critic reads these bytes, the base run runs
+  * over them, and an approval names this hash. A claim until it is approved and
+  * locked (I2).
+  */
+ export interface DraftRecord {
+   readonly runId: RunId;
+   readonly station: DraftStation;
+   readonly attempt: number;
+   /** The SHA-256 of the canonical list of each file's path and hash, sorted by path. */
+   readonly sha256: string;
+   readonly files: readonly DraftFile[];
+   /** Paths the drafter wrote outside its draft's paths, discarded with its workspace and never read. */
+   readonly discarded: readonly string[];
+   /** The runtime's own problems with the draft, as paths and codes; non-empty sends it back. */
+   readonly problems: ReadonlyArray<{ readonly path: string; readonly code: string }>;
+   /** The model the runtime resolved the drafter's call to (I2). */
+   readonly model: ModelIdentity;
+   readonly role: RoleVersion;
++  /**
++   * A spec draft's: the facts the runtime derived from the base and wrote
++   * over its run-requirements part, each null where the base gave none
++   * (R138). A spec carried to another base is held to them. Absent on a
++   * test-design or plan draft, and on a spec draft stored before R138,
++   * which cannot say what its base derived (I5).
++   */
++  readonly stackFacts?: DraftStackFacts;
+   readonly collectedBy: 'runtime';
+ }
+ 
++/**
++ * The three facts about a repository the runtime derives from a base and
++ * writes over a drafted run-requirements part (R60): the test framework as
++ * its adapter names it, the command that runs it, and the directory its
++ * suites live in. Each is null where the base gave none. Never a drafter's
++ * account (I2).
++ */
++export interface DraftStackFacts {
++  readonly framework: string | null;
++  readonly testCommand: readonly [string, ...string[]] | null;
++  readonly testDirectory: string | null;
++}
++
+ /**
+  * One thing a critic found, as the runtime read it (R28). `located` names one
+  * of the draft's files and carries the critic's note, which is what its
+  * drafter is sent (D-A-DS-07). `refused` is never measured as a finding:
+  * `unlocated` named no file of the draft, `unreadable` stands for a result the
+  * runtime could not read (I5), `unrecordable` one element that was not a
+  * path and a note, refused on its own so the located findings beside it
+  * are kept, and `recorded-before` is a finding stored before R28, which
+  * cited nothing.
+  */
+
+=== BUNDLE END === 765490494ad8157df41679822a20fdff

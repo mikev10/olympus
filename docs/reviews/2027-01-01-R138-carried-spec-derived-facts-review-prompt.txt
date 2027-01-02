@@ -1,0 +1,94 @@
+The code under review is in the file
+`2027-01-01-R138-carried-spec-derived-facts-review-bundle.txt` (SHA-256 824ca7f36cbc3dbae8165fab91cce7b0124194f1956013f8d4c3c09d4807b094) — every new file in
+full and every modified file as a unified diff that shows each changed function
+whole, with the commit range at its top. Cite line numbers from the new side of
+a diff, which its @@ headers give. It is provided with this
+prompt: attached to this message, present in your working directory, or included
+in the prompt text itself. If you cannot read it, stop and say so; do not review
+from the description below alone. Before reviewing, state on four separate
+lines: the BASE: value from the bundle's first lines, the HEAD: value, the file
+path in the bundle's final `===== <path> =====` header, and the 32-character
+value on the bundle's very last line, which begins `=== BUNDLE END ===`. If you
+cannot read all four, say so and stop — a partially received bundle produces
+findings about code you were not shown. Copy the last of these exactly; it is
+the only one of the four that proves you reached the end of the file.
+
+You are reviewing an admission check in the runtime of a TypeScript project, and the record it reads. You have the source and nothing else — no design documents,
+no author reasoning, no prior version, no conversation that produced it.
+
+If you hold any prior context about this project from earlier conversations,
+stored memory, or anything you have seen before, set it aside. Do not search
+for the project or its author.
+
+CONTEXT YOU NEED
+
+The runtime carries work through stations; at `spec` a model drafts a spec with a run-requirements part that names the repository's test framework, test command and test directory. Where the runtime can derive any of those three facts from the repository's base commit, it writes its own value over the drafter's. A later run may carry a spec a person approved in an earlier run instead of drafting one, and admission refuses the carry where the repository has moved since the approval. Before this change that check wrote the new base's derived facts over the carried part and compared bytes, so a fact the new base does not derive at all (no supported framework, or no test suite left) was never compared and the earlier value was admitted.
+
+This change records, on each spec draft's record in the Vault, the three facts the runtime derived from that draft's base (`DraftRecord.stackFacts`, each the derived value or null). The admission check reads that record from the earlier run and refuses as `stack-moved` a fact the earlier base derived and the new base derives none of. A record stored before the field existed is admitted only where the new base derives all three facts, and is otherwise refused as `stack-unrecorded`. The filesystem Vault refuses to store a draft record whose stack facts are malformed, or that holds them at a station other than `spec`.
+
+It must hold against a capable, motivated party trying to get a run admitted whose carried run requirements describe a repository other than the one the run will build on, so that the test drafter writes its tests where the framework never looks, or the checks run a command that no longer describes the repository. Assume no deceptive intent — only
+that the easiest path gets taken.
+
+That party controls what the spec drafter model writes into its draft files, the contents of the repository at the new base commit (its package manifests, lockfiles, test files and directories), and which earlier run a request names to carry from. It does not control the components the runtime is wired with — the Vault, the sandbox
+provider, and the drivers are runtime-selected and trusted, even where a
+function takes one as an argument — and it does not control code running inside
+the runtime's own process. It cannot write to the Vault's store; records there were written by the runtime, and each is read back and held to the hash that names it.
+
+The invariants at stake:
+
+- The runtime derives status; the model never reports it. An agent's narrative is a claim, stored separately from evidence. Here: the facts recorded on a draft are the runtime's derivation from the base, never anything the drafter wrote.
+- An agent may not be judged by an artifact it can write. Specs and acceptance tests are hashed before build and re-verified at every station transition.
+- Fail closed. A missing required check, an absent capability, an unsupported stack, or a record that cannot say what it must is a refusal — never a silent degrade, never a warning that lets the run continue.
+- Every capability claim maps to an executable assertion that fails when the capability is deleted.
+
+The mechanisms that matter most:
+
+- Where the recorded facts come from: `readSpecDraft` in `packages/api/src/drafting.ts` returns the facts it wrote over the part, and the one place a draft record is built records them.
+- How the earlier record's facts are read: `readCarriedSpec` and `stackFactsOf` in `packages/api/src/carried-spec.ts`, including a record without the field and one whose field is malformed.
+- The comparison: `stackMovedProblems`, `derivedMoved` and `partMoved` in `packages/api/src/carried-spec.ts`, which together must refuse every fact that moved and admit every fact that did not.
+- The Vault's write-time check (`draftProblem` and `isStackFacts` in `packages/vault/src/local/vault.ts`) and the conformance entries in `packages/conformance/src/registry/units/R138.ts`.
+
+EXPLICITLY OUT OF SCOPE FOR THIS UNIT
+
+Writing a new base's facts over a carried part, which R74's second decision rejected; anything carried besides the spec; the run requirements of a spec a person supplies; what a drafter is told on a stack the runtime does not support; the parts R91 and R75 add to a spec.
+
+(R74, R91 and R75 are other units of work in this project, and "R74's second decision" is a choice made earlier that this change does not revisit. These references mean nothing outside the project. Absent work listed here is not a defect.)
+
+THE QUESTION
+
+How would you get a carried spec admitted over a base whose test framework, test command or test directory is not the one its run requirements name? Consider a drafter that writes values to look runtime-derived, a base that derives some facts and not others, a record stored before the field existed, a record whose field is present but odd, and every combination of earlier and new bases each deriving or not deriving each fact. The conformance entries add assertions as well as a control: ask also what each can be wrong about, in both directions — which realistic change to the check leaves an entry passing while a moved fact is admitted, and which harmless change makes it fail, so that weakening it becomes the easy path.
+
+Report concretely:
+
+1. Places where the mechanism can succeed while the property it protects is
+   violated. Give the specific construction.
+2. Checks that are tautological — that would pass regardless of the code under
+   test.
+3. Anything that fails open: an error, a missing file, an empty result, a
+   skipped test, or a thrown exception yielding a pass.
+4. Escape hatches specific to the language: casts, unknown, any, declaration
+   merging, module augmentation, generic erasure, type predicates.
+5. Ways the configuration can be satisfied without doing what it appears to do.
+6. Which mechanisms you assess as sound, and why. If none are, say so.
+7. Whether the framing above is right. If the adversarial question is the wrong
+   question for this code, say so and explain what you would ask instead. That
+   is a finding, not a digression.
+
+HOW TO REVIEW
+
+- Report what you find. Do not aim for a count, and do not manufacture findings
+  to appear thorough.
+- Label each as: factually wrong / unclear / a tradeoff I would have made
+  differently.
+- Cite file and line.
+- State confidence where uncertain, and what you would check to resolve it.
+- Do not defer to the code's own comments. A comment asserting a property is
+  not evidence the property holds.
+
+OUTPUT
+
+Per finding: file:line — type — severity (high/medium/low) — the concrete bypass
+or issue — what would resolve it.
+
+Order by severity, highest first. State at the top whether you had any prior
+context and whether you performed any lookups.
