@@ -1,0 +1,127 @@
+# Counts of the decisions made while units are built
+
+Three counts the committed history can give, kept since R124
+(`docs/plan/DECOMPOSITION.md`, R124). R125 reads them. R122 and R123 measure the
+merge decision itself, and R99 measures what a second review family adds.
+
+- [merged-units.md](merged-units.md) holds the counts, the samples and every
+  record left out. It is generated, so do not edit it.
+- [judgments.json](judgments.json) holds what a rule cannot decide: a rejected
+  finding read again, a comment classed, a reversal classed, and a person's
+  check of an escape.
+
+## Running it again
+
+```
+node scripts/merged-unit-counts.ts write --ref origin/v2
+```
+
+It reads every file at `--ref` (default `HEAD`) from git's objects, so the
+counts say which commit they are of. It reads issues, runs and comments from
+GitHub as they stand, and the judgments from the working tree. A rerun on a
+later `v2` adds the units merged since. No earlier row changes unless GitHub
+changed under it, for example when an issue was opened or closed. A sample's
+earlier picks never move. A record a rerun adds to a sample shows as "not
+checked" or "not yet" until someone judges it. A judgment whose key names no
+record is listed under "Judgments that name no record" and counts toward
+nothing.
+
+## Method
+
+**Merged units.** Each `reviewed/<id>` tag whose id `docs/plan/STATUS.md`
+lists, and whose commit is reachable from `--ref`. A unit's merge time is the
+committer date of the squash commit the tag points at.
+
+**What escaped.** An escape is an issue that meets three tests. It is labelled
+`bug`. It was opened after the unit's squash commit. It names the unit by its
+id, or cites a line that `git blame` gives to that commit. The id must stand
+alone, so `R5` is not read in `R5a` or `R50`. A cited line is a
+`dir/file.ext:N` or a GitHub link with `#LN`. A bare path is blamed at the
+last first-parent commit before the issue was opened; a link is blamed at the
+commit it names. An issue opened before the merge, as the triage's own
+follow-ups are, is not an escape. An issue with no type label (`bug`,
+`enhancement`, `documentation`, `question`) cannot be classed by the rule, so
+it is listed apart and counted nowhere. Each escape shows what closed it, in
+this order of preference: the commit or pull request GitHub's closed event
+names; else what the last comment names when a session closed it by hand
+("Delivered by R44a", `reviewed/R89`, a `#` number); else "closed, naming no
+fix". The runs of `v2` on the squash commit are GitHub Actions runs of the
+push to `v2`. Any failed, timed-out or start-up-failed run makes the class
+`failed`. A cancelled or unfinished run is `unfinished`, never `passed`. A
+commit with no run is `none`. A revert is a later first-parent commit that
+carries `git revert`'s own line for the squash commit, or quotes its subject.
+
+**The person's sample of escapes.** One attribution in four is picked. A
+person checks each pick and records `caused` or `not-caused`.
+
+**What triage rejected.** The finding table of every `*-triage.md` under
+`docs/reviews/` is read: the first table with a `Verdict` and an `Outcome`
+column. A row whose outcome starts with "reject" is rejected whole. A row
+whose outcome says "reject" anywhere else is rejected in part. A row with the
+wrong number of cells, a second row of the same name, and a record with no
+such table are listed and not read. One rejected finding in eight is picked.
+Each pick is read again against the unit's squash commit by a reader that
+did not make the first call. The reader is told the finding's id, the reply
+it is in and the commit, and is told not to read the triage, the decision
+record or these counts. It answers `holds`, `holds-in-part` or
+`does-not-hold`. A finding "holds when read again" if the answer is `holds`
+or `holds-in-part`.
+
+**What was asked.** Every comment on an issue or a pull request that starts
+`Overnight`. The unit's entry names the phrase `Overnight unit run stopped`,
+but only three comments use it. The lanes write the same stops as
+`Overnight:` and `Overnight (lane 1, ...)`, so the prefix is the shorter one
+(D-R124-01, choice 2). Each comment is classed by hand. A `question` stops on
+a choice and carries a recommendation. A `status` asks for no choice. Each
+question then gets the answer the record shows: `as-recommended`,
+`otherwise`, or `no-answer-recorded`. Decision entries are the `## D-<id>-NN`
+and `### D-<id>-NN` headings in a merged unit's own record. The ones that
+count are those of units merged after 2026-10-26, when units began to record
+their choices and go on without asking (D-TOOLING-09). A reversal candidate is
+any line in `docs/decisions/` or a triage record that names an entry id
+beside "reverses", "supersedes", "overruled" or a similar word. The `Reverse:`
+line every entry carries is skipped. Each candidate is classed by hand by who
+reversed the entry and when: the maintainer at the merge gate, the maintainer
+elsewhere, a session, or not a reversal.
+
+**Samples.** A record is picked when the first 32 bits of
+`sha256("merged-unit-counts/1:<kind>:<key>")` fall under the rate
+(`scripts/merged-unit-counts/sample.ts`). Adding a record never moves an
+earlier pick. Changing the salt or a rate draws every sample again.
+
+**Intervals.** A rate is given as k of n with its 95% Wilson interval.
+
+## Limits
+
+- **Which unit caused a defect is a judgment.** The rule's attributions are
+  only as good as the person's sample says. An issue that names a unit for
+  another reason is counted when it is labelled `bug`; one that describes the
+  defect without naming the unit or citing its lines is missed. Older issues
+  were filed before every issue carried a type label, so they are listed as
+  not classed.
+- **A cited line is blamed at a later commit than the one the defect was
+  written in.** `git blame` gives the last commit that touched the line, so a
+  line a later unit rewrote is given to that unit.
+- **"What closed it" is what GitHub and the closing comment name.** That is
+  not proof that the named change fixed the defect. It says where to look.
+- **Runs of `v2`.** A merge that the next merge superseded is often
+  `unfinished`, because CI cancels the older run. So a defect that CI would
+  have caught there may not show as `failed`.
+- **Re-reads are one family's.** The readers are fresh Claude sessions, the
+  family the triage was written in. They run on the maintainer's
+  subscription, so no re-read was billed. What a second family would add is
+  R99's question. A reader told not to open a file could still open it;
+  nothing enforces that. One reader reads a finding once, so the spread
+  between two readers is not measured.
+- **The record cannot show what was said in a session.** The maintainer
+  usually answers a stop in a live session, and all comments are posted from
+  the maintainer's account. So an answer counts only where a later entry, a
+  pull request, an amendment or a commit records it. A decision the
+  maintainer reversed by a word at the merge gate that no record holds is
+  invisible here, and "the maintainer reversed none" can mean "the record
+  holds none".
+- **Comments and reversals are classed by a session.** The classes in
+  `judgments.json` were made by a fresh session reading the record, and each
+  carries its evidence so a person can check it.
+- **The triage tables are read by their columns.** A table written
+  differently, with no `Verdict` or `Outcome` column, is listed as not read.

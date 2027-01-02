@@ -7,7 +7,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { reversalCandidates, decisionEntries, type ReversalCandidate } from './asked.ts';
-import { lineCites, statusIds, TYPE_LABELS } from './escapes.ts';
+import { closingNamed, lineCites, statusIds, TYPE_LABELS } from './escapes.ts';
 import { parseJudgments } from './judgments.ts';
 import type { BlamedLine, Closer, CommentRecord, CommitRecord, DecisionFile, Inputs, IssueRecord, MergedUnit, RunRecord } from './records.ts';
 import { readTriage, type TriageTable } from './triage-table.ts';
@@ -63,6 +63,7 @@ const ISSUES = `query($owner: String!, $name: String!, $endCursor: String) {
       nodes {
         number title body createdAt state
         labels(first: 20) { nodes { name } }
+        comments(last: 1) { nodes { body } }
         timelineItems(itemTypes: [CLOSED_EVENT], last: 1) {
           nodes { ... on ClosedEvent { closer { __typename ... on Commit { oid } ... on PullRequest { number mergeCommit { oid } } } } }
         }
@@ -74,6 +75,7 @@ const ISSUES = `query($owner: String!, $name: String!, $endCursor: String) {
 interface IssueNode {
   number: number; title: string; body: string; createdAt: string; state: 'OPEN' | 'CLOSED';
   labels: { nodes: Array<{ name: string }> };
+  comments: { nodes: Array<{ body: string }> };
   timelineItems: { nodes: Array<{ closer?: { __typename: string; oid?: string; number?: number; mergeCommit?: { oid: string } | null } | null }> };
 }
 
@@ -86,6 +88,9 @@ function issues(repo: string): IssueRecord[] {
     let closer: Closer | null = null;
     if (c?.__typename === 'Commit' && c.oid !== undefined) closer = { kind: 'commit', oid: c.oid };
     if (c?.__typename === 'PullRequest' && c.number !== undefined) closer = { kind: 'pull', number: c.number, mergeCommit: c.mergeCommit?.oid ?? null };
+    const last = node.comments.nodes[0]?.body;
+    const named = node.state === 'CLOSED' && closer === null && last !== undefined ? closingNamed(last) : null;
+    if (named !== null) closer = { kind: 'named', by: named };
     return { number: node.number, title: node.title, body: node.body, createdAt: node.createdAt, state: node.state, labels: node.labels.nodes.map((n) => n.name), closer };
   });
 }

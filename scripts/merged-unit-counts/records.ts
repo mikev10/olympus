@@ -19,7 +19,9 @@ export interface MergedUnit {
 /** What closed an issue, from its last closed event. */
 export type Closer =
   | { readonly kind: 'commit'; readonly oid: string }
-  | { readonly kind: 'pull'; readonly number: number; readonly mergeCommit: string | null };
+  | { readonly kind: 'pull'; readonly number: number; readonly mergeCommit: string | null }
+  /** Closed by hand with a comment that names the unit or the pull request that delivered the fix. */
+  | { readonly kind: 'named'; readonly by: string };
 
 export interface IssueRecord {
   readonly number: number;

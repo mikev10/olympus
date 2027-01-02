@@ -5,7 +5,7 @@
 import { expect, test } from 'vitest';
 import { picked } from '../sample.ts';
 import { readTriage, outcomeClass } from '../triage-table.ts';
-import { namesUnit, lineCites, escapesOf, runClass, revertsOf, statusIds } from '../escapes.ts';
+import { namesUnit, lineCites, escapesOf, runClass, revertsOf, statusIds, closingNamed } from '../escapes.ts';
 import { reversalCandidates, decisionEntries } from '../asked.ts';
 import { count } from '../count.ts';
 import { render } from '../render.ts';
@@ -185,4 +185,12 @@ test('a tag names a unit only when the status file lists the id', () => {
   const ids = statusIds('| ID | Unit |\n|---|---|\n| F1 | Spine |\n| <!-- F1 --> | | |\n| R13b | x |\n');
   expect([...ids]).toEqual(['F1', 'R13b']);
   expect(ids.has('TOOLING')).toBe(false);
+});
+
+test('a comment that closes an issue by hand names the unit or the pull request that fixed it', () => {
+  expect(closingNamed('Delivered by R44a: pull request #314, squash commit 7fa207d on `v2`, tagged `reviewed/R44a`.')).toBe('R44a');
+  expect(closingNamed('Fixed in R18 (D-R18-05): the deny-all test no longer scans.')).toBe('R18');
+  expect(closingNamed('Done in 9cb88b1, tagged reviewed/R89.')).toBe('R89');
+  expect(closingNamed('Closed: see #423 for the change.')).toBe('#423');
+  expect(closingNamed('Not planned.')).toBeNull();
 });

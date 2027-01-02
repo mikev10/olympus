@@ -62,6 +62,19 @@ export function lineCites(text: string): LineCite[] {
 
 const ms = (iso: string): number => Date.parse(iso);
 
+/**
+ * What a closing comment names as the fix: the unit it says delivered it
+ * (`Delivered by R44a`, `Fixed in R18`, `reviewed/R89`), else the first pull
+ * request it names. Null when it names neither.
+ */
+export function closingNamed(comment: string): string | null {
+  const unit = /\b(?:delivered by|fixed in|fixed by|closed by)\s+(?:unit\s+)?([A-Z][0-9]+[a-z]?)\b/i.exec(comment)?.[1]
+    ?? /\breviewed\/([A-Z][0-9]+[a-z]?)\b/.exec(comment)?.[1];
+  if (unit !== undefined) return unit;
+  const pull = /(?<![A-Za-z0-9&])#(\d+)\b/.exec(comment)?.[1];
+  return pull === undefined ? null : `#${pull}`;
+}
+
 /** The unit ids `docs/plan/STATUS.md` lists, so a tag that names no unit (`reviewed/TOOLING`) is not read as one. */
 export function statusIds(text: string): Set<string> {
   return new Set([...text.matchAll(/^\| ([A-Z][0-9]+[a-z]?) \|/gm)].map((m) => m[1] ?? ''));
