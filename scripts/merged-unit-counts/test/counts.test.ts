@@ -262,3 +262,14 @@ test('a finding that does not hold, with no action taken, is rejected, and "not 
   expect(outcomeClass('fixed; not rejected')).toBe('other');
   expect(outcomeClass('fixed, the rest dismissed')).toBe('rejected-in-part');
 });
+
+test('a pick is drawn on the unit\'s squash commit, so the same triage draws another sample under another merge (codex-2, gemini-2)', () => {
+  const table = bigTriage('2026-10-01-R1-one-triage.md', 80);
+  const one = count({ ...inputs([A, B]), triage: [table] });
+  const other = count({ ...inputs([{ ...A, commit: 'e'.repeat(40) }, B]), triage: [table] });
+  expect(one.rejected.sample.length).toBeGreaterThan(0);
+  expect(one.rejected.sample).not.toEqual(other.rejected.sample);
+  const stray = count({ ...inputs([A, B]), triage: [bigTriage('2026-10-01-R9-unmerged-triage.md', 3)] });
+  expect(stray.rejected.sample).toEqual([]);
+  expect(stray.rejected.undrawn).toHaveLength(3);
+});

@@ -74,8 +74,8 @@ export function render(result: Result): string {
     `| Units reverted | ${String(reverted.length)} |`,
     `| Triage records read | ${String(rj.files)}; rows ${String(rj.rows)}; rows or records not read ${String(rj.unread.length)} |`,
     `| Findings rejected | ${String(rj.findings.length)} (${String(whole)} whole, ${String(rj.findings.length - whole)} in part) |`,
-    `| Rejected findings in the sample (one in ${String(1 / RATES.rejected)}) | ${String(rj.sample.length)}; read again ${String(rj.rereads.length)} |`,
-    `| Rejected findings that hold when read again | ${rate(holding, rj.rereads.length)}: holds ${String(rj.rereads.filter((r) => r.holds === 'holds').length)}, holds in part ${String(rj.rereads.filter((r) => r.holds === 'holds-in-part').length)} |`,
+    `| Rejected findings in the sample (one in ${String(1 / RATES.rejected)}) | ${String(rj.sample.length)}; read again ${String(rj.rereads.length)}; not yet read ${String(rj.sample.length - rj.rereads.length)} |`,
+    `| Rejected findings that hold when read again | ${rate(holding, rj.rereads.length)}: holds ${String(rj.rereads.filter((r) => r.holds === 'holds').length)}, holds in part ${String(rj.rereads.filter((r) => r.holds === 'holds-in-part').length)}; of all ${String(rj.sample.length)} picks, between ${String(holding)} and ${String(holding + rj.sample.length - rj.rereads.length)} |`,
     `| Comments starting \`Overnight\` | ${String(c.rows.length)}; classed ${String(c.judged)}; not classed ${String(c.unjudged.length)} |`,
     `| Stops that asked, with a recommendation | ${String(c.questions)}: answered as recommended ${String(c.asRecommended)}, otherwise ${String(c.otherwise)}, no answer in the record ${String(c.noAnswer)} |`,
     `| Decision entries | ${String(d.entries)} in ${String(d.units)} records; ${String(d.entriesAfterCutoff)} in units merged after ${day(result.cutoff)}, when units began deciding without asking |`,
@@ -105,6 +105,7 @@ export function render(result: Result): string {
     push(r === undefined ? `| ${cell(key)} | not yet | — | — | — |` : `| ${cell(key)} | ${r.holds} | ${cell(r.reader)} | ${short(r.commit)} | ${cell(r.reason)} |`);
   }
   if (rj.sample.length === 0) push('| — | — | — | — | — |');
+  if (rj.undrawn.length > 0) push('', `Rejected in a record that names no merged unit, so never drawn: ${rj.undrawn.map(cell).join(', ')}.`);
   if (rj.offSample.length > 0) push('', `Read again but not in the sample, so in no figure: ${rj.offSample.map(cell).join(', ')}.`);
   if (rj.wrongCommit.length > 0) push('', `Read again against a commit that is not the unit's merge, so in no figure: ${rj.wrongCommit.map(cell).join(', ')}.`);
   push('', '### Rows and records not read', '', '| Record | Line | Why |', '|---|---|---|');

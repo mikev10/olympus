@@ -91,9 +91,14 @@ reversed the entry and when: the maintainer at the merge gate, the maintainer
 elsewhere, a session, or not a reversal.
 
 **Samples.** A record is picked when the first 32 bits of
-`sha256("merged-unit-counts/1:<kind>:<key>")` fall under the rate
-(`scripts/merged-unit-counts/sample.ts`). Adding a record never moves an
-earlier pick. Changing the salt or a rate draws every sample again.
+`sha256("merged-unit-counts/1:<kind>:<squash commit>:<key>")` fall under the
+rate (`scripts/merged-unit-counts/sample.ts`). The squash commit is the
+unit's merge, which does not exist while its triage is written or its issues
+are closed, so nobody writing those can tell which records will be picked. A
+rejected finding in a record that names no merged unit is listed and never
+drawn. Adding a record never moves an earlier pick. Changing the salt or a
+rate draws every sample again. A pick not yet read again counts in no rate,
+and the figure gives the bounds over all picks.
 
 **Intervals.** A rate is given as k of n with its 95% Wilson interval.
 

@@ -50,6 +50,8 @@ export interface Result {
     readonly sample: readonly string[];
     readonly rereads: ReadonlyArray<{ readonly key: string } & Reread>;
     /** Read again, but not in the sample, so in no figure. */
+    /** Rejected findings in a record that names no merged unit, so no squash commit to draw them on. */
+    readonly undrawn: readonly string[];
     readonly offSample: readonly string[];
     /** In the sample, but read against a commit that is not the unit's squash commit, so in no figure. */
     readonly wrongCommit: readonly string[];
@@ -109,8 +111,13 @@ export function count(inputs: Inputs): Result {
       reverts: revertsOf(unit, inputs.commits),
     };
   });
-  const escapeKeys = rows.flatMap((row) => row.escapes.map((e) => `${row.id}#${String(e.issue)}`));
-  const escapeSample = escapeKeys.filter((key) => picked(SALT, `escape:${key}`, RATES.escapes));
+  // A pick is drawn on the unit's squash commit as well as the record's key.
+  // The squash commit does not exist until the merge, so whoever writes a
+  // triage or a closing comment before it cannot tell which records will be
+  // picked (codex-2, gemini-2).
+  const escapeSample = rows.flatMap((row) => row.escapes
+    .map((e) => `${row.id}#${String(e.issue)}`)
+    .filter((key) => picked(SALT, `escape:${row.commit}:${key}`, RATES.escapes)));
 
   const unread: Array<{ file: string; line: number; reason: string }> = [];
   const findings: RejectedFinding[] = [];
@@ -130,9 +137,14 @@ export function count(inputs: Inputs): Result {
       findings.push({ key, file: table.file, unit: table.unit, line: row.line, finding: row.finding, whole: row.outcome === 'rejected' });
     }
   }
-  const sample = findings.map((f) => f.key).filter((key) => picked(SALT, `rejected:${key}`, RATES.rejected));
-  const inSample = new Set(sample);
   const unitCommit = new Map(units.map((u) => [u.id, u.commit]));
+  const drawnOn = (f: RejectedFinding): string | undefined => (f.unit === null ? undefined : unitCommit.get(f.unit));
+  const sample = findings.filter((f) => {
+    const commit = drawnOn(f);
+    return commit !== undefined && picked(SALT, `rejected:${commit}:${f.key}`, RATES.rejected);
+  }).map((f) => f.key);
+  const undrawn = findings.filter((f) => drawnOn(f) === undefined).map((f) => f.key);
+  const inSample = new Set(sample);
   const findingUnit = new Map(findings.map((f) => [f.key, f.unit]));
   const againstMerge = (key: string, commit: string): boolean => {
     const unit = findingUnit.get(key);
@@ -172,7 +184,7 @@ export function count(inputs: Inputs): Result {
     units: rows,
     escapeSample,
     escapeChecks: escapeSample.map((key) => ({ key, check: inputs.judgments.escapeChecks[key] ?? null })),
-    rejected: { files: inputs.triage.length, unread, rows: rowCount, findings, sample, rereads, offSample, wrongCommit },
+    rejected: { files: inputs.triage.length, unread, rows: rowCount, findings, sample, undrawn, rereads, offSample, wrongCommit },
     asked: {
       comments: {
         rows: commentRows,
