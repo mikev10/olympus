@@ -1,3 +1,19 @@
+# External review of R138, gemini, 2027-01-01
+
+What was reviewed: R138's change. Spec drafts now record the stack facts the runtime derived, and the carried-spec admission check reads them. The triage is `2027-01-01-R138-carried-spec-derived-facts-triage.md`.
+
+## Source
+
+- **Reviewer:** gemini-4-neon-medium. Family: gemini. The run used Google's Antigravity CLI, signed in to the maintainer's subscription. It ran `gemini-4-neon-medium` as an agent with no tools and every action denied. The scratch home was empty, and the scratch work folder held only the agent definition; the manifest's `cleanRoom` is the pre-run listing. `invocation.toolSteps` is 0 and `invocation.streamFaults` is empty. `modelReported` is the name the CLI's own stream gave, checked against the model asked for. It is not a name Google's API service reported.
+- **Cross-family agreement:** gemini-1 pairs with codex-1, and gemini-2 with codex-2. gemini-2, part 4, pairs with codex-3. Raised by Gemini alone: gemini-2's parts 1, 2, 3 and 5, gemini-3, gemini-4, gemini-5, and the framing note.
+- **Date:** 2027-01-01
+- **Bundle:** `2027-01-01-R138-carried-spec-derived-facts-review-bundle.txt`, SHA-256 `824ca7f36cbc3dbae8165fab91cce7b0124194f1956013f8d4c3c09d4807b094` (the manifest's `bundleSha256`), base `aea4a619` (`reviewed/R135`), head `281649d2` (the unit branch's tip once the unit shipped). Every new file in full and every modified file as a function-context diff. Excluded by construction: `docs/decisions/R138.md`, `docs/decisions/README.md`, `docs/plan/R74-approved-spec.md` and `docs/plan/STATUS.md`. Prompt: `2027-01-01-R138-carried-spec-derived-facts-review-prompt.txt`.
+- **Prior context and lookups:** the reviewer said it had no prior context and used no lookups or tools. This is a self-report and cannot be checked independently.
+- **Coverage, and any gap:** all seven items are answered. Items 2, 4 and 5 share one section, and item 7 has its own section.
+- **Citations:** line numbers are positions on the new side of the bundle's diffs, not located repository lines.
+
+---
+
 reviewed/R135
 281649d2
 packages/vault/src/types.ts
