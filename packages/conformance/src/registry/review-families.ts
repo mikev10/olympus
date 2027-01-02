@@ -177,6 +177,8 @@ export const HELD_WHERE_IT_RUNS: LocalAssertion = runtime({
       const refusals = await listRefusals(vault, rig);
       const refused = refusals[0];
       if (refused?.family !== EXCLUDED || JSON.stringify(refused.allowed) !== JSON.stringify([ALLOWED])) throw new Error(`I5: no review-family-not-allowed refusal naming the family and the list: ${JSON.stringify(refusals)}`);
+      if (refused.task !== HELLO_REVIEW || refused.seat !== 'review') throw new Error(`I5: the refusal named ${refused.task} as a ${refused.seat} seat, not ${HELLO_REVIEW} as the review seat (gemini-4)`);
+      if (Object.hasOwn(state.results, refused.task)) throw new Error('I5: a seat that reported a family outside the list had its result committed to run state (gemini-4)');
       if (state.station !== 'review' || state.tasks[refused.task] === 'passed') throw new Error(`I5: a seat that reported a family outside the list advanced the run: ${state.station}, ${JSON.stringify(state.tasks)}`);
       if (state.reviews.some((s) => s.task === refused.task)) throw new Error('I5: a seat that reported a family outside the list was recorded as a ReviewSeat');
       if ((await findingsRecords(vault, rig.runId)).some((r) => r.record.taskId === refused.task)) throw new Error('I5: a seat that reported a family outside the list had its findings recorded');
@@ -189,6 +191,7 @@ export const HELD_WHERE_IT_RUNS: LocalAssertion = runtime({
       if (refused?.seat !== 'security' || refused.family !== EXCLUDED) throw new Error(`I5: the security seat that reported a family outside the list was not refused as the security seat: ${JSON.stringify(refused)}`);
       if (state.station !== 'review' || state.tasks[SECURITY] === 'passed' || state.reviews.some((s) => s.task === SECURITY)) throw new Error(`I5: the security seat outside the list was counted: ${state.station}, ${JSON.stringify(state.tasks)}`);
       if ((await findingsRecords(vault, rig.runId)).some((r) => r.record.taskId === SECURITY)) throw new Error('I5: the security seat outside the list had its findings recorded');
+      if (Object.hasOwn(state.results, SECURITY)) throw new Error('I5: the security seat outside the list had its result committed to run state (gemini-4)');
     });
     // Before the call: the driver is of the allowed family at admission and resolves another by the time review seats it.
     let family = ALLOWED;
