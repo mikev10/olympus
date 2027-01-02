@@ -1,0 +1,14 @@
+BASE: reviewed/R135  
+HEAD: 281649d2  
+packages/vault/src/types.ts  
+765490494ad8157df41679822a20fdff
+
+I had no prior project context and performed no lookups. I reviewed the supplied bundle only.
+
+- **[packages/api/src/carried-spec.ts:259](packages/api/src/carried-spec.ts:259) — unclear — high:** The broad adversarial question has an admitted case by design. If neither base derives a fact, `derivedMoved` accepts it, and `partMoved` has no new value to compare. A drafter can put `vitest`, `["npm","test"]`, and `tests` in the approved part while both bases have no supported framework or suite; carrying it over the new base succeeds although those requirements do not describe that base. This does not show that the new lost-fact check is broken. It shows that its guarantee is narrower than “carried requirements describe the repository.” Resolve by stating that narrower guarantee, or by adding evidence for facts the runtime cannot derive. **Confidence: high.**
+
+- **[packages/conformance/src/registry/units/R138.ts:85](packages/conformance/src/registry/units/R138.ts:85) — factually wrong — medium:** The entries do not cover every earlier/new derivation combination. They start with all three facts derived, then test loss of the directory and loss of the framework after removing suites. For example, a change to `derivedMoved` that skips a missing `testCommand` whenever the new base still has a framework would leave these entries passing, yet admit a carry from a base with a test command to one whose framework remains and whose command is no longer derived. Add a case that removes the command while retaining the framework and suite, and cases with partially derived earlier facts. **Confidence: medium; confirm that `stackFacts` can derive a framework while returning a null command.**
+
+- **[packages/conformance/src/registry/units/R138.ts:156](packages/conformance/src/registry/units/R138.ts:156) — unclear — low:** The Vault rejection assertion passes on *any* rejected promise. An unrelated storage failure or a harmless new validation rule could make every malformed-record case pass without exercising `isStackFacts`. Check the specific validation error, with a valid-record write as a nearby control. **Confidence: high.**
+
+The production path for the stated **lost runtime-derived fact** property appears sound in the shown code: `readSpecDraft` records the base derivation, the Vault validates its shape, admission rejects a present malformed field, and `derivedMoved` rejects each earlier non-null/new null fact. An absent legacy field is refused when any new fact is null. I found no production fail-open exception path or tautological conformance assertion that independently passes regardless of the check. The casts and type predicates shown do not give the stated party control of Vault records; the tests’ casts only construct fixtures.
