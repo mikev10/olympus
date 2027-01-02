@@ -130,7 +130,7 @@ function inputs(units: Inputs['units']): Inputs {
     triage: [readTriage('2026-10-01-R1-one-triage.md', TRIAGE)],
     comments: [{ id: 7, issue: 463, createdAt: '2026-12-17T04:35:05Z', firstLine: 'Overnight: lane 2 stopped R5b.' }, { id: 8, issue: 1, createdAt: '2026-12-18T00:00:00Z', firstLine: 'Overnight: R9 is shipped.' }],
     decisions: [{ file: 'R1.md', unit: 'R1', entries: 3 }, { file: 'R2.md', unit: 'R2', entries: 2 }],
-    reversals: reversalCandidates('R2.md', '### D-R2-03: x\n\nReverses D-R2-01, at the maintainer\'s word.\n- **Reverse:** put D-R2-01 back.\n'),
+    reversals: reversalCandidates('docs/decisions/R2.md', '### D-R2-03: x\n\nReverses D-R2-01, at the maintainer\'s word.\n- **Reverse:** put D-R2-01 back.\n'),
     judgments: emptyJudgments(),
   };
 }
@@ -161,6 +161,14 @@ test('a judgment the script has no record for is listed and counted nowhere', ()
   const reread = result.rejected.rereads.find((r) => r.key === '2026-10-01-R1-one-triage.md#codex-1');
   expect(reread === undefined ? 'not picked' : reread.holds).toBe(result.rejected.sample.includes('2026-10-01-R1-one-triage.md#codex-1') ? 'holds' : 'not picked');
   expect(result.asked.reversals.unjudged).toHaveLength(1);
+  const key = base.reversals[0]?.key ?? '';
+  const gate = { ...emptyJudgments(), reversals: { [key]: { by: 'maintainer-at-gate' as const, evidence: 'R2.md:3' } } };
+  const atGate = count({ ...base, judgments: gate });
+  expect(atGate.asked.reversals.atGate).toBe(1);
+  expect(atGate.asked.reversals.atGateAfterCutoff).toBe(1);
+  // The same reversal in a unit merged before the cutoff was not a decision made without asking.
+  const early = count({ ...base, cutoff: '2026-12-31T00:00:00Z', judgments: gate });
+  expect(early.asked.reversals.atGateAfterCutoff).toBe(0);
 });
 
 test('the judgments file refuses a value outside its classes', () => {

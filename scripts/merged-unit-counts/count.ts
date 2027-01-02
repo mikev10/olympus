@@ -72,6 +72,8 @@ export interface Result {
       readonly candidates: ReadonlyArray<{ readonly key: string; readonly file: string; readonly line: number; readonly text: string; readonly judged: ReversalClass | null }>;
       readonly unjudged: readonly string[];
       readonly atGate: number;
+      /** Of those, the ones in the record of a unit merged after the cutoff: a decision made without asking, reversed at the gate. */
+      readonly atGateAfterCutoff: number;
       readonly elsewhere: number;
       readonly bySession: number;
       readonly notReversals: number;
@@ -82,6 +84,13 @@ export interface Result {
 }
 
 const ms = (iso: string): number => Date.parse(iso);
+
+/** The unit whose record a candidate line is in: `docs/decisions/<id>.md` or `docs/reviews/<date>-<id>-...-triage.md`. */
+export function candidateUnit(file: string): string | null {
+  return /^docs\/decisions\/([A-Z][0-9]+[a-z]?)\.md$/.exec(file)?.[1]
+    ?? /^docs\/reviews\/\d{4}-\d{2}-\d{2}-([A-Z][0-9]+[a-z]?)-.*-triage\.md$/.exec(file)?.[1]
+    ?? null;
+}
 
 export function count(inputs: Inputs): Result {
   const units = [...inputs.units].sort((a, b) => ms(a.mergedAt) - ms(b.mergedAt) || a.id.localeCompare(b.id));
@@ -136,6 +145,7 @@ export function count(inputs: Inputs): Result {
   const mergedAfter = new Set(units.filter((u) => ms(u.mergedAt) > ms(inputs.cutoff)).map((u) => u.id));
   const reversalRows = inputs.reversals.map((c) => ({ ...c, judged: inputs.judgments.reversals[c.key] ?? null }));
   const by = (cls: ReversalClass['by']): number => reversalRows.filter((r) => r.judged?.by === cls).length;
+  const atGateAfterCutoff = reversalRows.filter((r) => r.judged?.by === 'maintainer-at-gate' && mergedAfter.has(candidateUnit(r.file) ?? '')).length;
 
   const known = {
     rereads: seen,
@@ -172,6 +182,7 @@ export function count(inputs: Inputs): Result {
         candidates: reversalRows,
         unjudged: reversalRows.filter((r) => r.judged === null).map((r) => r.key),
         atGate: by('maintainer-at-gate'),
+        atGateAfterCutoff,
         elsewhere: by('maintainer-elsewhere'),
         bySession: by('session'),
         notReversals: by('not-a-reversal'),

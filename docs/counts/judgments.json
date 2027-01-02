@@ -115,7 +115,241 @@
       "reason": "At 2f730992 CLAUDE.md:61, 'never does the same' refers back to the listed acts, so trusted-publisher, environment-reviewer and npm token changes are not in the explicit ban. The rule's lead sentence does claim every such change for the maintainer, and docs/plan/WORKFLOW.md 'Publishing' names the trusted publisher, the reviewers and the tag ruleset."
     }
   },
-  "comments": {},
-  "reversals": {},
+  "comments": {
+    "7669043636": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "#435 comment 7716255107 (route 2); docs/decisions/R110.md:115"
+    },
+    "7702541482": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "docs/decisions/R105.md:104 (all three accepted, #472); #401 comment 8126929213"
+    },
+    "7795245161": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "#463 comment 7817147278; docs/decisions/R5b.md:108"
+    },
+    "7933566903": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "PR #488 body: Codex counted on a third run the maintainer approved"
+    },
+    "7943576138": {
+      "kind": "question",
+      "outcome": "otherwise",
+      "evidence": "docs/decisions/R11.md:515 (D-R11-19): only R11's own range was reviewed; the recommended second review of the earlier range was not done"
+    },
+    "7946302439": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "docs/decisions/R128.md:194 (D-R128-04)"
+    },
+    "8050492585": {
+      "kind": "status",
+      "evidence": "#513: waiting on the Codex usage reset; no choice asked"
+    },
+    "8102658632": {
+      "kind": "question",
+      "outcome": "otherwise",
+      "evidence": "docs/decisions/R88.md:101 (A-R88-01, merged 8651a2a7): question 3 became a `generation` grant, not the recommended `buildHosts`"
+    },
+    "8102660556": {
+      "kind": "status",
+      "evidence": "#524: a pointer to the questions on #141; the draft closed"
+    },
+    "8105094857": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "#525 comment 8123246069; docs/decisions/R118.md:150"
+    },
+    "8106585491": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "#527 comment 8123246372 (answer A)"
+    },
+    "8113945136": {
+      "kind": "question",
+      "outcome": "as-recommended",
+      "evidence": "#530 comment 8123246648; docs/decisions/R91.md:98 (route b, #539)"
+    },
+    "8119899421": {
+      "kind": "status",
+      "evidence": "#535: asks only that the maintainer capture Slack deliveries, with no alternative offered (worded with a 'Recommended', so a borderline class)"
+    },
+    "8231218211": {
+      "kind": "question",
+      "outcome": "no-answer-recorded",
+      "evidence": "#558 comments and body, and origin/unit/r99 (last commit e3659ee9, 2026-12-30), checked 2027-01-02"
+    },
+    "8231816514": {
+      "kind": "status",
+      "evidence": "#556: the Gemini balance is empty, so a top-up is needed"
+    },
+    "8300919808": {
+      "kind": "question",
+      "outcome": "no-answer-recorded",
+      "evidence": "#563 comments and body, and origin/unit/r129 (last commit e15896b4, 2027-01-02), checked 2027-01-02"
+    }
+  },
+  "reversals": {
+    "docs/decisions/amendment-ci.md#4b6c1bbb563d": {
+      "by": "not-a-reversal",
+      "evidence": "A rejected option (docs/decisions/amendment-ci.md:85)."
+    },
+    "docs/decisions/amendment-drafting-and-role-compiler.md#1cd89ab26d26": {
+      "by": "maintainer-elsewhere",
+      "evidence": "D-A-DS-05 replaces D-A-BF-02 in an amendment the maintainer confirmed on 2026-10-12 (docs/decisions/amendment-drafting-and-role-compiler.md:64)."
+    },
+    "docs/decisions/amendment-host-refusal-and-script-scan.md#dc4caa984fe4": {
+      "by": "maintainer-elsewhere",
+      "evidence": "A-HS-03 reverses D-R36a-13 in a merged amendment (#162), which waited for the maintainer's confirmation (docs/decisions/amendment-host-refusal-and-script-scan.md:43)."
+    },
+    "docs/decisions/F2.md#5b8b323b0ad5": {
+      "by": "maintainer-at-gate",
+      "evidence": "docs/decisions/F2.md:173 says the pin was decided at the F2 review gate."
+    },
+    "docs/decisions/F2.md#eb2282592374": {
+      "by": "maintainer-at-gate",
+      "evidence": "docs/decisions/F2.md:173 says the pin was decided at the F2 review gate."
+    },
+    "docs/decisions/F3.md#2da6f9e527ad": {
+      "by": "session",
+      "evidence": "D-F3-19 fixes an external review finding (docs/decisions/F3.md:107-113)."
+    },
+    "docs/decisions/F3.md#9d1d91c528ec": {
+      "by": "maintainer-at-gate",
+      "evidence": "The maintainer reviewed F3 and asked for the changes that include D-F3-14 (docs/decisions/F3.md:81-83)."
+    },
+    "docs/decisions/F3.md#62b1910250c0": {
+      "by": "maintainer-at-gate",
+      "evidence": "D-F3-14 sits under the maintainer's review of F3, where they asked for changes (docs/decisions/F3.md:81-83)."
+    },
+    "docs/decisions/F3.md#d343a3af035f": {
+      "by": "maintainer-elsewhere",
+      "evidence": "The maintainer asked for the planning documents to be tracked between the F3 review and S1 (docs/decisions/F3.md:172)."
+    },
+    "docs/decisions/I1a.md#fbbba420e4d7": {
+      "by": "maintainer-elsewhere",
+      "evidence": "The design that replaces D-P12-05 was chosen with the maintainer in D-I1a-05 (docs/decisions/I1a.md:33-34)."
+    },
+    "docs/decisions/P1.md#a849e4aca943": {
+      "by": "not-a-reversal",
+      "evidence": "D-S1-15 left containment to P1 and P2, and this entry takes it up (docs/decisions/P1.md:50)."
+    },
+    "docs/decisions/P2.md#d1f73830411b": {
+      "by": "session",
+      "evidence": "D-P2-14 fixes an external review finding (docs/decisions/P2.md:110-132)."
+    },
+    "docs/decisions/P2.md#f65f593d44b4": {
+      "by": "session",
+      "evidence": "The later unit P10 built the proxy and reversed the refusal, with no maintainer word recorded (docs/decisions/P2.md:56)."
+    },
+    "docs/decisions/P3.md#5238728a68a2": {
+      "by": "not-a-reversal",
+      "evidence": "A hypothetical inside a Reverse line (docs/decisions/P3.md:268-270)."
+    },
+    "docs/decisions/P8.md#8b9206821f76": {
+      "by": "session",
+      "evidence": "The same reversal (2db255c), credited to a check against the provider (docs/decisions/P8.md:9)."
+    },
+    "docs/decisions/P8.md#1016953fbff1": {
+      "by": "session",
+      "evidence": "The third choice was checked against the provider and reversed before code, with no maintainer word recorded (docs/decisions/P8.md:9)."
+    },
+    "docs/decisions/R2.md#465f4a18cbb0": {
+      "by": "not-a-reversal",
+      "evidence": "It says D-R1-24's claim still holds and nothing changed (docs/decisions/R2.md:72)."
+    },
+    "docs/decisions/R8.md#c9d36d13f816": {
+      "by": "maintainer-elsewhere",
+      "evidence": "Part of the R8 amendment the maintainer confirmed before code on 2026-11-05 (docs/decisions/R8.md:8-9)."
+    },
+    "docs/decisions/R20.md#46795ed6dfda": {
+      "by": "maintainer-at-gate",
+      "evidence": "The maintainer confirmed option A on 2026-10-23 after the paid run on #61 (docs/decisions/R20.md:145-148)."
+    },
+    "docs/decisions/R20.md#cb3b49cf5cad": {
+      "by": "maintainer-at-gate",
+      "evidence": "D-R20-14, found by the paid run on the pull request, was confirmed by the maintainer (option A) on 2026-10-23, the merge day (docs/decisions/R20.md:148)."
+    },
+    "docs/decisions/R34.md#838b7b91bd49": {
+      "by": "not-a-reversal",
+      "evidence": "'Replaced' is about dependency trees (docs/decisions/R34.md:29)."
+    },
+    "docs/decisions/R36b.md#b40034c5efd9": {
+      "by": "maintainer-elsewhere",
+      "evidence": "The maintainer chose at a stop on 2026-11-17, before the review (docs/decisions/R36b.md:200)."
+    },
+    "docs/decisions/R36b.md#f9c9ec685d02": {
+      "by": "maintainer-elsewhere",
+      "evidence": "The maintainer's 2026-11-17 choice supersedes D-R36b-04's first bullet (docs/decisions/R36b.md:200-204)."
+    },
+    "docs/decisions/R41.md#116836a97bfc": {
+      "by": "session",
+      "evidence": "A change the external review prompted (docs/decisions/R41.md:443)."
+    },
+    "docs/decisions/R41.md#57116766b715": {
+      "by": "session",
+      "evidence": "D-R41-04 reversed it on review finding gemini-5 (docs/decisions/R41.md:367)."
+    },
+    "docs/decisions/R42.md#2dbb8bcaaffa": {
+      "by": "session",
+      "evidence": "The session superseded its own entries after the maintainer ran a probe, which gave facts, not a reversal (docs/decisions/R42.md:243-293)."
+    },
+    "docs/decisions/R44b.md#8a9a510f8e77": {
+      "by": "maintainer-elsewhere",
+      "evidence": "The maintainer took both recommended answers on 2026-12-06 before the build, and this entry reverses the earlier position (docs/decisions/R44b.md:231)."
+    },
+    "docs/decisions/R58.md#b9bc932799ab": {
+      "by": "maintainer-at-gate",
+      "evidence": "A-R58-02, confirmed by the maintainer on 2026-11-26 after the triage and before the merge (docs/decisions/R58.md:191-193)."
+    },
+    "docs/decisions/R60.md#e9a9edf0f442": {
+      "by": "session",
+      "evidence": "Reversed on review finding codex-4 (docs/decisions/R60.md:365)."
+    },
+    "docs/decisions/R67.md#ee82da9ddea4": {
+      "by": "not-a-reversal",
+      "evidence": "A rejected option that would have reversed D-R34-04 (docs/decisions/R67.md:87-90)."
+    },
+    "docs/decisions/R90.md#e516c29d3ad9": {
+      "by": "session",
+      "evidence": "A review fix for gemini-6 (docs/decisions/R90.md:188-190)."
+    },
+    "docs/decisions/R94.md#11881740f983": {
+      "by": "session",
+      "evidence": "One of the review fixes in D-R94-06 (docs/decisions/R94.md:225)."
+    },
+    "docs/decisions/R104.md#5cea318ea1ba": {
+      "by": "session",
+      "evidence": "A review fix at triage (docs/decisions/R104.md:167-172)."
+    },
+    "docs/decisions/R113.md#03186b9129b8": {
+      "by": "session",
+      "evidence": "The review showed the choice was a denylist, and triage changed it (docs/decisions/R113.md:121-122)."
+    },
+    "docs/decisions/R116.md#c61a868db320": {
+      "by": "session",
+      "evidence": "Superseded at triage on both families' finding (docs/decisions/R116.md:149-151)."
+    },
+    "docs/decisions/S1.md#23e284e689a8": {
+      "by": "session",
+      "evidence": "A-S1-02 answers external review finding 2 and records no maintainer choice (docs/decisions/S1.md:146)."
+    },
+    "docs/reviews/2026-11-28-R65-startup-keys-triage.md#a386c3c1a493": {
+      "by": "session",
+      "evidence": "A triage fix (docs/reviews/2026-11-28-R65-startup-keys-triage.md:62-66)."
+    },
+    "docs/reviews/2026-12-13-R113-match-allowlist-refused-triage.md#86bba5a342db": {
+      "by": "session",
+      "evidence": "Triage took the stronger option after finding gemini-2 (docs/reviews/2026-12-13-R113-match-allowlist-refused-triage.md:74-75)."
+    },
+    "docs/reviews/2026-12-17-R116-station-flow-triage.md#3983db5b6428": {
+      "by": "session",
+      "evidence": "Triage reversed it on codex-6 and gemini-9 (docs/reviews/2026-12-17-R116-station-flow-triage.md:117-118)."
+    }
+  },
   "escapeChecks": {}
 }

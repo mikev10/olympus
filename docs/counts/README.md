@@ -107,6 +107,12 @@ earlier pick. Changing the salt or a rate draws every sample again.
 - **Runs of `v2`.** A merge that the next merge superseded is often
   `unfinished`, because CI cancels the older run. So a defect that CI would
   have caught there may not show as `failed`.
+- **A finding that holds is not always a triage that was wrong.** The reader
+  judges whether the claim is true of the merged code. Triage also rejects a
+  true claim when it is a documented limit, a deliberate choice, or out of
+  the unit's scope, and several re-reads say so in their reason. So the
+  figure is an upper bound on rejections that were mistakes. Reading each
+  reason beside the triage's is what would separate them.
 - **Re-reads are one family's.** The readers are fresh Claude sessions, the
   family the triage was written in. They run on the maintainer's
   subscription, so no re-read was billed. What a second family would add is

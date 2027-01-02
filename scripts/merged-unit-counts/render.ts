@@ -75,11 +75,11 @@ export function render(result: Result): string {
     `| Triage records read | ${String(rj.files)}; rows ${String(rj.rows)}; rows or records not read ${String(rj.unread.length)} |`,
     `| Findings rejected | ${String(rj.findings.length)} (${String(whole)} whole, ${String(rj.findings.length - whole)} in part) |`,
     `| Rejected findings in the sample (one in ${String(1 / RATES.rejected)}) | ${String(rj.sample.length)}; read again ${String(rj.rereads.length)} |`,
-    `| Rejected findings that hold when read again | ${rate(holding, rj.rereads.length)} |`,
+    `| Rejected findings that hold when read again | ${rate(holding, rj.rereads.length)}: holds ${String(rj.rereads.filter((r) => r.holds === 'holds').length)}, holds in part ${String(rj.rereads.filter((r) => r.holds === 'holds-in-part').length)} |`,
     `| Comments starting \`Overnight\` | ${String(c.rows.length)}; classed ${String(c.judged)}; not classed ${String(c.unjudged.length)} |`,
     `| Stops that asked, with a recommendation | ${String(c.questions)}: answered as recommended ${String(c.asRecommended)}, otherwise ${String(c.otherwise)}, no answer in the record ${String(c.noAnswer)} |`,
     `| Decision entries | ${String(d.entries)} in ${String(d.units)} records; ${String(d.entriesAfterCutoff)} in units merged after ${day(result.cutoff)}, when units began deciding without asking |`,
-    `| Lines naming an entry as reversed or superseded | ${String(rv.candidates.length)}; classed ${String(rv.candidates.length - rv.unjudged.length)}: the maintainer at the merge gate ${String(rv.atGate)}, the maintainer elsewhere ${String(rv.elsewhere)}, a session ${String(rv.bySession)}, not a reversal ${String(rv.notReversals)} |`,
+    `| Lines naming an entry as reversed or superseded | ${String(rv.candidates.length)}; classed ${String(rv.candidates.length - rv.unjudged.length)}: the maintainer at the merge gate ${String(rv.atGate)} (${String(rv.atGateAfterCutoff)} in units merged after ${day(result.cutoff)}), the maintainer elsewhere ${String(rv.elsewhere)}, a session ${String(rv.bySession)}, not a reversal ${String(rv.notReversals)} |`,
     '',
   );
 
