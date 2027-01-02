@@ -156,7 +156,9 @@ these holds:
   framework and has no test left, is refused as `stack-moved`, naming the
   field and what the earlier base gave, since the carried run requirements
   still describe the earlier repository. Where neither base gives a fact,
-  the earlier run's drafter wrote it and nothing has moved;
+  the earlier run's drafter wrote it, and it is carried as written: nothing
+  Olympus can read has moved, and nothing holds that value to the new
+  repository;
 - for an earlier run drafted before Olympus recorded what its base gave,
   the new base gives all three facts. Otherwise the run is refused as
   `stack-unrecorded`: the earlier record cannot say whether the repository
