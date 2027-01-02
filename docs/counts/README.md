@@ -50,7 +50,8 @@ ties to no unit is listed for a person to attribute. An issue that names two
 units is an escape of each, and the figure gives how many issues that is.
 Each escape shows what closed it, in
 this order of preference: the commit or pull request GitHub's closed event
-names; else what the last comment names when a session closed it by hand
+names; else what the newest of its last five comments to name one names,
+when a session closed it by hand
 ("Delivered by R44a", `reviewed/R89`, a `#` number); else "closed, naming no
 fix". The runs of `v2` on the squash commit are GitHub Actions runs of the
 push to `v2`. Any failed, timed-out or start-up-failed run makes the class

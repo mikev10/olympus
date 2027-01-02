@@ -11,7 +11,7 @@ import { count } from '../count.ts';
 import { render } from '../render.ts';
 import type { Inputs, IssueRecord } from '../records.ts';
 import { emptyJudgments, parseJudgments } from '../judgments.ts';
-import { startsOvernight } from '../collect.ts';
+import { issueFromNode, runFromLine, startsOvernight } from '../collect.ts';
 
 test('a pick never moves when records are added, and the rate holds', () => {
   const keys = Array.from({ length: 4000 }, (_, i) => `k${String(i)}`);
@@ -377,4 +377,19 @@ test('a revert by GitHub\'s button or a short commit is found, "after" is a posi
   ];
   expect(revertsOf(A, log)).toEqual(['2'.repeat(40), '1'.repeat(40)]);
   expect(unplacedReverts([A], log)).toEqual(['3'.repeat(40)]);
+});
+
+test('what GitHub returns is checked, and a closing comment is found under a later one (gemini-14)', () => {
+  const node = {
+    number: 5, title: 't', body: 'b', createdAt: '2026-12-01T00:00:00Z', state: 'CLOSED',
+    labels: { nodes: [{ name: 'bug' }] },
+    comments: { nodes: [{ body: 'Delivered by R44a.' }, { body: 'Thanks!' }] },
+    timelineItems: { nodes: [{ closer: null }] },
+  };
+  expect(issueFromNode(node).closer).toEqual({ kind: 'named', by: 'R44a' });
+  expect(issueFromNode({ ...node, timelineItems: { nodes: [{ closer: { __typename: 'PullRequest', number: 9, mergeCommit: null } }] } }).closer).toEqual({ kind: 'pull', number: 9, mergeCommit: null });
+  expect(() => issueFromNode({ ...node, title: null })).toThrow(/issue #5\.title is not a string/);
+  expect(() => issueFromNode({ ...node, labels: null })).toThrow(/labels is not an object/);
+  expect(runFromLine('{"name":"CI","conclusion":null}')).toEqual({ name: 'CI', conclusion: null });
+  expect(() => runFromLine('{"name":"CI"}')).toThrow(/conclusion/);
 });

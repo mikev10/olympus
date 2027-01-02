@@ -82,7 +82,7 @@ const ISSUES = `query($owner: String!, $name: String!, $endCursor: String) {
       nodes {
         number title body createdAt state
         labels(first: 20) { nodes { name } }
-        comments(last: 1) { nodes { body } }
+        comments(last: 5) { nodes { body } }
         timelineItems(itemTypes: [CLOSED_EVENT], last: 1) {
           nodes { ... on ClosedEvent { closer { __typename ... on Commit { oid } ... on PullRequest { number mergeCommit { oid } } } } }
         }
@@ -91,27 +91,61 @@ const ISSUES = `query($owner: String!, $name: String!, $endCursor: String) {
   }
 }`;
 
-interface IssueNode {
-  number: number; title: string; body: string; createdAt: string; state: 'OPEN' | 'CLOSED';
-  labels: { nodes: Array<{ name: string }> };
-  comments: { nodes: Array<{ body: string }> };
-  timelineItems: { nodes: Array<{ closer?: { __typename: string; oid?: string; number?: number; mergeCommit?: { oid: string } | null } | null }> };
+
+// What `gh` returns is checked before it is used, so a shape GitHub changes
+// fails loudly here and not as a wrong count later (gemini-14).
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+function field<T>(v: unknown, path: string, key: string, check: (x: unknown) => x is T, what: string): T {
+  if (!isObj(v)) throw new Error(`github: ${path} is not an object`);
+  const x = v[key];
+  if (!check(x)) throw new Error(`github: ${path}.${key} is not ${what}`);
+  return x;
+}
+const isStr = (x: unknown): x is string => typeof x === 'string';
+const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x);
+const isArr = (x: unknown): x is unknown[] => Array.isArray(x);
+const isStrOrNull = (x: unknown): x is string | null => x === null || typeof x === 'string';
+const nodes = (v: unknown, path: string, key: string): unknown[] => field(field(v, path, key, isObj, 'an object'), `${path}.${key}`, 'nodes', isArr, 'a list');
+
+/** One issue from the GraphQL query. The last five comments are read, newest first, for one that names what closed it. */
+export function issueFromNode(node: unknown): IssueRecord {
+  const number = field(node, 'issue', 'number', isNum, 'a whole number');
+  const at = `issue #${String(number)}`;
+  const state = field(node, at, 'state', (x): x is 'OPEN' | 'CLOSED' => x === 'OPEN' || x === 'CLOSED', 'OPEN or CLOSED');
+  const event = nodes(node, at, 'timelineItems')[0];
+  const c = isObj(event) && isObj(event.closer) ? event.closer : null;
+  let closer: Closer | null = null;
+  if (c !== null && c.__typename === 'Commit') closer = { kind: 'commit', oid: field(c, `${at} closer`, 'oid', isStr, 'a string') };
+  if (c !== null && c.__typename === 'PullRequest') {
+    const merge = c.mergeCommit;
+    closer = { kind: 'pull', number: field(c, `${at} closer`, 'number', isNum, 'a whole number'), mergeCommit: isObj(merge) ? field(merge, `${at} closer.mergeCommit`, 'oid', isStr, 'a string') : null };
+  }
+  if (state === 'CLOSED' && closer === null) {
+    const bodies = nodes(node, at, 'comments').map((n, i) => field(n, `${at} comment ${String(i)}`, 'body', isStr, 'a string')).reverse();
+    const named = bodies.map(closingNamed).find((x) => x !== null);
+    if (named !== undefined) closer = { kind: 'named', by: named };
+  }
+  return {
+    number,
+    title: field(node, at, 'title', isStr, 'a string'),
+    body: field(node, at, 'body', isStr, 'a string'),
+    createdAt: field(node, at, 'createdAt', isStr, 'a string'),
+    state,
+    labels: nodes(node, at, 'labels').map((n, i) => field(n, `${at} label ${String(i)}`, 'name', isStr, 'a string')),
+    closer,
+  };
+}
+
+export function runFromLine(line: string): RunRecord {
+  const v: unknown = JSON.parse(line);
+  return { name: field(v, 'run', 'name', isStr, 'a string'), conclusion: field(v, 'run', 'conclusion', isStrOrNull, 'a string or null') };
 }
 
 function issues(repo: string): IssueRecord[] {
   const [owner = '', name = ''] = repo.split('/');
   const text = run('gh', ['api', 'graphql', '--paginate', '-f', `query=${ISSUES}`, '-F', `owner=${owner}`, '-F', `name=${name}`, '--jq', '.data.repository.issues.nodes[]']);
-  return text.split('\n').filter((l) => l !== '').map((l) => {
-    const node = JSON.parse(l) as IssueNode;
-    const c = node.timelineItems.nodes[0]?.closer ?? null;
-    let closer: Closer | null = null;
-    if (c?.__typename === 'Commit' && c.oid !== undefined) closer = { kind: 'commit', oid: c.oid };
-    if (c?.__typename === 'PullRequest' && c.number !== undefined) closer = { kind: 'pull', number: c.number, mergeCommit: c.mergeCommit?.oid ?? null };
-    const last = node.comments.nodes[0]?.body;
-    const named = node.state === 'CLOSED' && closer === null && last !== undefined ? closingNamed(last) : null;
-    if (named !== null) closer = { kind: 'named', by: named };
-    return { number: node.number, title: node.title, body: node.body, createdAt: node.createdAt, state: node.state, labels: node.labels.nodes.map((n) => n.name), closer };
-  });
+  return text.split('\n').filter((l) => l !== '').map((l) => issueFromNode(JSON.parse(l)));
 }
 
 function blames(ref: string, list: readonly IssueRecord[]): BlamedLine[] {
@@ -139,7 +173,7 @@ function runs(repo: string, commits: readonly string[]): Map<string, RunRecord[]
   const out = new Map<string, RunRecord[]>();
   for (const sha of commits) {
     const text = run('gh', ['api', '--paginate', `repos/${repo}/actions/runs?head_sha=${sha}&event=push&per_page=100`, '--jq', `.workflow_runs[] | select(.head_branch == ${JSON.stringify(BRANCH)}) | {name, conclusion}`]);
-    out.set(sha, text.split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as RunRecord));
+    out.set(sha, text.split('\n').filter((l) => l !== '').map(runFromLine));
   }
   return out;
 }
@@ -159,7 +193,10 @@ function comments(repo: string): CommentRecord[] {
   const jq = `.[] | select(.body | test(${JSON.stringify(COMMENT_FETCH)}; "i")) | {id, issue: (.issue_url | split("/") | last | tonumber), createdAt: .created_at, body}`;
   return run('gh', ['api', '--paginate', `repos/${repo}/issues/comments?per_page=100`, '--jq', jq])
     .split('\n').filter((l) => l !== '')
-    .map((l) => JSON.parse(l) as { id: number; issue: number; createdAt: string; body: string })
+    .map((l): { id: number; issue: number; createdAt: string; body: string } => {
+      const v: unknown = JSON.parse(l);
+      return { id: field(v, 'comment', 'id', isNum, 'a whole number'), issue: field(v, 'comment', 'issue', isNum, 'a whole number'), createdAt: field(v, 'comment', 'createdAt', isStr, 'a string'), body: field(v, 'comment', 'body', isStr, 'a string') };
+    })
     .filter((c) => startsOvernight(c.body))
     .map((c) => ({ id: c.id, issue: c.issue, createdAt: c.createdAt, firstLine: c.body.trimStart().split(/\r?\n/)[0] ?? '' }));
 }
