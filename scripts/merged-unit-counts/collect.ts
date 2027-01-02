@@ -1,0 +1,166 @@
+/**
+ * Reads the records from git and GitHub. Every file is read from the git
+ * objects at one commit, so the counts say which `v2` they are of; GitHub's
+ * issues, runs and comments are read as they stand when the script runs.
+ * The judgments file is the one input read from the working tree, because a
+ * person edits it.
+ */
+import { spawnSync } from 'node:child_process';
+import { reversalCandidates, decisionEntries, type ReversalCandidate } from './asked.ts';
+import { lineCites, statusIds, TYPE_LABELS } from './escapes.ts';
+import { parseJudgments } from './judgments.ts';
+import type { BlamedLine, Closer, CommentRecord, CommitRecord, DecisionFile, Inputs, IssueRecord, MergedUnit, RunRecord } from './records.ts';
+import { readTriage, type TriageTable } from './triage-table.ts';
+
+/** The overnight lanes' comments start with this (D-R124-01, choice 2). */
+export const COMMENT_PREFIX = 'Overnight';
+/** D-TOOLING-09 (`100ba95c`): from this day a unit records its choices and goes on without asking. */
+export const CUTOFF = '2026-10-26T00:00:00Z';
+
+function run(command: string, args: readonly string[], allowFail = false): string {
+  const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  if (result.error !== undefined) throw new Error(`${command} ${args[0] ?? ''}: ${result.error.message}`);
+  if (result.status !== 0) {
+    if (allowFail) return '';
+    throw new Error(`${command} ${args.join(' ')} exited ${String(result.status)}: ${result.stderr.trim()}`);
+  }
+  return result.stdout;
+}
+
+const git = (...args: string[]): string => run('git', args);
+
+export function repoName(): string {
+  return run('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim();
+}
+
+function mergedUnits(ref: string): MergedUnit[] {
+  const listed = statusIds(git('show', `${ref}:docs/plan/STATUS.md`));
+  const reachable = new Set(git('rev-list', ref).split('\n').filter((l) => l !== ''));
+  const out: MergedUnit[] = [];
+  for (const line of git('for-each-ref', '--format=%(refname:strip=2)%00%(*objectname)%00%(objectname)', 'refs/tags/reviewed').split('\n')) {
+    if (line === '') continue;
+    const [name = '', peeled = '', object = ''] = line.split('\0');
+    const commit = peeled !== '' ? peeled : object;
+    if (!reachable.has(commit) || !listed.has(name.replace(/^reviewed\//, ''))) continue;
+    const [date = '', subject = ''] = git('log', '-1', '--format=%cI%x00%s', commit).trim().split('\0');
+    out.push({ id: name.replace(/^reviewed\//, ''), commit, mergedAt: new Date(date).toISOString(), subject });
+  }
+  return out;
+}
+
+function files(ref: string, dir: string, pattern: RegExp): Array<{ path: string; text: string }> {
+  return git('ls-tree', '--name-only', `${ref}:${dir}`)
+    .split('\n')
+    .filter((name) => pattern.test(name))
+    .sort()
+    .map((name) => ({ path: name, text: git('show', `${ref}:${dir}/${name}`) }));
+}
+
+const ISSUES = `query($owner: String!, $name: String!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    issues(first: 50, after: $endCursor, orderBy: {field: CREATED_AT, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number title body createdAt state
+        labels(first: 20) { nodes { name } }
+        timelineItems(itemTypes: [CLOSED_EVENT], last: 1) {
+          nodes { ... on ClosedEvent { closer { __typename ... on Commit { oid } ... on PullRequest { number mergeCommit { oid } } } } }
+        }
+      }
+    }
+  }
+}`;
+
+interface IssueNode {
+  number: number; title: string; body: string; createdAt: string; state: 'OPEN' | 'CLOSED';
+  labels: { nodes: Array<{ name: string }> };
+  timelineItems: { nodes: Array<{ closer?: { __typename: string; oid?: string; number?: number; mergeCommit?: { oid: string } | null } | null }> };
+}
+
+function issues(repo: string): IssueRecord[] {
+  const [owner = '', name = ''] = repo.split('/');
+  const text = run('gh', ['api', 'graphql', '--paginate', '-f', `query=${ISSUES}`, '-F', `owner=${owner}`, '-F', `name=${name}`, '--jq', '.data.repository.issues.nodes[]']);
+  return text.split('\n').filter((l) => l !== '').map((l) => {
+    const node = JSON.parse(l) as IssueNode;
+    const c = node.timelineItems.nodes[0]?.closer ?? null;
+    let closer: Closer | null = null;
+    if (c?.__typename === 'Commit' && c.oid !== undefined) closer = { kind: 'commit', oid: c.oid };
+    if (c?.__typename === 'PullRequest' && c.number !== undefined) closer = { kind: 'pull', number: c.number, mergeCommit: c.mergeCommit?.oid ?? null };
+    return { number: node.number, title: node.title, body: node.body, createdAt: node.createdAt, state: node.state, labels: node.labels.nodes.map((n) => n.name), closer };
+  });
+}
+
+function blames(ref: string, list: readonly IssueRecord[]): BlamedLine[] {
+  const out: BlamedLine[] = [];
+  for (const issue of list) {
+    // Only an issue the escape rule could count or list is worth a blame.
+    const typed = issue.labels.some((l) => (TYPE_LABELS as readonly string[]).includes(l));
+    if (typed && !issue.labels.includes('bug')) continue;
+    for (const cite of lineCites(`${issue.title}\n${issue.body}`)) {
+      const at = cite.at ?? run('git', ['rev-list', '-1', '--first-parent', `--before=${issue.createdAt}`, ref]).trim();
+      if (at === '') continue;
+      const porcelain = run('git', ['blame', '--porcelain', '-L', `${String(cite.line)},${String(cite.line)}`, at, '--', cite.path], true);
+      const sha = /^([0-9a-f]{40}) /.exec(porcelain)?.[1] ?? null;
+      out.push({ issue: issue.number, path: cite.path, line: cite.line, at, blamedTo: sha });
+    }
+  }
+  return out;
+}
+
+function runs(repo: string, commits: readonly string[]): Map<string, RunRecord[]> {
+  const out = new Map<string, RunRecord[]>();
+  for (const sha of commits) {
+    const text = run('gh', ['api', `repos/${repo}/actions/runs?head_sha=${sha}&event=push&per_page=100`, '--jq', '.workflow_runs[] | select(.head_branch == "v2") | {name, conclusion}']);
+    out.set(sha, text.split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as RunRecord));
+  }
+  return out;
+}
+
+function commits(ref: string): CommitRecord[] {
+  return git('log', '--first-parent', '--format=%H%x00%cI%x00%s%x00%b%x1e', ref)
+    .split('\x1e')
+    .map((r) => r.replace(/^\n/, ''))
+    .filter((r) => r !== '')
+    .map((r) => {
+      const [commit = '', date = '', subject = '', body = ''] = r.split('\0');
+      return { commit, date: new Date(date).toISOString(), subject, body };
+    });
+}
+
+function comments(repo: string): CommentRecord[] {
+  const jq = `.[] | select(.body | startswith("${COMMENT_PREFIX}")) | {id, issue: (.issue_url | split("/") | last | tonumber), createdAt: .created_at, firstLine: (.body | split("\\n") | .[0])}`;
+  return run('gh', ['api', '--paginate', `repos/${repo}/issues/comments?per_page=100`, '--jq', jq])
+    .split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as CommentRecord);
+}
+
+export function collect(ref: string, repo: string, judgmentsText: string): Inputs {
+  const head = git('rev-parse', `${ref}^{commit}`).trim();
+  const units = mergedUnits(head);
+  const ids = new Set(units.map((u) => u.id));
+  const issueList = issues(repo);
+  const reviews = files(head, 'docs/reviews', /-triage\.md$/);
+  const decisionFiles = files(head, 'docs/decisions', /\.md$/);
+  const triage: TriageTable[] = reviews.map((f) => readTriage(f.path, f.text));
+  const decisions: DecisionFile[] = decisionFiles
+    .map((f) => ({ file: f.path, unit: f.path.replace(/\.md$/, ''), text: f.text }))
+    .filter((f) => ids.has(f.unit))
+    .map((f) => ({ file: f.file, unit: f.unit, entries: decisionEntries(f.unit, f.text) }));
+  const reversals: ReversalCandidate[] = [
+    ...decisionFiles.flatMap((f) => reversalCandidates(`docs/decisions/${f.path}`, f.text)),
+    ...reviews.flatMap((f) => reversalCandidates(`docs/reviews/${f.path}`, f.text)),
+  ];
+  return {
+    head,
+    cutoff: CUTOFF,
+    units,
+    issues: issueList,
+    blames: blames(head, issueList),
+    runs: runs(repo, units.map((u) => u.commit)),
+    commits: commits(head),
+    triage,
+    comments: comments(repo),
+    decisions,
+    reversals,
+    judgments: parseJudgments(judgmentsText),
+  };
+}

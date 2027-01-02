@@ -1,0 +1,182 @@
+/**
+ * The three counts of R124, as a function of the records. Nothing here reads
+ * git, GitHub or the disk, so a rerun on the same records gives the same
+ * result, and a rerun on a later `v2` changes only what the later records add.
+ */
+import { escapesOf, revertsOf, runClass, type Escape, type RunClass } from './escapes.ts';
+import type { CommentClass, EscapeCheck, Reread, ReversalClass } from './judgments.ts';
+import type { Inputs } from './records.ts';
+import { picked, RATES, SALT } from './sample.ts';
+
+export interface UnitRow {
+  readonly id: string;
+  readonly commit: string;
+  readonly mergedAt: string;
+  readonly escapes: readonly Escape[];
+  readonly notClassed: readonly number[];
+  readonly run: RunClass;
+  readonly reverts: readonly string[];
+}
+
+export interface RejectedFinding {
+  readonly key: string;
+  readonly file: string;
+  readonly unit: string | null;
+  readonly line: number;
+  readonly finding: string;
+  readonly whole: boolean;
+}
+
+export interface CommentRow {
+  readonly id: number;
+  readonly issue: number;
+  readonly createdAt: string;
+  readonly firstLine: string;
+  readonly judged: CommentClass | null;
+}
+
+export interface Result {
+  readonly head: string;
+  readonly cutoff: string;
+  readonly units: readonly UnitRow[];
+  /** Escape attributions in the person's sample, keyed `<unit>#<issue>`. */
+  readonly escapeSample: readonly string[];
+  readonly escapeChecks: ReadonlyArray<{ readonly key: string; readonly check: EscapeCheck | null }>;
+  readonly rejected: {
+    readonly files: number;
+    readonly unread: ReadonlyArray<{ readonly file: string; readonly line: number; readonly reason: string }>;
+    readonly rows: number;
+    readonly findings: readonly RejectedFinding[];
+    readonly sample: readonly string[];
+    readonly rereads: ReadonlyArray<{ readonly key: string } & Reread>;
+    /** Read again, but not in the sample, so in no figure. */
+    readonly offSample: readonly string[];
+  };
+  readonly asked: {
+    readonly comments: {
+      readonly rows: readonly CommentRow[];
+      readonly judged: number;
+      readonly unjudged: readonly number[];
+      readonly questions: number;
+      readonly asRecommended: number;
+      readonly otherwise: number;
+      readonly noAnswer: number;
+    };
+    readonly decisions: {
+      readonly units: number;
+      readonly entries: number;
+      /** Entries in the records of units merged after the cutoff. */
+      readonly entriesAfterCutoff: number;
+    };
+    readonly reversals: {
+      readonly candidates: ReadonlyArray<{ readonly key: string; readonly file: string; readonly line: number; readonly text: string; readonly judged: ReversalClass | null }>;
+      readonly unjudged: readonly string[];
+      readonly atGate: number;
+      readonly elsewhere: number;
+      readonly bySession: number;
+      readonly notReversals: number;
+    };
+  };
+  /** A judgment whose key names no record the script read. */
+  readonly orphans: readonly string[];
+}
+
+const ms = (iso: string): number => Date.parse(iso);
+
+export function count(inputs: Inputs): Result {
+  const units = [...inputs.units].sort((a, b) => ms(a.mergedAt) - ms(b.mergedAt) || a.id.localeCompare(b.id));
+  const escapes = escapesOf(units, inputs.issues, inputs.blames);
+  const rows: UnitRow[] = units.map((unit) => {
+    const found = escapes.get(unit.id) ?? { escapes: [], notClassed: [] };
+    return {
+      id: unit.id,
+      commit: unit.commit,
+      mergedAt: unit.mergedAt,
+      escapes: found.escapes,
+      notClassed: found.notClassed,
+      run: runClass(inputs.runs.get(unit.commit) ?? []),
+      reverts: revertsOf(unit, inputs.commits),
+    };
+  });
+  const escapeKeys = rows.flatMap((row) => row.escapes.map((e) => `${row.id}#${String(e.issue)}`));
+  const escapeSample = escapeKeys.filter((key) => picked(SALT, `escape:${key}`, RATES.escapes));
+
+  const unread: Array<{ file: string; line: number; reason: string }> = [];
+  const findings: RejectedFinding[] = [];
+  let rowCount = 0;
+  const seen = new Set<string>();
+  for (const table of [...inputs.triage].sort((a, b) => a.file.localeCompare(b.file))) {
+    for (const u of table.unread) unread.push({ file: table.file, ...u });
+    rowCount += table.rows.length;
+    for (const row of table.rows) {
+      if (row.outcome === 'other') continue;
+      const key = `${table.file}#${row.finding}`;
+      if (seen.has(key)) {
+        unread.push({ file: table.file, line: row.line, reason: `finding ${row.finding} is a second row of the same name` });
+        continue;
+      }
+      seen.add(key);
+      findings.push({ key, file: table.file, unit: table.unit, line: row.line, finding: row.finding, whole: row.outcome === 'rejected' });
+    }
+  }
+  const sample = findings.map((f) => f.key).filter((key) => picked(SALT, `rejected:${key}`, RATES.rejected));
+  const inSample = new Set(sample);
+  const rereads = Object.entries(inputs.judgments.rereads)
+    .filter(([key]) => inSample.has(key))
+    .map(([key, r]) => ({ key, ...r }))
+    .sort((a, b) => a.key.localeCompare(b.key));
+  const offSample = Object.keys(inputs.judgments.rereads).filter((key) => seen.has(key) && !inSample.has(key)).sort();
+
+  const commentRows: CommentRow[] = [...inputs.comments]
+    .sort((a, b) => ms(a.createdAt) - ms(b.createdAt) || a.id - b.id)
+    .map((c) => ({ ...c, judged: inputs.judgments.comments[String(c.id)] ?? null }));
+  const judgedComments = commentRows.filter((c) => c.judged !== null);
+  const questions = judgedComments.filter((c) => c.judged?.kind === 'question');
+
+  const mergedAfter = new Set(units.filter((u) => ms(u.mergedAt) > ms(inputs.cutoff)).map((u) => u.id));
+  const reversalRows = inputs.reversals.map((c) => ({ ...c, judged: inputs.judgments.reversals[c.key] ?? null }));
+  const by = (cls: ReversalClass['by']): number => reversalRows.filter((r) => r.judged?.by === cls).length;
+
+  const known = {
+    rereads: seen,
+    comments: new Set(inputs.comments.map((c) => String(c.id))),
+    reversals: new Set(inputs.reversals.map((c) => c.key)),
+    escapeChecks: new Set(escapeSample),
+  };
+  const orphans = (Object.keys(known) as Array<keyof typeof known>).flatMap((name) =>
+    Object.keys(inputs.judgments[name]).filter((key) => !known[name].has(key)).sort().map((key) => `${name}: ${key}`));
+
+  return {
+    head: inputs.head,
+    cutoff: inputs.cutoff,
+    units: rows,
+    escapeSample,
+    escapeChecks: escapeSample.map((key) => ({ key, check: inputs.judgments.escapeChecks[key] ?? null })),
+    rejected: { files: inputs.triage.length, unread, rows: rowCount, findings, sample, rereads, offSample },
+    asked: {
+      comments: {
+        rows: commentRows,
+        judged: judgedComments.length,
+        unjudged: commentRows.filter((c) => c.judged === null).map((c) => c.id),
+        questions: questions.length,
+        asRecommended: questions.filter((c) => c.judged?.outcome === 'as-recommended').length,
+        otherwise: questions.filter((c) => c.judged?.outcome === 'otherwise').length,
+        noAnswer: questions.filter((c) => c.judged?.outcome === 'no-answer-recorded').length,
+      },
+      decisions: {
+        units: inputs.decisions.length,
+        entries: inputs.decisions.reduce((n, d) => n + d.entries, 0),
+        entriesAfterCutoff: inputs.decisions.filter((d) => mergedAfter.has(d.unit)).reduce((n, d) => n + d.entries, 0),
+      },
+      reversals: {
+        candidates: reversalRows,
+        unjudged: reversalRows.filter((r) => r.judged === null).map((r) => r.key),
+        atGate: by('maintainer-at-gate'),
+        elsewhere: by('maintainer-elsewhere'),
+        bySession: by('session'),
+        notReversals: by('not-a-reversal'),
+      },
+    },
+    orphans,
+  };
+}

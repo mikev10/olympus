@@ -1,0 +1,114 @@
+/**
+ * What a merged unit let through (R124, the first count). An escape is an
+ * issue labelled `bug`, opened after the unit's squash commit, that names the
+ * unit or cites a line `git blame` gives to that commit (D-R124-01, choice 1).
+ * An issue with no type label cannot be classed by the rule, so it is listed
+ * and in no count.
+ */
+import type { BlamedLine, Closer, CommitRecord, IssueRecord, MergedUnit, RunRecord } from './records.ts';
+
+/** The type labels of "Issues: what stays open", rule 1. */
+export const TYPE_LABELS = ['bug', 'enhancement', 'documentation', 'question'] as const;
+
+export interface Escape {
+  readonly issue: number;
+  /** `names` when the issue names the unit, `line` when only a cited line ties them. */
+  readonly by: 'names' | 'line';
+  readonly open: boolean;
+  readonly closer: Closer | null;
+}
+
+export interface UnitEscapes {
+  readonly escapes: readonly Escape[];
+  /** Issues opened after the merge that name the unit and carry no type label. */
+  readonly notClassed: readonly number[];
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** True when `text` names `id` and not a longer id that starts with it (R5 and not R5a or R50). */
+export function namesUnit(text: string, id: string): boolean {
+  return new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(id)}(?![A-Za-z0-9])`).test(text);
+}
+
+export interface LineCite {
+  readonly path: string;
+  readonly line: number;
+  /** The commit a link names; null for a bare `path:line`, which is read at the `v2` of the issue's opening. */
+  readonly at: string | null;
+}
+
+const LINK = /\/blob\/([0-9a-f]{40})\/([A-Za-z0-9_./-]+)#L(\d+)/g;
+// A path with at least one directory, so a bare file name (which could be anywhere) is not read as one.
+const BARE = /(?<![A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+):(\d+)/g;
+
+export function lineCites(text: string): LineCite[] {
+  const out: LineCite[] = [];
+  const withoutLinks = text.replace(LINK, (_match, at: string, path: string, line: string) => {
+    out.push({ path, line: Number(line), at });
+    return ' ';
+  });
+  for (const match of withoutLinks.matchAll(BARE)) {
+    const path = match[1];
+    const line = match[2];
+    if (path === undefined || line === undefined || path.includes('://')) continue;
+    out.push({ path, line: Number(line), at: null });
+  }
+  // Links were read first; keep the order they appear in by path within each kind.
+  return [...out.filter((c) => c.at === null), ...out.filter((c) => c.at !== null)];
+}
+
+const ms = (iso: string): number => Date.parse(iso);
+
+/** The unit ids `docs/plan/STATUS.md` lists, so a tag that names no unit (`reviewed/TOOLING`) is not read as one. */
+export function statusIds(text: string): Set<string> {
+  return new Set([...text.matchAll(/^\| ([A-Z][0-9]+[a-z]?) \|/gm)].map((m) => m[1] ?? ''));
+}
+
+export function escapesOf(units: readonly MergedUnit[], issues: readonly IssueRecord[], blames: readonly BlamedLine[]): Map<string, UnitEscapes> {
+  const out = new Map<string, UnitEscapes>();
+  for (const unit of units) {
+    const escapes: Escape[] = [];
+    const notClassed: number[] = [];
+    for (const issue of issues) {
+      if (ms(issue.createdAt) <= ms(unit.mergedAt)) continue;
+      const named = namesUnit(`${issue.title}\n${issue.body}`, unit.id);
+      const byLine = blames.some((b) => b.issue === issue.number && b.blamedTo === unit.commit);
+      if (!named && !byLine) continue;
+      const typed = issue.labels.some((l) => (TYPE_LABELS as readonly string[]).includes(l));
+      if (!typed) {
+        notClassed.push(issue.number);
+        continue;
+      }
+      if (!issue.labels.includes('bug')) continue;
+      escapes.push({ issue: issue.number, by: named ? 'names' : 'line', open: issue.state === 'OPEN', closer: issue.closer });
+    }
+    escapes.sort((a, b) => a.issue - b.issue);
+    notClassed.sort((a, b) => a - b);
+    out.set(unit.id, { escapes, notClassed });
+  }
+  return out;
+}
+
+export type RunClass = 'failed' | 'unfinished' | 'passed' | 'none';
+
+const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
+const PASSED = new Set(['success', 'skipped', 'neutral']);
+
+/** A failed run wins; a run that did not finish is not a pass; no run at all is its own class. */
+export function runClass(runs: readonly RunRecord[]): RunClass {
+  if (runs.length === 0) return 'none';
+  if (runs.some((r) => r.conclusion !== null && FAILED.has(r.conclusion))) return 'failed';
+  if (runs.every((r) => r.conclusion !== null && PASSED.has(r.conclusion))) return 'passed';
+  return 'unfinished';
+}
+
+/** The later `v2` commits that revert the unit: by `git revert`'s own line, or by quoting its subject. */
+export function revertsOf(unit: MergedUnit, commits: readonly CommitRecord[]): string[] {
+  return commits
+    .filter((c) => ms(c.date) > ms(unit.mergedAt))
+    .filter((c) => c.body.includes(`This reverts commit ${unit.commit}`) || c.subject.startsWith(`Revert "${unit.subject}"`))
+    .map((c) => c.commit);
+}

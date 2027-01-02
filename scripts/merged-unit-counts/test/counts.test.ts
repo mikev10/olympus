@@ -1,0 +1,188 @@
+/**
+ * R124: the three counts are made from records, and a record the rules cannot
+ * class is listed and in no figure.
+ */
+import { expect, test } from 'vitest';
+import { picked } from '../sample.ts';
+import { readTriage, outcomeClass } from '../triage-table.ts';
+import { namesUnit, lineCites, escapesOf, runClass, revertsOf, statusIds } from '../escapes.ts';
+import { reversalCandidates, decisionEntries } from '../asked.ts';
+import { count } from '../count.ts';
+import { render } from '../render.ts';
+import type { Inputs } from '../records.ts';
+import { emptyJudgments, parseJudgments } from '../judgments.ts';
+
+test('a pick never moves when records are added, and the rate holds', () => {
+  const keys = Array.from({ length: 4000 }, (_, i) => `k${String(i)}`);
+  const first = keys.slice(0, 2000).filter((k) => picked('salt', k, 0.25));
+  const later = keys.filter((k) => picked('salt', k, 0.25));
+  expect(later.slice(0, first.length)).toEqual(first);
+  expect(later.length / keys.length).toBeGreaterThan(0.22);
+  expect(later.length / keys.length).toBeLessThan(0.28);
+  expect(picked('salt', 'k1', 0)).toBe(false);
+  expect(picked('salt', 'k1', 1)).toBe(true);
+});
+
+const TRIAGE = [
+  '# Triage',
+  '',
+  '| Findings | 8 | 9 |',
+  '|---|---|---|',
+  '',
+  '| Finding | Restated | Raised by | Verdict | Outcome |',
+  '|---|---|---|---|---|',
+  '| codex-1 | a `x | y` pipe in code | codex | does not hold | rejected |',
+  '| codex-2 | b | codex | holds | fixed (abc1234) |',
+  '| gemini-1 | c | gemini | holds in part | second half fixed, 9e4692e4; first half rejected |',
+  '| gemini-2 | d | gemini | does not hold | Reject: no defect |',
+  '| gemini-3 | broken row | gemini |',
+  '',
+  '## Findings',
+].join('\n');
+
+test('a triage table is found by its Verdict and Outcome columns, and a row it cannot read is listed', () => {
+  const table = readTriage('2026-12-29-R74-carried-spec-triage.md', TRIAGE);
+  expect(table.unit).toBe('R74');
+  expect(table.rows.map((r) => [r.finding, r.outcome])).toEqual([
+    ['codex-1', 'rejected'],
+    ['codex-2', 'other'],
+    ['gemini-1', 'rejected-in-part'],
+    ['gemini-2', 'rejected'],
+  ]);
+  expect(table.rows[0]?.line).toBe(8);
+  expect(table.unread).toEqual([{ line: 12, reason: 'the row has 3 cells, the header 5' }]);
+  expect(readTriage('2026-09-01-P1-x-triage.md', '# no table\n').unread).toEqual([{ line: 0, reason: 'no table with a Verdict and an Outcome column' }]);
+  expect(readTriage('notes.md', TRIAGE).unit).toBeNull();
+  expect(outcomeClass('**Rejected**')).toBe('rejected');
+  expect(outcomeClass('the harmful part fixed by `3bcd446`; gating reject')).toBe('rejected-in-part');
+  expect(outcomeClass('issue #551 (amendment)')).toBe('other');
+});
+
+test('a unit is named by its id and not by a longer one', () => {
+  expect(namesUnit('found in R5 review', 'R5')).toBe(true);
+  expect(namesUnit('found in R5a review', 'R5')).toBe(false);
+  expect(namesUnit('found in R50', 'R5')).toBe(false);
+  expect(namesUnit("R5's spec", 'R5')).toBe(true);
+  expect(namesUnit('XR5', 'R5')).toBe(false);
+});
+
+test('an issue cites lines by path and by a GitHub link', () => {
+  expect(lineCites('see `packages/core/src/a.ts:12` and scripts/b.ts:3-9, not a.ts:4, and https://github.com/octo/probe/blob/0123456789abcdef0123456789abcdef01234567/packages/x/y.ts#L40')).toEqual([
+    { path: 'packages/core/src/a.ts', line: 12, at: null },
+    { path: 'scripts/b.ts', line: 3, at: null },
+    { path: 'packages/x/y.ts', line: 40, at: '0123456789abcdef0123456789abcdef01234567' },
+  ]);
+});
+
+test('run classes: a failed run wins, an unfinished one is not a pass, and none is none', () => {
+  expect(runClass([{ name: 'CI', conclusion: 'success' }, { name: 'Guard', conclusion: 'failure' }])).toBe('failed');
+  expect(runClass([{ name: 'CI', conclusion: 'cancelled' }, { name: 'Guard', conclusion: 'success' }])).toBe('unfinished');
+  expect(runClass([{ name: 'CI', conclusion: null }])).toBe('unfinished');
+  expect(runClass([{ name: 'CI', conclusion: 'success' }, { name: 'Skip', conclusion: 'skipped' }])).toBe('passed');
+  expect(runClass([])).toBe('none');
+  expect(runClass([{ name: 'CI', conclusion: 'timed_out' }])).toBe('failed');
+});
+
+const A = { id: 'R1', commit: 'a'.repeat(40), mergedAt: '2026-10-01T00:00:00Z', subject: 'R1: one (#1)' };
+const B = { id: 'R2', commit: 'b'.repeat(40), mergedAt: '2026-11-01T00:00:00Z', subject: 'R2: two (#2)' };
+const C = { id: 'R3', commit: 'c'.repeat(40), mergedAt: '2026-12-01T00:00:00Z', subject: 'R3: three (#3)' };
+
+test('a revert names the merge commit or quotes its subject', () => {
+  const commits = [
+    { commit: 'd'.repeat(40), subject: 'Revert "R1: one (#1)"', body: '', date: '2026-10-02T00:00:00Z' },
+    { commit: 'e'.repeat(40), subject: 'fix', body: `This reverts commit ${B.commit}.`, date: '2026-11-02T00:00:00Z' },
+    { commit: 'f'.repeat(40), subject: 'R3: keep', body: '', date: '2026-12-02T00:00:00Z' },
+  ];
+  expect(revertsOf(A, commits)).toEqual(['d'.repeat(40)]);
+  expect(revertsOf(B, commits)).toEqual(['e'.repeat(40)]);
+  expect(revertsOf(C, commits)).toEqual([]);
+});
+
+const issue = (number: number, createdAt: string, labels: string[], body: string, closer: Inputs['issues'][number]['closer'] = null) =>
+  ({ number, title: `issue ${String(number)}`, body, createdAt, state: closer === null ? 'OPEN' as const : 'CLOSED' as const, labels, closer });
+
+test('an escape is a bug opened after the merge that names the unit or cites a line blamed to it', () => {
+  const issues = [
+    issue(10, '2026-09-30T00:00:00Z', ['bug'], 'R1 is wrong'), // before R1 merged: filed at triage
+    issue(11, '2026-10-05T00:00:00Z', ['bug'], 'R1 is wrong', { kind: 'pull', number: 20, mergeCommit: '1'.repeat(40) }),
+    issue(12, '2026-10-05T00:00:00Z', ['enhancement'], 'R1 could do more'),
+    issue(13, '2026-10-05T00:00:00Z', [], 'R1 again'),
+    issue(14, '2026-11-05T00:00:00Z', ['bug'], 'see packages/a.ts:3'),
+  ];
+  const blames = [{ issue: 14, path: 'packages/a.ts', line: 3, at: 'x', blamedTo: A.commit }];
+  const rows = escapesOf([A, B], issues, blames);
+  expect(rows.get('R1')).toEqual({
+    escapes: [{ issue: 11, by: 'names', open: false, closer: { kind: 'pull', number: 20, mergeCommit: '1'.repeat(40) } }, { issue: 14, by: 'line', open: true, closer: null }],
+    notClassed: [13],
+  });
+  expect(rows.get('R2')).toEqual({ escapes: [], notClassed: [] });
+});
+
+function inputs(units: Inputs['units']): Inputs {
+  return {
+    head: '9'.repeat(40),
+    cutoff: '2026-10-26T00:00:00Z',
+    units,
+    issues: [issue(11, '2026-10-05T00:00:00Z', ['bug'], 'R1 is wrong'), issue(15, '2026-12-05T00:00:00Z', ['bug'], 'R3 broke')],
+    blames: [],
+    runs: new Map(units.map((u) => [u.commit, [{ name: 'CI', conclusion: 'success' }]])),
+    commits: [],
+    triage: [readTriage('2026-10-01-R1-one-triage.md', TRIAGE)],
+    comments: [{ id: 7, issue: 463, createdAt: '2026-12-17T04:35:05Z', firstLine: 'Overnight: lane 2 stopped R5b.' }, { id: 8, issue: 1, createdAt: '2026-12-18T00:00:00Z', firstLine: 'Overnight: R9 is shipped.' }],
+    decisions: [{ file: 'R1.md', unit: 'R1', entries: 3 }, { file: 'R2.md', unit: 'R2', entries: 2 }],
+    reversals: reversalCandidates('R2.md', '### D-R2-03: x\n\nReverses D-R2-01, at the maintainer\'s word.\n- **Reverse:** put D-R2-01 back.\n'),
+    judgments: emptyJudgments(),
+  };
+}
+
+test('running again on a later v2 adds the units merged since and moves nothing already counted', () => {
+  const before = count(inputs([A, B]));
+  const after = count(inputs([A, B, C]));
+  expect(after.units.slice(0, 2)).toEqual(before.units);
+  expect(after.units[2]?.id).toBe('R3');
+  expect(after.units[2]?.escapes.map((e) => e.issue)).toEqual([15]);
+  for (const key of before.escapeSample) expect(after.escapeSample).toContain(key);
+  expect(after.rejected).toEqual(before.rejected);
+});
+
+test('a judgment the script has no record for is listed and counted nowhere', () => {
+  const base = inputs([A, B]);
+  const judged = parseJudgments(JSON.stringify({
+    rereads: { '2026-10-01-R1-one-triage.md#codex-1': { holds: 'holds', reader: 'fresh session', commit: A.commit, reason: 'r' }, 'gone.md#codex-9': { holds: 'holds', reader: 'x', commit: A.commit, reason: 'r' } },
+    comments: { 7: { kind: 'question', outcome: 'as-recommended', evidence: 'docs/decisions/R5b.md:1' } },
+    reversals: {},
+    escapeChecks: {},
+  }));
+  const result = count({ ...base, judgments: judged });
+  expect(result.asked.comments.judged).toBe(1);
+  expect(result.asked.comments.unjudged).toEqual([8]);
+  expect(result.asked.comments.asRecommended).toBe(1);
+  expect(result.orphans).toEqual(['rereads: gone.md#codex-9']);
+  const reread = result.rejected.rereads.find((r) => r.key === '2026-10-01-R1-one-triage.md#codex-1');
+  expect(reread === undefined ? 'not picked' : reread.holds).toBe(result.rejected.sample.includes('2026-10-01-R1-one-triage.md#codex-1') ? 'holds' : 'not picked');
+  expect(result.asked.reversals.unjudged).toHaveLength(1);
+});
+
+test('the judgments file refuses a value outside its classes', () => {
+  expect(() => parseJudgments(JSON.stringify({ rereads: { k: { holds: 'maybe', reader: 'x', commit: 'y', reason: 'z' } }, comments: {}, reversals: {}, escapeChecks: {} }))).toThrow(/rereads\.k\.holds/);
+  expect(() => parseJudgments('{}')).toThrow(/rereads/);
+});
+
+test('reversal candidates skip the Reverse line every entry carries, and entries are counted by heading', () => {
+  const text = '## D-R2-01: a\n- **Reverse:** see D-R2-02.\n## D-R2-02: b\nThis supersedes D-R2-01.\n### D-R2-03: c\n';
+  expect(reversalCandidates('R2.md', text).map((c) => c.line)).toEqual([4]);
+  expect(decisionEntries('R2', text)).toBe(3);
+});
+
+test('the rendering is the same bytes for the same records', () => {
+  const result = count(inputs([A, B, C]));
+  expect(render(result)).toBe(render(count(inputs([A, B, C]))));
+  expect(render(result)).toContain('| R3 |');
+  expect(render(result)).not.toMatch(/github\.com/);
+});
+
+test('a tag names a unit only when the status file lists the id', () => {
+  const ids = statusIds('| ID | Unit |\n|---|---|\n| F1 | Spine |\n| <!-- F1 --> | | |\n| R13b | x |\n');
+  expect([...ids]).toEqual(['F1', 'R13b']);
+  expect(ids.has('TOOLING')).toBe(false);
+});
