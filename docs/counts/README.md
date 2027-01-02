@@ -54,7 +54,9 @@ names; else what the last comment names when a session closed it by hand
 ("Delivered by R44a", `reviewed/R89`, a `#` number); else "closed, naming no
 fix". The runs of `v2` on the squash commit are GitHub Actions runs of the
 push to `v2`. Any failed, timed-out or start-up-failed run makes the class
-`failed`. A cancelled or unfinished run is `unfinished`, never `passed`. A
+`failed`. A cancelled or unfinished run is `unfinished`, never `passed`.
+`passed` needs the `CI` workflow itself to succeed; runs that all finished
+with no CI success among them, CI skipped or absent, are `no-ci`. A
 commit with no run is `none`. A revert is a later first-parent commit that
 carries `git revert`'s own line for the squash commit, or quotes its subject.
 

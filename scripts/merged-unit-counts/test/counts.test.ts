@@ -84,6 +84,12 @@ test('run classes: a failed run wins, an unfinished one is not a pass, and none 
   expect(runClass([{ name: 'CI', conclusion: 'timed_out' }])).toBe('failed');
 });
 
+test('a pass needs CI itself to succeed; all skipped, or another workflow alone, is not a pass (codex-10, gemini-9)', () => {
+  expect(runClass([{ name: 'CI', conclusion: 'skipped' }])).toBe('no-ci');
+  expect(runClass([{ name: 'Protected paths', conclusion: 'success' }])).toBe('no-ci');
+  expect(runClass([{ name: 'CI', conclusion: 'success' }, { name: 'Protected paths', conclusion: 'success' }])).toBe('passed');
+});
+
 const A = { id: 'R1', commit: 'a'.repeat(40), mergedAt: '2026-10-01T00:00:00Z', subject: 'R1: one (#1)' };
 const B = { id: 'R2', commit: 'b'.repeat(40), mergedAt: '2026-11-01T00:00:00Z', subject: 'R2: two (#2)' };
 const C = { id: 'R3', commit: 'c'.repeat(40), mergedAt: '2026-12-01T00:00:00Z', subject: 'R3: three (#3)' };

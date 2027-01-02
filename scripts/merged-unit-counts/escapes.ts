@@ -118,17 +118,25 @@ export function escapesOf(units: readonly MergedUnit[], issues: readonly IssueRe
   return out;
 }
 
-export type RunClass = 'failed' | 'unfinished' | 'passed' | 'none';
+export type RunClass = 'failed' | 'unfinished' | 'passed' | 'no-ci' | 'none';
 
 const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
 const PASSED = new Set(['success', 'skipped', 'neutral']);
 
 /** A failed run wins; a run that did not finish is not a pass; no run at all is its own class. */
+/** The workflow whose success a pass needs: `.github/workflows/ci.yml`, which runs the checks on a push to `v2`. */
+export const CI_WORKFLOW = 'CI';
+
+/**
+ * A pass needs the CI workflow itself to succeed. Runs that all finished
+ * without failing, with no CI success among them (CI absent, or skipped),
+ * are `no-ci`: another workflow's success is not CI's (codex-10, gemini-9).
+ */
 export function runClass(runs: readonly RunRecord[]): RunClass {
   if (runs.length === 0) return 'none';
   if (runs.some((r) => r.conclusion !== null && FAILED.has(r.conclusion))) return 'failed';
-  if (runs.every((r) => r.conclusion !== null && PASSED.has(r.conclusion))) return 'passed';
-  return 'unfinished';
+  if (!runs.every((r) => r.conclusion !== null && PASSED.has(r.conclusion))) return 'unfinished';
+  return runs.some((r) => r.name === CI_WORKFLOW && r.conclusion === 'success') ? 'passed' : 'no-ci';
 }
 
 /** The later `v2` commits that revert the unit: by `git revert`'s own line, or by quoting its subject. */

@@ -8,6 +8,9 @@
 import { spawnSync } from 'node:child_process';
 import { reversalCandidates, decisionEntries, type ReversalCandidate } from './asked.ts';
 import { citeRef, closingNamed, lineCites, statusIds, TYPE_LABELS } from './escapes.ts';
+
+/** The branch units merge into; its push runs are the ones read. */
+export const BRANCH = 'v2';
 import { parseJudgments } from './judgments.ts';
 import type { BlamedLine, Closer, CommentRecord, CommitRecord, DecisionFile, Inputs, IssueRecord, MergedUnit, RunRecord } from './records.ts';
 import { readTriage, type TriageTable } from './triage-table.ts';
@@ -135,7 +138,7 @@ function blames(ref: string, list: readonly IssueRecord[]): BlamedLine[] {
 function runs(repo: string, commits: readonly string[]): Map<string, RunRecord[]> {
   const out = new Map<string, RunRecord[]>();
   for (const sha of commits) {
-    const text = run('gh', ['api', `repos/${repo}/actions/runs?head_sha=${sha}&event=push&per_page=100`, '--jq', '.workflow_runs[] | select(.head_branch == "v2") | {name, conclusion}']);
+    const text = run('gh', ['api', '--paginate', `repos/${repo}/actions/runs?head_sha=${sha}&event=push&per_page=100`, '--jq', `.workflow_runs[] | select(.head_branch == ${JSON.stringify(BRANCH)}) | {name, conclusion}`]);
     out.set(sha, text.split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as RunRecord));
   }
   return out;

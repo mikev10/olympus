@@ -73,7 +73,7 @@ export function render(result: Result): string {
     `| Bugs opened after a merge that the rule ties to no unit, for a person to attribute | ${String(result.unattributed.length)} |`,
     `| Cited lines that could not be blamed | ${String(result.unblamed.length)} |`,
     `| Escapes in the person's sample (one in ${String(1 / RATES.escapes)}) | ${String(result.escapeSample.length)}; checked ${String(checked.length)}; caused by the unit named ${String(caused)} |`,
-    `| Runs of \`v2\` on the merge commit | failed ${String(runs('failed'))}, passed ${String(runs('passed'))}, unfinished ${String(runs('unfinished'))}, none ${String(runs('none'))} |`,
+    `| Runs of \`v2\` on the merge commit | failed ${String(runs('failed'))}, passed ${String(runs('passed'))}, finished with no CI success ${String(runs('no-ci'))}, unfinished ${String(runs('unfinished'))}, none ${String(runs('none'))} |`,
     `| Units reverted | ${String(reverted.length)} |`,
     `| Triage records read | ${String(rj.files)}; rows ${String(rj.rows)}; rows or records not read ${String(rj.unread.length)} |`,
     `| Merged units with no triage record, or no decision record | ${String(result.records.noTriage.length)}, ${String(result.records.noDecisions.length)} |`,
