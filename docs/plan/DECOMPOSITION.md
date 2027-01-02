@@ -713,7 +713,7 @@ order between them is settled before any of them is picked up.
 | R112 | A secret that crosses one of the scanner's reads is reported ([#440](https://github.com/mikev10/olympus/issues/440)) | M2 | R94 | — |
 | R113 | An allowlist cannot be satisfied by text a change writes beside a secret ([#441](https://github.com/mikev10/olympus/issues/441)) | M2 | R94 | — |
 | R114 | A preview deploy is evidence before a change merges ([#111](https://github.com/mikev10/olympus/issues/111)) (opens with a contract amendment) | M3 | R30, R76 | — |
-| R115 | A rollback and an error-rate alert are read from a platform's own events ([#111](https://github.com/mikev10/olympus/issues/111)) (opens with a contract amendment) | M3 | R30 | — |
+| R115 | A rollback and an error-rate alert are read from a platform's own events ([#111](https://github.com/mikev10/olympus/issues/111)) (opens with a contract amendment) | M3 | R30 | `docs/plan/R115-platform-events.md` |
 | R116 | The time a run spends in each station is published, with how much of it was waiting | M2 | R2, R12 | — |
 | R117 | A review seat reads a change against the rules its locked spec states (opens with a contract amendment) | M3 | R9, R17, R31 | — |
 | R118 | The shipped rules report a generic secret whatever name a change gives its key ([#441](https://github.com/mikev10/olympus/issues/441)) | M2 | R113 | — |
@@ -7412,6 +7412,25 @@ ready to start, whatever its dependencies say.
 
 ### R115 — A rollback and an error-rate alert are read from a platform's own events
 
+**Spec:** `docs/plan/R115-platform-events.md` (A-R115-01, drafted on 2027-01-02),
+which holds what the code holds, what was run, what nine platforms'
+documentation says, the deliverables, the contract amendments, the tests
+that prove them, the out-of-scope list and the done-when. The spec is
+written for Vercel, the one platform of the nine read whose documentation
+shows both events as signed webhooks, and merging A-R115-01 is the
+maintainer naming it. Read against the code as it stood on that date, the
+spec starts from what neither event holds, a commit. A rollback names two
+of the platform's deployments and an alert names a project and a time. So
+the unit reads a third event, the promotion, whose metadata is the one
+place the pages read put the commit a deployment was built from, and ties
+the other two to a commit through it. An event the store cannot tie to a
+commit is ignored, never guessed. A rollback is recorded against every change it
+took out of production, an alert against the change the store's records
+say was serving when it started, and neither makes a change `failed`. The
+spec lists five decisions for the maintainer and two things the unit
+stops for: real deliveries, which need a paid plan on the platform, and
+whether a promotion's signed body names its commit at all.
+
 The part of [#111](https://github.com/mikev10/olympus/issues/111)'s first step R30 did not build (`docs/plan/R30-deploy-signals.md`,
 "Where the unit stops for the maintainer", point 2). R30 reads a deploy that
 succeeded or failed from GitHub's deployment status, because R22's
@@ -7419,9 +7438,10 @@ signed-webhook path admits GitHub's deliveries alone. A rollback and an
 error-rate alert are a hosting platform's own events: GitHub delivers
 neither.
 
-This unit has no spec, and it is not started without one. An amendment
-writes it once the maintainer has named the first platform, which the code
-cannot answer. What that spec sets out, for the platform named: a second
+This unit had no spec, and was not to be started without one: an amendment
+was to write it once the maintainer had named the first platform, which
+the code cannot answer. A-R115-01 is that amendment, and its merge is the
+naming. What the spec sets out, for the platform named: a second
 value for a delivery's source, a verifier for that platform's signature, a
 schema for each event with the fields the runtime reads and no others, the
 subscription that grants it in policy, and how each event is attributed to
@@ -7440,10 +7460,10 @@ rate, which A-R30-01 settled: it does not.
 
 **Why M3:** as R30 is.
 
-**Opens with a contract amendment**, named by its spec.
+**Opens with a contract amendment**: the spec's A-R115-02 to A-R115-06.
 
-**Done when:** set by its spec. Until that amendment merges the unit is not
-ready to start, whatever its dependencies say.
+**Done when:** the spec's done-when holds. [#111](https://github.com/mikev10/olympus/issues/111) is closed when this
+unit and R114 have both merged or been declined.
 
 ### The backlog after two weeks' outside work: where a run's time goes, and a seat for the rules
 
