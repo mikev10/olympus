@@ -312,7 +312,7 @@ node scripts/unit-status.ts
 | <!-- R122 --> | | | | |
 | R123 | Pull requests seeded with a known defect measure what the merge decision catches | M2 | R122 | **open** |
 | <!-- R123 --> | | | | |
-| R124 | What a merged unit let through, what triage rejected, and what a session decided without asking are counted | M2 | — | **open** |
+| R124 | What a merged unit let through, what triage rejected, and what a session decided without asking are counted | M2 | — | done |
 | <!-- R124 --> | | | | |
 | R125 | The merge gate opens for the lowest-risk class of unit, on the measured result | M2 | R122, R123, R124 | **open** |
 | <!-- R125 --> | | | | |
