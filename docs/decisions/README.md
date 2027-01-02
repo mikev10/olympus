@@ -320,6 +320,7 @@ Units, in the decomposition's order:
 - [R113.md](R113.md): D-R113-01: what R113 builds, and what proves it done<br>D-R113-02: the choices the entry left open<br>D-R113-03: the image's default set hides a generic secret by its key's name<br>D-R113-04: what was shown failing<br>D-R113-05: the review fixes
 <!-- R113 -->
 <!-- R114 -->
+- [R115.md](R115.md): A-R115-01: what R115 builds, and what proves it done
 <!-- R115 -->
 - [R116.md](R116.md): D-R116-01: what R116 builds, and what proves it done<br>D-R116-02: where a run's last station ends<br>D-R116-03: when a parked run's station ends<br>D-R116-04: one sample per run and station, waiting beside it<br>D-R116-05: the figures stay out of the nightly snapshot<br>D-R116-06: what was shown failing<br>D-R116-07: the review fixes
 <!-- R116 -->
