@@ -1339,8 +1339,7 @@ export async function startRelay(
   try {
     if (shared === undefined) {
       await createSandboxNetwork(run, names.internal, created, options.labels);
-      await run(['network', 'create', '--driver', 'bridge', ...options.labels, names.outbound]);
-      created.push(names.outbound);
+      await createSandboxNetwork(run, names.outbound, created, options.labels, { kind: 'outbound' });
     }
 
     // Under none there is no value, and no variable for one (A-R21-02).

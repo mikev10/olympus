@@ -323,22 +323,99 @@ export async function probeDaemon(executable: string): Promise<DaemonFacts> {
 /** The bridge option that leaves the host no address on a network (D-R21-09). */
 export const ISOLATED_GATEWAY = 'com.docker.network.bridge.gateway_mode_ipv4=isolated';
 
+/** How many times a network is asked for in all when the daemon refuses it over its addresses (#529, D-R135-01). */
+export const NETWORK_ASKINGS = 3;
+/** How long to wait before asking again for a network the daemon refused over its addresses. */
+export const NETWORK_ASKING_PAUSE_MS = 1000;
+
+/** The one daemon answer a network is asked for again after: a range it handed out overlaps another network's (#529). */
+const OVERLAPPING_ADDRESSES = 'networks have overlapping IPv4';
+
 /**
- * Creates a network a sandbox joins, or refuses. `--internal` removes the route
- * out, but on its own it leaves the host an address on the bridge, and a
- * server bound to every address on a Linux engine's host would sit one hop
- * from the sandbox, past every relay and proxy (codex-1, gemini-1). The
- * isolated gateway mode removes that address.
+ * Whether an answer to `network rm <name>` says that network is not there to
+ * remove: the daemon's own words for that name, or the older CLI's. Any other
+ * "not found", of an endpoint or another network, says nothing about this one
+ * (codex-4).
+ */
+function noSuchNetwork(answer: string, name: string): boolean {
+  return answer.includes(`network ${name} not found`) || answer.includes(`No such network: ${name}`);
+}
+
+/** Which of a sandbox's networks is made: the internal one it joins, or the outbound bridge only its proxy or relay joins. */
+export type SandboxNetworkKind = 'internal' | 'outbound';
+
+export interface SandboxNetworkOptions {
+  readonly kind?: SandboxNetworkKind;
+  /** The pause between askings. Replaced only by a test, which has no second to spend. */
+  readonly pause?: (ms: number) => Promise<void>;
+}
+
+/** A pause the caller waits on, so its timer holds the process open: an unref'd one would let a one-shot caller end mid-provision (gemini-2). */
+function pauseFor(ms: number): Promise<void> {
+  return new Promise((done) => {
+    setTimeout(done, ms);
+  });
+}
+
+/**
+ * Creates a network a sandbox, its proxy or its relay joins, or refuses. Every
+ * network this package makes is made here, so the rule below has one place.
  *
- * The network is then read back rather than trusted. An engine that ignores
- * the option, one that adds IPv6, or one that assigns a gateway anyway is
- * refused (I5), never left as a routed bridge with a warning. The name goes
+ * The daemon picks the addresses. One that answers that a range it picked
+ * overlaps another network's has refused the network, not the request: the
+ * network is asked for again, after a pause, up to `NETWORK_ASKINGS` times in
+ * all, and then refused as before, with the count and the daemon's last answer
+ * (#529). Every other answer is refused at once, after one asking. Whatever a
+ * refused asking left under the name is removed before the next, and after the
+ * last; the name is the sandbox's own, made from a fresh id, so nothing removed
+ * is anybody else's. A network counts as made, in `created`, only once the
+ * daemon made it.
+ *
+ * An internal network is created `--internal`, which removes the route out, but
+ * on its own it leaves the host an address on the bridge, and a server bound to
+ * every address on a Linux engine's host would sit one hop from the sandbox,
+ * past every relay and proxy (codex-1, gemini-1). The isolated gateway mode
+ * removes that address. An outbound network is an ordinary bridge: it is the
+ * way out, and the sandbox is never on it.
+ *
+ * An internal network is then read back rather than trusted. An engine that
+ * ignores the option, one that adds IPv6, or one that assigns a gateway anyway
+ * is refused (I5), never left as a routed bridge with a warning. The name goes
  * into `created` before the check, so a caller's cleanup removes a network
  * that was made but refused.
  */
-export async function createSandboxNetwork(run: (args: string[]) => Promise<string>, name: string, created: string[], labels: readonly string[] = []): Promise<void> {
-  await run(['network', 'create', '--internal', '--driver', 'bridge', '--opt', ISOLATED_GATEWAY, ...labels, name]);
+export async function createSandboxNetwork(
+  run: (args: string[]) => Promise<string>,
+  name: string,
+  created: string[],
+  labels: readonly string[] = [],
+  options: SandboxNetworkOptions = {},
+): Promise<void> {
+  const kind = options.kind ?? 'internal';
+  const pause = options.pause ?? pauseFor;
+  const create =
+    kind === 'internal'
+      ? ['network', 'create', '--internal', '--driver', 'bridge', '--opt', ISOLATED_GATEWAY, ...labels, name]
+      : ['network', 'create', '--driver', 'bridge', ...labels, name];
+  for (let asking = 1; ; asking += 1) {
+    try {
+      await run(create);
+      break;
+    } catch (error) {
+      const answer = error instanceof Error ? error.message : String(error);
+      if (!answer.includes(OVERLAPPING_ADDRESSES)) throw error;
+      await removeRefused(run, name, answer);
+      if (asking >= NETWORK_ASKINGS) {
+        throw new Error(
+          `the daemon refused the network ${name} over its addresses each of the ${String(asking)} times it was asked for; its last answer: ${answer}`,
+          { cause: error },
+        );
+      }
+      await pause(NETWORK_ASKING_PAUSE_MS);
+    }
+  }
   created.push(name);
+  if (kind === 'outbound') return;
   const shown = await run([
     'network', 'inspect', '--format',
     '{{json .IPAM.Config}}|{{.EnableIPv6}}|{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}',
@@ -347,7 +424,10 @@ export async function createSandboxNetwork(run: (args: string[]) => Promise<stri
   const [config = '', ipv6 = '', mode = ''] = shown.split('|');
   let gateways: string[];
   try {
-    gateways = (JSON.parse(config) as Array<{ Gateway?: unknown }>).map((c) => (typeof c.Gateway === 'string' ? c.Gateway : ''));
+    // A gateway in any shape but absent or empty is a gateway; one that is not a string is never read as none (gemini-7).
+    gateways = (JSON.parse(config) as Array<{ Gateway?: unknown }>).map((c) =>
+      c.Gateway === undefined || c.Gateway === '' ? '' : typeof c.Gateway === 'string' ? c.Gateway : JSON.stringify(c.Gateway),
+    );
   } catch {
     gateways = ['unreadable'];
   }
@@ -357,5 +437,21 @@ export async function createSandboxNetwork(run: (args: string[]) => Promise<stri
         `gateways: ${JSON.stringify(gateways)}); a sandbox on it could reach the host without its relay or proxy. ` +
         'This needs a Docker engine of 28.0 or later.',
     );
+  }
+}
+
+/**
+ * Removes what a refused asking left under the network's name, if it left
+ * anything. A daemon that says there is no such network is the expected
+ * answer. Any other failure refuses at once, with both answers: a network
+ * that may still be there is never asked for again over it.
+ */
+async function removeRefused(run: (args: string[]) => Promise<string>, name: string, refusal: string): Promise<void> {
+  try {
+    await run(['network', 'rm', name]);
+  } catch (error) {
+    const answer = error instanceof Error ? error.message : String(error);
+    if (noSuchNetwork(answer, name)) return;
+    throw new Error(`the daemon refused the network ${name} (${refusal}), and what it left could not be removed: ${answer}`, { cause: error });
   }
 }

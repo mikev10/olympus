@@ -321,8 +321,7 @@ export async function startProxy(id: string, hosts: readonly string[], options: 
 
   try {
     await createSandboxNetwork(run, names.internal, created, options.labels);
-    await run(['network', 'create', '--driver', 'bridge', ...options.labels, names.outbound]);
-    created.push(names.outbound);
+    await createSandboxNetwork(run, names.outbound, created, options.labels, { kind: 'outbound' });
 
     const runArgs = [
       'run', '--detach', '--init',
