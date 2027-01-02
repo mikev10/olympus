@@ -124,3 +124,39 @@ copy is read. A run names at most 256 files across all of them, holding at
 most 16 MiB together, and names each file once: two names for one file,
 however spelled and whether through a link or a hard link, are refused, as
 is a file on a file system that gives it no file id to tell them apart by.
+
+## Starting from a spec already approved
+
+A spec a run drafted and a person approved, whatever became of that run
+afterwards, does not have to be drafted again. Name the run to
+a new run's `create` with `--spec-from <run id>` in place of `--spec` or
+`--draft-spec`, and without `--intent`: the new run's spec is the earlier
+run's approved spec, with its security part, run requirements and
+questions. The tests are named or drafted as for any run.
+
+Admission reads that spec from the Vault, not from the working copy, and
+refuses it, naming the earlier run and the reason, unless every one of
+these holds:
+
+- the earlier run is in this Vault and is not the new run;
+- its spec was drafted, not supplied by a person and not itself carried;
+- it is not a bug-fix run;
+- its run state holds a lock for `spec`, and the lock says a person
+  approved it, not the policy;
+- the bytes the Vault holds are the ones the lock names, file by file, and
+  the draft holds the spec and its three parts and nothing else;
+- neither the working copy nor the base commit holds `.drafts/<run id>` for
+  the new run;
+- the test framework, test command and test directory the runtime derives
+  from the new base are the ones the carried run requirements name. Where
+  one has moved, the refusal names it; draft the spec again with
+  `--draft-spec`.
+
+Nothing else of the earlier run is carried: not its intent, its critic's
+findings, notes on a rejected draft, its tests, its plan or its approvals.
+The `spec` exit is the policy's cell, as for a spec you supply: where it
+says a person approves, the new run waits for one again. No spec drafter
+or critic is called, so the cost ceiling is that of the same run with a
+supplied spec. The new run's admission record names the earlier run, the
+hash of its lock record and the draft's hash, and the new run reads only
+its own records after that.

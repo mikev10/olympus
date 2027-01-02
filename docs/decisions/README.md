@@ -241,7 +241,7 @@ Units, in the decomposition's order:
 <!-- R72 -->
 - [R73.md](R73.md): A-R73-01: what R73 builds, and what proves it done
 <!-- R73 -->
-- [R74.md](R74.md): A-R74-01: what R74 builds, and what proves it done
+- [R74.md](R74.md): A-R74-01: what R74 builds, and what proves it done<br>Unit: boundary, assumptions, and where it stops
 <!-- R74 -->
 - [R75.md](R75.md): A-R75-01: what R75 builds, and what proves it done
 <!-- R75 -->
@@ -343,6 +343,7 @@ Units, in the decomposition's order:
 <!-- R128 -->
 <!-- R129 -->
 <!-- R130 -->
+- [R131.md](R131.md): D-R131-01: what R131 builds, and what proves it done<br>D-R131-02: #484's cause was not shown in 89 base runs<br>D-R131-03: what the external reviews changed
 <!-- R131 -->
 - [R132.md](R132.md): D-R132-01: what R132 builds, and what proves it done<br>D-R132-02: how the registry says which file runs an entry<br>D-R132-03: an entry two files report is refused as run twice<br>D-R132-04: what was shown failing, the count, and each share's time<br>D-R132-05: each share's time in the pull request's run, and the limit<br>D-R132-06: the limit stays at 15 minutes, weighed against a slow runner<br>D-R132-07: what the external reviews changed
 <!-- R132 -->

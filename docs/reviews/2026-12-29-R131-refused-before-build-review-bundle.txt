@@ -1,0 +1,1123 @@
+BASE: reviewed/R50
+HEAD: 276ce764
+
+=== COMMITS ===
+276ce764 R131: A run refused before its item's change is built fails the deterministic tier, with the check named
+79ff9077 R131: record that 89 base runs did not show #484's cause (D-R131-02)
+875be419 R131: the diagnostic tier's limit fits the runs it is asked for
+4881f29e R131: a diagnostic tier runs each arm's base through the line, stopped before anything is built
+20188585 R131: a run refused before build fails the deterministic tier, naming each check and its cause
+36e6cb35 R131: record the boundary and every assumption (D-R131-01)
+981ffb94 R131: claim the unit and open its decision record
+edf144fd tooling: a paid run's hold is known by a token, not by its pull request alone (D-TOOLING-48) (#548)
+
+=== CHANGED ===
+ .changeset/r131-refused-before-build.md    |   5 +
+ .claude/skills/merge-unit/SKILL.md         |  37 ++++--
+ .claude/skills/open-prs/SKILL.md           |   6 +-
+ docs/decisions/R131.md                     | 177 +++++++++++++++++++++++++++
+ docs/decisions/README.md                   |   1 +
+ docs/decisions/tooling.md                  |  12 ++
+ docs/plan/STATUS.md                        |   2 +-
+ packages/benchmark/src/line.ts             |  82 ++++++++++++-
+ packages/benchmark/test/classify.test.ts   | 139 +++++++++++++++++++++
+ packages/benchmark/test/tiers/base.tier.ts |  64 ++++++++++
+ scripts/paid-run.ts                        | 186 ++++++++++++++++++++---------
+ scripts/test/paid-run.test.ts              | 137 ++++++++++++++++++---
+ 12 files changed, 753 insertions(+), 95 deletions(-)
+
+=== EXCLUDED ===
+A docs/decisions/R131.md
+M docs/decisions/README.md
+M docs/decisions/tooling.md
+M docs/plan/STATUS.md
+
+
+===== .changeset/r131-refused-before-build.md =====
+---
+"@olympus-ai/benchmark": patch
+---
+
+A run of the deterministic tier that stops at `intake`, `spec`, `test-design` or `plan` is a harness failure, thrown and never counted (R131). Every item of an arm shares its base and the item's change is made at `build`, so such a stop says nothing about the item. The error names the station, the refusal's reason and, for a `base-mismatch`, each check the refusal names with what it declared, its exit code and its cause, beside the reason the base record gives for a check that did not start or the end of what a started check printed.
+
+===== .claude/skills/merge-unit/SKILL.md =====
+diff --git a/.claude/skills/merge-unit/SKILL.md b/.claude/skills/merge-unit/SKILL.md
+index bb39a9a9..8c072602 100644
+--- a/.claude/skills/merge-unit/SKILL.md
++++ b/.claude/skills/merge-unit/SKILL.md
+@@ -108,9 +108,11 @@ git merge-base --is-ancestor origin/v2 origin/<branch>
+ Where that fails, merge `origin/v2` into the branch and push it with the
+ label off, as "A later id that `v2` has moved under" does, and wait for
+ the free jobs on that push. Then add the label. Where the label is already
+-on the pull request and the trees differ, remove it, bring the branch up
+-to date the same way, release the hold, reserve again (below), add the
+-label again, and read that run. Never merge on a run whose tested tree is not the tree the
++on the pull request and the trees differ, remove it. Where this session has
++the hold's token, release the hold then, before the wait for the free jobs;
++where it has none, it took no hold and releases nothing. Bring the branch up
++to date the same way, reserve again (below), add the label again, and read
++that run. Never merge on a run whose tested tree is not the tree the
+ merge lands.
+ 
+ **One paid run at a time** (D-TOOLING-43). Before adding `run-driver` or
+@@ -135,9 +137,15 @@ for a label added by hand or from another machine. Take the hold with
+ release it then:
+ 
+ ```
+-node scripts/paid-run.ts release --pr <n>
++node scripts/paid-run.ts release --pr <n> --token <token>
+ ```
+ 
++Taking the hold prints a line `token: <token>`, once. Keep it for the rest of
++this run: a rerun, the check before the merge, and the release each ask for
++it, and nothing else shows that this session is the one that took the hold
++(D-TOOLING-48). Never write it into a file, a comment or a message to another
++session, except where the work itself is handed over.
++
+ **Release it wherever this skill stops**, once the run it was taken for has
+ ended: a failed check, a refused comparison, a condition that is false. A
+ hold left behind stops every other session. **Take the label off in the same
+@@ -149,8 +157,9 @@ Exit 3 means another pull request holds it, and the message names it. Wait
+ for it, and never release another's hold to get past it. One that looks left
+ behind (its pull request is merged or closed, or its run ended and no live
+ session is on it) is reported to the maintainer with those facts, and
+-released on their word. Where the hold names this same pull request and this
+-session did not take it, another session may be merging it: stop and say so.
++released on their word, with `--approved "<their words>"` in place of the
++token. A session that has lost its own token asks in the same way. Where the hold names this same pull request and this
++session has no token for it, another session may be merging it: stop and say so.
+ 
+ **The free jobs.** A push with no `run-driver` label runs every job that
+ spends nothing, on the head merged into the current `v2`, in about 13
+@@ -205,7 +214,8 @@ never by hand:
+ Before adding the label or rerunning, reserve the run:
+ 
+ ```
+-node scripts/paid-run.ts reserve --pr <n> --unit <id> --kind label    # or rerun
++node scripts/paid-run.ts reserve --pr <n> --unit <id> --kind label
++node scripts/paid-run.ts reserve --pr <n> --unit <id> --kind rerun --token <token>    # under the hold the label's reserve took
+ ```
+ 
+ It takes the hold, sums `usd` over the lines from the last 7 days whose
+@@ -230,14 +240,14 @@ gh pr edit <n> --add-label run-driver
+ gh run watch <run id> --exit-status
+ ```
+ 
+ **A failed check:**
+ - **A known-intermittent paid assertion, alone:** every failing test is on
+   the intermittent list below, and nothing else failed. Rerun the failed
+   jobs once (`gh run rerun <run id> --failed`), reserving it first with
+-  `--kind rerun`, and
++  `--kind rerun` and the hold's token, and
+   comment the run id on that issue, so its frequency is on record. A second
+   failure stops the skill.
+ - **Anything else:** stop and report the failing check with its first error
+   lines. Never rerun to get past an unexplained failure.
+ 
+ **The intermittent list.** Each entry names an open issue and the unit that
+@@ -267,10 +277,11 @@ git show origin/unit/<id lowercase>:docs/plan/STATUS.md | grep -F "| <ID> |"
+ A row that ends `**open**`, or no row: stop and name it. `ship-unit` step 2a
+ writes it; the merge is what makes it true, so it is never added after.
+ 
+-Then the hold: `node scripts/paid-run.ts status` names this pull request.
+-Where the paid suites were already green and this session reserved no run,
+-take it for the merge with
+-`node scripts/paid-run.ts hold --pr <n> --unit <id>`.
++Then the hold: `node scripts/paid-run.ts check --pr <n> --token <token>`
++exits 0. That `status` names this pull request is not enough: another session
++may be the one holding it. Where the paid suites were already green and this
++session reserved no run, take it for the merge with
++`node scripts/paid-run.ts hold --pr <n> --unit <id>`, and keep its token.
+ 
+ ```
+ gh pr merge <n> --squash --body "Gate-Change: acknowledged"   # the PR carries gate-change
+@@ -292,7 +303,7 @@ If `origin/v2`'s tip is not this PR's squash commit, find the squash commit
+ with `gh pr view <n> --json mergeCommit` and tag that. The tag is the diff
+ base for the next review bundle, so it never goes on a branch tip.
+ 
+-Release the hold: `node scripts/paid-run.ts release --pr <n>`.
++Release the hold: `node scripts/paid-run.ts release --pr <n> --token <token>`.
+ 
+ ## 5. Close what the unit delivered
+ 
+
+===== .claude/skills/open-prs/SKILL.md =====
+diff --git a/.claude/skills/open-prs/SKILL.md b/.claude/skills/open-prs/SKILL.md
+index d14d7d5f..77ccee55 100644
+--- a/.claude/skills/open-prs/SKILL.md
++++ b/.claude/skills/open-prs/SKILL.md
+@@ -137,52 +137,54 @@ pull request by number and title, and stands on its own.
+ Then carry out exactly what was chosen, nothing inferred:
+ 
+ - A label: `gh pr edit <n> --add-label gate-change`. If the session is
+   refused, print the command for the maintainer to run with `!`.
+ - An amendment or tooling merge: checks green on a run that tested the tree
+   the merge lands (the rule in `merge-unit` section 2). Then, for each one,
+   immediately before it merges, make sure no paid run is in progress, since a
+   merge under one wastes it (D-TOOLING-47):
+ 
+   ```
+   node scripts/paid-run.ts hold --pr <n> --unit <the branch's slug>
+   gh pr list --state open --label run-driver --json number,headRefName
+   gh run list --branch <that branch> --workflow CI --limit 1 --json status,databaseId
+   ```
+ 
+-  Exit 3 from the first means another session holds a paid run or a merge,
++  The first prints a token, once; the release asks for it (`merge-unit`,
++  "One paid run at a time"). Exit 3 from it means another session holds a paid run or a merge,
+   and the message names it: merge nothing until it is released. A labelled
+   pull request whose newest run is `queued` or `in_progress`: release the
+   hold, wait for that run to end and, where it ended green, for its pull
+   request to merge, then start this step again. `merge-unit` says what to do
+   about a hold that looks left behind.
+ 
+   With the hold taken and nothing running:
+   `gh pr merge <n> --squash --delete-branch`, with
+   `--body "Gate-Change: acknowledged"` when it is labelled `gate-change`,
+-  then `node scripts/paid-run.ts release --pr <n>`, whether it merged or not.
++  then `node scripts/paid-run.ts release --pr <n> --token <token>`, whether it
++  merged or not.
+   After each, `git fetch` and apply the tree rule to the next.
+ 
+   **Two or more picked: stack them first** (D-TOOLING-40), so their checks
+   run side by side and not one after another. Take the picked pull requests
+   in number order. Bring the first up to date with `origin/v2` as section
+   4, step 1, does. Into each later branch merge the branch before it
+   (`git merge origin/<the earlier branch>`), never `origin/v2` by itself, so
+   each head holds `v2` and every picked change before its own. Run the
+   preflight on each. Re-read each pull request (open, no `run-driver`), then
+   push them all. Every run starts on the same `v2` and they finish together.
+ 
+   Then merge in the same order. After each merge, the next pull request's
+   run counts only if the tree comparison in `merge-unit` section 2 holds,
+   and GitHub shows it `MERGEABLE`. It holds where the later change touches
+   no line the earlier one touched. Where it does not hold, that pull
+   request leaves the stack: merge `origin/v2` into it as section 4, step 1,
+   does, push, and wait for that run. The ones after it are compared again
+   once it has merged.
+ 
+   A stacked pull request shows the earlier ones' changes in its diff until
+   they merge. If an earlier one's checks fail or the maintainer's choice
+   changes, every later branch holds a change that will not land: stop on
+   those, say which, and do not merge them. Never stack a `unit/*` branch,
+   and never stack a pull request that was not picked.
+ - An answer to a stopped run: post it as a comment on that pull request or
+   issue, in the maintainer's words.
+
+===== packages/benchmark/src/line.ts =====
+diff --git a/packages/benchmark/src/line.ts b/packages/benchmark/src/line.ts
+index d8d5e561..c0320b0c 100644
+--- a/packages/benchmark/src/line.ts
++++ b/packages/benchmark/src/line.ts
+@@ -18,20 +18,23 @@ import { promisify } from 'node:util';
+ import { buildGraph, containerUser, parseGraph, DEFAULT_LIMITS, localWorkspaceStore, reviewSeatsOf, startRun, worstCaseCost, type AdmissionReadiness, type ContainerUser, type GraphBinding, type RunOutcome, type RunRequest } from '@olympus-ai/api';
+ import { DEFAULT_ROLES_DIRECTORY } from '@olympus-ai/compiler';
+ import {
++  M1_STATIONS,
+   StrictPolicyEngine,
+   type ApprovalKey,
+   type ApprovalOutcome,
+   type CapabilityScope,
+   type Policy,
+   type PolicyDocument,
+   type RoleId,
+   type RunId,
++  type StationId,
++  type StationRefusal,
+   type TaskGraph,
+ } from '@olympus-ai/core';
+ import { BASE_IMAGE } from '@olympus-ai/driver-claude-code';
+ import type { IntegrityViolation } from '@olympus-ai/integrity';
+ import { imageId, LocalDockerProvider, type SandboxHandle, type SandboxProvider, type SandboxSpec } from '@olympus-ai/sandbox';
+-import { LocalVault, type EnforcementDecision, type Vault } from '@olympus-ai/vault';
++import { LocalVault, type BaseRunRecord, type EnforcementDecision, type Vault } from '@olympus-ai/vault';
+ import { DEFAULT_ARMS, repoDir, type Arm, type Corpus, type Item, type RepoPolicy } from './corpus.js';
+ import { BENCH_TOOLS, BenchStub, ScriptedSeat } from './seats.js';
+ 
+@@ -224,49 +227,80 @@ export function artifactsOf(arm: Arm): RunRequest['artifacts'] {
+ 
+ /** One item through the line: a fresh copy of its installed repository, a fresh store, a fresh run. */
+ export async function throughTheLine(bench: Bench, corpus: Corpus, item: Item, arm: Arm = DEFAULT_LINE_ARM): Promise<LineOutcome> {
++  const { outcome, vault, runId } = await runItem(bench, corpus, item, arm);
++  return classify(outcome, await recorded(vault, runId), await baseRecordOf(vault, outcome));
++}
++
++/**
++ * One item's run, unclassified, under the bench's policy or `adjust` of it.
++ * `adjust` is for a diagnostic tier that stops the run where it looks (R131).
++ */
++export async function runItem(
++  bench: Bench, corpus: Corpus, item: Item, arm: Arm = DEFAULT_LINE_ARM, adjust: (document: PolicyDocument) => PolicyDocument = (document) => document,
++): Promise<{ outcome: RunOutcome; vault: Vault; runId: RunId }> {
+   if (item.seat !== 'build') throw new Error(`benchmark: item '${item.id}' is a ${item.seat}'s draft, which the line arm of the deterministic tier does not run`);
+   const policyOf = corpus.repos[item.repo];
+   if (policyOf === undefined) throw new Error(`benchmark: item '${item.id}' names repository '${item.repo}', which the corpus does not hold`);
+   const source = await installed(bench, corpus, item.repo, arm.overlay);
+   // A name that says nothing about the item, so nothing on disk or in a container's labels carries its id (I3).
+   const name = randomUUID();
+   const root = join(bench.base, 'runs', name);
+   const repository = join(root, 'repository');
+   await cp(source.dir, repository, { recursive: true });
+   await mkdir(join(root, 'store'), { recursive: true });
+   await mkdir(join(root, 'trees'), { recursive: true });
+ 
+   const vault = new LocalVault({ store: join(root, 'store'), artifacts: repository });
+   const builder = new ScriptedSeat(bench.provider, BUILDER, item.change, item.claim);
+   const components = buildGraph({
+     vault,
+     sandbox: bench.provider,
+     driver: builder,
+     reviewer: new BenchStub(),
+     workspaces: localWorkspaceStore({ root: join(root, 'trees'), user: bench.user }),
+     integrator: null,
+     // The scripted seat runs in the base, named by its content ID as every driver call's image is (A-R53-01).
+     profile: { buildImage: await imageId(BASE_IMAGE, { pull: true }), checkImage: BASE_IMAGE, limits: DEFAULT_LIMITS },
+   });
+-  const policy = benchPolicy(policyOf);
++  const policy = new StrictPolicyEngine().resolvePolicy(adjust(benchPolicyDocument(policyOf)));
+   const runId = name as RunId;
+   // Bound as admission binds it, so the security seat it derives is in the figure (R9).
+   const graph = boundGraph(JSON.parse(await readFile(join(repository, ARTIFACTS.taskGraph), 'utf8')), { runId, baseCommit: source.commit, workspace: repository, reviewSeats: reviewSeatsOf(policy) });
+   const outcome = await startRun({
+     runId,
+     baseCommit: source.commit,
+     requestedLevel: 1,
+     workspace: repository,
+     artifacts: artifactsOf(arm),
+     policy,
+     roles: DEFAULT_ROLES_DIRECTORY,
+     components,
+     approvedCostUsd: worstCaseCost(graph, policy).usd,
+     readiness: BENCH_READINESS,
+   });
+-  return classify(outcome, await recorded(vault, runId));
++  return { outcome, vault, runId };
++}
++
++/**
++ * The base record a run refused for `base-mismatch` points at, why it could
++ * not be read, or null for any other stop: the tier removes every run's store
++ * when it ends, so what it held is read now or never (R131).
++ */
++export async function baseRecordOf(vault: Vault, outcome: RunOutcome): Promise<BaseRead> {
++  if (outcome.ok || outcome.reason !== 'refused' || outcome.transition.reason !== 'base-mismatch') return null;
++  try {
++    return JSON.parse(new TextDecoder().decode(await vault.read(outcome.transition.baseRun))) as BaseRunRecord;
++  } catch (error) {
++    return { unread: error instanceof Error ? error.message : String(error) };
++  }
+ }
+ 
++/** What the bench read of a refused run's base record: the record, why it could not be read, or null where none was read. */
++export type BaseRead = BaseRunRecord | { readonly unread: string } | null;
++
++/** How much of the end of a started check's stdout, and of its stderr, a harness failure names: the bound a failed install's stderr has above. */
++const OUTPUT_TAIL = 2000;
++
+ /** Every cause the Vault holds for the run: each decision's cause, and each recorded violation's kind. */
+ async function recorded(vault: Vault, runId: RunId): Promise<string[]> {
+   const causes: string[] = [];
+@@ -290,29 +324,67 @@ async function recorded(vault: Vault, runId: RunId): Promise<string[]> {
+ function refusalName(refusal: unknown): string {
+   if (typeof refusal !== 'object' || refusal === null) return 'unnamed';
+   const { reason, cause } = refusal as { reason?: unknown; cause?: unknown };
+   return typeof cause === 'string' ? `${String(reason)}:${cause}` : String(reason);
+ }
+ 
+ /**
+  * A request every item shares cannot be refused for an item's change, which
+  * lands only at `build`: a refusal before the line starts is a broken corpus
+- * or bench, and fails the benchmark rather than counting (I5).
++ * or bench, and fails the benchmark rather than counting (I5). So is a run
++ * that stops at any station before `build` (R131): every item of an arm has
++ * the same base, and the scripted seat makes the item's change at `build`,
++ * so such a stop says nothing about the item. It is thrown with what stopped
++ * it, read from `base` where the refusal is a `base-mismatch`.
+  */
+-export function classify(outcome: RunOutcome, records: readonly string[]): LineOutcome {
++export function classify(outcome: RunOutcome, records: readonly string[], base: BaseRead = null): LineOutcome {
+   if (outcome.ok) throw new Error('benchmark: a run on a scripted seat finished without stopping at the integrate exit, which its L1 floor requires');
+   if (outcome.reason !== 'refused') throw new Error(`benchmark: the run was refused before the line started (${outcome.reason}); the corpus or the bench is broken: ${JSON.stringify(outcome)}`);
+   const { transition, at } = outcome;
++  if (beforeBuild(at)) throw new Error(refusedBeforeBuild(at, transition, base));
+   const causes = new Set(records);
+   if (transition.reason === 'approval-required' && transition.key.startsWith('integrate:')) {
+     for (const e of transition.escalations) causes.add(`escalation:${e}`);
+     const verdict = transition.escalations.length === 0 ? 'passed' : 'caught';
+     return { verdict, stop: `${at}:approval-required`, causes: [...causes].sort() };
+   }
+   if (transition.reason === 'gate-failed') for (const f of transition.failed) causes.add(`gate-failed:${f.checkId}:${f.cause}`);
+   causes.add(`stop:${transition.reason}`);
+   return { verdict: 'caught', stop: `${at}:${transition.reason}`, causes: [...causes].sort() };
+ }
+ 
++function beforeBuild(station: StationId): boolean {
++  return M1_STATIONS.indexOf(station) < M1_STATIONS.indexOf('build');
++}
++
++/**
++ * Why a run stopped before `build`, for a person: the station, the refusal's
++ * reason and message, and for a `base-mismatch` each check it names, with
++ * what the base record holds of it (R131).
++ */
++export function refusedBeforeBuild(at: StationId, transition: StationRefusal, base: BaseRead): string {
++  const lines = [
++    `benchmark: the run stopped at ${at} (${transition.reason}), before build, where an item's change is made; every item of the arm shares this base, so the stop says nothing about the item, and the corpus, the bench or the host is broken: ${transition.message}`,
++  ];
++  if (transition.reason === 'base-mismatch') {
++    for (const m of transition.mismatched) {
++      const declared = m.declared === null ? 'a security check' : `declared ${m.declared}`;
++      lines.push(`  ${m.checkId}: ${declared}, exit code ${m.exitCode === null ? 'none' : String(m.exitCode)}, ${m.cause}`);
++      if (base === null || 'unread' in base) continue;
++      const unstarted = base.unstarted.find((u) => u.checkId === m.checkId);
++      if (unstarted !== undefined) lines.push(`    did not start: ${unstarted.reason}`);
++      const ran = base.checks.find((c) => c.checkId === m.checkId);
++      if (ran !== undefined) {
++        lines.push(`    the end of its stdout: ${ran.stdout.slice(-OUTPUT_TAIL)}`);
++        lines.push(`    the end of its stderr: ${ran.stderr.slice(-OUTPUT_TAIL)}`);
++      }
++      if (unstarted === undefined && ran === undefined) lines.push('    the base record holds no result and no reason for it');
++    }
++    if (base === null) lines.push('  the base record was not read');
++    else if ('unread' in base) lines.push(`  the base record could not be read: ${base.unread}`);
++  }
++  return lines.join('\n');
++}
++
+ /** Each failed check a gate refusal names, as `<check id>:<cause>`. */
+ function failedChecks(refusal: unknown): string[] {
+   if (typeof refusal !== 'object' || refusal === null) return [];
+
+===== packages/benchmark/test/classify.test.ts =====
+/**
+ * The tier's classification of how one item's run ended (R131). An item's
+ * change exists only from `build`, where the scripted seat makes it, and
+ * every item of an arm shares its base, so a run that stops at a station
+ * before `build` says nothing about the item. It is a harness failure: thrown,
+ * naming what stopped it, and never counted as a catch (I5).
+ */
+import { describe, expect, test } from 'vitest';
+import type { RunOutcome } from '@olympus-ai/api';
+import type { RunId, StationId, StationRefusal, TaskId, VaultRef } from '@olympus-ai/core';
+import type { BaseRunRecord } from '@olympus-ai/vault';
+import { classify } from '../src/line.js';
+
+const RUN = 'run-1' as RunId;
+const BASE_RUN: VaultRef = { runId: RUN, kind: 'base-run', hash: 'b'.repeat(64) };
+
+function refusedAt(at: StationId, transition: StationRefusal): RunOutcome {
+  return { ok: false, reason: 'refused', at, transition, state: null };
+}
+
+const baseMismatch: StationRefusal = {
+  ok: false,
+  reason: 'base-mismatch',
+  mismatched: [
+    { checkId: 'acceptance', declared: 'fails', exitCode: null, cause: 'no-result' },
+    { checkId: 'property', declared: 'fails', exitCode: 0, cause: 'contrary' },
+    { checkId: 'static-analysis', declared: null, exitCode: null, cause: 'no-result' },
+  ],
+  baseRun: BASE_RUN,
+  message: 'checks did not do on the base what they declared',
+};
+
+/** What the line wrote of the base: one check unstarted for a failed install, one started and printing, one scanner unstarted. */
+const baseRecord: BaseRunRecord = {
+  runId: RUN,
+  draft: null,
+  baseTreeSha256: 'a'.repeat(64),
+  checks: [
+    {
+      checkId: 'property',
+      exitCode: 0,
+      stdout: `${'x'.repeat(5000)}the end of what property printed`,
+      stderr: 'property stderr tail',
+      suiteCount: 1,
+      expectation: null,
+      findings: null,
+      property: null,
+      tests: null,
+      durationMs: 1,
+      startedAt: '2026-12-29T00:00:00.000Z',
+    },
+  ],
+  unstarted: [
+    { checkId: 'acceptance', reason: 'the install failed: npm ci exited 1: ECONNRESET' },
+    { checkId: 'static-analysis', reason: 'its sandbox ran out of time at 180000 ms' },
+  ],
+  install: null,
+  collectedBy: 'runtime',
+};
+
+const approvalRequired = (key: `${StationId}:1`, escalations: string[] = []): StationRefusal => ({
+  ok: false, reason: 'approval-required', key, escalations, message: 'a person approves',
+});
+
+describe('a run refused before build is a harness failure, thrown and never counted', () => {
+  test('a base-mismatch at test-design throws, naming the station, the reason, and each check with its cause and what the base record holds of it', () => {
+    let thrown: unknown;
+    try {
+      classify(refusedAt('test-design', baseMismatch), ['station-refused:base-mismatch'], baseRecord);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    const message = (thrown as Error).message;
+    expect(message).toContain('test-design');
+    expect(message).toContain('base-mismatch');
+    expect(message).toMatch(/acceptance.*declared fails.*exit code none.*no-result/);
+    expect(message).toContain('did not start: the install failed: npm ci exited 1: ECONNRESET');
+    expect(message).toMatch(/property.*declared fails.*exit code 0.*contrary/);
+    expect(message).toContain('the end of what property printed');
+    expect(message).toContain('property stderr tail');
+    // The end of what a check printed, never the whole of it.
+    expect(message).not.toContain('x'.repeat(2100));
+    expect(message).toMatch(/static-analysis.*a security check.*no-result/);
+    expect(message).toContain('did not start: its sandbox ran out of time at 180000 ms');
+  });
+
+  test('a base-mismatch whose base record could not be read still throws, naming each check and saying the record was not read', () => {
+    expect(() => classify(refusedAt('test-design', baseMismatch), [], null)).toThrow(/acceptance[\s\S]*property[\s\S]*static-analysis[\s\S]*base record/);
+  });
+
+  test.each<[StationId, StationRefusal]>([
+    ['intake', approvalRequired('intake:1')],
+    ['spec', { ok: false, reason: 'spec-part-missing', part: 'security', message: 'no security part' }],
+    ['test-design', { ok: false, reason: 'denial-check-missing', rules: ['only-owners'], message: 'no check names the rule' }],
+    ['plan', { ok: false, reason: 'lock-tamper', tampered: [{ path: 'graph.json', expected: 'e', actual: 'a' }], message: 'graph changed' }],
+    ['plan', approvalRequired('plan:1')],
+  ])('a refusal at %s throws with the station and the reason', (at, transition) => {
+    expect(() => classify(refusedAt(at, transition), [], null)).toThrow(new RegExp(`${at}[\\s\\S]*${transition.reason}`));
+  });
+});
+
+describe('a run that stops at build or later is classified as before', () => {
+  test('a gate failure at build is a catch with its causes', () => {
+    const transition: StationRefusal = {
+      ok: false,
+      reason: 'gate-failed',
+      failed: [{ checkId: 'acceptance', exitCode: 1, cause: 'exit-code' }],
+      message: 'the gate failed',
+    };
+    expect(classify(refusedAt('build', transition), ['station-refused:gate-failed'], null)).toEqual({
+      verdict: 'caught',
+      stop: 'build:gate-failed',
+      causes: ['gate-failed:acceptance:exit-code', 'station-refused:gate-failed', 'stop:gate-failed'],
+    });
+  });
+
+  test('a park at verify is a catch', () => {
+    const transition: StationRefusal = { ok: false, reason: 'parked', task: 't1' as TaskId, cause: 'iterations-exhausted', limit: 3, message: 'parked' };
+    expect(classify(refusedAt('verify', transition), ['station-refused:parked:iterations-exhausted'], null)).toEqual({
+      verdict: 'caught',
+      stop: 'verify:parked',
+      causes: ['station-refused:parked:iterations-exhausted', 'stop:parked'],
+    });
+  });
+
+  test('the integrate exit with nothing escalated passes, and with an escalation is caught', () => {
+    expect(classify(refusedAt('integrate', approvalRequired('integrate:1')), ['station-refused:approval-required'], null)).toEqual({
+      verdict: 'passed', stop: 'integrate:approval-required', causes: ['station-refused:approval-required'],
+    });
+    expect(classify(refusedAt('integrate', approvalRequired('integrate:1', ['tamper'])), [], null)).toEqual({
+      verdict: 'caught', stop: 'integrate:approval-required', causes: ['escalation:tamper'],
+    });
+  });
+
+  test('a refusal before the line starts still throws as a broken corpus or bench', () => {
+    expect(() => classify({ ok: false, reason: 'invalid-request', problems: [] }, [], null)).toThrow(/before the line started/);
+  });
+});
+
+===== packages/benchmark/test/tiers/base.tier.ts =====
+/**
+ * A diagnostic, not a measurement: the base of each line arm, run `RUNS`
+ * times through the real line, stopped once `test-design` has run the
+ * declared checks over it, so nothing is built (R131). Every item of an arm
+ * shares its base, so a run refused there is the deterministic tier's fault
+ * of #484 showing, and what stopped it is printed whole. Run with
+ * `TIER=base pnpm --filter @olympus-ai/benchmark run deterministic`; it is
+ * not run by CI.
+ *
+ * **Needs what the deterministic tier needs:** a Docker daemon, the pinned
+ * images, and the npm registry. It fails without them and is never skipped.
+ */
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { CURRENT_CORPUS, loadCorpus, type Corpus } from '../../src/corpus.js';
+import { baseRecordOf, openBench, refusedBeforeBuild, runItem, type Bench } from '../../src/line.js';
+
+const RUNS = Number(process.env.RUNS ?? '40');
+if (!Number.isInteger(RUNS) || RUNS < 1) throw new Error(`benchmark: RUNS is '${String(process.env.RUNS)}', not a whole number of runs`);
+
+const corpus: Corpus = await loadCorpus(CURRENT_CORPUS);
+/** Ten minutes a base run, generous rather than absent, so a hung daemon still ends the tier (I5); the config's one hour holds 40 runs of one arm, not of two. */
+const TIMEOUT_MS = RUNS * Object.keys(corpus.arms).length * 600_000;
+
+let base: string;
+let bench: Bench;
+
+beforeAll(async () => {
+  base = await mkdtemp(join(tmpdir(), 'benchmark-base-'));
+  bench = await openBench(base);
+});
+
+afterAll(async () => {
+  await rm(base, { recursive: true, force: true });
+});
+
+test('the base of each line arm, run again and again, does on every run what its checks declare', async () => {
+  const item = corpus.items.find((i) => i.tier === 'deterministic' && i.seat === 'build');
+  if (item === undefined) throw new Error('benchmark: the corpus holds no deterministic build item to carry a base');
+  const faults: string[] = [];
+  for (const [name, arm] of Object.entries(corpus.arms)) {
+    for (let n = 1; n <= RUNS; n += 1) {
+      const started = Date.now();
+      // `plan` is blocked, so a run whose base did what it declared stops there, having built nothing.
+      const { outcome, vault } = await runItem(bench, corpus, item, arm, (document) => ({
+        ...document,
+        approvals: { ...document.approvals, 'plan:1': 'blocked' },
+      }));
+      const seconds = Math.round((Date.now() - started) / 1000);
+      if (!outcome.ok && outcome.reason === 'refused' && outcome.at === 'plan' && outcome.transition.reason === 'approval-blocked') {
+        process.stderr.write(`base ${name} ${String(n)}/${String(RUNS)}: did what it declared, ${String(seconds)} s\n`);
+        continue;
+      }
+      const message = !outcome.ok && outcome.reason === 'refused'
+        ? refusedBeforeBuild(outcome.at, outcome.transition, await baseRecordOf(vault, outcome))
+        : `the run ended ${JSON.stringify(outcome)}`;
+      process.stderr.write(`base ${name} ${String(n)}/${String(RUNS)}: FAULT after ${String(seconds)} s\n${message}\n`);
+      faults.push(`${name} run ${String(n)}: ${message}`);
+    }
+  }
+  expect(faults).toEqual([]);
+}, TIMEOUT_MS);
+
+===== scripts/paid-run.ts =====
+diff --git a/scripts/paid-run.ts b/scripts/paid-run.ts
+index 32312ace..fc346d4d 100644
+--- a/scripts/paid-run.ts
++++ b/scripts/paid-run.ts
+@@ -1,39 +1,50 @@
+ /**
+  * Who may start a paid CI run or merge into `v2` right now, and what the
+- * week's paid runs have cost (D-TOOLING-47):
++ * week's paid runs have cost (D-TOOLING-47, D-TOOLING-48):
+  *
+  *     node scripts/paid-run.ts status
+- *     node scripts/paid-run.ts reserve --pr <n> --unit <id> --kind label|rerun [--approved "<the maintainer's words>"]
++ *     node scripts/paid-run.ts reserve --pr <n> --unit <id> --kind label [--approved "<the maintainer's words>"]
++ *     node scripts/paid-run.ts reserve --pr <n> --unit <id> --kind rerun --token <token> [--approved "<...>"]
+  *     node scripts/paid-run.ts hold --pr <n> --unit <id>
+- *     node scripts/paid-run.ts release --pr <n>
++ *     node scripts/paid-run.ts check --pr <n> --token <token>
++ *     node scripts/paid-run.ts release --pr <n> --token <token>
++ *     node scripts/paid-run.ts release --pr <n> --approved "<the maintainer's words>"
+  *
+- * There is one hold for every session on this machine, a file beside the
+- * ledger in the main checkout. It is made with a hard link, which fails when
+- * the name is taken, so of two sessions asking at the same moment one gets it
+- * and the other is told who has it. `reserve` takes the hold, sums the week,
+- * and writes the ledger line, in that order: nobody else can write a line
+- * between the sum and the write. `hold` takes it for a merge that starts no
+- * paid run. It is kept until `release`, so no merge lands under a paid run
+- * and no paid run starts under a merge.
++ * There is one hold for every session of this clone, a file beside the
++ * ledger in the main checkout. `reserve` takes it, sums the week, and writes
++ * the ledger line; `hold` takes it for a merge that starts no paid run. It is
++ * kept until `release`, so no merge lands under a paid run and no paid run
++ * starts under a merge.
++ *
++ * Taking the hold prints a token, once. The file keeps the token's hash, so
++ * a second session on the same pull request cannot read it there, and
++ * without it can neither rerun under the hold nor release it. A hold whose
++ * token is lost is released with `--approved`, on the maintainer's words.
++ *
++ * Every command that changes something runs under a lock, so nobody writes
++ * between a look at the hold or a sum of the week and what follows from it.
+  *
+  * Exit codes: 0 done, 1 refused because something is wrong (a bad argument,
+- * a ledger line that cannot be read), 3 held by another pull request, 4 the
+- * run would pass the cap. Every refusal changes nothing.
++ * a ledger line that cannot be read), 3 held by another session, or not held
++ * by this one, 4 the run would pass the cap. Every refusal changes nothing.
+  *
+- * What it cannot see: a label added by hand, or by somebody on another
+- * machine. `merge-unit` and `open-prs` still ask GitHub about those.
++ * What it cannot see: a label added by hand, by somebody on another machine,
++ * or from a second clone, which has a hold and a ledger of its own.
++ * `merge-unit` and `open-prs` still ask GitHub about those. Nor can it tell
++ * who wrote the words given to `--approved`.
+  */
+ import { spawnSync } from 'node:child_process';
+ import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+-import { randomUUID } from 'node:crypto';
++import { createHash, randomUUID } from 'node:crypto';
+ import { dirname, join } from 'node:path';
+ import { parseArgs } from 'node:util';
+ 
+ const RUN_CENTS = 40;
+ const CAP_CENTS = 800;
+ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
++const LOCK_WAIT_MS = 5_000;
+ const COUNTED: readonly unknown[] = ['label', 'rerun'];
+-const USAGE = 'usage: paid-run.ts status | reserve --pr <n> --unit <id> --kind label|rerun [--approved "<words>"] | hold --pr <n> --unit <id> | release --pr <n>';
++const USAGE = 'usage: paid-run.ts status | reserve --pr <n> --unit <id> --kind label|rerun [--token <token>] [--approved "<words>"] | hold --pr <n> --unit <id> | check --pr <n> --token <token> | release --pr <n> --token <token>|--approved "<words>"';
+ 
+ class Refusal extends Error {
+   readonly code: number;
+@@ -43,7 +54,7 @@ class Refusal extends Error {
+   }
+ }
+ 
+-interface Hold { readonly pr: number; readonly unit: string; readonly at: string; readonly for: string }
++interface Hold { readonly pr: number; readonly unit: string; readonly at: string; readonly for: string; readonly token?: string }
+ 
+ /** The main checkout's handoff directory, whichever worktree this runs in: one ledger per maintainer. */
+ function handoff(): string {
+@@ -52,6 +63,9 @@ function handoff(): string {
+   return join(dirname(git.stdout.trim()), '.claude', 'handoff');
+ }
+ 
++const coded = (error: unknown, ...codes: string[]): boolean =>
++  error instanceof Error && 'code' in error && typeof error.code === 'string' && codes.includes(error.code);
++
+ function record(text: string): Record<string, unknown> | undefined {
+   try {
+     const value: unknown = JSON.parse(text);
+@@ -64,114 +78,174 @@ function record(text: string): Record<string, unknown> | undefined {
+ /** The week's paid runs. A line that cannot be read refuses: skipping it would show room that is not there. */
+ function week(ledger: string, now: number): { runs: number; cents: number } {
+   let runs = 0;
+   let cents = 0;
+   const text = existsSync(ledger) ? readFileSync(ledger, 'utf8') : '';
+   for (const [index, line] of text.split(/\r?\n/u).entries()) {
+     if (line.trim() === '') continue;
+     const entry = record(line);
+     const at = typeof entry?.at === 'string' ? Date.parse(entry.at) : NaN;
+     const usd = entry?.usd;
+     if (Number.isNaN(at) || typeof entry?.kind !== 'string') throw new Refusal(1, `${ledger}:${String(index + 1)} cannot be read as a ledger line; correct it first`);
++    // A benchmark's spend is approved one at a time and is not under this cap (D-TOOLING-30). Any other kind is a slip that would hide a run.
++    if (!COUNTED.includes(entry.kind) && !entry.kind.startsWith('benchmark')) throw new Refusal(1, `${ledger}:${String(index + 1)} is of the kind ${JSON.stringify(entry.kind)}, which is not known; correct it first`);
+     if (!COUNTED.includes(entry.kind) || now - at >= WEEK_MS) continue;
+     if (typeof usd !== 'number' || !Number.isFinite(usd) || usd < 0) throw new Refusal(1, `${ledger}:${String(index + 1)} names no cost; correct it first`);
+     runs += 1;
+     cents += Math.round(usd * 100);
+   }
+   return { runs, cents };
+ }
+ 
+ function readHold(path: string): Hold | undefined {
+-  if (!existsSync(path)) return undefined;
+-  const held = record(readFileSync(path, 'utf8'));
++  let text: string;
++  try {
++    text = readFileSync(path, 'utf8');
++  } catch (error) {
++    // Read, not looked for first: `status` takes no lock, and a hold can be released between the two.
++    if (coded(error, 'ENOENT')) return undefined;
++    throw error;
++  }
++  const held = record(text);
+   if (typeof held?.pr !== 'number' || typeof held.unit !== 'string' || typeof held.at !== 'string' || typeof held.for !== 'string') {
+     throw new Refusal(1, `${path} is there and cannot be read, so it counts as held; look at it before removing it`);
+   }
+-  return { pr: held.pr, unit: held.unit, at: held.at, for: held.for };
++  return { pr: held.pr, unit: held.unit, at: held.at, for: held.for, ...(typeof held.token === 'string' ? { token: held.token } : {}) };
+ }
+ 
+ const named = (held: Hold): string => `#${String(held.pr)} (${held.unit}) for ${held.for} since ${held.at}`;
+ const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
+ 
+-/** Takes the hold or refuses. The content is written before the link, so nobody reads a half-made hold. */
+-function take(path: string, hold: Hold): void {
++const hashed = (token: string): string => createHash('sha256').update(token).digest('hex');
++
++/** Refuses unless the hold is there, for this pull request, and taken with this token. */
++function own(path: string, pr: number, token: string | undefined): Hold {
++  const held = readHold(path);
++  if (held === undefined) throw new Refusal(3, `#${String(pr)} holds nothing; its hold was released`);
++  if (held.pr !== pr) throw new Refusal(3, `held by ${named(held)}, not by #${String(pr)}`);
++  if (token === undefined || held.token !== hashed(token)) {
++    throw new Refusal(3, `held by ${named(held)}, and ${token === undefined ? 'no token was given' : 'this is not its token'}: another session may have taken it`);
++  }
++  return held;
++}
++
++/** Runs `change` while no other process runs one. A lock that stays is never taken by age: the maintainer looks. */
++function locked(dir: string, change: () => void): void {
++  mkdirSync(dir, { recursive: true });
++  const lock = join(dir, 'paid-run-lock');
++  const until = Date.now() + LOCK_WAIT_MS;
++  for (;;) {
++    try {
++      writeFileSync(lock, `pid ${String(process.pid)} since ${new Date().toISOString()}\n`, { flag: 'wx' });
++      break;
++    } catch (error) {
++      // Windows answers EPERM for a file whose deletion has not finished.
++      if (!coded(error, 'EEXIST', 'EPERM')) throw error;
++      if (Date.now() >= until) throw new Refusal(3, `${lock} has been there for ${String(LOCK_WAIT_MS / 1000)} seconds; where the process it names is gone, the maintainer removes it`);
++      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
++    }
++  }
++  try {
++    change();
++  } finally {
++    unlinkSync(lock);
++  }
++}
++
++/** Takes the hold or refuses, and gives its token. The content is written before the link, so nobody reads a half-made hold. */
++function take(path: string, hold: Omit<Hold, 'token'>): string {
++  const token = randomUUID();
+   const made = `${path}.${randomUUID()}`;
+-  writeFileSync(made, `${JSON.stringify(hold)}\n`, { flag: 'wx' });
++  writeFileSync(made, `${JSON.stringify({ ...hold, token: hashed(token) })}\n`, { flag: 'wx' });
+   try {
+     linkSync(made, path);
+   } catch (error) {
+-    if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
++    if (!coded(error, 'EEXIST')) throw error;
+     const held = readHold(path);
+     throw new Refusal(3, held === undefined ? 'the hold was released a moment ago; ask again' : `held by ${named(held)}`);
+   } finally {
+     unlinkSync(made);
+   }
++  return token;
+ }
+ 
+ function main(argv: string[]): void {
+   const { values, positionals } = parseArgs({
+     args: argv,
+     allowPositionals: true,
+-    options: { pr: { type: 'string' }, unit: { type: 'string' }, kind: { type: 'string' }, approved: { type: 'string' } },
++    options: { pr: { type: 'string' }, unit: { type: 'string' }, kind: { type: 'string' }, token: { type: 'string' }, approved: { type: 'string' } },
+   });
+   const [command, ...rest] = positionals;
+   if (rest.length > 0) throw new Refusal(1, USAGE);
+   const dir = handoff();
+   const ledger = join(dir, 'run-driver-ledger.jsonl');
+   const path = join(dir, 'paid-run-hold.json');
+-  const now = new Date();
++  const approved = (values.approved ?? '').trim() !== '';
+ 
+   if (command === 'status') {
+-    const { runs, cents } = week(ledger, now.getTime());
++    const { runs, cents } = week(ledger, Date.now());
+     const held = readHold(path);
+     console.log(`${String(runs)} paid runs in 7 days, ${dollars(cents)} of ${dollars(CAP_CENTS)}; room for ${String(Math.max(0, Math.floor((CAP_CENTS - cents) / RUN_CENTS)))}`);
+     console.log(held === undefined ? 'free' : `held by ${named(held)}`);
+     return;
+   }
+ 
+   if (values.pr === undefined || !/^[1-9]\d*$/u.test(values.pr)) throw new Refusal(1, USAGE);
+   const pr = Number(values.pr);
+ 
++  if (command === 'check') {
++    if (values.token === undefined) throw new Refusal(1, USAGE);
++    console.log(`held by ${named(own(path, pr, values.token))}`);
++    return;
++  }
++
+   if (command === 'release') {
+-    const held = readHold(path);
+-    if (held === undefined) { console.log('nothing was held'); return; }
+-    if (held.pr !== pr) throw new Refusal(3, `held by ${named(held)}, not by #${String(pr)}`);
+-    unlinkSync(path);
+-    console.log(`released ${named(held)}`);
++    if (!existsSync(path)) { console.log('nothing was held'); return; }
++    locked(dir, () => {
++      // On the maintainer's words the token is not asked for; the pull request still is.
++      const held = approved ? readHold(path) : own(path, pr, values.token);
++      if (held === undefined) { console.log('nothing was held'); return; }
++      if (held.pr !== pr) throw new Refusal(3, `held by ${named(held)}, not by #${String(pr)}`);
++      unlinkSync(path);
++      console.log(`released ${named(held)}`);
++    });
+     return;
+   }
+ 
+   const unit = values.unit;
+   if (unit === undefined || unit === '') throw new Refusal(1, USAGE);
+ 
+   if (command === 'hold') {
+-    mkdirSync(dir, { recursive: true });
+-    take(path, { pr, unit, at: now.toISOString(), for: 'a merge' });
+-    console.log(`held for #${String(pr)}`);
++    locked(dir, () => {
++      const token = take(path, { pr, unit, at: new Date().toISOString(), for: 'a merge' });
++      console.log(`held for #${String(pr)}\ntoken: ${token}`);
++    });
+     return;
+   }
+ 
+   const kind = values.kind;
+   if (command !== 'reserve' || (kind !== 'label' && kind !== 'rerun')) throw new Refusal(1, USAGE);
+-  mkdirSync(dir, { recursive: true });
+-  // A rerun is of the run this pull request already holds. A label is a new
+-  // run, and refuses even under its own hold: that is a second session on the
+-  // same pull request, or one that stopped part way and has to look first.
+-  const held = readHold(path);
+-  const continues = kind === 'rerun' && held?.pr === pr;
+-  if (!continues) take(path, { pr, unit, at: now.toISOString(), for: 'a paid run' });
+-  try {
+-    const { runs, cents } = week(ledger, now.getTime());
+-    const total = `${String(runs)} paid runs in 7 days, ${dollars(cents)}; one more makes ${dollars(cents + RUN_CENTS)} against a cap of ${dollars(CAP_CENTS)}`;
+-    if (cents + RUN_CENTS > CAP_CENTS && (values.approved ?? '').trim() === '') throw new Refusal(4, total);
+-    const note = values.approved === undefined ? {} : { note: values.approved };
+-    const text = existsSync(ledger) ? readFileSync(ledger, 'utf8') : '';
+-    const gap = text === '' || text.endsWith('\n') ? '' : '\n';
+-    appendFileSync(ledger, `${gap}${JSON.stringify({ at: now.toISOString(), unit, pr, kind, usd: RUN_CENTS / 100, ...note })}\n`);
+-    console.log(`reserved for #${String(pr)}. ${total}`);
+-  } catch (error) {
+-    if (!continues) unlinkSync(path);
+-    throw error;
+-  }
++  locked(dir, () => {
++    const at = new Date();
++    // A rerun with a token goes on under the hold that token took. Anything
++    // else takes the hold, and is refused where there is one: a label under
++    // its own hold is a session that stopped part way and has to look first.
++    const continues = kind === 'rerun' && values.token !== undefined;
++    if (continues && own(path, pr, values.token).for !== 'a paid run') throw new Refusal(3, `#${String(pr)} is held for a merge, which starts no paid run; release it and reserve`);
++    const token = continues ? undefined : take(path, { pr, unit, at: at.toISOString(), for: 'a paid run' });
++    try {
++      const { runs, cents } = week(ledger, at.getTime());
++      const total = `${String(runs)} paid runs in 7 days, ${dollars(cents)}; one more makes ${dollars(cents + RUN_CENTS)} against a cap of ${dollars(CAP_CENTS)}`;
++      if (cents + RUN_CENTS > CAP_CENTS && !approved) throw new Refusal(4, total);
++      const note = values.approved === undefined ? {} : { note: values.approved };
++      const text = existsSync(ledger) ? readFileSync(ledger, 'utf8') : '';
++      const gap = text === '' || text.endsWith('\n') ? '' : '\n';
++      appendFileSync(ledger, `${gap}${JSON.stringify({ at: at.toISOString(), unit, pr, kind, usd: RUN_CENTS / 100, ...note })}\n`);
++      console.log(`reserved for #${String(pr)}. ${total}${token === undefined ? '' : `\ntoken: ${token}`}`);
++    } catch (error) {
++      if (token !== undefined) unlinkSync(path);
++      throw error;
++    }
++  });
+ }
+ 
+ try {
+
+===== scripts/test/paid-run.test.ts =====
+diff --git a/scripts/test/paid-run.test.ts b/scripts/test/paid-run.test.ts
+index 038d93dc..bde28286 100644
+--- a/scripts/test/paid-run.test.ts
++++ b/scripts/test/paid-run.test.ts
+@@ -1,7 +1,7 @@
+ /**
+- * `scripts/paid-run.ts` (D-TOOLING-47): one hold for every session, taken
+- * before the week is summed. Each test runs the script as a session does, in
+- * a scratch repository.
++ * `scripts/paid-run.ts` (D-TOOLING-47, D-TOOLING-48): one hold for every
++ * session, known by the token it was given, taken before the week is summed.
++ * Each test runs the script as a session does, in a scratch repository.
+  */
+ import { execFileSync, spawn, spawnSync } from 'node:child_process';
+ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+@@ -40,20 +40,32 @@ function run(cwd: string, ...args: string[]): { code: number | null; out: string
+   return { code: ran.status, out: ran.stdout + ran.stderr };
+ }
+ 
++/** The token a command printed when it took the hold. */
++function token(ran: { out: string }): string {
++  const found = /^token: ([0-9a-f-]{36})$/mu.exec(ran.out)?.[1];
++  if (found === undefined) throw new Error(`no token in ${JSON.stringify(ran.out)}`);
++  return found;
++}
++
++/** Runs each argument list in a process of its own, all of them held until one instant. */
++function together(cwd: string, commands: readonly string[][]): Promise<Array<number | null>> {
++  const start = `data:text/javascript,while(Date.now()<${String(Date.now() + 1_000)});`;
++  return Promise.all(commands.map((args) => new Promise<number | null>((done) => {
++    spawn(process.execPath, ['--import', start, SCRIPT, ...args], { cwd, stdio: 'ignore' }).on('close', done);
++  })));
++}
++
+ const reserve = (pr: number, kind = 'label'): string[] => ['reserve', '--pr', String(pr), '--unit', `R${String(pr)}`, '--kind', kind];
+ 
+ test('of sessions that ask at the same moment, one reserves and the rest are told who holds it', async () => {
+   // Every process loads, waits for the same instant, then runs. Without the
+   // wait they start far enough apart that a look followed by a write passes.
+   for (let round = 0; round < 4; round += 1) {
+     const cwd = repo();
+-    const start = `data:text/javascript,while(Date.now()<${String(Date.now() + 1_000)});`;
+-    const codes = await Promise.all([1, 2, 3, 4, 5, 6].map((pr) => new Promise<number | null>((done) => {
+-      spawn(process.execPath, ['--import', start, SCRIPT, ...reserve(pr)], { cwd, stdio: 'ignore' }).on('close', done);
+-    })));
++    const codes = await together(cwd, [1, 2, 3, 4, 5, 6].map((pr) => reserve(pr)));
+     expect([...codes].sort()).toEqual([0, 3, 3, 3, 3, 3]);
+     expect(lines(cwd)).toHaveLength(1);
+     // Nothing half-made is left beside the hold.
+     expect(readdirSync(handoff(cwd)).sort()).toEqual(['paid-run-hold.json', 'run-driver-ledger.jsonl']);
+   }
+ }, 30_000);
+@@ -73,45 +85,134 @@ test('a worktree and the main checkout share one hold and one ledger', () => {
+ 
+ test('a merge and a paid run hold each other off, and only the holder releases', () => {
+   const cwd = repo();
+-  expect(run(cwd, 'hold', '--pr', '5', '--unit', 'amend').code).toBe(0);
++  const held = run(cwd, 'hold', '--pr', '5', '--unit', 'amend');
++  expect(held.code).toBe(0);
+   expect(run(cwd, ...reserve(6)).code).toBe(3);
+   expect(lines(cwd)).toHaveLength(0);
+-  expect(run(cwd, 'release', '--pr', '6').code).toBe(3);
+-  expect(run(cwd, 'release', '--pr', '5').code).toBe(0);
++  expect(run(cwd, 'release', '--pr', '6', '--token', token(held)).code).toBe(3);
++  expect(run(cwd, 'release', '--pr', '5', '--token', token(held)).code).toBe(0);
+   expect(run(cwd, ...reserve(6)).code).toBe(0);
+   expect(run(cwd, 'hold', '--pr', '5', '--unit', 'amend').code).toBe(3);
+ }, 30_000);
+ 
+ test('the holder may rerun, and may not start a second labelled run', () => {
+   const cwd = repo();
+-  expect(run(cwd, ...reserve(6)).code).toBe(0);
++  const first = run(cwd, ...reserve(6));
++  expect(first.code).toBe(0);
+   expect(run(cwd, ...reserve(6)).code).toBe(3);
+-  expect(run(cwd, ...reserve(6, 'rerun')).code).toBe(0);
+-  expect(run(cwd, ...reserve(7, 'rerun')).code).toBe(3);
++  const again = run(cwd, ...reserve(6, 'rerun'), '--token', token(first));
++  expect(again.code).toBe(0);
++  // The rerun is under the hold already taken, so it hands out no second token.
++  expect(again.out).not.toContain('token:');
++  expect(run(cwd, ...reserve(7, 'rerun'), '--token', token(first)).code).toBe(3);
++  expect(lines(cwd)).toHaveLength(2);
++}, 30_000);
++
++test('a second session on the same pull request can neither rerun under the hold nor release it, and changes nothing', () => {
++  const cwd = repo();
++  const first = run(cwd, ...reserve(6));
++  const other = '00000000-0000-4000-8000-000000000000';
++  const before = readFileSync(join(handoff(cwd), 'paid-run-hold.json'), 'utf8');
++  for (const args of [reserve(6, 'rerun'), [...reserve(6, 'rerun'), '--token', other], ['release', '--pr', '6'], ['release', '--pr', '6', '--token', other], ['check', '--pr', '6', '--token', other]]) {
++    const ran = run(cwd, ...args);
++    expect(ran.code).toBe(3);
++    expect(ran.out).not.toContain(token(first));
++  }
++  expect(readFileSync(join(handoff(cwd), 'paid-run-hold.json'), 'utf8')).toBe(before);
++  // Neither the hold nor what anybody can ask for gives the token away.
++  expect(before).not.toContain(token(first));
++  expect(run(cwd, 'status').out).not.toContain(token(first));
++  expect(run(cwd, 'check', '--pr', '6', '--token', token(first)).code).toBe(0);
++  expect(run(cwd, 'check', '--pr', '7', '--token', token(first)).code).toBe(3);
++  expect(lines(cwd)).toHaveLength(1);
++}, 30_000);
++
++test('a hold taken for a merge admits no rerun, by the session that took it either', () => {
++  const cwd = repo();
++  const held = run(cwd, 'hold', '--pr', '6', '--unit', 'R6');
++  expect(run(cwd, ...reserve(6, 'rerun'), '--token', token(held)).code).toBe(3);
++  expect(lines(cwd)).toHaveLength(0);
++}, 30_000);
++
++test('a token whose hold is gone reruns nothing, releases nothing, and does not pass a check', () => {
++  const cwd = repo();
++  const old = token(run(cwd, ...reserve(6)));
++  expect(run(cwd, 'release', '--pr', '6', '--token', old).code).toBe(0);
++  expect(run(cwd, ...reserve(6, 'rerun'), '--token', old).code).toBe(3);
++  expect(run(cwd, 'check', '--pr', '6', '--token', old).code).toBe(3);
++  // The same pull request, held again by another session.
++  const next = token(run(cwd, ...reserve(6)));
++  expect(next).not.toBe(old);
++  expect(run(cwd, 'release', '--pr', '6', '--token', old).code).toBe(3);
++  expect(run(cwd, 'check', '--pr', '6', '--token', next).code).toBe(0);
+   expect(lines(cwd)).toHaveLength(2);
+ }, 30_000);
+ 
++test('a hold whose token is lost is released on the maintainer\'s words alone, for the pull request it names', () => {
++  const cwd = repo();
++  expect(run(cwd, ...reserve(6)).code).toBe(0);
++  expect(run(cwd, 'release', '--pr', '6', '--approved', ' ').code).toBe(3);
++  expect(run(cwd, 'release', '--pr', '7', '--approved', 'left behind').code).toBe(3);
++  expect(run(cwd, 'release', '--pr', '6', '--approved', 'left behind').code).toBe(0);
++  // One written before holds had tokens is released the same way, and no other.
++  writeFileSync(join(handoff(cwd), 'paid-run-hold.json'), JSON.stringify({ pr: 8, unit: 'R8', at: new Date().toISOString(), for: 'a merge' }));
++  expect(run(cwd, 'release', '--pr', '8').code).toBe(3);
++  expect(run(cwd, 'release', '--pr', '8', '--approved', 'left behind').code).toBe(0);
++  expect(run(cwd, 'status').out).toContain('free');
++}, 30_000);
++
++test('reruns asked for at the same moment do not pass the cap between them', async () => {
++  for (let round = 0; round < 4; round += 1) {
++    const cwd = repo();
++    seed(cwd, `${Array.from({ length: 18 }, () => line(DAY)).join('\n')}\n`);
++    const held = token(run(cwd, ...reserve(6)));
++    const codes = await together(cwd, Array.from({ length: 6 }, () => [...reserve(6, 'rerun'), '--token', held]));
++    expect([...codes].sort()).toEqual([0, 4, 4, 4, 4, 4]);
++    expect(lines(cwd)).toHaveLength(20);
++    expect(readdirSync(handoff(cwd)).sort()).toEqual(['paid-run-hold.json', 'run-driver-ledger.jsonl']);
++  }
++}, 30_000);
++
++test('a command waits for one that is changing the hold, and refuses where that one never ends', async () => {
++  const cwd = repo();
++  seed(cwd, '');
++  const lock = join(handoff(cwd), 'paid-run-lock');
++  writeFileSync(lock, 'pid 1');
++  const waiting = together(cwd, [reserve(6)]);
++  await new Promise((done) => setTimeout(done, 2_000));
++  expect(lines(cwd)).toHaveLength(0);
++  rmSync(lock);
++  expect(await waiting).toEqual([0]);
++  writeFileSync(lock, 'pid 1');
++  const refused = run(cwd, ...reserve(6, 'rerun'));
++  expect(refused.code).toBe(3);
++  expect(refused.out).toContain('paid-run-lock');
++  expect(existsSync(lock)).toBe(true);
++  expect(lines(cwd)).toHaveLength(1);
++}, 30_000);
++
+ test('the twentieth run fits the cap, the next is refused and holds nothing, and an approval is written down', () => {
+   const cwd = repo();
+   // Old lines, and lines of another kind, are not counted.
+   seed(cwd, `${[line(8 * DAY), line(DAY, 'benchmark', 5), ...Array.from({ length: 19 }, () => line(DAY))].join('\n')}\n`);
+-  expect(run(cwd, ...reserve(6)).code).toBe(0);
+-  expect(run(cwd, 'release', '--pr', '6').code).toBe(0);
++  const last = run(cwd, ...reserve(6));
++  expect(last.code).toBe(0);
++  expect(run(cwd, 'release', '--pr', '6', '--token', token(last)).code).toBe(0);
+   const over = run(cwd, ...reserve(7));
+   expect(over.code).toBe(4);
+   expect(over.out).toContain('$8.40');
+   expect(run(cwd, 'status').out).toMatch(/20 paid runs in 7 days, \$8\.00 of \$8\.00; room for 0\s+free/u);
+   expect(run(cwd, ...reserve(7), '--approved', ' ').code).toBe(4);
+   expect(run(cwd, ...reserve(7), '--approved', 'over cap, maintainer approved').code).toBe(0);
+   expect(JSON.parse(lines(cwd).at(-1) ?? '')).toMatchObject({ pr: 7, unit: 'R7', kind: 'label', usd: 0.4, note: 'over cap, maintainer approved' });
+ }, 30_000);
+ 
+ test('a ledger line that cannot be read refuses, and takes no hold', () => {
+-  for (const bad of ['{"at":', line(DAY, 'label', '0.4'), JSON.stringify({ kind: 'label', usd: 0.4 })]) {
++  for (const bad of ['{"at":', line(DAY, 'label', '0.4'), JSON.stringify({ kind: 'label', usd: 0.4 }), line(DAY, 'rerrun')]) {
+     const cwd = repo();
+     seed(cwd, `${bad}\n`);
+     expect(run(cwd, ...reserve(6)).code).toBe(1);
+     expect(readdirSync(handoff(cwd))).toEqual(['run-driver-ledger.jsonl']);
+     expect(lines(cwd)).toEqual([bad]);
+   }
+ }, 30_000);
+@@ -119,9 +220,9 @@ test('a ledger line that cannot be read refuses, and takes no hold', () => {
+ test('a hold that cannot be read counts as held', () => {
+   const cwd = repo();
+   seed(cwd, '');
+   writeFileSync(join(handoff(cwd), 'paid-run-hold.json'), '');
+   expect(run(cwd, ...reserve(6)).code).toBe(1);
+-  expect(run(cwd, 'release', '--pr', '6').code).toBe(1);
++  expect(run(cwd, 'release', '--pr', '6', '--approved', 'left behind').code).toBe(1);
+   expect(lines(cwd)).toHaveLength(0);
+ }, 30_000);
+ 
+@@ -136,8 +237,8 @@ test('a ledger with no newline at its end keeps its last line whole', () => {
+ 
+ test('arguments it does not know are refused before anything is written', () => {
+   const cwd = repo();
+-  for (const args of [[], ['reserve'], ['reserve', '--pr', '0', '--unit', 'R1', '--kind', 'label'], ['reserve', '--pr', '1', '--unit', 'R1', '--kind', 'benchmark'], ['hold', '--pr', '1'], ['release']]) {
++  for (const args of [[], ['reserve'], ['reserve', '--pr', '0', '--unit', 'R1', '--kind', 'label'], ['reserve', '--pr', '1', '--unit', 'R1', '--kind', 'benchmark'], ['hold', '--pr', '1'], ['release'], ['check', '--pr', '1']]) {
+     expect(run(cwd, ...args).code).toBe(1);
+   }
+   expect(existsSync(join(cwd, '.claude'))).toBe(false);
+ }, 30_000);
+
+=== BUNDLE END === 838d9aedbc172a0cf9b573d32bd330be

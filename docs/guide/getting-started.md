@@ -296,6 +296,9 @@ until then it says there is none yet. To lower the ceiling:
   that role makes;
 - supply the spec or the tests (`--spec`, `--tests`) instead of drafting
   them, which removes that station's drafter and critic calls;
+- carry a spec a person approved in an earlier run (`--spec-from <run id>`,
+  see [Starting from a spec already approved](runs.md#starting-from-a-spec-already-approved)),
+  which removes the `spec` drafter and critic calls in the same way;
 - keep `concurrency.maxConflictRetries` at 0, as the example does: each
   retry it allows adds a rebuild of every build task.
 

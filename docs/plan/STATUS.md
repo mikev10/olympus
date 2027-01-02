@@ -212,7 +212,7 @@ node scripts/unit-status.ts
 | <!-- R72 --> | | | | |
 | R73 | Review depth set by policy risk class | M3 | P3, P14, R14, R31 | done |
 | <!-- R73 --> | | | | |
-| R74 | A run can start from a spec a person already approved | M3 | R11, R19, R60, R63 | **open** |
+| R74 | A run can start from a spec a person already approved | M3 | R11, R19, R60, R63 | done |
 | <!-- R74 --> | | | | |
 | R75 | A spec for a UI change carries a mockup | M3 | R3, R19, R55 | **open** |
 | <!-- R75 --> | | | | |
@@ -326,7 +326,7 @@ node scripts/unit-status.ts
 | <!-- R129 --> | | | | |
 | R130 | One migration put off for its cost is run through the line, against an estimate written first | M2 | R8a, R46b, R129 | **open** |
 | <!-- R130 --> | | | | |
-| R131 | A run refused before its item's change is built fails the deterministic tier, with the check named | M2 | R7, R15, R25 | **open** |
+| R131 | A run refused before its item's change is built fails the deterministic tier, with the check named | M2 | R7, R15, R25 | done |
 | <!-- R131 --> | | | | |
 | R132 | An invariant's registry entries run from more than one file, so no share is held to the longest | M2 | R78, R108 | done |
 | <!-- R132 --> | | | | |
