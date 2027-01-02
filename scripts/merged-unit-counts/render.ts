@@ -106,6 +106,7 @@ export function render(result: Result): string {
   }
   if (rj.sample.length === 0) push('| — | — | — | — | — |');
   if (rj.offSample.length > 0) push('', `Read again but not in the sample, so in no figure: ${rj.offSample.map(cell).join(', ')}.`);
+  if (rj.wrongCommit.length > 0) push('', `Read again against a commit that is not the unit's merge, so in no figure: ${rj.wrongCommit.map(cell).join(', ')}.`);
   push('', '### Rows and records not read', '', '| Record | Line | Why |', '|---|---|---|');
   for (const u of rj.unread) push(`| ${u.file} | ${String(u.line === 0 ? '—' : u.line)} | ${cell(u.reason)} |`);
   if (rj.unread.length === 0) push('| — | — | — |');

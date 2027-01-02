@@ -209,3 +209,24 @@ test('the judgments file refuses a section or a field it does not know (gemini-1
   expect(() => parseJudgments(JSON.stringify({ ...base, rereads: { k: { holds: 'holds', reader: 'x', commit: 'y', reason: 'z', extra: 1 } } }))).toThrow(/rereads\.k\.extra/);
   expect(() => parseJudgments(JSON.stringify({ ...base, comments: { 7: { kind: 'status', outcome: 'as-recommended', evidence: 'e' } } }))).toThrow(/comments\.7\.outcome/);
 });
+
+/** A triage table of `n` rejected findings, so a test can find a pick with the same rule the script uses. */
+function bigTriage(file: string, n: number): ReturnType<typeof readTriage> {
+  const rows = Array.from({ length: n }, (_, i) => `| codex-${String(i + 1)} | x | codex | does not hold | rejected |`);
+  return readTriage(file, ['| Finding | Restated | Raised by | Verdict | Outcome |', '|---|---|---|---|---|', ...rows].join('\n'));
+}
+
+test('a re-read counts only when it was read against the unit\'s squash commit (gemini-1)', () => {
+  const base = inputs([A, B]);
+  const table = bigTriage('2026-10-01-R1-one-triage.md', 60);
+  const first = count({ ...base, triage: [table] });
+  const [right, wrong] = first.rejected.sample;
+  if (right === undefined || wrong === undefined) throw new Error('the fixture drew fewer than two picks');
+  const judged = { ...emptyJudgments(), rereads: {
+    [right]: { holds: 'holds' as const, reader: 'fresh', commit: A.commit, reason: 'r' },
+    [wrong]: { holds: 'does-not-hold' as const, reader: 'fresh', commit: 'f'.repeat(40), reason: 'r' },
+  } };
+  const result = count({ ...base, triage: [table], judgments: judged });
+  expect(result.rejected.rereads.map((r) => r.key)).toEqual([right]);
+  expect(result.rejected.wrongCommit).toEqual([wrong]);
+});

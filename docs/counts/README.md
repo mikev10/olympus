@@ -16,9 +16,10 @@ merge decision itself, and R99 measures what a second review family adds.
 node scripts/merged-unit-counts.ts write --ref origin/v2
 ```
 
-It reads every file at `--ref` (default `HEAD`) from git's objects, so the
-counts say which commit they are of. It reads issues, runs and comments from
-GitHub as they stand, and the judgments from the working tree. A rerun on a
+It reads every file at `--ref` (default `HEAD`) from git's objects, the
+judgments among them, so the counts say which commit they are of and a
+judgment counts only once it is committed. It reads issues, runs and comments
+from GitHub as they stand. A rerun on a
 later `v2` adds the units merged since. No earlier row changes unless GitHub
 changed under it, for example when an issue was opened or closed. A sample's
 earlier picks never move. A record a rerun adds to a sample shows as "not
@@ -64,7 +65,9 @@ Each pick is read again against the unit's squash commit by a reader that
 did not make the first call. The reader is told the finding's id, the reply
 it is in and the commit, and is told not to read the triage, the decision
 record or these counts. It answers `holds`, `holds-in-part` or
-`does-not-hold`. A finding "holds when read again" if the answer is `holds`
+`does-not-hold`. A re-read records the commit it was read against, and one
+that names any commit but the unit's squash commit is listed and counts
+toward nothing. A finding "holds when read again" if the answer is `holds`
 or `holds-in-part`.
 
 **What was asked.** Every comment on an issue or a pull request that starts

@@ -2,8 +2,8 @@
  * Reads the records from git and GitHub. Every file is read from the git
  * objects at one commit, so the counts say which `v2` they are of; GitHub's
  * issues, runs and comments are read as they stand when the script runs.
- * The judgments file is the one input read from the working tree, because a
- * person edits it.
+ * The judgments file is read at the same commit, so a count is never of a
+ * judgment nobody committed (gemini-1).
  */
 import { spawnSync } from 'node:child_process';
 import { reversalCandidates, decisionEntries, type ReversalCandidate } from './asked.ts';
@@ -138,7 +138,9 @@ function comments(repo: string): CommentRecord[] {
     .split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as CommentRecord);
 }
 
-export function collect(ref: string, repo: string, judgmentsText: string): Inputs {
+export const JUDGMENTS = 'docs/counts/judgments.json';
+
+export function collect(ref: string, repo: string): Inputs {
   const head = git('rev-parse', `${ref}^{commit}`).trim();
   const units = mergedUnits(head);
   const ids = new Set(units.map((u) => u.id));
@@ -166,6 +168,6 @@ export function collect(ref: string, repo: string, judgmentsText: string): Input
     comments: comments(repo),
     decisions,
     reversals,
-    judgments: parseJudgments(judgmentsText),
+    judgments: parseJudgments(git('show', `${head}:${JUDGMENTS}`)),
   };
 }

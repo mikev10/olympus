@@ -51,6 +51,8 @@ export interface Result {
     readonly rereads: ReadonlyArray<{ readonly key: string } & Reread>;
     /** Read again, but not in the sample, so in no figure. */
     readonly offSample: readonly string[];
+    /** In the sample, but read against a commit that is not the unit's squash commit, so in no figure. */
+    readonly wrongCommit: readonly string[];
   };
   readonly asked: {
     readonly comments: {
@@ -130,10 +132,18 @@ export function count(inputs: Inputs): Result {
   }
   const sample = findings.map((f) => f.key).filter((key) => picked(SALT, `rejected:${key}`, RATES.rejected));
   const inSample = new Set(sample);
-  const rereads = Object.entries(inputs.judgments.rereads)
-    .filter(([key]) => inSample.has(key))
+  const unitCommit = new Map(units.map((u) => [u.id, u.commit]));
+  const findingUnit = new Map(findings.map((f) => [f.key, f.unit]));
+  const againstMerge = (key: string, commit: string): boolean => {
+    const unit = findingUnit.get(key);
+    return unit !== null && unit !== undefined && unitCommit.get(unit) === commit;
+  };
+  const picks = Object.entries(inputs.judgments.rereads).filter(([key]) => inSample.has(key));
+  const rereads = picks
+    .filter(([key, r]) => againstMerge(key, r.commit))
     .map(([key, r]) => ({ key, ...r }))
     .sort((a, b) => a.key.localeCompare(b.key));
+  const wrongCommit = picks.filter(([key, r]) => !againstMerge(key, r.commit)).map(([key]) => key).sort();
   const offSample = Object.keys(inputs.judgments.rereads).filter((key) => seen.has(key) && !inSample.has(key)).sort();
 
   const commentRows: CommentRow[] = [...inputs.comments]
@@ -162,7 +172,7 @@ export function count(inputs: Inputs): Result {
     units: rows,
     escapeSample,
     escapeChecks: escapeSample.map((key) => ({ key, check: inputs.judgments.escapeChecks[key] ?? null })),
-    rejected: { files: inputs.triage.length, unread, rows: rowCount, findings, sample, rereads, offSample },
+    rejected: { files: inputs.triage.length, unread, rows: rowCount, findings, sample, rereads, offSample, wrongCommit },
     asked: {
       comments: {
         rows: commentRows,
